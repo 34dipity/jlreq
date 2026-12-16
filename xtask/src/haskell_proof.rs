@@ -4481,6 +4481,71 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_note_registration_pairs_each_line_and_report_before_anchor_ordering() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-note-registration").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            ("(noteByte note,Row key ln note)", "(0,Row key ln note)"),
+            (
+                "Row key ln note) | ln <- ls",
+                "Row (noteTarget note) ln note) | ln <- ls",
+            ),
+            (
+                "Row key ln note) | ln <- ls",
+                "Row key ln note) | ln <- reverse ls",
+            ),
+            (
+                "(\"diagnostic\",diagnosticJson d)] | d <- ds]\n            in register",
+                "(\"diagnostic\",diagnosticJson d)] | d <- reverse ds]\n            in register",
+            ),
+            (
+                "(\"block_id\",StringValue key),(\"diagnostic\",diagnosticJson d)] | d <- ds]\n            in register",
+                "(\"block_id\",StringValue (noteTarget note)),(\"diagnostic\",diagnosticJson d)] | d <- ds]\n            in register",
+            ),
+            (
+                "Map.map (sortOn fst) (Map.fromListWith (++) blocks)",
+                "Map.map (reverse . sortOn fst) (Map.fromListWith (++) blocks)",
+            ),
+            (
+                "Map.fromListWith (++) blocks",
+                "Map.fromListWith (flip (++)) blocks",
+            ),
+            (
+                "(key,_,_) <- paragraphs, (_,row) <- Map.findWithDefault [] key byTarget",
+                "(key,_,_) <- reverse paragraphs, (_,row) <- Map.findWithDefault [] key byTarget",
+            ),
+            (
+                "(_,row) <- Map.findWithDefault [] key byTarget",
+                "(_,row) <- reverse (Map.findWithDefault [] key byTarget)",
+            ),
+            (
+                "finish band (concat (reverse reports))",
+                "finish band (concat reports)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified note registration");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_pagination_checks_illustrations_before_composing_blocks() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-illustration-refusals").expect("fixture");

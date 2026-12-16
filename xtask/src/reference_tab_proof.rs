@@ -4735,6 +4735,61 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_note_registration_keeps_anchor_order_and_restores_reports_before_placement() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-note-registration").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "By_id.map (List.stable_sort (fun (a,_) (b,_) -> compare a b)) entries",
+                "By_id.map (List.stable_sort (fun (a,_) (b,_) -> compare b a)) entries",
+            ),
+            (
+                "Option.value ~default:[] (By_id.find_opt key sorted)) paragraphs",
+                "Option.value ~default:[] (By_id.find_opt key sorted)) (List.rev paragraphs)",
+            ),
+            (
+                "Option.value ~default:[] (By_id.find_opt key sorted)",
+                "List.rev (Option.value ~default:[] (By_id.find_opt key sorted))",
+            ),
+            (
+                "let band,lines = List.partition is_parallel lines",
+                "let band,lines = List.partition (fun item -> not (is_parallel item)) lines",
+            ),
+            (
+                "match List.filter (fun row -> not (is_parallel row)) items with",
+                "match List.filter is_parallel items with",
+            ),
+            (
+                "Ok (ordinary,List.map snd band,List.rev reports)",
+                "Ok (ordinary,List.map snd band,reports)",
+            ),
+            (
+                "Ok (ordinary,List.map snd band,List.rev reports)",
+                "Ok (ordinary,List.rev_map snd band,List.rev reports)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified note registration");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_pagination_rejects_the_first_oversize_illustration_before_blocks() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-illustration-refusals").expect("fixture");
