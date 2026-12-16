@@ -2282,6 +2282,18 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "3.7.2",
+            0,
+            "When there are line break marks in the furiwake-gyou, the line is broken in the indicated places.",
+            "When there are line break marks in the furiwake-gyou, the line breaks at any position.",
+        ),
+        (
+            "3.7.2",
+            1,
+            "同一の振分け行とする文字列中に改行の指定がある場合は，その指定箇所で振分け行を分割する．",
+            "同一の振分け行とする文字列中に改行の指定がある場合は，指定箇所以外で振分け行を分割する．",
+        ),
+        (
             "4.2.7",
             0,
             "the same as the size of the main text",
@@ -3654,6 +3666,31 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn declared_splits_require_the_furiwake_rule_and_the_break_validator() {
+        let (original, entries) = published();
+        let name = "Jlreq.Wire.declared_splits";
+        for field in ["spec", "module", "model", "rust"] {
+            let mut changed = entries.clone();
+            let rule = changed
+                .iter_mut()
+                .find(|entry| entry.name == name)
+                .expect("declared splits");
+            match field {
+                "spec" => rule.spec = "3.4.2".to_owned(),
+                "module" => rule.module = "Jlreq.Wire".to_owned(),
+                "model" => rule.model = "Jlreq.Wire.splitMatches".to_owned(),
+                _ => rule.rust = "validate_breaks".to_owned(),
+            }
+            assert!(
+                compare(&original, &changed)
+                    .iter()
+                    .any(|line| line.contains(name)),
+                "accepted a different {field}"
+            );
         }
     }
 
