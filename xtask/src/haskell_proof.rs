@@ -3190,6 +3190,71 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_constructs_guard_annotation_fields_and_both_ruby_sources() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-construct-inputs").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "required \"ruby_kind\" (enum [(\"mono\", Mono)",
+                "required \"ruby_kind\" (enum [(\"mono\", Group)",
+            ),
+            (
+                "checked [\"mark\"] (EmphasisDots",
+                "checked [\"position\"] (EmphasisDots",
+            ),
+            (
+                "required \"cells\" smallPositive fields",
+                "required \"cells\" positive fields",
+            ),
+            (
+                "if document then [\"annotation\",\"position\"]",
+                "if not document then [\"annotation\",\"position\"]",
+            ),
+            (
+                "defaulted \"position\" Superscript",
+                "defaulted \"position\" Subscript",
+            ),
+            ("validateCoverage text\n  pure text", "pure ()\n  pure text"),
+            (
+                "RubyRun <$> required \"base\" range fields",
+                "RubyRun <$> required \"annotation\" range fields",
+            ),
+            (
+                "valid reading (rubyAnnotation run)",
+                "valid scalars (rubyAnnotation run)",
+            ),
+            (
+                "first <= rangeStart (rubyBase run)",
+                "first < rangeStart (rubyBase run)",
+            ),
+            ("&& coveredRuns scalars item", "|| coveredRuns scalars item"),
+            ("ensure (all covered items)", "ensure (any covered items)"),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            assert!(
+                extract("json")
+                    .expect_err("unverified construct inputs")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");

@@ -3433,6 +3433,63 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_constructs_restrict_each_kind_and_each_run_to_its_source() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-construct-inputs").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "Construct.run_base = range_field \"ruby run\" run \"base\"",
+                "Construct.run_base = range_field \"ruby run\" run \"annotation\"",
+            ),
+            ("\"mono\" -> Construct.Mono", "\"mono\" -> Construct.Group"),
+            (
+                "closed \"construct\" value [ \"kind\"; \"range\"; \"mark\" ]",
+                "closed \"construct\" value [ \"kind\"; \"range\"; \"cells\" ]",
+            ),
+            (
+                "document && String.equal kind_name \"script\"",
+                "document || String.equal kind_name \"script\"",
+            ),
+            (
+                "Some \"superscript\" -> Construct.Superscript",
+                "Some \"superscript\" -> Construct.Subscript",
+            ),
+            ("Normalize.check_measurements text;", "ignore text;"),
+            ("cells < 1 || cells > 65535", "cells < 1 || cells >= 65535"),
+            (
+                "slice annotation.Model.source run.run_annotation",
+                "slice source run.run_annotation",
+            ),
+            ("a < first || b > last", "a <= first || b > last"),
+            (
+                "items \"constructs\" (check_construct ~document source)",
+                "items \"constructs\" (check_construct ~document:false source)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            assert!(
+                extract("json")
+                    .expect_err("unverified construct inputs")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -5115,6 +5172,82 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked cluster coverage");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_constructs_check_the_document_flag_and_both_ruby_ranges() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-construct-inputs").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/model.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(\"tate-chu-yoko\" . tate-chu-yoko)",
+                "(\"tate-chu-yoko\" . warichu)",
+            ),
+            ("(\"mono\" . mono)", "(\"mono\" . group)"),
+            (
+                "(when (and line\n                     (not (and (< (construct-start item) (construct-end item))",
+                "(when (and line\n                     (not (and (<= (construct-start item) (construct-end item))",
+            ),
+            (
+                "(parse-construct one source document?)",
+                "(parse-construct one source #t)",
+            ),
+            (
+                "(closed! \"a construct\" object '(kind range cells))",
+                "(closed! \"a construct\" object '(kind range mark))",
+            ),
+            (
+                "(and document? (eq? kind 'script))",
+                "(or document? (eq? kind 'script))",
+            ),
+            (
+                "(hash-ref object 'position (lambda () \"superscript\"))",
+                "(hash-ref object 'position (lambda () \"subscript\"))",
+            ),
+            (
+                "(shaped-value source size frame clusters)",
+                "(shaped-value #\"\" size frame clusters)",
+            ),
+            (
+                "(utf8-boundary? annotation annotation-end)",
+                "(utf8-boundary? source annotation-end)",
+            ),
+            (
+                "(<= first base-start) (< base-start base-end)",
+                "(< first base-start) (< base-start base-end)",
+            ),
+            (
+                "(ruby-run-input base-start base-end annotation-start annotation-end)",
+                "(ruby-run-input annotation-start base-end base-start annotation-end)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked construct inputs");
             assert!(
                 failure
                     .to_string()
