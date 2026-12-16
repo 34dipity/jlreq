@@ -12649,6 +12649,102 @@ vectors = "kinsoku.tsv"
 exported = true
 
 [[theorem]]
+name = "Jlreq.LineComposition.prolonged_head"
+module = "Jlreq.LineComposition"
+statement = "(level : Level) (matrix : Bool) (key : Nat) : occurrenceBreak level matrix false false false 19 10 0 key false = decide (level ≠ .veryStrict) ∧ breakClass level false .prohibited 10 key false = (if level = .veryStrict then 10 else 16)"
+type = "∀ (level : Jlreq.LineComposition.Level) (matrix : Bool) (key : Nat), And (@Eq.{1} Bool (Jlreq.LineComposition.occurrenceBreak level matrix Bool.false Bool.false Bool.false (@OfNat.ofNat.{0} Nat (nat_lit 19) (instOfNatNat (nat_lit 19))) (@OfNat.ofNat.{0} Nat (nat_lit 10) (instOfNatNat (nat_lit 10))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) key Bool.false) (@Decidable.decide (@Ne.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryStrict) (@instDecidableNot (@Eq.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryStrict) (Jlreq.LineComposition.instDecidableEqLevel level Jlreq.LineComposition.Level.veryStrict)))) (@Eq.{1} Nat (Jlreq.LineComposition.breakClass level Bool.false Jlreq.LineComposition.Iteration.prohibited (@OfNat.ofNat.{0} Nat (nat_lit 10) (instOfNatNat (nat_lit 10))) key Bool.false) (@ite.{1} Nat (@Eq.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryStrict) (Jlreq.LineComposition.instDecidableEqLevel level Jlreq.LineComposition.Level.veryStrict) (@OfNat.ofNat.{0} Nat (nat_lit 10) (instOfNatNat (nat_lit 10))) (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16)))))"
+model = "Jlreq.LineComposition.occurrenceBreak"
+spec = "B.2#15"
+witness = "Jlreq.LineComposition.prolonged_head_witness"
+rust = "class_pair_allows_break"
+vectors = "occurrence_breaks.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.kana_head"
+module = "Jlreq.LineComposition"
+statement = "(level : Level) (matrix hiragana : Bool) (key : Nat) : occurrenceBreak level matrix false false false 19 11 0 key hiragana = decide (level ≠ .veryStrict) ∧ breakClass level false .prohibited 11 key hiragana = (if level = .veryStrict then 11 else if hiragana then 15 else 16)"
+type = "∀ (level : Jlreq.LineComposition.Level) (matrix hiragana : Bool) (key : Nat), And (@Eq.{1} Bool (Jlreq.LineComposition.occurrenceBreak level matrix Bool.false Bool.false Bool.false (@OfNat.ofNat.{0} Nat (nat_lit 19) (instOfNatNat (nat_lit 19))) (@OfNat.ofNat.{0} Nat (nat_lit 11) (instOfNatNat (nat_lit 11))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) key hiragana) (@Decidable.decide (@Ne.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryStrict) (@instDecidableNot (@Eq.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryStrict) (Jlreq.LineComposition.instDecidableEqLevel level Jlreq.LineComposition.Level.veryStrict)))) (@Eq.{1} Nat (Jlreq.LineComposition.breakClass level Bool.false Jlreq.LineComposition.Iteration.prohibited (@OfNat.ofNat.{0} Nat (nat_lit 11) (instOfNatNat (nat_lit 11))) key hiragana) (@ite.{1} Nat (@Eq.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryStrict) (Jlreq.LineComposition.instDecidableEqLevel level Jlreq.LineComposition.Level.veryStrict) (@OfNat.ofNat.{0} Nat (nat_lit 11) (instOfNatNat (nat_lit 11))) (@ite.{1} Nat (@Eq.{1} Bool hiragana Bool.true) (instDecidableEqBool hiragana Bool.true) (@OfNat.ofNat.{0} Nat (nat_lit 15) (instOfNatNat (nat_lit 15))) (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16))))))"
+model = "Jlreq.LineComposition.occurrenceBreak"
+spec = "B.2#16"
+witness = "Jlreq.LineComposition.kana_head_witness"
+rust = "class_pair_allows_break"
+vectors = "occurrence_breaks.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.explicit_em"
+module = "Jlreq.LineComposition"
+statement = "(em measure occupied : Nat) (positive : 0 < em) : (sentenceEnd em measure occupied).2 = 0 ∧ ((sentenceEnd em measure occupied).1 = em ↔ occupied + em ≤ measure) ∧ ((sentenceEnd em measure occupied).1 = 0 ↔ measure < occupied + em)"
+type = "∀ (em measure occupied : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) em), And (@Eq.{1} Nat (@Prod.snd.{0, 0} Nat Nat (Jlreq.LineComposition.sentenceEnd em measure occupied)) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (And (Iff (@Eq.{1} Nat (@Prod.fst.{0, 0} Nat Nat (Jlreq.LineComposition.sentenceEnd em measure occupied)) em) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) occupied em) measure)) (Iff (@Eq.{1} Nat (@Prod.fst.{0, 0} Nat Nat (Jlreq.LineComposition.sentenceEnd em measure occupied)) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@LT.lt.{0} Nat instLTNat measure (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) occupied em))))"
+model = "Jlreq.LineComposition.sentenceEnd"
+spec = "C.2#4"
+witness = "Jlreq.LineComposition.explicit_em_witness"
+rust = "compose"
+vectors = "sentence_wrap.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.inseparable_cases"
+module = "Jlreq.LineComposition"
+statement = "(matrix family : Bool) (x y : Nat) : occurrenceBreak .strict matrix family false false 8 8 x y false = false ↔ (x = 0x2014 ∧ y = 0x2014) ∨ (x = 0x2026 ∧ y = 0x2026) ∨ (x = 0x2025 ∧ y = 0x2025) ∨ (x = 0x3033 ∨ x = 0x3034) ∧ y = 0x3035"
+type = "∀ (matrix family : Bool) (x y : Nat), Iff (@Eq.{1} Bool (Jlreq.LineComposition.occurrenceBreak Jlreq.LineComposition.Level.strict matrix family Bool.false Bool.false (@OfNat.ofNat.{0} Nat (nat_lit 8) (instOfNatNat (nat_lit 8))) (@OfNat.ofNat.{0} Nat (nat_lit 8) (instOfNatNat (nat_lit 8))) x y Bool.false) Bool.false) (Or (And (@Eq.{1} Nat x (@OfNat.ofNat.{0} Nat (nat_lit 8212) (instOfNatNat (nat_lit 8212)))) (@Eq.{1} Nat y (@OfNat.ofNat.{0} Nat (nat_lit 8212) (instOfNatNat (nat_lit 8212))))) (Or (And (@Eq.{1} Nat x (@OfNat.ofNat.{0} Nat (nat_lit 8230) (instOfNatNat (nat_lit 8230)))) (@Eq.{1} Nat y (@OfNat.ofNat.{0} Nat (nat_lit 8230) (instOfNatNat (nat_lit 8230))))) (Or (And (@Eq.{1} Nat x (@OfNat.ofNat.{0} Nat (nat_lit 8229) (instOfNatNat (nat_lit 8229)))) (@Eq.{1} Nat y (@OfNat.ofNat.{0} Nat (nat_lit 8229) (instOfNatNat (nat_lit 8229))))) (And (Or (@Eq.{1} Nat x (@OfNat.ofNat.{0} Nat (nat_lit 12339) (instOfNatNat (nat_lit 12339)))) (@Eq.{1} Nat x (@OfNat.ofNat.{0} Nat (nat_lit 12340) (instOfNatNat (nat_lit 12340))))) (@Eq.{1} Nat y (@OfNat.ofNat.{0} Nat (nat_lit 12341) (instOfNatNat (nat_lit 12341))))))))"
+model = "Jlreq.LineComposition.occurrenceBreak"
+spec = "C.2#5"
+witness = "Jlreq.LineComposition.inseparable_cases_witness"
+rust = "class_pair_allows_break"
+vectors = "occurrence_breaks.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.grouped_postfix"
+module = "Jlreq.LineComposition"
+statement = "(level : Level) (matrix : Bool) (x y : Nat) : occurrenceBreak level matrix false false false 24 13 x y false = (decide (level = .veryLoose) || (decide (level = .loose) && (decide (y = 0x25) || decide (y = 0xFF05))))"
+type = "∀ (level : Jlreq.LineComposition.Level) (matrix : Bool) (x y : Nat), @Eq.{1} Bool (Jlreq.LineComposition.occurrenceBreak level matrix Bool.false Bool.false Bool.false (@OfNat.ofNat.{0} Nat (nat_lit 24) (instOfNatNat (nat_lit 24))) (@OfNat.ofNat.{0} Nat (nat_lit 13) (instOfNatNat (nat_lit 13))) x y Bool.false) (Bool.or (@Decidable.decide (@Eq.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryLoose) (Jlreq.LineComposition.instDecidableEqLevel level Jlreq.LineComposition.Level.veryLoose)) (Bool.and (@Decidable.decide (@Eq.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.loose) (Jlreq.LineComposition.instDecidableEqLevel level Jlreq.LineComposition.Level.loose)) (Bool.or (@Decidable.decide (@Eq.{1} Nat y (@OfNat.ofNat.{0} Nat (nat_lit 37) (instOfNatNat (nat_lit 37)))) (instDecidableEqNat y (@OfNat.ofNat.{0} Nat (nat_lit 37) (instOfNatNat (nat_lit 37))))) (@Decidable.decide (@Eq.{1} Nat y (@OfNat.ofNat.{0} Nat (nat_lit 65285) (instOfNatNat (nat_lit 65285)))) (instDecidableEqNat y (@OfNat.ofNat.{0} Nat (nat_lit 65285) (instOfNatNat (nat_lit 65285))))))))"
+model = "Jlreq.LineComposition.occurrenceBreak"
+spec = "C.2#9"
+witness = "Jlreq.LineComposition.grouped_postfix_witness"
+rust = "class_pair_allows_break"
+vectors = "occurrence_breaks.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.grouped_western"
+module = "Jlreq.LineComposition"
+statement = "(level : Level) (matrix grouped : Bool) (x y : Nat) : occurrenceBreak level matrix false grouped false 24 27 x y false = grouped"
+type = "∀ (level : Jlreq.LineComposition.Level) (matrix grouped : Bool) (x y : Nat), @Eq.{1} Bool (Jlreq.LineComposition.occurrenceBreak level matrix Bool.false grouped Bool.false (@OfNat.ofNat.{0} Nat (nat_lit 24) (instOfNatNat (nat_lit 24))) (@OfNat.ofNat.{0} Nat (nat_lit 27) (instOfNatNat (nat_lit 27))) x y Bool.false) grouped"
+model = "Jlreq.LineComposition.occurrenceBreak"
+spec = "C.2#10"
+witness = "Jlreq.LineComposition.grouped_western_witness"
+rust = "class_pair_allows_break"
+vectors = "occurrence_breaks.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.western_postfix"
+module = "Jlreq.LineComposition"
+statement = "(level : Level) (matrix quantity : Bool) (x y : Nat) : occurrenceBreak level matrix false false quantity 27 13 x y false = true ↔ level = .veryLoose ∨ (level = .loose ∧ (y = 0x25 ∨ y = 0xFF05)) ∨ quantity = false ∧ (x < 0x30 ∨ 0x39 < x)"
+type = "∀ (level : Jlreq.LineComposition.Level) (matrix quantity : Bool) (x y : Nat), Iff (@Eq.{1} Bool (Jlreq.LineComposition.occurrenceBreak level matrix Bool.false Bool.false quantity (@OfNat.ofNat.{0} Nat (nat_lit 27) (instOfNatNat (nat_lit 27))) (@OfNat.ofNat.{0} Nat (nat_lit 13) (instOfNatNat (nat_lit 13))) x y Bool.false) Bool.true) (Or (@Eq.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryLoose) (Or (And (@Eq.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.loose) (Or (@Eq.{1} Nat y (@OfNat.ofNat.{0} Nat (nat_lit 37) (instOfNatNat (nat_lit 37)))) (@Eq.{1} Nat y (@OfNat.ofNat.{0} Nat (nat_lit 65285) (instOfNatNat (nat_lit 65285)))))) (And (@Eq.{1} Bool quantity Bool.false) (Or (@LT.lt.{0} Nat instLTNat x (@OfNat.ofNat.{0} Nat (nat_lit 48) (instOfNatNat (nat_lit 48)))) (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 57) (instOfNatNat (nat_lit 57))) x)))))"
+model = "Jlreq.LineComposition.occurrenceBreak"
+spec = "C.2#11"
+witness = "Jlreq.LineComposition.western_postfix_witness"
+rust = "class_pair_allows_break"
+vectors = "occurrence_breaks.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.relaxed_marks"
+module = "Jlreq.LineComposition"
+statement = "(level : Level) (matrix family : Bool) (x y : Nat) : occurrenceBreak level matrix family false false 8 8 x y false = true ↔ joinedMarks x y = false ∨ (level = .loose ∧ x = y ∧ (x = 0x2025 ∨ x = 0x2026)) ∨ (level = .veryLoose ∧ ((x ≠ 0 ∧ x = y) ∨ (family = true ∧ x ∈ [0x3033, 0x3034, 0x3035] ∧ y ∈ [0x3033, 0x3034, 0x3035])))"
+type = "∀ (level : Jlreq.LineComposition.Level) (matrix family : Bool) (x y : Nat), Iff (@Eq.{1} Bool (Jlreq.LineComposition.occurrenceBreak level matrix family Bool.false Bool.false (@OfNat.ofNat.{0} Nat (nat_lit 8) (instOfNatNat (nat_lit 8))) (@OfNat.ofNat.{0} Nat (nat_lit 8) (instOfNatNat (nat_lit 8))) x y Bool.false) Bool.true) (Or (@Eq.{1} Bool (Jlreq.LineComposition.joinedMarks x y) Bool.false) (Or (And (@Eq.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.loose) (And (@Eq.{1} Nat x y) (Or (@Eq.{1} Nat x (@OfNat.ofNat.{0} Nat (nat_lit 8229) (instOfNatNat (nat_lit 8229)))) (@Eq.{1} Nat x (@OfNat.ofNat.{0} Nat (nat_lit 8230) (instOfNatNat (nat_lit 8230))))))) (And (@Eq.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryLoose) (Or (And (@Ne.{1} Nat x (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@Eq.{1} Nat x y)) (And (@Eq.{1} Bool family Bool.true) (And (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 12339) (instOfNatNat (nat_lit 12339))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 12340) (instOfNatNat (nat_lit 12340))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 12341) (instOfNatNat (nat_lit 12341))) (@List.nil.{0} Nat)))) x) (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 12339) (instOfNatNat (nat_lit 12339))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 12340) (instOfNatNat (nat_lit 12340))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 12341) (instOfNatNat (nat_lit 12341))) (@List.nil.{0} Nat)))) y)))))))"
+model = "Jlreq.LineComposition.occurrenceBreak"
+spec = "C.3"
+witness = "Jlreq.LineComposition.relaxed_marks_witness"
+rust = "class_pair_allows_break"
+vectors = "occurrence_breaks.tsv"
+exported = true
+
+[[theorem]]
 name = "Jlreq.LineComposition.same_kind_scope"
 module = "Jlreq.LineComposition"
 statement = "(level : Level) (matrix permit : Bool) (a b x y : Nat) : (exception level matrix permit true a b x y ≠ exception level matrix permit false a b x y) ↔ level = .veryLoose ∧ a = 8 ∧ b = 8"

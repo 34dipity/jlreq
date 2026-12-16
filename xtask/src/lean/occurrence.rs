@@ -1,0 +1,399 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Check the production branches for individual characters and the tables they consult.
+
+use super::Tree;
+use super::center::{Error, definitions, required};
+use crate::syntax;
+
+const PLACEMENT: &str = "crates/jlreq-core/src/pipeline/placement.rs";
+const RUBY: &str = "crates/jlreq-core/src/pipeline/ruby.rs";
+const MODEL: &str = "proofs/lean/Jlreq/LineComposition.lean";
+const APPENDIX: &str = "proofs/lean/Jlreq/Appendix.lean";
+
+pub(super) fn check(tree: &Tree) -> Result<(), Error> {
+    if !tree.paths.contains(PLACEMENT) && !tree.paths.contains(MODEL) {
+        return Ok(());
+    }
+    functions(required(tree, PLACEMENT)?, BREAKS)?;
+    functions(required(tree, RUBY)?, SENTENCE)?;
+    definitions(tree, APPENDIX, "Appendix", TABLE)?;
+    definitions(tree, MODEL, "LineComposition", OCCURRENCES)
+}
+
+/// Match each complete function by name and syntax, including the order of its guards.
+fn functions(source: &str, expected: &str) -> Result<(), Error> {
+    let parse =
+        |input: &str| syntax::parse_file(input).map_err(|error| Error::Syntax(error.to_string()));
+    let mut actual = parse(source)?;
+    if actual.attrs.iter().any(|attr| !attr.path().is_ident("doc")) {
+        return Err(Error::Unsupported("line module attributes"));
+    }
+    for item in parse(expected)?.items {
+        let syn::Item::Fn(reference) = item else {
+            return Err(Error::Unsupported("line function"));
+        };
+        let mut matching = actual.items.iter_mut().filter_map(|candidate| {
+            let syn::Item::Fn(function) = candidate else {
+                return None;
+            };
+            (function.sig.ident == reference.sig.ident).then_some(function)
+        });
+        let (Some(function), None) = (matching.next(), matching.next()) else {
+            return Err(Error::Missing(reference.sig.ident.to_string()));
+        };
+        function.attrs.retain(|attr| !attr.path().is_ident("doc"));
+        if *function != reference {
+            return Err(Error::Mismatch(reference.sig.ident.to_string()));
+        }
+    }
+    Ok(())
+}
+
+const BREAKS: &str = r"pub(super) fn break_is_legal(paragraph: &Paragraph, style: &Style, offset: usize) -> bool {
+    if offset == paragraph.text.source().len() {
+        return true;
+    }
+    let after_ordinal = cluster_index_at_or_after(paragraph, offset);
+    let Some(before_ordinal) = after_ordinal.checked_sub(1) else {
+        return true;
+    };
+    let Some([before_cluster, after_cluster, ..]) = paragraph.text.clusters().get(before_ordinal..)
+    else {
+        return true;
+    };
+
+    if is_line_tab_sign(paragraph, after_ordinal) {
+        return true;
+    }
+
+    let raw_before = class_of_cluster_with_style(paragraph, style, before_ordinal);
+    let raw_after = class_of_cluster_with_style(paragraph, style, after_ordinal);
+    let before_character = single_cluster_character(paragraph, before_cluster);
+    let after_character = single_cluster_character(paragraph, after_cluster);
+
+    class_pair_allows_break(
+        style,
+        crate::spec::ClassPair::new(raw_before, raw_after),
+        (before_character, after_character),
+        before_cluster.role(),
+    )
+}
+
+fn class_pair_allows_break(
+    style: &Style,
+    pair: crate::spec::ClassPair,
+    characters: (Option<char>, Option<char>),
+    before_role: Option<ClusterRole>,
+) -> bool {
+    let crate::spec::ClassPair {
+        before: raw_before,
+        after: raw_after,
+    } = pair;
+    let (before_character, after_character) = characters;
+    if common_prohibition(raw_before, raw_after) {
+        return false;
+    }
+
+    if c_3_relaxes_boundary(style, pair, characters) {
+        return true;
+    }
+
+    let before = reclassified_break_class(style, raw_before, before_character);
+    let after = reclassified_break_class(style, raw_after, after_character);
+    let Some(cell) = crate::spec::table_two_cell(before, after) else {
+        return true;
+    };
+    if cell.prohibited {
+        return false;
+    }
+
+    match (before, after) {
+        (8, 8) => !inseparable_member_pair(before_character, after_character),
+        (24, 27) => {
+            style.grouped_numeral_before_western() == GroupedNumeralBeforeWestern::Breakable
+        },
+        (27, 13) => {
+            before_role != Some(ClusterRole::QuantitySymbol)
+                && !before_character.is_some_and(|character| character.is_ascii_digit())
+        },
+        _ => cell.levels & kinsoku_level_bit(style.kinsoku_level()) == 0,
+    }
+}
+
+pub(super) const fn common_prohibition(before: u8, after: u8) -> bool {
+    matches!(
+        before,
+        crate::spec::OPENING_BRACKET | crate::spec::WARICHU_OPENING_BRACKET
+    ) || matches!(
+        after,
+        crate::spec::CLOSING_BRACKET
+            | crate::spec::FULL_STOP
+            | crate::spec::COMMA
+            | crate::spec::WARICHU_CLOSING_BRACKET
+    )
+}
+
+pub(super) const fn kinsoku_level_bit(level: KinsokuLevel) -> u8 {
+    match level {
+        KinsokuLevel::VeryLoose => 0b0001,
+        KinsokuLevel::Loose => 0b0010,
+        KinsokuLevel::Strict => 0b0100,
+        KinsokuLevel::VeryStrict => 0b1000,
+    }
+}
+
+pub(super) fn reclassified_break_class(style: &Style, class: u8, character: Option<char>) -> u8 {
+    if class == 9
+        && character == Some('々')
+        && style.iteration_mark_at_line_head() != IterationMarkAtLineHead::Prohibited
+        && style.kinsoku_level() != KinsokuLevel::VeryStrict
+    {
+        return 19;
+    }
+    if style.relaxation_mechanism() == RelaxationMechanism::Reclassify
+        && style.kinsoku_level() != KinsokuLevel::VeryStrict
+    {
+        if class == 10 {
+            return 16;
+        }
+        if class == 11 {
+            return if character.is_some_and(crate::spec::is_hiragana) {
+                15
+            } else {
+                16
+            };
+        }
+    }
+    class
+}
+
+pub(super) fn c_3_relaxes_boundary(
+    style: &Style,
+    pair: crate::spec::ClassPair,
+    characters: (Option<char>, Option<char>),
+) -> bool {
+    let crate::spec::ClassPair { before, after } = pair;
+
+    let (before_character, after_character) = characters;
+    let either_class = |classes: &[u8]| classes.contains(&before) || classes.contains(&after);
+    let named = |own: u8, character: Option<char>, class: u8, members: &[char]| {
+        own == class && character.is_some_and(|character| members.contains(&character))
+    };
+    let either_member = |class: u8, members: &[char]| {
+        named(before, before_character, class, members)
+            || named(after, after_character, class, members)
+    };
+    let both_members = |class: u8, member: char| {
+        named(before, before_character, class, &[member])
+            && named(after, after_character, class, &[member])
+    };
+    let matrix = style.relaxation_mechanism() == RelaxationMechanism::Matrix;
+    let iteration_relaxed = matrix
+        && style.iteration_mark_at_line_head() != IterationMarkAtLineHead::Prohibited
+        && either_member(crate::spec::ITERATION_MARK, &['々']);
+    let matrix_kana =
+        matrix && either_class(&[crate::spec::PROLONGED_SOUND_MARK, crate::spec::SMALL_KANA]);
+
+    match style.kinsoku_level() {
+        KinsokuLevel::VeryLoose => {
+            either_class(&[
+                crate::spec::HYPHEN,
+                crate::spec::DIVIDING_PUNCTUATION,
+                crate::spec::MIDDLE_DOT,
+                crate::spec::ITERATION_MARK,
+                crate::spec::PREFIXED_ABBREVIATION,
+                crate::spec::POSTFIXED_ABBREVIATION,
+            ]) || matrix_kana
+                || (before == crate::spec::INSEPARABLE
+                    && after == crate::spec::INSEPARABLE
+                    && cl_08_same_kind(style, before_character, after_character))
+        },
+        KinsokuLevel::Loose => {
+            either_class(&[crate::spec::HYPHEN])
+                || either_member(crate::spec::MIDDLE_DOT, &['・', '･'])
+                || both_members(crate::spec::INSEPARABLE, '…')
+                || both_members(crate::spec::INSEPARABLE, '‥')
+                || iteration_relaxed
+                || matrix_kana
+                || either_member(crate::spec::POSTFIXED_ABBREVIATION, &['%', '％'])
+        },
+        KinsokuLevel::Strict => iteration_relaxed || matrix_kana,
+        KinsokuLevel::VeryStrict => false,
+    }
+}
+
+const fn inseparable_member_pair(before: Option<char>, after: Option<char>) -> bool {
+    matches!(
+        (before, after),
+        (Some('—'), Some('—'))
+            | (Some('…'), Some('…'))
+            | (Some('‥'), Some('‥'))
+            | (Some('〳' | '〴'), Some('〵'))
+    )
+}
+
+pub(super) fn cl_08_same_kind(style: &Style, before: Option<char>, after: Option<char>) -> bool {
+    match (before, after) {
+        (Some(before), Some(after)) if before == after => true,
+        (Some(before), Some(after)) => {
+            style.inseparable_kind() == InseparableKind::MarkFamily
+                && matches!(before, '〳' | '〴' | '〵')
+                && matches!(after, '〳' | '〴' | '〵')
+        },
+        _ => false,
+    }
+}";
+
+const SENTENCE: &str = r"pub(super) fn is_sentence_final_one_em(
+    paragraph: &Paragraph,
+    style: &Style,
+    ordinal: usize,
+) -> bool {
+    let Some(mark) = ordinal.checked_sub(1) else {
+        return false;
+    };
+    if class_of_cluster_with_style(paragraph, style, ordinal) != crate::spec::IDEOGRAPHIC_SPACE {
+        return false;
+    }
+    paragraph
+        .text
+        .clusters()
+        .get(mark)
+        .is_some_and(|cluster| cluster.role() == Some(ClusterRole::SentenceTerminator))
+        && class_of_cluster_with_style(paragraph, style, mark) == crate::spec::DIVIDING_PUNCTUATION
+        && shares_inline_layout_context(paragraph, mark, ordinal)
+}
+
+pub(super) fn width_with_sentence_space(
+    input: LineInput<'_>,
+    occupied: i64,
+) -> (i64, InlineExtent) {
+    let LineInput {
+        paragraph,
+        style,
+        context,
+    } = input;
+    let clusters = paragraph.text.clusters();
+    let Some(last) = context
+        .end
+        .checked_sub(1)
+        .filter(|&last| context.start <= last && context.end < clusters.len())
+    else {
+        return (occupied, InlineExtent::zero());
+    };
+    let Some(mark) = clusters.get(last) else {
+        return (occupied, InlineExtent::zero());
+    };
+    if mark.role() != Some(ClusterRole::SentenceTerminator)
+        || class_of_cluster_with_style(paragraph, style, last) != crate::spec::DIVIDING_PUNCTUATION
+        || class_of_cluster_with_style(paragraph, style, context.end)
+            == crate::spec::CLOSING_BRACKET
+        || !shares_inline_layout_context(paragraph, last, context.end)
+    {
+        return (occupied, InlineExtent::zero());
+    }
+    let size = mark
+        .size_override()
+        .unwrap_or_else(|| paragraph.text.size());
+    fit_sentence_space(occupied, paragraph.line_extent(), size)
+}
+
+fn fit_sentence_space(
+    occupied: i64,
+    measure: InlineExtent,
+    size: crate::model::Size,
+) -> (i64, InlineExtent) {
+    match WideExtent::<Inline>::from_wide(occupied)
+        .checked_add(WideExtent::from_extent(size.inline()))
+    {
+        Some(total) if total <= WideExtent::from_extent(measure) => (total.units(), size.inline()),
+        _ => (occupied, InlineExtent::zero()),
+    }
+}
+
+pub(super) fn sets_nothing_at_a_line_head(
+    paragraph: &Paragraph,
+    style: &Style,
+    ordinal: usize,
+) -> bool {
+    is_western_word_space(paragraph, ordinal) || is_sentence_final_one_em(paragraph, style, ordinal)
+}";
+
+const TABLE: &str = r"def cannotStart (c : Nat) : Bool :=
+  [2, 3, 4, 5, 6, 7, 9, 10, 11, 29].contains c
+
+def cannotEnd (c : Nat) : Bool :=
+  c == 1 || c == 28
+
+def impossible (a b : Nat) : Bool :=
+  ((a == 0 || a == 28) && (cannotStart b || b == 20 || b == 0)) ||
+  ((b == 0 || b == 29) && (cannotEnd a || a == 12)) ||
+  (a == 28 && (ruby b || b == 28)) || (b == 29 && (ruby a || a == 29))
+
+def tableTwo (a b : Nat) : Break :=
+  if impossible a b || (a == 28 && b == 26) then .impossible
+  else if cannotEnd a || cannotStart b || a == 12 || b == 20 ||
+      (a == 24 && (b == 13 || b == 24)) ||
+      (a == 25 && (b == 25 || b == 27)) ||
+      (a == 27 && (b == 24 || b == 25 || b == 27)) then .joined
+  else .opportunity";
+
+const OCCURRENCES: &str = r"def protectedPair (a b : Nat) : Bool :=
+  Jlreq.Appendix.cannotEnd a || [2, 6, 7, 29].contains b
+
+def listed (level : Level) (matrix permit : Bool) (c key : Nat) : Bool :=
+  let kana := c == 10 || c == 11
+  let strict := matrix && (kana || (permit && c == 9 && key == 0x3005))
+  match level with
+  | .veryStrict => false
+  | .strict => strict
+  | .loose => strict || c == 3 || (c == 5 && [0x30FB, 0xFF65].contains key) ||
+      (c == 13 && [0x25, 0xFF05].contains key)
+  | .veryLoose => [3, 4, 5, 9, 12, 13].contains c || (matrix && kana)
+
+def exception (level : Level) (matrix permit sameKind : Bool) (a b x y : Nat) : Bool :=
+  let pair := match level with
+    | .veryLoose => sameKind
+    | .loose => x == y && [0x2025, 0x2026].contains x
+    | _ => false
+  !protectedPair a b &&
+    (listed level matrix permit a x || listed level matrix permit b y ||
+     (decide (a = 8 ∧ b = 8) && pair))
+
+def breakClass (level : Level) (matrix : Bool) (policy : Iteration) (c key : Nat)
+    (hiragana : Bool) : Nat :=
+  if level = .veryStrict then c
+  else if c = 9 ∧ key = 0x3005 ∧ policy ≠ .prohibited then 19
+  else if matrix then c
+  else if c = 10 then 16
+  else if c = 11 then (if hiragana then 15 else 16)
+  else c
+
+def sentenceEnd (em measure occupied : Nat) : Nat × Nat :=
+  (if occupied + em ≤ measure then em else 0, 0)
+
+def joinedMarks (x y : Nat) : Bool :=
+  [(0x2014, 0x2014), (0x2026, 0x2026), (0x2025, 0x2025),
+   (0x3033, 0x3035), (0x3034, 0x3035)].contains (x, y)
+
+def markKind (family : Bool) (x y : Nat) : Bool :=
+  let marks := [0x3033, 0x3034, 0x3035]
+  (x != 0 && x == y) || (family && marks.contains x && marks.contains y)
+
+def occurrenceBreak (level : Level) (matrix family grouped quantity : Bool)
+    (a b x y : Nat) (hiragana : Bool) : Bool :=
+  if protectedPair a b then false
+  else if exception level matrix false (markKind family x y) a b x y then true
+  else
+    let before := breakClass level matrix .prohibited a x false
+    let after := breakClass level matrix .prohibited b y hiragana
+    let cell := Jlreq.Appendix.tableTwo before after
+    if cell = .joined then false
+    else match before, after with
+    | 8, 8 => !joinedMarks x y
+    | 24, 27 => grouped
+    | 27, 13 => !quantity && !decide (0x30 ≤ x ∧ x < 0x3A)
+    | _, _ => decide (cell = .opportunity)";

@@ -354,6 +354,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "resolveOccurrence" => ("class_of", "none"),
         "layoutUnits" => ("scale_spec_units", "appendix_tables.tsv"),
         "breakClass" => ("reclassified_break_class", "break_class.tsv"),
+        "occurrenceBreak" => ("class_pair_allows_break", "occurrence_breaks.tsv"),
         "exception" => match theorem {
             "Jlreq.LineComposition.same_kind_scope" => ("c_3_relaxes_boundary", "kinsoku.tsv"),
             "Jlreq.LineComposition.common_priority" => ("common_prohibition", "kinsoku.tsv"),
@@ -397,6 +398,116 @@ fn final_dot_priority(en: &str, ja: &str) -> bool {
 }
 
 type Premise = fn(&str, &str) -> bool;
+
+fn head_and_space_notes(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "B.2#15",
+        "Jlreq.LineComposition.prolonged_head",
+        "occurrenceBreak",
+        |en, ja| {
+            en.contains("If it were allowed, the character shall be treated as part of the katakana (cl-16) class")
+                && en.contains("a prolonged sound mark (cl-10) should be placed neither at the head of a line nor that of an inline cutting note")
+                && ja.contains("長音記号（cl-10）は，片仮名（cl-16）に含ませる")
+                && ja.contains("行頭又は割注行頭に長音記号（cl-10）を配置することは，原則として禁止")
+        },
+    );
+    require(
+        "B.2#16",
+        "Jlreq.LineComposition.kana_head",
+        "occurrenceBreak",
+        |en, ja| {
+            en.contains("HIRAGANA LETTER SMALL * shall be treated as part of the hiragana (cl-15) class")
+                && en.contains("small kana (cl-11) should be placed neither at the head of a line nor that of an inline cutting note")
+                && en.contains("KATAKANA LETTER SMALL * as part of the katakana (cl-16) class")
+                && ja.contains("片仮名の“小書きの仮名”は片仮名（cl-16）に含ませる")
+                && ja.contains("行頭又は割注行頭に小書きの仮名（cl-11）を配置することは，原則として禁止")
+                && ja.contains("平仮名の“小書きの仮名”は平仮名（cl-15）")
+        },
+    );
+    require(
+        "C.2#4",
+        "Jlreq.LineComposition.explicit_em",
+        "sentenceEnd",
+        |en, ja| {
+            en.contains("full-width ideographic space (cl-14) can be used")
+                && en.contains("default one em spacing after dividing punctuation marks (cl-04) at the end of a sentence")
+                && ja.contains("和字間隔（cl-14）を配置して処理する方法がある")
+                && ja.contains("文末に配置する区切り約物（cl-04）の後ろは，全角アキとする")
+        },
+    );
+}
+
+fn individual_breaks(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "C.2#5",
+        "Jlreq.LineComposition.inseparable_cases",
+        "occurrenceBreak",
+        |en, ja| {
+            en.contains("VERTICAL KANA REPEAT WITH VOICED SOUND MARK UPPER HALF")
+                && en.contains("no line break opportunity")
+                && en.contains("EM DASH \"―\", EM DASH \"―\"")
+                && en.contains("HORIZONTAL ELLIPSIS \"…\", HORIZONTAL ELLIPSIS \"…\"")
+                && en.contains("TWO DOT LEADER \"‥\", TWO DOT LEADER \"‥\"")
+                && en.contains("VERTICAL KANA REPEAT MARK UPPER HALF \"〳\", VERTICAL KANA REPEAT MARK LOWER HALF \"〵\"")
+                && en.contains("\"〴\", VERTICAL KANA REPEAT MARK LOWER HALF \"〵\"")
+                && en.contains("is different each other, the two characters are separable")
+                && ja.contains("次に示す組合せで連続した場合は，分割不可")
+                && ja.contains("前にダッシュ（全角）[—] (EM DASH)と，後ろにダッシュ（全角）[—]")
+                && ja.contains("前に三点リーダ[…] (HORIZONTAL ELLIPSIS)と，後ろに三点リーダ[…]")
+                && ja.contains("前に二点リーダ[‥] (TWO DOT LEADER)と，後ろに二点リーダ[‥]")
+                && ja.contains("前にくの字点上[〳] (VERTICAL KANA REPEAT MARK UPPER HALF)と，後ろにくの字点下[〵]")
+                && ja.contains("前にくの字点上（濁点）[〴] (VERTICAL KANA REPEAT WITH VOICED SOUND MARK UPPER HALF)と，後ろにくの字点下[〵]")
+                && ja.contains("上記とは異なる組合せの場合は，分割可")
+        },
+    );
+    require(
+        "C.2#9",
+        "Jlreq.LineComposition.grouped_postfix",
+        "occurrenceBreak",
+        |en, ja| {
+            en.contains("no line break opportunity between preceding grouped numerals (cl-24) and trailing postfixed abbreviations (cl-13)")
+                && en.contains("alternative approach is to allow a line to break before trailing PERCENT SIGN")
+                && en.contains("shall be treated as a member of the ideographic character (cl-19) class")
+                && ja.contains("パーセント記号[％] (PERCENT SIGN)は，漢字等（cl-19）の文字クラスに含める")
+                && ja.contains("連数字中の文字（cl-24）と後ろに配置する後置省略記号（cl-13）の字間では，分割不可")
+                && ja.contains("連数字中の文字（cl-24）との字間で分割を許容する方法")
+        },
+    );
+    require(
+        "C.2#10",
+        "Jlreq.LineComposition.grouped_western",
+        "occurrenceBreak",
+        |en, ja| {
+            en.contains("one is to allow a line to break between preceding grouped numerals (cl-24) and trailing Western characters (cl-27), and the other is not to")
+                && ja.contains("前に配置する連数字中の文字（cl-24）と後ろに配置する欧文用文字（cl-27）との字間では，分割可とする方法と，分割不可とする方法とがある．")
+        },
+    );
+    require(
+        "C.2#11",
+        "Jlreq.LineComposition.western_postfix",
+        "occurrenceBreak",
+        |en, ja| {
+            en.contains("a symbol of a quantity or a European numeral")
+                && en.contains("line break opportunity generally exists between preceding Western characters (cl-27) and trailing postfixed abbreviations (cl-13)")
+                && en.contains("in which case a line break is not allowed between them")
+                && ja.contains("欧文用文字（cl-27）の後ろに後置省略記号（cl-13）を配置する場合は，一般に分割可")
+                && ja.contains("量を示す記号（量記号）又はアラビア数字の場合は分割不可")
+        },
+    );
+    require(
+        "C.3",
+        "Jlreq.LineComposition.relaxed_marks",
+        "occurrenceBreak",
+        |en, ja| {
+            en.contains("Inseparable characters (cl-08) of the same kind")
+                && en.contains("Between two consecutive HORIZONTAL ELLIPSIS \"…\" and between two consecutive TWO DOT LEADER \"‥\"")
+                && en.contains("PERCENT SIGN \"%\"")
+                && ja.contains("同一の種類の分離禁止文字（cl-08）")
+                && ja.contains("と三点リーダ[…] (HORIZONTAL ELLIPSIS)の字間，及び二点リーダ[‥]")
+                && ja.contains("パーセント[%] (PERCENT SIGN)")
+        },
+    );
+}
 
 fn break_classes(mut require: impl FnMut(&str, &str, &str, Premise)) {
     require(
@@ -2291,6 +2402,8 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     declared_breaks(&mut require);
     table_edges(&mut require);
     dot_notes(&mut require);
+    head_and_space_notes(&mut require);
+    individual_breaks(&mut require);
     break_classes(&mut require);
     kinsoku(&mut require);
     appendix(require);

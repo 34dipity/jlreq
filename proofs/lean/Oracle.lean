@@ -1065,6 +1065,29 @@ def kinsokuVectors : List String :=
         if Jlreq.LineComposition.exception level direct permit same a b x y then '1' else '0'
     s!"{a}\t{b}\t{x}\t{y}\t{protected_}\t{String.ofList flags}"
 
+/-- Compare whole decisions, including the C.2 exceptions after the C.3 test.
+The Western cases include both endpoints of the digit range and their immediate neighbors. -/
+def occurrenceVectors : List String :=
+  let marks : List Nat := [0x2014, 0x2025, 0x2026, 0x3033, 0x3034, 0x3035]
+  let pairs := marks.flatMap fun x => marks.map fun y => (8, 8, x, y, false)
+  let suffixes := [0x25, 0xFF05, 0x2103]
+  let western := ([65, 0] ++ (List.range 12).map (· + 47)).flatMap fun x =>
+    suffixes.map fun y => (27, 13, x, y, false)
+  let grouped := suffixes.map fun y => (24, 13, 49, y, false)
+  let cases := pairs ++ western ++ grouped ++ [
+    (24, 27, 49, 65, false), (19, 10, 0x65E5, 0x30FC, false), (19, 10, 0x65E5, 0xFF70, false),
+    (19, 11, 0x65E5, 0x3041, true), (19, 11, 0x65E5, 0x3063, true),
+    (19, 11, 0x65E5, 0x30A1, false), (19, 11, 0x65E5, 0xFF67, false)]
+  "before\tafter\tfirst\tsecond\tpermitted" :: cases.map fun (a, b, x, y, hiragana) =>
+    let flags := levels.flatMap fun level =>
+      [false, true].flatMap fun matrix =>
+      [false, true].flatMap fun family =>
+      [false, true].flatMap fun split =>
+      [false, true].map fun symbol =>
+        let ok := Jlreq.LineComposition.occurrenceBreak level matrix family split symbol a b x y hiragana
+        if ok then '1' else '0'
+    s!"{a}\t{b}\t{x}\t{y}\t{String.ofList flags}"
+
 /-- All combinations of the three reduction tables and the two line-end choices. -/
 def lineEndVectors : List String :=
   "table\tbracket\tcomma\tclass\tem\ttrailing" ::
@@ -1189,6 +1212,7 @@ def files : List (String × List String) :=
     ("appendix_tables", appendixVectors), ("dot_spacing", dotSpacingVectors),
     ("book_comma_gap", bookCommaVectors), ("break_class", breakClassVectors),
     ("tab_positions", tabPositionVectors), ("tab_restart", tabRestartVectors),
+    ("occurrence_breaks", occurrenceVectors),
     ("kinsoku", kinsokuVectors), ("warichu_split", warichuVectors),
     ("warichu_prohibitions", warichuProhibitionVectors), ("tcy_edges", tcyVectors)]
 

@@ -91,6 +91,51 @@ fn kinsoku_styles() -> Vec<Style> {
 }
 
 #[test]
+fn class_pair_allows_break_applies_the_ordered_exceptions_and_roles() -> Result<(), VectorError> {
+    use crate::model::ClusterRole;
+    use crate::style::{GroupedNumeralBeforeWestern, IterationMarkAtLineHead};
+    use GroupedNumeralBeforeWestern::{Breakable, Unbreakable};
+
+    const VECTORS: &str = include_str!("../../../../../proofs/lean/vectors/occurrence_breaks.tsv");
+    const HEADER: &str = "before\tafter\tfirst\tsecond\tpermitted";
+    let styles = kinsoku_styles();
+    for input in rows(VECTORS, HEADER, 87)? {
+        let [before, after, first, second, permitted] = input.fields()?;
+        let pair = crate::spec::ClassPair::new(
+            input.number("before", before)?,
+            input.number("after", after)?,
+        );
+        let key = |value| -> Result<Option<char>, VectorError> {
+            match input.number::<u32>("key", value)? {
+                0 => Ok(None),
+                n => input
+                    .require("key", char::from_u32(n), "invalid scalar")
+                    .map(Some),
+            }
+        };
+        let keys = (key(first)?, key(second)?);
+        let mut actual = alloc::string::String::new();
+        for &style in &styles {
+            if style.iteration_mark_at_line_head() != IterationMarkAtLineHead::Prohibited {
+                continue;
+            }
+            for choice in [Unbreakable, Breakable] {
+                let configured = Style {
+                    grouped_numeral_before_western: choice,
+                    ..style
+                };
+                for role in [None, Some(ClusterRole::QuantitySymbol)] {
+                    let ok = super::class_pair_allows_break(&configured, pair, keys, role);
+                    actual.push(if ok { '1' } else { '0' });
+                }
+            }
+        }
+        input.equal(&actual.as_str(), &permitted, "occurrence permissions")?;
+    }
+    Ok(())
+}
+
+#[test]
 fn c_3_relaxes_boundary_only_within_the_selected_list() -> Result<(), VectorError> {
     const VECTORS: &str = include_str!("../../../../../proofs/lean/vectors/kinsoku.tsv");
     const HEADER: &str = "before\tafter\tfirst\tsecond\tprotected\texceptions";

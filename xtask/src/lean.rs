@@ -25,6 +25,7 @@ mod catalogue;
 mod center;
 pub(crate) mod clauses;
 pub(crate) mod expansion;
+mod occurrence;
 mod page_grid;
 mod rust;
 mod search;
@@ -569,6 +570,9 @@ fn rust_findings(
     }
     if let Err(error) = expansion::check(tree, entries) {
         findings.push(format!("Jlreq.Expansion: {error}"));
+    }
+    if let Err(error) = occurrence::check(tree) {
+        findings.push(format!("Jlreq.Occurrence: {error}"));
     }
     if let Err(error) = clauses::tab_lanes(tree) {
         findings.push(format!("Jlreq.LineComposition: {error}"));

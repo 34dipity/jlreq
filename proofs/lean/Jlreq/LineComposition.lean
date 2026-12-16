@@ -32,7 +32,7 @@ def protectedPair (a b : Nat) : Bool :=
 
 /-- The matrix convention lifts a prohibition directly.
 The other convention consults Table 2 again under C.2 notes 1 through 3. -/
-private def listed (level : Level) (matrix permit : Bool) (c key : Nat) : Bool :=
+def listed (level : Level) (matrix permit : Bool) (c key : Nat) : Bool :=
   let kana := c == 10 || c == 11
   let strict := matrix && (kana || (permit && c == 9 && key == 0x3005))
   match level with
@@ -644,5 +644,157 @@ theorem held_sign (initial ordinal stop : Nat) (ends : List Nat) (found : stop �
 /-- A tab at ordinal two remains inside the outer lane. -/
 private theorem held_sign_witness : 2 < laneReach 0 [3, 2, 0] :=
   held_sign 0 2 3 [3, 2, 0] (by decide) (by decide)
+
+/-- The five ordered pairs listed in C.2 note 5.
+The class table assigns EM DASH to U+2014. -/
+def joinedMarks (x y : Nat) : Bool :=
+  [(0x2014, 0x2014), (0x2026, 0x2026), (0x2025, 0x2025),
+   (0x3033, 0x3035), (0x3034, 0x3035)].contains (x, y)
+
+/-- Under the family interpretation the three parts of a vertical kana repeat mark have one kind.
+Zero denotes a missing key among the six members of cl-08. -/
+def markKind (family : Bool) (x y : Nat) : Bool :=
+  let marks := [0x3033, 0x3034, 0x3035]
+  (x != 0 && x == y) || (family && marks.contains x && marks.contains y)
+
+/-- The C.2 occurrences below have no iteration mark and only the right member can be a small kana.
+The direct C.3 permission precedes substitution and the Table 2 lookup.
+The two class arguments already reflect any enclosing construct. -/
+def occurrenceBreak (level : Level) (matrix family grouped quantity : Bool)
+    (a b x y : Nat) (hiragana : Bool) : Bool :=
+  if protectedPair a b then false
+  else if exception level matrix false (markKind family x y) a b x y then true
+  else
+    let before := breakClass level matrix .prohibited a x false
+    let after := breakClass level matrix .prohibited b y hiragana
+    let cell := Jlreq.Appendix.tableTwo before after
+    if cell = .joined then false
+    else match before, after with
+    | 8, 8 => !joinedMarks x y
+    | 24, 27 => grouped
+    | 27, 13 => !quantity && !decide (0x30 ≤ x ∧ x < 0x3A)
+    | _, _ => decide (cell = .opportunity)
+
+/-- A prolonged sound mark following an ideograph may begin a line at every level except the strictest.
+The substitution method consults the katakana column. -/
+theorem prolonged_head (level : Level) (matrix : Bool) (key : Nat) :
+    occurrenceBreak level matrix false false false 19 10 0 key false = decide (level ≠ .veryStrict) ∧
+    breakClass level false .prohibited 10 key false = (if level = .veryStrict then 10 else 16) := by
+  cases level <;> cases matrix <;> constructor <;> rfl
+
+/-- A loose line can start with a prolonged sound mark. -/
+private theorem prolonged_head_witness :
+    occurrenceBreak .loose false false false false 19 10 0 0x30FC false = true ∧
+    breakClass .loose false .prohibited 10 0x30FC false = 16 :=
+  prolonged_head .loose false 0x30FC
+
+/-- The selected kana column follows the script while the strictest level keeps the prohibition. -/
+theorem kana_head (level : Level) (matrix hiragana : Bool) (key : Nat) :
+    occurrenceBreak level matrix false false false 19 11 0 key hiragana = decide (level ≠ .veryStrict) ∧
+    breakClass level false .prohibited 11 key hiragana =
+      (if level = .veryStrict then 11 else if hiragana then 15 else 16) := by
+  cases level <;> cases matrix <;> cases hiragana <;> constructor <;> rfl
+
+/-- A small hiragana is permitted on the ordinary strict setting. -/
+private theorem kana_head_witness :
+    occurrenceBreak .strict false false false false 19 11 0 0x3041 true = true ∧
+    breakClass .strict false .prohibited 11 0x3041 true = 15 :=
+  kana_head .strict false true 0x3041
+
+/-- At a wrap the explicit ideographic space realizes the local em exactly when it fits.
+The following line never inherits any of it. -/
+theorem explicit_em (em measure occupied : Nat) (positive : 0 < em) :
+    (sentenceEnd em measure occupied).2 = 0 ∧
+    ((sentenceEnd em measure occupied).1 = em ↔ occupied + em ≤ measure) ∧
+    ((sentenceEnd em measure occupied).1 = 0 ↔ measure < occupied + em) := by
+  unfold sentenceEnd
+  split <;> simp_all <;> omega
+
+/-- An ideographic space exactly consumes the final 999 units. -/
+private theorem explicit_em_witness :
+    (sentenceEnd 999 12987 11988).2 = 0 ∧
+    ((sentenceEnd 999 12987 11988).1 = 999 ↔ 11988 + 999 ≤ 12987) ∧
+    ((sentenceEnd 999 12987 11988).1 = 0 ↔ 12987 < 11988 + 999) :=
+  explicit_em 999 12987 11988 (by decide)
+
+/-- With no list relaxation, a pair stays joined exactly in the five ordered cases.
+Reversing the two parts of a repeat mark is a different pair. -/
+theorem inseparable_cases (matrix family : Bool) (x y : Nat) :
+    occurrenceBreak .strict matrix family false false 8 8 x y false = false ↔
+      (x = 0x2014 ∧ y = 0x2014) ∨ (x = 0x2026 ∧ y = 0x2026) ∨ (x = 0x2025 ∧ y = 0x2025) ∨
+        (x = 0x3033 ∨ x = 0x3034) ∧ y = 0x3035 := by
+  have raw : occurrenceBreak .strict matrix family false false 8 8 x y false = !joinedMarks x y := by
+    cases matrix <;> rfl
+  rw [raw]
+  simp [joinedMarks]
+  grind
+
+/-- The voiced upper part is followed by the lower part. -/
+private theorem inseparable_cases_witness :
+    occurrenceBreak .strict false true false false 8 8 0x3034 0x3035 false = false ↔
+      (0x3034 = 0x2014 ∧ 0x3035 = 0x2014) ∨ (0x3034 = 0x2026 ∧ 0x3035 = 0x2026) ∨
+      (0x3034 = 0x2025 ∧ 0x3035 = 0x2025) ∨ (0x3034 = 0x3033 ∨ 0x3034 = 0x3034) ∧ 0x3035 = 0x3035 :=
+  inseparable_cases false true 0x3034 0x3035
+
+/-- At the ordinary levels the grouped numeral and postfix stay together.
+Loose practice singles out the two widths of PERCENT SIGN.
+Very loose practice admits the entire postfix class. -/
+theorem grouped_postfix (level : Level) (matrix : Bool) (x y : Nat) :
+    occurrenceBreak level matrix false false false 24 13 x y false =
+      (decide (level = .veryLoose) || (decide (level = .loose) && (decide (y = 0x25) || decide (y = 0xFF05)))) := by
+  cases level <;> cases matrix <;> simp [occurrenceBreak, exception, listed, protectedPair,
+    Jlreq.Appendix.cannotEnd, breakClass, show Jlreq.Appendix.tableTwo 24 13 = .joined by decide]
+
+/-- The fullwidth sign is a percent sign for the loose list. -/
+private theorem grouped_postfix_witness :
+    occurrenceBreak .loose true false false false 24 13 49 0xFF05 false = true :=
+  grouped_postfix .loose true 49 0xFF05
+
+/-- Only the declared break option decides the cl-24 to cl-27 boundary. -/
+theorem grouped_western (level : Level) (matrix grouped : Bool) (x y : Nat) :
+    occurrenceBreak level matrix false grouped false 24 27 x y false = grouped := by
+  cases level <;> cases matrix <;> rfl
+
+/-- A grouped digit and a Western letter may be kept together. -/
+private theorem grouped_western_witness :
+    occurrenceBreak .strict false false false false 24 27 49 65 false = false :=
+  grouped_western .strict false false 49 65
+
+/-- A quantity symbol or a decimal digit joins a Western occurrence to a postfix.
+The direct C.3 permission, if present, precedes the exception in C.2 note 11. -/
+theorem western_postfix (level : Level) (matrix quantity : Bool) (x y : Nat) :
+    occurrenceBreak level matrix false false quantity 27 13 x y false = true ↔
+      level = .veryLoose ∨ (level = .loose ∧ (y = 0x25 ∨ y = 0xFF05)) ∨
+        quantity = false ∧ (x < 0x30 ∨ 0x39 < x) := by
+  cases level <;> cases matrix <;> simp [occurrenceBreak, exception, listed, protectedPair,
+    Jlreq.Appendix.cannotEnd, breakClass, show Jlreq.Appendix.tableTwo 27 13 = .opportunity by decide] <;> grind
+
+/-- A letter declared as a quantity symbol has no default break before the postfix. -/
+private theorem western_postfix_witness :
+    occurrenceBreak .strict false false false true 27 13 65 0xFF05 false = true ↔
+      Level.strict = .veryLoose ∨ (Level.strict = .loose ∧ (0xFF05 = 0x25 ∨ 0xFF05 = 0xFF05)) ∨
+        true = false ∧ (65 < 0x30 ∨ 0x39 < 65) :=
+  western_postfix .strict false true 65 0xFF05
+
+/-- Only the loosest list uses the family choice.
+The loose list separates two ellipses or two leaders but keeps the dash pair joined. -/
+theorem relaxed_marks (level : Level) (matrix family : Bool) (x y : Nat) :
+    occurrenceBreak level matrix family false false 8 8 x y false = true ↔
+      joinedMarks x y = false ∨
+      (level = .loose ∧ x = y ∧ (x = 0x2025 ∨ x = 0x2026)) ∨
+      (level = .veryLoose ∧ ((x ≠ 0 ∧ x = y) ∨
+        (family = true ∧ x ∈ [0x3033, 0x3034, 0x3035] ∧ y ∈ [0x3033, 0x3034, 0x3035]))) := by
+  cases level <;> cases matrix <;>
+    simp [occurrenceBreak, exception, protectedPair, Jlreq.Appendix.cannotEnd, listed,
+      breakClass, markKind, show Jlreq.Appendix.tableTwo 8 8 = .opportunity by decide] <;> grind
+
+/-- The two halves are different members and can still form a single kind. -/
+private theorem relaxed_marks_witness :
+    occurrenceBreak .veryLoose true true false false 8 8 0x3033 0x3035 false = true ↔
+      joinedMarks 0x3033 0x3035 = false ∨
+      (Level.veryLoose = .loose ∧ 0x3033 = 0x3035 ∧ (0x3033 = 0x2025 ∨ 0x3033 = 0x2026)) ∨
+      (Level.veryLoose = .veryLoose ∧ ((0x3033 ≠ 0 ∧ 0x3033 = 0x3035) ∨
+        (true = true ∧ 0x3033 ∈ [0x3033, 0x3034, 0x3035] ∧ 0x3035 ∈ [0x3033, 0x3034, 0x3035]))) :=
+  relaxed_marks .veryLoose true true 0x3033 0x3035
 
 end Jlreq.LineComposition
