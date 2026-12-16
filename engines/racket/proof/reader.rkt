@@ -2384,7 +2384,7 @@
   (define (verify [name : Symbol] [pattern : Any])
     (check root path (cdr (definition root name)) pattern))
   (define-values (_type make _test)
-    (request-record root 'refusal #'base:struct:exn:fail '(code offset) path))
+    (request-record root 'refusal #'base:struct:exn:fail '(code offset end) path))
   (verify 'break-inside-construct '(literal "input.break-inside-construct"))
   (verify 'strictly-inside? `(,#'base:#%plain-lambda (start end offset) (app ,#'base:< start offset end)))
   (verify 'inside-a-run? (ruby-refusal))
@@ -2403,11 +2403,24 @@
                 #:when `(app (local refused-at?) para ,point) #:list? #t))
   (verify 'least-refused-offset `(,#'base:#%plain-lambda (para) ,minimum))
   (define code '(local break-inside-construct))
-  (define refusal `(app ,make ,code (app ,#'base:current-continuation-marks) ,code found))
+  (define refusal `(app ,make ,code (app ,#'base:current-continuation-marks) ,code found found))
   (verify 'refuse-construct-breaks
     `(,#'base:#%plain-lambda (para)
        (,#'base:let-values (((found) (app (local least-refused-offset) para)))
-         ,(page-when 'found `(app ,#'base:raise ,refusal))))))
+         ,(page-when 'found `(app ,#'base:raise ,refusal)))))
+  (define (too-many [field : Natural])
+    `(app ,#'unsafe-fx> (app ,#'base:length ,(note-member 'para field)) (literal 4096)))
+  (define reason
+    `(,#'base:if ,(too-many 6) (,#'base:let-values () (literal "compose.construct-limit"))
+       (,#'base:if ,(too-many 7) (,#'base:let-values () (literal "compose.tab-stop-limit"))
+         (,#'base:let-values () (literal #f)))))
+  (define limit
+    `(app ,make reason (app ,#'base:current-continuation-marks) reason
+       (literal 0) (app ,#'unsafe-bytes-length ,(note-member 'para 0))))
+  (verify 'refuse-composition-limits
+    `(,#'base:#%plain-lambda (para)
+       (,#'base:let-values (((reason) ,reason))
+         ,(page-when 'reason `(app ,#'base:raise ,limit))))))
 
 (: tab-reader (-> Void))
 (define (tab-reader)
@@ -2474,7 +2487,8 @@
   `(,#'base:let-values (((style) ,style))
      (,#'base:let-values (((items) ,items))
        ,(perform '(external "engines/racket/tabs.rkt" validate-tabs)
-          (perform '(external "engines/racket/refusal.rkt" refuse-construct-breaks) continuation)))))
+          (perform '(external "engines/racket/refusal.rkt" refuse-construct-breaks)
+            (perform '(external "engines/racket/refusal.rkt" refuse-composition-limits) continuation))))))
 
 (: default-alignment (-> Symbol Any))
 (define (default-alignment name)
@@ -3082,7 +3096,7 @@
   (verify 'writing-mode->json '(value)
     `(,#'base:if (app ,#'base:eq? value (literal vertical-rl)) (literal "vertical-rl") (literal "horizontal-tb"))))
 
-;;; A caught refusal retains the original exception and both copies of the offset.
+;;; A caught refusal retains the original exception and both endpoints of its range.
 (: reply-fields (-> Node Void))
 (define (reply-fields root)
   (define (verify [name : Symbol] [pattern : Any])
@@ -3094,7 +3108,7 @@
   (verify 'compose-paragraph `(,#'base:#%plain-lambda (para) ,answer))
   (define offset (note-member 'one 3))
   (define payload
-    `(app ,#'base:hasheq (literal code) ,(note-member 'one 2) (literal range) (app ,#'base:list ,offset ,offset)))
+    `(app ,#'base:hasheq (literal code) ,(note-member 'one 2) (literal range) (app ,#'base:list ,offset ,(note-member 'one 4))))
   (verify 'refusal->json
     `(,#'base:#%plain-lambda (one) (app ,#'base:hasheq (literal refusal) ,payload)))
   (verify 'response-envelope
@@ -3114,7 +3128,7 @@
     `(,#'base:let-values (((at) (app ,#'unsafe-struct-ref result (literal 3))))
       (app ,#'base:hasheq (literal refusal)
         (app ,#'base:hasheq (literal block_id) id (literal code) (app ,#'unsafe-struct-ref result (literal 2))
-             (literal range) (app ,#'base:list at at)))))
+             (literal range) (app ,#'base:list at ,(note-member 'result 4))))))
   (define next
     `(app loop (app ,#'unsafe-cdr remaining)
           ,(placed 'line 'line->json 'rows #'unsafe-car)

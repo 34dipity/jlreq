@@ -4164,20 +4164,32 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let args = [Name "mode";Name "paragraphs";Name "footnotes";Name "pictures";Name "tables"] in
       step env (when_ required (Local ("valid_marks",args))) prior
 
-    (** Keep break offsets as results, leaving every other error for the protocol handler. *)
+    (** Keep each in-band refusal as a result, leaving other errors for the protocol handler. *)
     let block_validation ctx env definitions =
       let blocked = exported_exception (page_module "Paragraph") "Break_inside_construct" in
       let result = {ctx with datum=Path.Pdot (Path.Pident (Ident.create_persistent "Stdlib"),"result")} in
-      match function_parts (named_binding definitions "build_block") with
-      | [input],{exp_desc=Texp_match (body,[success;refused],[],Total);_} ->
-          let scope = ("request",input) :: env in
-          read ctx scope (Measured_call ("paragraph_of_json",truth,[Name "request"])) body;
-          let paragraph = Name "paragraph" in
-          read_case result scope (case paragraph (Tag ("Ok",[paragraph]))) success;
+      match (named_binding definitions "build_block").vb_expr.exp_desc with
+      | Texp_function ([{fp_arg_label=Labelled "document";fp_kind=Tparam_pat document;_};
+                         {fp_arg_label=Nolabel;fp_kind=Tparam_pat input;_}],
+          Tfunction_body {exp_desc=Texp_match (body,[success;refused],[],Total);_}) ->
+          let scope = ("document",variable document) :: ("request",variable input) :: env in
+          read ctx scope (Measured_call ("paragraph_of_json",Name "document",[Name "request"])) body;
+          let paragraph = Name "paragraph" and style = Name "style" in
+          let field key = Project (paragraph_path "t",key,paragraph) in
+          let size = string_length (Project (model_path "shaped_text","source",field "text")) in
+          let limit key code next =
+            let count = Standard (["Array";"length"],[field key]) in
+            choose (binary ">" count (Number 4096)) (Tag ("Error",[Pair (Text code,Name "range")])) next in
+          let admitted = Tag ("Ok",[Pair (paragraph,style)]) in
+          let stops = limit "tab_stops" "compose.tab-stop-limit" admitted in
+          let checked = Let ("range",Pair (Number 0,size),limit "constructs" "compose.construct-limit" stops) in
+          read_case result scope (case (Tuple [paragraph;style]) checked) success;
           check (Option.is_none refused.c_guard);
           (match refused.c_lhs.pat_desc with
            | Tpat_exception {pat_desc=Tpat_construct (_,ctor,[point],None);_} when Uid.equal blocked ctor.cstr_uid ->
-               read result (("offset",variable point) :: scope) (Tag ("Error",[Name "offset"])) refused.c_rhs
+               let range = Pair (Name "offset",Name "offset") in
+               read result (("offset",variable point) :: scope)
+                 (Tag ("Error",[Pair (Name "break_inside_construct",range)])) refused.c_rhs
            | _ -> refuse "reader block exception differs")
       | _ -> refuse "reader block validation differs"
 
@@ -4185,7 +4197,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     let continuous_rows ctx env tag compose =
       let layout = Path.Pdot (Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Layout"),"t") in
       let result = Path.Pdot (Path.Pident (Ident.create_persistent "Stdlib"),"result") in
-      let id = Name "id" and key = Name "key" and item = Name "item" and point = Name "offset" in
+      let id = Name "id" and key = Name "key" and item = Name "item" in
       let str s = Tag ("String",[s]) and array xs = Tag ("Array",[xs]) in
       let block = Pair (Text "block_id",str id) in
       let tagger = Closure ([id;key;item],entries [block;Pair (key,item)] empty) in
@@ -4195,8 +4207,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let restore name = Pair (Text name,array (Standard (["List";"rev"],[Name name]))) in
       let finish = object_ [Pair (Text "grid",Name "grid");restore "diagnostics";restore "lines";
                             Pair (Text "spreads",array empty)] in
-      let range = Local ("json_of_range",[Pair (point,point)]) in
-      let stop = object_ [block;Pair (Text "code",str (Name "break_inside_construct"));Pair (Text "range",range)] in
+      let range = Local ("json_of_range",[Name "range"]) in
+      let stop = object_ [block;Pair (Text "code",str (Name "code"));Pair (Text "range",range)] in
       let pattern kind payload rest =
         let status = Typed_pattern (result,Tag (kind,[payload])) in
         Tag ("::",[Tuple [id;Tuple [Any;Any;status]];rest]) in
@@ -4208,7 +4220,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let recur = Local ("continuous",[Name "rows";Name "reports";Name "rest"]) in
       let pass = Let ("layout",Local ("compose_paragraph",[Name "measured"]),
         Let ("rows",group "lines" "line",Let ("reports",group "diagnostics" "diagnostic",recur))) in
-      let choices = [empty,finish;pattern "Error" point Any,object_ [Pair (Text "refusal",stop)];
+      let choices = [empty,finish;pattern "Error" (Tuple [Name "code";Name "range"]) Any,object_ [Pair (Text "refusal",stop)];
                      pattern "Ok" (Name "measured") (Name "rest"),pass] in
       read ctx local (Parameter_cases ([Name "lines";Name "diagnostics"],choices)) compose.vb_expr;
       local
@@ -4218,7 +4230,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let id = Name "id" and heading = Name "heading" and length = Name "length" in
       let mark = Name "mark" and request = Name "request" in
       let build key fields =
-        let item = Local ("build_block",[request]) in
+        let item = Measured_call ("build_block",truth,[request]) in
         Standard (["List";"map"],[Closure ([fields request],fields item);Name key]) in
       let blocks = build "paragraphs" (fun text -> Tuple [id;Tuple [heading;length;text]]) in
       let notes = build "footnotes" (fun text -> Tuple [id;mark;text]) in
@@ -4430,8 +4442,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     let paragraph_reply ctx info env project expression =
       let body = project "body" and number = project "number" in
       let check_fields = Measured_call ("measured_fields",falsehood,[body]) in
-      let parse = Measured_call ("paragraph_of_json",falsehood,[body]) in
-      let blocked = exported_exception (page_module "Paragraph") "Break_inside_construct" in
+      let parse = Measured_call ("build_block",falsehood,[body]) in
+      let result_type = Path.Pdot (Path.Pident (Ident.create_persistent "Stdlib"),"result") in
       match expression.exp_desc with
       | Texp_sequence ({exp_desc=Texp_try (initial,[handler],[]);_},
           {exp_desc=Texp_match (input,[layout;refused],[],Total);_}) ->
@@ -4447,13 +4459,11 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
            | _ -> refuse "reader paragraph diagnostic differs");
           read ctx env parse input;
           let result = Local ("json_of_layout",[Local ("compose_paragraph",[Name "measured"])]) in
-          read_case ctx env (case (Name "measured") result) layout;
-          check (Option.is_none refused.c_guard);
-          (match refused.c_lhs.pat_desc with
-           | Tpat_exception {pat_desc=Tpat_construct (_,ctor,[point],None);_} when Uid.equal blocked ctor.cstr_uid ->
-               let reply = Named_call ("refusal_response",[Labelled "offset",Name "offset"]) in
-               read ctx (("offset",variable point) :: env) reply refused.c_rhs
-           | _ -> refuse "reader paragraph exception differs")
+          let status kind fields = Typed_pattern (result_type,Tag (kind,fields)) in
+          read_case ctx env (case (status "Ok" [Name "measured"]) result) layout;
+          let fields = [Name "code";Name "range"] in
+          let reply = Local ("refusal_response",fields) in
+          read_case ctx env (case (status "Error" [Tuple fields]) reply) refused
       | _ -> refuse "reader paragraph result differs"
 
     let answer_body ctx info env definitions =
@@ -4534,23 +4544,23 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     (** Check both integer conversions, both endpoints and the echoed identity. *)
     let reply_fields ctx json_ctx info json_definitions definitions =
       paragraph_output ctx definitions;
-      let names = ["wrap";"fail";"measured_fields";"paragraph_of_json";"json_of_layout";"compose_paragraph";
+      let names = ["wrap";"fail";"measured_fields";"build_block";"json_of_layout";"compose_paragraph";
                    "refusal_response";"document_response";"document_protocol";"break_inside_construct";"json_of_range";"spec"] in
       let env = bindings_for definitions names in
       let verify = inspect ctx env definitions in
       let value = Name "value" in
       inspect json_ctx [] json_definitions "of_int"
         (Closure ([value],Tag ("Int",[Standard (["Int64";"of_int"],[value])])));
-      let first = Name "first" and last = Name "last" and offset = Name "offset" in
+      let first = Name "first" and last = Name "last" and code = Name "code" in
       let id = Name "id" and response = Name "response" and version = Name "version" in
       let integer n = member "of_int" [n] in
       let array xs = Tag ("Array",[entries xs empty]) and str x = Tag ("String",[x]) in
       let object_ xs = Tag ("Object",[entries (List.map (fun (k,v) -> Pair (Text k,v)) xs) empty]) in
       verify "json_of_range" (Closure ([Tuple [first;last]],array [integer first;integer last]));
       verify "break_inside_construct" (Text "input.break-inside-construct");
-      let range = Local ("json_of_range",[Pair (offset,offset)]) in
-      let record = object_ ["code",str (Name "break_inside_construct");"range",range] in
-      verify "refusal_response" (Named_closure ([Labelled "offset",offset],object_ ["refusal",record]));
+      let range = Local ("json_of_range",[Name "range"]) in
+      let record = object_ ["code",str code;"range",range] in
+      verify "refusal_response" (Closure ([code;Name "range"],object_ ["refusal",record]));
       let fields = object_ ["protocol",str version;"spec",str (Name "spec");"id",str id;"response",response] in
       verify "wrap" (Named_closure ([Nolabel,version;Labelled "id",id;Labelled "response",response],fields));
       answer_body ctx info env definitions

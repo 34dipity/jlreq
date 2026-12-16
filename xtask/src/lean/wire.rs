@@ -4596,6 +4596,21 @@ impl Paragraph {
             writing_mode: WritingMode::HorizontalTb,
         }
     }
+
+    #[must_use]
+    pub const fn text(&self) -> &ShapedText {
+        &self.text
+    }
+
+    #[must_use]
+    pub fn constructs(&self) -> &[Construct] {
+        &self.constructs
+    }
+
+    #[must_use]
+    pub fn tab_stops(&self) -> &[TabStop] {
+        &self.tab_stops
+    }
 }
 
 impl ParagraphBuilder {
@@ -5051,6 +5066,10 @@ fn script_placement(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     )?;
     let placement = required(tree, "crates/jlreq-core/src/pipeline/placement.rs")?;
     primitives(placement, SCRIPT_EDGES)?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/limits.rs")?,
+        COMPOSITION_LIMITS,
+    )?;
     for (side, below) in [("Subscript", "true"), ("Superscript", "false")] {
         if primitives(protocol, &SCRIPT_INPUT.replace("SIDE", side)).is_ok() {
             return model.check(&SCRIPT_POSITION.replace("BELOW", below));
@@ -5098,9 +5117,41 @@ const fn mirrored_attachment_block(paragraph: &Paragraph, line: &Line) -> BlockO
     }
 }";
 
-const SCRIPT_INPUT: &str = r#"/// The codes the protocol answers in band: the input errors a published reading makes the answer to a request, rather than a sign that the request is invalid.
-///
-/// `docs/decisions/construct-break-refusal.md` is the one such reading, and `protocol.schema.json` lists the same codes as the `refusal` response's vocabulary.
+const COMPOSITION_LIMITS: &str = r"
+impl CompositionLimits {
+    /// The default maximum number of shaped clusters.
+    pub const DEFAULT_MAX_CLUSTERS: usize = 65_536;
+    /// The default maximum number of break candidates.
+    pub const DEFAULT_MAX_BREAK_CANDIDATES: usize = 65_536;
+    /// The default maximum number of inline constructs.
+    pub const DEFAULT_MAX_CONSTRUCTS: usize = 4_096;
+    /// The default maximum number of tab stops.
+    pub const DEFAULT_MAX_TAB_STOPS: usize = 4_096;
+    /// The default maximum number of search transitions and special inspections.
+    pub const DEFAULT_MAX_SEARCH_TRANSITIONS: usize = 8_000_000;
+
+    /// The release defaults as a value usable in constants.
+    pub const DEFAULT: Self = Self {
+        clusters: Self::DEFAULT_MAX_CLUSTERS,
+        break_candidates: Self::DEFAULT_MAX_BREAK_CANDIDATES,
+        constructs: Self::DEFAULT_MAX_CONSTRUCTS,
+        tab_stops: Self::DEFAULT_MAX_TAB_STOPS,
+        search_transitions: Self::DEFAULT_MAX_SEARCH_TRANSITIONS,
+    };
+
+    #[must_use]
+    pub const fn max_constructs(self) -> usize {
+        self.constructs
+    }
+
+    #[must_use]
+    pub const fn max_tab_stops(self) -> usize {
+        self.tab_stops
+    }
+}
+";
+
+const SCRIPT_INPUT: &str = r#"/// Only a break inside a construct turns a builder error into an in-band refusal.
 pub(crate) const IN_BAND_REFUSALS: [&str; 1] = ["input.break-inside-construct"];
 
 /// What the builder's input error makes of a request: an in-band refusal when the protocol carries its code and it names a range, and an invalid request otherwise.
@@ -5121,6 +5172,26 @@ pub(crate) fn refusal_json(code: &str, range: &std::ops::Range<usize>) -> Value 
 
 fn render_input_error(error: &jlreq_core::InputError) -> String {
     format!("{}: {}", error.code(), error.message())
+}
+
+const fn paragraph_limit(constructs: usize, tab_stops: usize) -> Option<&'static str> {
+    if constructs > CompositionLimits::DEFAULT_MAX_CONSTRUCTS {
+        Some("compose.construct-limit")
+    } else if tab_stops > CompositionLimits::DEFAULT_MAX_TAB_STOPS {
+        Some("compose.tab-stop-limit")
+    } else {
+        None
+    }
+}
+
+fn admit_paragraph(paragraph: Paragraph) -> Result<Paragraph, Unanswered> {
+    if let Some(code) = paragraph_limit(paragraph.constructs().len(), paragraph.tab_stops().len()) {
+        return Err(Unanswered::Refused {
+            code,
+            range: 0..paragraph.text().source().len(),
+        });
+    }
+    Ok(paragraph)
 }
 
 /// Read a request into the paragraph and style it states, or say why it is answered with no layout.
@@ -5205,7 +5276,8 @@ pub(crate) fn parse_request(value: &Value) -> Result<(Paragraph, Style), Unanswe
     let style = request
         .get("style")
         .map_or_else(|| Ok(Style::default()), parse_style)?;
-    Ok((builder.build().map_err(|error| unanswered(&error))?, style))
+    let paragraph = builder.build().map_err(|error| unanswered(&error))?;
+    Ok((admit_paragraph(paragraph)?, style))
 }
 
 fn script_position(entry: &Map<String, Value>) -> Result<ScriptPosition, RequestError> {
@@ -5852,9 +5924,9 @@ fn typed_styles(tree: &Tree, questions: &mut [StyleQuestion<'_>]) -> Result<(), 
 }
 
 const STYLE_DISPATCH: &str = r#"use jlreq_core::{
-    Alignment, BlockExtent, Break, Cluster, ClusterRole, Construct, CoordinateTransform, Frame,
-    InlineExtent, Paragraph, Ruby, RubyKind, RubyRun, ScriptPosition, ShapedText, Size, Style,
-    TabAlignment, TabStop, Widow, WritingMode,
+    Alignment, BlockExtent, Break, Cluster, ClusterRole, CompositionLimits, Construct,
+    CoordinateTransform, Frame, InlineExtent, Paragraph, Ruby, RubyKind, RubyRun, ScriptPosition,
+    ShapedText, Size, Style, TabAlignment, TabStop, Widow, WritingMode,
     style::{
         AdjustmentPreference, AmbiguousContext, ExpansionOrder, GroupRubyDistribution,
         GroupedNumeralBeforeWestern, GroupedNumeralQualification, HangingPunctuation,

@@ -824,11 +824,13 @@ continuousResult recur (grid,rows,notes,key,rest) [(failure,bad),(refusal,stop),
   errorBody <- unguarded bad
   expectRead "composition error" errorBody (Primitive "GHC.Internal.Data.Either.Left"
     [Primitive "Data.Text.Show.unpack" [message]])
-  point <- constructorField "GHC.Internal.Data.Either.Right" refusal >>=
-    constructorField "Model.Refusal" >>= pageVariable
+  fields <- constructorField "GHC.Internal.Data.Either.Right" refusal >>= modelPattern "Refusal"
+  (reason,point) <- case fields of
+    [code,range] -> (,) <$> pageVariable code <*> pageVariable range
+    _ -> Left "expected a refusal code and range"
   refusalBody <- unguarded stop
   let record = replyObject [("block_id",protocolTerm "StringValue" [key]),
-        ("code",protocolTerm "StringValue" [Message "input.break-inside-construct"]),
+        ("code",protocolTerm "StringValue" [reason]),
         ("range",protocolTerm "rangeJson" [point])]
   expectRead "document refusal" refusalBody (Primitive "GHC.Internal.Data.Either.Right"
     [replyObject [("refusal",record)]])
@@ -1903,8 +1905,8 @@ replyEnvelope group = do
   encodeRange range
   alternatives <- replyEquation group "responseJson" "Refusal" 2
   case alternatives of
-    ([offset],response) -> do
-      let code = string (Message "input.break-inside-construct")
+    ([reason,offset],response) -> do
+      let code = string reason
           content = replyObject [("code",code),("range",protocolTerm "rangeJson" [offset])]
       expectRead "refusal body" response (replyObject [("refusal",content)])
     _ -> Left "expected one refused range"
@@ -2129,9 +2131,19 @@ searchCalls group search request atoms = do
   draw <- namedOuter group key "renderLines"
   case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == key] of
     [[L _ Match {m_grhss=GRHSs {grhssGRHSs=branches}}]]
-      | [_,L _ (GRHS _ [L _ (BodyStmt _ empty _ _)] blank),
+      | [_,L _ (GRHS _ [L _ (BodyStmt _ tooManyConstructs _ _)] constructError),
+          L _ (GRHS _ [L _ (BodyStmt _ tooManyStops _ _)] stopError),
+          L _ (GRHS _ [L _ (BodyStmt _ empty _ _)] blank),
           L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] action)] <- NonEmpty.toList branches
       , refers "GHC.Internal.Base.otherwise" fallback -> do
+          end <- namedOuter group key "end"
+          let limitTest field = comparisonTerm ">" [pageLength (modelTerm field [request]),Decimal "4096"]
+              whole = modelTerm "Range" [Decimal "0",variable end]
+              refuse code = Primitive "GHC.Internal.Data.Either.Right" [modelTerm "Refusal" [Message code,whole]]
+          expectRead "construct count" tooManyConstructs (limitTest "requestConstructs")
+          expectRead "construct limit" constructError (refuse "compose.construct-limit")
+          expectRead "tab stop count" tooManyStops (limitTest "requestTabStops")
+          expectRead "tab stop limit" stopError (refuse "compose.tab-stop-limit")
           expectRead "empty layout test" empty (pageNull atoms)
           expectRead "empty layout" blank (Primitive "GHC.Internal.Data.Either.Right"
             [modelTerm "Layout" [emptyListTerm,emptyListTerm]])
@@ -2232,7 +2244,7 @@ refusalChecks group = do
             _ -> Left "a single refused break must suffice"
           point <- pageVariable headPat
           expectRead "refusal guard" source (variable offsets)
-          let refusal = modelTerm "Refusal" [modelTerm "Range" [point,point]]
+          let refusal = modelTerm "Refusal" [Message "input.break-inside-construct",modelTerm "Range" [point,point]]
           expectRead "refused range" response (Primitive "GHC.Internal.Data.Either.Right" [refusal])
           inputAtoms <- bindingBody group atoms
           expectRead "refusal atoms" inputAtoms (Primitive "Normalize.normalize" [variable request])
@@ -5414,7 +5426,7 @@ extractClassification modelGroup summaries = do
   liftIO (putStrLn "tcyConsumers\tchecked")
   liftIO (putStrLn "classConsumers\tchecked")
 
--- | Apply the pair rule to the archived input before isolating the cost transformation.
+-- | Align the pair rule and refusal guards before isolating the cost transformation.
 pairContext :: SourceBytes.ByteString -> Either String SourceBytes.ByteString
 pairContext archived = do
   let original = lines (SourceBytes.unpack archived)
@@ -5422,6 +5434,7 @@ pairContext archived = do
         [ ("module Core (layout, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, bodyDepth, lineCost, slice) where",["module Core (layout, layoutValidated, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, bodyDepth, lineCost, slice, pairedEdges) where"])
         , ("  | splitPair = Left (EngineError \"a shaped boundary splits an Appendix A pair\")",["  | splitPair = Left (EngineError \"a shaped boundary splits an Appendix A pair\")","  | otherwise = layoutValidated req","  where","    splitPair = any (or . pairedEdges) (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation _ -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])","","layoutValidated :: Request -> Either EngineError Response","layoutValidated req"])
         , ("    splitPair = any shapedPairSplit (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation _ -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])",[])
+        , ("  | refused:_ <- refusals = Right (Refusal (Range refused refused))",["  | refused:_ <- refusals = Right (Refusal \"input.break-inside-construct\" (Range refused refused))","  | length (requestConstructs req) > 4096 = Right (Refusal \"compose.construct-limit\" (Range 0 end))","  | length (requestTabStops req) > 4096 = Right (Refusal \"compose.tab-stop-limit\" (Range 0 end))"])
         , ("shapedPairSplit :: ShapedText -> Bool",["pairedEdges :: ShapedText -> [Bool]"])
         , ("shapedPairSplit shape = any splits (zip texts (drop 1 texts))",["pairedEdges shape = map splits (zip texts (drop 1 texts))"])
         ]
