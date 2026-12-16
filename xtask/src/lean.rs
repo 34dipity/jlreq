@@ -4463,6 +4463,72 @@ mod tests {
     }
 
     #[test]
+    fn expansion_depends_on_permission_kind_role_and_table_stage() {
+        line_rejects(&[
+            (
+                "crates/jlreq-core/src/pipeline/adjustment.rs",
+                &[
+                    (
+                        "if before_class == 27 && after_class == 13 {",
+                        "if before_class == 27 || after_class == 13 {",
+                    ),
+                    (
+                        "before_character.is_some_and(|character| character.is_ascii_digit())",
+                        "before_character.is_none_or(|character| character.is_ascii_digit())",
+                    ),
+                    ("if character == Some('々')", "if character != Some('々')"),
+                    (
+                        "(_, crate::spec::PROLONGED_SOUND_MARK) => 16",
+                        "(_, crate::spec::PROLONGED_SOUND_MARK) => 10",
+                    ),
+                    (
+                        "if character.is_some_and(crate::spec::is_hiragana)",
+                        "if character.is_none_or(crate::spec::is_hiragana)",
+                    ),
+                    (
+                        "&& cl_08_same_kind(style, before_character, after_character)",
+                        "&& !cl_08_same_kind(style, before_character, after_character)",
+                    ),
+                    (
+                        "&& style.expansion_order() == ExpansionOrder::Implementation",
+                        "&& style.expansion_order() != ExpansionOrder::Implementation",
+                    ),
+                    (
+                        "bounded: Some((cap, cell.stage))",
+                        "bounded: Some((cap, 4))",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Appendix.lean",
+                &[(
+                    "let third := Adjustment.move 0 2 3 false",
+                    "let third := Adjustment.move 0 4 3 false",
+                )],
+            ),
+            (
+                "proofs/lean/Jlreq/Occurrence.lean",
+                &[
+                    (
+                        "key = 0x3005 ∧ (level = .veryLoose ∨ policy ≠ .prohibited) then 19",
+                        "key = 0x3005 ∧ (level = .veryLoose ∧ policy ≠ .prohibited) then 19",
+                    ),
+                    ("if c = 10 then 16", "if c = 10 then 10"),
+                    (
+                        "if c = 11 then (if hiragana then 15 else 16)",
+                        "if c = 11 then (if hiragana then 16 else 15)",
+                    ),
+                    ("0x30 ≤ x ∧ x < 0x3A", "0x30 ≤ x ∧ x < 0x39"),
+                    (
+                        "b = 27 ∧ western then .residual",
+                        "b = 27 ∧ western then .blank",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn line_breaks_reject_different_occurrences_and_table_exceptions() {
         line_rejects(&[
             (

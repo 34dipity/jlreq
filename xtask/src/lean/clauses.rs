@@ -3979,6 +3979,59 @@ mod tests {
     }
 
     #[test]
+    fn expansion_notes_require_the_exceptions_in_both_languages() {
+        let (original, entries) = published();
+        for (address, en, ja) in [
+            (
+                "E.2#1",
+                "IDEOGRAPHIC ITERATION MARK \"々\" is allowed to appear at the head of a line or that of inline cutting note",
+                "行頭又は割注行頭に配置することを許容する場合",
+            ),
+            (
+                "E.2#2",
+                "prolonged sound mark (cl-10) is allowed to appear at the line head or that of inline cutting note",
+                "片仮名（cl-16）の文字クラスに含める",
+            ),
+            (
+                "E.2#3",
+                "depending on the script type of the character",
+                "小書きの平仮名は平仮名（cl-15）の文字クラスに含め",
+            ),
+            (
+                "E.2#4",
+                "inseparable characters (cl-08) which are of different kinds",
+                "別の種類の文字の場合",
+            ),
+            (
+                "E.2#10",
+                "symbol of a quantity or a European numeral",
+                "量を示す記号（量記号）又はアラビア数字の場合",
+            ),
+            (
+                "E.2#11",
+                "alternative way to give a fourth order opportunity",
+                "優先順位が第4段階の文字サイズ比で均等に空ける処理は可とする方法もある",
+            ),
+        ] {
+            for (language, phrase) in [en, ja].into_iter().enumerate() {
+                let mut changed = original.clone();
+                let wording = changed
+                    .get_mut(address)
+                    .and_then(|pair| pair.get_mut(language))
+                    .expect("published note");
+                assert!(wording.contains(phrase), "{address} lacks {phrase}");
+                *wording = wording.replace(phrase, "deleted");
+                assert!(
+                    compare(&changed, &entries)
+                        .iter()
+                        .any(|line| line.contains(address)),
+                    "accepted {address} without {phrase}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn changing_the_premises_invalidates_the_corresponding_rule() {
         let (original, entries) = published();
         for &(section, locale, from, to) in REWRITES {
