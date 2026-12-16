@@ -29,6 +29,140 @@ fn fonts() -> Result<FontLibrary, FixtureError> {
 }
 
 #[test]
+fn parallel_area_replay_preserves_fractional_cells_and_the_chosen_edge() -> Result<(), FixtureError>
+{
+    use WritingMode::{HorizontalTb, VerticalRl};
+    use jlreq::{
+        ParallelNoteArea,
+        ParallelNoteEdge::{Foot, ForeEdge, Head, Right},
+    };
+    let fonts = fonts()?;
+    let document = DocumentBuilder::new("甲\n乙").build()?;
+    for (edge, name, mode, first, second) in [
+        (Head, "head", VerticalRl, (0, 1064), (0, 1064)),
+        (Foot, "foot", VerticalRl, (0, 0), (0, 0)),
+        (Right, "right", HorizontalTb, (0, 0), (0, 0)),
+        (ForeEdge, "fore-edge", HorizontalTb, (0, 0), (1064, 0)),
+    ] {
+        let area = ParallelNoteArea::try_new(edge, 5.125, 3)?
+            .with_clearance(1.25)?
+            .with_gaps(1.5, Some(2.75))?;
+        let area = if mode == VerticalRl {
+            area.by_spread()?
+        } else {
+            area
+        };
+        let page = PageFormat::try_new(8.0, 2, 1, 1)?.with_parallel_area(area)?;
+        ensure_eq!(page.parallel_area(), Some(area));
+        ensure_eq!(area.edge(), edge);
+        ensure_eq!(area.characters_per_line(), 3);
+        let options = LayoutOptions::for_pages(page);
+        ensure_eq!(options.writing_mode(), mode);
+        ensure_eq!(options.line_extent().to_bits(), 16.0_f32.to_bits());
+        let size = if mode == VerticalRl {
+            (512, 2088)
+        } else {
+            (2088, 512)
+        };
+        ensure_eq!(page.bounds(mode).as_26_6(), (0, 0, size.0, size.1));
+        let layout = jlreq::layout_document(&document, &fonts, options.clone())?;
+        let points = layout
+            .lines()
+            .iter()
+            .map(|line| {
+                let (x, y, _, _) = line.bounds().as_26_6();
+                (x, y)
+            })
+            .collect::<Vec<_>>();
+        ensure_eq!(points, [first, second]);
+        let saved = jlreq::replay::write(&document, &options, &fonts);
+        ensure!(saved.contains(&format!("parallel-edge={name} ")));
+        for field in [
+            "parallel-cell=328",
+            "parallel-characters=3",
+            "parallel-line-gap=96",
+            "parallel-note-gap=176",
+            "parallel-clearance=80",
+        ] {
+            ensure!(saved.contains(field));
+        }
+        ensure_eq!(
+            saved.contains("parallel-adjustment=spread"),
+            mode == VerticalRl
+        );
+        let bundle = jlreq::replay::read(&saved)?;
+        ensure_eq!(bundle.options(), &options);
+        ensure_eq!(bundle.replay(&fonts)?, layout);
+        ensure_eq!(
+            jlreq::replay::write(bundle.document(), bundle.options(), &fonts),
+            saved
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn parallel_area_defaults_survive_replay_and_reject_conflicting_writing_modes()
+-> Result<(), FixtureError> {
+    use jlreq::{ParallelNoteArea, ParallelNoteEdge::Head};
+    let fonts = fonts()?;
+    let body = DocumentBuilder::new("あ").build()?;
+    let head = ParallelNoteArea::try_new(Head, 5.0, 3)?;
+    let base = PageFormat::try_new(8.0, 2, 1, 1)?;
+    ensure_eq!(base.parallel_area(), None);
+    let page = base.with_parallel_area(head)?;
+    let options = LayoutOptions::for_pages(page).with_line_gap(1.5)?;
+    ensure_eq!(
+        options.page_format().and_then(PageFormat::parallel_area),
+        Some(head)
+    );
+    let saved = jlreq::replay::write(&body, &options, &fonts);
+    ensure!(!saved.contains("parallel-clearance="));
+    ensure_eq!(jlreq::replay::read(&saved)?.options(), &options);
+    let horizontal = options.with_writing_mode(WritingMode::HorizontalTb);
+    ensure!(jlreq::layout_document(&body, &fonts, horizontal).is_err());
+    ensure!(ParallelNoteArea::try_new(Head, f32::NAN, 3).is_err());
+    ensure!(ParallelNoteArea::try_new(Head, 6.0, 0).is_err());
+    ensure!(head.with_clearance(-0.25).is_err());
+    ensure!(head.with_gaps(0.0, Some(f32::INFINITY)).is_err());
+    ensure!(
+        base.with_parallel_area(ParallelNoteArea::try_new(Head, 8.0, 3)?)
+            .is_err()
+    );
+    ensure!(
+        base.with_parallel_area(ParallelNoteArea::try_new(Head, 5.0, 2_000_000)?)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn parallel_area_replay_requires_a_complete_compatible_page_grid() {
+    let page = "characters-per-line=2 lines-per-column=3 columns=1 column-gap=0";
+    let prefix = format!("jlreq.replay/2\ntext \"あ\"\noption font-size=512 {page}");
+    let side = "parallel-edge=right parallel-cell=320 parallel-characters=3";
+    let valid = format!("{prefix} {side}\n");
+    assert!(jlreq::replay::read(&valid).is_ok());
+    for bad in [
+        valid.replace(page, "line-extent=1024"),
+        valid.replace("replay/2", "replay/1"),
+        valid.replace("parallel-edge=right", ""),
+        valid.replace("right", "left"),
+        valid.replace("parallel-cell=320", ""),
+        valid.replace("parallel-characters=3", ""),
+        valid.replace("parallel-cell=320", "parallel-cell=512"),
+        format!("{prefix} {side} writing-mode=vertical-rl"),
+        format!("{prefix} {side} parallel-adjustment=spread"),
+        format!("{prefix} {side} parallel-adjustment=column"),
+        format!("{prefix} {side} parallel-line-gap=-1"),
+        format!("{prefix} {side} parallel-note-gap=536870849"),
+        format!("{prefix} parallel-clearance=0"),
+    ] {
+        assert!(jlreq::replay::read(&bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureError> {
     let grid = PageFormat::try_new(8.0, 19, 40, 2)?.with_gaps(4.0, 16.0)?;
     let options = LayoutOptions::for_pages(grid);

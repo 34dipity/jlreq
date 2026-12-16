@@ -7062,6 +7062,70 @@ mod tests {
     }
 
     #[test]
+    fn saved_parallel_areas_retain_units_edges_and_spread_selection() {
+        let area = "crates/jlreq-core/src/region/grid/parallel/area.rs";
+        let page = "crates/jlreq/src/pages/parallel.rs";
+        let options = "crates/jlreq/src/options.rs";
+        let replay = "crates/jlreq/src/replay.rs";
+        let saved = "crates/jlreq/src/replay/parallel.rs";
+        grid_rejects(&[
+            (area, "Self::Head => \"head\"", "Self::Head => \"foot\""),
+            (
+                area,
+                "Self::ForeEdge => \"fore-edge\"",
+                "Self::ForeEdge => \"right\"",
+            ),
+            (page, ".div_euclid(self.core.cell())", ".div_euclid(1)"),
+            (
+                page,
+                "self.grid.with_parallel_area(area.core)?",
+                "self.grid",
+            ),
+            (page, "self.checked()", "Ok(self)"),
+            (
+                options,
+                "options.writing_mode = area.writing_mode();",
+                "options.writing_mode = WritingMode::HorizontalTb;",
+            ),
+            (
+                options,
+                "area.writing_mode() != self.writing_mode",
+                "area.writing_mode() == self.writing_mode",
+            ),
+            (replay, "parallel::write(out, area);", ""),
+            (replay, "parallel::present(fields)", "false"),
+            (replay, "parallel::read(fields, grid)?", "grid"),
+            (
+                replay,
+                "ParallelCharacters => \"parallel-characters\"",
+                "ParallelCharacters => \"note-length\"",
+            ),
+            (
+                saved,
+                "Some(\"spread\") => area.by_spread()?",
+                "Some(\"spread\") => area",
+            ),
+            (
+                saved,
+                "raw_block_extent(core.note_gap())",
+                "raw_block_extent(core.line_gap())",
+            ),
+            (
+                saved,
+                "Key::ParallelCell, core.cell()",
+                "Key::ParallelCell, 1",
+            ),
+            (
+                saved,
+                "if let Some(gap) = fields.get(Key::ParallelClearance)",
+                "if let Some(gap) = fields.get(Key::ParallelNoteGap)",
+            ),
+            (MODEL, "measure / noteCell", "measure / (noteCell + 1)"),
+            (MODEL, "vertical == expected", "vertical != expected"),
+        ]);
+    }
+
+    #[test]
     fn parallel_note_positions_share_the_block_extent_and_keep_the_reference_edge() {
         let band = "crates/jlreq-core/src/region/grid/parallel/area/placement.rs";
         grid_rejects(&[
