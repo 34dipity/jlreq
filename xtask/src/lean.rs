@@ -5730,6 +5730,81 @@ mod tests {
     }
 
     #[test]
+    fn note_inputs_keep_the_ordered_references_and_whole_cell_measure() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/axis.rs",
+                &[
+                    ("checked_rem(cell.units)?", "checked_div(cell.units)?"),
+                    (
+                        "if !cell.is_positive() || cell > self {",
+                        "if !cell.is_positive() || cell >= self {",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/region/grid.rs",
+                &[
+                    (
+                        "self.line_extent.whole_cells(cell)",
+                        "cell.whole_cells(cell)",
+                    ),
+                    (
+                        "parallel_area(self) -> Option<ParallelNoteArea> {\n        self.parallel",
+                        "parallel_area(self) -> Option<ParallelNoteArea> {\n        None",
+                    ),
+                    (
+                        "pub const fn line_extent(self) -> InlineExtent {\n        self.line_extent",
+                        "pub const fn line_extent(self) -> InlineExtent {\n        InlineExtent::zero()",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/parallel/area.rs",
+                &[
+                    (
+                        "cell(self) -> i32 {\n        self.cell",
+                        "cell(self) -> i32 {\n        1",
+                    ),
+                    (
+                        "line_extent(self) -> InlineExtent {\n        self.line_extent",
+                        "line_extent(self) -> InlineExtent {\n        InlineExtent::zero()",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "for item in document_items(document, \"notes\", \"invalid notes\")? {",
+                        "for item in document_items(document, \"notes\", \"invalid notes\")?.iter().rev() {",
+                    ),
+                    (
+                        ".filter(|_| side == (mode == \"vertical-rl\"))",
+                        ".filter(|_| side != (mode == \"vertical-rl\"))",
+                    ),
+                    (
+                        "parallel_measure(area, cell).ok_or",
+                        "parallel_measure(area, grid.line_extent()).ok_or",
+                    ),
+                    (
+                        "grid.footnote_measure(cell)",
+                        "grid.footnote_measure(grid.line_extent())",
+                    ),
+                    (
+                        "let byte = offset(anchor.get(\"offset\"), \"anchor offset\")?;",
+                        "let byte = 0;",
+                    ),
+                    (
+                        "non_empty_string(measured.get(\"source\"), \"footnote source\")?;",
+                        "string(measured.get(\"source\"), \"footnote source\")?;",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

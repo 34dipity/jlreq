@@ -4258,6 +4258,57 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_document_notes_require_the_band_and_measure_the_complete_source() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-note-inputs").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(max 1 (measure - inset)) block",
+                "(max 1 (measure + inset)) block",
+            ),
+            (
+                "area note) (items \"notes\")",
+                "area note) (items \"tables\")",
+            ),
+            (
+                "let footnotes = List.map (fun note ->",
+                "let footnotes = List.rev_map (fun note ->",
+            ),
+            (
+                "side <> String.equal mode \"vertical-rl\"",
+                "side = String.equal mode \"vertical-rl\"",
+            ),
+            ("| Some band -> Some band", "| Some _ -> None"),
+            (" -> em <> cell) area", " -> em = cell) area"),
+            ("let byte = anchor_offset anchor in", "let byte = 0L in"),
+            ("measure mod cell)", "measure mod 1)"),
+            (
+                "if source_end = 0 then fail \"line %d: %s\" number invalid",
+                "if source_end < 0 then fail \"line %d: %s\" number invalid",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified note inputs");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -6877,6 +6928,74 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked response bytes");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_document_notes_preserve_references_and_complete_cells() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-note-inputs").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/model.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(max 1 (- measure inset)) line check-style",
+                "(max 1 (+ measure inset)) line check-style",
+            ),
+            ("(items 'notes)", "(items 'tables)"),
+            (
+                "(parse-note item grid line check-style)",
+                "(parse-note item #f line check-style)",
+            ),
+            (
+                "(and parallel? grid (page-grid-band grid))",
+                "(and grid (page-grid-band grid))",
+            ),
+            (
+                "(if side? 'vertical-rl 'horizontal-tb)",
+                "(if side? 'horizontal-tb 'vertical-rl)",
+            ),
+            (
+                "(want-offset \"offset\" (require-field anchor 'offset))\n              text",
+                "0\n              text",
+            ),
+            (
+                "(not (= (parallel-area-em area) em))",
+                "(= (parallel-area-em area) em)",
+            ),
+            (
+                "(zero? (vector-length (paragraph-clusters (measured-block-text block))))",
+                "(positive? (vector-length (paragraph-clusters (measured-block-text block))))",
+            ),
+            (
+                "(measured-note block target index inset parallel?)",
+                "(measured-note block target inset index parallel?)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked note inputs");
             assert!(
                 failure
                     .to_string()
