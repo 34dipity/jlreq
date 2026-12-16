@@ -3128,6 +3128,53 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_documents_select_one_measure_before_reading_the_blocks() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-document-measure").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("document");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(lookup \"page\" document, lookup \"line_extent\" document)",
+                "(lookup \"page\" document, lookup \"blocks\" document)",
+            ),
+            (
+                "\"invalid line_extent\" (positive extent)",
+                "\"unexpected width\" (positive extent)",
+            ),
+            (
+                "required \"blocks\" (array Right) document",
+                "required \"tables\" (array Right) document",
+            ),
+            (
+                "traverse (measuredBlock explain mode measure) blocks",
+                "traverse (measuredBlock explain mode 1) blocks",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes())
+                .expect("change page reader");
+            assert!(
+                extract("json")
+                    .expect_err("unverified document measure")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore page reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_page_geometry_tracks_the_two_axes_paragraph_limits_and_running_heads() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-page-geometry").expect("fixture");

@@ -4906,6 +4906,54 @@ mod tests {
     }
 
     #[test]
+    fn document_fields_select_one_grid_or_line_extent_before_the_first_block() {
+        wire_rejects(&[
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "rustFrameConflict (page extent : Bool) : Bool := page == extent",
+                        "rustFrameConflict (page extent : Bool) : Bool := page != extent",
+                    ),
+                    (
+                        "if !documentKeys request then",
+                        "if documentKeys request then",
+                    ),
+                    (
+                        "if savedMeasure reader .dimension width then",
+                        "if savedMeasure reader .extent width then",
+                    ),
+                    (
+                        "let .array blocks := noteField \"blocks\" request",
+                        "let .array blocks := noteField \"notes\" request",
+                    ),
+                    (
+                        "recordedRun reader (frameAnswer reader next)",
+                        "recordedRun reader (frameAnswer .spec next)",
+                    ),
+                    (
+                        "next line id (.document request frame)",
+                        "next line id (.paragraph request)",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "document.contains_key(\"page\") == document.contains_key(\"line_extent\")",
+                        "document.contains_key(\"page\") != document.contains_key(\"line_extent\")",
+                    ),
+                    (
+                        ".map(|item| paragraph_block(item, mode, measure))",
+                        ".map(|item| paragraph_block(item, mode, 1))",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_page_constructor_reads_the_six_fields_before_references() {
         wire_rejects(&[(
             "crates/jlreq-conformance/src/validation.rs",

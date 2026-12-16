@@ -3364,6 +3364,52 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_documents_select_one_measure_before_reading_the_blocks() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-document-measure").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("document");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "Json.has \"page\" body, Json.has \"line_extent\" body",
+                "Json.has \"page\" body, Json.has \"blocks\" body",
+            ),
+            (
+                "if extent <= 0 then fail \"invalid line extent\"",
+                "if extent < 0 then fail \"invalid line extent\"",
+            ),
+            (
+                "array_field \"document\" body \"blocks\"",
+                "array_field \"document\" body \"notes\"",
+            ),
+            (
+                "List.map (document_block number mode measure) blocks",
+                "List.map (document_block number mode 0) blocks",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes())
+                .expect("change page reader");
+            assert!(
+                extract("json")
+                    .expect_err("unverified document measure")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
     #[ignore = "requires the pinned OCaml compiler and Lean"]
     fn typed_page_geometry_preserves_the_axes_line_limits_and_running_heads() {
         let root = shared::workspace_root().expect("workspace");
@@ -4885,6 +4931,57 @@ mod tests {
                 "(fail-input \"line ~a: ~a\" line \"unknown\"))])\n        (read))",
             ),
         ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_documents_select_one_measure_before_reading_the_blocks() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-document-measure").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/model.rkt");
+        let source = fs::read_to_string(&file).expect("grid");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(equal? (hash-has-key? request 'page) (hash-has-key? request 'line_extent))",
+                "(equal? (hash-has-key? request 'page) (hash-has-key? request 'blocks))",
+            ),
+            (
+                "(want-positive \"line_extent\" (require-field request 'line_extent))",
+                "(want-positive \"line_extent\" (require-field request 'page))",
+            ),
+            (
+                "(eq? name 'blocks) (require-field request name)",
+                "(eq? name 'notes) (require-field request name)",
+            ),
+            (
+                "(parse-block value (symbol->string mode) measure line check-style)",
+                "(parse-block value (symbol->string mode) 1 line check-style)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked document measure");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore grid");
+        assert_eq!(extract("json").expect("restored decoder"), original);
     }
 
     #[test]
