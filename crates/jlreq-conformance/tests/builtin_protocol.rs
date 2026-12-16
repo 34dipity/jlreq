@@ -3087,8 +3087,11 @@ fn wire_document_restarts_tab_stops_at_mandatory_breaks_inside_groups() -> io::R
         refused["request"]["writing_mode"] = json!("vertical-rl");
         let input = format!("{refused}\n{success}\n");
         let output = document_exchange("grouped-tab-stop", input.as_bytes())?;
-        assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-        assert!(output.stderr.is_empty());
+        if output.status.code() != Some(0) || !output.stderr.is_empty() {
+            return Err(io::Error::other(format!(
+                "expected clean exit, got {output:?}"
+            )));
+        }
         let responses = utf8(&output.stdout)
             .lines()
             .map(parse_json)
@@ -3097,12 +3100,14 @@ fn wire_document_restarts_tab_stops_at_mandatory_breaks_inside_groups() -> io::R
             return Err(io::Error::other("expected a refusal and a layout"));
         };
         let refusal = &first["response"]["refusal"];
-        assert_eq!(refusal["code"], "input.break-inside-construct");
-        assert_eq!(refusal["range"], json!([2, 2]));
-        assert_eq!(
-            second["response"]["lines"].as_array().map(Vec::len),
-            Some(2)
-        );
+        if refusal["code"] != "input.break-inside-construct"
+            || refusal["range"] != json!([2, 2])
+            || second["response"]["lines"].as_array().map(Vec::len) != Some(2)
+        {
+            return Err(io::Error::other(format!(
+                "unexpected responses {responses:?}"
+            )));
+        }
     }
     Ok(())
 }
