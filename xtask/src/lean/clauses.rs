@@ -3808,6 +3808,64 @@ mod tests {
     }
 
     #[test]
+    fn line_break_occurrences_must_keep_each_bilingual_note() {
+        let (original, entries) = published();
+        for (address, en, ja) in [
+            (
+                "B.2#15",
+                "If it were allowed, the character shall be treated as part of the katakana (cl-16) class",
+                "長音記号（cl-10）は，片仮名（cl-16）に含ませる",
+            ),
+            (
+                "B.2#16",
+                "HIRAGANA LETTER SMALL * shall be treated as part of the hiragana (cl-15) class",
+                "片仮名の“小書きの仮名”は片仮名（cl-16）に含める",
+            ),
+            (
+                "C.2#4",
+                "full-width ideographic space (cl-14) can be used",
+                "和字間隔（cl-14）を配置して処理する方法がある",
+            ),
+            (
+                "C.2#5",
+                "VERTICAL KANA REPEAT WITH VOICED SOUND MARK UPPER HALF",
+                "後ろにくの字点下[〵]",
+            ),
+            (
+                "C.2#9",
+                "no line break opportunity between preceding grouped numerals (cl-24) and trailing postfixed abbreviations (cl-13)",
+                "パーセント記号[％] (PERCENT SIGN)は，漢字等（cl-19）の文字クラスに含める",
+            ),
+            (
+                "C.2#10",
+                "and the other is not to",
+                "分割不可とする方法とがある",
+            ),
+            (
+                "C.2#11",
+                "a symbol of a quantity or a European numeral",
+                "量を示す記号（量記号）又はアラビア数字",
+            ),
+        ] {
+            for (language, phrase) in [en, ja].into_iter().enumerate() {
+                let mut changed = original.clone();
+                let wording = changed
+                    .get_mut(address)
+                    .and_then(|pair| pair.get_mut(language))
+                    .expect("published note");
+                assert!(wording.contains(phrase), "{address} lacks {phrase}");
+                *wording = wording.replace(phrase, "deleted");
+                assert!(
+                    compare(&changed, &entries)
+                        .iter()
+                        .any(|line| line.contains(address)),
+                    "accepted {address} without {phrase}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn changing_the_premises_invalidates_the_corresponding_rule() {
         let (original, entries) = published();
         for &(section, locale, from, to) in REWRITES {

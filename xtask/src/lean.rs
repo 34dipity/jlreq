@@ -4387,6 +4387,111 @@ mod tests {
         }
     }
 
+    fn line_rejects(changes: &[(&str, &[(&str, &str)])]) {
+        let root = workspace_root().expect("workspace");
+        let files = [
+            "crates/jlreq-core/src/pipeline/placement.rs",
+            "proofs/lean/Jlreq/LineComposition.lean",
+            "proofs/lean/Jlreq/Appendix.lean",
+            "crates/jlreq-core/src/pipeline/adjustment.rs",
+        ];
+        let mut input = tree(
+            files
+                .into_iter()
+                .map(|path| {
+                    let source = std::fs::read_to_string(root.join(path)).expect("line source");
+                    (path, source)
+                })
+                .collect(),
+        );
+        let rejects = |source: &Tree| {
+            super::rust_findings(source, &[], &BTreeMap::new())
+                .iter()
+                .any(|message| message.contains("Jlreq.Occurrence:"))
+        };
+        assert!(!rejects(&input));
+        for &(file, edits) in changes {
+            let original = input.text(file).expect("source").to_owned();
+            for &(before, after) in edits {
+                assert_eq!(original.matches(before).count(), 1, "{before}");
+                input
+                    .texts
+                    .insert(file.to_owned(), original.replace(before, after));
+                assert!(rejects(&input), "accepted {after}");
+            }
+            input.texts.insert(file.to_owned(), original);
+        }
+    }
+
+    #[test]
+    fn line_breaks_reject_different_occurrences_and_table_exceptions() {
+        line_rejects(&[
+            (
+                "crates/jlreq-core/src/pipeline/placement.rs",
+                &[
+                    (
+                        "if common_prohibition(raw_before, raw_after)",
+                        "if !common_prohibition(raw_before, raw_after)",
+                    ),
+                    (
+                        "if c_3_relaxes_boundary(style, pair, characters)",
+                        "if !c_3_relaxes_boundary(style, pair, characters)",
+                    ),
+                    ("if cell.prohibited {", "if !cell.prohibited {"),
+                    (
+                        "!inseparable_member_pair(before_character, after_character)",
+                        "inseparable_member_pair(before_character, after_character)",
+                    ),
+                    (
+                        "(Some('〳' | '〴'), Some('〵'))",
+                        "(Some('〳'), Some('〵'))",
+                    ),
+                    (
+                        "style.grouped_numeral_before_western() == GroupedNumeralBeforeWestern::Breakable",
+                        "style.grouped_numeral_before_western() != GroupedNumeralBeforeWestern::Breakable",
+                    ),
+                    (
+                        "before_role != Some(ClusterRole::QuantitySymbol)",
+                        "before_role == Some(ClusterRole::QuantitySymbol)",
+                    ),
+                    (
+                        "!before_character.is_some_and(|character| character.is_ascii_digit())",
+                        "!before_character.is_some_and(|character| character.is_ascii_alphabetic())",
+                    ),
+                    (
+                        "style.inseparable_kind() == InseparableKind::MarkFamily",
+                        "style.inseparable_kind() != InseparableKind::MarkFamily",
+                    ),
+                    (
+                        "&& style.kinsoku_level() != KinsokuLevel::VeryStrict\n    {\n        if class == 10",
+                        "&& style.kinsoku_level() == KinsokuLevel::VeryStrict\n    {\n        if class == 10",
+                    ),
+                    (
+                        "either_member(crate::spec::POSTFIXED_ABBREVIATION, &['%', '％'])",
+                        "either_member(crate::spec::POSTFIXED_ABBREVIATION, &['%'])",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/LineComposition.lean",
+                &[
+                    ("(0x3034, 0x3035)", "(0x3034, 0x3034)"),
+                    ("x < 0x3A", "x ≤ 0x3A"),
+                    ("24, 27 => grouped", "24, 27 => !grouped"),
+                    ("27, 13 => !quantity", "27, 13 => quantity"),
+                    (
+                        "if cell = .joined then false",
+                        "if cell = .joined then true",
+                    ),
+                    (
+                        "else if exception level matrix false",
+                        "else if !exception level matrix false",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
     #[test]
     fn tab_signs_reject_inclusive_ends_and_forgotten_outer_lanes() {
         let root = workspace_root().expect("workspace");
