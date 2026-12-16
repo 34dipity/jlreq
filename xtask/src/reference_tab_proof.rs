@@ -944,7 +944,7 @@ fn prepare_source_refusal(root: &Path) -> io::Result<()> {
     )))
 }
 
-const SOURCE_REFUSALS: [(&str, &str, &str, &str); 62] = [
+const SOURCE_REFUSALS: [(&str, &str, &str, &str); 63] = [
     (
         "engines/racket/compose.rkt",
         "place para style items first last found origin block-origin body-depth",
@@ -1244,6 +1244,12 @@ const SOURCE_REFUSALS: [(&str, &str, &str, &str); 62] = [
         "(define-type Frame (U 'full-em 'proportional 'half-em))",
         "(define-type Frame (U 'full-em 'proportional 'half-em 'quarter-em))",
         "ruby model constructor domain differs",
+    ),
+    (
+        "engines/racket/model.rkt",
+        "         WritingMode\n         Alignment",
+        "         (rename-out [WritingMode WritingMode])\n         Alignment",
+        "annotation model must directly export its actual type aliases",
     ),
     (
         "engines/ocaml/lib/pipeline.ml",
