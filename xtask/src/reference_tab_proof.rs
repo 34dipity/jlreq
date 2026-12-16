@@ -4373,6 +4373,66 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_document_marks_use_each_earlier_body_and_full_byte_offset() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-document-marks").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "Block_ids.cardinal (Block_ids.of_list ids) <> List.length ids",
+                "Block_ids.cardinal (Block_ids.of_list ids) > List.length ids",
+            ),
+            ("is_heading h) paragraphs", "is_endnote h) paragraphs"),
+            (
+                "valid_marks mode paragraphs footnotes pictures tables;",
+                "valid_marks mode (List.rev paragraphs) footnotes pictures tables;",
+            ),
+            (
+                "Source_offsets.add (Int64.of_int first) acc",
+                "Source_offsets.add (Int64.of_int (first+1)) acc",
+            ),
+            (
+                "Source_offsets.mem note.anchor_byte seen",
+                "Source_offsets.mem 0L seen",
+            ),
+            (
+                "By_id.find_opt pic.paragraph_id anchors",
+                "By_id.find_opt pic.picture_id anchors",
+            ),
+            (
+                "Source_offsets.mem item.mark_byte seen",
+                "Source_offsets.mem 0L seen",
+            ),
+            (
+                "Source_offsets.mem mark.byte seen",
+                "Source_offsets.mem (Int64.succ mark.byte) seen",
+            ),
+            (
+                "if mark.parallel then \"parallel note\" else if String.equal mode",
+                "if not mark.parallel then \"parallel note\" else if String.equal mode",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified document references");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -7123,6 +7183,81 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked illustration and table fields");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_document_marks_require_distinct_names_and_real_body_clusters() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-document-marks").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/model.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(hash-has-key? seen (measured-table-id item))",
+                "(hash-has-key? seen (measured-table-target item))",
+            ),
+            (
+                "(ormap measured-block-heading blocks)",
+                "(ormap measured-block-note blocks)",
+            ),
+            (
+                "(define ends (ormap measured-block-note blocks))",
+                "(define ends (ormap measured-block-heading blocks))",
+            ),
+            (
+                "(or ends (pair? notes) (pair? pictures) (pair? tables))",
+                "(or ends (pair? notes) (pair? pictures))",
+            ),
+            (
+                "(cons (endnote-target note) (endnote-offset note))",
+                "(cons (endnote-target note) 0)",
+            ),
+            (
+                "(cons (measured-block-id one) (cluster-start item))",
+                "(cons (measured-block-id one) (cluster-end item))",
+            ),
+            (
+                "(cons (picture-target pic) (picture-offset pic))",
+                "(cons (picture-id pic) (picture-offset pic))",
+            ),
+            (
+                "(cons (measured-table-target item) (measured-table-offset item))",
+                "(cons (measured-table-target item) 0)",
+            ),
+            (
+                "(cons (measured-note-target note) (measured-note-offset note))",
+                "(cons (measured-note-target note) 0)",
+            ),
+            (
+                "[(eq? mode 'vertical-rl) \"a sidenote must reference the start of a body cluster\"]",
+                "[(eq? mode 'horizontal-tb) \"a sidenote must reference the start of a body cluster\"]",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked document references");
             assert!(
                 failure
                     .to_string()

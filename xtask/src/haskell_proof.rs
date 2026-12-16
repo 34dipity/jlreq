@@ -4147,6 +4147,71 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_document_marks_keep_the_earlier_body_and_the_note_kind() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-document-marks").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "length ids == Set.size (Set.fromList ids)",
+                "length ids >= Set.size (Set.fromList ids)",
+            ),
+            (
+                "asTitle (PageTitle title) = Just title",
+                "asTitle (PageTitle _) = Nothing",
+            ),
+            (
+                "all (\\(_,role,_) -> not (isEndnote role)) paragraphs",
+                "all (\\(_,role,_) -> isEndnote role) paragraphs",
+            ),
+            (
+                "marks <- bodyMarks paragraphs",
+                "marks <- bodyMarks (reverse paragraphs)",
+            ),
+            (
+                "[(key,rangeStart (clusterRange c)) | c <- shapedClusters (requestText req)]",
+                "[(key,rangeEnd (clusterRange c)) | c <- shapedClusters (requestText req)]",
+            ),
+            ("Set.member (key,at) marks", "Set.member (key,0) marks"),
+            (
+                "Set.member (plateTarget p,plateOffset p) marks",
+                "Set.member (plateId p,plateOffset p) marks",
+            ),
+            (
+                "Set.member (tableTarget t,tableByte t) marks",
+                "Set.member (tableTarget t,0) marks",
+            ),
+            (
+                "Set.member (noteTarget n,noteByte n) marks",
+                "Set.member (noteKey n,noteByte n) marks",
+            ),
+            (
+                "if noteParallel n then \"a parallel note must reference the start of a body cluster\"",
+                "if not (noteParallel n) then \"a parallel note must reference the start of a body cluster\"",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified document references");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");

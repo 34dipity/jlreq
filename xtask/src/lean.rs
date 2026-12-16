@@ -5883,6 +5883,61 @@ mod tests {
     }
 
     #[test]
+    fn reference_checks_keep_the_identifier_scope_and_exact_cluster_starts() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                (
+                    "type EndnoteInput<'a> = ((&'a str, usize), jlreq_core::Endnote);",
+                    "type EndnoteInput<'a> = ((&'a str, u16), jlreq_core::Endnote);",
+                ),
+                (
+                    "pub(crate) byte: usize,\n    pub(crate) paragraph: Value,",
+                    "pub(crate) byte: u32,\n    pub(crate) paragraph: Value,",
+                ),
+                (
+                    "pub(crate) endnote: Option<EndnoteInput<'a>>,",
+                    "pub(crate) endnote: EndnoteInput<'a>,",
+                ),
+                (
+                    "pub(crate) blocks: Vec<DocumentBlock<'a>>,",
+                    "pub(crate) blocks: std::collections::VecDeque<DocumentBlock<'a>>,",
+                ),
+                (
+                    "!ids.insert(table.mark.id)",
+                    "!ids.insert(table.mark.target)",
+                ),
+                ("!marks.contains(&mark)", "marks.contains(&mark)"),
+                (
+                    "if block.heading.is_some() {\n            continue;",
+                    "if block.heading.is_none() {\n            continue;",
+                ),
+                (
+                    "marks.insert((block.id, first));",
+                    "marks.insert((block.id, 0));",
+                ),
+                (
+                    "!marks.contains(&(figure.target, figure.byte))",
+                    "!marks.contains(&(figure.target, 0))",
+                ),
+                (
+                    "!marks.contains(&(table.mark.target, table.mark.byte))",
+                    "!marks.contains(&(table.mark.id, table.mark.byte))",
+                ),
+                (
+                    "!marks.contains(&(note.target, note.byte))",
+                    "!marks.contains(&(note.id, note.byte))",
+                ),
+                ("} else if note.side {", "} else if !note.side {"),
+                (
+                    "input.grid.is_none() && input.blocks.iter().any(|block| block.heading.is_some())",
+                    "input.grid.is_some() && input.blocks.iter().any(|block| block.heading.is_some())",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (
