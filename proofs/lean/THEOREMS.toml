@@ -4653,6 +4653,54 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.band_measure"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (band : NoteBand) (width : Nat) (positive : 0 < band.cell * band.cells) : bandMeasure reader band width = bandMeasure .spec band width"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (band : Jlreq.Wire.NoteBand) (width : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (Jlreq.Wire.NoteBand.cell band) (Jlreq.Wire.NoteBand.cells band))), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.bandMeasure reader band width) (Jlreq.Wire.bandMeasure Jlreq.Wire.SavedReader.spec band width)"
+model = "Jlreq.Wire.bandMeasure"
+spec = "docs/design/conformance.md#parallel-note-placement"
+witness = "Jlreq.Wire.band_measure_witness"
+rust = "parallel_measure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.measured_kind"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (page : Option Bool) (area : Option NoteBand) (kind : String) (width : Nat) (valid : ∀ b ∈ area, 0 < b.cell * b.cells) : measuredKind reader page area kind width = measuredKind .spec page area kind width"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (page : Option.{0} Bool) (area : Option.{0} Jlreq.Wire.NoteBand) (kind : String) (width : Nat) (valid : ∀ (b : Jlreq.Wire.NoteBand), @Membership.mem.{0, 0} Jlreq.Wire.NoteBand (Option.{0} Jlreq.Wire.NoteBand) (@Option.instMembership.{0} Jlreq.Wire.NoteBand) area b → @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (Jlreq.Wire.NoteBand.cell b) (Jlreq.Wire.NoteBand.cells b))), @Eq.{1} (Sum.{0, 0} String (Sum.{0, 0} Bool Nat)) (Jlreq.Wire.measuredKind reader page area kind width) (Jlreq.Wire.measuredKind Jlreq.Wire.SavedReader.spec page area kind width)"
+model = "Jlreq.Wire.measuredKind"
+spec = "docs/design/conformance.md#parallel-note-placement"
+witness = "Jlreq.Wire.measured_kind_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.parallel_selection"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (page : Option Bool) (area : Option NoteBand) (kind : String) (width size : Nat) (valid : ∀ b ∈ area, 0 < b.cell * b.cells) : measuredKind reader page area kind width = .inr (.inr size) ↔ kind = parallelLabel ∧ page.isSome = true ∧ ∃ b ∈ area, b.cell = width ∧ b.cell * b.cells = size"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (page : Option.{0} Bool) (area : Option.{0} Jlreq.Wire.NoteBand) (kind : String) (width size : Nat) (valid : ∀ (b : Jlreq.Wire.NoteBand), @Membership.mem.{0, 0} Jlreq.Wire.NoteBand (Option.{0} Jlreq.Wire.NoteBand) (@Option.instMembership.{0} Jlreq.Wire.NoteBand) area b → @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (Jlreq.Wire.NoteBand.cell b) (Jlreq.Wire.NoteBand.cells b))), Iff (@Eq.{1} (Sum.{0, 0} String (Sum.{0, 0} Bool Nat)) (Jlreq.Wire.measuredKind reader page area kind width) (@Sum.inr.{0, 0} String (Sum.{0, 0} Bool Nat) (@Sum.inr.{0, 0} Bool Nat size))) (And (@Eq.{1} String kind Jlreq.Wire.parallelLabel) (And (@Eq.{1} Bool (@Option.isSome.{0} Bool page) Bool.true) (@Exists.{1} Jlreq.Wire.NoteBand fun (b : Jlreq.Wire.NoteBand) => And (@Membership.mem.{0, 0} Jlreq.Wire.NoteBand (Option.{0} Jlreq.Wire.NoteBand) (@Option.instMembership.{0} Jlreq.Wire.NoteBand) area b) (And (@Eq.{1} Nat (Jlreq.Wire.NoteBand.cell b) width) (@Eq.{1} Nat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (Jlreq.Wire.NoteBand.cell b) (Jlreq.Wire.NoteBand.cells b)) size)))))"
+model = "Jlreq.Wire.measuredKind"
+spec = "docs/design/conformance.md#parallel-note-placement"
+witness = "Jlreq.Wire.parallel_selection_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.parallel_area_measure"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (vertical : Bool) (body inline : Nat) (area : JsonDatum) (edge : String) (cell span line gap clearance : Nat) (spread : Bool) (accepted : readParallelArea reader vertical body inline area = some (edge,cell,span,line,gap,clearance,spread)) : 0 < span ∧ measuredKind reader (some vertical) (some ⟨cell,bandCells area⟩) parallelLabel cell = .inr (.inr span)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (vertical : Bool) (body inline : Nat) (area : Jlreq.Wire.JsonDatum) (edge : String) (cell span line gap clearance : Nat) (spread : Bool) (accepted : @Eq.{1} (Option.{0} (Prod.{0, 0} String (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool))))))) (Jlreq.Wire.readParallelArea reader vertical body inline area) (@Option.some.{0} (Prod.{0, 0} String (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool)))))) (@Prod.mk.{0, 0} String (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool))))) edge (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool)))) cell (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool))) span (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool)) line (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Bool) gap (@Prod.mk.{0, 0} Nat Bool clearance spread)))))))), And (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) span) (@Eq.{1} (Sum.{0, 0} String (Sum.{0, 0} Bool Nat)) (Jlreq.Wire.measuredKind reader (@Option.some.{0} Bool vertical) (@Option.some.{0} Jlreq.Wire.NoteBand (Jlreq.Wire.NoteBand.mk cell (Jlreq.Wire.bandCells area))) Jlreq.Wire.parallelLabel cell) (@Sum.inr.{0, 0} String (Sum.{0, 0} Bool Nat) (@Sum.inr.{0, 0} Bool Nat span)))"
+model = "Jlreq.Wire.measuredKind"
+spec = "docs/design/conformance.md#parallel-note-placement"
+witness = "Jlreq.Wire.parallel_area_measure_witness"
+rust = "note_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Wire.parallel_grid"
 module = "Jlreq.Wire"
 statement = "(reader : SavedReader) (vertical : Bool) (size : GridSize) (page : JsonDatum) : parallelGrid reader vertical size page = parallelGrid .spec vertical size page"

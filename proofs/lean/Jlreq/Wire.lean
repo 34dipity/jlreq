@@ -8158,6 +8158,150 @@ private theorem read_parallel_area_witness :
     readParallelArea .racket true 8 38 adjacentBand = readParallelArea .spec true 8 38 adjacentBand :=
   read_parallel_area .racket true 8 38 adjacentBand
 
+/-- Values obtained from the validated length of a parallel note line. -/
+structure NoteBand where
+  /-- The em used to measure each note character. -/
+  cell : Nat
+  /-- The number of whole characters on a line. -/
+  cells : Nat
+
+/-- The native readers round the note measure down to whole characters.
+The Rust adapter already holds an integral measure. -/
+def bandMeasure (reader : SavedReader) (band : NoteBand) (width : Nat) : Option Nat :=
+  let span := band.cell * band.cells
+  match reader with
+  | .rust => if width != band.cell then none else some span
+  | .haskell => if width == band.cell then some (max 1 (span - span % width)) else none
+  | .ocaml => if band.cell != width then none else some (max 1 (span - span % width))
+  | .racket => if !(band.cell == width) then none else some (max 1 (span - span % width))
+  | .spec => if band.cell == width then some span else none
+
+/-- The common measure has no remainder whenever the page reserves a positive number of cells. -/
+theorem band_measure (reader : SavedReader) (band : NoteBand) (width : Nat)
+    (positive : 0 < band.cell * band.cells) :
+    bandMeasure reader band width = bandMeasure .spec band width := by
+  by_cases same : width = band.cell
+  · subst width
+    have large : 1 ≤ band.cell * band.cells := positive
+    cases reader <;> simp [bandMeasure,Nat.mul_mod_right,Nat.max_eq_right large]
+  · cases reader <;> simp [bandMeasure,same,Ne.symm same]
+
+/-- Two four-unit characters occupy eight units. -/
+private theorem band_measure_witness :
+    bandMeasure .haskell ⟨4,2⟩ 4 = bandMeasure .spec ⟨4,2⟩ 4 :=
+  band_measure .haskell ⟨4,2⟩ 4 (by decide)
+
+/-- Report a missing area before checking fields of a parallel note.
+The other two kinds still depend on the direction of the page. -/
+def measuredKind (reader : SavedReader) (page : Option Bool) (area : Option NoteBand)
+    (kind : String) (width : Nat) : String ⊕ (Bool ⊕ Nat) :=
+  if kind == "parallel" then
+    match page,area with
+    | some _,some band =>
+      match bandMeasure reader band width with
+      | some size => .inr (.inr size)
+      | none => .inl "invalid parallel note"
+    | _,_ => .inl "a parallel note requires a reserved area on the page"
+  else
+    match noteKind page kind with
+    | .inl error => .inl error
+    | .inr side => .inr (.inl side)
+
+/-- Request dispatch agrees for any direction, missing page, kind, and measured cell. -/
+theorem measured_kind (reader : SavedReader) (page : Option Bool) (area : Option NoteBand)
+    (kind : String) (width : Nat) (valid : ∀ b ∈ area, 0 < b.cell * b.cells) :
+    measuredKind reader page area kind width = measuredKind .spec page area kind width := by
+  cases area with
+  | none => cases page <;> rfl
+  | some band =>
+    have h := band_measure reader band width (valid band rfl)
+    cases page <;> simp [measuredKind,h]
+
+/-- A mismatched cell fails even if the area has room for the note. -/
+private theorem measured_kind_witness :
+    measuredKind .ocaml (some false) (some ⟨4,2⟩) "parallel" 5 =
+      measuredKind .spec (some false) (some ⟨4,2⟩) "parallel" 5 :=
+  measured_kind .ocaml (some false) (some ⟨4,2⟩) "parallel" 5 (by simp [Option.mem_def])
+
+/-- The note discriminator that selects a separate area. -/
+def parallelLabel : String := "parallel"
+
+/-- Success on the parallel branch identifies the page, cell and full reserved length. -/
+theorem parallel_selection (reader : SavedReader) (page : Option Bool) (area : Option NoteBand)
+    (kind : String) (width size : Nat) (valid : ∀ b ∈ area, 0 < b.cell * b.cells) :
+    measuredKind reader page area kind width = .inr (.inr size) ↔
+      kind = parallelLabel ∧ page.isSome = true ∧
+      ∃ b ∈ area, b.cell = width ∧ b.cell * b.cells = size := by
+  rw [measured_kind reader page area kind width valid]
+  unfold parallelLabel
+  by_cases h : kind = "parallel"
+  · subst kind
+    cases page <;> cases area <;> simp [measuredKind,bandMeasure,Option.mem_def]
+    split <;> simp_all
+  · cases hn : noteKind page kind <;> simp [measuredKind,h,hn]
+
+/-- A vertical page can host a note at its head. -/
+private theorem parallel_selection_witness :
+    measuredKind .rust (some true) (some ⟨4,2⟩) "parallel" 4 = .inr (.inr 8) ↔
+      "parallel" = "parallel" ∧ (some true).isSome = true ∧
+      ∃ b ∈ some (NoteBand.mk 4 2), b.cell = 4 ∧ b.cell * b.cells = 8 :=
+  parallel_selection .rust (some true) (some ⟨4,2⟩) "parallel" 4 8 (by simp [Option.mem_def])
+
+/-- A required positive integer field gives its positive ordinal value. -/
+private theorem note_dimension (area : JsonDatum) (key : String)
+    (good : savedMeasure .spec .dimension (noteField key area) = true) :
+    0 < noteNumber key area := by
+  unfold noteField at good
+  unfold noteNumber
+  cases h : noteMember key area with
+  | none => simp [h,savedMeasure] at good
+  | some v =>
+    cases v <;> simp [h,savedMeasure,measureMinimum] at good
+    have pos := of_decide_eq_true good.1
+    simp [readOrdinal,show (0 : Int) ≤ _ from Int.le_trans (by decide : (0 : Int) ≤ 1) pos]
+    omega
+
+/-- The character count in the reserved area. -/
+def bandCells (area : JsonDatum) : Nat :=
+  noteNumber "characters_per_line" area
+
+/-- An accepted area provides the exact positive measure used to compose parallel note text. -/
+theorem parallel_area_measure (reader : SavedReader) (vertical : Bool) (body inline : Nat)
+    (area : JsonDatum) (edge : String) (cell span line gap clearance : Nat) (spread : Bool)
+    (accepted : readParallelArea reader vertical body inline area =
+      some (edge,cell,span,line,gap,clearance,spread)) :
+    0 < span ∧ measuredKind reader (some vertical)
+      (some ⟨cell,bandCells area⟩) parallelLabel cell = .inr (.inr span) := by
+  unfold bandCells parallelLabel
+  rw [read_parallel_area] at accepted
+  unfold readParallelArea at accepted
+  split at accepted
+  · contradiction
+  simp only [bind,Option.bind_eq_some_iff] at accepted
+  obtain ⟨key,_,_,_,_,em,_,chars,_,_,_,_,_,_,remaining⟩ := accepted
+  simp [guard] at em chars
+  have positive := Nat.mul_pos (note_dimension area "em" em)
+    (note_dimension area "characters_per_line" chars)
+  have shape : noteNumber "em" area = cell ∧
+      noteNumber "em" area * noteNumber "characters_per_line" area = span := by
+    split at remaining <;>
+      simp only [Option.bind_eq_some_iff,pure,Option.some.injEq,Prod.mk.injEq] at remaining <;>
+      obtain ⟨_,_,_,_,_,_,_,h,k,_⟩ := remaining <;>
+      exact ⟨h,k⟩
+  obtain ⟨rfl,rfl⟩ := shape
+  refine ⟨positive,?_⟩
+  have h := band_measure reader ⟨noteNumber "em" area,noteNumber "characters_per_line" area⟩
+    (noteNumber "em" area) positive
+  simp only [measuredKind,beq_self_eq_true,↓reduceIte,h]
+  simp [bandMeasure]
+
+/-- The three-cell vertical example reserves the full fifteen units. -/
+private theorem parallel_area_measure_witness :
+    0 < 15 ∧ measuredKind .spec (some true)
+      (some ⟨5,noteNumber "characters_per_line" adjacentBand⟩) "parallel" 5 = .inr (.inr 15) :=
+  parallel_area_measure .spec true 8 38 adjacentBand "head" 5 15 3 3 0 true adjacent_band_size
+
+
 /-- Read the optional band separately from the note paragraphs. -/
 def pageParallelArea (page : JsonDatum) : Option JsonDatum :=
   noteMember "parallel_area" page

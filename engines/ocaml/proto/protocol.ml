@@ -1418,20 +1418,26 @@ module Block_ids = Set.Make (String)
 let compose_paragraph (paragraph, style) = Pipeline.compose paragraph style
 
 
-type note_mark = { target : string; byte : int64; inset : int; source_end : int }
+type note_mark = { target : string; byte : int64; inset : int; source_end : int; parallel : bool }
 type marked_line = { key : string; item : Layout.line; mark : note_mark; surplus : int }
 module Source_offsets = Set.Make (Int64)
 module By_id = Map.Make (String)
 
-let read_note number measure side value =
-  let invalid = if side then "invalid sidenote" else "invalid footnote" in
+let read_note number mode measure area value =
+  let parallel = Option.is_some area and side = String.equal mode "vertical-rl" in
+  let kind = if parallel then "parallel" else if side then "sidenote" else "footnote" in
+  let invalid = if parallel then "invalid parallel note" else if side then "invalid sidenote" else "invalid footnote" in
+  let measure = match area with
+    | Some (Parallel_area (_,_,width,_,_,_,_)) -> width
+    | None -> measure in
   let block, target, byte, inset = document_field number invalid (fun () ->
     closed "note" value [ "kind"; "id"; "text"; "anchor" ];
-    if not (String.equal (string_field "note" value "kind") (if side then "sidenote" else "footnote")) then fail "invalid note";
+    if not (String.equal (string_field "note" value "kind") kind) then fail "invalid note";
     let id = string_field "note" value "id" in
     let text = required "note" value "text" in
     let cell = integer_field "size" (required "note" text "size") "inline" in
-    if cell <= 0 then fail "invalid note cell";
+    if cell <= 0 || Option.fold ~none:false ~some:(fun (Parallel_area (_,em,_,_,_,_,_)) -> em <> cell) area then
+      fail "invalid note cell";
     let anchor = required "note" value "anchor" in
     closed "anchor" anchor [ "block_id"; "offset" ];
     let target = string_field "anchor" anchor "block_id" in
@@ -1440,10 +1446,9 @@ let read_note number measure side value =
     let block = Json.Object [ ("kind", Json.String "paragraph"); ("id", Json.String id); ("text",text) ] in
     block, target, byte, measure mod cell)
   in
-  let mode = if side then "vertical-rl" else "horizontal-tb" in
   let key, (_, source_end, input) = document_block number mode (max 1 (measure - inset)) block in
   if source_end = 0 then fail "line %d: %s" number invalid;
-  key, { target; byte; inset; source_end }, input
+  key, { target; byte; inset; source_end; parallel }, input
 
 type picture = {
   picture_id : string;
@@ -2234,6 +2239,100 @@ let place_endnote grid note pairs =
       place (address column) finished rest in
   place Json.Null [] pairs
 
+module By_offset = Map.Make (Int)
+
+let parallel_rows grid main rows =
+  match grid.band,rows with
+  | _,[] -> []
+  | None,_ -> fail "missing parallel area"
+  | Some (Parallel_area (edge,_,measure,leading,between,clearance,spread)),_ ->
+    let limit = column_depth grid in
+    let save lookup (_,row) =
+      match object_field "row" row "line" with
+      | None -> lookup
+      | Some line ->
+        let field key = integer_field "row" row key in
+        let id = string_field "row" row "block_id" in
+        let start,stop = range_field "line" line "range" in
+        let target = if grid.vertical then limit - field "x" - grid.em else field "y" in
+        let add old = Some (By_offset.add start (stop,field "page",target)
+                             (Option.value old ~default:By_offset.empty)) in
+        By_id.update id add lookup in
+    let references = List.fold_left save By_id.empty main in
+    let prepare row =
+      let byte = Int64.to_int row.mark.byte in
+      let hit = Option.bind (By_id.find_opt row.mark.target references)
+        (By_offset.find_last_opt (fun start -> start <= byte)) in
+      match hit with
+      | Some (_,(stop,page,target)) when byte < stop ->
+        let first = fst row.item.Layout.line_range = 0 in
+        page,(if first then target else 0),row.item.Layout.block_extent,(if first then between else leading),row
+      | Some _ | None -> fail "missing parallel reference" in
+    let lines = Array.of_list (List.map prepare rows) in
+    let n = Array.length lines in
+    let positions = Array.make n (0,0) in
+    let rec prefix first last_page free i =
+      if i = n then i else
+        let page,_,depth,gap,_ = lines.(i) in
+        let need = depth + if i = first then 0 else gap in
+        if page > last_page || need > free then i
+        else prefix first last_page (free - need) (i+1) in
+    let rec required_front first free gap i =
+      if i = first then first else
+        let _,_,depth,before,_ = lines.(i-1) in
+        if depth + gap > free then i
+        else required_front first (free - depth - gap) before (i-1) in
+    let fill first stop page full =
+      let available = ref limit in
+      for i = first to stop-1 do
+        let _,_,depth,gap,_ = lines.(i) in
+        available := !available - depth - (if i = first then 0 else gap)
+      done;
+      let offset = ref 0 and delta = ref 0 in
+      for i = first to stop-1 do
+        let source,target,depth,gap,_ = lines.(i) in
+        if i > first then offset := !offset + gap;
+        let desired = if full || source < page then 0 else if source > page then limit else target in
+        delta := min !available (max !delta (desired - !offset));
+        positions.(i) <- page,!offset + !delta;
+        offset := !offset + depth
+      done in
+    let rec place i previous =
+      if i < n then (
+        let reference,_,_,_,_ = lines.(i) in
+        let next = max (previous+1) reference in
+        let a,b = if spread && next > 1 then next - next mod 2,next - next mod 2 + 1 else next,next in
+        let front = prefix i b limit i in
+        let stop = if a = b then front else prefix front b limit front in
+        let full = stop < n && (let p,_,_,_,_ = lines.(stop) in p <= b) in
+        let rec local j =
+          if j = front then j else
+            let p,_,_,_,_ = lines.(j) in if p <= a then local (j+1) else j in
+        let cut = if a = b || full then front else max (local i) (required_front i limit 0 stop) in
+        fill i cut a full;
+        fill cut stop b full;
+        place stop b) in
+    place 0 0;
+    let render i (_,_,depth,_,row) =
+      let page,at = positions.(i) in
+      let col = grid.columns-1 in
+      let address j =
+        let other,_ = positions.(j) in
+        if other = page then Json.Null else Json.Array [Json.of_int other;Json.of_int col] in
+      let mark = row.mark in
+      let start,stop = row.item.Layout.line_range in
+      let before = if start > 0 then address (i-1) else Json.Null in
+      let after = if stop < mark.source_end then address (i+1) else Json.Null in
+      let along = if String.equal edge "head" || (String.equal edge "fore-edge" && page mod 2 = 0)
+        then 0 else col * grid.column_step + grid.measure + clearance in
+      let x,y = if grid.vertical then limit - at - depth,along else along,at in
+      let anchor = Json.Object [("block_id",Json.String mark.target);("offset",Json.Int mark.byte)] in
+      let note = Json.Object [("anchor",anchor);("previous",before);("next",after)] in
+      page * grid.columns - 1,Json.Object [("page",Json.of_int page);("column",Json.of_int col);
+        ("x",Json.of_int x);("y",Json.of_int y);("measure",Json.of_int measure);
+        ("block_id",Json.String row.key);("parallel_note",note);("line",json_of_line row.item)] in
+    Array.to_list (Array.mapi render lines)
+
 let paginated_response grid geometry paragraphs pictures footnotes tables =
   let refuse key code range =
     Json.Object [("refusal",Json.Object [("block_id",Json.String key);("code",Json.String code);
@@ -2262,13 +2361,19 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
     | [] ->
       let sorted = By_id.map (List.stable_sort (fun (a,_) (b,_) -> compare a b)) entries in
       let lines = List.concat_map (fun (key,_) -> Option.value ~default:[] (By_id.find_opt key sorted)) paragraphs in
+      let is_parallel (_,row) = row.mark.parallel in
+      let band,lines = List.partition is_parallel lines in
+      let ordinary = By_id.filter_map (fun _ items ->
+        match List.filter (fun row -> not (is_parallel row)) items with [] -> None | rest -> Some rest) sorted in
       let blocked (_,row) =
         row.mark.inset >= grid.measure || note_depth true row.item > column_depth grid in
       let on_title (_,row) = By_id.mem row.mark.target headings in
       let invalid = match List.find_opt blocked lines with Some row -> Some row | None -> List.find_opt on_title lines in
-      (match invalid with
-       | None -> Ok (sorted,List.rev reports)
-       | Some (_,row) -> Error (refuse row.key (if grid.vertical then "layout.sidenote-does-not-fit" else "layout.footnote-does-not-fit") row.item.Layout.line_range))
+      let deep = List.find_opt (fun (_,row) -> row.item.Layout.block_extent > column_depth grid) band in
+      (match deep,invalid with
+       | Some (_,row),_ -> Error (refuse row.key "layout.line-does-not-fit" row.item.Layout.line_range)
+       | None,None -> Ok (ordinary,List.map snd band,List.rev reports)
+       | None,Some (_,row) -> Error (refuse row.key (if grid.vertical then "layout.sidenote-does-not-fit" else "layout.footnote-does-not-fit") row.item.Layout.line_range))
     | (key,_,Error at)::_ -> Error (refuse key break_inside_construct (at,at))
     | (key,mark,Ok input)::tail ->
       let result = compose_paragraph input in
@@ -2288,7 +2393,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
     | Ok sources ->
     (match register By_id.empty [] footnotes with
      | Error refusal -> refusal
-     | Ok (registrations,note_reports) ->
+     | Ok (registrations,band,note_reports) ->
     let invalid_table item =
       By_id.mem item.reference headings || item.width > grid.measure ||
       List.exists (fun height -> height > column_depth grid) item.data_rows ||
@@ -2348,7 +2453,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
        let placed, reports = List.split data in
        let finish start size shallow rows =
          match start with
-         | Some first when not (sharing || ends) && List.is_empty pictures && List.is_empty footnotes && List.is_empty tables && grid.orphan_lines = 1 && grid.widow_lines = 1 && shallow ->
+         | Some first when not (sharing || ends) && List.is_empty pictures && By_id.is_empty registrations && List.is_empty tables && grid.orphan_lines = 1 && grid.widow_lines = 1 && shallow ->
            balance_ending grid first (advance grid first size) rows
          | Some _ | None -> rows in
        let gather (start,size,shallow,rows,protected) part (heading,cuts,fits) =
@@ -2378,7 +2483,8 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
            let items = render_column grid ordinal (before,following) (List.rev lines) in
            notes ordinal (List.rev_append items rows) rest in
        let foot = notes 0 [] (grouped released) in
-       let rows = List.stable_sort (fun (a,_) (b,_) -> compare a b) (main @ foot) in
+       let side = parallel_rows grid main band in
+       let rows = List.stable_sort (fun (a,_) (b,_) -> compare a b) (main @ foot @ side) in
        Json.Object [("grid",geometry);("diagnostics",Json.Array (List.concat reports @ note_reports));
          ("lines",Json.Array (List.map snd rows));("spreads",Json.Array (document_spreads grid rows))])))
   | Some pic,_ -> refuse pic.picture_id "layout.illustration-does-not-fit" (0,0)
@@ -2444,7 +2550,7 @@ let valid_marks mode blocks notes pictures tables =
     match By_id.find_opt mark.target anchors with
     | Some seen when Source_offsets.mem mark.byte seen -> ()
     | Some _ | None ->
-      let name = if String.equal mode "vertical-rl" then "sidenote" else "footnote" in
+      let name = if mark.parallel then "parallel note" else if String.equal mode "vertical-rl" then "sidenote" else "footnote" in
       fail "a %s must reference the start of a body cluster" name) notes
 
 
@@ -2588,10 +2694,16 @@ let document_response number body =
   let items name = field ("invalid " ^ name) (fun () -> optional_array "document" body name) in
   let paragraphs = List.map (document_block number mode measure) blocks in
   let footnotes = List.map (fun note ->
-    let side = Json.member_string "kind" note = Some "sidenote" in
-    if Option.is_none plan || side <> String.equal mode "vertical-rl" then
-      fail "line %d: %s" number (if side then "a sidenote requires a vertical page" else "a footnote requires a horizontal page");
-    read_note number measure side note) (items "notes") in
+    let area = if Json.member_string "kind" note = Some "parallel" then
+        match Option.bind plan (fun grid -> grid.band) with
+        | None -> fail "line %d: a parallel note requires a reserved area on the page" number
+        | Some band -> Some band
+      else (
+        let side = Json.member_string "kind" note = Some "sidenote" in
+        if Option.is_none plan || side <> String.equal mode "vertical-rl" then
+          fail "line %d: %s" number (if side then "a sidenote requires a vertical page" else "a footnote requires a horizontal page");
+        None) in
+    read_note number mode measure area note) (items "notes") in
   let pictures = List.map (fun picture ->
     if Option.is_none plan then fail "line %d: an illustration requires a page" number;
     field "invalid illustration" (fun () -> read_picture picture)) (items "illustrations") in

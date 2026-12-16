@@ -370,7 +370,7 @@
                  [indent : Positive-Integer] [gap-override : (Option Natural)]) #:transparent)
 (struct measured-block ([id : String] [text : paragraph] [heading : (Option (U block-heading inline-title))]
                         [note : (Option endnote)]) #:transparent)
-(struct measured-note ([block : measured-block] [target : String] [offset : Natural] [inset : Natural]) #:transparent)
+(struct measured-note ([block : measured-block] [target : String] [offset : Natural] [inset : Natural] [parallel? : Boolean]) #:transparent)
 (struct wrap-setting ([side : String] [gap : (Option Natural)] [least : Positive-Integer]) #:transparent)
 (struct picture ([id : String] [target : String] [offset : Natural] [size : extent]
                  [inside : Positive-Integer] [outside : Positive-Integer] [wrap : (Option wrap-setting)]) #:transparent)
@@ -456,15 +456,20 @@
 (: parse-note (-> Json (Option page-grid) (Option Positive-Integer) (-> StyleInput Void) measured-note))
 (define (parse-note value grid line check-style)
   (define side? (and (json-object? value) (equal? (hash-ref value 'kind #f) "sidenote")))
-  (define invalid (if side? "invalid sidenote" "invalid footnote"))
-  (unless (and grid (eq? (page-grid-mode grid) (if side? 'vertical-rl 'horizontal-tb)))
-    (bad-field line (if side? "a sidenote requires a vertical page" "a footnote requires a horizontal page")))
+  (define parallel? (and (json-object? value) (equal? (hash-ref value 'kind #f) "parallel")))
+  (define invalid (cond [parallel? "invalid parallel note"] [side? "invalid sidenote"] [else "invalid footnote"]))
+  (define area (and parallel? grid (page-grid-band grid)))
+  (unless (and grid (if parallel? area (eq? (page-grid-mode grid) (if side? 'vertical-rl 'horizontal-tb))))
+    (bad-field line (cond [parallel? "a parallel note requires a reserved area on the page"]
+                          [side? "a sidenote requires a vertical page"]
+                          [else "a footnote requires a horizontal page"])))
   (match-define (list id target index text em)
     (measured-field line invalid
       (lambda ()
         (define note (want-object "note" value))
         (closed! "note" note '(kind id text anchor))
-        (unless (equal? (require-field note 'kind) (if side? "sidenote" "footnote")) (fail-input "invalid note kind"))
+        (define kind (cond [parallel? "parallel"] [side? "sidenote"] [else "footnote"]))
+        (unless (equal? (require-field note 'kind) kind) (fail-input "invalid note kind"))
         (define anchor (want-object "anchor" (require-field note 'anchor)))
         (closed! "anchor" anchor '(block_id offset))
         (define text (want-object "footnote text" (require-field note 'text)))
@@ -472,13 +477,14 @@
         (list (identifier note 'id) (identifier anchor 'block_id)
               (want-offset "offset" (require-field anchor 'offset))
               text (want-positive "inline" (require-field dims 'inline))))))
-  (define measure (page-grid-measure grid))
+  (when (and area (not (= (parallel-area-em area) em))) (bad-field line invalid))
+  (define measure (if area (parallel-area-measure area) (page-grid-measure grid)))
   (define inset (remainder measure em))
   (define block (parse-block (hasheq 'kind "paragraph" 'id id 'text text)
-                             (if side? "vertical-rl" "horizontal-tb") (max 1 (- measure inset)) line check-style))
+                             (symbol->string (page-grid-mode grid)) (max 1 (- measure inset)) line check-style))
   (when (zero? (vector-length (paragraph-clusters (measured-block-text block))))
     (bad-field line invalid))
-  (measured-note block target index inset))
+  (measured-note block target index inset parallel?))
 
 (: parse-picture (-> Json picture))
 (define (parse-picture value)
@@ -601,9 +607,9 @@
       (fail-input "a table must reference the start of a body cluster")))
   (for ([note (in-list notes)])
     (unless (hash-has-key? anchors (cons (measured-note-target note) (measured-note-offset note)))
-      (fail-input (if (eq? mode 'vertical-rl)
-                      "a sidenote must reference the start of a body cluster"
-                      "a footnote must reference the start of a body cluster"))))
+      (fail-input (cond [(measured-note-parallel? note) "a parallel note must reference the start of a body cluster"]
+                        [(eq? mode 'vertical-rl) "a sidenote must reference the start of a body cluster"]
+                        [else "a footnote must reference the start of a body cluster"]))))
   (for ([block (in-list blocks)])
     (check-tabs (validate-paragraph (measured-block-text block))))
   (for ([note (in-list notes)])

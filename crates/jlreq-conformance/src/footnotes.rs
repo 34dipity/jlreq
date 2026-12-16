@@ -22,9 +22,18 @@ struct Fragment<'a> {
     trailing: bool,
 }
 
+struct ParallelPart<'a> {
+    note: &'a NoteInput<'a>,
+    anchor: usize,
+    depth: BlockExtent,
+    line: Value,
+    leading: bool,
+}
+
 #[derive(Default)]
 struct Contents<'a> {
     notes: Vec<Fragment<'a>>,
+    parallel: Vec<ParallelPart<'a>>,
     reports: Vec<Value>,
 }
 
@@ -70,10 +79,21 @@ impl<'a> Contents<'a> {
                 let anchor = *indexes
                     .get(mark.target)
                     .ok_or("missing footnote reference")?;
-                self.append((mark, anchor), row, value)?;
+                if mark.parallel {
+                    self.parallel.push(ParallelPart {
+                        note: mark,
+                        anchor,
+                        depth: row.block_extent(),
+                        line: value,
+                        leading: row.range().start == 0,
+                    });
+                } else {
+                    self.append((mark, anchor), row, value)?;
+                }
             }
         }
         self.notes.sort_by_key(|f| (f.anchor, f.note.byte));
+        self.parallel.sort_by_key(|f| (f.anchor, f.note.byte));
         Ok(None)
     }
 
@@ -134,6 +154,7 @@ impl<'a> Contents<'a> {
         out.rows.extend(place(self, &parts, grid));
         out.positions
             .extend(parts.into_iter().map(|(position, _)| position));
+        parallel_rows(grid, results, &self.parallel, out)?;
         if out.positions.len() != out.rows.len() {
             return Err("incomplete positions".into());
         }
@@ -148,6 +169,15 @@ impl<'a> Contents<'a> {
     }
 
     fn overflow(&self, grid: PageGrid) -> Option<Value> {
+        if let Some(part) = self
+            .parallel
+            .iter()
+            .find(|part| part.depth > grid.size().block())
+        {
+            return Some(json!({"refusal":{
+                "block_id":part.note.id,"code":"layout.line-does-not-fit","range":part.line.get("range")?
+            }}));
+        }
         let note = self
             .notes
             .iter()
@@ -203,6 +233,111 @@ fn address(at: Option<&PagePosition>, current: PagePosition) -> Option<[usize; 2
         return None;
     };
     Some([at.page(), column])
+}
+
+fn reference_position(
+    results: &[jlreq_core::PageLayout],
+    part: &ParallelPart<'_>,
+) -> Option<PagePosition> {
+    let block = results.get(part.anchor)?;
+    let body = block.layout().lines();
+    let byte = part.note.byte;
+    let index = body.partition_point(|row| row.range().end <= byte);
+    if !body.get(index)?.range().contains(&byte) {
+        return None;
+    }
+    block.positions().get(index).copied()
+}
+
+fn parallel_line(
+    grid: PageGrid,
+    reference: PagePosition,
+    depth: BlockExtent,
+    leading: bool,
+) -> Result<jlreq_core::ParallelNoteLine, RunError> {
+    let area = grid.parallel_area().ok_or("missing parallel area")?;
+    let (target, gap) = if leading {
+        let offset = grid.parallel_target(reference);
+        (
+            Some(offset.ok_or("missing parallel target")?),
+            area.note_gap(),
+        )
+    } else {
+        (None, area.line_gap())
+    };
+    jlreq_core::ParallelNoteLine::new(reference.page(), target, depth, gap)
+        .map_err(|e| e.code().as_str().into())
+}
+
+fn parallel_lines(
+    grid: PageGrid,
+    results: &[jlreq_core::PageLayout],
+    parts: &[ParallelPart<'_>],
+) -> Result<Vec<PagePosition>, RunError> {
+    let area = grid.parallel_area().ok_or("missing parallel area")?;
+    let mut lines = Vec::with_capacity(parts.len());
+    for part in parts {
+        let reference = reference_position(results, part).ok_or("missing parallel reference")?;
+        let line = parallel_line(grid, reference, part.depth, part.leading)?;
+        lines.push(line);
+    }
+    let placed = if area.uses_spread() {
+        grid.place_vertical_parallel_notes_by_spread(&lines)
+    } else {
+        grid.place_parallel_notes(&lines)
+    }
+    .map_err(|e| e.to_string())?;
+    if placed.len() != parts.len() {
+        return Err("unplaced parallel note".into());
+    }
+    let mut positions = Vec::with_capacity(placed.len());
+    for (part, (page, start)) in parts.iter().zip(placed) {
+        let position = grid
+            .parallel_position(page, start, part.depth)
+            .ok_or("invalid parallel position")?;
+        positions.push(position);
+    }
+    Ok(positions)
+}
+
+fn parallel_rows(
+    grid: PageGrid,
+    results: &[jlreq_core::PageLayout],
+    parts: &[ParallelPart<'_>],
+    out: &mut PageRows,
+) -> Result<(), RunError> {
+    if parts.is_empty() {
+        return Ok(());
+    }
+    let positions = parallel_lines(grid, results, parts)?;
+    let measure = grid
+        .parallel_area()
+        .ok_or("missing parallel area")?
+        .line_extent()
+        .units();
+    for (index, (part, &position)) in parts.iter().zip(&positions).enumerate() {
+        let mark = part.note;
+        let previous = if part.leading {
+            None
+        } else {
+            address(
+                index.checked_sub(1).and_then(|i| positions.get(i)),
+                position,
+            )
+        };
+        let next = index
+            .checked_add(1)
+            .filter(|&i| parts.get(i).is_some_and(|p| p.note.id == mark.id));
+        let following = address(next.and_then(|i| positions.get(i)), position);
+        out.rows.push(json!({
+            "block_id":mark.id,"line":part.line,"measure":measure,"parallel_note":{
+                "anchor":{"block_id":mark.target,"offset":mark.byte},
+                "previous":previous,"next":following,
+            }
+        }));
+        out.positions.push(position);
+    }
+    Ok(())
 }
 
 fn separator(point: PagePoint, grid: PageGrid) -> Value {

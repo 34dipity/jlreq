@@ -4977,8 +4977,12 @@ mod tests {
                 ("if rows.is_empty() {", "if !rows.is_empty() {"),
                 ("\"invalid block id\"", "\"invalid block\""),
                 (
-                    "let mode = if side { \"vertical-rl\" } else { \"horizontal-tb\" };",
-                    "let mode = \"horizontal-tb\";",
+                    "note_input(item, page, mode, false)",
+                    "note_input(item, page, \"horizontal-tb\", false)",
+                ),
+                (
+                    "note_input(item, page, mode, true)",
+                    "note_input(item, page, \"horizontal-tb\", true)",
                 ),
                 (
                     "let paragraph = measured_text(text, mode, measure)?;",

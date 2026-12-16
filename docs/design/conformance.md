@@ -360,7 +360,7 @@ An impossible measure produces a `layout.line-does-not-fit` refusal.
 ### Horizontal footnotes
 
 A paginated horizontal document can include a `notes` array.
-Each entry has a unique `id`, the `kind` value `footnote`, measured `text`, and an `anchor`.
+Each footnote has a unique `id`, the `kind` value `footnote`, measured `text`, and an `anchor`.
 The anchor gives the `block_id` of a body paragraph and the byte `offset` at the start of its marked cluster.
 Sort by reference position and preserve input order at equal marks.
 
@@ -381,7 +381,7 @@ If a line can't fit an empty column, return `layout.footnote-does-not-fit` with 
 
 ### Vertical sidenotes
 
-Use `sidenote` as the `kind` of each entry in `notes` on a vertical page.
+Use `sidenote` as the `kind` of a column note in `notes` on a vertical page.
 Use the same `id`, `anchor`, and measured `text` fields as for a footnote.
 The anchor must identify a body cluster.
 
@@ -423,6 +423,32 @@ The area occupies space even when the page has no notes.
 
 The reader checks the area after the two paragraph line limits and before page labels.
 It reports `invalid parallel note area` for any invalid field or a combined page dimension greater than 2147483647.
+
+### Parallel note placement
+
+Use `parallel` as the `kind` of a note in `notes`.
+The note has a unique `id`, measured `text`, and an `anchor` at the start of a body cluster.
+Set `text.size.inline` to the `em` of the reserved area.
+The note uses the writing mode of the page.
+A parallel note can share its reference with a footnote, a sidenote, or another parallel note.
+
+The engine chooses the body breaks before placing parallel notes.
+It orders the notes by paragraph and byte offset and keeps the input order at the same mark.
+The first line of a note aims for the top or right edge of the reference line.
+The engine inserts `note_gap` between notes and `line_gap` between lines of a note.
+The first line on each page needs no preceding gap.
+
+The project first packs as many lines as fit on the page.
+When all pending lines fit, the engine uses the remaining space to align them with their references in order.
+A later line can move a preceding note closer to the start of the page.
+Overflow goes ahead of local notes on the following page.
+If a line exceeds the full depth of the area, the response gives `layout.line-does-not-fit` with its note identifier and byte range.
+
+With `adjustment` set to `spread`, the opening page stands alone.
+On each later pair of pages, the engine keeps notes on the page of their references where possible.
+It moves the fewest lines needed to fit the pair.
+If the pair overflows, it fills both pages in order and carries the remaining lines to the next spread.
+The response lists parallel notes after the other rows of the last column on each page.
 
 ### Recorded parallel notes
 

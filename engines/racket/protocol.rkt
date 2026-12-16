@@ -663,9 +663,10 @@
   (position-inset-row grid ordinal at depth (quotient (- (page-grid-measure grid) width) 2) fields))
 
 
-(define-type NotePlan (Pairof (Vectorof (Listof marked-line)) (Listof Json)))
+(struct note-plan ([margin : (Vectorof (Listof marked-line))] [band : (Listof marked-line)]
+                   [reports : (Listof Json)]) #:transparent)
 
-(: prepare-notes (-> measured-document page-grid (U JsonObject NotePlan)))
+(: prepare-notes (-> measured-document page-grid (U JsonObject note-plan)))
 (define (prepare-notes doc grid)
   (define by-source : (HashTable String (Listof marked-line)) (make-hash))
   (define side? (eq? (page-grid-mode grid) 'vertical-rl))
@@ -675,7 +676,7 @@
   (define (outside? [row : marked-line]) : Boolean
     (or (>= (measured-note-inset (mark row)) (page-grid-measure grid))
         (> (+ (line-block-extent (marked-line-item row)) (note-gap row) 2) (if side? (page-grid-width grid) (page-grid-height grid)))))
-  (let register : (U JsonObject NotePlan)
+  (let register : (U JsonObject note-plan)
     ([notes : (Listof measured-note) (measured-document-notes doc)] [reports : (Listof Json) '()])
     (cond
       [(null? notes)
@@ -684,17 +685,27 @@
          (for/vector : (Vectorof (Listof marked-line)) ([block (in-list blocks)])
            (define rows (hash-ref by-source (measured-block-id block) (lambda () '())))
            (sort (reverse rows) earlier?)))
+       (define (in-band? [r : marked-line]) : Boolean (measured-note-parallel? (mark r)))
+       (define band (filter in-band? (apply append (vector->list entries))))
+       (define margin
+         (for/vector : (Vectorof (Listof marked-line)) ([group (in-vector entries)])
+           (filter (lambda ([r : marked-line]) (not (in-band? r))) group)))
+       (define cap (if side? (page-grid-width grid) (page-grid-height grid)))
        (define problem
-         (or (findf outside? (apply append (vector->list entries)))
+         (or (findf (lambda ([r : marked-line]) (> (line-block-extent (marked-line-item r)) cap)) band)
+             (findf outside? (apply append (vector->list margin)))
              (for/fold ([found : (Option marked-line) #f])
                        ([block (in-list blocks)] [rows (in-vector entries)])
                (or found (and (measured-block-heading block) (pair? rows) (car rows))))))
        (cond
          [problem
           (define one (marked-line-item problem))
-          (hasheq 'refusal (hasheq 'block_id (marked-line-id problem) 'code (if side? "layout.sidenote-does-not-fit" "layout.footnote-does-not-fit")
+          (define code (cond [(in-band? problem) "layout.line-does-not-fit"]
+                             [side? "layout.sidenote-does-not-fit"]
+                             [else "layout.footnote-does-not-fit"]))
+          (hasheq 'refusal (hasheq 'block_id (marked-line-id problem) 'code code
                                     'range (list (line-start one) (line-end one))))]
-         [else (cons entries (reverse reports))])]
+         [else (note-plan margin band (reverse reports))])]
       [else
        (define note (car notes))
        (define block (measured-note-block note))
@@ -714,8 +725,121 @@
                     (for/fold ([acc : (Listof Json) reports]) ([d (in-list (cdr answer))])
                       (cons (hasheq 'block_id key 'diagnostic (diagnostic->json d)) acc)))])])))
 
-(: page-notes (-> page-grid (Listof paginated) (Listof page-row) (Listof page-row)))
-(define (page-notes grid results rows)
+(struct band-line ([page : Integer] [target : Integer] [depth : Integer] [gap : Integer]
+                   [row : marked-line]) #:transparent)
+
+(: band-targets (-> page-grid parallel-area (Listof page-row) (Listof marked-line) (Vectorof band-line)))
+(define (band-targets grid area body rows)
+  (define vertical? (eq? (page-grid-mode grid) 'vertical-rl))
+  (define (contains? [data : JsonObject] [mark : measured-note]) : Boolean
+    (and (equal? (result-label data) (measured-note-target mark))
+         (hash-has-key? data 'line)
+         (let-values ([(lo hi) (result-bounds (result-value data 'line) 'range)])
+           (and (<= lo (measured-note-offset mark)) (< (measured-note-offset mark) hi)))))
+  (define (placed [row : marked-line] [ref : JsonObject]) : band-line
+    (define item (marked-line-item row))
+    (define first? (zero? (line-start item)))
+    (define target (if vertical? (- (page-grid-width grid) (result-index ref 'x) (page-grid-em grid))
+                       (result-index ref 'y)))
+    (band-line (result-index ref 'page) (if first? target 0) (line-block-extent item)
+               (if first? (parallel-area-note-gap area) (parallel-area-line-gap area)) row))
+  (let scan : (Vectorof band-line) ([pending : (Listof page-row) body] [items : (Listof marked-line) rows]
+                                    [done : (Listof band-line) '()])
+    (cond
+      [(null? items) (list->vector (reverse done))]
+      [(null? pending) (fail "missing parallel reference")]
+      [else
+       (define data (page-row-data (car pending)))
+       (if (contains? data (marked-line-note (car items)))
+           (scan pending (cdr items) (cons (placed (car items) data) done))
+           (scan (cdr pending) items done))])))
+
+
+(: adjust-band (-> (Vectorof band-line) Integer Boolean (Vectorof (Pairof Integer Integer))))
+(define (adjust-band lines limit spread?)
+  (define size (vector-length lines))
+  (define positions : (Vectorof (Pairof Integer Integer)) (make-vector size (cons 0 0)))
+  (define (page [i : Integer]) : Integer (band-line-page (vector-ref lines i)))
+  (define (need [first : Integer] [i : Integer]) : Integer
+    (define row (vector-ref lines i))
+    (+ (band-line-depth row) (if (= i first) 0 (band-line-gap row))))
+  (define (fit [first : Integer] [last-page : Integer]) : Integer
+    (let pack : Integer ([i : Integer first] [free : Integer limit])
+      (if (and (< i size) (<= (page i) last-page) (<= (need first i) free))
+          (pack (add1 i) (- free (need first i))) i)))
+  (define (required-front [first : Integer] [end : Integer]) : Integer
+    (let scan : Integer ([i : Integer end] [free : Integer limit] [gap : Integer 0])
+      (cond
+        [(= i first) i]
+        [else
+         (define row (vector-ref lines (sub1 i)))
+         (define left (- free gap (band-line-depth row)))
+         (if (negative? left) i (scan (sub1 i) left (band-line-gap row)))])))
+  (define (fill! [first : Integer] [end : Integer] [p : Integer] [packed? : Boolean]) : Void
+    (define slack (- limit (for/sum : Integer ([i (in-range first end)]) (need first i))))
+    (let align : Void ([i : Integer first] [used : Integer 0] [delta : Integer 0])
+      (when (< i end)
+        (define row (vector-ref lines i))
+        (define desired (cond [(or packed? (< (page i) p)) 0] [(> (page i) p) limit]
+                              [else (band-line-target row)]))
+        (define total (+ used (need first i)))
+        (define start (- total (band-line-depth row)))
+        (define shift (min slack (max delta (- desired start))))
+        (vector-set! positions i (cons p (+ start shift)))
+        (align (add1 i) total shift))))
+  (let place : Void ([i : Integer 0] [previous : Integer 0])
+    (when (< i size)
+      (define next (max (page i) (add1 previous)))
+      (define both? (and spread? (> next 1)))
+      (define left (if both? (- next (remainder next 2)) next))
+      (define right (if both? (add1 left) left))
+      (define front (fit i right))
+      (define stop (if both? (fit front right) front))
+      (define packed? (and (< stop size) (<= (page stop) right)))
+      (define local
+        (let keep : Integer ([j : Integer i])
+          (if (and (< j front) (<= (page j) left)) (keep (add1 j)) j)))
+      (define cut (if (and both? (not packed?)) (max local (required-front i stop)) front))
+      (fill! i cut left packed?)
+      (fill! cut stop right packed?)
+      (place stop right)))
+  positions)
+
+(: parallel-rows (-> page-grid (Listof page-row) (Listof marked-line) (Listof page-row)))
+(define (parallel-rows grid body rows)
+  (cond
+    [(null? rows) '()]
+    [else
+     (define area (page-grid-band grid))
+     (unless area (fail "missing parallel area"))
+     (define vertical? (eq? (page-grid-mode grid) 'vertical-rl))
+     (define limit (if vertical? (page-grid-width grid) (page-grid-height grid)))
+     (define span (if vertical? (page-grid-height grid) (page-grid-width grid)))
+     (define width (parallel-area-measure area))
+     (define edge (parallel-area-edge area))
+     (define column (sub1 (page-grid-columns grid)))
+     (define lines (band-targets grid area body rows))
+     (define points (adjust-band lines limit (parallel-area-spread? area)))
+     (for/list : (Listof page-row) ([row (in-list rows)] [i (in-naturals)] [point (in-vector points)])
+       (define page (car point))
+       (define along (if (or (equal? edge "head") (and (equal? edge "fore-edge") (even? page))) 0 (- span width)))
+       (define item (marked-line-item row))
+       (define note (marked-line-note row))
+       (define length (bytes-length (paragraph-source (measured-block-text (measured-note-block note)))))
+       (define (link [j : Integer]) : Json
+         (define neighbor (car (vector-ref points j)))
+         (if (= neighbor page) 'null (list neighbor column)))
+       (define meta : JsonObject
+         (hasheq 'anchor (hasheq 'block_id (measured-note-target note) 'offset (measured-note-offset note))
+                 'previous (if (positive? (line-start item)) (link (sub1 i)) 'null)
+                 'next (if (< (line-end item) length) (link (add1 i)) 'null)))
+       (define ordinal (sub1 (* page (page-grid-columns grid))))
+       (define data (hash-set (hash-set (marked-data row) 'parallel_note meta) 'measure width))
+       (define positioned (position-row grid ordinal (cdr point) (line-block-extent item) data))
+       (page-row ordinal (hash-set (page-row-data positioned) (if vertical? 'y 'x) along)))]))
+
+(: page-notes (-> page-grid (Listof paginated) (Listof page-row) (Listof marked-line) (Listof page-row)))
+(define (page-notes grid results rows band)
   (define grouped : (HashTable Integer (Listof marked-line)) (make-hash))
   (for* ([result (in-list results)] [cut (in-list (paginated-cuts result))]
          [entry (in-list (page-cut-notes cut))])
@@ -731,7 +855,7 @@
          (define rest (cdr keys))
          (define after (if (pair? rest) (car rest) i))
          (place rest i (append (bottom-notes grid i before after (hash-ref grouped i)) kept))])))
-  (sort (append rows notes) (lambda ([x : page-row] [y : page-row]) (< (page-row-ordinal x) (page-row-ordinal y)))))
+  (sort (append rows notes (parallel-rows grid rows band)) (lambda ([x : page-row] [y : page-row]) (< (page-row-ordinal x) (page-row-ordinal y)))))
 
 (: table-row (-> page-grid table-part Json Json page-row))
 (define (table-row grid part previous following)
@@ -858,7 +982,7 @@
        (+ (* (page-grid-lines grid) (page-cut-column cut)) (page-cut-slot cut)))
      (define (finish [start : (Option Integer)] [count : Integer] [shallow? : Boolean]
                      [rows : (Listof page-row)]) : (Listof page-row)
-       (if (and start shallow? (not shared?) (not ends?) (null? pictures) (null? tables) (null? (measured-document-notes doc)) (= 1 (page-grid-orphans grid) (page-grid-widows grid)))
+       (if (and start shallow? (not shared?) (not ends?) (null? pictures) (null? tables) (andmap measured-note-parallel? (measured-document-notes doc)) (= 1 (page-grid-orphans grid) (page-grid-widows grid)))
            (balance-ending grid start (+ start count) rows)
            rows))
      (define (assemble [results : (Listof paginated)]) : (Listof page-row)
@@ -917,16 +1041,16 @@
          [else
           (define plan (prepare-notes doc grid))
           (cond
-            [(not (pair? plan)) plan]
+            [(not (note-plan? plan)) plan]
             [(findf invalid-table? tables) => refuse-table]
             [else
-             (define results (compose-pages (reverse inputs) grid (car plan)))
+             (define results (compose-pages (reverse inputs) grid (note-plan-margin plan)))
              (cond
             [(list? results)
-             (define rows (page-notes grid results (assemble results)))
+             (define rows (page-notes grid results (assemble results) (note-plan-band plan)))
              (define reports (apply append (map reported blocks results)))
              (hasheq 'grid geometry 'lines (map page-row-data rows)
-                     'spreads (document-spreads grid rows) 'diagnostics (append reports (cdr plan)))]
+                     'spreads (document-spreads grid rows) 'diagnostics (append reports (note-plan-reports plan)))]
             [(measured-table? results) (refuse-table results)]
             [else
              (define block (vector-ref (list->vector blocks) results))

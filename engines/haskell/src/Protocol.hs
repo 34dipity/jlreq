@@ -410,7 +410,11 @@ documentResponse compose line input = do
   marks <- bodyMarks paragraphs
   ensure (all (\p -> Set.member (plateTarget p,plateOffset p) marks) figures) "an illustration must reference the start of a body cluster"
   ensure (all (\t -> Set.member (tableTarget t,tableByte t) marks) tables) "a table must reference the start of a body cluster"
-  ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) (if mode == "vertical-rl" then "a sidenote must reference the start of a body cluster" else "a footnote must reference the start of a body cluster")
+  let checkMark n = ensure (Set.member (noteTarget n,noteByte n) marks)
+        (if noteParallel n then "a parallel note must reference the start of a body cluster"
+         else if mode == "vertical-rl" then "a sidenote must reference the start of a body cluster"
+         else "a footnote must reference the start of a body cluster")
+  mapM_ checkMark footnotes
   mapM_ (\(_,_,request) -> validateRequest request) paragraphs
   mapM_ (validateRequest . noteRequest) footnotes
   result <- case plan of
@@ -1547,7 +1551,7 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
                   _ -> False
               _ -> True
             body = case starts of
-              start:_ | closing && not (shared || ends) && null figures && null footnotes && null tables && orphanLines grid == 1 && widowLines grid == 1 &&
+              start:_ | closing && not (shared || ends) && null figures && all noteParallel footnotes && null tables && orphanLines grid == 1 && widowLines grid == 1 &&
                         and [fits | (_,_,_,fits) <- ordinary] ->
                   reverse (balanceEnding grid start (start + toInteger (length ordered)) (reverse ordered))
               _ -> ordered
@@ -1576,19 +1580,24 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
             in register ((noteTarget note,rows):blocks) (tagged:reports) rest
       register blocks reports [] =
         let byTarget = Map.map (sortOn fst) (Map.fromListWith (++) blocks)
+            ordinary (_,Row _ _ n) = not (noteParallel n)
+            released = Map.filter (not . null) (Map.map (filter ordinary) byTarget)
             ordered = [(key,row) | (key,_,_) <- paragraphs, (_,row) <- Map.findWithDefault [] key byTarget]
-            overflow = [(key,ln) | (_,Row key ln n) <- ordered,
+            band = [row | row@(_,Row _ _ n) <- ordered, noteParallel n]
+            deep = [(key,ln,"layout.line-does-not-fit") | (_,Row key ln _) <- band, lineBlockExtent ln > columnDepth grid]
+            code = if verticalPage grid then "layout.sidenote-does-not-fit" else "layout.footnote-does-not-fit"
+            overflow = [(key,ln,code) | (_,Row key ln n) <- ordered, not (noteParallel n),
                         noteIndent n >= pageMeasure grid || noteDepth True ln > columnDepth grid]
-            onTitle = [(key,ln) | (source,Row key ln _) <- ordered, Set.member source titles]
-        in case overflow ++ onTitle of
-          (key,ln):_ -> refused key (if verticalPage grid then "layout.sidenote-does-not-fit" else "layout.footnote-does-not-fit") (lineRange ln)
+            onTitle = [(key,ln,code) | (source,Row key ln _) <- ordered, Set.member source titles]
+        in case deep ++ overflow ++ onTitle of
+          (key,ln,problem):_ -> refused key problem (lineRange ln)
           [] -> case filter invalidTable tables of
             t:_ -> refused (tableId t) "layout.table-does-not-fit" (Range 0 0)
-            [] -> finish (concat (reverse reports)) (chosen byTarget)
+            [] -> finish band (concat (reverse reports)) (chosen released)
       invalidTable t = Set.member (tableTarget t) titles || tableWidth t > pageMeasure grid ||
         any (> columnDepth grid) (tableRows t) ||
         tableCaption t + tableHeader t + sum (take 1 (tableRows t)) > columnDepth grid
-      finish noteReports result = case result of
+      finish band noteReports result = case result of
         Left (_,Just key) -> refused key "layout.table-does-not-fit" (Range 0 0)
         Left (index,Nothing) -> case drop index paragraphs of
           (key,title,req):_ -> refused key (if isJust (asTitle title) then "layout.heading-does-not-fit" else "layout.line-does-not-fit")
@@ -1599,7 +1608,9 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
           let (placed,reports) = unzip rendered
               released = Map.fromListWith (++) [(col,[one]) | group <- groups, PageCut _ _ _ _ _ _ _ items _ <- group, (col,one) <- items]
               foot = concat [renderColumn grid released col backwards | (col,backwards) <- Map.toAscList released]
-              rows = sortOn fst (balance 0 placed ++ foot)
+              body = balance 0 placed
+          parallel <- placeParallel grid body band
+          let rows = sortOn fst (body ++ foot ++ parallel)
           Right (Object [("grid",geometry),("lines",Array (map snd rows)),
                ("spreads",Array (documentSpreads grid rows)),("diagnostics",Array (concat reports ++ noteReports))])
   in if any invalid figures then failed else validate paragraphs
@@ -1607,22 +1618,26 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
 
 data Footnote = Footnote
   { noteKey :: String, noteTarget :: String, noteByte :: Int
-  , noteIndent :: Unit, noteEnd :: Int, noteRequest :: Request, noteSurplus :: Unit }
+  , noteIndent :: Unit, noteEnd :: Int, noteRequest :: Request, noteSurplus :: Unit, noteParallel :: Bool }
 
 data Row = Row String Line Footnote
 
 readFootnote :: (String -> String) -> Unit -> Maybe PageGrid -> Json -> Either String Footnote
 readFootnote explain measure grid value = do
-  let side = case value of
-        Object items -> lookup "kind" items == Just (StringValue "sidenote")
-        _ -> False
-      invalid = explain (if side then "invalid sidenote" else "invalid footnote")
-      mode = if side then "vertical-rl" else "horizontal-tb"
-  ensure (maybe False ((== side) . verticalPage) grid)
-    (explain (if side then "a sidenote requires a vertical page" else "a footnote requires a horizontal page"))
+  let kind = case value of
+        Object items -> lookup "kind" items
+        _ -> Nothing
+      side = kind == Just (StringValue "sidenote")
+      parallel = kind == Just (StringValue "parallel")
+      invalid = explain (if parallel then "invalid parallel note" else if side then "invalid sidenote" else "invalid footnote")
+      mode = if maybe False verticalPage grid then "vertical-rl" else "horizontal-tb"
+      band = grid >>= noteArea
+  if parallel then ensure (isJust band) (explain "a parallel note requires a reserved area on the page")
+    else ensure (maybe False ((== side) . verticalPage) grid)
+      (explain (if side then "a sidenote requires a vertical page" else "a footnote requires a horizontal page"))
   (key,target,index,text,em) <- documentField invalid $ do
     fields <- object ["kind","id","text","anchor"] value
-    _ <- required "kind" (enum [("footnote",()),("sidenote",())]) fields
+    _ <- required "kind" (enum [("footnote",()),("sidenote",()),("parallel",())]) fields
     key <- required "id" stringValue fields
     mark <- required "anchor" (object ["block_id","offset"]) fields
     target <- required "block_id" stringValue mark
@@ -1635,13 +1650,105 @@ readFootnote explain measure grid value = do
         _ -> Left invalid) members
       _ -> Left invalid
     pure (key,target,index,text,em)
-  let inset = measure `mod` em
+  width <- case band of
+    Just (ParallelArea _ cell spanWidth _ _ _ _) | parallel -> ensure (em == cell) invalid >> pure spanWidth
+    _ -> pure measure
+  let inset = width `mod` em
       block = Object [("kind",StringValue "paragraph"),("id",StringValue key),("text",text)]
-  (_,_,request) <- measuredBlock explain mode (max 1 (measure - inset)) block
+  (_,_,request) <- measuredBlock explain mode (max 1 (width - inset)) block
   ensure (not (null (shapedClusters (requestText request)))) invalid
   let bytes = sum (map utf8Width (Text.unpack (shapedSource (requestText request))))
-  pure (Footnote key target index inset bytes request 0)
+  pure (Footnote key target index inset bytes request 0 parallel)
 
+
+data BandLine = BandLine Integer Unit Unit Unit Row
+
+-- | Leave no gap before the first line on a page.
+packBand :: Unit -> Integer -> [BandLine] -> ([BandLine],[BandLine])
+packBand limit lastPage = go limit []
+  where
+    go _ acc [] = (reverse acc,[])
+    go free acc rows@(row@(BandLine source _ depth gap _):rest)
+      | source > lastPage || need > free = (reverse acc,rows)
+      | otherwise = go (free - need) (row:acc) rest
+      where need = depth + if null acc then 0 else gap
+
+-- | Charge the gap of the following line when filling the second leaf backwards.
+frontMinimum :: Unit -> [BandLine] -> Int
+frontMinimum limit rows = fill limit 0 (reverse rows)
+  where
+    fill _ _ [] = 0
+    fill free gap rest@(BandLine _ _ depth before _:more)
+      | depth + gap > free = length rest
+      | otherwise = fill (free - gap - depth) before more
+
+alignBand :: Unit -> Integer -> Bool -> [BandLine] -> [(Integer,Unit,Row)]
+alignBand limit page full rows = shift 0 packed
+  where
+    start (used,acc) one@(BandLine _ _ depth gap _) =
+      let startAt = used + if null acc then 0 else gap
+      in (startAt + depth,(startAt,one):acc)
+    (total,backwards) = foldl start (0,[]) rows
+    packed = reverse backwards
+    shift _ [] = []
+    shift before ((at,BandLine source target _ _ row):rest) =
+      let goal | full || source < page = 0
+               | source > page = limit
+               | otherwise = target
+          delta = min (limit-total) (max before (goal-at))
+      in (page,at+delta,row) : shift delta rest
+
+adjustBand :: Unit -> Bool -> Integer -> [BandLine] -> [(Integer,Unit,Row)]
+adjustBand _ _ _ [] = []
+adjustBand limit spread earlier rows@(BandLine source _ _ _ _:_) =
+  let page = max source (earlier+1)
+      first = if spread && page > 1 then page - page `mod` 2 else page
+      lastPage = if spread && page > 1 then first+1 else first
+      (front,remaining) = packBand limit lastPage rows
+      (back,rest) = if first == lastPage then ([],remaining) else packBand limit lastPage remaining
+      here = front ++ back
+      full = case rest of
+        BandLine later _ _ _ _:_ -> later <= lastPage
+        _ -> False
+      local = length (takeWhile (\(BandLine p _ _ _ _) -> p <= first) here)
+      cut = if full || first == lastPage then length front
+            else max (frontMinimum limit here) (min local (length front))
+      (a,b) = splitAt cut here
+  in alignBand limit first full a ++ alignBand limit lastPage full b ++ adjustBand limit spread lastPage rest
+
+placeParallel :: PageGrid -> [PlacedRow] -> [(String,Row)] -> Either String [PlacedRow]
+placeParallel _ _ [] = pure []
+placeParallel grid body notes = do
+  ParallelArea edge _ width leading noteGap _ spread <- maybe (Left "missing parallel area") Right (noteArea grid)
+  let limit = columnDepth grid
+      cols = pageColumns grid
+      references = Map.fromList [((key,start),(end,p,if verticalPage grid then limit-x-pageEm grid else y)) |
+        (_,Object fields) <- body, Just (StringValue key) <- [lookup "block_id" fields],
+        Just (Object line) <- [lookup "line" fields], Just (Array [Number start,Number end]) <- [lookup "range" line],
+        Just (Number p) <- [lookup "page" fields], Just (Number x) <- [lookup "x" fields], Just (Number y) <- [lookup "y" fields]]
+      bind (key,row@(Row _ ln n)) =
+        let byte = toInteger (noteByte n)
+            first = rangeStart (lineRange ln) == 0
+        in case Map.lookupLE (key,byte) references of
+          Just ((source,_),(end,page,goal)) | source == key && byte < end ->
+            Right (BandLine page (if first then goal else 0) (lineBlockExtent ln) (if first then noteGap else leading) row)
+          _ -> Left "missing parallel reference"
+      drawRows _ [] = []
+      drawRows previous ((page,at,Row key ln n):rest) =
+        let along = if edge == "head" || (edge == "fore-edge" && even page) then 0 else physicalSpan grid-width
+            (x,y) = if verticalPage grid then (limit-at-lineBlockExtent ln,along) else (along,at)
+            address neighbor = if neighbor == page then Null else Array [Number neighbor,Number (cols-1)]
+            anchor = Object [("block_id",StringValue (noteTarget n)),("offset",indexJson (noteByte n))]
+            next = case rest of
+              (p,_,Row other _ _):_ | other == key -> address p
+              _ -> Null
+            prior = if rangeStart (lineRange ln) > 0 then address previous else Null
+            meta = Object [("anchor",anchor),("previous",prior),("next",next)]
+            item = Object [("block_id",StringValue key),("measure",Number width),("parallel_note",meta),
+              ("line",lineJson ln),("page",Number page),("column",Number (cols-1)),("x",Number x),("y",Number y)]
+        in (page*cols-1,item) : drawRows page rest
+  measured <- traverse bind notes
+  pure (drawRows 0 (adjustBand limit spread 0 measured))
 
 renderColumn :: PageGrid -> Map.Map Integer [Row] -> Integer -> [Row] -> [PlacedRow]
 renderColumn grid notes ordinal foot =

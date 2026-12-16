@@ -1434,11 +1434,14 @@ fn measured_note(id: &str, block_id: &str, count: usize, (kind, cell): (&str, i3
 }
 
 fn parallel_request(mode: &str, edge: &str, lines: i32) -> Value {
-    let mut request = page_request(mode, [8, 2, lines, 1], [0, 0]);
-    request["page"]["parallel_area"] = json!({
-        "edge":edge,"em":4,"characters_per_line":2
-    });
-    request
+    json!({
+        "writing_mode":mode,"blocks":[],
+        "page":{
+            "em":8,"characters_per_line":2,"lines_per_column":lines,"columns":1,
+            "line_gap":0,"column_gap":0,
+            "parallel_area":{"edge":edge,"em":4,"characters_per_line":2}
+        }
+    })
 }
 
 #[test]
@@ -1497,8 +1500,8 @@ fn wire_document_adjusts_parallel_notes_over_the_selected_vertical_spread() {
             request["page"]["parallel_area"]["adjustment"] = json!(adjustment);
             request["blocks"] = json!([one_cell("a"), one_cell("b"), one_cell("c")]);
             request["notes"] = json!([measured_note("n", "c", count, ("parallel", 4))]);
-            let record =
-                checked_document_record("parallel-spread", &request).expect("vertical notes");
+            let record = checked_document_record("parallel-spread-adjustment", &request)
+                .expect("vertical notes");
             let rows = record["expected"]["lines"].as_array().expect("lines");
             let positions = rows
                 .iter()

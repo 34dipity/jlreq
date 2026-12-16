@@ -68,10 +68,19 @@
         "illustrations": {"type": "array", "items": {"$ref": "#/$defs/illustration"}},
         "tables": {"type": "array", "items": {"$ref": "#/$defs/table"}}
       },
+      "allOf": [{
+        "if": {
+          "required": ["notes"],
+          "properties": {
+            "notes": {"contains": {"properties": {"kind": {"const": "parallel"}}}}
+          }
+        },
+        "then": {"properties": {"page": {"required": ["parallel_area"]}}}
+      }],
       "if": {"properties": {"writing_mode": {"const": "vertical-rl"}}},
       "then": {
         "properties": {
-          "notes": {"items": {"properties": {"kind": {"const": "sidenote"}}}},
+          "notes": {"items": {"properties": {"kind": {"enum": ["sidenote", "parallel"]}}}},
           "page": {
             "properties": {
               "parallel_area": {"properties": {"edge": {"enum": ["head", "foot"]}}}
@@ -81,7 +90,7 @@
       },
       "else": {
         "properties": {
-          "notes": {"items": {"properties": {"kind": {"const": "footnote"}}}},
+          "notes": {"items": {"properties": {"kind": {"enum": ["footnote", "parallel"]}}}},
           "page": {
             "properties": {
               "parallel_area": {
@@ -237,7 +246,7 @@
       "properties": {
         "id": {"type": "string", "minLength": 1},
         "anchor": {"$ref": "#/$defs/anchor"},
-        "kind": {"enum": ["footnote", "sidenote"]},
+        "kind": {"enum": ["footnote", "sidenote", "parallel"]},
         "text": {"$ref": "#/$defs/measuredText", "properties": {"source": {"minLength": 1}}}
       }
     },

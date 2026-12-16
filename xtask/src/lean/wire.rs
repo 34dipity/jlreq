@@ -98,6 +98,10 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn request_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("band_measure", "parallel_measure"),
+        ("measured_kind", "read_document"),
+        ("parallel_selection", "read_document"),
+        ("parallel_area_measure", "note_input"),
         ("page_insertion", "label_pages"),
         ("page_numbers", "label_pages"),
         ("head_combination", "empty_document"),
@@ -1921,8 +1925,7 @@ fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     measured_fields(model, production)?;
     page_fields(model, production)?;
     document_fields(model, production)?;
-    primitives(production, ELEMENTS)?;
-    model.check(TARGETS)?;
+    note_fields(model, production)?;
     setting_fields(model, production)?;
     script_placement(tree, model)?;
     let core = required(tree, "crates/jlreq-core/src/lib.rs")?;
@@ -2066,6 +2069,46 @@ def columnDecision (columns : Int) (span first : Option Int) : Option Bool :=
     if 2 ≤ width ∧ width < 2147483648 ∧ 0 ≤ offset ∧ offset < 2147483648 then
       some (decide (offset ≤ columns - width))
     else none"#;
+
+fn note_fields(model: &Definitions, production: &str) -> Result<(), Error> {
+    for operator in ["!=", "=="] {
+        if primitives(production, &ELEMENTS.replace("OPERATOR", operator)).is_ok() {
+            model.check(&NOTE_KINDS.replace("OPERATOR", operator))?;
+            return model.check(TARGETS);
+        }
+    }
+    Err(Error::Unsupported(
+        "measured document elements and parallel note cell",
+    ))
+}
+
+const NOTE_KINDS: &str = r#"def parallelLabel : String := "parallel"
+
+def bandCells (area : JsonDatum) : Nat :=
+  noteNumber "characters_per_line" area
+
+def bandMeasure (reader : SavedReader) (band : NoteBand) (width : Nat) : Option Nat :=
+  let span := band.cell * band.cells
+  match reader with
+  | .rust => if width OPERATOR band.cell then none else some span
+  | .haskell => if width == band.cell then some (max 1 (span - span % width)) else none
+  | .ocaml => if band.cell != width then none else some (max 1 (span - span % width))
+  | .racket => if !(band.cell == width) then none else some (max 1 (span - span % width))
+  | .spec => if band.cell == width then some span else none
+
+def measuredKind (reader : SavedReader) (page : Option Bool) (area : Option NoteBand)
+    (kind : String) (width : Nat) : String ⊕ (Bool ⊕ Nat) :=
+  if kind == "parallel" then
+    match page,area with
+    | some _,some band =>
+      match bandMeasure reader band width with
+      | some size => .inr (.inr size)
+      | none => .inl "invalid parallel note"
+    | _,_ => .inl "a parallel note requires a reserved area on the page"
+  else
+    match noteKind page kind with
+    | .inl error => .inl error
+    | .inr side => .inr (.inl side)"#;
 
 const ELEMENTS: &str = r#"fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, ValidationError> {
     use jlreq_core::{BlockExtent, InlineExtent, InlineHeading};
@@ -2252,14 +2295,33 @@ fn measured_text(
     Ok(text)
 }
 
-fn note_input(
-    value: &Value,
+const fn parallel_measure(
+    area: jlreq_core::ParallelNoteArea,
+    cell: jlreq_core::InlineExtent,
+) -> Option<i32> {
+    if cell.units() OPERATOR area.cell() {
+        return None;
+    }
+    Some(area.line_extent().units())
+}
+
+fn note_input<'a>(
+    value: &'a Value,
     grid: jlreq_core::PageGrid,
-    side: bool,
-) -> Result<NoteInput<'_>, ValidationError> {
+    mode: &str,
+    parallel: bool,
+) -> Result<NoteInput<'a>, ValidationError> {
     let fields = object(value, "note")?;
     only_fields(fields, &["id", "kind", "text", "anchor"], "note")?;
-    required_string(fields, "kind", if side { "sidenote" } else { "footnote" })?;
+    let side = !parallel && mode == "vertical-rl";
+    let kind = if parallel {
+        "parallel"
+    } else if side {
+        "sidenote"
+    } else {
+        "footnote"
+    };
+    required_string(fields, "kind", kind)?;
     let id = non_empty_string(fields.get("id"), "note id")?;
     let anchor = object(required(fields, "anchor")?, "anchor")?;
     only_fields(anchor, &["block_id", "offset"], "anchor")?;
@@ -2269,13 +2331,17 @@ fn note_input(
     let dimensions = object(required(text, "size")?, "note size")?;
     let cell =
         jlreq_core::InlineExtent::from_units(positive_i32(dimensions.get("inline"), "inline")?);
-    let measure = grid
-        .footnote_measure(cell)
-        .map_or(1, |(span, _)| span.units());
-    let mode = if side { "vertical-rl" } else { "horizontal-tb" };
+    let measure = if parallel {
+        let area = grid.parallel_area().ok_or("missing parallel area")?;
+        parallel_measure(area, cell).ok_or("invalid parallel note cell")?
+    } else {
+        grid.footnote_measure(cell)
+            .map_or(1, |(span, _)| span.units())
+    };
     let paragraph = measured_text(text, mode, measure)?;
     let note = NoteInput {
         side,
+        parallel,
         id,
         target,
         byte,
@@ -3106,6 +3172,18 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
         .map(|item| paragraph_block(item, mode, measure))
         .collect::<Result<Vec<_>, _>>()?;
     for item in document_items(document, "notes", "invalid notes")? {
+        if item.get("kind").and_then(Value::as_str) == Some("parallel") {
+            let (page, _, _) = grid
+                .filter(|(page, ..)| page.parallel_area().is_some())
+                .ok_or_else(|| {
+                    ValidationError::message("a parallel note requires a reserved area on the page")
+                })?;
+            input.notes.push(
+                note_input(item, page, mode, true)
+                    .map_err(|e| e.or_field("invalid parallel note"))?,
+            );
+            continue;
+        }
         let side = item.get("kind").and_then(Value::as_str) == Some("sidenote");
         let required = if side {
             "a sidenote requires a vertical page"
@@ -3122,7 +3200,7 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
         };
         input
             .notes
-            .push(note_input(item, page, side).map_err(|e| e.or_field(reason))?);
+            .push(note_input(item, page, mode, false).map_err(|e| e.or_field(reason))?);
     }
     for picture in document_items(document, "illustrations", "invalid illustrations")? {
         let (page, _, _) =
@@ -3202,7 +3280,9 @@ fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
     }
     for note in &input.notes {
         if !marks.contains(&(note.target, note.byte)) {
-            return Err(if note.side {
+            return Err(if note.parallel {
+                "a parallel note must reference the start of a body cluster"
+            } else if note.side {
                 "a sidenote must reference the start of a body cluster"
             } else {
                 "a footnote must reference the start of a body cluster"
