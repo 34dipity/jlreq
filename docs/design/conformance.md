@@ -637,7 +637,8 @@ All numbers are integers in the caller's units.
 Array order is significant and stable.
 Each line's attachments follow ascending original construct ordinal, with the existing annotation sequence retained within a construct ([ADR 0046](../adr/0046-construct-class-precedence.md)).
 
-A refusal is the answer to a request that a published reading refuses, and it replaces `lines` and `diagnostics` rather than standing beside them:
+A refusal replaces both `lines` and `diagnostics`.
+A break inside an indivisible construct can produce the following response.
 
 ```json
 {"refusal": {"code": "input.break-inside-construct", "range": [4, 4]}}
@@ -645,7 +646,13 @@ A refusal is the answer to a request that a published reading refuses, and it re
 
 `protocol.schema.json` defines the closed code vocabulary.
 [`input.break-inside-construct`](../decisions/construct-break-refusal.md) names the least refused offset after the request has passed every other validation.
-A request with another defect exits with status 2.
+An invalid request ends the stream with status 2.
+
+Both protocols accept recorded refusals for [paragraph limits](../adr/refuse-paragraphs-above-composition-limits.md).
+The code is `compose.construct-limit` for excess constructs or `compose.tab-stop-limit` for excess tab stops.
+The recorded range must start at zero and end at a nonnegative byte offset.
+The reader checks the shape of the record before recomputing the answer.
+A stale end offset may differ from the byte length of the current source.
 
 ## Included sample engine
 
