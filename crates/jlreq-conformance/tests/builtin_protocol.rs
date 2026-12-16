@@ -824,6 +824,143 @@ fn page_request(mode: &str, counts: [i32; 4], gaps: [i32; 2]) -> Value {
 }
 
 #[test]
+fn wire_document_reserves_the_parallel_area_before_placing_body_columns() {
+    for (edge, mode, first, second) in [
+        ("head", "vertical-rl", 31, 31),
+        ("foot", "vertical-rl", 0, 0),
+        ("right", "horizontal-tb", 0, 0),
+        ("fore-edge", "horizontal-tb", 0, 31),
+    ] {
+        let mut request = page_request(mode, [8, 2, 1, 2], [0, 6]);
+        request["page"]["parallel_area"] = json!({
+            "edge":edge, "em":5, "characters_per_line":3
+        });
+        request["blocks"] = json!([one_cell("p"), one_cell("q"), one_cell("r"), one_cell("s")]);
+        let record = checked_document_record("parallel-area", &request).expect("parallel grid");
+        let response = &record["expected"];
+        let vertical = mode == "vertical-rl";
+        let axes = |along| if vertical { (8, along) } else { (along, 8) };
+        let (width, height) = axes(69);
+        assert_eq!(
+            response["grid"],
+            json!({"width":width,"height":height,"line_extent":16})
+        );
+        let rows = response["lines"].as_array().expect("body rows");
+        assert_eq!(rows.len(), 4);
+        for (i, inline) in [first, first + 22, second, second + 22]
+            .into_iter()
+            .enumerate()
+        {
+            let row = &rows[i];
+            let (x, y) = if vertical { (0, inline) } else { (inline, 0) };
+            assert_eq!((&row["x"], &row["y"]), (&json!(x), &json!(y)));
+            assert_eq!(row["page"], i / 2 + 1);
+            assert_eq!(row["column"], i % 2);
+        }
+        request["page"]["parallel_area"]["clearance"] = json!(0);
+        request["page"]["parallel_area"]["line_gap"] = json!(1);
+        request["page"]["parallel_area"]["note_gap"] = json!(0);
+        request["page"]["parallel_area"]["adjustment"] =
+            json!(if vertical { "spread" } else { "page" });
+        let result = document_body("zero-clearance", &request).expect("adjacent notes");
+        let (narrow, short) = axes(53);
+        assert_eq!(
+            result["grid"],
+            json!({"width":narrow,"height":short,"line_extent":16})
+        );
+    }
+}
+
+#[test]
+fn wire_document_checks_the_parallel_area_before_labels_and_blocks() -> io::Result<()> {
+    for change in [
+        json!(null),
+        json!(false),
+        json!([]),
+        json!({}),
+        json!({"edge":null}),
+        json!({"edge":"head"}),
+        json!({"edge":"foot"}),
+        json!({"edge":"left"}),
+        json!({"characters_per_line":0}),
+        json!({"characters_per_line":4_294_967_296_i64}),
+        json!({"characters_per_line":1_000_000_000}),
+        json!({"em":8}),
+        json!({"em":0}),
+        json!({"em":-1}),
+        json!({"em":"5"}),
+        json!({"clearance":-1}),
+        json!({"clearance":null}),
+        json!({"clearance":2_147_483_622}),
+        json!({"line_gap":-1}),
+        json!({"line_gap":null}),
+        json!({"note_gap":-1}),
+        json!({"note_gap":2_147_483_648_i64}),
+        json!({"adjustment":"spread"}),
+        json!({"adjustment":"leaf"}),
+        json!({"adjustment":false}),
+        json!({"extra":0}),
+    ] {
+        let mut area = json!({"edge":"right","em":5,"characters_per_line":2});
+        if let Some(changes) = change.as_object().filter(|map| !map.is_empty()) {
+            area.as_object_mut().expect("area").extend(changes.clone());
+        } else {
+            area = change;
+        }
+        let mut request = page_request("horizontal-tb", [8, 2, 1, 1], [0, 0]);
+        request["page"]["parallel_area"] = area;
+        request["page"]["labels"] = json!({});
+        request["blocks"] = json!(false);
+        check_document_failure("bad-parallel-area", &request, "invalid parallel note area")?;
+    }
+    let mut request = page_request("vertical-rl", [8, 2, 1, 1], [0, 0]);
+    request["page"]["parallel_area"] = json!({"edge":"fore-edge","em":5,"characters_per_line":2});
+    check_document_failure("wrong-edge", &request, "invalid parallel note area")?;
+    for missing in ["em", "edge", "characters_per_line"] {
+        let mut absent = request.clone();
+        let area = &mut absent["page"]["parallel_area"];
+        area["edge"] = json!("head");
+        area.as_object_mut().expect("note area").remove(missing);
+        check_document_failure("missing-field", &absent, "invalid parallel note area")?;
+    }
+    request["page"]["orphan_minimum_lines"] = json!(0);
+    check_document_failure(
+        "limits-first",
+        &request,
+        "invalid page orphan_minimum_lines",
+    )?;
+    request["page"]["lines_per_column"] = json!(0);
+    check_document_failure("grid-first", &request, "invalid page lines_per_column")
+}
+
+#[test]
+fn wire_document_checks_the_combined_page_in_a_recorded_response() -> io::Result<()> {
+    let mut request = page_request("horizontal-tb", [8, 2, 1, 1], [0, 0]);
+    let body_only = document_body("body", &request)?;
+    request["page"]["parallel_area"] = json!({
+        "edge":"right","em":5,"characters_per_line":2,"clearance":2_147_483_621
+    });
+    let mut record = checked_document_record("exact-page", &request)?;
+    if record["expected"]["grid"]["width"] != i32::MAX {
+        return Err(io::Error::other("missing exact fit at the page limit"));
+    }
+    record["request"]["blocks"] = json!(false);
+    check_record_failure("matching-grid", &record.to_string(), "invalid blocks")?;
+    record["expected"] = body_only;
+    check_record_failure(
+        "partial-grid",
+        &record.to_string(),
+        "invalid expected response",
+    )?;
+    record["request"]["page"]["parallel_area"]["clearance"] = json!(2_147_483_622);
+    check_record_failure(
+        "too-large",
+        &record.to_string(),
+        "invalid parallel note area",
+    )
+}
+
+#[test]
 fn wire_document_matches_both_writing_modes_and_column_counts() {
     let mut input = String::new();
     let mut expected = String::new();

@@ -8288,6 +8288,80 @@ mod tests {
     }
 
     #[test]
+    fn parallel_note_orientation_reaches_the_checked_request() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("production parallel page");
+        let file = "crates/jlreq-conformance/src/validation.rs";
+        let model = "proofs/lean/Jlreq/Wire.lean";
+        let source = tree.text(file).expect("parallel page").to_owned();
+        let terms = tree.text(model).expect("definitions").to_owned();
+        let (guard, flipped, term, changed) = (
+            "if area.writing_mode() != mode {",
+            "if area.writing_mode() == mode {",
+            "def rustWrongParallelMode (edge vertical : Bool) : Bool := edge != vertical",
+            "def rustWrongParallelMode (edge vertical : Bool) : Bool := edge == vertical",
+        );
+        assert_eq!(source.matches(guard).count(), 1, "{guard}");
+        tree.texts
+            .insert(file.to_owned(), source.replace(guard, flipped));
+        tree.texts.insert(model.to_owned(), terms.clone());
+        assert!(super::wire::check(&tree, &list).is_err(), "{flipped}");
+        assert_eq!(terms.matches(term).count(), 1, "{term}");
+        tree.texts
+            .insert(model.to_owned(), terms.replace(term, changed));
+        super::wire::check(&tree, &list).expect("the changed guard must reach Lean");
+    }
+
+    #[test]
+    fn parallel_area_reservations_use_the_complete_page_and_preserve_the_body_measure() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    ("page.get(\"parallel_area\")", "page.get(\"labels\")"),
+                    ("\"invalid parallel note area\"", "\"invalid page labels\""),
+                    (
+                        "area.with_gaps(line, between)",
+                        "area.with_gaps(line, None)",
+                    ),
+                    (
+                        "grid.with_parallel_area(area)",
+                        "grid.with_parallel_area(other)",
+                    ),
+                    (
+                        "\"fore-edge\" => ParallelNoteEdge::ForeEdge",
+                        "\"fore-edge\" => ParallelNoteEdge::Right",
+                    ),
+                    ("Some(\"spread\") =>", "Some(\"page\") =>"),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "let extra := cell * count + clearance",
+                        "let extra := cell * count",
+                    ),
+                    (
+                        "if vertical then (width,height + extra,measure)",
+                        "if vertical then (width + extra,height,measure)",
+                    ),
+                    ("if !(parallelKeys area)", "if parallelKeys area"),
+                    (
+                        "noteMember \"parallel_area\" page",
+                        "noteMember \"labels\" page",
+                    ),
+                    ("cell < body &&", "cell ≤ body &&"),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn vertical_page_axes_and_the_orphan_minimum_reach_the_request_proof() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("sources");
