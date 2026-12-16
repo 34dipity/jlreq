@@ -6985,6 +6985,24 @@ mod tests {
         assert_eq!(extract("json").expect("restored decoder"), original);
     }
 
+    fn racket_paragraph_limit_changes() -> [(&'static str, &'static str); 4] {
+        [
+            (
+                "(> (length (paragraph-constructs para)) 4096)",
+                "(>= (length (paragraph-constructs para)) 4096)",
+            ),
+            (
+                "(> (length (paragraph-tab-stops para)) 4096)",
+                "(>= (length (paragraph-tab-stops para)) 4096)",
+            ),
+            ("\"compose.construct-limit\"", "\"compose.tab-stop-limit\""),
+            (
+                "0 (bytes-length (paragraph-source para))",
+                "1 (bytes-length (paragraph-source para))",
+            ),
+        ]
+    }
+
     #[test]
     #[ignore = "requires the pinned Racket compiler"]
     fn expanded_refusals_keep_the_least_internal_blocked_break() {
@@ -7052,20 +7070,10 @@ mod tests {
                 "\"input.break-inside-constructs\"",
             ),
             ("found found))))", "found (add1 found)))))"),
-            (
-                "(> (length (paragraph-constructs para)) 4096)",
-                "(>= (length (paragraph-constructs para)) 4096)",
-            ),
-            (
-                "(> (length (paragraph-tab-stops para)) 4096)",
-                "(>= (length (paragraph-tab-stops para)) 4096)",
-            ),
-            ("\"compose.construct-limit\"", "\"compose.tab-stop-limit\""),
-            (
-                "0 (bytes-length (paragraph-source para))",
-                "1 (bytes-length (paragraph-source para))",
-            ),
-        ] {
+        ]
+        .into_iter()
+        .chain(racket_paragraph_limit_changes())
+        {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked construct refusal");
