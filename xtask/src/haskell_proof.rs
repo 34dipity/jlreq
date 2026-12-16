@@ -3503,6 +3503,75 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_association_checks_use_both_cursors_and_visit_the_entire_base() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-ruby-association").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "finish <- foldM advance (first,0) runs",
+                "finish <- foldM advance (first,0) (take 1 runs)",
+            ),
+            ("validateShaped reading\n  ensure", "pure ()\n  ensure"),
+            ("not (null runs)", "null runs"),
+            (
+                "kind /= Group || length runs == 1",
+                "kind /= Mono || length runs == 1",
+            ),
+            ("finish == (limit,extent)", "finish == (extent,limit)"),
+            ("a == baseCursor && a < b", "a == markCursor && a < b"),
+            ("c == markCursor && c < e", "c == baseCursor && c < e"),
+            (
+                "e <= extent && c `elem` edges",
+                "e <= extent && e `elem` edges",
+            ),
+            (
+                "pure (b,e)\nvalidateAnnotation",
+                "pure (e,b)\nvalidateAnnotation",
+            ),
+            (
+                "validateAnnotation (Script _ mark _) = validateShaped mark",
+                "validateAnnotation (Script _ _ _) = pure ()",
+            ),
+            (
+                "mapM_ validateAnnotation (requestConstructs request)",
+                "mapM_ validateAnnotation (take 1 (requestConstructs request))",
+            ),
+            (
+                "mapM_ validateConstruct (requestConstructs request)",
+                "mapM_ validateConstruct (reverse (requestConstructs request))",
+            ),
+            (
+                "rangeStart base `elem` edges && rangeEnd base `elem` edges",
+                "rangeStart base `elem` edges || rangeEnd base `elem` edges",
+            ),
+            (
+                "kind /= Mono || base `elem` map",
+                "kind /= Group || base `elem` map",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified ruby association");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");

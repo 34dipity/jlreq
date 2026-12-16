@@ -5288,6 +5288,62 @@ mod tests {
     }
 
     #[test]
+    fn construct_values_retain_their_measured_annotation_and_source_ranges() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/construct.rs",
+                &[
+                    (
+                        "kind: ConstructKind::ReferenceMark { range, mark }",
+                        "kind: ConstructKind::ReferenceMark { range: 0..range.end, mark }",
+                    ),
+                    (
+                        "kind: ConstructKind::TateChuYoko(range)",
+                        "kind: ConstructKind::Formula(range)",
+                    ),
+                    (
+                        "kind: ConstructKind::Warichu(range)",
+                        "kind: ConstructKind::TateChuYoko(range)",
+                    ),
+                    (
+                        "kind: ConstructKind::Emphasis { range, mark }",
+                        "kind: ConstructKind::Emphasis { range: 0..range.end, mark }",
+                    ),
+                    (
+                        "kind: ConstructKind::Jidori { range, cells }",
+                        "kind: ConstructKind::Jidori { range, cells: 1 }",
+                    ),
+                    (
+                        "kind: ConstructKind::Furiwake {\n                range,\n                columns,",
+                        "kind: ConstructKind::Furiwake {\n                range,\n                columns: 1,",
+                    ),
+                    (
+                        "kind: ConstructKind::Formula(range)",
+                        "kind: ConstructKind::Warichu(range)",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/model.rs",
+                &[
+                    (
+                        "pub fn source(&self) -> &str {\n        &self.source",
+                        "pub fn source(&self) -> &str {\n        \"\"",
+                    ),
+                    (
+                        "pub fn clusters(&self) -> &[Cluster] {\n        &self.clusters",
+                        "pub fn clusters(&self) -> &[Cluster] {\n        &[]",
+                    ),
+                    (
+                        "pub const fn frame(&self) -> Frame {\n        self.frame",
+                        "pub const fn frame(&self) -> Frame {\n        Frame::FullEm",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

@@ -2466,6 +2466,7 @@ mod tests {
                 "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Json.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Utf8.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Style.cmt",
+                "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Paragraph.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Normalize.cmt",
                 "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt",
                 "engines/ocaml/bin/.jlreq_ocaml_engine.eobjs/byte/dune__exe__Jlreq_ocaml_engine.cmt",
@@ -3730,6 +3731,74 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
             let failure = extract("json").expect_err("unverified cluster key admission");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_association_checks_use_the_original_annotation_and_its_boundaries() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-ruby-association").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/lib/paragraph.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            ("base_first <> !base_cursor", "base_first <> !mark_cursor"),
+            ("mark_first <> !mark_cursor", "mark_first <> !base_cursor"),
+            (
+                "ruby_kind = Construct.Group && List.length runs <> 1",
+                "ruby_kind = Construct.Group && List.length runs <> 2",
+            ),
+            (
+                "cluster_boundary annotation mark_first && cluster_boundary annotation mark_last",
+                "cluster_boundary annotation mark_last && cluster_boundary annotation mark_last",
+            ),
+            ("base_cursor := base_last", "base_cursor := mark_last"),
+            ("!mark_cursor <> reading", "!mark_cursor <> last"),
+            (
+                "Normalize.check annotation;\n    check_ruby_runs",
+                "Normalize.check_measurements annotation;\n    check_ruby_runs",
+            ),
+            (
+                "Array.iter check_annotation constructs",
+                "Array.iter check_annotation (Array.copy constructs)",
+            ),
+            (
+                "List.iter (check_ruby_base text ruby_kind) runs",
+                "List.iter (check_ruby_base text ruby_kind) (List.rev runs)",
+            ),
+            ("if kind = Construct.Mono", "if kind = Construct.Group"),
+            (
+                "cluster.Model.first = first && cluster.Model.last = last",
+                "cluster.Model.first = first || cluster.Model.last = last",
+            ),
+            (
+                "if first + width = offset then Some code else before",
+                "if first + width <> offset then Some code else before",
+            ),
+            (
+                "Some first, Some second -> Spec.is_pair first second",
+                "Some first, Some second -> Spec.is_pair second first",
+            ),
+            (
+                "cluster_boundary text first && cluster_boundary text last) then\n    fail \"input.ruby-run",
+                "cluster_boundary text first || cluster_boundary text last) then\n    fail \"input.ruby-run",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified ruby association");
             assert!(
                 failure.to_string().contains("Failure(\"reader:"),
                 "{after}: {failure}"
@@ -5782,6 +5851,86 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked cluster key admission");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_association_checks_keep_the_reading_and_the_base_separate() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-ruby-association").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/model.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(= base-start base-cursor)",
+                "(= base-start annotation-cursor)",
+            ),
+            (
+                "(= annotation-start annotation-cursor)",
+                "(= annotation-start base-cursor)",
+            ),
+            (
+                "(values base-end annotation-end)",
+                "(values annotation-end base-end)",
+            ),
+            (
+                "(hash-ref edges annotation-start #f)",
+                "(hash-ref edges annotation-end #f)",
+            ),
+            (
+                "(= annotation-cursor (bytes-length source))",
+                "(<= annotation-cursor (bytes-length source))",
+            ),
+            (
+                "(when (and (eq? kind 'group) (not (= (length runs) 1)))",
+                "(when (and (eq? kind 'group) (not (= (length runs) 2)))",
+            ),
+            (
+                "(for-each validate-annotation (paragraph-constructs para))",
+                "(for-each validate-annotation (reverse (paragraph-constructs para)))",
+            ),
+            (
+                "(validate-ruby-bases para one boundaries)",
+                "(validate-ruby-bases para one (hash-set boundaries 0 #f))",
+            ),
+            (
+                "(eq? (ruby-payload-kind payload) 'mono)",
+                "(eq? (ruby-payload-kind payload) 'group)",
+            ),
+            (
+                "(= (cluster-start held) start) (= (cluster-end held) end)",
+                "(= (cluster-start held) start) (= (cluster-end held) start)",
+            ),
+            ("(list before after))))", "(list after before))))"),
+            (
+                "(if (splits-appendix-pair? source offset) (hash-remove kept offset) kept)",
+                "(if (splits-appendix-pair? source offset) kept (hash-remove kept offset))",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked ruby association");
             assert!(
                 failure
                     .to_string()
