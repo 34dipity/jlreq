@@ -4435,6 +4435,66 @@ mod tests {
         assert_eq!(extract("json").expect("restored decoder"), original);
     }
 
+    const LINE_SEARCH_CHANGES: &[(&str, &str)] = &[
+        ("case reverse (keptLines kept) of", "case keptLines kept of"),
+        (
+            "length (slice atoms s e); [] -> 0",
+            "length (slice atoms e s); [] -> 0",
+        ),
+        ("first <- search False", "first <- search True"),
+        ("second <- search True", "second <- search False"),
+        (
+            "lastCount first < minimumClusters",
+            "lastCount first <= minimumClusters",
+        ),
+        (
+            "== length (keptLines first) && lastCount second >= minimumClusters",
+            "== length (keptLines first) && lastCount second > minimumClusters",
+        ),
+        (
+            "renderLines (keptLines chosen)",
+            "renderLines (keptLines first)",
+        ),
+        (
+            "positions = Map.insert end Mandatory",
+            "positions = Map.insert end Allowed",
+        ),
+        (
+            "candidateKind c == Mandatory || candidateTab c",
+            "candidateKind c == Mandatory && candidateTab c",
+        ),
+        (
+            "map makeCandidate (Map.toAscList positions)",
+            "map makeCandidate (reverse (Map.toAscList positions))",
+        ),
+        (
+            "candidates = choices req atoms",
+            "candidates = tail (choices req atoms)",
+        ),
+        ("Map.lookup end (foldl visit", "Map.lookup 0 (foldl visit"),
+        (
+            "Map.singleton 0 (Kept 0 0 [])",
+            "Map.singleton 1 (Kept 0 0 [])",
+        ),
+        ("drop 1 candidates", "drop 2 candidates"),
+        ("null contenders = kept", "not (null contenders) = kept"),
+        ("Map.insert e answer kept", "Map.insert 0 answer kept"),
+        (
+            "(s,prefix) <- Map.toAscList kept, s < e",
+            "(s,prefix) <- Map.toAscList kept, s > e",
+        ),
+        (
+            "candidateOffset m < e) candidates",
+            "candidateOffset m <= e) candidates",
+        ),
+        ("s < candidateOffset m &&", "s <= candidateOffset m &&"),
+        ("(v,r,s,_) -> (v,r,s)", "(v,r,s,_) -> (r,v,s)"),
+        (
+            "Kept totalV totalR (keptLines prefix ++ [(s,e)])",
+            "Kept totalV totalR (keptLines prefix ++ [(e,s)])",
+        ),
+    ];
+
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_line_search_reaches_the_end_from_adjacent_candidates() {
@@ -4460,68 +4520,13 @@ mod tests {
                 .as_bytes(),
         )
         .expect("change cost limit");
-        let failure = extract("json").expect_err("unchecked search limit");
-        assert!(failure.to_string().contains("reader:"), "{failure}");
+        let limit_failure = extract("json").expect_err("unchecked search limit");
+        assert!(
+            limit_failure.to_string().contains("reader:"),
+            "{limit_failure}"
+        );
         write::file(&arithmetic, rules.as_bytes()).expect("restore arithmetic");
-        for (before, after) in [
-            ("case reverse (keptLines kept) of", "case keptLines kept of"),
-            (
-                "length (slice atoms s e); [] -> 0",
-                "length (slice atoms e s); [] -> 0",
-            ),
-            ("first <- search False", "first <- search True"),
-            ("second <- search True", "second <- search False"),
-            (
-                "lastCount first < minimumClusters",
-                "lastCount first <= minimumClusters",
-            ),
-            (
-                "== length (keptLines first) && lastCount second >= minimumClusters",
-                "== length (keptLines first) && lastCount second > minimumClusters",
-            ),
-            (
-                "renderLines (keptLines chosen)",
-                "renderLines (keptLines first)",
-            ),
-            (
-                "positions = Map.insert end Mandatory",
-                "positions = Map.insert end Allowed",
-            ),
-            (
-                "candidateKind c == Mandatory || candidateTab c",
-                "candidateKind c == Mandatory && candidateTab c",
-            ),
-            (
-                "map makeCandidate (Map.toAscList positions)",
-                "map makeCandidate (reverse (Map.toAscList positions))",
-            ),
-            (
-                "candidates = choices req atoms",
-                "candidates = tail (choices req atoms)",
-            ),
-            ("Map.lookup end (foldl visit", "Map.lookup 0 (foldl visit"),
-            (
-                "Map.singleton 0 (Kept 0 0 [])",
-                "Map.singleton 1 (Kept 0 0 [])",
-            ),
-            ("drop 1 candidates", "drop 2 candidates"),
-            ("null contenders = kept", "not (null contenders) = kept"),
-            ("Map.insert e answer kept", "Map.insert 0 answer kept"),
-            (
-                "(s,prefix) <- Map.toAscList kept, s < e",
-                "(s,prefix) <- Map.toAscList kept, s > e",
-            ),
-            (
-                "candidateOffset m < e) candidates",
-                "candidateOffset m <= e) candidates",
-            ),
-            ("s < candidateOffset m &&", "s <= candidateOffset m &&"),
-            ("(v,r,s,_) -> (v,r,s)", "(v,r,s,_) -> (r,v,s)"),
-            (
-                "Kept totalV totalR (keptLines prefix ++ [(s,e)])",
-                "Kept totalV totalR (keptLines prefix ++ [(e,s)])",
-            ),
-        ] {
+        for &(before, after) in LINE_SEARCH_CHANGES {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
             let failure = extract("json").expect_err("unverified line search path");
