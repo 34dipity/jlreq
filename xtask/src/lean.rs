@@ -6162,6 +6162,64 @@ mod tests {
     }
 
     #[test]
+    fn page_preparation_reports_limits_before_heading_size_and_keeps_the_first_block() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                &[
+                    (
+                        "if source.is_empty() || outside {",
+                        "if source.is_empty() && outside {",
+                    ),
+                    (
+                        "if h.measure(grid).is_none()",
+                        "if h.measure(grid).is_some()",
+                    ),
+                    (
+                        "return Ok(refusal(block.id, code, 0..source.len()));",
+                        "return Ok(refusal(block.id, code, 0..0));",
+                    ),
+                    (
+                        "return Ok(refusal(block.id, code, range)),",
+                        "return Ok(refusal(block.id, code, 0..0)),",
+                    ),
+                    (
+                        "return Ok(Some(refusal(id, code, range)));",
+                        "return Ok(Some(refusal(id, code, 0..0)));",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/HeadingAdmission.lean",
+                &[
+                    ("first ≤ columns - count", "first < columns - count"),
+                    (
+                        "spanAllowed .rust measure count gap",
+                        "spanAllowed .rust measure (count + 1) gap",
+                    ),
+                    ("first + count ≤ columns", "first + count < columns"),
+                    ("count + first ≤ columns", "count + first < columns"),
+                    (
+                        "!(decide (columns < first + count))",
+                        "!(decide (columns ≤ first + count))",
+                    ),
+                    (".shared .. => true", ".shared .. => false"),
+                    (
+                        "paragraphFailure reader block.text offset",
+                        "paragraphFailure reader block.text none",
+                    ),
+                    ("if outside || empty then", "if outside && empty then"),
+                    (
+                        "(headingFailure,0,sourceEnd reader block.text)",
+                        "(headingFailure,0,0)",
+                    ),
+                    (".inl (block.id,problem)", ".inl (block.id,(problem.1,0,0))"),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn paragraph_limit_models_preserve_the_boundaries_and_earlier_errors() {
         wire_rejects(&[(
             "proofs/lean/Jlreq/Wire/ParagraphLimits.lean",
