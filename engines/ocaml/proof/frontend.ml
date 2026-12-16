@@ -4159,6 +4159,46 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let args = [Name "mode";Name "paragraphs";Name "footnotes";Name "pictures";Name "tables"] in
       step env (when_ required (Local ("valid_marks",args))) prior
 
+    (** Keep break offsets as results, leaving every other error for the protocol handler. *)
+    let block_validation ctx env definitions =
+      let blocked = exported_exception (page_module "Paragraph") "Break_inside_construct" in
+      let result = {ctx with datum=Path.Pdot (Path.Pident (Ident.create_persistent "Stdlib"),"result")} in
+      match function_parts (named_binding definitions "build_block") with
+      | [input],{exp_desc=Texp_match (body,[success;refused],[],Total);_} ->
+          let scope = ("request",input) :: env in
+          read ctx scope (Measured_call ("paragraph_of_json",truth,[Name "request"])) body;
+          let paragraph = Name "paragraph" in
+          read_case result scope (case paragraph (Tag ("Ok",[paragraph]))) success;
+          check (Option.is_none refused.c_guard);
+          (match refused.c_lhs.pat_desc with
+           | Tpat_exception {pat_desc=Tpat_construct (_,ctor,[point],None);_} when Uid.equal blocked ctor.cstr_uid ->
+               read result (("offset",variable point) :: scope) (Tag ("Error",[Name "offset"])) refused.c_rhs
+           | _ -> refuse "reader block exception differs")
+      | _ -> refuse "reader block validation differs"
+
+    (** Both eager maps precede layout, including the case of a page with an empty body. *)
+    let document_layout ctx scope body =
+      let id = Name "id" and heading = Name "heading" and length = Name "length" in
+      let mark = Name "mark" and request = Name "request" in
+      let build key fields =
+        let item = Local ("build_block",[request]) in
+        Standard (["List";"map"],[Closure ([fields request],fields item);Name key]) in
+      let blocks = build "paragraphs" (fun text -> Tuple [id;Tuple [heading;length;text]]) in
+      let notes = build "footnotes" (fun text -> Tuple [id;mark;text]) in
+      let prior,rest = document_bindings ctx scope ["paragraphs",blocks] body in
+      let env,helpers = document_bindings ctx prior ["footnotes",notes] rest in
+      let paragraphs = Name "paragraphs" and plan = Name "plan" and page = Name "page" in
+      let nonempty = Standard (["not"],[Standard (["List";"is_empty"],[paragraphs])]) in
+      let args = [page;Name "grid";paragraphs;Name "pictures";Name "footnotes";Name "tables"] in
+      let paged = some page,Some nonempty,Local ("paginated_response",args) in
+      let single = case (Patterns [none;some Any]) (Local ("continuous",[empty;empty;paragraphs])) in
+      let output = Local ("label_pages",[plan;Name "response"]) in
+      match helpers.exp_desc with
+      | Texp_let (Nonrecursive,[_],{exp_desc=Texp_let (Recursive,[compose],dispatch);_}) ->
+          let local = ("continuous",variable compose.vb_pat) :: env in
+          read ctx local (Let ("response",Cases (plan,[paged;single]),output)) dispatch
+      | _ -> refuse "reader layout helpers differ"
+
     (** Resolve each binding before reading the next field, including both measure alternatives. *)
     let document_inputs ctx info definitions =
       let names = ["fail";"document_protocol";"document_response";"measured_fields";"closed";"required";"measured_field";
@@ -4172,7 +4212,9 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       note_reader ctx info definitions env;
       inspect ctx env definitions "read_picture" (picture_reader info);
       inspect ctx env definitions "read_table" (table_reader info);
-      let env = reference_reader ctx info definitions env in
+      let layout = ["paragraph_of_json";"build_block";"paginated_response";"label_pages"] in
+      let env = bindings_for definitions layout @ reference_reader ctx info definitions env in
+      block_validation ctx env definitions;
       let pictures = paged_array "illustrations" "read_picture" "line %d: an illustration requires a page" "invalid illustration" in
       let tables = paged_array "tables" "read_table" "line %d: a table requires a page" "invalid table" in
       let number = Name "number" and body = Name "body" and mode = Name "mode" in
@@ -4204,7 +4246,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
                   let scope,checks = List.fold_left assign (found,rest)
                     ["blocks",blocks;"items",items;"paragraphs",paragraphs;"footnotes",note_array info;
                      "pictures",pictures;"tables",tables] in
-                  ignore (document_references ctx info scope checks)
+                  document_layout ctx scope (document_references ctx info scope checks)
               | _ -> refuse "reader measure binding differs")
           | _ -> refuse "reader document guard differs")
       | _ -> refuse "reader document parameters differ"

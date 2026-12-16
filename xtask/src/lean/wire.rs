@@ -21,6 +21,7 @@ const REPLIES: &str = "proofs/lean/Jlreq/Wire/Replies.lean";
 const NOTES: &str = "proofs/lean/Jlreq/Wire/Notes.lean";
 const ATTACHMENTS: &str = "proofs/lean/Jlreq/Wire/Attachments.lean";
 const REFERENCES: &str = "proofs/lean/Jlreq/Wire/References.lean";
+const PREFLIGHT: &str = "proofs/lean/Jlreq/Wire/Preflight.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -102,6 +103,27 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
         ("envelope_priority", "request_header"),
         ("accepted_header", "request_header"),
         ("failure_index", "request_header"),
+    ]
+}
+
+const fn layout_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("body_page_fields", "read_document"),
+        ("note_page_fields", "note_input"),
+        ("page_build", "parse_request"),
+        ("scan_builders_append", "check_paragraphs"),
+        ("validation_issue", "check_paragraphs"),
+        ("deferred_builders", "check_paragraphs"),
+        ("document_build_order", "check_paragraphs"),
+        ("document_build", "check_paragraphs"),
+        ("decoded_grid", "read_document"),
+        ("successful_scan", "check_paragraphs"),
+        ("route_layout", "place_document"),
+        ("body_routes", "place_document"),
+        ("select_layout", "document_response"),
+        ("preflight_domain", "run_stream"),
+        ("preflight_run", "run_stream"),
+        ("preflight_pairs", "run_stream"),
     ]
 }
 
@@ -534,6 +556,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(paragraph_bindings())
         .chain(refusal_bindings())
         .chain(attachment_bindings())
+        .chain(layout_bindings())
         .chain(measured_bindings())
         .chain(request_bindings())
     {
@@ -8218,6 +8241,152 @@ fn document_references(tree: &Tree, production: &str) -> Result<(), Error> {
     Definitions::read(tree, REFERENCES, "Wire")?.check(REFERENCE_FIELDS)
 }
 
+const DOCUMENT_DISPATCH: &str = r#"fn document_response(request: &Value) -> Result<Value, RunError> {
+    let mut input = read_document(request)?;
+    check_paragraphs(&input)?;
+    let labels = input.grid.zip(input.labels.take());
+    let mut result = place_document(input)?;
+    if let Some(((grid, mode, _), copy)) = labels
+        && result.get("spreads").is_some()
+    {
+        let objects = page_objects(&result)?;
+        let spreads = result
+            .get_mut("spreads")
+            .and_then(Value::as_array_mut)
+            .ok_or("invalid spreads")?;
+        for spread in spreads {
+            let pages = spread
+                .get_mut("pages")
+                .and_then(Value::as_array_mut)
+                .ok_or("missing spread pages")?;
+            for leaf in pages {
+                if let Some((first, code)) = label_leaf(leaf, (grid, mode), &objects, &copy)? {
+                    let id = result
+                        .get("lines")
+                        .and_then(|rows| rows.get(first))
+                        .and_then(|row| row.get("block_id"))
+                        .ok_or("missing first block")?;
+                    return Ok(json!({"refusal":{"block_id":id,"code":code,"range":[0,0]}}));
+                }
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunError> {
+    let grid = input.grid.map(|(page, mode, _)| {
+        let (width, height) = page.dimensions(mode);
+        json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
+    });
+
+    if let Some(geometry) = &grid
+        && !input.blocks.is_empty()
+    {
+        return footnotes::paginate(&input, geometry);
+    }
+
+    text_response(input, grid.as_ref())
+}"#;
+
+const PREFLIGHT_FIELDS: &str = r#"def pageFields (value : JsonDatum) : Bool :=
+  constructDomain true value && offsetDomain value
+
+def pageBuild (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (value : JsonDatum) : Except String (Option Nat) :=
+  match pagePreflight reader (appendixPairs rows) value with
+  | some reason => .error reason
+  | none => .ok (callerOffset reader rows width ideograph value)
+
+def pageFormula : JsonDatum :=
+  let span (n : Int) := JsonDatum.object [("range".toList,.array [.number n,.number (n+1)]),
+    ("advance".toList,.number 8)]
+  .object [("source".toList,.text ['a','+']),("clusters".toList,.array [span 0,span 1]),
+    ("constructs".toList,.array [.object [("kind".toList,.text "formula".toList),
+      ("range".toList,.array [.number 0,.number 2])]]),
+    ("breaks".toList,.array [.object
+      [("offset".toList,.number 1),("kind".toList,.text "mandatory".toList)]])]
+
+def scanBuilders (build : JsonDatum → Except String (Option Nat)) :
+    List JsonDatum → Except String (List (Option Nat))
+  | [] => .ok []
+  | value :: tail => do
+    let point ← build value
+    let rest ← scanBuilders build tail
+    return point :: rest
+
+def validationIssue (reader : SavedReader) (check : JsonDatum → Option String)
+    (body notes : List JsonDatum) : Option String :=
+  match reader with
+  | .haskell | .racket => (body.findSome? check).orElse fun _ => notes.findSome? check
+  | _ => (body ++ notes).findSome? check
+
+def documentBuild (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (body notes : List JsonDatum) : Except String (List (Option Nat)) :=
+  let build := pageBuild reader rows width ideograph
+  match reader with
+  | .spec => scanBuilders build (body ++ notes)
+  | .ocaml => do
+    let paragraphs ← scanBuilders build body
+    let attached ← scanBuilders build notes
+    return paragraphs ++ attached
+  | _ =>
+    match validationIssue reader (pagePreflight reader (appendixPairs rows)) body notes with
+    | some reason => .error reason
+    | none => .ok ((body ++ notes).map (callerOffset reader rows width ideograph))
+
+def unstoppedTab : JsonDatum :=
+  .object [("source".toList,.text ['\t']),("clusters".toList,.array [
+    .object [("range".toList,.array [.number 0,.number 1]),("advance".toList,.number 8)]])]
+
+def routeLayout (reader : SavedReader) (grid : RequestedGrid) (blocks : List PreparedBlock) : LayoutRoute :=
+  match grid with
+  | .page geometry columns =>
+    let active := match reader with
+      | .racket => match blocks with | _ :: _ => true | [] => false
+      | .rust | .haskell | .ocaml => !blocks.isEmpty
+      | .spec => decide (0 < blocks.length)
+    if active then .paginated geometry columns else .continuous (some geometry)
+  | _ => .continuous none
+
+def selectLayout (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (assets : Attachments) :
+    BlockRequest → Except String (LayoutRoute × List (Option Nat))
+  | .paragraph _ => .ok (.paragraph,[])
+  | .document _ frame blocks => do
+    let points ← documentBuild reader rows width ideograph (blocks.map (·.text)) (assets.notes.map (·.block.text))
+    return (routeLayout reader frame.grid blocks,points)
+
+def emptyPage : BlockRequest := .document noteDocument noteFrame []
+
+def emptyAssets : Attachments := ⟨[],[],[]⟩
+
+def standaloneReady (rows : ClassRows) (width : Char → Option Char) : BlockRequest → Prop
+  | .paragraph value => builderIssue .spec (appendixPairs rows) value = none ∧
+      callerOffset .spec rows width (fun _ => false) value = none
+  | .document .. => True
+
+def preflightAnswer (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (next : LayoutContent) : AttachmentContent :=
+  fun assets styles line id input =>
+    match selectLayout reader rows width ideograph assets input with
+    | .error message => .inl message
+    | .ok (route,points) => next route points assets styles line id input
+
+def preflightRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (next : LayoutContent) : List (List UInt8) → Transcript :=
+  referenceRun reader rows width ideograph (preflightAnswer reader rows width ideograph next)
+
+def layoutDomain (rows : ClassRows) (width : Char → Option Char) (route : LayoutRoute)
+    (points : List (Option Nat)) (assets : Attachments) (line : Nat) (input : BlockRequest) : Prop :=
+  referenceDomain assets line input ∧ standaloneReady rows width input ∧
+  selectLayout .spec rows width (fun _ => false) assets input = .ok (route,points)"#;
+
+fn document_dispatch(tree: &Tree) -> Result<(), Error> {
+    primitives(required(tree, ROOT)?, DOCUMENT_DISPATCH)?;
+    Definitions::read(tree, PREFLIGHT, "Wire")?.check(PREFLIGHT_FIELDS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -8255,7 +8424,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     replies.check(WRITER_SHAPES)?;
     note_inputs(tree)?;
     attachment_inputs(tree)?;
-    document_references(tree, production)
+    document_references(tree, production)?;
+    document_dispatch(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

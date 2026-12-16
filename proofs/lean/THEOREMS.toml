@@ -8121,6 +8121,198 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.body_page_fields"
+module = "Jlreq.Wire.Preflight"
+statement = "(frame : DocumentFrame) (items : List JsonDatum) (blocks : List PreparedBlock) (valid : readBlocks .spec (paragraphFields .spec (readStyle .spec) true) frame items = .ok blocks) : (blocks.all fun block => pageFields block.text) = true"
+type = "∀ (frame : Jlreq.Wire.DocumentFrame) (items : List.{0} Jlreq.Wire.JsonDatum) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (valid : @Eq.{1} (Except.{0, 0} String (List.{0} Jlreq.Wire.PreparedBlock)) (Jlreq.Wire.readBlocks Jlreq.Wire.SavedReader.spec (Jlreq.Wire.paragraphFields Jlreq.Wire.SavedReader.spec (Jlreq.Wire.readStyle Jlreq.Wire.SavedReader.spec) Bool.true) frame items) (@Except.ok.{0, 0} String (List.{0} Jlreq.Wire.PreparedBlock) blocks)), @Eq.{1} Bool (@List.all.{0} Jlreq.Wire.PreparedBlock blocks fun (block : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.pageFields (Jlreq.Wire.PreparedBlock.text block)) Bool.true"
+model = "Jlreq.Wire.pageFields"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.body_page_fields_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_page_fields"
+module = "Jlreq.Wire.Preflight"
+statement = "(request : JsonDatum) (frame : DocumentFrame) (notes : List PreparedNote) (valid : measuredNotes .spec request frame = .ok notes) : (notes.all fun note => pageFields note.block.text) = true"
+type = "∀ (request : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (notes : List.{0} Jlreq.Wire.PreparedNote) (valid : @Eq.{1} (Except.{0, 0} String (List.{0} Jlreq.Wire.PreparedNote)) (Jlreq.Wire.measuredNotes Jlreq.Wire.SavedReader.spec request frame) (@Except.ok.{0, 0} String (List.{0} Jlreq.Wire.PreparedNote) notes)), @Eq.{1} Bool (@List.all.{0} Jlreq.Wire.PreparedNote notes fun (note : Jlreq.Wire.PreparedNote) => Jlreq.Wire.pageFields (Jlreq.Wire.PreparedBlock.text (Jlreq.Wire.PreparedNote.block note))) Bool.true"
+model = "Jlreq.Wire.pageFields"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.note_page_fields_witness"
+rust = "note_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_build"
+module = "Jlreq.Wire.Preflight"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (value : JsonDatum) (fields : pageFields value = true) : pageBuild reader rows width ideograph value = pageBuild .spec rows width (fun _ => false) value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (value : Jlreq.Wire.JsonDatum) (fields : @Eq.{1} Bool (Jlreq.Wire.pageFields value) Bool.true), @Eq.{1} (Except.{0, 0} String (Option.{0} Nat)) (Jlreq.Wire.pageBuild reader rows width ideograph value) (Jlreq.Wire.pageBuild Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) value)"
+model = "Jlreq.Wire.pageBuild"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_build_witness"
+rust = "parse_request"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.scan_builders_append"
+module = "Jlreq.Wire.Preflight"
+statement = "(build : JsonDatum → Except String (Option Nat)) (body notes : List JsonDatum) : scanBuilders build (body ++ notes) = (do let paragraphs ← scanBuilders build body let attached ← scanBuilders build notes return paragraphs ++ attached : Except String (List (Option Nat)))"
+type = "∀ (build : Jlreq.Wire.JsonDatum → Except.{0, 0} String (Option.{0} Nat)) (body notes : List.{0} Jlreq.Wire.JsonDatum), @Eq.{1} (Except.{0, 0} String (List.{0} (Option.{0} Nat))) (Jlreq.Wire.scanBuilders build (@HAppend.hAppend.{0, 0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (@instHAppendOfAppend.{0} (List.{0} Jlreq.Wire.JsonDatum) (@List.instAppend.{0} Jlreq.Wire.JsonDatum)) body notes)) (@Bind.bind.{0, 0} (Except.{0, 0} String) (@Monad.toBind.{0, 0} (Except.{0, 0} String) (@Except.instMonad.{0, 0} String)) (List.{0} (Option.{0} Nat)) (List.{0} (Option.{0} Nat)) (Jlreq.Wire.scanBuilders build body) fun (paragraphs : List.{0} (Option.{0} Nat)) => @Bind.bind.{0, 0} (Except.{0, 0} String) (@Monad.toBind.{0, 0} (Except.{0, 0} String) (@Except.instMonad.{0, 0} String)) (List.{0} (Option.{0} Nat)) (List.{0} (Option.{0} Nat)) (Jlreq.Wire.scanBuilders build notes) fun (attached : List.{0} (Option.{0} Nat)) => @Pure.pure.{0, 0} (Except.{0, 0} String) (@Applicative.toPure.{0, 0} (Except.{0, 0} String) (@Monad.toApplicative.{0, 0} (Except.{0, 0} String) (@Except.instMonad.{0, 0} String))) (List.{0} (Option.{0} Nat)) (@HAppend.hAppend.{0, 0, 0} (List.{0} (Option.{0} Nat)) (List.{0} (Option.{0} Nat)) (List.{0} (Option.{0} Nat)) (@instHAppendOfAppend.{0} (List.{0} (Option.{0} Nat)) (@List.instAppend.{0} (Option.{0} Nat))) paragraphs attached))"
+model = "Jlreq.Wire.scanBuilders"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.scan_builders_append_witness"
+rust = "check_paragraphs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.validation_issue"
+module = "Jlreq.Wire.Preflight"
+statement = "(reader : SavedReader) (check : JsonDatum → Option String) (body notes : List JsonDatum) : validationIssue reader check body notes = (body ++ notes).findSome? check"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (check : Jlreq.Wire.JsonDatum → Option.{0} String) (body notes : List.{0} Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} String) (Jlreq.Wire.validationIssue reader check body notes) (@List.findSome?.{0, 0} Jlreq.Wire.JsonDatum String check (@HAppend.hAppend.{0, 0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (@instHAppendOfAppend.{0} (List.{0} Jlreq.Wire.JsonDatum) (@List.instAppend.{0} Jlreq.Wire.JsonDatum)) body notes))"
+model = "Jlreq.Wire.validationIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.validation_issue_witness"
+rust = "check_paragraphs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.deferred_builders"
+module = "Jlreq.Wire.Preflight"
+statement = "(reader : SavedReader) (rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool) (items : List JsonDatum) : scanBuilders (pageBuild reader rows width ideograph) items = match items.findSome? (pagePreflight reader (appendixPairs rows)) with | some reason => .error reason | none => .ok (items.map (callerOffset reader rows width ideograph))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (items : List.{0} Jlreq.Wire.JsonDatum), @Eq.{1} (Except.{0, 0} String (List.{0} (Option.{0} Nat))) (Jlreq.Wire.scanBuilders (Jlreq.Wire.pageBuild reader rows width ideograph) items) (Jlreq.Wire.pageBuild.match_1.{1} (fun (x : Option.{0} String) => Except.{0, 0} String (List.{0} (Option.{0} Nat))) (@List.findSome?.{0, 0} Jlreq.Wire.JsonDatum String (Jlreq.Wire.pagePreflight reader (Jlreq.Wire.appendixPairs rows)) items) (fun (reason : String) => @Except.error.{0, 0} String (List.{0} (Option.{0} Nat)) reason) fun (_ : Unit) => @Except.ok.{0, 0} String (List.{0} (Option.{0} Nat)) (@List.map.{0, 0} Jlreq.Wire.JsonDatum (Option.{0} Nat) (Jlreq.Wire.callerOffset reader rows width ideograph) items))"
+model = "Jlreq.Wire.scanBuilders"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.deferred_builders_witness"
+rust = "check_paragraphs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.document_build_order"
+module = "Jlreq.Wire.Preflight"
+statement = "(reader : SavedReader) (rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool) (body notes : List JsonDatum) : documentBuild reader rows width ideograph body notes = scanBuilders (pageBuild reader rows width ideograph) (body ++ notes)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (body notes : List.{0} Jlreq.Wire.JsonDatum), @Eq.{1} (Except.{0, 0} String (List.{0} (Option.{0} Nat))) (Jlreq.Wire.documentBuild reader rows width ideograph body notes) (Jlreq.Wire.scanBuilders (Jlreq.Wire.pageBuild reader rows width ideograph) (@HAppend.hAppend.{0, 0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (@instHAppendOfAppend.{0} (List.{0} Jlreq.Wire.JsonDatum) (@List.instAppend.{0} Jlreq.Wire.JsonDatum)) body notes))"
+model = "Jlreq.Wire.documentBuild"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.document_build_order_witness"
+rust = "check_paragraphs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.document_build"
+module = "Jlreq.Wire.Preflight"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (body notes : List JsonDatum) (valid : (body ++ notes).all pageFields = true) : documentBuild reader rows width ideograph body notes = documentBuild .spec rows width (fun _ => false) body notes"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (body notes : List.{0} Jlreq.Wire.JsonDatum) (valid : @Eq.{1} Bool (@List.all.{0} Jlreq.Wire.JsonDatum (@HAppend.hAppend.{0, 0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (@instHAppendOfAppend.{0} (List.{0} Jlreq.Wire.JsonDatum) (@List.instAppend.{0} Jlreq.Wire.JsonDatum)) body notes) Jlreq.Wire.pageFields) Bool.true), @Eq.{1} (Except.{0, 0} String (List.{0} (Option.{0} Nat))) (Jlreq.Wire.documentBuild reader rows width ideograph body notes) (Jlreq.Wire.documentBuild Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) body notes)"
+model = "Jlreq.Wire.documentBuild"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.document_build_witness"
+rust = "check_paragraphs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.decoded_grid"
+module = "Jlreq.Wire.Preflight"
+statement = "(request : JsonDatum) (frame : DocumentFrame) (valid : readFrame .spec request = .ok frame) : readGrid .spec request = .ok frame.grid ∧ frame.grid ≠ .invalid"
+type = "∀ (request : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (valid : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.DocumentFrame) (Jlreq.Wire.readFrame Jlreq.Wire.SavedReader.spec request) (@Except.ok.{0, 0} String Jlreq.Wire.DocumentFrame frame)), And (@Eq.{1} (Except.{0, 0} String Jlreq.Wire.RequestedGrid) (Jlreq.Wire.readGrid Jlreq.Wire.SavedReader.spec request) (@Except.ok.{0, 0} String Jlreq.Wire.RequestedGrid (Jlreq.Wire.DocumentFrame.grid frame))) (@Ne.{1} Jlreq.Wire.RequestedGrid (Jlreq.Wire.DocumentFrame.grid frame) Jlreq.Wire.RequestedGrid.invalid)"
+model = "Jlreq.Wire.readGrid"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.decoded_grid_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.successful_scan"
+module = "Jlreq.Wire.Preflight"
+statement = "(reader : SavedReader) (rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool) (body notes : List JsonDatum) (points : List (Option Nat)) (accepted : documentBuild reader rows width ideograph body notes = .ok points) : (body ++ notes).findSome? (pagePreflight reader (appendixPairs rows)) = none ∧ points = (body ++ notes).map (callerOffset reader rows width ideograph) ∧ points.length = body.length + notes.length"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (body notes : List.{0} Jlreq.Wire.JsonDatum) (points : List.{0} (Option.{0} Nat)) (accepted : @Eq.{1} (Except.{0, 0} String (List.{0} (Option.{0} Nat))) (Jlreq.Wire.documentBuild reader rows width ideograph body notes) (@Except.ok.{0, 0} String (List.{0} (Option.{0} Nat)) points)), And (@Eq.{1} (Option.{0} String) (@List.findSome?.{0, 0} Jlreq.Wire.JsonDatum String (Jlreq.Wire.pagePreflight reader (Jlreq.Wire.appendixPairs rows)) (@HAppend.hAppend.{0, 0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (@instHAppendOfAppend.{0} (List.{0} Jlreq.Wire.JsonDatum) (@List.instAppend.{0} Jlreq.Wire.JsonDatum)) body notes)) (@Option.none.{0} String)) (And (@Eq.{1} (List.{0} (Option.{0} Nat)) points (@List.map.{0, 0} Jlreq.Wire.JsonDatum (Option.{0} Nat) (Jlreq.Wire.callerOffset reader rows width ideograph) (@HAppend.hAppend.{0, 0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (@instHAppendOfAppend.{0} (List.{0} Jlreq.Wire.JsonDatum) (@List.instAppend.{0} Jlreq.Wire.JsonDatum)) body notes))) (@Eq.{1} Nat (@List.length.{0} (Option.{0} Nat) points) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@List.length.{0} Jlreq.Wire.JsonDatum body) (@List.length.{0} Jlreq.Wire.JsonDatum notes))))"
+model = "Jlreq.Wire.documentBuild"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.successful_scan_witness"
+rust = "check_paragraphs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.route_layout"
+module = "Jlreq.Wire.Preflight"
+statement = "(reader : SavedReader) (grid : RequestedGrid) (blocks : List PreparedBlock) : routeLayout reader grid blocks = routeLayout .spec grid blocks"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (grid : Jlreq.Wire.RequestedGrid) (blocks : List.{0} Jlreq.Wire.PreparedBlock), @Eq.{1} Jlreq.Wire.LayoutRoute (Jlreq.Wire.routeLayout reader grid blocks) (Jlreq.Wire.routeLayout Jlreq.Wire.SavedReader.spec grid blocks)"
+model = "Jlreq.Wire.routeLayout"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.route_layout_witness"
+rust = "place_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.body_routes"
+module = "Jlreq.Wire.Preflight"
+statement = "(reader : SavedReader) (size : GridSize) (columns : Fin 2147483648) (head : PreparedBlock) (tail : List PreparedBlock) : routeLayout reader (.page size columns) [] = .continuous (some size) ∧ routeLayout reader (.page size columns) (head :: tail) = .paginated size columns ∧ routeLayout reader .continuous (head :: tail) = .continuous none ∧ routeLayout reader .continuous [] = .continuous none"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (size : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (head : Jlreq.Wire.PreparedBlock) (tail : List.{0} Jlreq.Wire.PreparedBlock), And (@Eq.{1} Jlreq.Wire.LayoutRoute (Jlreq.Wire.routeLayout reader (Jlreq.Wire.RequestedGrid.page size columns) (@List.nil.{0} Jlreq.Wire.PreparedBlock)) (Jlreq.Wire.LayoutRoute.continuous (@Option.some.{0} Jlreq.Wire.GridSize size))) (And (@Eq.{1} Jlreq.Wire.LayoutRoute (Jlreq.Wire.routeLayout reader (Jlreq.Wire.RequestedGrid.page size columns) (@List.cons.{0} Jlreq.Wire.PreparedBlock head tail)) (Jlreq.Wire.LayoutRoute.paginated size columns)) (And (@Eq.{1} Jlreq.Wire.LayoutRoute (Jlreq.Wire.routeLayout reader Jlreq.Wire.RequestedGrid.continuous (@List.cons.{0} Jlreq.Wire.PreparedBlock head tail)) (Jlreq.Wire.LayoutRoute.continuous (@Option.none.{0} Jlreq.Wire.GridSize))) (@Eq.{1} Jlreq.Wire.LayoutRoute (Jlreq.Wire.routeLayout reader Jlreq.Wire.RequestedGrid.continuous (@List.nil.{0} Jlreq.Wire.PreparedBlock)) (Jlreq.Wire.LayoutRoute.continuous (@Option.none.{0} Jlreq.Wire.GridSize)))))"
+model = "Jlreq.Wire.routeLayout"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.body_routes_witness"
+rust = "place_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.select_layout"
+module = "Jlreq.Wire.Preflight"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (assets : Attachments) (line : Nat) (input : BlockRequest) (valid : referenceDomain assets line input) : selectLayout reader rows width ideograph assets input = selectLayout .spec rows width (fun _ => false) assets input"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (assets : Jlreq.Wire.Attachments) (line : Nat) (input : Jlreq.Wire.BlockRequest) (valid : Jlreq.Wire.referenceDomain assets line input), @Eq.{1} (Except.{0, 0} String (Prod.{0, 0} Jlreq.Wire.LayoutRoute (List.{0} (Option.{0} Nat)))) (Jlreq.Wire.selectLayout reader rows width ideograph assets input) (Jlreq.Wire.selectLayout Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) assets input)"
+model = "Jlreq.Wire.selectLayout"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.select_layout_witness"
+rust = "document_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.preflight_domain"
+module = "Jlreq.Wire.Preflight"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (left right : LayoutContent) (agree : ∀ route points assets line id request, layoutDomain rows width route points assets line request → left route points assets (blockStyles .spec request) line id request = right route points assets (blockStyles .spec request) line id request) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : preflightRun reader rows width ideograph left chunks = preflightRun .spec rows width (fun _ => false) right parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (left right : Jlreq.Wire.LayoutContent) (agree : ∀ (route : Jlreq.Wire.LayoutRoute) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (request : Jlreq.Wire.BlockRequest), Jlreq.Wire.layoutDomain rows width route points assets line request → @Eq.{1} (Sum.{0, 0} String String) (left route points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request) (right route points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.preflightRun reader rows width ideograph left chunks) (Jlreq.Wire.preflightRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) right parts)"
+model = "Jlreq.Wire.preflightRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.preflight_domain_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.preflight_run"
+module = "Jlreq.Wire.Preflight"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (next : LayoutContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : preflightRun reader rows width ideograph next chunks = preflightRun .spec rows width (fun _ => false) next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (next : Jlreq.Wire.LayoutContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.preflightRun reader rows width ideograph next chunks) (Jlreq.Wire.preflightRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) next parts)"
+model = "Jlreq.Wire.preflightRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.preflight_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.preflight_pairs"
+module = "Jlreq.Wire.Preflight"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (next : LayoutContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (preflightRun .rust rows width ideograph next r) (preflightRun .haskell rows width ideograph next h) (preflightRun .ocaml rows width ideograph next o) (preflightRun .racket rows width ideograph next k)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (next : Jlreq.Wire.LayoutContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.preflightRun Jlreq.Wire.SavedReader.rust rows width ideograph next r) (Jlreq.Wire.preflightRun Jlreq.Wire.SavedReader.haskell rows width ideograph next h) (Jlreq.Wire.preflightRun Jlreq.Wire.SavedReader.ocaml rows width ideograph next o) (Jlreq.Wire.preflightRun Jlreq.Wire.SavedReader.racket rows width ideograph next k)"
+model = "Jlreq.Wire.preflightRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.preflight_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

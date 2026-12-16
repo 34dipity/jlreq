@@ -3021,9 +3021,36 @@
        (app ,#'base:hasheq (literal protocol) (local protocol) (literal spec) (local specification)
          (literal id) id (literal response) response))))
 
+;;; A page grid supplies dimensions even when no body block reaches pagination.
+(: document-layout (-> Node Void))
+(define (document-layout root)
+  (define (field [record : Symbol] [index : Natural])
+    `(app ,#'unsafe-struct-ref ,record (literal ,index)))
+  (define blocks (field 'document 1))
+  (define size
+    `(app ,#'base:hasheq (literal width) ,(field 'grid 0) (literal height) ,(field 'grid 1)
+          (literal line_extent) ,(field 'grid 2)))
+  (define paged `(,#'base:if grid (app ,#'base:pair? ,blocks) (literal #f)))
+  (define label
+    `(,#'base:if grid (,#'base:if copy (app ,#'base:hash-has-key? result (literal spreads)) (literal #f))
+                 (literal #f)))
+  (check root protocol-path (cdr (definition root 'document-answer))
+         `(,#'base:#%plain-lambda (document)
+           (,#'base:let-values (((grid) ,(field 'document 0)))
+            (,#'base:letrec-values
+             ((() (,#'base:begin (signature (:-internal geometry Json)) (app ,#'base:values)))
+              ((geometry) (,#'base:if grid ,size (literal null)))
+              ((pictures) ,(field 'document 3))
+              ((result) (,#'base:if ,paged
+                           (app (local paginated-answer) document grid geometry pictures)
+                           (app (local continuous-answer) ,blocks geometry)))
+              ((copy) (,#'base:if grid ,(field 'grid 12) (literal #f))))
+             (,#'base:if ,label (app (local label-pages) grid copy result) result))))))
+
 ;;; The version branch passes the original identifier, request body and line number to the document reader.
 (: document-dispatch (-> Node Node Node Void))
 (define (document-dispatch root document? wire?)
+  (document-layout root)
   (reply-fields root)
   (define resolve
     `(,#'base:#%plain-lambda (style) (app ,#'base:void (app (external "engines/racket/style.rkt" resolve-style) style))))

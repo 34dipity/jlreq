@@ -464,7 +464,7 @@ documentMessages line local = do
     _ -> Left "unexpected document diagnostic helpers"
 
 -- | Exactly one lookup must succeed, including when the supplied value is null.
-documentMeasure :: (Name,Name) -> (ReadTerm,ReadTerm) -> ParserStmt -> Either String (ReadTerm,ReadTerm)
+documentMeasure :: (Name,Name) -> (ReadTerm,ReadTerm) -> ParserStmt -> Either String (ReadTerm,ReadTerm,ReadTerm)
 documentMeasure (explain,field) (document,mode)
     (BindStmt XBindStmtRn {xbsrn_bindOp=SyntaxExprRn op} (L _ (TuplePat _ [width,grid,settings] Boxed)) choice)
   | Just (bind,[]) <- applicationView op, qualified bind == "GHC.Internal.Base.>>=" = do
@@ -491,8 +491,7 @@ documentMeasure (explain,field) (document,mode)
                 (readPure (Triple measure (recordedName "Null") (Primitive "GHC.Internal.Maybe.Nothing" [])))
             _ -> Left "missing line extent"
           envelopeFailure explain "expected a page grid or a line extent" other
-          _ <- patternVariable grid
-          (,) <$> pageVariable width <*> pageVariable settings
+          (,,) <$> pageVariable width <*> pageVariable grid <*> pageVariable settings
         _ -> Left "unexpected document measure branches"
   where
     measureArm :: Bool -> EnvelopeArm -> Either String (LPat GhcRn,LHsExpr GhcRn)
@@ -506,13 +505,14 @@ documentMeasure _ _ _ = Left "missing document measure"
 -- | Check the ordered request fields and pass the selected measure to each block.
 documentInputs :: HsGroup GhcRn -> Either String ()
 documentInputs group = do
-  (args,body) <- case [unLoc ms | (name,MG _ ms) <- functions group, qualified name == "Protocol.documentResponse"] of
+  (args,helperName,body) <- case [unLoc ms | (name,MG _ ms) <- functions group, qualified name == "Protocol.documentResponse"] of
     [[L _ Match {m_pats=patterns,m_grhss=rhs}]]
       | HsValBinds _ (XValBindsLR (NValBinds [(_, [L _ FunBind {fun_id=helper}])] [])) <- grhssLocalBinds rhs
-      , occurrence (unLoc helper) == "continuous" -> (,) <$> traverse patternVariable (unLoc patterns) <*> directResult rhs
+      , occurrence (unLoc helper) == "continuous" ->
+          (,,) <$> traverse patternVariable (unLoc patterns) <*> pure (unLoc helper) <*> directResult rhs
     _ -> Left "missing document response"
   case (args,readerStatements body) of
-    ([_,line,input],LetStmt _ local : members : direction : BodyStmt _ validate _ _ :
+    ([composer,line,input],LetStmt _ local : members : direction : BodyStmt _ validate _ _ :
         selection : items : content : paragraphs : noteValues : notes : attachments) -> do
       (explain,field) <- documentMessages line local
       let keys = ReadList (map Message ["page","line_extent","writing_mode","blocks","notes","illustrations","tables"])
@@ -525,7 +525,7 @@ documentInputs group = do
         required "writing_mode" (recordedName "stringValue") document])
       expectRead "document mode" validate (envelopeGuard explain "invalid writing_mode"
         (Primitive "GHC.Internal.Data.Foldable.elem" [mode,modes]))
-      (measure,plan) <- documentMeasure (explain,field) (document,mode) selection
+      (measure,grid,plan) <- documentMeasure (explain,field) (document,mode) selection
       (arrayReader,parameters,readItems) <- pageLocal items "items"
       case parameters of
         [key] -> expectRead "optional document array" readItems (Bound field
@@ -542,7 +542,9 @@ documentInputs group = do
       (figures,rows,checks) <- pagedInputs (arrayReader,field,explain,plan) attachments
       referenceRoles group
       referenceFold group
-      referenceInputs (explain,mode,plan) (prepared,preparedNotes,figures,rows) checks
+      let contentFields = (prepared,preparedNotes,figures,rows)
+      layout <- referenceInputs (explain,mode,plan) contentFields checks
+      documentLayout (composer,helperName,plan,grid) contentFields layout
       pictureInput group
       tableInput group
     _ -> Left "unexpected document fields"
@@ -657,10 +659,10 @@ referenceEndnote equation = do
     _ -> Left "expected an endnote target and byte"
 
 -- | Validate all names before looking up pictures, tables and notes in that order.
-referenceInputs :: (Name,ReadTerm,ReadTerm) -> (ReadTerm,ReadTerm,ReadTerm,ReadTerm) -> [ParserStmt] -> Either String ()
+referenceInputs :: (Name,ReadTerm,ReadTerm) -> (ReadTerm,ReadTerm,ReadTerm,ReadTerm) -> [ParserStmt] -> Either String [ParserStmt]
 referenceInputs (explain,mode,plan) (blocks,notes,pictures,tables) steps = case steps of
   BodyStmt _ titles _ _ : BodyStmt _ ends _ _ : names : BodyStmt _ unique _ _ : checked :
-      BodyStmt _ figures _ _ : BodyStmt _ rows _ _ : noteCheck : BodyStmt _ visits _ _ : _ -> do
+      BodyStmt _ figures _ _ : BodyStmt _ rows _ _ : noteCheck : BodyStmt _ visits _ _ : layout -> do
     let guardRole failure condition = envelopeGuard explain failure
           (comparisonTerm "||" [notePresent plan,pageAll (BlockRole condition) blocks])
         title = pageEq (protocolTerm "asTitle" [readParameter 0]) (Primitive "GHC.Internal.Maybe.Nothing" [])
@@ -691,7 +693,34 @@ referenceInputs (explain,mode,plan) (blocks,notes,pictures,tables) steps = case 
         expectRead "note mark" body (protocolTerm "ensure" [lookupMark "noteTarget" "noteByte" (variable note),reason])
         expectRead "ordered note marks" visits (Primitive "GHC.Internal.Data.Foldable.mapM_" [variable check,notes])
       _ -> Left "expected one measured note"
+    pure layout
   _ -> Left "missing document references"
+
+-- | Check both builder traversals before selecting the form of layout.
+documentLayout :: (Name,Name,ReadTerm,ReadTerm) -> (ReadTerm,ReadTerm,ReadTerm,ReadTerm) -> [ParserStmt] -> Either String ()
+documentLayout (composer,continuous,plan,grid) (blocks,notes,pictures,tables) steps = case steps of
+  [BodyStmt _ body _ _,BodyStmt _ attached _ _,BindStmt XBindStmtRn {xbsrn_bindOp=SyntaxExprRn op} result choice,
+      LastStmt _ label _ _]
+    | Just (bind,[]) <- applicationView op, qualified bind == "GHC.Internal.Base.>>=" -> do
+        let visit f xs = Primitive "GHC.Internal.Data.Foldable.mapM_" [f,xs]
+            validate = recordedName "validateRequest"
+            empty = Primitive "GHC.Internal.Types.[]" []
+        expectRead "body validation" body (visit (BlockRequest (protocolTerm "validateRequest" [readParameter 0])) blocks)
+        expectRead "note validation" attached (visit (baseTerm "." [validate,recordedName "noteRequest"]) notes)
+        arms <- envelopeCase plan choice
+        case arms of
+          [(found,GRHSs {grhssGRHSs=guards,grhssLocalBinds=EmptyLocalBinds _}),(L _ (WildPat _),other)]
+            | [L _ (GRHS _ [L _ (BodyStmt _ condition _ _)] paged)] <- NonEmpty.toList guards -> do
+                settings <- constructorField "GHC.Internal.Maybe.Just" found >>= pageVariable
+                expectRead "nonempty body" condition (pageNot (pageNull blocks))
+                expectRead "pagination" paged (protocolTerm "paginatedResponse"
+                  [variable composer,settings,grid,blocks,pictures,notes,tables])
+                direct <- unguarded other
+                expectRead "unpaginated body" direct (Bound continuous [grid,empty,empty,blocks])
+          _ -> Left "missing layout routes"
+        response <- pageVariable result
+        expectRead "page labels" label (readPure (protocolTerm "labelDocument" [plan,response]))
+  _ -> Left "missing document validation"
 
 -- | A malformed array takes priority over the page requirement on its first element.
 pagedInputs :: (Name,Name,Name,ReadTerm) -> [ParserStmt] -> Either String (ReadTerm,ReadTerm,[ParserStmt])
@@ -4569,7 +4598,7 @@ data ReadTerm
   | ReadLambda Int ReadTerm | ReadParameter Int [ReadTerm] | StringItems ReadTerm
   | RecordTuple [ReadTerm] | Indices ReadTerm | RightOperand String ReadTerm
   | ReadPairLambda ReadTerm | PartLambda Int ReadTerm | IgnoreAccumulator ReadTerm | IntMaximum
-  | BlockRole ReadTerm | BlockNames ReadTerm
+  | BlockRole ReadTerm | BlockRequest ReadTerm | BlockNames ReadTerm
   deriving Eq
 
 readTerm :: LHsExpr GhcRn -> Either String ReadTerm
@@ -4621,6 +4650,9 @@ readWithin scope value
                 left <- patternVariable a
                 right <- patternVariable b
                 ReadPairLambda <$> readWithin (left:right:scope) expression
+              [L _ (TuplePat _ [L _ (WildPat _),L _ (WildPat _),request] Boxed)] -> do
+                name <- patternVariable request
+                BlockRequest <$> readWithin (name:scope) expression
               [L _ (TuplePat _ [L _ (WildPat _),role,L _ (WildPat _)] Boxed)] -> do
                 name <- patternVariable role
                 BlockRole <$> readWithin (name:scope) expression
