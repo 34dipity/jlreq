@@ -34,6 +34,7 @@ const NOTE_OVERFLOW: &str = "proofs/lean/Jlreq/Wire/NoteOverflow.lean";
 const TABLE_ADMISSION: &str = "proofs/lean/Jlreq/Wire/TableAdmission.lean";
 const PAGE_FAILURE: &str = "proofs/lean/Jlreq/Wire/PageFailure.lean";
 const HEADING_PAIR: &str = "proofs/lean/Jlreq/Wire/HeadingPair.lean";
+const TABLE_FAILURE: &str = "proofs/lean/Jlreq/Wire/TableFailure.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -175,6 +176,39 @@ const fn note_bindings() -> &'static [(&'static str, &'static str)] {
         ("registration_calls", "run_stream"),
         ("registration_run", "run_stream"),
         ("registration_pairs", "run_stream"),
+    ]
+}
+
+const fn table_failure_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("paragraph_tables", "with_table"),
+        ("local_tables", "with_table"),
+        ("named_tables", "with_table"),
+        ("released_tables", "place_tables"),
+        ("table_registrations", "with_table"),
+        ("table_names", "with_table"),
+        ("table_ordinal", "place_tables"),
+        ("table_ordinal_order", "place_tables"),
+        ("line_table_ordinal", "place_tables"),
+        ("failure_rank", "attach_tables"),
+        ("ranked_choice", "attach_tables"),
+        ("choose_failure", "attach_tables"),
+        ("record_table", "attach_tables"),
+        ("maximum_table", "attach_tables"),
+        ("failed_name", "failed_table"),
+        ("reverse_table", "failed_table"),
+        ("failed_at_line", "failed_table"),
+        ("registration_bound", "failed_table"),
+        ("same_table_stops", "page_failure"),
+        ("reached_attempts", "page_failure"),
+        ("recorded_stop", "page_failure"),
+        ("history_blockage", "page_failure"),
+        ("reported_table", "page_failure"),
+        ("eligible_tables", "validate_page_plan"),
+        ("comparable_histories", "page_search"),
+        ("history_calls", "run_stream"),
+        ("history_run", "run_stream"),
+        ("history_pairs", "run_stream"),
     ]
 }
 
@@ -809,6 +843,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(attachment_bindings())
         .chain(layout_bindings())
         .chain(note_bindings())
+        .chain(table_failure_bindings())
         .chain(heading_pair_bindings())
         .chain(page_result_bindings())
         .chain(pagination_bindings())
@@ -10377,6 +10412,187 @@ fn heading_pair(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, HEADING_PAIR, "Wire")?.check(HEADING_PAIR_CHECKS)
 }
 
+const TABLE_FAILURE_CHECKS: &str = r#"def tableEarlier (a b : TableEntry) : Prop :=
+  a.1.mark.byte < b.1.mark.byte ∨ a.1.mark.byte = b.1.mark.byte ∧ a.2 < b.2
+
+def paragraphTables (ids : List String) (tables : List PreparedTable) (paragraph : Nat) : List TableEntry :=
+  (tablePlan ids tables).filter fun entry => (tablePosition ids entry).1 == paragraph
+
+def tableByByte (a b : TableEntry) : Bool :=
+  decide (a.1.mark.byte ≤ b.1.mark.byte)
+
+def localTables (ids : List String) (tables : List PreparedTable) (paragraph : Nat) : List TableEntry :=
+  (tables.zipIdx.filter fun entry => (tablePosition ids entry).1 == paragraph).mergeSort tableByByte
+
+def namedTables (target : String) (tables : List PreparedTable) : List TableEntry :=
+  (tables.zipIdx.filter fun entry => entry.1.mark.target == target).mergeSort tableByByte
+
+def tableWindow (start finish : Nat) (entry : TableEntry) : Bool :=
+  decide (start ≤ entry.1.mark.byte ∧ entry.1.mark.byte < finish)
+
+def beforeLine (ids : List String) (paragraph offset : Nat) (entry : TableEntry) : Bool :=
+  let slot := tablePosition ids entry
+  decide (slot.1 < paragraph ∨ slot.1 = paragraph ∧ slot.2 < offset)
+
+def releasedTables (ids : List String) (tables : List PreparedTable) (paragraph start finish : Nat) :
+    List TableEntry :=
+  ((tablePlan ids tables).dropWhile (beforeLine ids paragraph start)).takeWhile
+    (beforeLine ids paragraph finish)
+
+def tableOrdinal (group : List TableEntry) (registration : Nat) : Nat :=
+  (group.map Prod.snd).idxOf registration
+
+def remainingTables (group : List TableEntry) (start : Nat) : List TableEntry :=
+  group.filter fun e => decide (start ≤ e.1.mark.byte)
+
+def attemptedIn (group : List TableEntry) (attempt : TableAttempt) : Prop :=
+  attempt.entry ∈ group.filter (tableWindow attempt.start attempt.finish)
+
+def tableStamp (attempt : TableAttempt) : Nat × Nat × Nat :=
+  (attempt.start,attempt.entry.1.mark.byte,attempt.entry.2)
+
+def tiedAttempts : List TableAttempt :=
+  let group := paragraphTables ["p"] reversedTables 0
+  [⟨0,6,group[1]⟩,⟨0,3,group[0]⟩]
+
+def failureRank (line : Bool) (group : List TableEntry) (attempt : TableAttempt) : Nat :=
+  let numbered := if line then group.filter (tableWindow attempt.start attempt.finish) else group
+  tableOrdinal numbered attempt.entry.2
+
+def rankedChoice (line : Bool) (group : List TableEntry) (a b : TableAttempt) : Bool :=
+  let i := failureRank line group a
+  let j := failureRank line group b
+  decide (a.start < b.start ∨ a.start = b.start ∧
+    (i < j ∨ i = j ∧ a.entry.1.mark.id ≤ b.entry.1.mark.id))
+
+def stampChoice (a b : Nat × Nat × Nat) : Bool :=
+  Search.laterTable a b == b
+
+def attemptedBefore (a b : TableAttempt) : Prop :=
+  a.start < b.start ∨ a.start = b.start ∧ ¬ tableEarlier b.entry a.entry
+
+def chooseFailure (reader : SavedReader) (group : List TableEntry) (a b : TableAttempt) : Bool :=
+  match reader with
+  | .haskell => rankedChoice true group a b
+  | .ocaml => rankedChoice false group a b
+  | _ => stampChoice (tableStamp a) (tableStamp b)
+
+def recordTable (reader : SavedReader) (group : List TableEntry) (old : Option TableAttempt)
+    (attempt : TableAttempt) : Option TableAttempt :=
+  match old with
+  | none => some attempt
+  | some previous => if chooseFailure reader group previous attempt then some attempt else old
+
+def maximumTable (history : List TableAttempt) (result : Option TableAttempt) : Prop :=
+  match result with
+  | none => history = []
+  | some winner => winner ∈ history ∧ ∀ attempt ∈ history, attemptedBefore attempt winner
+
+def failedNames (start : Nat) (history : List TableAttempt) : List String :=
+  (history.filter (fun item => item.start == start)).map (fun item => item.entry.1.mark.id)
+
+def failedName (names : List String) (entry : TableEntry) : Bool :=
+  names.any fun id => entry.1.mark.id == id
+
+def reverseTable (group : List TableEntry) (start : Nat) (history : List TableAttempt) : Option TableEntry :=
+  let failed := failedName (failedNames start history)
+  List.find? failed group.reverse
+
+def reachedAttempts (start : Nat) (history : List TableAttempt) : Prop :=
+  ∀ attempt ∈ history, attempt.start ≤ start
+
+def failedAtLine (reader : SavedReader) (ids : List String) (tables : List PreparedTable)
+    (point : PageAddress) (history : List TableAttempt) : Option Nat :=
+  let localGroup := localTables ids tables point.1
+  let plan := paragraphTables ids tables point.1
+  let latest := fun (items : List TableEntry) =>
+    Search.failedTable point.2 ((history.foldl (recordTable reader items) none).map tableStamp)
+  match reader with
+  | .rust => latest plan
+  | .haskell | .ocaml => latest localGroup
+  | .racket => (reverseTable localGroup point.2 history).map Prod.snd
+  | .spec => (reverseTable plan point.2 history).map Prod.snd
+
+def sameTableStops (start : Nat) (left right : List TableAttempt) : Prop :=
+  ∀ entry, (∃ x ∈ left, x.start = start ∧ x.entry = entry) ↔
+    (∃ y ∈ right, y.start = start ∧ y.entry = entry)
+
+def tableFailureBody : PreparedBlock :=
+  ⟨"p",.body,inheritedText notedFrame [
+    ("source".toList,.text ['本','文']),("frame".toList,.text "full-em".toList),
+    ("size".toList,.object [("inline".toList,.number 6),("block".toList,.number 6)]),
+    ("clusters".toList,.array [
+      .object [("range".toList,.array [.number 0,.number 3]),("advance".toList,.number 6)],
+      .object [("range".toList,.array [.number 3,.number 6]),("advance".toList,.number 6)]])]⟩
+
+def firstLineStops : TableHistory [tableFailureBody] reversedTables :=
+  ⟨[],by simp,fun i => if i = 0 then tiedAttempts else [],by
+    intro paragraph x member
+    split at member
+    · rename_i eq
+      subst paragraph
+      refine ⟨?_,ties_valid x member⟩
+      simp only [tiedAttempts,List.mem_cons,List.not_mem_nil,or_false] at member
+      rcases member with rfl | rfl <;> exact List.mem_cons_self
+    · contradiction⟩
+
+def tableIndex (size : Nat) (selected : Option Nat) : Option (Fin size) :=
+  selected.bind fun k => if h : k < size then some ⟨k,h⟩ else none
+
+def recordedStop (reader : SavedReader) {blocks : List PreparedBlock} {tables : List PreparedTable}
+    (history : TableHistory blocks tables) : PageBlockage blocks tables :=
+  ⟨history.visits,history.bounded,fun point => tableIndex tables.length
+    (failedAtLine reader (blocks.map (·.id)) tables point (history.attempts point.1))⟩
+
+def sameHistory {blocks : List PreparedBlock} {tables : List PreparedTable}
+    (left right : TableHistory blocks tables) : Prop :=
+  (∀ p, p ∈ (0,0) :: left.visits ↔ p ∈ (0,0) :: right.visits) ∧
+  let point := reachedPage .spec left.visits
+  sameTableStops point.2 (left.attempts point.1) (right.attempts point.1)
+
+def recordedAttempt {Step : Type} (reader : SavedReader) (job : PageJob)
+    (outcome : TableOutcome Step job) : PageAttempt Step job :=
+  match outcome with
+  | .inl history => .inl (recordedStop reader history)
+  | .inr groups => .inr groups
+
+def comparableHistories {Step : Type} (reader : SavedReader) (job : PageJob)
+    (left right : TableOutcome Step job) : Prop :=
+  let first := recordedAttempt reader job left
+  let second := recordedAttempt .spec job right
+  (∃ index, firstUnpaired job.blocks = some index ∧
+    followsHeadings .spec job first ∧ followsHeadings .spec job second ∧
+    enteredBlock job first index ∧ enteredBlock job second index) ∨
+  match left,right with
+  | .inl a,.inl b => sameHistory a b
+  | .inr a,.inr b => a = b
+  | _,_ => False
+
+def failureJob : PageJob :=
+  ⟨notedDocument,notedFrame,[tableFailureBody],(30,60,30),⟨2,by decide⟩,
+    {emptyAssets with tables := reversedTables},([],[])⟩
+
+def historySearch {Step : Type} (reader : SavedReader) (search : HistorySearch Step)
+    (job : PageJob) : TableOutcome Step job :=
+  search job (headingWalk reader job.blocks (0,0))
+
+def recordPages {Step : Type} (reader : SavedReader) (search : HistorySearch Step) : PageSearch Step :=
+  fun job => recordedAttempt reader job (historySearch reader search job)
+
+def historyTrial : HistorySearch Nat :=
+  fun job _ =>
+    if one : 0 < job.blocks.length then .inl ⟨[],by simp [one],fun _ => [],by simp⟩
+    else .inr []
+
+def historyRun {Step : Type} (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement)
+    (search : HistorySearch Step) (render : PageRendering Step) : List (List UInt8) → Transcript :=
+  pageRun reader rows width ideograph prepare place (recordPages reader search) render"#;
+
+fn table_failure(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, TABLE_FAILURE, "Wire")?.check(TABLE_FAILURE_CHECKS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -10427,7 +10643,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     note_overflow(tree)?;
     table_admission(tree)?;
     page_failure(tree)?;
-    heading_pair(tree)
+    heading_pair(tree)?;
+    table_failure(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

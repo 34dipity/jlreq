@@ -10941,6 +10941,342 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.paragraph_tables"
+module = "Jlreq.Wire.TableFailure"
+statement = "(ids : List String) (tables : List PreparedTable) (paragraph : Nat) : (paragraphTables ids tables paragraph).Pairwise tableEarlier"
+type = "∀ (ids : List.{0} String) (tables : List.{0} Jlreq.Wire.PreparedTable) (paragraph : Nat), @List.Pairwise.{0} Jlreq.Wire.TableEntry Jlreq.Wire.tableEarlier (Jlreq.Wire.paragraphTables ids tables paragraph)"
+model = "Jlreq.Wire.paragraphTables"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.paragraph_tables_witness"
+rust = "with_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.local_tables"
+module = "Jlreq.Wire.TableFailure"
+statement = "(ids : List String) (tables : List PreparedTable) (paragraph : Nat) : localTables ids tables paragraph = paragraphTables ids tables paragraph"
+type = "∀ (ids : List.{0} String) (tables : List.{0} Jlreq.Wire.PreparedTable) (paragraph : Nat), @Eq.{1} (List.{0} Jlreq.Wire.TableEntry) (Jlreq.Wire.localTables ids tables paragraph) (Jlreq.Wire.paragraphTables ids tables paragraph)"
+model = "Jlreq.Wire.localTables"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.local_tables_witness"
+rust = "with_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.named_tables"
+module = "Jlreq.Wire.TableFailure"
+statement = "(ids : List String) (tables : List PreparedTable) (paragraph : Nat) (unique : ids.Nodup) (bound : paragraph < ids.length) : namedTables ids[paragraph] tables = paragraphTables ids tables paragraph"
+type = "∀ (ids : List.{0} String) (tables : List.{0} Jlreq.Wire.PreparedTable) (paragraph : Nat) (unique : @List.Nodup.{0} String ids) (bound : @LT.lt.{0} Nat instLTNat paragraph (@List.length.{0} String ids)), @Eq.{1} (List.{0} Jlreq.Wire.TableEntry) (Jlreq.Wire.namedTables (@GetElem.getElem.{0, 0, 0} (List.{0} String) Nat String (fun (as : List.{0} String) (i : Nat) => @LT.lt.{0} Nat instLTNat i (@List.length.{0} String as)) (@List.instGetElemNatLtLength.{0} String) ids paragraph bound) tables) (Jlreq.Wire.paragraphTables ids tables paragraph)"
+model = "Jlreq.Wire.namedTables"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.named_tables_witness"
+rust = "with_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.released_tables"
+module = "Jlreq.Wire.TableFailure"
+statement = "(ids : List String) (tables : List PreparedTable) (paragraph start finish : Nat) : releasedTables ids tables paragraph start finish = (localTables ids tables paragraph).filter (tableWindow start finish)"
+type = "∀ (ids : List.{0} String) (tables : List.{0} Jlreq.Wire.PreparedTable) (paragraph start finish : Nat), @Eq.{1} (List.{0} Jlreq.Wire.TableEntry) (Jlreq.Wire.releasedTables ids tables paragraph start finish) (@List.filter.{0} Jlreq.Wire.TableEntry (Jlreq.Wire.tableWindow start finish) (Jlreq.Wire.localTables ids tables paragraph))"
+model = "Jlreq.Wire.releasedTables"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.released_tables_witness"
+rust = "place_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_registrations"
+module = "Jlreq.Wire.TableFailure"
+statement = "(ids : List String) (tables : List PreparedTable) (paragraph : Nat) : ((paragraphTables ids tables paragraph).map Prod.snd).Nodup"
+type = "∀ (ids : List.{0} String) (tables : List.{0} Jlreq.Wire.PreparedTable) (paragraph : Nat), @List.Nodup.{0} Nat (@List.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedTable Nat) Nat (@Prod.snd.{0, 0} Jlreq.Wire.PreparedTable Nat) (Jlreq.Wire.paragraphTables ids tables paragraph))"
+model = "Jlreq.Wire.paragraphTables"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_registrations_witness"
+rust = "with_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_names"
+module = "Jlreq.Wire.TableFailure"
+statement = "(ids : List String) (tables : List PreparedTable) (paragraph : Nat) (unique : (tables.map (·.mark.id)).Nodup) : ((paragraphTables ids tables paragraph).map (fun e => e.1.mark.id)).Nodup"
+type = "∀ (ids : List.{0} String) (tables : List.{0} Jlreq.Wire.PreparedTable) (paragraph : Nat) (unique : @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.PreparedTable String (fun (x : Jlreq.Wire.PreparedTable) => Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedTable.mark x)) tables)), @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.TableEntry String (fun (e : Jlreq.Wire.TableEntry) => Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedTable.mark (@Prod.fst.{0, 0} Jlreq.Wire.PreparedTable Nat e))) (Jlreq.Wire.paragraphTables ids tables paragraph))"
+model = "Jlreq.Wire.paragraphTables"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_names_witness"
+rust = "with_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_ordinal"
+module = "Jlreq.Wire.TableFailure"
+statement = "(group : List TableEntry) (unique : (group.map Prod.snd).Nodup) (entry : TableEntry) (rank : Nat) (numbered : (entry,rank) ∈ group.zipIdx) : tableOrdinal group entry.2 = rank"
+type = "∀ (group : List.{0} Jlreq.Wire.TableEntry) (unique : @List.Nodup.{0} Nat (@List.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedTable Nat) Nat (@Prod.snd.{0, 0} Jlreq.Wire.PreparedTable Nat) group)) (entry : Jlreq.Wire.TableEntry) (rank : Nat) (numbered : @Membership.mem.{0, 0} (Prod.{0, 0} Jlreq.Wire.TableEntry Nat) (List.{0} (Prod.{0, 0} Jlreq.Wire.TableEntry Nat)) (@List.instMembership.{0} (Prod.{0, 0} Jlreq.Wire.TableEntry Nat)) (@List.zipIdx.{0} Jlreq.Wire.TableEntry group (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@Prod.mk.{0, 0} Jlreq.Wire.TableEntry Nat entry rank)), @Eq.{1} Nat (Jlreq.Wire.tableOrdinal group (@Prod.snd.{0, 0} Jlreq.Wire.PreparedTable Nat entry)) rank"
+model = "Jlreq.Wire.tableOrdinal"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_ordinal_witness"
+rust = "place_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_ordinal_order"
+module = "Jlreq.Wire.TableFailure"
+statement = "(group : List TableEntry) (sorted : group.Pairwise tableEarlier) (unique : (group.map Prod.snd).Nodup) (a b : TableEntry) (left : a ∈ group) (right : b ∈ group) : tableOrdinal group a.2 < tableOrdinal group b.2 ↔ tableEarlier a b"
+type = "∀ (group : List.{0} Jlreq.Wire.TableEntry) (sorted : @List.Pairwise.{0} Jlreq.Wire.TableEntry Jlreq.Wire.tableEarlier group) (unique : @List.Nodup.{0} Nat (@List.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedTable Nat) Nat (@Prod.snd.{0, 0} Jlreq.Wire.PreparedTable Nat) group)) (a b : Jlreq.Wire.TableEntry) (left : @Membership.mem.{0, 0} Jlreq.Wire.TableEntry (List.{0} Jlreq.Wire.TableEntry) (@List.instMembership.{0} Jlreq.Wire.TableEntry) group a) (right : @Membership.mem.{0, 0} Jlreq.Wire.TableEntry (List.{0} Jlreq.Wire.TableEntry) (@List.instMembership.{0} Jlreq.Wire.TableEntry) group b), Iff (@LT.lt.{0} Nat instLTNat (Jlreq.Wire.tableOrdinal group (@Prod.snd.{0, 0} Jlreq.Wire.PreparedTable Nat a)) (Jlreq.Wire.tableOrdinal group (@Prod.snd.{0, 0} Jlreq.Wire.PreparedTable Nat b))) (Jlreq.Wire.tableEarlier a b)"
+model = "Jlreq.Wire.tableOrdinal"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_ordinal_order_witness"
+rust = "place_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_table_ordinal"
+module = "Jlreq.Wire.TableFailure"
+statement = "(group : List TableEntry) (sorted : group.Pairwise tableEarlier) (entry : TableEntry) (start finish : Nat) (released : entry ∈ group.filter (tableWindow start finish)) : tableOrdinal (group.filter (tableWindow start finish)) entry.2 = tableOrdinal (remainingTables group start) entry.2"
+type = "∀ (group : List.{0} Jlreq.Wire.TableEntry) (sorted : @List.Pairwise.{0} Jlreq.Wire.TableEntry Jlreq.Wire.tableEarlier group) (entry : Jlreq.Wire.TableEntry) (start finish : Nat) (released : @Membership.mem.{0, 0} Jlreq.Wire.TableEntry (List.{0} Jlreq.Wire.TableEntry) (@List.instMembership.{0} Jlreq.Wire.TableEntry) (@List.filter.{0} Jlreq.Wire.TableEntry (Jlreq.Wire.tableWindow start finish) group) entry), @Eq.{1} Nat (Jlreq.Wire.tableOrdinal (@List.filter.{0} Jlreq.Wire.TableEntry (Jlreq.Wire.tableWindow start finish) group) (@Prod.snd.{0, 0} Jlreq.Wire.PreparedTable Nat entry)) (Jlreq.Wire.tableOrdinal (Jlreq.Wire.remainingTables group start) (@Prod.snd.{0, 0} Jlreq.Wire.PreparedTable Nat entry))"
+model = "Jlreq.Wire.tableOrdinal"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_table_ordinal_witness"
+rust = "place_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.failure_rank"
+module = "Jlreq.Wire.TableFailure"
+statement = "(line : Bool) (group : List TableEntry) (sorted : group.Pairwise tableEarlier) (unique : (group.map Prod.snd).Nodup) (a b : TableAttempt) (left : attemptedIn group a) (right : attemptedIn group b) (same : a.start = b.start) : failureRank line group a < failureRank line group b ↔ tableEarlier a.entry b.entry"
+type = "∀ (line : Bool) (group : List.{0} Jlreq.Wire.TableEntry) (sorted : @List.Pairwise.{0} Jlreq.Wire.TableEntry Jlreq.Wire.tableEarlier group) (unique : @List.Nodup.{0} Nat (@List.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedTable Nat) Nat (@Prod.snd.{0, 0} Jlreq.Wire.PreparedTable Nat) group)) (a b : Jlreq.Wire.TableAttempt) (left : Jlreq.Wire.attemptedIn group a) (right : Jlreq.Wire.attemptedIn group b) (same : @Eq.{1} Nat (Jlreq.Wire.TableAttempt.start a) (Jlreq.Wire.TableAttempt.start b)), Iff (@LT.lt.{0} Nat instLTNat (Jlreq.Wire.failureRank line group a) (Jlreq.Wire.failureRank line group b)) (Jlreq.Wire.tableEarlier (Jlreq.Wire.TableAttempt.entry a) (Jlreq.Wire.TableAttempt.entry b))"
+model = "Jlreq.Wire.failureRank"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.failure_rank_witness"
+rust = "attach_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ranked_choice"
+module = "Jlreq.Wire.TableFailure"
+statement = "(line : Bool) (group : List TableEntry) (sorted : group.Pairwise tableEarlier) (unique : (group.map Prod.snd).Nodup) (a b : TableAttempt) (left : attemptedIn group a) (right : attemptedIn group b) : rankedChoice line group a b = true ↔ a.start < b.start ∨ a.start = b.start ∧ ¬ tableEarlier b.entry a.entry"
+type = "∀ (line : Bool) (group : List.{0} Jlreq.Wire.TableEntry) (sorted : @List.Pairwise.{0} Jlreq.Wire.TableEntry Jlreq.Wire.tableEarlier group) (unique : @List.Nodup.{0} Nat (@List.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedTable Nat) Nat (@Prod.snd.{0, 0} Jlreq.Wire.PreparedTable Nat) group)) (a b : Jlreq.Wire.TableAttempt) (left : Jlreq.Wire.attemptedIn group a) (right : Jlreq.Wire.attemptedIn group b), Iff (@Eq.{1} Bool (Jlreq.Wire.rankedChoice line group a b) Bool.true) (Or (@LT.lt.{0} Nat instLTNat (Jlreq.Wire.TableAttempt.start a) (Jlreq.Wire.TableAttempt.start b)) (And (@Eq.{1} Nat (Jlreq.Wire.TableAttempt.start a) (Jlreq.Wire.TableAttempt.start b)) (Not (Jlreq.Wire.tableEarlier (Jlreq.Wire.TableAttempt.entry b) (Jlreq.Wire.TableAttempt.entry a)))))"
+model = "Jlreq.Wire.rankedChoice"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ranked_choice_witness"
+rust = "attach_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.choose_failure"
+module = "Jlreq.Wire.TableFailure"
+statement = "(reader : SavedReader) (group : List TableEntry) (sorted : group.Pairwise tableEarlier) (unique : (group.map Prod.snd).Nodup) (a b : TableAttempt) (left : attemptedIn group a) (right : attemptedIn group b) : chooseFailure reader group a b = true ↔ attemptedBefore a b"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (group : List.{0} Jlreq.Wire.TableEntry) (sorted : @List.Pairwise.{0} Jlreq.Wire.TableEntry Jlreq.Wire.tableEarlier group) (unique : @List.Nodup.{0} Nat (@List.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedTable Nat) Nat (@Prod.snd.{0, 0} Jlreq.Wire.PreparedTable Nat) group)) (a b : Jlreq.Wire.TableAttempt) (left : Jlreq.Wire.attemptedIn group a) (right : Jlreq.Wire.attemptedIn group b), Iff (@Eq.{1} Bool (Jlreq.Wire.chooseFailure reader group a b) Bool.true) (Jlreq.Wire.attemptedBefore a b)"
+model = "Jlreq.Wire.chooseFailure"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.choose_failure_witness"
+rust = "attach_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.record_table"
+module = "Jlreq.Wire.TableFailure"
+statement = "(group : List TableEntry) (old : Option TableAttempt) (attempt : TableAttempt) : (recordTable .rust group old attempt).map tableStamp = some (match old with | none => tableStamp attempt | some previous => Search.laterTable (tableStamp previous) (tableStamp attempt))"
+type = "∀ (group : List.{0} Jlreq.Wire.TableEntry) (old : Option.{0} Jlreq.Wire.TableAttempt) (attempt : Jlreq.Wire.TableAttempt), @Eq.{1} (Option.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (@Option.map.{0, 0} Jlreq.Wire.TableAttempt (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) Jlreq.Wire.tableStamp (Jlreq.Wire.recordTable Jlreq.Wire.SavedReader.rust group old attempt)) (@Option.some.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (Jlreq.Wire.recordTable.match_1.{1} (fun (old : Option.{0} Jlreq.Wire.TableAttempt) => Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) old (fun (_ : Unit) => Jlreq.Wire.tableStamp attempt) fun (previous : Jlreq.Wire.TableAttempt) => Jlreq.Search.laterTable (Jlreq.Wire.tableStamp previous) (Jlreq.Wire.tableStamp attempt)))"
+model = "Jlreq.Wire.recordTable"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.record_table_witness"
+rust = "attach_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.maximum_table"
+module = "Jlreq.Wire.TableFailure"
+statement = "(reader : SavedReader) (group : List TableEntry) (sorted : group.Pairwise tableEarlier) (unique : (group.map Prod.snd).Nodup) (history : List TableAttempt) (valid : ∀ x ∈ history, attemptedIn group x) : maximumTable history (history.foldl (recordTable reader group) none)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (group : List.{0} Jlreq.Wire.TableEntry) (sorted : @List.Pairwise.{0} Jlreq.Wire.TableEntry Jlreq.Wire.tableEarlier group) (unique : @List.Nodup.{0} Nat (@List.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedTable Nat) Nat (@Prod.snd.{0, 0} Jlreq.Wire.PreparedTable Nat) group)) (history : List.{0} Jlreq.Wire.TableAttempt) (valid : ∀ (x : Jlreq.Wire.TableAttempt), @Membership.mem.{0, 0} Jlreq.Wire.TableAttempt (List.{0} Jlreq.Wire.TableAttempt) (@List.instMembership.{0} Jlreq.Wire.TableAttempt) history x → Jlreq.Wire.attemptedIn group x), Jlreq.Wire.maximumTable history (@List.foldl.{0, 0} (Option.{0} Jlreq.Wire.TableAttempt) Jlreq.Wire.TableAttempt (Jlreq.Wire.recordTable reader group) (@Option.none.{0} Jlreq.Wire.TableAttempt) history)"
+model = "Jlreq.Wire.maximumTable"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.maximum_table_witness"
+rust = "attach_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.failed_name"
+module = "Jlreq.Wire.TableFailure"
+statement = "(group : List TableEntry) (unique : (group.map (fun e => e.1.mark.id)).Nodup) (start : Nat) (history : List TableAttempt) (valid : ∀ x ∈ history, attemptedIn group x) (entry : TableEntry) (used : entry ∈ group) : failedName (failedNames start history) entry = true ↔ ∃ x ∈ history, x.start = start ∧ x.entry = entry"
+type = "∀ (group : List.{0} Jlreq.Wire.TableEntry) (unique : @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.TableEntry String (fun (e : Jlreq.Wire.TableEntry) => Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedTable.mark (@Prod.fst.{0, 0} Jlreq.Wire.PreparedTable Nat e))) group)) (start : Nat) (history : List.{0} Jlreq.Wire.TableAttempt) (valid : ∀ (x : Jlreq.Wire.TableAttempt), @Membership.mem.{0, 0} Jlreq.Wire.TableAttempt (List.{0} Jlreq.Wire.TableAttempt) (@List.instMembership.{0} Jlreq.Wire.TableAttempt) history x → Jlreq.Wire.attemptedIn group x) (entry : Jlreq.Wire.TableEntry) (used : @Membership.mem.{0, 0} Jlreq.Wire.TableEntry (List.{0} Jlreq.Wire.TableEntry) (@List.instMembership.{0} Jlreq.Wire.TableEntry) group entry), Iff (@Eq.{1} Bool (Jlreq.Wire.failedName (Jlreq.Wire.failedNames start history) entry) Bool.true) (@Exists.{1} Jlreq.Wire.TableAttempt fun (x : Jlreq.Wire.TableAttempt) => And (@Membership.mem.{0, 0} Jlreq.Wire.TableAttempt (List.{0} Jlreq.Wire.TableAttempt) (@List.instMembership.{0} Jlreq.Wire.TableAttempt) history x) (And (@Eq.{1} Nat (Jlreq.Wire.TableAttempt.start x) start) (@Eq.{1} Jlreq.Wire.TableEntry (Jlreq.Wire.TableAttempt.entry x) entry)))"
+model = "Jlreq.Wire.failedName"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.failed_name_witness"
+rust = "failed_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reverse_table"
+module = "Jlreq.Wire.TableFailure"
+statement = "(group : List TableEntry) (sorted : group.Pairwise tableEarlier) (unique : (group.map (fun e => e.1.mark.id)).Nodup) (start : Nat) (history : List TableAttempt) (valid : ∀ x ∈ history, attemptedIn group x) (reached : reachedAttempts start history) (result : Option TableAttempt) (best : maximumTable history result) : Search.failedTable start (result.map tableStamp) = (reverseTable group start history).map Prod.snd"
+type = "∀ (group : List.{0} Jlreq.Wire.TableEntry) (sorted : @List.Pairwise.{0} Jlreq.Wire.TableEntry Jlreq.Wire.tableEarlier group) (unique : @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.TableEntry String (fun (e : Jlreq.Wire.TableEntry) => Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedTable.mark (@Prod.fst.{0, 0} Jlreq.Wire.PreparedTable Nat e))) group)) (start : Nat) (history : List.{0} Jlreq.Wire.TableAttempt) (valid : ∀ (x : Jlreq.Wire.TableAttempt), @Membership.mem.{0, 0} Jlreq.Wire.TableAttempt (List.{0} Jlreq.Wire.TableAttempt) (@List.instMembership.{0} Jlreq.Wire.TableAttempt) history x → Jlreq.Wire.attemptedIn group x) (reached : Jlreq.Wire.reachedAttempts start history) (result : Option.{0} Jlreq.Wire.TableAttempt) (best : Jlreq.Wire.maximumTable history result), @Eq.{1} (Option.{0} Nat) (Jlreq.Search.failedTable start (@Option.map.{0, 0} Jlreq.Wire.TableAttempt (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) Jlreq.Wire.tableStamp result)) (@Option.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedTable Nat) Nat (@Prod.snd.{0, 0} Jlreq.Wire.PreparedTable Nat) (Jlreq.Wire.reverseTable group start history))"
+model = "Jlreq.Wire.reverseTable"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reverse_table_witness"
+rust = "failed_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.failed_at_line"
+module = "Jlreq.Wire.TableFailure"
+statement = "(reader : SavedReader) (ids : List String) (tables : List PreparedTable) (point : PageAddress) (history : List TableAttempt) (unique : (tables.map (·.mark.id)).Nodup) (valid : ∀ a ∈ history, attemptedIn (paragraphTables ids tables point.1) a) (reached : reachedAttempts point.2 history) : failedAtLine reader ids tables point history = failedAtLine .spec ids tables point history"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (ids : List.{0} String) (tables : List.{0} Jlreq.Wire.PreparedTable) (point : Jlreq.Wire.PageAddress) (history : List.{0} Jlreq.Wire.TableAttempt) (unique : @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.PreparedTable String (fun (x : Jlreq.Wire.PreparedTable) => Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedTable.mark x)) tables)) (valid : ∀ (a : Jlreq.Wire.TableAttempt), @Membership.mem.{0, 0} Jlreq.Wire.TableAttempt (List.{0} Jlreq.Wire.TableAttempt) (@List.instMembership.{0} Jlreq.Wire.TableAttempt) history a → Jlreq.Wire.attemptedIn (Jlreq.Wire.paragraphTables ids tables (@Prod.fst.{0, 0} Nat Nat point)) a) (reached : Jlreq.Wire.reachedAttempts (@Prod.snd.{0, 0} Nat Nat point) history), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.failedAtLine reader ids tables point history) (Jlreq.Wire.failedAtLine Jlreq.Wire.SavedReader.spec ids tables point history)"
+model = "Jlreq.Wire.failedAtLine"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.failed_at_line_witness"
+rust = "failed_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.registration_bound"
+module = "Jlreq.Wire.TableFailure"
+statement = "(ids : List String) (tables : List PreparedTable) (point : PageAddress) (history : List TableAttempt) (registration : Nat) (reported : failedAtLine .spec ids tables point history = some registration) : registration < tables.length"
+type = "∀ (ids : List.{0} String) (tables : List.{0} Jlreq.Wire.PreparedTable) (point : Jlreq.Wire.PageAddress) (history : List.{0} Jlreq.Wire.TableAttempt) (registration : Nat) (reported : @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.failedAtLine Jlreq.Wire.SavedReader.spec ids tables point history) (@Option.some.{0} Nat registration)), @LT.lt.{0} Nat instLTNat registration (@List.length.{0} Jlreq.Wire.PreparedTable tables)"
+model = "Jlreq.Wire.failedAtLine"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.registration_bound_witness"
+rust = "failed_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.same_table_stops"
+module = "Jlreq.Wire.TableFailure"
+statement = "(ids : List String) (tables : List PreparedTable) (point : PageAddress) (left right : List TableAttempt) (same : sameTableStops point.2 left right) : failedAtLine .spec ids tables point left = failedAtLine .spec ids tables point right"
+type = "∀ (ids : List.{0} String) (tables : List.{0} Jlreq.Wire.PreparedTable) (point : Jlreq.Wire.PageAddress) (left right : List.{0} Jlreq.Wire.TableAttempt) (same : Jlreq.Wire.sameTableStops (@Prod.snd.{0, 0} Nat Nat point) left right), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.failedAtLine Jlreq.Wire.SavedReader.spec ids tables point left) (Jlreq.Wire.failedAtLine Jlreq.Wire.SavedReader.spec ids tables point right)"
+model = "Jlreq.Wire.sameTableStops"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.same_table_stops_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reached_attempts"
+module = "Jlreq.Wire.TableFailure"
+statement = "(blocks : List PreparedBlock) (tables : List PreparedTable) (history : TableHistory blocks tables) : reachedAttempts (reachedPage .spec history.visits).2 (history.attempts (reachedPage .spec history.visits).1)"
+type = "∀ (blocks : List.{0} Jlreq.Wire.PreparedBlock) (tables : List.{0} Jlreq.Wire.PreparedTable) (history : Jlreq.Wire.TableHistory blocks tables), Jlreq.Wire.reachedAttempts (@Prod.snd.{0, 0} Nat Nat (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (@Jlreq.Wire.TableHistory.visits blocks tables history))) (@Jlreq.Wire.TableHistory.attempts blocks tables history (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (@Jlreq.Wire.TableHistory.visits blocks tables history))))"
+model = "Jlreq.Wire.reachedAttempts"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reached_attempts_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.recorded_stop"
+module = "Jlreq.Wire.TableFailure"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (tables : List PreparedTable) (history : TableHistory blocks tables) (unique : (tables.map (·.mark.id)).Nodup) : ((recordedStop reader history).failure (reachedPage .spec history.visits)).map Fin.val = failedAtLine .spec (blocks.map (·.id)) tables (reachedPage .spec history.visits) (history.attempts (reachedPage .spec history.visits).1)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (tables : List.{0} Jlreq.Wire.PreparedTable) (history : Jlreq.Wire.TableHistory blocks tables) (unique : @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.PreparedTable String (fun (x : Jlreq.Wire.PreparedTable) => Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedTable.mark x)) tables)), @Eq.{1} (Option.{0} Nat) (@Option.map.{0, 0} (Fin (@List.length.{0} Jlreq.Wire.PreparedTable tables)) Nat (@Fin.val (@List.length.{0} Jlreq.Wire.PreparedTable tables)) (@Jlreq.Wire.PageBlockage.failure blocks tables (@Jlreq.Wire.recordedStop reader blocks tables history) (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (@Jlreq.Wire.TableHistory.visits blocks tables history)))) (Jlreq.Wire.failedAtLine Jlreq.Wire.SavedReader.spec (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) blocks) tables (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (@Jlreq.Wire.TableHistory.visits blocks tables history)) (@Jlreq.Wire.TableHistory.attempts blocks tables history (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (@Jlreq.Wire.TableHistory.visits blocks tables history)))))"
+model = "Jlreq.Wire.recordedStop"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.recorded_stop_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.history_blockage"
+module = "Jlreq.Wire.TableFailure"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (tables : List PreparedTable) (left right : TableHistory blocks tables) (unique : (tables.map (·.mark.id)).Nodup) (same : sameHistory left right) : sameBlockage (recordedStop reader left) (recordedStop .spec right)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (tables : List.{0} Jlreq.Wire.PreparedTable) (left right : Jlreq.Wire.TableHistory blocks tables) (unique : @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.PreparedTable String (fun (x : Jlreq.Wire.PreparedTable) => Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedTable.mark x)) tables)) (same : @Jlreq.Wire.sameHistory blocks tables left right), @Jlreq.Wire.sameBlockage blocks tables (@Jlreq.Wire.recordedStop reader blocks tables left) (@Jlreq.Wire.recordedStop Jlreq.Wire.SavedReader.spec blocks tables right)"
+model = "Jlreq.Wire.sameHistory"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.history_blockage_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reported_table"
+module = "Jlreq.Wire.TableFailure"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (tables : List PreparedTable) (history : TableHistory blocks tables) (unique : (tables.map (·.mark.id)).Nodup) (entry : TableEntry) (point : PageAddress) (atEnd : reachedPage .spec history.visits = point) (selected : reverseTable (paragraphTables (blocks.map (·.id)) tables point.1) point.2 (history.attempts point.1) = some entry) : pageProblem reader blocks tables (recordedStop reader history) = some (entry.1.mark.id,tableCode,0,0)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (tables : List.{0} Jlreq.Wire.PreparedTable) (history : Jlreq.Wire.TableHistory blocks tables) (unique : @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.PreparedTable String (fun (x : Jlreq.Wire.PreparedTable) => Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedTable.mark x)) tables)) (entry : Jlreq.Wire.TableEntry) (point : Jlreq.Wire.PageAddress) (atEnd : @Eq.{1} Jlreq.Wire.PageAddress (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (@Jlreq.Wire.TableHistory.visits blocks tables history)) point) (selected : @Eq.{1} (Option.{0} Jlreq.Wire.TableEntry) (Jlreq.Wire.reverseTable (Jlreq.Wire.paragraphTables (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) blocks) tables (@Prod.fst.{0, 0} Nat Nat point)) (@Prod.snd.{0, 0} Nat Nat point) (@Jlreq.Wire.TableHistory.attempts blocks tables history (@Prod.fst.{0, 0} Nat Nat point))) (@Option.some.{0} Jlreq.Wire.TableEntry entry)), @Eq.{1} (Option.{0} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure)) (Jlreq.Wire.pageProblem reader blocks tables (@Jlreq.Wire.recordedStop reader blocks tables history)) (@Option.some.{0} (Prod.{0, 0} String (Prod.{0, 0} String (Prod.{0, 0} Nat Nat))) (@Prod.mk.{0, 0} String (Prod.{0, 0} String (Prod.{0, 0} Nat Nat)) (Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedTable.mark (@Prod.fst.{0, 0} Jlreq.Wire.PreparedTable Nat entry))) (@Prod.mk.{0, 0} String (Prod.{0, 0} Nat Nat) Jlreq.Wire.tableCode (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))))))"
+model = "Jlreq.Wire.recordedStop"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reported_table_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.eligible_tables"
+module = "Jlreq.Wire.TableFailure"
+statement = "(rows : ClassRows) (width : Char → Option Char) (compose : ParagraphEngine) (job : PageJob) (reports : List JsonDatum) (eligible : eligiblePage rows width compose job reports) : (job.assets.tables.map (·.mark.id)).Nodup"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (compose : Jlreq.Wire.ParagraphEngine) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (eligible : Jlreq.Wire.eligiblePage rows width compose job reports), @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.PreparedTable String (fun (x : Jlreq.Wire.PreparedTable) => Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedTable.mark x)) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)))"
+model = "Jlreq.Wire.eligiblePage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.eligible_tables_witness"
+rust = "validate_page_plan"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.comparable_histories"
+module = "Jlreq.Wire.TableFailure"
+statement = "{Step : Type} (reader : SavedReader) (job : PageJob) (left right : TableOutcome Step job) (ready : ∀ block ∈ job.blocks, pairReady job.frame.vertical block) (unique : (job.assets.tables.map (·.mark.id)).Nodup) (same : comparableHistories reader job left right) : samePageAttempt (recordedAttempt reader job left) (recordedAttempt .spec job right)"
+type = "∀ {Step : Type} (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (left right : Jlreq.Wire.TableOutcome Step job) (ready : ∀ (block : Jlreq.Wire.PreparedBlock), @Membership.mem.{0, 0} Jlreq.Wire.PreparedBlock (List.{0} Jlreq.Wire.PreparedBlock) (@List.instMembership.{0} Jlreq.Wire.PreparedBlock) (Jlreq.Wire.PageJob.blocks job) block → Jlreq.Wire.pairReady (Jlreq.Wire.DocumentFrame.vertical (Jlreq.Wire.PageJob.frame job)) block) (unique : @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.PreparedTable String (fun (x : Jlreq.Wire.PreparedTable) => Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedTable.mark x)) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)))) (same : @Jlreq.Wire.comparableHistories Step reader job left right), @Jlreq.Wire.samePageAttempt Step job (@Jlreq.Wire.recordedAttempt Step reader job left) (@Jlreq.Wire.recordedAttempt Step Jlreq.Wire.SavedReader.spec job right)"
+model = "Jlreq.Wire.comparableHistories"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.comparable_histories_witness"
+rust = "page_search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.history_calls"
+module = "Jlreq.Wire.TableFailure"
+statement = "{Step : Type} (reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (first second : LinePreparation) (left right : LinePlacement) (inputs : ∀ value, registrationInput rows width value → first value = second value) (placed : ∀ value path warning, registrationInput rows width value → chosenLines second value path warning → left value path warning = right value path warning) (depths : placedHeights (searchedParagraph .spec second right) rows width) (before after : HistorySearch Step) (draw output : PageRendering Step) (chosen : ∀ job reports, eligiblePage rows width (searchedParagraph .spec second right) job reports → comparableHistories reader job (historySearch .spec before job) (historySearch .spec after job)) (rendered : ∀ job reports groups id, eligiblePage rows width (searchedParagraph .spec second right) job reports → historySearch .spec after job = .inr groups → draw job groups reports id = output job groups reports id) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : historyRun reader rows width ideograph first left before draw chunks = historyRun .spec rows width (fun _ => false) second right after output parts"
+type = "∀ {Step : Type} (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (first second : Jlreq.Wire.LinePreparation) (left right : Jlreq.Wire.LinePlacement) (inputs : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.registrationInput rows width value → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.BreakProblem) (first value) (second value)) (placed : ∀ (value : Jlreq.Wire.JsonDatum) (path : List.{0} Nat) (warning : Bool), Jlreq.Wire.registrationInput rows width value → Jlreq.Wire.chosenLines second value path warning → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (left value path warning) (right value path warning)) (depths : Jlreq.Wire.placedHeights (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec second right) rows width) (before after : Jlreq.Wire.HistorySearch Step) (draw output : Jlreq.Wire.PageRendering Step) (chosen : ∀ (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec second right) job reports → @Jlreq.Wire.comparableHistories Step reader job (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec before job) (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec after job)) (rendered : ∀ (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (groups : List.{0} (List.{0} Step)) (id : String), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec second right) job reports → @Eq.{1} (Jlreq.Wire.TableOutcome Step job) (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec after job) (@Sum.inr.{0, 0} (Jlreq.Wire.TableHistory (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) groups) → @Eq.{1} (Sum.{0, 0} String String) (draw job groups reports id) (output job groups reports id)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (@Jlreq.Wire.historyRun Step reader rows width ideograph first left before draw chunks) (@Jlreq.Wire.historyRun Step Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) second right after output parts)"
+model = "Jlreq.Wire.historyRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.history_calls_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.history_run"
+module = "Jlreq.Wire.TableFailure"
+statement = "{Step : Type} (reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement) (depths : placedHeights (searchedParagraph .spec prepare place) rows width) (before after : HistorySearch Step) (draw output : PageRendering Step) (chosen : ∀ job reports, eligiblePage rows width (searchedParagraph .spec prepare place) job reports → comparableHistories reader job (historySearch .spec before job) (historySearch .spec after job)) (rendered : ∀ job reports groups id, eligiblePage rows width (searchedParagraph .spec prepare place) job reports → historySearch .spec after job = .inr groups → draw job groups reports id = output job groups reports id) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : historyRun reader rows width ideograph prepare place before draw chunks = historyRun .spec rows width (fun _ => false) prepare place after output parts"
+type = "∀ {Step : Type} (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (prepare : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (depths : Jlreq.Wire.placedHeights (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec prepare place) rows width) (before after : Jlreq.Wire.HistorySearch Step) (draw output : Jlreq.Wire.PageRendering Step) (chosen : ∀ (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec prepare place) job reports → @Jlreq.Wire.comparableHistories Step reader job (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec before job) (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec after job)) (rendered : ∀ (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (groups : List.{0} (List.{0} Step)) (id : String), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec prepare place) job reports → @Eq.{1} (Jlreq.Wire.TableOutcome Step job) (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec after job) (@Sum.inr.{0, 0} (Jlreq.Wire.TableHistory (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) groups) → @Eq.{1} (Sum.{0, 0} String String) (draw job groups reports id) (output job groups reports id)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (@Jlreq.Wire.historyRun Step reader rows width ideograph prepare place before draw chunks) (@Jlreq.Wire.historyRun Step Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) prepare place after output parts)"
+model = "Jlreq.Wire.historyRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.history_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.history_pairs"
+module = "Jlreq.Wire.TableFailure"
+statement = "{Step : Type} (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement) (depths : placedHeights (searchedParagraph .spec prepare place) rows width) (search : SavedReader → HistorySearch Step) (render : SavedReader → PageRendering Step) (chosen : ∀ reader job reports, eligiblePage rows width (searchedParagraph .spec prepare place) job reports → comparableHistories reader job (historySearch .spec (search reader) job) (historySearch .spec (search .spec) job)) (rendered : ∀ reader job reports groups id, eligiblePage rows width (searchedParagraph .spec prepare place) job reports → historySearch .spec (search .spec) job = .inr groups → render reader job groups reports id = render .spec job groups reports id) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (historyRun .rust rows width ideograph prepare place (search .rust) (render .rust) r) (historyRun .haskell rows width ideograph prepare place (search .haskell) (render .haskell) h) (historyRun .ocaml rows width ideograph prepare place (search .ocaml) (render .ocaml) o) (historyRun .racket rows width ideograph prepare place (search .racket) (render .racket) k)"
+type = "∀ {Step : Type} (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (prepare : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (depths : Jlreq.Wire.placedHeights (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec prepare place) rows width) (search : Jlreq.Wire.SavedReader → Jlreq.Wire.HistorySearch Step) (render : Jlreq.Wire.SavedReader → Jlreq.Wire.PageRendering Step) (chosen : ∀ (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec prepare place) job reports → @Jlreq.Wire.comparableHistories Step reader job (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec (search reader) job) (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec (search Jlreq.Wire.SavedReader.spec) job)) (rendered : ∀ (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (groups : List.{0} (List.{0} Step)) (id : String), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec prepare place) job reports → @Eq.{1} (Jlreq.Wire.TableOutcome Step job) (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec (search Jlreq.Wire.SavedReader.spec) job) (@Sum.inr.{0, 0} (Jlreq.Wire.TableHistory (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) groups) → @Eq.{1} (Sum.{0, 0} String String) (render reader job groups reports id) (render Jlreq.Wire.SavedReader.spec job groups reports id)) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (@Jlreq.Wire.historyRun Step Jlreq.Wire.SavedReader.rust rows width ideograph prepare place (search Jlreq.Wire.SavedReader.rust) (render Jlreq.Wire.SavedReader.rust) r) (@Jlreq.Wire.historyRun Step Jlreq.Wire.SavedReader.haskell rows width ideograph prepare place (search Jlreq.Wire.SavedReader.haskell) (render Jlreq.Wire.SavedReader.haskell) h) (@Jlreq.Wire.historyRun Step Jlreq.Wire.SavedReader.ocaml rows width ideograph prepare place (search Jlreq.Wire.SavedReader.ocaml) (render Jlreq.Wire.SavedReader.ocaml) o) (@Jlreq.Wire.historyRun Step Jlreq.Wire.SavedReader.racket rows width ideograph prepare place (search Jlreq.Wire.SavedReader.racket) (render Jlreq.Wire.SavedReader.racket) k)"
+model = "Jlreq.Wire.historyRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.history_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
