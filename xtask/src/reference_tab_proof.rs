@@ -4738,6 +4738,147 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn racket_geometry_changes() -> [(&'static str, &'static str); 16] {
+        [
+            (
+                "(if vertical? block inline) (if vertical? inline block)",
+                "(if vertical? inline inline) (if vertical? block block)",
+            ),
+            ("(* (sub1 count) gap)", "(* count gap)"),
+            (
+                "(unless (i32? result) (fail-input \"page dimension exceeds i32\"))",
+                "(unless (positive? result) (fail-input \"page dimension exceeds i32\"))",
+            ),
+            (
+                "orphan_minimum_lines widow_minimum_lines labels))",
+                "orphan_minimum_lines widow_minimum_lines labels extra))",
+            ),
+            (
+                "(define characters (count 'characters_per_line))",
+                "(define characters (count 'lines_per_column))",
+            ),
+            (
+                "(define column-gap (gap 'column_gap))",
+                "(define column-gap (count 'column_gap))",
+            ),
+            ("(grid-span em characters 0)", "(grid-span em characters 1)"),
+            (
+                "(grid-span measure columns column-gap)",
+                "(grid-span measure lines line-gap)",
+            ),
+            (
+                "(grid-span em lines line-gap)",
+                "(grid-span em columns column-gap)",
+            ),
+            (
+                "(want-count (symbol->string name) value) 1",
+                "(want-count (symbol->string name) value) 2",
+            ),
+            ("(<= 1 number 65535)", "(<= 1 number 65536)"),
+            (
+                "(minimum 'orphan_minimum_lines)",
+                "(minimum 'widow_minimum_lines)",
+            ),
+            (
+                "(measured-field line \"invalid page labels\" (lambda () (page-labels body)))",
+                "(measured-field line \"invalid page labels\" (lambda () (page-labels request)))",
+            ),
+            (
+                "(+ em line-gap) (+ (car dimensions) column-gap)",
+                "(+ em column-gap) (+ (car dimensions) line-gap)",
+            ),
+            ("(if vertical? block inline)", "(if vertical? inline block)"),
+            ("(if vertical? inline block)", "(if vertical? block inline)"),
+        ]
+    }
+
+    fn racket_label_changes() -> [(&'static str, &'static str); 13] {
+        [
+            (
+                "(in-list '(omit_heads_on omit_numbers_on bottom_center_numbers_on))",
+                "(in-list '(omit_heads_on omit_numbers_on))",
+            ),
+            (
+                "(when (hash-has-key? seen page) (fail-input \"repeated page number\"))",
+                "(unless (hash-has-key? seen page) (fail-input \"repeated page number\"))",
+            ),
+            ("(hash-set! seen page #t)", "(hash-set! seen 1 #t)"),
+            (
+                "(want-positive \"physical page\" v)",
+                "(want-positive \"physical page\" 1)",
+            ),
+            (
+                "\"top-outer\" \"top-center\" \"bottom-outer\" \"bottom-center\" \"fore-edge\"",
+                "\"top-outer\" \"top-center\" \"bottom-outer\" \"bottom-center\" \"right\"",
+            ),
+            (
+                "(want-non-negative \"gap\" (require-field copy 'gap))",
+                "(want-positive \"gap\" (require-field copy 'gap))",
+            ),
+            ("\"double\" \"one-and-half\"", "\"double\" \"single\""),
+            ("\"adjacent\" \"overlap\"", "\"adjacent\" \"other\""),
+            (
+                "(not (hash-has-key? copy 'even_head))",
+                "(hash-has-key? copy 'even_head)",
+            ),
+            ("(in-list '(odd_head even_head))", "(in-list '(odd_head))"),
+            ("(identifier title 'text)", "(identifier title 'size)"),
+            (
+                "(want-positive (format \"~a block\" what) block)",
+                "(want-positive (format \"~a block\" what) inline)",
+            ),
+            (
+                "(fail-input \"line ~a: ~a\" line reason))])\n        (read))",
+                "(fail-input \"line ~a: ~a\" line \"unknown\"))])\n        (read))",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler and Lean"]
+    fn expanded_page_geometry_preserves_the_axes_boundaries_and_label_exceptions() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-page-geometry").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let file = project.join("engines/racket/model.rkt");
+        let source = fs::read_to_string(&file).expect("grid");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = racket_geometry_changes();
+        for (before, after) in changes.into_iter().chain(racket_label_changes()) {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked page geometry");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore grid");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let direction = extract("page-direction").expect("axes");
+        assert_eq!(direction, "page-direction\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse axes");
+        let flipped = extract("page-direction").expect("reversed axes");
+        assert_eq!(flipped, "page-direction\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore axes");
+        let restored = extract("page-direction").expect("restored axes");
+        assert_eq!(restored, direction);
+    }
+
     fn racket_grid_model_changes() -> [(&'static str, &'static str); 4] {
         [
             (
