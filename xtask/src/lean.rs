@@ -9186,6 +9186,79 @@ mod tests {
     }
 
     #[test]
+    fn parallel_note_page_parity_reaches_the_recorded_row_proof() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("production parallel note references");
+        let file = "crates/jlreq-conformance/src/validation.rs";
+        let model = "proofs/lean/Jlreq/Wire.lean";
+        let source = tree
+            .text(file)
+            .expect("parallel note references")
+            .to_owned();
+        let terms = tree.text(model).expect("definitions").to_owned();
+        let (guard, flipped, term, changed) = (
+            "if !page.is_multiple_of(2) {",
+            "if page.is_multiple_of(2) {",
+            "def rustUnpaired (page : Nat) : Bool := !(page % 2 == 0)",
+            "def rustUnpaired (page : Nat) : Bool := (page % 2 == 0)",
+        );
+        assert_eq!(source.matches(guard).count(), 1, "{guard}");
+        tree.texts
+            .insert(file.to_owned(), source.replace(guard, flipped));
+        tree.texts.insert(model.to_owned(), terms.clone());
+        assert!(super::wire::check(&tree, &list).is_err(), "{flipped}");
+        assert_eq!(terms.matches(term).count(), 1, "{term}");
+        tree.texts
+            .insert(model.to_owned(), terms.replace(term, changed));
+        super::wire::check(&tree, &list).expect("the changed guard must reach Lean");
+    }
+
+    #[test]
+    fn parallel_note_marks_are_due_on_the_facing_page() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "self.pending.remove(&(at.0, id, start));",
+                        "self.pending.clear();",
+                    ),
+                    ("!notes.pending.is_empty()", "notes.pending.is_empty()"),
+                    ("row.get(\"parallel_note\")", "row.get(\"endnote\")"),
+                    (
+                        "notes.parallel.is_some_and(|part| part.next.is_some())",
+                        "notes.parallel.is_some_and(|part| part.next.is_none())",
+                    ),
+                    (
+                        "self.pending.insert((next, part.mark.0, part.mark.1));",
+                        "self.pending.insert((page, part.mark.0, part.mark.1));",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    ("state.pending.isEmpty", "true"),
+                    ("!rustUnpaired page", "rustUnpaired page"),
+                    ("(here.1 + 1,piece.mark)", "(here.1,piece.mark)"),
+                    (
+                        "savedPresent \"parallel_note\" row",
+                        "savedPresent \"endnote\" row",
+                    ),
+                    (
+                        "state.parallel.all (fun part => part.next.isNone)",
+                        "state.parallel.all (fun part => part.next.isSome)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_repeat_separator_branch_reaches_the_saved_note_proof() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("sources");

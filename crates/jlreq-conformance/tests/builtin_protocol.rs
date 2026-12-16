@@ -5515,6 +5515,132 @@ fn wire_document_rechecks_interlinear_space_in_paginated_rows() {
     }
 }
 
+fn recorded_parallel_rows(name: &str) -> io::Result<Value> {
+    let page = json!({
+        "writing_mode":"vertical-rl",
+        "page":{
+            "em":8,"characters_per_line":2,"lines_per_column":1,"columns":1,"line_gap":0,"column_gap":0,
+            "parallel_area":{"edge":"head","em":4,"characters_per_line":2,"adjustment":"spread"}
+        },
+        "blocks":[one_cell("before"),one_cell("a"),one_cell("body"),one_cell("b"),one_cell("later")]
+    });
+    let mut record = checked_document_record(name, &page)?;
+    let mark = json!({"block_id":"body","offset":0});
+    for (path, start, end, previous, next) in [
+        ("/expected/lines/1", 0, 3, Value::Null, json!([4, 0])),
+        ("/expected/lines/3", 3, 6, json!([2, 0]), Value::Null),
+    ] {
+        let row = record
+            .pointer_mut(path)
+            .ok_or_else(|| io::Error::other("missing line"))?;
+        for range in ["/line/range", "/line/clusters/0/range"] {
+            *row.pointer_mut(range)
+                .ok_or_else(|| io::Error::other("missing range"))? = json!([start, end]);
+        }
+        let fields = row
+            .as_object_mut()
+            .ok_or_else(|| io::Error::other("missing row"))?;
+        fields.insert("block_id".into(), json!("note"));
+        fields.insert("measure".into(), json!(8));
+        fields.insert("y".into(), json!(0));
+        fields.insert(
+            "parallel_note".into(),
+            json!({"anchor":mark,"previous":previous,"next":next}),
+        );
+    }
+    Ok(record)
+}
+
+#[test]
+fn wire_document_accepts_parallel_notes_that_start_on_the_facing_page() {
+    let record = recorded_parallel_rows("parallel-rows").expect("measured pages");
+    for target in ["body", "before"] {
+        let mut valid = record.clone();
+        for index in [1, 3] {
+            valid["expected"]["lines"][index]["parallel_note"]["anchor"]["block_id"] =
+                json!(target);
+        }
+        let answer =
+            document_exchange("parallel-links", valid.to_string().as_bytes()).expect("record");
+        assert!(
+            answer.status.success(),
+            "{target}: {}",
+            utf8(&answer.stderr)
+        );
+        assert!(answer.stderr.is_empty());
+    }
+    for (path, replacement) in [
+        ("/1/parallel_note/anchor/offset", json!(1)),
+        ("/1/parallel_note/next", Value::Null),
+        ("/1/parallel_note/next", json!([3, 0])),
+        ("/3/parallel_note/previous", Value::Null),
+        ("/3/parallel_note/next", json!([5, 0])),
+        ("/3/parallel_note/anchor/block_id", json!("before")),
+        ("/3/line/range/0", json!(2)),
+        ("/1/measure", json!(0)),
+        ("/3/line/block_extent", json!(0)),
+        ("/1/block_id", json!("before")),
+    ] {
+        let mut bad = record.clone();
+        *bad["expected"]["lines"].pointer_mut(path).expect("field") = replacement;
+        check_record_failure(
+            "parallel-links",
+            &bad.to_string(),
+            "invalid expected response",
+        )
+        .expect("invalid parallel note");
+    }
+    for target in ["later", "absent", "note"] {
+        let mut bad = record.clone();
+        for index in [1, 3] {
+            bad["expected"]["lines"][index]["parallel_note"]["anchor"]["block_id"] = json!(target);
+        }
+        check_record_failure(
+            "parallel-spread",
+            &bad.to_string(),
+            "invalid expected response",
+        )
+        .expect("no body mark on the facing page");
+    }
+    for field in ["sidenote", "footnote", "endnote", "rule", "measure"] {
+        let mut bad = record.clone();
+        let row = &mut bad["expected"]["lines"][1];
+        match field {
+            "measure" => {
+                row.as_object_mut()
+                    .expect("row")
+                    .remove(field)
+                    .expect("measure");
+            },
+            "rule" => row["parallel_note"][field] = Value::Null,
+            _ => row[field] = row["parallel_note"].clone(),
+        }
+        check_record_failure(
+            "parallel-kind",
+            &bad.to_string(),
+            "invalid expected response",
+        )
+        .expect("mixed or incomplete note");
+    }
+}
+
+#[test]
+fn wire_document_rejects_a_parallel_note_before_the_spread_of_its_mark() {
+    let mut record = recorded_parallel_rows("opening-row").expect("measured pages");
+    let rows = record["expected"]["lines"].as_array_mut().expect("lines");
+    rows[..3].rotate_left(1);
+    for (index, page) in [1, 2, 3].into_iter().enumerate() {
+        rows[index]["page"] = json!(page);
+    }
+    rows[3]["parallel_note"]["previous"] = json!([1, 0]);
+    check_record_failure(
+        "opening-note",
+        &record.to_string(),
+        "invalid expected response",
+    )
+    .expect("the opening page has no facing page");
+}
+
 fn recorded_sidenotes() -> io::Result<Value> {
     let mut page = page_request("vertical-rl", [8, 4, 6, 2], [1, 8]);
     let fields = page
