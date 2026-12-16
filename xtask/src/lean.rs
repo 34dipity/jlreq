@@ -6249,42 +6249,59 @@ mod tests {
                     ),
                 ],
             ),
-            (
-                "proofs/lean/Jlreq/Wire/PageFailure.lean",
-                &[
-                    ("(blocks.drop index).head?", "(blocks.drop (index+1)).head?"),
-                    ("blocks.toArray[index]?", "blocks.toArray[0]?"),
-                    (
-                        "if headingRole reader block.role then headingFailure",
-                        "if !headingRole reader block.role then headingFailure",
-                    ),
-                    (
-                        "(block.id,code,0,sourceEnd reader block.text)",
-                        "(block.id,code,1,sourceEnd reader block.text)",
-                    ),
-                    (
-                        "tableProblem reader table",
-                        "tableProblem reader {table with mark := {table.mark with id := block.id}}",
-                    ),
-                    (
-                        "| .rust => values.foldl max first",
-                        "| .rust => values.foldl min first",
-                    ),
-                    (
-                        ".inr (documentFailure reader id error.1 error.2)",
-                        ".inr (documentFailure reader id id error.2)",
-                    ),
-                    (
-                        "render job groups reports id",
-                        "render job groups.reverse reports id",
-                    ),
-                    (
-                        "(pageAnswer reader search render)",
-                        "(pageAnswer .spec search render)",
-                    ),
-                ],
-            ),
         ]);
+    }
+
+    #[test]
+    fn page_refusals_preserve_the_position_role_and_table_in_the_checked_definitions() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire/PageFailure.lean",
+            &[
+                ("(blocks.drop index).head?", "(blocks.drop (index+1)).head?"),
+                ("blocks.toArray[index]?", "blocks.toArray[0]?"),
+                (
+                    "if headingRole reader block.role then headingFailure",
+                    "if !headingRole reader block.role then headingFailure",
+                ),
+                (
+                    "(block.id,code,0,sourceEnd reader block.text)",
+                    "(block.id,code,1,sourceEnd reader block.text)",
+                ),
+                (
+                    "tableProblem reader table",
+                    "tableProblem reader {table with mark := {table.mark with id := block.id}}",
+                ),
+                (
+                    "| .rust => values.foldl max first",
+                    "| .rust => values.foldl min first",
+                ),
+                (
+                    ".inr (documentFailure reader id error.1 error.2)",
+                    ".inr (documentFailure reader id id error.2)",
+                ),
+                (
+                    "render job groups reports id",
+                    "render job groups.reverse reports id",
+                ),
+                (
+                    "(pageAnswer reader search render)",
+                    "(pageAnswer .spec search render)",
+                ),
+                (
+                    "visits.filter (fun atKey => atKey.1 == source)",
+                    "visits.filter (fun atKey => atKey.1 != source)",
+                ),
+                ("(blocked.failure point).map", "(blocked.failure (0,0)).map"),
+                (
+                    "tables[index.val]",
+                    "(tables.reverse[index.val]?).getD tables[index.val]",
+                ),
+                (
+                    "(search job)\n    | _,_ => .inl",
+                    "(.inr [])\n    | _,_ => .inl",
+                ),
+            ],
+        )]);
     }
 
     #[test]
