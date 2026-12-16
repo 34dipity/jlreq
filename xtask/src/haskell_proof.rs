@@ -4682,6 +4682,75 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_page_failure_keeps_the_search_inputs_and_the_reached_block() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-reached-block").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "Left (_,Just key) -> refused key \"layout.table-does-not-fit\" (Range 0 0)",
+                "Left (_,Just key) -> refused key \"layout.table-does-not-fit\" (Range 0 1)",
+            ),
+            (
+                "Left (index,Nothing) -> case drop index paragraphs of",
+                "Left (index,Nothing) -> case drop (index+1) paragraphs of",
+            ),
+            (
+                "isJust (asTitle title) then \"layout.heading-does-not-fit\"",
+                "not (isJust (asTitle title)) then \"layout.heading-does-not-fit\"",
+            ),
+            (
+                "(key,title,req):_ -> refused key",
+                "(key,title,req):_ -> refused (reverse key)",
+            ),
+            (
+                "(Range 0 (Spacing.sourceEnd req))\n          [] -> Left \"missing paragraph\"",
+                "(Range 1 (Spacing.sourceEnd req))\n          [] -> Left \"missing paragraph\"",
+            ),
+            (
+                "let search = pageSearch grid paragraphs figures registrations tables",
+                "let search = pageSearch grid (reverse paragraphs) figures registrations tables",
+            ),
+            (
+                "zip [0::Int ..] (zip paragraphs groups), shortFinal req cuts",
+                "zip [1::Int ..] (zip paragraphs groups), shortFinal req cuts",
+            ),
+            (
+                "(zip paragraphs groups), shortFinal req cuts",
+                "(zip (reverse paragraphs) groups), shortFinal req cuts",
+            ),
+            (
+                "(zip paragraphs groups), shortFinal req cuts",
+                "(zip paragraphs groups), not (shortFinal req cuts)",
+            ),
+            ("bought <- search short", "bought <- search Set.empty"),
+            (
+                "Set.null (violations bought) then bought else natural",
+                "Set.null (violations bought) then natural else bought",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified page search refusal");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_pagination_checks_illustrations_before_composing_blocks() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-illustration-refusals").expect("fixture");

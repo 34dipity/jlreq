@@ -4900,6 +4900,57 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_page_failure_uses_the_index_and_source_range_from_the_search() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-reached-block").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "Error (_,Some id) -> refuse id \"layout.table-does-not-fit\" (0,0)",
+                "Error (_,Some id) -> refuse id \"layout.table-does-not-fit\" (0,1)",
+            ),
+            (
+                "let key,heading,paragraph,_,_ = sources.(index) in",
+                "let key,heading,paragraph,_,_ = sources.(index+1) in",
+            ),
+            (
+                "let code = if is_heading heading then \"layout.heading-does-not-fit\"",
+                "let code = if is_endnote heading then \"layout.heading-does-not-fit\"",
+            ),
+            (
+                "refuse key code (0,String.length paragraph.Paragraph.text.Model.source)",
+                "refuse key code (1,String.length paragraph.Paragraph.text.Model.source)",
+            ),
+            (
+                "refuse key code (0,String.length paragraph.Paragraph.text.Model.source)",
+                "refuse key code (0,String.length key)",
+            ),
+            (
+                "refuse key code (0,String.length paragraph.Paragraph.text.Model.source)",
+                "refuse code key (0,String.length paragraph.Paragraph.text.Model.source)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified page search refusal");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_pagination_rejects_the_first_oversize_illustration_before_blocks() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-illustration-refusals").expect("fixture");
@@ -8196,6 +8247,57 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked table admission");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_page_failure_reads_the_reached_block_and_the_entire_byte_range() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-reached-block").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(vector-ref (list->vector blocks) results)",
+                "(vector-ref (list->vector blocks) 0)",
+            ),
+            (
+                "'code (if (measured-block-heading block)",
+                "'code (if (not (measured-block-heading block))",
+            ),
+            (
+                "(bytes-length (paragraph-source (measured-block-text block))))\n             (hasheq 'refusal",
+                "(add1 (bytes-length (paragraph-source (measured-block-text block)))))\n             (hasheq 'refusal",
+            ),
+            (
+                "'range (list 0 end)))])])]))]",
+                "'range (list 1 end)))])])]))]",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked page search refusal");
             assert!(
                 failure
                     .to_string()
