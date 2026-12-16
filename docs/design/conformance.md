@@ -491,6 +491,8 @@ Fill the remaining space with body lines.
 An illustration row replaces `line` with `illustration`.
 It repeats the `anchor` and `size` and reports the `placement` as `after-reference`, `column-foot`, or `next-column`.
 If an empty column can't hold the illustration, return `layout.illustration-does-not-fit` with its identifier and range `[0,0]`.
+After input validation, check illustrations in array order.
+Report the first oversize illustration before any block layout refusal.
 
 ### Text around illustrations
 

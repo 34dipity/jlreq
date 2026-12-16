@@ -376,8 +376,19 @@ fn place(
     rows
 }
 
+fn first_oversize_illustration<'a>(grid: PageGrid, figures: &[FigureInput<'a>]) -> Option<&'a str> {
+    figures.iter().find_map(|(anchor, item, _)| {
+        item.position(grid, grid.size().block())
+            .is_none()
+            .then_some(anchor.id)
+    })
+}
+
 pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
     let (grid, _, minima) = input.grid.ok_or("missing page grid")?;
+    if let Some(id) = first_oversize_illustration(grid, &input.figures) {
+        return Ok(refusal(id, "layout.illustration-does-not-fit", 0..0));
+    }
     let mut plan = jlreq_core::PagePlan::new(grid).with_minima(minima.0, minima.1);
     let mut paragraphs = Vec::new();
     let mut indexes = BTreeMap::new();
@@ -401,9 +412,6 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         paragraphs.push(parts);
     }
     for (anchor, item, wrap) in &input.figures {
-        if item.position(grid, grid.size().block()).is_none() {
-            return Ok(refusal(anchor.id, "layout.illustration-does-not-fit", 0..0));
-        }
         let index = indexes
             .get(anchor.target)
             .ok_or("missing illustration source")?;
