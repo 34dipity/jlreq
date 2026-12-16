@@ -4906,6 +4906,43 @@ mod tests {
     }
 
     #[test]
+    fn bounded_messages_preserve_every_nested_source_and_signed_offset() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[
+                (
+                    "decide ((String.ofList chars).utf8ByteSize ≤ 4194304)",
+                    "decide ((String.ofList chars).utf8ByteSize < 4194304)",
+                ),
+                (
+                    "fields.map fun field => boundedDatum field.2",
+                    "fields.map fun _ => true",
+                ),
+                (
+                    "(items.map boundedDatum).all id",
+                    "(items.map boundedDatum).any id",
+                ),
+                (
+                    "decide (-9223372036854775808 ≤ n ∧ n < 9223372036854775808)",
+                    "decide (-9223372036854775808 ≤ n ∧ n ≤ 9223372036854775808)",
+                ),
+                (
+                    "boundedDatum value && uniqueKeys value && integerValues value",
+                    "boundedDatum value && integerValues value",
+                ),
+                (
+                    "if s.bytes.length = 1048576 then stop s",
+                    "if s.bytes.length > 1048576 then stop s",
+                ),
+                (
+                    "let scalar ← jsonEscape tail\n      let body ← jsonStringBody scalar.rest",
+                    "let scalar ← jsonEscape tail\n      let body ← jsonStringBody tail",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn measured_cluster_spans_retain_the_byte_limit_and_both_scalar_boundaries() {
         wire_rejects(&[
             (
