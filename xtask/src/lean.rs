@@ -5687,6 +5687,33 @@ mod tests {
     }
 
     #[test]
+    fn control_digits_must_use_checked_addition_for_both_nibbles() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                &[
+                    ("n.checked_add(if n < 10", "n.checked_sub(if n < 10"),
+                    ("digit(byte / 16)?", "digit(byte / 16).unwrap_or_default()"),
+                    ("digit(byte % 16)?", "digit(byte % 16).unwrap_or_default()"),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/Replies.lean",
+                &[
+                    (
+                        "n.toNat + offset.toNat < 256",
+                        "n.toNat + offset.toNat < 102",
+                    ),
+                    (
+                        "let low := checkedHexDigit (code.val.toUInt8 % 16)",
+                        "let low := checkedHexDigit (code.val.toUInt8 / 16)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn response_writers_reject_opaque_calls_and_bind_each_json_branch() {
         wire_rejects(&[(
             "crates/jlreq-conformance/src/sample_engine.rs",
