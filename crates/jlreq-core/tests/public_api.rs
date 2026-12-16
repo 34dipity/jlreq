@@ -4605,6 +4605,49 @@ fn page_sequence_skips_a_booked_column_for_a_forced_heading() {
 }
 
 #[test]
+fn page_sequence_reports_the_reachable_failure_before_an_unpaired_heading() {
+    use jlreq_core::{
+        BlockExtent, DividableTable, InlineExtent, InlineHeading, PageError, PageGrid, PagePlan,
+    };
+    let grid = PageGrid::new(1_000, 4, 4, 1).expect("grid");
+    let width = InlineExtent::from_units(4_000);
+    let line = Paragraph::builder(shaped("本", Frame::FullEm, 1_000).expect("text"), width)
+        .build()
+        .expect("body");
+    let style = Style::default();
+    let blocks = [(&line, &style), (&line, &style)];
+    let depth = BlockExtent::from_units;
+    let rows = [depth(500), depth(3_700)];
+    let header = [depth(500)];
+    let table = DividableTable::new(width, &rows).with_header(&header);
+    let mut composer = Composer::new();
+    for title in [InlineHeading::run_in(), InlineHeading::cut_in()] {
+        let plan = PagePlan::new(grid)
+            .with_inline_heading(1, title)
+            .expect("title");
+        let blocked = plan.clone().with_table(0, 0, table);
+        assert_eq!(
+            composer
+                .compose_page_sequence(&blocks, &blocked)
+                .expect_err("blocked row"),
+            PageError::TableDoesNotFit
+        );
+        assert_eq!(composer.unplaced_paragraph(), Some(0));
+        assert_eq!(composer.unplaced_table(), Some(0));
+        for sources in [&blocks[..], &blocks[..1], &blocks[..0]] {
+            assert_eq!(
+                composer
+                    .compose_page_sequence(sources, &plan)
+                    .expect_err("missing body"),
+                PageError::NoPlacement
+            );
+            assert_eq!(composer.unplaced_paragraph(), Some(1));
+            assert_eq!(composer.unplaced_table(), None);
+        }
+    }
+}
+
+#[test]
 fn page_sequence_keeps_run_in_headings_with_text_at_the_column_foot() {
     use jlreq_core::{BlockHeading, InlineExtent, InlineHeading, PageGrid, PagePlan};
     let grid = PageGrid::new(1_000, 4, 2, 1).expect("two lines");

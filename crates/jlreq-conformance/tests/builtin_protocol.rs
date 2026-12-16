@@ -4964,6 +4964,41 @@ fn wire_document_starts_a_heading_after_a_reserved_column() {
 }
 
 #[test]
+fn wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for kind in ["run-in-heading", "cut-in-heading"] {
+            let mut request = page_request(mode, [8, 3, 4, 1], [0, 0]);
+            let mut title = one_cell("a");
+            title["kind"] = json!(kind);
+            request["blocks"] = json!([one_cell("z"), title]);
+            let check = |request: &Value, id: &str, block: &str, code: &str, end: usize| {
+                let record = checked_document_record(id, request).expect("check the failed block");
+                assert_eq!(
+                    record["expected"],
+                    json!({"refusal":{"block_id":block,"code":code,"range":[0,end]}})
+                );
+            };
+            check(&request, "unpaired", "a", "layout.heading-does-not-fit", 3);
+            request["blocks"][0]["text"]["size"]["block"] = json!(33);
+            check(&request, "unreachable", "z", "layout.line-does-not-fit", 3);
+            request["tables"] = json!([{"id":"t","anchor":{"block_id":"z","offset":0},
+                "inline":25,"header":[4],"rows":[8,30]}]);
+            check(&request, "too-wide", "t", "layout.table-does-not-fit", 0);
+            request["tables"][0]["inline"] = json!(24);
+            check(
+                &request,
+                "unreached-table",
+                "z",
+                "layout.line-does-not-fit",
+                3,
+            );
+            request["blocks"][0]["text"]["size"]["block"] = json!(8);
+            check(&request, "blocked-row", "t", "layout.table-does-not-fit", 0);
+        }
+    }
+}
+
+#[test]
 fn wire_document_shares_run_in_headings_with_the_last_body_line() {
     for (mode, direction, cross) in [("horizontal-tb", "x", "y"), ("vertical-rl", "y", "x")] {
         let mut request = page_request(mode, [8, 4, 2, 1], [4, 0]);
