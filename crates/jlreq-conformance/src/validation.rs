@@ -1665,11 +1665,18 @@ pub(crate) fn validate_document_response(value: &Value) -> Result<(), Validation
             range(required(&body, "range")?, "footnote range")?;
             return Ok(());
         }
-        if body.get("code").and_then(Value::as_str) == Some("layout.heading-does-not-fit") {
-            only_fields(&body, &["code", "range"], "heading refusal")?;
-            let (start, _) = offset_pair(required(&body, "range")?, "heading range")?;
+        if matches!(
+            body.get("code").and_then(Value::as_str),
+            Some(
+                "compose.construct-limit"
+                    | "compose.tab-stop-limit"
+                    | "layout.heading-does-not-fit"
+            )
+        ) {
+            only_fields(&body, &["code", "range"], "paragraph refusal")?;
+            let (start, _) = offset_pair(required(&body, "range")?, "paragraph range")?;
             if start != 0 {
-                return Err("partial heading refusal".into());
+                return Err("partial paragraph refusal".into());
             }
             return Ok(());
         }
@@ -1914,8 +1921,12 @@ fn validate_break(value: &Value, source: &str) -> Result<(), ValidationError> {
     Ok(())
 }
 
-/// The codes a `refusal` response may carry: the refusals a published reading makes the answer to a request, which `docs/decisions/construct-break-refusal.md` is the one of.
-const REFUSAL_CODES: &[&str] = &["input.break-inside-construct"];
+/// Paragraph refusal codes shared by the two protocol versions.
+const REFUSAL_CODES: &[&str] = &[
+    "input.break-inside-construct",
+    "compose.construct-limit",
+    "compose.tab-stop-limit",
+];
 
 /// A response body: a layout, which is its `lines` and `diagnostics`, or a `refusal` and nothing beside it.
 ///
@@ -1926,10 +1937,13 @@ pub(crate) fn validate_response(value: &Value) -> Result<(), ValidationError> {
         only_fields(response, &["refusal"], "refusal response")?;
         let refusal = object(body, "refusal")?;
         only_fields(refusal, &["code", "range"], "refusal")?;
-        enum_string(refusal.get("code"), "refusal code", REFUSAL_CODES)?;
+        let code = enum_string(refusal.get("code"), "refusal code", REFUSAL_CODES)?;
         let (start, end) = offset_pair(required(refusal, "range")?, "refusal range")?;
         if start > end {
             return Err("refusal range must be ordered".into());
+        }
+        if code != "input.break-inside-construct" && start != 0 {
+            return Err("partial paragraph refusal".into());
         }
         return Ok(());
     }

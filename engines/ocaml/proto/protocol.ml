@@ -138,7 +138,12 @@ module Expected = struct
     let refusal =
       record [ ("code", choice [ "input.break-inside-construct" ]); ("range", offsets ( <= )) ]
     in
+    let limited =
+      record [ ("code", choice [ "compose.construct-limit"; "compose.tab-stop-limit" ]);
+               ("range", offsets (fun first last -> first = 0L && last >= 0L)) ]
+    in
     record [ ("refusal", refusal) ] value
+    || record [ ("refusal", limited) ] value
     || record [ ("lines", items line); ("diagnostics", items diagnostic) ] value
   exception Bad_record
 
@@ -161,7 +166,7 @@ module Expected = struct
     require (first >= 0L);
     match name item "code" with
     | "input.break-inside-construct" -> first <= last
-    | "layout.heading-does-not-fit" -> first = 0L && last >= 0L
+    | "compose.construct-limit" | "compose.tab-stop-limit" | "layout.heading-does-not-fit" -> first = 0L && last >= 0L
     | "layout.footnote-does-not-fit" | "layout.sidenote-does-not-fit" | "layout.line-does-not-fit" -> first < last
     | "layout.table-does-not-fit" | "layout.illustration-does-not-fit" | "layout.label-does-not-fit" -> first = 0L && last = 0L
     | _ -> false

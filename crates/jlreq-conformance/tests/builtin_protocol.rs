@@ -2628,7 +2628,9 @@ fn wire_document_requires_a_zero_start_for_recorded_paragraph_limits() -> io::Re
     let mut record = parse_json(&utf8(&request))?;
     record["rules"] = json!(["check"]);
     let plain = document_exchange("ordinary", &request)?;
-    assert_eq!(plain.status.code(), Some(0));
+    if plain.status.code() != Some(0) {
+        return Err(io::Error::other(format!("ordinary paragraph: {plain:?}")));
+    }
     for code in ["compose.construct-limit", "compose.tab-stop-limit"] {
         record["expected"] = json!({"refusal":{"code":code,"range":[0,3]}});
         let valid = record.to_string();
@@ -2638,13 +2640,14 @@ fn wire_document_requires_a_zero_start_for_recorded_paragraph_limits() -> io::Re
             record["expected"]["refusal"]["range"] = json!(range);
             let input = format!("{valid}\n{empty}\n{record}\n{valid}\n");
             let output = document_exchange("limit-record", input.as_bytes())?;
-            assert_eq!(output.status.code(), Some(2), "{code}");
-            assert_eq!(output.stdout, plain.stdout.repeat(2), "{code}");
-            assert_eq!(
-                utf8(&output.stderr),
-                "jlreq: line 3: invalid expected response\n",
-                "{code}"
-            );
+            if output.status.code() != Some(2)
+                || output.stdout != plain.stdout.repeat(2)
+                || utf8(&output.stderr) != "jlreq: line 3: invalid expected response\n"
+            {
+                return Err(io::Error::other(format!(
+                    "expected rejection of {code} at {range:?}, got {output:?}"
+                )));
+            }
         }
     }
     Ok(())

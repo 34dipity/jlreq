@@ -573,6 +573,8 @@
             "code": {
               "enum": [
                 "input.break-inside-construct",
+                "compose.construct-limit",
+                "compose.tab-stop-limit",
                 "layout.line-does-not-fit",
                 "layout.footnote-does-not-fit",
                 "layout.sidenote-does-not-fit",
@@ -601,6 +603,10 @@
             },
             {
               "if": {"properties": {"code": {"const": "layout.heading-does-not-fit"}}},
+              "then": {"properties": {"range": {"prefixItems": [{"const": 0}]}}}
+            },
+            {
+              "if": {"properties": {"code": {"enum": ["compose.construct-limit", "compose.tab-stop-limit"]}}},
               "then": {"properties": {"range": {"prefixItems": [{"const": 0}]}}}
             }
           ]

@@ -978,7 +978,7 @@
       }
     },
     "refusal": {
-      "description": "A request refused under a published reading, answered in place of a layout. docs/decisions/construct-break-refusal.md is the one reading whose answer is a refusal: a break the request states strictly inside an indivisible construct. A request invalid in any other way is not answered and ends the run.",
+      "description": "A valid request that the engine declines to compose.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -994,16 +994,24 @@
           ],
           "properties": {
             "code": {
-              "description": "The stable error code the reading refuses with.",
+              "description": "The stable reason for refusal.",
               "enum": [
-                "input.break-inside-construct"
+                "input.break-inside-construct",
+                "compose.construct-limit",
+                "compose.tab-stop-limit"
               ]
             },
             "range": {
-              "description": "The empty range [o, o] at the least offset o among the stated breaks the reading refuses.",
+              "description": "The least refused break as a point or the full paragraph range for a composition limit.",
               "$ref": "#/$defs/range"
             }
-          }
+          },
+          "allOf": [
+            {
+              "if": {"properties": {"code": {"enum": ["compose.construct-limit", "compose.tab-stop-limit"]}}},
+              "then": {"properties": {"range": {"prefixItems": [{"const": 0}]}}}
+            }
+          ]
         }
       }
     },

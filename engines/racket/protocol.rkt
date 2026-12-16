@@ -200,7 +200,8 @@
   (define code (result-value value 'code))
   (define-values (start end) (result-bounds value 'range))
   (cond [(equal? code "input.break-inside-construct") (<= start end)]
-        [(equal? code "layout.heading-does-not-fit") (zero? start)]
+        [(or (equal? code "compose.construct-limit") (equal? code "compose.tab-stop-limit")
+             (equal? code "layout.heading-does-not-fit")) (zero? start)]
         [(or (equal? code "layout.footnote-does-not-fit") (equal? code "layout.sidenote-does-not-fit") (equal? code "layout.line-does-not-fit"))
          (< start end)]
         [(or (equal? code "layout.label-does-not-fit") (equal? code "layout.table-does-not-fit") (equal? code "layout.illustration-does-not-fit"))
@@ -417,7 +418,12 @@
                         (cons 'diagnostics (recorded-items recorded-diagnostic))) value)
       ((recorded-fields (cons 'refusal
                               (recorded-fields (cons 'code (recorded-choice "input.break-inside-construct"))
-                                               (cons 'range (recorded-range <=))))) value)))
+                                               (cons 'range (recorded-range <=))))) value)
+      ((recorded-fields
+        (cons 'refusal
+              (recorded-fields
+               (cons 'code (recorded-choice "compose.construct-limit" "compose.tab-stop-limit"))
+               (cons 'range (recorded-range (lambda ([first : Integer] [_ : Integer]) (zero? first))))))) value)))
 
 (: line->request (->* (String) (Boolean Positive-Integer) (Option request)))
 (define (line->request line [at-limit? #f] [number 1])
