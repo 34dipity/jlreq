@@ -5,7 +5,7 @@
 module Normalize
   ( Atom (..), PreparedSource, prepareSource, preparedSlice
   , contains, inside, sourceSlice, normalize, sameKind
-  , reclassified, sharedConstruct, canSplitConstruct, breakLegal, isWordSpace
+  , reclassified, sharedConstruct, canSplitConstruct, breakLegal, isWordSpace, quantityOrNumeral
   , lineTabAtom, middleDotTrimBefore, middleDotTrimAfter
   ) where
 
@@ -45,6 +45,11 @@ sourceSlice txt range = preparedSlice (prepareSource txt) range
 
 isWordSpace :: Atom -> Bool
 isWordSpace a = atomText a == " " && atomFrame a == Proportional && atomRole a == TextRole
+
+quantityOrNumeral :: Atom -> Bool
+quantityOrNumeral a = atomRole a == QuantitySymbol || case Text.uncons (atomText a) of
+  Just (c,rest) -> '0' <= c && c <= '9' && Text.null rest
+  Nothing -> False
 
 lineTabAtom :: Request -> Atom -> Bool
 lineTabAtom req atom = atomText atom == "\t" && not (offLineAt req (rangeStart (atomRange atom)))

@@ -115,7 +115,7 @@ spacing req a next
       [_,f] -> parts em (fraction f)
       _ -> natural
     expansionToken = cell 6 ca cb
-    blocked = cb == 31 || maybe False (\b -> ca == 8 && cb == 8 && sameKind st a b || ca == 27 && cb == 13 && atomRole a == QuantitySymbol) next
+    blocked = cb == 31 || maybe False (\b -> ca == 8 && cb == 8 && sameKind st a b || ca == 27 && cb == 13 && quantityOrNumeral a) next
     expansion
       | blocked = 0
       | isWordSpace a = 1
