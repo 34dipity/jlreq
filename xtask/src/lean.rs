@@ -6162,6 +6162,73 @@ mod tests {
     }
 
     #[test]
+    fn paragraph_limits_follow_the_builder_and_preserve_both_endpoints() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/sample_engine/protocol.rs",
+                &[
+                    (
+                        "constructs > CompositionLimits::DEFAULT_MAX_CONSTRUCTS",
+                        "constructs >= CompositionLimits::DEFAULT_MAX_CONSTRUCTS",
+                    ),
+                    (
+                        "tab_stops > CompositionLimits::DEFAULT_MAX_TAB_STOPS",
+                        "tab_stops >= CompositionLimits::DEFAULT_MAX_TAB_STOPS",
+                    ),
+                    (
+                        "Some(\"compose.construct-limit\")",
+                        "Some(\"compose.tab-stop-limit\")",
+                    ),
+                    (
+                        "Some(\"compose.tab-stop-limit\")",
+                        "Some(\"compose.construct-limit\")",
+                    ),
+                    (
+                        "paragraph_limit(paragraph.constructs().len(), paragraph.tab_stops().len())",
+                        "paragraph_limit(paragraph.tab_stops().len(), paragraph.constructs().len())",
+                    ),
+                    (
+                        "0..paragraph.text().source().len()",
+                        "0..paragraph.text().clusters().len()",
+                    ),
+                    (
+                        "Ok((admit_paragraph(paragraph)?, style))",
+                        "Ok((paragraph, style))",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/limits.rs",
+                &[
+                    (
+                        "DEFAULT_MAX_CONSTRUCTS: usize = 4_096",
+                        "DEFAULT_MAX_CONSTRUCTS: usize = 4_097",
+                    ),
+                    (
+                        "DEFAULT_MAX_TAB_STOPS: usize = 4_096",
+                        "DEFAULT_MAX_TAB_STOPS: usize = 4_095",
+                    ),
+                    ("constructs: Self::DEFAULT_MAX_CONSTRUCTS", "constructs: 0"),
+                    ("tab_stops: Self::DEFAULT_MAX_TAB_STOPS", "tab_stops: 0"),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/paragraph.rs",
+                &[
+                    (
+                        "    pub fn constructs(&self) -> &[Construct] {\n        &self.constructs\n    }",
+                        "    pub fn constructs(&self) -> &[Construct] {\n        &[]\n    }",
+                    ),
+                    (
+                        "    pub fn tab_stops(&self) -> &[TabStop] {\n        &self.tab_stops\n    }",
+                        "    pub fn tab_stops(&self) -> &[TabStop] {\n        &[]\n    }",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

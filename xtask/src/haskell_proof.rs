@@ -3756,8 +3756,24 @@ mod tests {
             ("refusals = sortOn id", "refusals = sortOn negate"),
             ("refused:_ <- refusals", "refused:_ <- reverse refusals"),
             (
-                "Refusal (Range refused refused)",
-                "Refusal (Range refused (refused + 1))",
+                "Refusal \"input.break-inside-construct\" (Range refused refused)",
+                "Refusal \"input.break-inside-construct\" (Range refused (refused + 1))",
+            ),
+            (
+                "length (requestConstructs req) > 4096",
+                "length (requestConstructs req) >= 4096",
+            ),
+            (
+                "length (requestTabStops req) > 4096",
+                "length (requestTabStops req) >= 4096",
+            ),
+            (
+                "Refusal \"compose.construct-limit\" (Range 0 end)",
+                "Refusal \"compose.tab-stop-limit\" (Range 0 end)",
+            ),
+            (
+                "Refusal \"compose.tab-stop-limit\" (Range 0 end)",
+                "Refusal \"compose.tab-stop-limit\" (Range end end)",
             ),
             ("o > 0, k <-", "o > 1, k <-"),
             (
@@ -3955,13 +3971,13 @@ mod tests {
                 "Array [indexJson end, indexJson start]",
             ),
             (
-                "StringValue \"input.break-inside-construct\"), (\"range\", rangeJson r)",
-                "StringValue \"input.break\"), (\"range\", rangeJson r)",
+                "StringValue code), (\"range\", rangeJson r)",
+                "StringValue (reverse code)), (\"range\", rangeJson r)",
             ),
             ("(\"range\", rangeJson r)])]", "(\"point\", rangeJson r)])]"),
             (
-                "responseJson (Refusal r) = Object [(\"refusal\",",
-                "responseJson (Refusal r) = Object [(\"error\",",
+                "responseJson (Refusal code r) = Object [(\"refusal\",",
+                "responseJson (Refusal code r) = Object [(\"error\",",
             ),
         ] {
             assert_eq!(source.matches(before).count(), 1, "{before}");
@@ -4298,8 +4314,12 @@ mod tests {
                 "(\"spreads\",Array []),(\"diagnostics\",Array notes)",
             ),
             (
-                "(\"block_id\",StringValue key),\n                            (\"code\",StringValue \"input.break-inside-construct\")",
-                "(\"block_id\",StringValue (reverse key)),\n                            (\"code\",StringValue \"input.break-inside-construct\")",
+                "(\"block_id\",StringValue key),\n                            (\"code\",StringValue code)",
+                "(\"block_id\",StringValue (reverse key)),\n                            (\"code\",StringValue code)",
+            ),
+            (
+                "(\"code\",StringValue code),(\"range\",rangeJson r)",
+                "(\"code\",StringValue (reverse code)),(\"range\",rangeJson r)",
             ),
             (
                 "(\"line\",lineJson one)] | one <- ls]",

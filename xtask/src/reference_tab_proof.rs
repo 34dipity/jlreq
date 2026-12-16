@@ -4171,16 +4171,20 @@ mod tests {
                 "let break_inside_construct = \"input.break\"",
             ),
             (
-                "[ (\"code\", Json.String break_inside_construct); (\"range\", json_of_range (offset, offset)) ]",
-                "[ (\"code\", Json.String break_inside_construct); (\"range\", json_of_range (offset, offset + 1)) ]",
+                "[ (\"code\", Json.String code); (\"range\", json_of_range range) ]",
+                "[ (\"code\", Json.String code); (\"range\", json_of_range (snd range, fst range)) ]",
             ),
             (
                 "Json.Array [ Json.of_int first; Json.of_int last ]",
                 "Json.Array [ Json.of_int last; Json.of_int first ]",
             ),
             (
-                "Paragraph.Break_inside_construct offset -> refusal_response ~offset",
-                "Paragraph.Break_inside_construct offset -> refusal_response ~offset:(offset + 1)",
+                "Error (code, range) -> refusal_response code range",
+                "Error (code, range) -> refusal_response (String.trim code) range",
+            ),
+            (
+                "match build_block ~document:false request.body with",
+                "match build_block ~document:true request.body with",
             ),
             (
                 "if String.equal request.version document_protocol then document_response",
@@ -4458,20 +4462,40 @@ mod tests {
         assert_eq!(original, "json\t127\t1\t2\n");
         for (before, after) in [
             (
-                "match paragraph_of_json ~document:true request with",
-                "match paragraph_of_json ~document:false request with",
+                "match paragraph_of_json ~document request with",
+                "match paragraph_of_json ~document:(not document) request with",
             ),
             (
-                "Paragraph.Break_inside_construct offset -> Error offset",
-                "Paragraph.Break_inside_construct offset -> Error (offset + 1)",
+                "Paragraph.Break_inside_construct offset -> Error (break_inside_construct, (offset, offset))",
+                "Paragraph.Break_inside_construct offset -> Error (break_inside_construct, (offset, offset + 1))",
             ),
             (
-                "(heading, length, build_block request)",
-                "(heading, length + 1, build_block request)",
+                "(heading, length, build_block ~document:true request)",
+                "(heading, length + 1, build_block ~document:true request)",
             ),
             (
-                "id, mark, build_block request) footnotes",
-                "id, mark, build_block request) (List.rev footnotes)",
+                "id, mark, build_block ~document:true request) footnotes",
+                "id, mark, build_block ~document:false request) footnotes",
+            ),
+            (
+                "id, mark, build_block ~document:true request) footnotes",
+                "id, mark, build_block ~document:true request) (List.rev footnotes)",
+            ),
+            (
+                "Array.length paragraph.Paragraph.constructs > 4096",
+                "Array.length paragraph.Paragraph.constructs >= 4096",
+            ),
+            (
+                "Array.length paragraph.Paragraph.tab_stops > 4096",
+                "Array.length paragraph.Paragraph.tab_stops >= 4096",
+            ),
+            (
+                "Error (\"compose.construct-limit\", range)",
+                "Error (\"compose.tab-stop-limit\", range)",
+            ),
+            (
+                "let range = (0, String.length paragraph.Paragraph.text.Model.source)",
+                "let range = (1, String.length paragraph.Paragraph.text.Model.source)",
             ),
             (
                 "Some page when not (List.is_empty paragraphs)",
@@ -4522,8 +4546,8 @@ mod tests {
                 "(\"diagnostics\", Json.Array (List.rev notes));\n                    (\"lines\", Json.Array lines)",
             ),
             (
-                "(\"range\", json_of_range (offset, offset)) ]) ]\n    | (id,",
-                "(\"range\", json_of_range (offset, offset + 1)) ]) ]\n    | (id,",
+                "(\"range\", json_of_range range) ]) ]\n    | (id,",
+                "(\"range\", json_of_range (snd range, fst range)) ]) ]\n    | (id,",
             ),
             (
                 "tag id \"line\" (json_of_line one)",
@@ -7027,6 +7051,20 @@ mod tests {
                 "\"input.break-inside-construct\"",
                 "\"input.break-inside-constructs\"",
             ),
+            ("found found))))", "found (add1 found)))))"),
+            (
+                "(> (length (paragraph-constructs para)) 4096)",
+                "(>= (length (paragraph-constructs para)) 4096)",
+            ),
+            (
+                "(> (length (paragraph-tab-stops para)) 4096)",
+                "(>= (length (paragraph-tab-stops para)) 4096)",
+            ),
+            ("\"compose.construct-limit\"", "\"compose.tab-stop-limit\""),
+            (
+                "0 (bytes-length (paragraph-source para))",
+                "1 (bytes-length (paragraph-source para))",
+            ),
         ] {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
@@ -7130,7 +7168,11 @@ mod tests {
                 "(void)\n  (refuse-construct-breaks para)",
             ),
             (
-                "(refuse-construct-breaks para)\n  (define count",
+                "(refuse-construct-breaks para)\n  (refuse-composition-limits para)",
+                "(void)\n  (refuse-composition-limits para)",
+            ),
+            (
+                "(refuse-composition-limits para)\n  (define count",
                 "(void)\n  (define count",
             ),
             (
@@ -7154,7 +7196,11 @@ mod tests {
                 "(refuse-construct-breaks para)\n    (validate-tabs para)",
             ),
             (
-                "(refuse-construct-breaks para)\n    (define own",
+                "(refuse-construct-breaks para)\n    (refuse-composition-limits para)",
+                "(void)\n    (refuse-composition-limits para)",
+            ),
+            (
+                "(refuse-composition-limits para)\n    (define own",
                 "(void)\n    (define own",
             ),
             (
@@ -7201,8 +7247,8 @@ mod tests {
                 "'code \"input.break\"\n                  'range",
             ),
             (
-                "'range (list (refusal-offset one) (refusal-offset one))",
-                "'range (list (refusal-offset one) (add1 (refusal-offset one)))",
+                "'range (list (refusal-offset one) (refusal-end one))",
+                "'range (list (refusal-offset one) (add1 (refusal-end one)))",
             ),
             (
                 "'protocol protocol 'spec specification 'id id 'response response",
@@ -7595,8 +7641,8 @@ mod tests {
                 "'diagnostics (reverse notes) 'lines rows 'spreads '()",
             ),
             (
-                "'range (list at at)))]\n         [else\n          (loop",
-                "'range (list at (add1 at))))]\n         [else\n          (loop",
+                "'range (list at (refusal-end result))",
+                "'range (list at (add1 (refusal-end result)))",
             ),
             (
                 "(loop (cdr remaining)\n                (for/fold ([acc : (Listof Json) rows])",
