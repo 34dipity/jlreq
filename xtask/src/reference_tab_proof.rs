@@ -3836,7 +3836,7 @@ mod tests {
             ),
             (
                 "check_unique position message rest",
-                "check_unique position message []",
+                "check_unique position message (List.tl rest)",
             ),
             (
                 "compare left.offset right.offset",
@@ -6033,7 +6033,7 @@ mod tests {
             ),
             (
                 "hash-ref boundaries (brk-offset one) #f",
-                "hash-ref boundaries (brk-offset one) #t",
+                "hash-ref boundaries (brk-offset one) (lambda () #t)",
             ),
             (
                 "#:unless (zero? (brk-offset one))",
@@ -6045,7 +6045,7 @@ mod tests {
             ),
             (
                 "(hash-ref seen (brk-offset one) #f)",
-                "(hash-ref seen (brk-offset one) #t)",
+                "(hash-ref seen (brk-offset one) (lambda () #t))",
             ),
             (
                 "#:when (eq? (construct-kind one) 'furiwake)",
