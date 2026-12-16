@@ -1325,6 +1325,8 @@ module Reader = struct
       | Failure_text of string
       | With_line of Uid.t * form
       | Line_failure of string
+      | Variant of Path.t * string * form
+      | Measured_call of string * form * form
       | Comparison of form * form * bool option ref
       | Page_axes of string * string * bool option ref
       | Label_edge of Path.t * string
@@ -1506,6 +1508,14 @@ module Reader = struct
           | _ -> refuse "reader grid exception differs");
           visit item body; visit handler fallback
       | Failure_text message,_ -> diagnostic (List.assoc "fail" env) message [] actual
+      | Variant (kind,name,item),Texp_construct (_,tag,[arg]) ->
+          check (tag.cstr_name = name);
+          result_type kind tag.cstr_res;
+          visit item arg
+      | Measured_call (key,document,input),Texp_apply (callee,[Labelled "document",Arg flag;Nolabel,Arg item]) ->
+          same env key callee;
+          visit document flag;
+          visit input item
       | With_line (uid,item),Texp_try (body,[handler],[]) ->
           visit item body;
           let reason = exception_arg uid handler in
@@ -2614,6 +2624,129 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let pair = Unpack (Tuple [Name "width";Name "height"],swap,result) in
       Closure ([body],note_lets page_readers pair)
 
+    (** Read the anchor as a nonnegative wire integer before narrowing any of the note distances. *)
+    let endnote_reader ctx info env definitions =
+      let verify = inspect ctx env definitions in
+      let anchor = Name "anchor" and input = Name "value" and key = Name "key" in
+      let required = Local ("required",[Text "anchor";anchor;Text "offset"]) in
+      let valid = binary ">=" (Standard (["Int64";"compare"],[input;Wide 0L])) (Number 0) in
+      verify "anchor_offset" (Closure ([anchor],Cases (member "integer_value" [required],
+        [guard (some input) valid input;case (Patterns [some Any;none]) (Failure_text "invalid anchor offset")])));
+      let keys = ["kind";"id";"text";"anchor";"first_line_characters";"continuation_indent";"line_gap"] in
+      let mark = Local ("required",[Text "endnote";input;Text "anchor"]) in
+      let target = Local ("string_field",[Text "anchor";anchor;Text "block_id"]) in
+      let empty_id = page_failure (string_equal (Name "anchor_id") (Text "")) "empty endnote anchor" in
+      let fields = Local ("object_field",[Text "endnote";input;key]) in
+      let optional = Closure ([key],Standard (["Option";"map"],[Local ("non_negative",[key]);fields])) in
+      let field name = Local ("field",[Text name]) in
+      let indent = Default_value (field "continuation_indent",Number 2) in
+      let bindings = ["anchor_byte",Local ("anchor_offset",[anchor]);"field",optional;
+                      "cells",field "first_line_characters";"indent",indent] in
+      let differs n = binary "<>" (Name "indent") (Number n) in
+      let invalid = binary "||" (eq (Name "cells") (some (Number 0))) (both (differs 1) (differs 2)) in
+      let reject = page_failure invalid "invalid endnote length" in
+      let parts = ["anchor_id";"anchor_byte";"cells";"indent"] in
+      let saved = List.map (fun name -> name,Name name) parts @ ["end_gap",field "line_gap"] in
+      let result = Tag ("Endnote",[Output (type_path info "endnote",saved)]) in
+      let contents = Let ("anchor_id",target,empty_id >> note_lets bindings (reject >> result)) in
+      let shape = object_keys "anchor" anchor ["block_id";"offset"] in
+      let role = { ctx with datum = type_path info "block_role" } in
+      inspect role env definitions "read_endnote" (Closure ([input],object_keys "endnote" input keys >>
+        Let ("anchor",mark,shape >> contents)));
+      let others = Patterns [Tag ("Heading",[Any]);Tag ("Shared",[Any])] in
+      inspect role env definitions "is_endnote" (Function_cases
+        [some (Tag ("Endnote",[Any])),truth;Patterns [some others;none],falsehood])
+
+    let block_role info name kind fields =
+      let entries = List.map (fun key -> key,Name key) fields in
+      some (Variant (type_path info "block_role",name,Output (type_path info kind,entries)))
+
+    (** Only cut-in headings can set additional spacing or occupy the foot of a column. *)
+    let shared_input info =
+      let cut = Name "cut" and common = Name "common" and input = Name "value" in
+      let options = entries [Text "spacing";Text "compact_foot"] common in
+      let keys = Local ("closed",[Text "heading";input;choose cut options common]) in
+      let field key = Local ("object_field",[Text "heading";input;Text key]) in
+      let optional key parser = Standard (["Option";"map"],[parser;field key]) in
+      let non_negative key = Local ("non_negative",[Text key]) in
+      let part key = Local ("non_negative",[Text key;Local ("required",[Text "spacing";Name "fields";Text key])]) in
+      let spacing = Closure ([Name "fields"],object_keys "spacing" (Name "fields") ["indent";"line_gap"] >>
+        Pair (part "indent",part "line_gap")) in
+      let is flag = eq (Name "flag") (Tag ("Bool",[flag])) in
+      let accept = choose (is truth) truth (choose (is falsehood) falsehood (Failure_text "invalid compact_foot")) in
+      let compact = Cases (field "compact_foot",[case none falsehood;case (some (Name "flag")) accept]) in
+      let title = block_role info "Shared" "inline_title" ["cut";"clearance";"spacing";"compact"] in
+      let settings = ["clearance",optional "gap" (non_negative "gap");"spacing",optional "spacing" spacing;"compact",compact] in
+      let names = entries [Text "id";Text "kind";Text "text";Text "gap"] empty in
+      Let ("cut",string_equal (Name "shared") (Text "cut-in-heading"),
+        Let ("common",names,keys >> note_lets settings title))
+
+    let heading_input info =
+      let input = Name "value" and requested = Name "requested" in
+      let keys = ["id";"kind";"text";"line_span";"column_span";"first_column";"even_page_end";"break_before"] in
+      let field reader key = Local (reader,[Text "heading";input;Text key]) in
+      let missing key = Standard (["not"],[member "has" [Text key;input]]) in
+      let select key fallback options reason =
+        let cases = List.map (fun (name,result) -> case (Text name) result) options in
+        choose (missing key) fallback (Cases (field "string_field" key,cases @ [case Any (Failure_text reason)])) in
+      let move = select "even_page_end" falsehood ["keep",falsehood;"move",truth] "invalid heading option" in
+      let start name = Label_edge (type_path info "heading_start",name) in
+      let starts = List.map (fun key -> String.lowercase_ascii key,start key) ["Auto";"Column";"Page";"Recto";"Verso"] in
+      let boundary = select "break_before" (start "Auto") starts "invalid heading start" in
+      let first = Standard (["Option";"map"],[Local ("non_negative",[Text "first_column"]);field "object_field" "first_column"]) in
+      let normal = both (Standard (["Option";"is_none"],[requested])) (missing "column_span") in
+      let invalid = page_failure (less (Name "width") (Number 2)) "invalid column span" in
+      let span = some (Output (type_path info "column_span",["breadth",Name "width";"requested",requested])) in
+      let across = choose normal none (Let ("width",field "integer_field" "column_span",invalid >> span)) in
+      let title = block_role info "Heading" "block_heading" ["slots";"move_even";"boundary";"across"] in
+      let bindings = ["move_even",move;"boundary",boundary;"requested",first;"across",across] in
+      let reject = page_failure (binary "<=" (Name "slots") (Number 0)) "invalid line span" in
+      object_keys "heading" input keys >>
+        Let ("slots",field "integer_field" "line_span",reject >> note_lets bindings title)
+
+    (** Verify both inherited fields and reject either override before invoking the paragraph decoder. *)
+    let block_text =
+      let input = Name "text" in
+      let present key = member "has" [Text key;input] in
+      let conflict = binary "||" (present "line_extent") (present "writing_mode") in
+      let reject = page_failure conflict "conflicting document settings" in
+      let fields = Cases (member "object_value" [input],
+        [case none (Failure_text "block text must be an object");case (some (Name "fields")) (Name "fields")]) in
+      Let ("text",Local ("required",[Text "block";Name "value";Text "text"]),reject >> fields)
+
+    let block_reader ctx info definitions =
+      let env = bindings_for definitions
+        ["fail";"document_field";"string_field";"closed";"read_endnote";"anchor_offset";"required";
+         "integer_field";"object_field";"non_negative";"measured_fields";"is_endnote"] in
+      endnote_reader ctx info env definitions;
+      let number = Name "number" and mode = Name "mode" and measure = Name "measure" and input = Name "value" in
+      let guard message read = Local ("document_field",[number;message;Closure ([unit],read)]) in
+      let field key = Local ("string_field",[Text "block";input;Text key]) in
+      let kind = Name "kind" and invalid = Text "invalid block" in
+      let reason = choose (string_equal kind (Text "endnote")) (Text "invalid endnote") invalid in
+      let paragraph = object_keys "paragraph" input ["id";"kind";"text"] >> none in
+      let shared = Alias (Patterns [Text "run-in-heading";Text "cut-in-heading"],"shared") in
+      let role = Cases (kind,[case (Text "endnote") (some (Local ("read_endnote",[input])));
+        case (Text "paragraph") paragraph;case shared (shared_input info);case (Text "heading") (heading_input info);
+        case Any (Failure_text "unknown block kind")]) in
+      let key = Name "key" in
+      let valid = page_failure (string_equal key (Text "")) "empty block identifier" in
+      let id = guard (Text "invalid block id") (Let ("key",field "id",valid >> key)) in
+      let fields = guard (Text "invalid block text") block_text in
+      let extent = named "line_extent" (member "of_int" [measure]) in
+      let direction = named "writing_mode" (Tag ("String",[mode])) in
+      let record = Tag ("Object",[entries [extent;direction] (Name "fields")]) in
+      let bindings = ["kind",guard invalid (field "kind");"reason",reason;"heading",guard (Name "reason") role;
+                      "id",id;"fields",fields;"request",record] in
+      let request = Name "request" and heading = Name "heading" and length = Name "length" in
+      let checked = With_line (local_invalid info,Measured_call ("measured_fields",truth,request)) in
+      let size = string_length (Local ("string_field",[Text "request";request;Text "source"])) in
+      let blank = both (eq length (Number 0)) (Local ("is_endnote",[heading])) in
+      let test = when_ blank (Line_failure "line %d: invalid endnote") in
+      let result = Pair (Name "id",Tuple [heading;length;request]) in
+      let body = note_lets bindings (checked >> Let ("length",size,test >> result)) in
+      inspect ctx env definitions "document_block" (Closure ([number;mode;measure;input],body))
+
     (** Keep the invalid-field handler attached to the current request number. *)
     let document_measure info =
       let body = Name "body" and extent = Name "extent" in
@@ -2671,6 +2804,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let env = bindings_for definitions names in
       document_dispatch ctx info definitions env;
       document_types ctx info definitions env;
+      block_reader ctx info definitions;
       let number = Name "number" and body = Name "body" and mode = Name "mode" in
       let reason = Name "reason" and action = Name "read" and key = Name "key" in
       let field = Closure ([reason;action],Local ("document_field",[number;reason;action])) in

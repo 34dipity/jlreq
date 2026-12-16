@@ -4881,6 +4881,150 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.input_indent"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (indent : Nat) : validEndnoteIndent reader indent = decide (indent = 1 ∨ indent = 2)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (indent : Nat), @Eq.{1} Bool (Jlreq.Wire.validEndnoteIndent reader indent) (@Decidable.decide (Or (@Eq.{1} Nat indent (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (@Eq.{1} Nat indent (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))) (@instDecidableOr (@Eq.{1} Nat indent (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (@Eq.{1} Nat indent (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) (instDecidableEqNat indent (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (instDecidableEqNat indent (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))))"
+model = "Jlreq.Wire.validEndnoteIndent"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.input_indent_witness"
+rust = "endnote_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.input_span"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (columns first : Option Nat) : validBlockSpan reader columns first = validBlockSpan .spec columns first"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (columns first : Option.{0} Nat), @Eq.{1} Bool (Jlreq.Wire.validBlockSpan reader columns first) (Jlreq.Wire.validBlockSpan Jlreq.Wire.SavedReader.spec columns first)"
+model = "Jlreq.Wire.validBlockSpan"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.input_span_witness"
+rust = "block_heading"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.input_role"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (value : JsonDatum) : inputRole reader value = inputRole .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} Jlreq.Wire.RequestedRole) (Jlreq.Wire.inputRole reader value) (Jlreq.Wire.inputRole Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.inputRole"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.input_role_witness"
+rust = "paragraph_block"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.fresh_geometry"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (fields : List (List Char × JsonDatum)) : freshGeometry reader fields = freshGeometry .spec fields"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (fields : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)), @Eq.{1} Bool (Jlreq.Wire.freshGeometry reader fields) (Jlreq.Wire.freshGeometry Jlreq.Wire.SavedReader.spec fields)"
+model = "Jlreq.Wire.freshGeometry"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.fresh_geometry_witness"
+rust = "measured_text"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.inherited_order"
+module = "Jlreq.Wire"
+statement = "(name : String) (frame : DocumentFrame) (fields : List (List Char × JsonDatum)) : noteMember name (inheritedText frame fields) = noteMember name (reverseDimensions frame fields)"
+type = "∀ (name : String) (frame : Jlreq.Wire.DocumentFrame) (fields : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)), @Eq.{1} (Option.{0} Jlreq.Wire.JsonDatum) (Jlreq.Wire.noteMember name (Jlreq.Wire.inheritedText frame fields)) (Jlreq.Wire.noteMember name (Jlreq.Wire.reverseDimensions frame fields))"
+model = "Jlreq.Wire.inheritedText"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.inherited_order_witness"
+rust = "measured_text"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.prepared_block"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (frame : DocumentFrame) (value : JsonDatum) : prepareBlock reader frame value = prepareBlock .spec frame value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (frame : Jlreq.Wire.DocumentFrame) (value : Jlreq.Wire.JsonDatum), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.PreparedBlock) (Jlreq.Wire.prepareBlock reader frame value) (Jlreq.Wire.prepareBlock Jlreq.Wire.SavedReader.spec frame value)"
+model = "Jlreq.Wire.prepareBlock"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.prepared_block_witness"
+rust = "paragraph_block"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.input_blocks"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (check : TextCheck) (frame : DocumentFrame) (items : List JsonDatum) : readBlocks reader check frame items = readBlocks .spec check frame items"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (check : Jlreq.Wire.TextCheck) (frame : Jlreq.Wire.DocumentFrame) (items : List.{0} Jlreq.Wire.JsonDatum), @Eq.{1} (Except.{0, 0} String (List.{0} Jlreq.Wire.PreparedBlock)) (Jlreq.Wire.readBlocks reader check frame items) (Jlreq.Wire.readBlocks Jlreq.Wire.SavedReader.spec check frame items)"
+model = "Jlreq.Wire.readBlocks"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.input_blocks_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.block_failure"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (check : TextCheck) (frame : DocumentFrame) (item : JsonDatum) (rest : List JsonDatum) (reason : String) (failed : readBlock .spec check frame item = .error reason) : readBlocks reader check frame (item :: rest) = .error reason"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (check : Jlreq.Wire.TextCheck) (frame : Jlreq.Wire.DocumentFrame) (item : Jlreq.Wire.JsonDatum) (rest : List.{0} Jlreq.Wire.JsonDatum) (reason : String) (failed : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.PreparedBlock) (Jlreq.Wire.readBlock Jlreq.Wire.SavedReader.spec check frame item) (@Except.error.{0, 0} String Jlreq.Wire.PreparedBlock reason)), @Eq.{1} (Except.{0, 0} String (List.{0} Jlreq.Wire.PreparedBlock)) (Jlreq.Wire.readBlocks reader check frame (@List.cons.{0} Jlreq.Wire.JsonDatum item rest)) (@Except.error.{0, 0} String (List.{0} Jlreq.Wire.PreparedBlock) reason)"
+model = "Jlreq.Wire.readBlocks"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.block_failure_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.block_run"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (check : TextCheck) (next : BlockContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : blockRun reader check next chunks = blockRun .spec check next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (check : Jlreq.Wire.TextCheck) (next : Jlreq.Wire.BlockContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.blockRun reader check next chunks) (Jlreq.Wire.blockRun Jlreq.Wire.SavedReader.spec check next parts)"
+model = "Jlreq.Wire.blockRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.block_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.block_delivery_pairs"
+module = "Jlreq.Wire"
+statement = "(check : TextCheck) (next : BlockContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (blockRun .rust check next r) (blockRun .haskell check next h) (blockRun .ocaml check next o) (blockRun .racket check next k)"
+type = "∀ (check : Jlreq.Wire.TextCheck) (next : Jlreq.Wire.BlockContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.blockRun Jlreq.Wire.SavedReader.rust check next r) (Jlreq.Wire.blockRun Jlreq.Wire.SavedReader.haskell check next h) (Jlreq.Wire.blockRun Jlreq.Wire.SavedReader.ocaml check next o) (Jlreq.Wire.blockRun Jlreq.Wire.SavedReader.racket check next k)"
+model = "Jlreq.Wire.blockRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.block_delivery_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.block_independence"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (check : TextCheck) (next : BlockContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) (early : (frameRun .spec firstBlockProbe parts).1 = []) : blockRun reader check next chunks = frameRun .spec firstBlockProbe parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (check : Jlreq.Wire.TextCheck) (next : Jlreq.Wire.BlockContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)) (early : @Eq.{1} (List.{0} (List.{0} UInt8)) (@Prod.fst.{0, 0} (List.{0} (List.{0} UInt8)) (Prod.{0, 0} (List.{0} UInt8) Nat) (Jlreq.Wire.frameRun Jlreq.Wire.SavedReader.spec Jlreq.Wire.firstBlockProbe parts)) (@List.nil.{0} (List.{0} UInt8))), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.blockRun reader check next chunks) (Jlreq.Wire.frameRun Jlreq.Wire.SavedReader.spec Jlreq.Wire.firstBlockProbe parts)"
+model = "Jlreq.Wire.blockRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.block_independence_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.block_error_pairs"
+module = "Jlreq.Wire"
+statement = "(check : SavedReader → TextCheck) (next : SavedReader → BlockContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) (early : (frameRun .spec firstBlockProbe r).1 = []) : sixTranscripts (blockRun .rust (check .rust) (next .rust) r) (blockRun .haskell (check .haskell) (next .haskell) h) (blockRun .ocaml (check .ocaml) (next .ocaml) o) (blockRun .racket (check .racket) (next .racket) k)"
+type = "∀ (check : Jlreq.Wire.SavedReader → Jlreq.Wire.TextCheck) (next : Jlreq.Wire.SavedReader → Jlreq.Wire.BlockContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)) (early : @Eq.{1} (List.{0} (List.{0} UInt8)) (@Prod.fst.{0, 0} (List.{0} (List.{0} UInt8)) (Prod.{0, 0} (List.{0} UInt8) Nat) (Jlreq.Wire.frameRun Jlreq.Wire.SavedReader.spec Jlreq.Wire.firstBlockProbe r)) (@List.nil.{0} (List.{0} UInt8))), Jlreq.Wire.sixTranscripts (Jlreq.Wire.blockRun Jlreq.Wire.SavedReader.rust (check Jlreq.Wire.SavedReader.rust) (next Jlreq.Wire.SavedReader.rust) r) (Jlreq.Wire.blockRun Jlreq.Wire.SavedReader.haskell (check Jlreq.Wire.SavedReader.haskell) (next Jlreq.Wire.SavedReader.haskell) h) (Jlreq.Wire.blockRun Jlreq.Wire.SavedReader.ocaml (check Jlreq.Wire.SavedReader.ocaml) (next Jlreq.Wire.SavedReader.ocaml) o) (Jlreq.Wire.blockRun Jlreq.Wire.SavedReader.racket (check Jlreq.Wire.SavedReader.racket) (next Jlreq.Wire.SavedReader.racket) k)"
+model = "Jlreq.Wire.blockRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.block_error_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

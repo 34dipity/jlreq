@@ -5,7 +5,7 @@
 
 (require (only-in '#%kernel [exn:fail kernel-failure] [apply kernel-apply])
          racket/match racket/list (only-in '#%paramz break-enabled-key parameterization-key extend-parameterization) (prefix-in base: racket/base)
-         (only-in racket/unsafe/ops unsafe-fx- unsafe-fx+ unsafe-fx= unsafe-string-length unsafe-vector-length unsafe-struct-ref unsafe-car unsafe-cdr)
+         (only-in racket/unsafe/ops unsafe-fx- unsafe-fx+ unsafe-fx= unsafe-string-length unsafe-bytes-length unsafe-vector-length unsafe-struct-ref unsafe-car unsafe-cdr)
          "frontend.rkt")
 
 (define main-path "engines/racket/main.rkt")
@@ -1089,6 +1089,10 @@
            (page-unless `(app (external ,arithmetic-path i32?) number)
                         "~a is ~a, outside the i32 range the schema states" 'what 'number)
            'number)
+  (bounded 'want-offset 'want-integer
+           (page-when `(app ,#'base:negative? number)
+                      '(app (local fail-input) (literal "~a is ~a, and an offset is not negative") what number))
+           (page-assertion #'base:exact-nonnegative-integer? #t))
   (bounded 'want-non-negative 'want-i32
            (page-when `(app ,#'base:negative? number)
                       '(app (local fail-input) (literal "~a is ~a, and the schema states a non-negative number") what number))
@@ -1290,6 +1294,145 @@
          copy)
        (literal #f))))
 
+;;; The presence test must guard the lookup because an explicit null is a value.
+(: block-property (-> Symbol Symbol Symbol Any))
+(define (block-property object key parse)
+  `(app (local ,parse) (literal ,(symbol->string key)) (app (local require-field) ,object (literal ,key))))
+
+(: optional-property (-> Symbol Symbol Any))
+(define (optional-property key parse)
+  (conjunction `(app ,#'base:hash-has-key? body (literal ,key)) (block-property 'body key parse)))
+
+(: block-field (-> String Any Any))
+(define (block-field reason expression)
+  `(app (local measured-field) line (literal ,reason) (,#'base:#%plain-lambda () ,expression)))
+
+(: block-default (-> Symbol Any Any))
+(define (block-default key initial)
+  `(app ,#'base:hash-ref body (literal ,key) (,#'base:#%plain-lambda () (literal ,initial))))
+
+;;; An endnote identifies its target before any search for an earlier body cluster.
+(: endnote-input (-> Node Any))
+(define (endnote-input make-note)
+  (define keys '(id kind text anchor continuation_indent line_gap first_line_characters))
+  (define mark (block-property 'body 'anchor 'want-object))
+  (define cells (optional-property 'first_line_characters 'want-positive))
+  (define amount `(app (local want-positive) (literal "continuation_indent") ,(block-default 'continuation_indent 2)))
+  (define indent (page-when `(app ,#'base:> indent (literal 2)) '(app (local fail-input) (literal "invalid endnote indent"))))
+  (define note
+    `(,#'base:let-values (((cells) ,cells))
+       (,#'base:let-values (((indent) ,amount))
+         ,indent
+         (app ,make-note (app (local identifier) mark (literal block_id))
+              ,(block-property 'mark 'offset 'want-offset) cells indent ,(optional-property 'line_gap 'want-non-negative)))))
+  (define target
+    `(,#'base:let-values (((mark) ,mark))
+       ,(side-effect '(app (local closed!) (literal "anchor") mark (datum (block_id offset))) note)))
+  (define check (side-effect `(app (local closed!) (literal "endnote") body (datum ,keys)) target))
+  (conjunction `(app ,#'base:equal? ,(block-default 'kind #f) (literal "endnote"))
+               (block-field "invalid endnote" check)))
+
+;;; Only cut-in headings admit the optional spacing record and the compact form.
+(: inline-input (-> Node Any))
+(define (inline-input make-title)
+  (define cut? `(app ,#'base:equal? (app (local require-field) body (literal kind)) (literal "cut-in-heading")))
+  (define keys `(,#'base:if cut? (datum (id kind text gap spacing compact_foot)) (datum (id kind text gap))))
+  (define parts (block-property 'body 'spacing 'want-object))
+  (define spacing
+    (conjunction `(app ,#'base:hash-has-key? body (literal spacing))
+                 `(,#'base:let-values (((parts) ,parts))
+                    (app (local closed!) (literal "spacing") parts (datum (indent line_gap)))
+                    (app ,#'base:cons ,(block-property 'parts 'indent 'want-non-negative)
+                         ,(block-property 'parts 'line_gap 'want-non-negative)))))
+  (define result
+    `(,#'base:let-values (((spacing) ,spacing))
+       (app ,make-title cut? ,(optional-property 'gap 'want-non-negative) spacing compact)))
+  (define compact
+    `(,#'base:let-values (((compact) ,(block-default 'compact_foot #f)))
+       ,(side-effect (page-unless `(app ,#'base:boolean? compact) "invalid compact_foot") result)))
+  `(,#'base:let-values (((cut?) ,cut?))
+     ,(side-effect `(app (local closed!) (literal "heading") body ,keys) compact)))
+
+;;; Check the five allowed boundaries, the even-page choice and the minimum width of a span.
+(: heading-input (-> Node Any))
+(define (heading-input make-heading)
+  (define keys '(id kind text line_span column_span first_column even_page_end break_before))
+  (define (is [choice : String]) `(app ,#'base:equal? move (literal ,choice)))
+  (define even (page-unless (disjunction (is "move") (is "keep")) "invalid heading option"))
+  (define start `(app (local want-string) (literal "break_before") ,(block-default 'break_before "auto")))
+  (define legal (page-unless `(app ,#'base:member boundary (datum ("auto" "column" "page" "recto" "verso")))
+                             "invalid heading start"))
+  (define too-small (conjunction 'columns `(app ,#'base:< columns (literal 2))))
+  (define missing (conjunction 'first `(app ,#'base:not columns)))
+  (define invalid (page-when (disjunction too-small missing) '(app (local fail-input) (literal "invalid column span"))))
+  (define span
+    `(,#'base:let-values (((columns) ,(optional-property 'column_span 'want-positive)))
+       (,#'base:let-values (((first) ,(optional-property 'first_column 'want-non-negative)))
+         ,invalid
+         (app ,make-heading ,(block-property 'body 'line_span 'want-positive) ,(is "move") boundary columns first))))
+  (define boundary `(,#'base:let-values (((boundary) ,start)) ,(side-effect legal span)))
+  (define data `(,#'base:let-values (((move) ,(block-default 'even_page_end "keep"))) ,(side-effect even boundary)))
+  (side-effect `(app (local closed!) (literal "heading") body (datum ,keys)) data))
+
+(: block-kind (-> Node Node Any))
+(define (block-kind make-title make-heading)
+  (define key '(app (local require-field) body (literal kind)))
+  (define plain `(app ,#'base:equal? ,key (literal "paragraph")))
+  (define shared `(app ,#'base:member ,key (datum ("run-in-heading" "cut-in-heading"))))
+  (define heading `(app ,#'base:equal? ,key (literal "heading")))
+  (define read
+    `(,#'base:if note (,#'base:let-values () (literal #f))
+       (,#'base:if ,plain
+         (,#'base:let-values () (app (local closed!) (literal "paragraph") body (datum (id kind text))) (literal #f))
+         (,#'base:if ,shared (,#'base:let-values () ,(inline-input make-title))
+           (,#'base:if ,heading (,#'base:let-values () ,(heading-input make-heading))
+             (,#'base:let-values () (app (local fail-input) (literal "unknown block kind"))))))))
+  (block-field "invalid block" read))
+
+;;; The inner paragraph inherits both dimensions and cannot supply either one itself.
+(: block-content (-> Any))
+(define (block-content)
+  (define (present [key : Symbol]) `(app ,#'base:hash-has-key? inner (literal ,key)))
+  (define reject-override
+    (page-when (disjunction (present 'line_extent) (present 'writing_mode))
+               '(app (local fail-input) (literal "conflicting document settings"))))
+  (block-field "invalid block text"
+               `(,#'base:let-values (((inner) ,(block-property 'body 'text 'want-object))) ,reject-override inner)))
+
+(: document-block-reader (-> Node Void))
+(define (document-block-reader model)
+  (define (record [name : Symbol] [fields : (Listof Symbol)])
+    (define-values (_type constructor _test) (request-record model name #f fields model-path))
+    constructor)
+  (define make-title (record 'inline-title '(cut? gap spacing compact?)))
+  (define make-heading (record 'block-heading '(span move-even? boundary columns first)))
+  (define make-note (record 'endnote '(target offset cells indent gap-override)))
+  (define make-block (record 'measured-block '(id text heading note)))
+  (define body (block-field "invalid block" '(app (local want-object) (literal "block") value)))
+  (define key (block-field "invalid block id" '(app (local identifier) body (literal id))))
+  (define request `(app ,#'base:hash-set (app ,#'base:hash-set text (literal line_extent) measure) (literal writing_mode) mode))
+  (define empty `(app ,#'unsafe-fx= (app ,#'unsafe-bytes-length (app ,#'unsafe-struct-ref content (literal 0))) (literal 0)))
+  (define gap (page-when (conjunction 'note empty) '(app (local bad-field) line (literal "invalid endnote"))))
+  (void (record 'paragraph '(source size frame clusters line-extent breaks constructs tab-stops first-line-indent
+                                   alignment widow-minimum writing-mode style)))
+  (check model model-path (cdr (definition model 'bad-field))
+         `(,#'base:#%plain-lambda (line reason)
+           (,#'base:if line (app (local fail-input) (literal "line ~a: ~a") line reason)
+                           (app (local fail-input) (literal "~a") reason))))
+  (check model model-path (cdr (definition model 'parse-block))
+         `(,#'base:#%plain-lambda (value mode measure line check-style)
+           (,#'base:let-values (((body) ,body))
+            (,#'base:let-values (((note) ,(endnote-input make-note)))
+             (,#'base:letrec-values
+              ((() (,#'base:begin (signature (:-internal heading (Option (U block-heading inline-title)))) (app ,#'base:values)))
+               ((heading) ,(block-kind make-title make-heading))
+               ((id) ,key)
+               ((text) ,(block-content))
+               (() (,#'base:begin (signature (:-internal request JsonObject)) (app ,#'base:values)))
+               ((request) ,request)
+               ((content) (app (local paragraph-fields) request line check-style (literal #t))))
+              ,gap (app ,make-block id content heading note)))))))
+
 ;;; The version branch passes the original identifier, request body and line number to the document reader.
 (: document-dispatch (-> Node Node Void))
 (define (document-dispatch root document?)
@@ -1382,6 +1525,7 @@
   (page-members model)
   (page-values model)
   (document-reader model)
+  (document-block-reader model)
   (parallel-area-reader model)
   (define-values (_grid make-grid _grid?)
     (request-record model 'page-grid #f

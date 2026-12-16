@@ -11,7 +11,7 @@ import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.ByteString.Char8 as SourceBytes
 import GHC
 import GHC.Builtin.Names (eqName, minusName, fromIntegerName)
-import GHC.Builtin.Types (falseDataCon, trueDataCon, unitDataCon, integerTy, intTy, integerTyConName, boolTy, mkListTy, consDataCon, nilDataCon)
+import GHC.Builtin.Types (falseDataCon, trueDataCon, unitDataCon, integerTy, intTy, integerTyConName, boolTy, mkListTy, consDataCon, nilDataCon, tupleDataCon)
 import GHC.Core.Type (mkVisFunTysMany, mkTyConTy, mkTyConApp)
 import GHC.Core.DataCon (dataConOrigArgTys)
 import GHC.Core.TyCo.Rep (scaledThing)
@@ -527,12 +527,217 @@ documentInputs group = do
       pure ()
     _ -> Left "unexpected document fields"
 
+-- | Recognize a single protocol equation and retain its local equations with their lexical scope.
+localReader :: HsGroup GhcRn -> String -> Either String ([Name],LHsExpr GhcRn,HsLocalBinds GhcRn)
+localReader group key = case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == "Protocol." ++ key] of
+  [[L _ Match {m_pats=parameters,m_grhss=rhs}]] ->
+    (,,) <$> traverse patternVariable (unLoc parameters) <*> directResult rhs <*> pure (grhssLocalBinds rhs)
+  _ -> Left ("expected a single equation for " ++ key)
+
+blockKeys :: [String] -> ReadTerm
+blockKeys = ReadList . map Message
+
+blockRequired :: String -> ReadTerm -> ReadTerm -> ReadTerm
+blockRequired key convert fields = protocolTerm "required" [Message key,convert,fields]
+
+blockFailure :: String -> ReadTerm
+blockFailure reason = Primitive "GHC.Internal.Data.Either.Left" [Message reason]
+
+-- | Keep the target, byte, optional first-line measure and note settings in constructor order.
+endnoteInput :: HsGroup GhcRn -> Either String ()
+endnoteInput group = do
+  (_,keys) <- functionBodyNamed group "Protocol.endnoteFields" 0
+  expectRead "endnote fields" keys (blockKeys ["anchor","first_line_characters","continuation_indent","line_gap"])
+  (args,body) <- functionBodyNamed group "Protocol.readEndnote" 1
+  case (args,readerStatements body) of
+    ([value],[members,anchor,name,BodyStmt _ nonempty _ _,byte,first,amount,BodyStmt _ bound _ _,gap,LastStmt _ result _ _]) -> do
+      let allowed = baseTerm "++" [blockKeys ["id","kind","text"],recordedName "endnoteFields"]
+          mark = protocolTerm "object" [blockKeys ["block_id","offset"]]
+          required key decode = blockRequired key (recordedName decode)
+      fields <- pageBind members (protocolTerm "object" [allowed,variable value])
+      target <- pageBind anchor (blockRequired "anchor" mark fields)
+      identifier <- pageBind name (required "block_id" "stringValue" target)
+      expectRead "anchor identifier" nonempty (protocolTerm "ensure" [pageNot (pageNull identifier),Message "Empty endnote anchor."])
+      offset <- pageBind byte (required "offset" "offset" target)
+      count <- pageBind first (protocolTerm "optional" [Message "first_line_characters",recordedName "positive",fields])
+      indent <- pageBind amount (protocolTerm "defaulted" [Message "continuation_indent",Decimal "2",recordedName "positive",fields])
+      expectRead "endnote indent" bound (protocolTerm "ensure" [comparisonTerm "<=" [indent,Decimal "2"],Message "Invalid endnote indent."])
+      distance <- pageBind gap (protocolTerm "optional" [Message "line_gap",recordedName "nonNegative",fields])
+      let format = protocolTerm "EndFormat" [identifier,offset,count,indent,distance]
+      expectRead "endnote" result (readPure (protocolTerm "Endnote" [format]))
+    _ -> Left "unexpected endnote reader"
+
+-- | The Boolean and both spacing members belong to the same cut-in heading.
+inlineInput :: HsGroup GhcRn -> Either String ()
+inlineInput group = do
+  (args,body,local) <- localReader group "readInlineTitle"
+  (flag,patterns,boolean) <- foldEquation local "flag" (blockFailure "expected a Boolean")
+  (spacing,inputs,parts) <- documentHelper local "readSpacing"
+  case (patterns,inputs,readerStatements parts) of
+    ([wrapped],[item],[selection,LastStmt _ answer _ _]) -> do
+      value <- constructorField "Protocol.Boolean" wrapped >>= patternVariable
+      rightField value boolean
+      fields <- pageBind selection (protocolTerm "object" [blockKeys ["indent","line_gap"],variable item])
+      let distance key = blockRequired key (recordedName "nonNegative") fields
+          pair = Primitive (qualified (getName (tupleDataCon Boxed 2))) []
+      expectRead "spacing" answer (baseTerm "<*>" [readMap pair (distance "indent"),distance "line_gap"])
+    _ -> Left "missing inline heading fields"
+  case (args,readerStatements body) of
+    ([cut,input],[members,after,inside,foot,LastStmt _ result _ _]) -> do
+      let later = Branch (variable cut) (blockKeys ["spacing","compact_foot"]) (Primitive (qualified (getName nilDataCon)) [])
+          allowed = baseTerm "++" [blockKeys ["kind","id","text","gap"],later]
+      fields <- pageBind members (protocolTerm "object" [allowed,variable input])
+      gap <- pageBind after (protocolTerm "optional" [Message "gap",recordedName "nonNegative",fields])
+      pair <- pageBind inside (protocolTerm "optional" [Message "spacing",variable spacing,fields])
+      compact <- pageBind foot (protocolTerm "defaulted" [Message "compact_foot",readBoolean False,variable flag,fields])
+      let settings = protocolTerm "InlineTitle" [variable cut,gap,pair,compact]
+      expectRead "inline heading" result (readPure (protocolTerm "Shared" [settings]))
+    _ -> Left "unexpected inline heading reader"
+
+-- | Every required heading field and both column selectors refer to the same closed object.
+blockSpan :: (ReadTerm,ReadTerm) -> LHsExpr GhcRn -> Either String ()
+blockSpan (input,fields) body = case readerStatements body of
+  [BindStmt _ (L _ (WildPat _)) keys,depth,evenEnd,whereTo,breadth,begin,BodyStmt _ valid _ _,LastStmt _ result _ _] -> do
+    let allowed = blockKeys ["kind","id","text","line_span","column_span","first_column","even_page_end","break_before"]
+        choices xs = protocolTerm "enum" [ReadList [ReadPair (Message name) item | (name,item) <- xs]]
+        evenPage = choices [("keep",readBoolean False),("move",readBoolean True)]
+        boundary = choices (zip ["auto","column","page","recto","verso"] (map recordedName ["Automatic","NewColumn","NewPage","Recto","Verso"]))
+    expectRead "heading fields" keys (protocolTerm "object" [allowed,input])
+    slots <- pageBind depth (blockRequired "line_span" (recordedName "positive") fields)
+    move <- pageBind evenEnd (protocolTerm "defaulted" [Message "even_page_end",readBoolean False,evenPage,fields])
+    at <- pageBind whereTo (protocolTerm "defaulted" [Message "break_before",recordedName "Automatic",boundary,fields])
+    columns <- pageBind breadth (protocolTerm "optional" [Message "column_span",recordedName "positive",fields])
+    first <- pageBind begin (protocolTerm "optional" [Message "first_column",recordedName "nonNegative",fields])
+    let ordinary = pageNot (notePresent first)
+        legal = Primitive "GHC.Internal.Data.Maybe.maybe" [ordinary,RightOperand "GHC.Internal.Classes.>=" (Decimal "2"),columns]
+        placement = ReadLambda 1 (protocolTerm "ColumnSpan" [readParameter 0,first])
+        width = baseTerm "fmap" [placement,columns]
+    expectRead "heading span" valid (protocolTerm "ensure" [legal,Message "Invalid column span."])
+    expectRead "block heading" result (readPure (protocolTerm "PageTitle" [protocolTerm "Heading" [slots,move,at,width]]))
+  _ -> Left "missing block heading alternatives"
+
+-- | Decode the literal alternatives of the case that constructs the block role.
+blockChoice :: (Name,ReadTerm) -> (ReadTerm,ReadTerm,ReadTerm) -> ParserStmt -> Either String ReadTerm
+blockChoice (field,end) (input,block,kind) (BindStmt XBindStmtRn {xbsrn_bindOp=SyntaxExprRn op} pat expression)
+  | Just (bind,[]) <- applicationView op, qualified bind == "GHC.Internal.Base.>>="
+  , OpApp _ wrapped operator cases <- stripExpression (unLoc expression)
+  , Just applied <- expressionName operator, qualified applied == "GHC.Internal.Base.$" = do
+      let label = Branch end (Message "invalid endnote") (Message "invalid block")
+          paragraph = protocolTerm "object" [blockKeys ["kind","id","text"],input]
+          shared cut = readMap (recordedName "PageTitle") (protocolTerm "readInlineTitle" [readBoolean cut,input])
+      expectRead "block role error" wrapped (Bound field [label])
+      alternatives <- envelopeCase kind cases
+      case alternatives of
+        [note,body,run,cut,title,(L _ (WildPat _),other)] -> do
+          arm "endnote" note (protocolTerm "readEndnote" [input])
+          arm "paragraph" body (baseTerm "<$" [recordedName "BodyText",paragraph])
+          arm "run-in-heading" run (shared False)
+          arm "cut-in-heading" cut (shared True)
+          expressionOf "heading" title >>= blockSpan (input,block)
+          unguarded other >>= \value -> expectRead "unknown kind" value (blockFailure "Unknown block kind.")
+          pageVariable pat
+        _ -> Left "unexpected block choices"
+  where
+    expressionOf :: String -> EnvelopeArm -> Either String (LHsExpr GhcRn)
+    expressionOf key (L _ (LitPat _ (HsString _ text)),rhs) | unpackFS text == key = unguarded rhs
+    expressionOf key _ = Left ("missing block alternative " ++ key)
+    arm key item expected = expressionOf key item >>= \value -> expectRead key value expected
+blockChoice _ _ _ = Left "missing block role case"
+
+-- | Identify the endnote branch from the original object before reporting a field error.
+blockTag :: ReadTerm -> ParserStmt -> Either String ReadTerm
+blockTag input flag = do
+  (name,args,body) <- pageLocal flag "end"
+  cases <- envelopeCase input body
+  case (args,cases) of
+    ([],[(object,yes),(L _ (WildPat _),no)]) -> do
+      fields <- constructorField "Protocol.Object" object >>= patternVariable
+      let tag = noteJust (protocolTerm "StringValue" [Message "endnote"])
+      unguarded yes >>= \value -> expectRead "endnote kind" value (pageEq (envelopeMember fields "kind") tag)
+      unguarded no >>= \value -> expectRead "non-object block" value (readBoolean False)
+      pure (variable name)
+    _ -> Left "unexpected endnote alternatives"
+
+-- | Inline paragraph fields cannot override the two values inserted by the document.
+blockObject :: HsLocalBinds GhcRn -> Either String ReadTerm
+blockObject local = do
+  (name,patterns,body) <- foldEquation local "textFields" (blockFailure "Invalid block text.")
+  case (patterns,readerStatements body) of
+    ([item],[BodyStmt _ test _ _,LastStmt _ result _ _]) -> do
+      fields <- constructorField "Protocol.Object" item >>= pageVariable
+      let fresh = RightOperand "GHC.Internal.Data.Foldable.notElem" (blockKeys ["line_extent","writing_mode"])
+          allowed = baseTerm "." [fresh,Primitive "GHC.Internal.Data.Tuple.fst" []]
+      expectRead "inherited geometry" test (protocolTerm "ensure" [pageAll allowed fields,Message "Conflicting document settings."])
+      expectRead "text fields" result (readPure fields)
+      pure (variable name)
+    _ -> Left "missing text fields"
+
+-- | A shared title changes the alignment of justified text while retaining every other field.
+preparedBlock :: ReadTerm -> ReadTerm -> ParserStmt -> Either String ReadTerm
+preparedBlock heading request statement = do
+  (name,args,body) <- pageLocal statement "prepared"
+  case (args,stripExpression (unLoc body)) of
+    ([],HsIf _ guard changed original) -> do
+      let shared = protocolTerm "sharesLine" [protocolTerm "asTitle" [heading]]
+          justified = pageEq (Primitive "Model.requestAlignment" [request]) (Primitive "Model.Justify" [])
+      expectRead "shared paragraph" guard (pageBoth shared justified)
+      expectRead "unmodified alignment" original request
+      case stripExpression (unLoc changed) of
+        RecordUpd {rupd_expr=source,rupd_flds=RegularRecUpdFields {recUpdFields=[L _ HsFieldBind
+          {hfbLHS=L _ FieldOcc {foLabel=label},hfbRHS=rhs}]}}
+          | qualified (unLoc label) == "Model.requestAlignment" -> do
+              expectRead "alignment source" source request
+              expectRead "start alignment" rhs (Primitive "Model.Start" [])
+              pure (variable name)
+        _ -> Left "unexpected shared alignment change"
+    _ -> Left "missing shared alignment"
+
+-- | Retain the caller's settings through the paragraph reader and the endnote source check.
+blockInput :: HsGroup GhcRn -> Either String ()
+blockInput group = do
+  endnoteInput group
+  inlineInput group
+  (args,body,local) <- localReader group "measuredBlock"
+  readText <- blockObject local
+  case (args,readerStatements body) of
+    ([explain,mode,measure,input],[wrapper,flag,members,role,tagged,identifier,BodyStmt _ nonempty _ _,content,
+        parsed,BodyStmt _ usable _ _,alignment,LastStmt _ result _ _]) -> do
+      (field,parameters,action) <- pageLocal wrapper "field"
+      case parameters of
+        [reason] -> expectRead "block fields" action (protocolTerm "documentField" [Bound explain [variable reason]])
+        _ -> Left "missing field name"
+      end <- blockTag (variable input) flag
+      let keys = baseTerm "++" [blockKeys ["kind","id","text"],recordedName "endnoteFields"]
+          common = blockKeys ["kind","id","text","line_span","column_span","first_column","even_page_end","break_before","gap","spacing","compact_foot"]
+          object fields = protocolTerm "object" [fields,variable input]
+          guarded reason expression = Bound field [Message reason,expression]
+      block <- pageBind members (Branch end (guarded "invalid endnote" (object keys))
+        (baseTerm "$" [Bound field [Message "invalid block"],object common]))
+      let required key convert = blockRequired key convert block
+          string = recordedName "stringValue"
+      kind <- pageBind role (guarded "invalid block" (required "kind" string))
+      heading <- blockChoice (field,end) (variable input,block,kind) tagged
+      key <- pageBind identifier (guarded "invalid block id" (required "id" string))
+      expectRead "block identifier" nonempty (envelopeGuard explain "invalid block id" (pageNot (pageNull key)))
+      fields <- pageBind content (guarded "invalid block text" (required "text" readText))
+      let prepend name value rest = Primitive (qualified (getName consDataCon)) [ReadPair (Message name) value,rest]
+          extent = prepend "line_extent" (protocolTerm "Number" [variable measure]) fields
+          text = protocolTerm "Object" [prepend "writing_mode" (protocolTerm "StringValue" [variable mode]) extent]
+      request <- pageBind parsed (protocolTerm "requestValue" [readBoolean True,variable explain,text])
+      let positive = comparisonTerm ">" [Primitive "Spacing.sourceEnd" [request],Decimal "0"]
+          valid = comparisonTerm "||" [pageNot (protocolTerm "isEndnote" [heading]),positive]
+      expectRead "endnote text" usable (envelopeGuard explain "invalid endnote" valid)
+      prepared <- preparedBlock heading request alignment
+      expectRead "measured block" result (readPure (Triple key heading prepared))
+    _ -> Left "unexpected block input"
+
 -- | Follow the caller's line and payload into the checks on the single complete parse.
 jsonChecks :: String -> HsGroup GhcRn -> Either String String
 jsonChecks mode group = do
   valueGrammar group
   axes <- requestedPage group
   documentInputs group
+  blockInput group
   stringGrammar group
   rulePredicates group
   lower <- recordedParagraph group
@@ -2519,7 +2724,7 @@ data ReadTerm
   | Branch ReadTerm ReadTerm ReadTerm | Triple ReadTerm ReadTerm ReadTerm | Delimiter String
   | ReadChar Char | ReadPair ReadTerm ReadTerm | ReadList [ReadTerm] | ReadSection ReadTerm
   | ReadLambda Int ReadTerm | ReadParameter Int [ReadTerm] | StringItems ReadTerm
-  | RecordTuple [ReadTerm] | Indices ReadTerm
+  | RecordTuple [ReadTerm] | Indices ReadTerm | RightOperand String ReadTerm
   | ReadPairLambda ReadTerm | PartLambda Int ReadTerm
   deriving Eq
 
@@ -2580,6 +2785,11 @@ readWithin scope value
                   Primitive "Protocol.Boolean" [b] | b == readBoolean True || b == readBoolean False ->
                     pure (ReadSection before)
                   _ -> Left "expected a section over a Boolean field"
+              Just op | qualified op `elem` ["GHC.Internal.Classes.>=","GHC.Internal.Data.Foldable.notElem"] -> do
+                before <- nested literal
+                after <- nested operand
+                unless (before == after) (Left "expanded block predicate differs")
+                pure (RightOperand (qualified op) before)
               Just op | qualified op == "GHC.Internal.Data.Foldable.elem" -> do
                 before <- nested literal
                 after <- nested operand

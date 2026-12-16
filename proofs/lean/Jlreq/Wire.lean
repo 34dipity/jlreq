@@ -8833,4 +8833,480 @@ private theorem frame_error_pairs_witness :
     [badMeasure] [[],badMeasure] [badMeasure,[]] [[],badMeasure,[]]
     (by simp) (by simp) (by simp) (by rw [bad_measure_error])
 
+/-- Check a fixed set of permitted names.
+Required fields are checked by their individual readers. -/
+def closedInput (keys : List String) : SavedCheck
+  | .object fields => fields.all fun field => keys.contains (String.ofList field.1)
+  | _ => false
+
+/-- The inner option distinguishes a missing dimension from an explicitly supplied distance. -/
+def optionalUnit (reader : SavedReader) (kind : SavedMeasure) (value : JsonDatum) (key : String) :
+    Option (Option Nat) :=
+  match noteMember key value with
+  | none => some none
+  | some item =>
+    if savedMeasure reader kind item then some (some (noteNumber key value)) else none
+
+/-- An absent option supplies its default, while a present non-string fails. -/
+def inputChoice (value : JsonDatum) (key fallback : String) (choices : List String) : Option String := do
+  let some item := noteMember key value | return fallback
+  let chosen ← ruleString item
+  guard (choices.contains chosen)
+  return chosen
+
+/-- Rust accepts one additional indent beside the single-cell option. -/
+def rustEndnoteIndent : Nat := 2
+
+/-- The explicit paragraph indent of an endnote is measured in characters. -/
+def validEndnoteIndent (reader : SavedReader) (indent : Nat) : Bool :=
+  match reader with
+  | .rust => indent == 1 || indent == rustEndnoteIndent
+  | .haskell => decide (0 < indent ∧ indent ≤ 2)
+  | .ocaml => !(indent != 1 && indent != 2)
+  | .racket => decide (0 < indent) && !decide (2 < indent)
+  | .spec => decide (indent = 1 ∨ indent = 2)
+
+/-- All four endnote readers accept exactly the two documented paragraph indents. -/
+theorem input_indent (reader : SavedReader) (indent : Nat) :
+    validEndnoteIndent reader indent = decide (indent = 1 ∨ indent = 2) := by
+  rw [Bool.eq_iff_iff]
+  cases reader <;> simp [validEndnoteIndent,rustEndnoteIndent] <;> omega
+
+/-- The ordinary two-cell indent is accepted. -/
+private theorem input_indent_witness :
+    validEndnoteIndent .rust 2 = decide (2 = 1 ∨ 2 = 2) :=
+  input_indent .rust 2
+
+/-- A first column requires a span of at least two columns.
+The actual page width is checked after reading the other blocks. -/
+def validBlockSpan (reader : SavedReader) (columns first : Option Nat) : Bool :=
+  match reader with
+  | .rust | .ocaml =>
+    if columns.isNone && first.isNone then true else decide (2 ≤ columns.getD 0)
+  | .haskell => (columns.map (fun n => decide (n ≥ 2))).getD first.isNone
+  | .racket => !(columns.any (fun n => decide (n < 2)) || (first.isSome && columns.isNone))
+  | .spec => match columns with
+    | some count => decide (2 ≤ count)
+    | none => first.isNone
+
+/-- Presence and width are the only tests at the point a span is decoded. -/
+theorem input_span (reader : SavedReader) (columns first : Option Nat) :
+    validBlockSpan reader columns first = validBlockSpan .spec columns first := by
+  rw [Bool.eq_iff_iff]
+  cases columns <;> cases first <;> cases reader <;> simp [validBlockSpan]
+
+/-- A supplied first column cannot turn an ordinary heading into a spanning heading. -/
+private theorem input_span_witness :
+    validBlockSpan .racket none (some 0) = validBlockSpan .spec none (some 0) :=
+  input_span .racket none (some 0)
+
+/-- Retain the data needed for each distinct placement rule. -/
+inductive RequestedRole where
+  /-- An ordinary paragraph can supply references to other blocks. -/
+  | body
+  /-- The heading occupies full lines in one or more columns. -/
+  | heading (lines : Nat) (move : Bool) (boundary : String) (columns first : Option Nat)
+  /-- A run-in or cut-in heading shares space with the following text. -/
+  | shared (cut : Bool) (gap : Option Nat) (spacing : Option (Nat × Nat)) (compact : Bool)
+  /-- A later check resolves the identifier and byte against preceding body clusters. -/
+  | endnote (target : String) (offset : Nat) (cells : Option Nat) (indent : Nat) (gap : Option Nat)
+
+/-- Read the anchor and three independent note settings, including their defaults. -/
+def inputEndnote (reader : SavedReader) (value : JsonDatum) : Option RequestedRole := do
+  guard (closedInput ["kind","id","text","anchor","first_line_characters","continuation_indent","line_gap"] value)
+  let anchor := noteField "anchor" value
+  guard (savedMark reader anchor)
+  let target ← ruleString (noteField "block_id" anchor)
+  let cells ← optionalUnit reader .dimension value "first_line_characters"
+  let indent := (← optionalUnit reader .dimension value "continuation_indent").getD 2
+  guard (validEndnoteIndent reader indent)
+  let gap ← optionalUnit reader .extent value "line_gap"
+  return .endnote target (noteNumber "offset" anchor) cells indent gap
+
+/-- A spacing override requires both distances and may not carry any additional key. -/
+def inputSpacing (reader : SavedReader) (value : JsonDatum) : Option (Option (Nat × Nat)) := do
+  let some spacing := noteMember "spacing" value | return none
+  guard (closedInput ["indent","line_gap"] spacing)
+  guard (savedMeasure reader .extent (noteField "indent" spacing))
+  guard (savedMeasure reader .extent (noteField "line_gap" spacing))
+  return some (noteNumber "indent" spacing,noteNumber "line_gap" spacing)
+
+/-- Only a cut-in heading may override spacing or request a compact foot. -/
+def inputShared (reader : SavedReader) (cut : Bool) (value : JsonDatum) : Option RequestedRole := do
+  let extra := if cut then ["spacing","compact_foot"] else []
+  guard (closedInput (["kind","id","text","gap"] ++ extra) value)
+  let gap ← optionalUnit reader .extent value "gap"
+  let spacing ← inputSpacing reader value
+  let compact ← match noteMember "compact_foot" value with
+    | none => some false
+    | some (.truth flag) => some flag
+    | _ => none
+  return .shared cut gap spacing compact
+
+/-- The default heading may begin in the current column and may end an even page. -/
+def inputHeading (reader : SavedReader) (value : JsonDatum) : Option RequestedRole := do
+  guard (closedInput ["kind","id","text","line_span","column_span","first_column","even_page_end","break_before"] value)
+  guard (savedMeasure reader .dimension (noteField "line_span" value))
+  let even ← inputChoice value "even_page_end" "keep" ["keep","move"]
+  let boundary ← inputChoice value "break_before" "auto" ["auto","column","page","recto","verso"]
+  let columns ← optionalUnit reader .dimension value "column_span"
+  let first ← optionalUnit reader .extent value "first_column"
+  if !validBlockSpan reader columns first then return ← none
+  return .heading (noteNumber "line_span" value) (even == "move") boundary columns first
+
+/-- A malformed endnote has its own diagnostic even when it carries an unknown key. -/
+def inputRole (reader : SavedReader) (value : JsonDatum) : Option RequestedRole :=
+  match ruleString (noteField "kind" value) with
+  | some "paragraph" => if closedInput ["kind","id","text"] value then some .body else none
+  | some "run-in-heading" => inputShared reader false value
+  | some "cut-in-heading" => inputShared reader true value
+  | some "heading" => inputHeading reader value
+  | some "endnote" => inputEndnote reader value
+  | _ => none
+
+/-- The five block kinds preserve all their decoded fields, including optional zeros. -/
+theorem input_role (reader : SavedReader) (value : JsonDatum) :
+    inputRole reader value = inputRole .spec value := by
+  simp only [inputRole,inputShared,inputHeading,inputEndnote,inputSpacing,optionalUnit,
+    same_measure reader,same_mark reader,input_indent,input_span reader]
+
+/-- An explicit zero gap remains distinct from an absent one. -/
+private def cutWithGap : JsonDatum :=
+  .object [("kind".toList,.text "cut-in-heading".toList),("gap".toList,.number 0)]
+
+/-- The witness preserves the gap while retaining the ordinary foot setting. -/
+private theorem input_role_witness :
+    inputRole .ocaml cutWithGap = inputRole .spec cutWithGap :=
+  input_role .ocaml cutWithGap
+
+/-- Requiring both document properties to be absent also rules out an explicit null override. -/
+def freshGeometry (reader : SavedReader) (fields : List (List Char × JsonDatum)) : Bool :=
+  match reader with
+  | .haskell => fields.all fun item => item.1 != "line_extent".toList && item.1 != "writing_mode".toList
+  | .rust | .ocaml | .racket =>
+    !((memberValue "line_extent" fields).isSome || (memberValue "writing_mode" fields).isSome)
+  | .spec => (memberValue "line_extent" fields).isNone && (memberValue "writing_mode" fields).isNone
+
+/-- Reading both names has the same effect as testing every key in the object. -/
+theorem fresh_geometry (reader : SavedReader) (fields : List (List Char × JsonDatum)) :
+    freshGeometry reader fields = freshGeometry .spec fields := by
+  cases reader
+  · rfl
+  · simp [freshGeometry]
+  · induction fields with
+    | nil => rfl
+    | cons entry rest ih =>
+      obtain ⟨key,value⟩ := entry
+      unfold freshGeometry at ih ⊢
+      rw [List.all_cons]
+      simp only [ih,memberValue]
+      by_cases width : key = "line_extent".toList
+      · simp [width]
+      · by_cases mode : key = "writing_mode".toList
+        · simp [mode]
+        · simp at width mode
+          have notWidth : (key != "line_extent".toList) = true := bne_iff_ne.mpr width
+          have notMode : (key != "writing_mode".toList) = true := bne_iff_ne.mpr mode
+          rw [notWidth,notMode]
+          simp [width,mode]
+  · simp [freshGeometry]
+  · simp [freshGeometry]
+
+/-- An explicit null is rejected by lookup and by traversal. -/
+private theorem fresh_geometry_witness :
+    freshGeometry .haskell [("writing_mode".toList,.null)] = freshGeometry .spec [("writing_mode".toList,.null)] :=
+  fresh_geometry .haskell [("writing_mode".toList,.null)]
+
+/-- The paragraph reader sees a mapping with the two inherited fields.
+Field order is immaterial to membership, lookup and the closed-object check. -/
+def inheritedText (frame : DocumentFrame) (fields : List (List Char × JsonDatum)) : JsonDatum :=
+  let mode := if frame.vertical then "vertical-rl" else "horizontal-tb"
+  .object (("writing_mode".toList,.text mode.toList) :: ("line_extent".toList,.number frame.measure) :: fields)
+
+/-- OCaml constructs the same mapping with the dimension first. -/
+def reverseDimensions (frame : DocumentFrame) (fields : List (List Char × JsonDatum)) : JsonDatum :=
+  let mode := if frame.vertical then "vertical-rl" else "horizontal-tb"
+  .object (("line_extent".toList,.number frame.measure) :: ("writing_mode".toList,.text mode.toList) :: fields)
+
+/-- The two argument orders used for inserting document dimensions agree on every field lookup. -/
+theorem inherited_order (name : String) (frame : DocumentFrame) (fields : List (List Char × JsonDatum)) :
+    noteMember name (inheritedText frame fields) =
+      noteMember name (reverseDimensions frame fields) := by
+  simp only [inheritedText,reverseDimensions,noteMember,memberValue]
+  by_cases line : "line_extent".toList = name.toList
+  · have distinct : "writing_mode".toList ≠ name.toList := by rw [← line]; decide
+    rw [ite_eq_right distinct,ite_eq_left line,ite_eq_left line]
+  · rw [ite_eq_right line,ite_eq_right line]
+
+/-- The original identifier, role and measured paragraph are kept together. -/
+structure PreparedBlock where
+  /-- Block identifiers are nonempty and remain in input order. -/
+  id : String
+  /-- A paragraph, heading or endnote determines the later placement rules. -/
+  role : RequestedRole
+  /-- The two inherited fields have been inserted. -/
+  text : JsonDatum
+
+/-- Endnote text has an additional nonempty source constraint. -/
+def PreparedBlock.endnote (block : PreparedBlock) : Bool :=
+  match block.role with
+  | .endnote .. => true
+  | _ => false
+
+/-- A role error comes before an identifier error or a conflicting paragraph setting. -/
+def prepareBlock (reader : SavedReader) (frame : DocumentFrame) (value : JsonDatum) : Except String PreparedBlock := do
+  let some role := inputRole reader value
+    | .error (if ruleString (noteField "kind" value) == some "endnote" then "invalid endnote" else "invalid block")
+  let some name := ruleString (noteField "id" value) | .error "invalid block id"
+  if name.isEmpty then return ← .error "invalid block id"
+  let .object fields := noteField "text" value | .error "invalid block text"
+  if !freshGeometry reader fields then return ← .error "invalid block text"
+  return ⟨name,role,inheritedText frame fields⟩
+
+/-- All four readers agree before examining the contents of a paragraph. -/
+theorem prepared_block (reader : SavedReader) (frame : DocumentFrame) (value : JsonDatum) :
+    prepareBlock reader frame value = prepareBlock .spec frame value := by
+  simp only [prepareBlock,input_role reader,fresh_geometry reader]
+
+/-- A continuous horizontal document supplies a measure of twenty units. -/
+private def sampleFrame : DocumentFrame := ⟨false,.continuous,20,[]⟩
+
+/-- A valid block with a short source that will be checked at the next stage. -/
+private def bodyInput : JsonDatum :=
+  .object [("kind".toList,.text "paragraph".toList),("id".toList,.text "p".toList),
+    ("text".toList,.object [("source".toList,.text "a".toList)])]
+
+/-- The caller receives the complete block, including both document parameters. -/
+private theorem prepared_block_witness :
+    prepareBlock .haskell sampleFrame bodyInput = prepareBlock .spec sampleFrame bodyInput :=
+  prepared_block .haskell sampleFrame bodyInput
+
+/-- The lookup of the inherited width succeeds in both orders. -/
+private theorem inherited_order_witness :
+    noteMember "line_extent" (inheritedText sampleFrame []) = noteMember "line_extent" (reverseDimensions sampleFrame []) :=
+  inherited_order "line_extent" sampleFrame []
+
+/-- Decode the paragraph and return its checked representation or its first field error. -/
+abbrev TextCheck := JsonDatum → Except String JsonDatum
+
+/-- The additional endnote test follows ordinary paragraph field validation. -/
+def emptySource (value : JsonDatum) : Bool :=
+  match noteField "source" value with
+  | .text chars => chars.isEmpty
+  | _ => false
+
+/-- Each paragraph must be checked before any later block can produce a diagnostic. -/
+def readBlock (reader : SavedReader) (check : TextCheck) (frame : DocumentFrame) (item : JsonDatum) :
+    Except String PreparedBlock := do
+  let prepared ← prepareBlock reader frame item
+  let text ← check prepared.text
+  if prepared.endnote && emptySource prepared.text then return ← .error "invalid endnote"
+  return { prepared with text }
+
+/-- Traverse the original array in order, stopping at the first failed read. -/
+def readBlocks (reader : SavedReader) (check : TextCheck) (frame : DocumentFrame) :
+    List JsonDatum → Except String (List PreparedBlock)
+  | [] => .ok []
+  | item :: rest => do
+    let block ← readBlock reader check frame item
+    let remaining ← readBlocks reader check frame rest
+    return block :: remaining
+
+/-- The result preserves both paragraph order and the first error for every finite block array. -/
+theorem input_blocks (reader : SavedReader) (check : TextCheck) (frame : DocumentFrame) (items : List JsonDatum) :
+    readBlocks reader check frame items = readBlocks .spec check frame items := by
+  induction items with
+  | nil => rfl
+  | cons item tail ih => simp only [readBlocks,readBlock,prepared_block reader,ih]
+
+/-- The second, malformed block is examined only after a successful paragraph. -/
+private theorem input_blocks_witness :
+    readBlocks .rust Except.ok sampleFrame [bodyInput,.null] = readBlocks .spec Except.ok sampleFrame [bodyInput,.null] :=
+  input_blocks .rust Except.ok sampleFrame [bodyInput,.null]
+
+/-- No suffix can replace a failed paragraph with a later block error or a partial answer. -/
+theorem block_failure (reader : SavedReader) (check : TextCheck) (frame : DocumentFrame)
+    (item : JsonDatum) (rest : List JsonDatum) (reason : String)
+    (failed : readBlock .spec check frame item = .error reason) :
+    readBlocks reader check frame (item :: rest) = .error reason := by
+  rw [input_blocks reader,readBlocks,failed]
+  rfl
+
+/-- The first paragraph reports a bad size before the null block reports a malformed role. -/
+private theorem block_failure_witness :
+    readBlocks .ocaml (fun _ => .error "invalid size") sampleFrame [bodyInput,.null] = .error "invalid size" :=
+  block_failure .ocaml (fun _ => .error "invalid size") sampleFrame bodyInput [.null] "invalid size" rfl
+
+/-- Only the document branch reaches the remaining array readers. -/
+inductive BlockRequest where
+  /-- A version-one request keeps its own paragraph. -/
+  | paragraph (request : JsonDatum)
+  /-- All body blocks have passed the same ordered checks. -/
+  | document (request : JsonDatum) (frame : DocumentFrame) (blocks : List PreparedBlock)
+
+/-- Continue with the first unchecked array and the same request identity. -/
+abbrev BlockContent := Nat → String → BlockRequest → String ⊕ String
+
+/-- A document error keeps the input line number.
+The header reader has already selected the protocol. -/
+def blockAnswer (reader : SavedReader) (check : TextCheck) (next : BlockContent) : FrameContent :=
+  fun line id input =>
+    match input with
+    | .paragraph value => next line id (.paragraph value)
+    | .document request frame =>
+      match readBlocks reader check frame frame.blocks with
+      | .error reason => .inl (lineReason line reason)
+      | .ok inputs => next line id (.document request frame inputs)
+
+/-- Each engine runs the corresponding block decoder after its document header. -/
+def blockRun (reader : SavedReader) (check : TextCheck) (next : BlockContent) : List (List UInt8) → Transcript :=
+  frameRun reader (blockAnswer reader check next)
+
+/-- The block traversal and framing commute with repartitioning an arbitrary byte stream. -/
+theorem block_run (reader : SavedReader) (check : TextCheck) (next : BlockContent) (chunks parts : List (List UInt8))
+    (bytes : chunks.flatten = parts.flatten) :
+    blockRun reader check next chunks = blockRun .spec check next parts := by
+  have equal : blockAnswer reader check next = blockAnswer .spec check next := by
+    funext n i input
+    cases input <;> simp only [blockAnswer,input_blocks reader]
+  unfold blockRun
+  rw [equal,frame_run reader _ _ _ bytes]
+
+/-- A request with a nonempty block array and an invalid first block. -/
+private def invalidBlock : List UInt8 :=
+  "{\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"p\",\"request\":{\"writing_mode\":\"vertical-rl\",\"line_extent\":1,\"blocks\":[null]}}\n".toUTF8.data.toList
+
+/-- An observable handoff to the remaining request readers. -/
+private def blockMarker : BlockContent := fun _ name _ => .inr name
+
+/-- An invalid block is rejected independently of the final empty chunk. -/
+private theorem block_run_witness :
+    blockRun .racket Except.ok blockMarker [invalidBlock,[]] = blockRun .spec Except.ok blockMarker [invalidBlock] :=
+  block_run .racket Except.ok blockMarker [invalidBlock,[]] [invalidBlock] (by simp)
+
+/-- With common paragraph and attachment readers, all six pairs preserve every response and terminal result. -/
+theorem block_delivery_pairs (check : TextCheck) (next : BlockContent) (r h o k : List (List UInt8))
+    (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) :
+    sixTranscripts (blockRun .rust check next r) (blockRun .haskell check next h)
+      (blockRun .ocaml check next o) (blockRun .racket check next k) := by
+  rw [block_run .rust _ _ r r rfl,block_run .haskell _ _ h r hsBytes.symm,
+    block_run .ocaml _ _ o r mlBytes.symm,block_run .racket _ _ k r rkBytes.symm]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- Moving empty buffers around the invalid block cannot move the error. -/
+private theorem block_delivery_pairs_witness :
+    sixTranscripts (blockRun .rust Except.ok blockMarker [invalidBlock]) (blockRun .haskell Except.ok blockMarker [[],invalidBlock])
+      (blockRun .ocaml Except.ok blockMarker [invalidBlock,[]]) (blockRun .racket Except.ok blockMarker [[],invalidBlock,[]]) :=
+  block_delivery_pairs Except.ok blockMarker [invalidBlock] [[],invalidBlock] [invalidBlock,[]] [[],invalidBlock,[]]
+    (by simp) (by simp) (by simp)
+
+/-- A marker records the first point at which any paragraph or attachment reader could run. -/
+def firstBlockProbe : FrameContent := fun line id input =>
+  match input with
+  | .paragraph _ => .inr id
+  | .document _ frame =>
+    match frame.blocks with
+    | [] => .inr id
+    | item :: _ =>
+      match prepareBlock .spec frame item with
+      | .error reason => .inl (lineReason line reason)
+      | .ok _ => .inr id
+
+/-- No replacement for the paragraph reader can change an error that precedes it. -/
+private theorem first_block_error (check : TextCheck) (next : BlockContent)
+    (n : Nat) (id : String) (input : FramedRequest) (error : String)
+    (failed : firstBlockProbe n id input = .inl error) :
+    blockAnswer .spec check next n id input = .inl error := by
+  cases input with
+  | paragraph => contradiction
+  | document value frame =>
+    simp only [firstBlockProbe,blockAnswer] at failed ⊢
+    cases items : frame.blocks with
+    | nil => rw [items] at failed; contradiction
+    | cons head tail =>
+      simp only [items] at failed
+      cases selected : prepareBlock .spec frame head with
+      | ok => rw [selected] at failed; contradiction
+      | error reason =>
+        rw [selected] at failed
+        have first : readBlock .spec check frame head = .error reason := by
+          rw [readBlock,selected]
+          rfl
+        rw [block_failure .spec check frame head tail reason first]
+        exact failed
+
+/-- Lift preservation of input errors through the document header, the JSON reader and stream delivery. -/
+private theorem frame_preserves (initial actual : FrameContent)
+    (preserve : ∀ n i x e, initial n i x = .inl e → actual n i x = .inl e)
+    (chunks : List (List UInt8)) (early : (frameRun .spec initial chunks).1 = []) :
+    frameRun .spec actual chunks = frameRun .spec initial chunks := by
+  have same : ∀ n v i d e, frameAnswer .spec initial n v i d = .inl e →
+      frameAnswer .spec actual n v i d = .inl e := by
+    intro n v i d e failed
+    unfold frameAnswer at failed ⊢
+    by_cases doc : (v == documentProtocol) = true
+    · rw [ite_eq_left doc] at failed ⊢
+      cases parsed : readFrame .spec d with
+      | error => rw [parsed] at failed; exact failed
+      | ok => rw [parsed] at failed; exact preserve _ _ _ _ failed
+    · rw [ite_eq_right doc] at failed ⊢
+      exact preserve _ _ _ _ failed
+  simp only [frameRun,recordedRun] at early ⊢
+  refine failure_prefix _ _ chunks ?_ early
+  intro n cs e failed
+  unfold send at failed ⊢
+  split at failed
+  · next msg rejected => rw [request_errors _ _ same _ _ _ rejected]; exact failed
+  · contradiction
+
+/-- Before the first text or attachment read, the outcome is independent of both later stages. -/
+theorem block_independence (reader : SavedReader) (check : TextCheck) (next : BlockContent)
+    (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten)
+    (early : (frameRun .spec firstBlockProbe parts).1 = []) :
+    blockRun reader check next chunks = frameRun .spec firstBlockProbe parts := by
+  rw [block_run reader _ _ _ _ bytes]
+  exact frame_preserves _ _ (first_block_error check next) parts early
+
+/-- A null block causes a fatal diagnostic after the envelope and width have passed. -/
+private theorem invalid_block_result :
+    frameRun .spec firstBlockProbe [invalidBlock] = ([],diagnostic "line 1: invalid block",2) := by
+  decide +kernel
+
+/-- A different text error could not have hidden the null block. -/
+private theorem block_independence_witness :
+    blockRun .haskell (fun _ => .error "invalid size") blockMarker [[],invalidBlock] =
+      frameRun .spec firstBlockProbe [invalidBlock] :=
+  block_independence .haskell (fun _ => .error "invalid size") blockMarker [[],invalidBlock] [invalidBlock]
+    (by simp) (by rw [invalid_block_result])
+
+/-- The six transcripts agree on these inputs even if each engine has unrelated later readers. -/
+theorem block_error_pairs (check : SavedReader → TextCheck) (next : SavedReader → BlockContent)
+    (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten)
+    (rkBytes : r.flatten = k.flatten) (early : (frameRun .spec firstBlockProbe r).1 = []) :
+    sixTranscripts (blockRun .rust (check .rust) (next .rust) r)
+      (blockRun .haskell (check .haskell) (next .haskell) h)
+      (blockRun .ocaml (check .ocaml) (next .ocaml) o)
+      (blockRun .racket (check .racket) (next .racket) k) := by
+  rw [block_independence .rust _ _ r r rfl early,block_independence .haskell _ _ h r hsBytes.symm early,
+    block_independence .ocaml _ _ o r mlBytes.symm early,block_independence .racket _ _ k r rkBytes.symm early]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- The witness selects a different field error in every text decoder. -/
+private def differentText : SavedReader → TextCheck
+  | .rust => fun _ => .error "invalid size"
+  | .haskell => fun _ => .error "invalid frame"
+  | .ocaml => fun _ => .error "invalid alignment"
+  | .racket => fun _ => .error "invalid tab_stops"
+  | .spec => Except.ok
+
+/-- Every pair of text decoders would disagree if the block fields passed. -/
+private theorem block_error_pairs_witness :
+    sixTranscripts (blockRun .rust (differentText .rust) blockMarker [invalidBlock])
+      (blockRun .haskell (differentText .haskell) blockMarker [[],invalidBlock])
+      (blockRun .ocaml (differentText .ocaml) blockMarker [invalidBlock,[]])
+      (blockRun .racket (differentText .racket) blockMarker [[],invalidBlock,[]]) :=
+  block_error_pairs differentText (fun _ => blockMarker)
+    [invalidBlock] [[],invalidBlock] [invalidBlock,[]] [[],invalidBlock,[]]
+    (by simp) (by simp) (by simp) (by rw [invalid_block_result])
+
 end Jlreq.Wire

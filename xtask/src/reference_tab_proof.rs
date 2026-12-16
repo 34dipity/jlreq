@@ -3388,7 +3388,7 @@ mod tests {
             ),
             (
                 "(\"line_extent\", Json.of_int measure) :: (\"writing_mode\", Json.String mode) :: fields",
-                "(\"line_extent\", Json.of_int 1) :: (\"writing_mode\", Json.String mode) :: fields",
+                "(\"line_extent\", Json.of_int (measure + 1)) :: (\"writing_mode\", Json.String mode) :: fields",
             ),
             (
                 "let key = string_field \"block\" value \"id\"",

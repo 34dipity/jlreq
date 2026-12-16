@@ -98,6 +98,18 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn request_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("input_indent", "endnote_input"),
+        ("input_span", "block_heading"),
+        ("input_role", "paragraph_block"),
+        ("fresh_geometry", "measured_text"),
+        ("inherited_order", "measured_text"),
+        ("prepared_block", "paragraph_block"),
+        ("input_blocks", "read_document"),
+        ("block_failure", "read_document"),
+        ("block_run", "run_stream"),
+        ("block_delivery_pairs", "run_stream"),
+        ("block_independence", "run_stream"),
+        ("block_error_pairs", "run_stream"),
         ("frame_conflict", "read_document"),
         ("document_frame", "read_document"),
         ("frame_priority", "read_document"),
@@ -2137,9 +2149,191 @@ def columnDecision (columns : Int) (span first : Option Int) : Option Bool :=
       some (decide (offset ≤ columns - width))
     else none"#;
 
+const BLOCK_INPUT: &str = r#"def closedInput (keys : List String) : SavedCheck
+  | .object fields => fields.all fun field => keys.contains (String.ofList field.1)
+  | _ => false
+
+def optionalUnit (reader : SavedReader) (kind : SavedMeasure) (value : JsonDatum) (key : String) :
+    Option (Option Nat) :=
+  match noteMember key value with
+  | none => some none
+  | some item =>
+    if savedMeasure reader kind item then some (some (noteNumber key value)) else none
+
+def inputChoice (value : JsonDatum) (key fallback : String) (choices : List String) : Option String := do
+  let some item := noteMember key value | return fallback
+  let chosen ← ruleString item
+  guard (choices.contains chosen)
+  return chosen
+
+def rustEndnoteIndent : Nat := INDENT
+
+def validEndnoteIndent (reader : SavedReader) (indent : Nat) : Bool :=
+  match reader with
+  | .rust => indent == 1 || indent == rustEndnoteIndent
+  | .haskell => decide (0 < indent ∧ indent ≤ 2)
+  | .ocaml => !(indent != 1 && indent != 2)
+  | .racket => decide (0 < indent) && !decide (2 < indent)
+  | .spec => decide (indent = 1 ∨ indent = 2)
+
+def validBlockSpan (reader : SavedReader) (columns first : Option Nat) : Bool :=
+  match reader with
+  | .rust | .ocaml =>
+    if columns.isNone && first.isNone then true else decide (2 ≤ columns.getD 0)
+  | .haskell => (columns.map (fun n => decide (n ≥ 2))).getD first.isNone
+  | .racket => !(columns.any (fun n => decide (n < 2)) || (first.isSome && columns.isNone))
+  | .spec => match columns with
+    | some count => decide (2 ≤ count)
+    | none => first.isNone
+
+def inputEndnote (reader : SavedReader) (value : JsonDatum) : Option RequestedRole := do
+  guard (closedInput ["kind","id","text","anchor","first_line_characters","continuation_indent","line_gap"] value)
+  let anchor := noteField "anchor" value
+  guard (savedMark reader anchor)
+  let target ← ruleString (noteField "block_id" anchor)
+  let cells ← optionalUnit reader .dimension value "first_line_characters"
+  let indent := (← optionalUnit reader .dimension value "continuation_indent").getD 2
+  guard (validEndnoteIndent reader indent)
+  let gap ← optionalUnit reader .extent value "line_gap"
+  return .endnote target (noteNumber "offset" anchor) cells indent gap
+
+def inputSpacing (reader : SavedReader) (value : JsonDatum) : Option (Option (Nat × Nat)) := do
+  let some spacing := noteMember "spacing" value | return none
+  guard (closedInput ["indent","line_gap"] spacing)
+  guard (savedMeasure reader .extent (noteField "indent" spacing))
+  guard (savedMeasure reader .extent (noteField "line_gap" spacing))
+  return some (noteNumber "indent" spacing,noteNumber "line_gap" spacing)
+
+def inputShared (reader : SavedReader) (cut : Bool) (value : JsonDatum) : Option RequestedRole := do
+  let extra := if cut then ["spacing","compact_foot"] else []
+  guard (closedInput (["kind","id","text","gap"] ++ extra) value)
+  let gap ← optionalUnit reader .extent value "gap"
+  let spacing ← inputSpacing reader value
+  let compact ← match noteMember "compact_foot" value with
+    | none => some false
+    | some (.truth flag) => some flag
+    | _ => none
+  return .shared cut gap spacing compact
+
+def inputHeading (reader : SavedReader) (value : JsonDatum) : Option RequestedRole := do
+  guard (closedInput ["kind","id","text","line_span","column_span","first_column","even_page_end","break_before"] value)
+  guard (savedMeasure reader .dimension (noteField "line_span" value))
+  let even ← inputChoice value "even_page_end" "keep" ["keep","move"]
+  let boundary ← inputChoice value "break_before" "auto" ["auto","column","page","recto","verso"]
+  let columns ← optionalUnit reader .dimension value "column_span"
+  let first ← optionalUnit reader .extent value "first_column"
+  if !validBlockSpan reader columns first then return ← none
+  return .heading (noteNumber "line_span" value) (even == "move") boundary columns first
+
+def inputRole (reader : SavedReader) (value : JsonDatum) : Option RequestedRole :=
+  match ruleString (noteField "kind" value) with
+  | some "paragraph" => if closedInput ["kind","id","text"] value then some .body else none
+  | some "run-in-heading" => inputShared reader false value
+  | some "cut-in-heading" => inputShared reader true value
+  | some "heading" => inputHeading reader value
+  | some "endnote" => inputEndnote reader value
+  | _ => none
+
+def freshGeometry (reader : SavedReader) (fields : List (List Char × JsonDatum)) : Bool :=
+  match reader with
+  | .haskell => fields.all fun item => item.1 != "line_extent".toList && item.1 != "writing_mode".toList
+  | .rust | .ocaml | .racket =>
+    !((memberValue "line_extent" fields).isSome || (memberValue "writing_mode" fields).isSome)
+  | .spec => (memberValue "line_extent" fields).isNone && (memberValue "writing_mode" fields).isNone
+
+def inheritedText (frame : DocumentFrame) (fields : List (List Char × JsonDatum)) : JsonDatum :=
+  let mode := if frame.vertical then "vertical-rl" else "horizontal-tb"
+  .object (("writing_mode".toList,.text mode.toList) :: ("line_extent".toList,.number frame.measure) :: fields)
+
+def reverseDimensions (frame : DocumentFrame) (fields : List (List Char × JsonDatum)) : JsonDatum :=
+  let mode := if frame.vertical then "vertical-rl" else "horizontal-tb"
+  .object (("line_extent".toList,.number frame.measure) :: ("writing_mode".toList,.text mode.toList) :: fields)
+
+def PreparedBlock.endnote (block : PreparedBlock) : Bool :=
+  match block.role with
+  | .endnote .. => true
+  | _ => false
+
+def prepareBlock (reader : SavedReader) (frame : DocumentFrame) (value : JsonDatum) : Except String PreparedBlock := do
+  let some role := inputRole reader value
+    | .error (if ruleString (noteField "kind" value) == some "endnote" then "invalid endnote" else "invalid block")
+  let some name := ruleString (noteField "id" value) | .error "invalid block id"
+  if name.isEmpty then return ← .error "invalid block id"
+  let .object fields := noteField "text" value | .error "invalid block text"
+  if !freshGeometry reader fields then return ← .error "invalid block text"
+  return ⟨name,role,inheritedText frame fields⟩
+
+def emptySource (value : JsonDatum) : Bool :=
+  match noteField "source" value with
+  | .text chars => chars.isEmpty
+  | _ => false
+
+def readBlock (reader : SavedReader) (check : TextCheck) (frame : DocumentFrame) (item : JsonDatum) :
+    Except String PreparedBlock := do
+  let prepared ← prepareBlock reader frame item
+  let text ← check prepared.text
+  if prepared.endnote && emptySource prepared.text then return ← .error "invalid endnote"
+  return { prepared with text }
+
+def readBlocks (reader : SavedReader) (check : TextCheck) (frame : DocumentFrame) :
+    List JsonDatum → Except String (List PreparedBlock)
+  | [] => .ok []
+  | item :: rest => do
+    let block ← readBlock reader check frame item
+    let remaining ← readBlocks reader check frame rest
+    return block :: remaining
+
+def blockAnswer (reader : SavedReader) (check : TextCheck) (next : BlockContent) : FrameContent :=
+  fun line id input =>
+    match input with
+    | .paragraph value => next line id (.paragraph value)
+    | .document request frame =>
+      match readBlocks reader check frame frame.blocks with
+      | .error reason => .inl (lineReason line reason)
+      | .ok inputs => next line id (.document request frame inputs)
+
+def blockRun (reader : SavedReader) (check : TextCheck) (next : BlockContent) : List (List UInt8) → Transcript :=
+  frameRun reader (blockAnswer reader check next)
+
+def firstBlockProbe : FrameContent := fun line id input =>
+  match input with
+  | .paragraph _ => .inr id
+  | .document _ frame =>
+    match frame.blocks with
+    | [] => .inr id
+    | item :: _ =>
+      match prepareBlock .spec frame item with
+      | .error reason => .inl (lineReason line reason)
+      | .ok _ => .inr id"#;
+
+fn endnote_indent(production: &str) -> Result<String, Error> {
+    let parsed =
+        syntax::parse_file(production).map_err(|error| Error::Syntax(error.to_string()))?;
+    let selected = parsed.items.iter().find_map(|item| {
+        let syn::Item::Fn(reader) = item else {
+            return None;
+        };
+        (reader.sig.ident == "endnote_input").then_some(reader)
+    });
+    if let Some(reader) = selected
+        && let [_, _, _, _, syn::Stmt::Expr(syn::Expr::If(test), _), _, _] =
+            reader.block.stmts.as_slice()
+        && let [syn::Stmt::Expr(syn::Expr::Match(choice), _)] = test.then_branch.stmts.as_slice()
+        && let [_, normal, _] = choice.arms.as_slice()
+        && let syn::Pat::Lit(pattern) = &normal.pat
+        && let syn::Lit::Int(count) = &pattern.lit
+    {
+        return Ok(count.base10_digits().to_owned());
+    }
+    Err(Error::Unsupported("endnote continuation indent"))
+}
+
 fn note_fields(model: &Definitions, production: &str) -> Result<(), Error> {
+    let indent = endnote_indent(production)?;
+    let elements = ELEMENTS.replace("INDENT", &indent);
     for operator in ["!=", "=="] {
-        if primitives(production, &ELEMENTS.replace("OPERATOR", operator)).is_ok() {
+        if primitives(production, &elements.replace("OPERATOR", operator)).is_ok() {
+            model.check(&BLOCK_INPUT.replace("INDENT", &indent))?;
             model.check(&NOTE_KINDS.replace("OPERATOR", operator))?;
             return model.check(TARGETS);
         }
@@ -2299,7 +2493,7 @@ fn endnote_input(block: &Map<String, Value>) -> Result<EndnoteInput<'_>, Validat
     if let Some(value) = block.get("continuation_indent") {
         match positive_i32(Some(value), "continuation_indent")? {
             1 => format = format.with_single_cell_indent(),
-            2 => {},
+            INDENT => {},
             _ => return Err("invalid endnote indent".into()),
         }
     }
