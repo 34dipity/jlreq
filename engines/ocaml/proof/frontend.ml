@@ -1002,6 +1002,13 @@ module Reader = struct
   let rec format_text node = match node.exp_desc with
     | Texp_construct (_,c,[prefix;rest]) when c.cstr_name = "String_literal" ->
         constant_string prefix ^ format_text rest
+    | Texp_construct (_,c,[mode;{exp_desc=Texp_construct (_,pad,[zeros;width]);_};precision;rest])
+      when c.cstr_name = "Int" && pad.cstr_name = "Lit_padding" ->
+        tag "Int_x" mode;
+        tag "Zeros" zeros;
+        (match width.exp_desc with Texp_constant (Const_int 4) -> () | _ -> refuse "reader hexadecimal width differs");
+        tag "No_precision" precision;
+        "%04x" ^ format_text rest
     | Texp_construct (_,c,[mode;pad;precision;rest]) when c.cstr_name = "Int" ->
         tag "Int_d" mode;
         tag "No_padding" pad;
@@ -1886,6 +1893,54 @@ module Reader = struct
     let inspect ctx env definitions key expression =
       try read ctx env expression (named_binding definitions key).vb_expr
       with Failure why -> refuse (key ^ ": " ^ why)
+
+    (** The writer escapes individual UTF-8 bytes and sorts each object before printing. *)
+    let compact_output ctx definitions =
+      let env = bindings_for definitions ["write_string";"write";"canonical"] in
+      let verify = inspect ctx env definitions in
+      let character = Standard (["Buffer";"add_char"],[buffer;Name "character"]) in
+      let byte c = Standard (["Buffer";"add_char"],[buffer;Byte c]) in
+      let put value = Standard (["Buffer";"add_string"],[buffer;value]) in
+      let c = Name "character" and text = Name "text" and value = Name "value" in
+      let escapes =
+        List.map (fun (input,bytes) -> case (Byte input) (put (Text bytes)))
+          ['"',"\\\"";'\\',"\\\\";'\b',"\\b";'\012',"\\f";'\n',"\\n";'\r',"\\r";'\t',"\\t"] in
+      let control = guard c (less (char_code c) (Number 32)) (put (Indexed_title ("\\u%04x",char_code c))) in
+      let quote = Closure ([c],Cases (c,escapes @ [control;case c character])) in
+      let loop = Standard (["String";"iter"],[quote;text]) in
+      verify "write_string" (Closure ([buffer;text],byte '"' >> (loop >> byte '"')));
+      let number = Name "number" and key = Name "key" and item = Name "item" in
+      let fields = Name "fields" and items = Name "items" and index = Name "index" in
+      let write item = Local ("write",[buffer;item]) and quoted text = Local ("write_string",[buffer;text]) in
+      let container left right sequence pattern emit =
+        let before = when_ (binary ">" index (Number 0)) (byte ',') in
+        let step = Closure ([index;pattern],before >> emit) in
+        byte left >> (Standard (["List";"iteri"],[step;sequence]) >> byte right) in
+      let array = container '[' ']' items item (write item) in
+      let member = quoted key >> (byte ':' >> write item) in
+      let object_ = container '{' '}' fields (Tuple [key;item]) member in
+      let outputs =
+        [case (Tag ("Null",[])) (put (Text "null"));
+         case (Tag ("Bool",[truth])) (put (Text "true"));
+         case (Tag ("Bool",[falsehood])) (put (Text "false"));
+         case (Tag ("Int",[number])) (put (Standard (["Int64";"to_string"],[number])));
+         case (Tag ("String",[text])) (quoted text);
+         case (Tag ("Array",[items])) array;
+         case (Tag ("Object",[fields])) object_] in
+      verify "write" (Closure ([buffer;value],Cases (value,outputs)));
+      verify "to_string" (Closure ([value],Let ("buffer",Standard (["Buffer";"create"],[Number 256]),
+        write value >> Standard (["Buffer";"contents"],[buffer]))));
+      let left = Name "left" and right = Name "right" in
+      let compare = Closure ([Tuple [left;Any];Tuple [right;Any]],Standard (["String";"compare"],[left;right])) in
+      let visit = Closure ([Tuple [key;value]],Pair (key,Local ("canonical",[value]))) in
+      let sorted = Standard (["List";"sort"],[compare;Standard (["List";"map"],[visit;fields])]) in
+      let children = Standard (["List";"map"],[Name "canonical";items]) in
+      let leaf name = let term = Tag (name,[value]) in term,term in
+      verify "canonical" (Function_cases
+        [Tag ("Object",[fields]),Tag ("Object",[sorted]);
+         Tag ("Array",[items]),Tag ("Array",[children]);
+         Tag ("Null",[]),Tag ("Null",[]);
+         leaf "Bool";leaf "Int";leaf "String"])
 
     (** Connect each projected header field to the decoded object in the JSON module. *)
     let members ctx bindings =
@@ -4054,6 +4109,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     let envelope info protocol_info decoding =
       let ctx = { datum = type_path info "t"; cursor = type_path info "reader"; width = None } in
       members ctx (native_bindings info);
+      compact_output ctx (native_bindings info);
       let expected,bad,sets,part = expected_bindings protocol_info in
       labels ctx expected;
       let positive = paragraph ctx expected in

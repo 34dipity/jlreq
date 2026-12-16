@@ -1150,9 +1150,107 @@ splitChecks group = do
       unless (kinds == actual) (Left "changed split pattern")
       unguarded rhs >>= \expression -> expectRead "split result" expression expected
 
+-- | Follow every constructor from the envelope to the compact string.
+compactWriter :: HsGroup GhcRn -> Either String ()
+compactWriter group = do
+  (args,body) <- functionBodyNamed group "Protocol.render" 1
+  arms <- case args of
+    [value] -> envelopeCase (variable value) body
+    _ -> Left "expected a single output value"
+  case arms of
+    [object,array,text,integer,literal,yes,no,(L _ ConPat {pat_con=tag,pat_args=PrefixCon []},nil)]
+      | qualified (unWithUserRdr (unLoc tag)) == "Protocol.Null" -> do
+          (fields,members) <- payload "Object" object
+          renderMembers fields members
+          (items,ordered) <- payload "Array" array
+          let contents = interleave (baseTerm "map" [protocolTerm "render" [],items])
+          expectRead "array order" ordered (append (Message "[") (append contents (Message "]")))
+          (input,quoted) <- payload "StringValue" text
+          expectRead "quoted string" quoted (protocolTerm "quote" [input])
+          (number,decimal) <- payload "Number" integer
+          expectRead "decimal integer" decimal (Primitive "GHC.Internal.Show.show" [number])
+          (token,verbatim) <- payload "OtherNumber" literal
+          expectRead "other number" verbatim token
+          boolean yes (getName trueDataCon) "true"
+          boolean no (getName falseDataCon) "false"
+          unguarded nil >>= \result -> expectRead "null" result (Message "null")
+    _ -> Left "missing compact JSON alternatives"
+  quotedString group
+  where
+    payload name (pattern,rhs) = (,) <$> (constructorField ("Protocol." ++ name) pattern >>= pageVariable) <*> unguarded rhs
+    boolean :: EnvelopeArm -> Name -> String -> Either String ()
+    boolean (pattern,rhs) expected bytes = do
+      field <- constructorField "Protocol.Boolean" pattern
+      case field of
+        L _ ConPat {pat_con=tag,pat_args=PrefixCon []} | unWithUserRdr (unLoc tag) == expected ->
+          unguarded rhs >>= \result -> expectRead "Boolean" result (Message bytes)
+        _ -> Left "unexpected Boolean output"
+    append x y = baseTerm "++" [x,y]
+    interleave items = Primitive "GHC.Internal.Data.OldList.intercalate" [Message ",",items]
+    renderMembers fields expression = case stripExpression (unLoc expression) of
+      OpApp _ left first rest
+        | OpApp _ contents second right <- stripExpression (unLoc rest)
+        , all (refers "GHC.Internal.Base.++") [first,second]
+        , Just (join,[comma,entries]) <- applicationView (unLoc contents)
+        , qualified join == "GHC.Internal.Data.OldList.intercalate"
+        , HsDo _ ListComp steps <- stripExpression (unLoc entries)
+        , [BindStmt _ (L _ (TuplePat _ [key,item] Boxed)) source,LastStmt _ member _ _]
+            <- map unLoc (unLoc steps) -> do
+            k <- pageVariable key
+            v <- pageVariable item
+            expectRead "object start" left (Message "{")
+            expectRead "object end" right (Message "}")
+            expectRead "field separator" comma (Message ",")
+            expectRead "decoded key order" source
+              (Primitive "GHC.Internal.Data.OldList.sortOn" [Primitive "GHC.Internal.Data.Tuple.fst" [],fields])
+            expectRead "object member" member
+              (append (protocolTerm "quote" [k]) (append (Message ":") (protocolTerm "render" [v])))
+      _ -> Left "invalid object writer"
+
+-- | Resolve the local escape function and the hexadecimal padding through the same binder.
+quotedString :: HsGroup GhcRn -> Either String ()
+quotedString group = do
+  (args,body,local) <- localReader group "quote"
+  case (args,local) of
+    ([text],HsValBinds _ (XValBindsLR (NValBinds [(NonRecursive,[L _ FunBind {fun_id=escape,fun_matches=MG _ matches}])] [])))
+      | [a,b,c,d,e,f,g,h] <- unLoc matches -> do
+          let contents = Primitive "GHC.Internal.Data.Foldable.concatMap" [variable (unLoc escape),variable text]
+              tailBytes = baseTerm "++" [contents,Message "\""]
+          expectRead "quote delimiters" body (Primitive (qualified (getName consDataCon)) [ReadChar '\x22',tailBytes])
+          sequence_ (zipWith escaped [a,b,c,d,e,f,g] (zip "\"\\\b\t\n\f\r" ["\\\"","\\\\","\\b","\\t","\\n","\\f","\\r"]))
+          general h
+    _ -> Left "missing escape equations"
+  where
+    escaped :: LMatch GhcRn (LHsExpr GhcRn) -> (Char,String) -> Either String ()
+    escaped (L _ Match {m_pats=patterns,m_grhss=rhs}) (expected,bytes)
+      | [L _ (LitPat _ (HsChar _ c))] <- unLoc patterns, c == expected =
+          unguarded rhs >>= \value -> expectRead "short escape" value (Message bytes)
+      | otherwise = Left "unexpected escaped character"
+    general :: LMatch GhcRn (LHsExpr GhcRn) -> Either String ()
+    general (L _ Match {m_pats=patterns,m_grhss=GRHSs {grhssLocalBinds=EmptyLocalBinds _,grhssGRHSs=arms}})
+      | [input] <- unLoc patterns
+      , [L _ (GRHS _ [L _ (BodyStmt _ control _ _)] encode),L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] raw)] <- NonEmpty.toList arms
+      , HsLet _ bindings result <- stripExpression (unLoc encode) = do
+          c <- pageVariable input
+          let code = baseTerm "ord" [c]
+          expectRead "control range" control (comparisonTerm "<" [code,Decimal "32"])
+          expectRead "ordinary scalar" fallback (baseTerm "otherwise" [])
+          expectRead "literal scalar" raw (ReadList [c])
+          helpers <- parserBindings bindings
+          case helpers of
+            [(digits,[],hex)] -> do
+              expectRead "lowercase hexadecimal" hex (Primitive "GHC.Internal.Numeric.showHex" [code,Message ""])
+              let count = numberTerm "-" [Decimal "4",pageLength (variable digits)]
+                  zeros = Primitive "GHC.Internal.List.replicate" [count,ReadChar '0']
+              expectRead "four hexadecimal digits" result
+                (baseTerm "++" [Message "\\u",baseTerm "++" [zeros,variable digits]])
+            _ -> Left "missing hexadecimal digits"
+    general _ = Left "unexpected control escape guards"
+
 -- | Read the four named fields and the version used by a standalone paragraph.
 replyEnvelope :: HsGroup GhcRn -> Either String ()
 replyEnvelope group = do
+  compactWriter group
   (args,body) <- functionBodyNamed group "Protocol.encodeEnvelope" 3
   let string x = protocolTerm "StringValue" [x]
   case args of

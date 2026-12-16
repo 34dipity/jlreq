@@ -460,6 +460,66 @@ fn request_header(value: &Value) -> Result<(&str, &str, &Value), EnvelopeError> 
     Ok((protocol, id, request))
 }
 
+fn write_quoted(output: &mut dyn Write, text: &str) -> io::Result<()> {
+    output.write_all(b"\"")?;
+    for byte in text.bytes() {
+        match byte {
+            b'"' => output.write_all(b"\\\"")?,
+            b'\\' => output.write_all(b"\\\\")?,
+            0x08 => output.write_all(b"\\b")?,
+            b'\t' => output.write_all(b"\\t")?,
+            b'\n' => output.write_all(b"\\n")?,
+            0x0c => output.write_all(b"\\f")?,
+            b'\r' => output.write_all(b"\\r")?,
+            0..=0x1f => {
+                let digit = |n: u8| n.wrapping_add(if n < 10 { b'0' } else { b'a' - 10 });
+                output.write_all(&[b'\\', b'u', b'0', b'0', digit(byte / 16), digit(byte % 16)])?;
+            },
+            _ => output.write_all(&[byte])?,
+        }
+    }
+    output.write_all(b"\"")
+}
+
+fn write_json(output: &mut dyn Write, value: &Value) -> io::Result<()> {
+    match value {
+        Value::Null => output.write_all(b"null"),
+        Value::Bool(true) => output.write_all(b"true"),
+        Value::Bool(false) => output.write_all(b"false"),
+        Value::Number(number) => {
+            let integer = number.as_i64().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "expected a protocol integer")
+            })?;
+            write!(output, "{integer}")
+        },
+        Value::String(text) => write_quoted(output, text),
+        Value::Array(items) => {
+            output.write_all(b"[")?;
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    output.write_all(b",")?;
+                }
+                write_json(output, item)?;
+            }
+            output.write_all(b"]")
+        },
+        Value::Object(fields) => {
+            let mut entries: Vec<_> = fields.iter().collect();
+            entries.sort_unstable_by(|(left, _), (right, _)| left.as_bytes().cmp(right.as_bytes()));
+            output.write_all(b"{")?;
+            for (index, (key, item)) in entries.into_iter().enumerate() {
+                if index > 0 {
+                    output.write_all(b",")?;
+                }
+                write_quoted(output, key)?;
+                output.write_all(b":")?;
+                write_json(output, item)?;
+            }
+            output.write_all(b"}")
+        },
+    }
+}
+
 fn run_stream(
     input: &mut dyn BufRead,
     output: &mut dyn Write,
@@ -518,8 +578,8 @@ fn run_stream(
         } else {
             paragraph_response(request)?
         };
-        serde_json::to_writer(
-            &mut *output,
+        write_json(
+            output,
             &json!({
                 "protocol": protocol,
                 "spec": SPEC,

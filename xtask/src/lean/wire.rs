@@ -104,6 +104,27 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn refusal_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("output_bytes", "write_quoted"),
+        ("output_lt", "write_json"),
+        ("output_order", "write_json"),
+        ("rust_hex_digit", "write_quoted"),
+        ("writer_control", "write_quoted"),
+        ("writer_scalar", "write_quoted"),
+        ("byte_output", "write_quoted"),
+        ("quoted_text", "write_quoted"),
+        ("quoted_bytes", "write_quoted"),
+        ("sorted_members", "write_json"),
+        ("member_bytes", "write_json"),
+        ("joined_items", "write_json"),
+        ("member_permutation", "write_json"),
+        ("string_token", "write_quoted"),
+        ("rendered_object", "write_json"),
+        ("compact_chars", "write_json"),
+        ("printable_reply", "write_json"),
+        ("compact_json", "write_json"),
+        ("native_record", "run_stream"),
+        ("compact_run", "run_stream"),
+        ("compact_pairs", "run_stream"),
         ("rust_refused", "unanswered"),
         ("point_reply", "refusal_json"),
         ("recorded_point", "validate_response"),
@@ -1798,6 +1819,66 @@ fn paragraph_response(request: &Value) -> Result<Value, RunError> {
     }
 }
 
+fn write_quoted(output: &mut dyn Write, text: &str) -> io::Result<()> {
+    output.write_all(b"\"")?;
+    for byte in text.bytes() {
+        match byte {
+            b'"' => output.write_all(b"\\\"")?,
+            b'\\' => output.write_all(b"\\\\")?,
+            0x08 => output.write_all(b"\\b")?,
+            b'\t' => output.write_all(b"\\t")?,
+            b'\n' => output.write_all(b"\\n")?,
+            0x0c => output.write_all(b"\\f")?,
+            b'\r' => output.write_all(b"\\r")?,
+            0..=0x1f => {
+                let digit = |n: u8| n.wrapping_add(if n < 10 { b'0' } else { b'a' - 10 });
+                output.write_all(&[b'\\', b'u', b'0', b'0', digit(byte / 16), digit(byte % 16)])?;
+            },
+            _ => output.write_all(&[byte])?,
+        }
+    }
+    output.write_all(b"\"")
+}
+
+fn write_json(output: &mut dyn Write, value: &Value) -> io::Result<()> {
+    match value {
+        Value::Null => output.write_all(b"null"),
+        Value::Bool(true) => output.write_all(b"true"),
+        Value::Bool(false) => output.write_all(b"false"),
+        Value::Number(number) => {
+            let integer = number.as_i64().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "expected a protocol integer")
+            })?;
+            write!(output, "{integer}")
+        },
+        Value::String(text) => write_quoted(output, text),
+        Value::Array(items) => {
+            output.write_all(b"[")?;
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    output.write_all(b",")?;
+                }
+                write_json(output, item)?;
+            }
+            output.write_all(b"]")
+        },
+        Value::Object(fields) => {
+            let mut entries: Vec<_> = fields.iter().collect();
+            entries.sort_unstable_by(|(left, _), (right, _)| left.as_bytes().cmp(right.as_bytes()));
+            output.write_all(b"{")?;
+            for (index, (key, item)) in entries.into_iter().enumerate() {
+                if index > 0 {
+                    output.write_all(b",")?;
+                }
+                write_quoted(output, key)?;
+                output.write_all(b":")?;
+                write_json(output, item)?;
+            }
+            output.write_all(b"}")
+        },
+    }
+}
+
 fn run_stream(
     input: &mut dyn BufRead,
     output: &mut dyn Write,
@@ -1856,8 +1937,8 @@ fn run_stream(
         } else {
             paragraph_response(request)?
         };
-        serde_json::to_writer(
-            &mut *output,
+        write_json(
+            output,
             &json!({
                 "protocol": protocol,
                 "spec": SPEC,
@@ -7136,6 +7217,114 @@ def replyRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option 
     List (List UInt8) → Transcript :=
   callerRun reader rows width ideograph (fun id point => write (replyTree reader id point)) next"#;
 
+const WRITER_SHAPES: &str = r#"def outputBytes (text : List Char) : List UInt8 :=
+  text.flatMap String.utf8EncodeChar
+
+def fromEscape (bytes : List UInt8) : List Char :=
+  bytes.map (fun b => Char.ofNat b.toNat)
+
+def controlDigits (n : Nat) : List UInt8 :=
+  if n < 16 then [hex n] else [hex (n / 16),hex (n % 16)]
+
+def rustHexDigit (n : UInt8) : UInt8 :=
+  n + (if n < 10 then 48 else 97 - 10)
+
+def writerControl (reader : SavedReader) (code : Fin 32) : List UInt8 :=
+  match code.val with
+  | 8 => [92,98]
+  | 9 => [92,116]
+  | 10 => [92,110]
+  | 12 => [92,102]
+  | 13 => [92,114]
+  | n =>
+    let digits := controlDigits n
+    match reader with
+    | .spec => escapeControl code
+    | .haskell => [92,117] ++ List.replicate (4 - digits.length) 48 ++ digits
+    | .racket => (if n < 16 then [92,117,48,48,48] else [92,117,48,48]) ++ digits
+    | .rust => [92,117,48,48,rustHexDigit (n.toUInt8 / 16),rustHexDigit (n.toUInt8 % 16)]
+    | .ocaml => [92,117,48,48,hex (n / 16),hex (n % 16)]
+
+def writerScalar (reader : SavedReader) (c : Char) : List Char :=
+  if h : c.toNat < 32 then fromEscape (writerControl reader ⟨c.toNat,h⟩)
+  else if c.toNat = 34 then [Char.ofNat 92,c]
+  else if c.toNat = 92 then [Char.ofNat 92,c]
+  else [c]
+
+def writerByte (reader : SavedReader) (b : UInt8) : List UInt8 :=
+  if h : b.toNat < 32 then writerControl reader ⟨b.toNat,h⟩
+  else if b.toNat = 34 then [92,b]
+  else if b.toNat = 92 then [92,b]
+  else [b]
+
+def quotedText (reader : SavedReader) (text : List Char) : List Char :=
+  Char.ofNat 34 :: (text.flatMap (writerScalar reader) ++ [Char.ofNat 34])
+
+def quotedBytes (reader : SavedReader) (text : List Char) : List UInt8 :=
+  match reader with
+  | .rust | .ocaml => 34 :: ((outputBytes text).flatMap (writerByte reader) ++ [34])
+  | _ => outputBytes (quotedText reader text)
+
+def beforeMember (reader : SavedReader) (a b : List Char × List Char) : Bool :=
+  match reader with
+  | .haskell | .racket => decide (a.1 ≤ b.1)
+  | .rust | .ocaml | .spec => decide (outputBytes a.1 ≤ outputBytes b.1)
+
+def sortedMembers (reader : SavedReader) (fields : List (List Char × List Char)) :=
+  fields.mergeSort (beforeMember reader)
+
+def memberBytes (field : List Char × List Char) : List UInt8 × List UInt8 :=
+  (outputBytes field.1,outputBytes field.2)
+
+def indexedItems (index : Nat) : List (List Char) → List Char
+  | [] => []
+  | item :: rest =>
+    (if index = 0 then [] else [',']) ++ item ++ indexedItems (index+1) rest
+
+def joinedItems (reader : SavedReader) (items : List (List Char)) : List Char :=
+  match reader with
+  | .spec | .haskell => List.intercalate [','] items
+  | .rust | .ocaml | .racket => indexedItems 0 items
+
+def stringToken (reader : SavedReader) (text : List Char) : List Char :=
+  (decode (quotedBytes reader text).toByteArray).getD []
+
+def renderedMember (reader : SavedReader) (field : List Char × List Char) : List Char :=
+  stringToken reader field.1 ++ ':' :: field.2
+
+def renderedObject (reader : SavedReader) (fields : List (List Char × List Char)) : List Char :=
+  '{' :: (joinedItems reader ((sortedMembers reader fields).map (renderedMember reader)) ++ ['}'])
+
+def compactChars (reader : SavedReader) : JsonDatum → List Char
+  | .null => "null".toList
+  | .truth true => "true".toList
+  | .truth false => "false".toList
+  | .text text => stringToken reader text
+  | .number n => (toString n).toList
+  | .otherNumber => []
+  | .array items => '[' :: (joinedItems reader (items.map (compactChars reader)) ++ [']'])
+  | .object fields => renderedObject reader (fields.map fun p => (p.1,compactChars reader p.2))
+
+def printableNumbers : JsonDatum → Bool
+  | .number n => decide (-9223372036854775808 ≤ n ∧ n < 9223372036854775808)
+  | .otherNumber => false
+  | .array items => (items.map printableNumbers).all id
+  | .object fields => (fields.map fun field => printableNumbers field.2).all id
+  | _ => true
+
+def printableReply (tree : JsonDatum) : Bool :=
+  uniqueKeys tree && printableNumbers tree
+
+def compactJson (reader : SavedReader) (tree : JsonDatum) : String :=
+  String.ofList (compactChars reader tree)
+
+def nativeRecord (reader : SavedReader) (value : JsonDatum) : Option (List UInt8) :=
+  if printableReply value then some ((compactJson reader value).toUTF8.data.toList ++ [10]) else none
+
+def compactRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (next : StyledContent) : List (List UInt8) → Transcript :=
+  replyRun reader rows width ideograph (compactJson reader) next"#;
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -7168,7 +7357,9 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     let tokens = Definitions::read(tree, MATH_TOKENS, "Wire")?;
     tokens.check(MATH_TOKEN_SHAPES)?;
     tokens.check(CALLER_SHAPES)?;
-    Definitions::read(tree, REPLIES, "Wire")?.check(REPLY_FIELDS)
+    let replies = Definitions::read(tree, REPLIES, "Wire")?;
+    replies.check(REPLY_FIELDS)?;
+    replies.check(WRITER_SHAPES)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

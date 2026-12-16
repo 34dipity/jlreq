@@ -7137,6 +7137,258 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.output_bytes"
+module = "Jlreq.Wire.Replies"
+statement = "(text : List Char) : (String.ofList text).toUTF8.data.toList = outputBytes text"
+type = "∀ (text : List.{0} Char), @Eq.{1} (List.{0} UInt8) (@Array.toList.{0} UInt8 (ByteArray.data (String.toUTF8 (String.ofList text)))) (Jlreq.Wire.outputBytes text)"
+model = "Jlreq.Wire.outputBytes"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.output_bytes_witness"
+rust = "write_quoted"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.output_lt"
+module = "Jlreq.Wire.Replies"
+statement = "(left right : List Char) (h : left < right) : outputBytes left < outputBytes right"
+type = "∀ (left right : List.{0} Char) (h : @LT.lt.{0} (List.{0} Char) (@List.instLT.{0} Char Char.instLT) left right), @LT.lt.{0} (List.{0} UInt8) (@List.instLT.{0} UInt8 instLTUInt8) (Jlreq.Wire.outputBytes left) (Jlreq.Wire.outputBytes right)"
+model = "Jlreq.Wire.outputBytes"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.output_lt_witness"
+rust = "write_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.output_order"
+module = "Jlreq.Wire.Replies"
+statement = "(left right : List Char) : outputBytes left ≤ outputBytes right ↔ left ≤ right"
+type = "∀ (left right : List.{0} Char), Iff (@LE.le.{0} (List.{0} UInt8) (@List.instLE.{0} UInt8 instLTUInt8) (Jlreq.Wire.outputBytes left) (Jlreq.Wire.outputBytes right)) (@LE.le.{0} (List.{0} Char) (@List.instLE.{0} Char Char.instLT) left right)"
+model = "Jlreq.Wire.outputBytes"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.output_order_witness"
+rust = "write_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.rust_hex_digit"
+module = "Jlreq.Wire.Replies"
+statement = "(digit : Fin 16) : rustHexDigit digit.val.toUInt8 = hex digit.val ∧ (rustHexDigit digit.val.toUInt8).toNat = digit.val + (if digit.val < 10 then 48 else 87)"
+type = "∀ (digit : Fin (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16)))), And (@Eq.{1} UInt8 (Jlreq.Wire.rustHexDigit (Nat.toUInt8 (@Fin.val (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16))) digit))) (Jlreq.Wire.hex (@Fin.val (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16))) digit))) (@Eq.{1} Nat (UInt8.toNat (Jlreq.Wire.rustHexDigit (Nat.toUInt8 (@Fin.val (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16))) digit)))) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@Fin.val (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16))) digit) (@ite.{1} Nat (@LT.lt.{0} Nat instLTNat (@Fin.val (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16))) digit) (@OfNat.ofNat.{0} Nat (nat_lit 10) (instOfNatNat (nat_lit 10)))) (Nat.decLt (@Fin.val (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16))) digit) (@OfNat.ofNat.{0} Nat (nat_lit 10) (instOfNatNat (nat_lit 10)))) (@OfNat.ofNat.{0} Nat (nat_lit 48) (instOfNatNat (nat_lit 48))) (@OfNat.ofNat.{0} Nat (nat_lit 87) (instOfNatNat (nat_lit 87))))))"
+model = "Jlreq.Wire.rustHexDigit"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.rust_hex_digit_witness"
+rust = "write_quoted"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.writer_control"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (code : Fin 32) : writerControl reader code = escapeControl code"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (code : Fin (@OfNat.ofNat.{0} Nat (nat_lit 32) (instOfNatNat (nat_lit 32)))), @Eq.{1} (List.{0} UInt8) (Jlreq.Wire.writerControl reader code) (Jlreq.Wire.escapeControl code)"
+model = "Jlreq.Wire.writerControl"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.writer_control_witness"
+rust = "write_quoted"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.writer_scalar"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (c : Char) : writerScalar reader c = writerScalar .spec c"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (c : Char), @Eq.{1} (List.{0} Char) (Jlreq.Wire.writerScalar reader c) (Jlreq.Wire.writerScalar Jlreq.Wire.SavedReader.spec c)"
+model = "Jlreq.Wire.writerScalar"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.writer_scalar_witness"
+rust = "write_quoted"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.byte_output"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (c : Char) : (String.utf8EncodeChar c).flatMap (writerByte reader) = outputBytes (writerScalar .spec c)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (c : Char), @Eq.{1} (List.{0} UInt8) (@List.flatMap.{0, 0} UInt8 UInt8 (Jlreq.Wire.writerByte reader) (String.utf8EncodeChar c)) (Jlreq.Wire.outputBytes (Jlreq.Wire.writerScalar Jlreq.Wire.SavedReader.spec c))"
+model = "Jlreq.Wire.writerByte"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.byte_output_witness"
+rust = "write_quoted"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.quoted_text"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (text : List Char) : quotedText reader text = quotedText .spec text"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (text : List.{0} Char), @Eq.{1} (List.{0} Char) (Jlreq.Wire.quotedText reader text) (Jlreq.Wire.quotedText Jlreq.Wire.SavedReader.spec text)"
+model = "Jlreq.Wire.quotedText"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.quoted_text_witness"
+rust = "write_quoted"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.quoted_bytes"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (text : List Char) : quotedBytes reader text = outputBytes (quotedText .spec text)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (text : List.{0} Char), @Eq.{1} (List.{0} UInt8) (Jlreq.Wire.quotedBytes reader text) (Jlreq.Wire.outputBytes (Jlreq.Wire.quotedText Jlreq.Wire.SavedReader.spec text))"
+model = "Jlreq.Wire.quotedBytes"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.quoted_bytes_witness"
+rust = "write_quoted"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.sorted_members"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (fields : List (List Char × List Char)) : sortedMembers reader fields = sortedMembers .spec fields"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (fields : List.{0} (Prod.{0, 0} (List.{0} Char) (List.{0} Char))), @Eq.{1} (List.{0} (Prod.{0, 0} (List.{0} Char) (List.{0} Char))) (Jlreq.Wire.sortedMembers reader fields) (Jlreq.Wire.sortedMembers Jlreq.Wire.SavedReader.spec fields)"
+model = "Jlreq.Wire.sortedMembers"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.sorted_members_witness"
+rust = "write_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.member_bytes"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (fields : List (List Char × List Char)) : (sortedMembers reader fields).map memberBytes = orderFields (fields.map memberBytes)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (fields : List.{0} (Prod.{0, 0} (List.{0} Char) (List.{0} Char))), @Eq.{1} (List.{0} (Prod.{0, 0} (List.{0} UInt8) (List.{0} UInt8))) (@List.map.{0, 0} (Prod.{0, 0} (List.{0} Char) (List.{0} Char)) (Prod.{0, 0} (List.{0} UInt8) (List.{0} UInt8)) Jlreq.Wire.memberBytes (Jlreq.Wire.sortedMembers reader fields)) (Jlreq.Wire.orderFields (@List.map.{0, 0} (Prod.{0, 0} (List.{0} Char) (List.{0} Char)) (Prod.{0, 0} (List.{0} UInt8) (List.{0} UInt8)) Jlreq.Wire.memberBytes fields))"
+model = "Jlreq.Wire.memberBytes"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.member_bytes_witness"
+rust = "write_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.joined_items"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (items : List (List Char)) : joinedItems reader items = joinedItems .spec items"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (items : List.{0} (List.{0} Char)), @Eq.{1} (List.{0} Char) (Jlreq.Wire.joinedItems reader items) (Jlreq.Wire.joinedItems Jlreq.Wire.SavedReader.spec items)"
+model = "Jlreq.Wire.joinedItems"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.joined_items_witness"
+rust = "write_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.member_permutation"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (fields other : List (List Char × List Char)) (keys : (fields.map Prod.fst).Nodup) (perm : fields.Perm other) : sortedMembers reader other = sortedMembers .spec fields"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (fields other : List.{0} (Prod.{0, 0} (List.{0} Char) (List.{0} Char))) (keys : @List.Nodup.{0} (List.{0} Char) (@List.map.{0, 0} (Prod.{0, 0} (List.{0} Char) (List.{0} Char)) (List.{0} Char) (@Prod.fst.{0, 0} (List.{0} Char) (List.{0} Char)) fields)) (perm : @List.Perm.{0} (Prod.{0, 0} (List.{0} Char) (List.{0} Char)) fields other), @Eq.{1} (List.{0} (Prod.{0, 0} (List.{0} Char) (List.{0} Char))) (Jlreq.Wire.sortedMembers reader other) (Jlreq.Wire.sortedMembers Jlreq.Wire.SavedReader.spec fields)"
+model = "Jlreq.Wire.sortedMembers"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.member_permutation_witness"
+rust = "write_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.string_token"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (text : List Char) : stringToken reader text = quotedText .spec text"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (text : List.{0} Char), @Eq.{1} (List.{0} Char) (Jlreq.Wire.stringToken reader text) (Jlreq.Wire.quotedText Jlreq.Wire.SavedReader.spec text)"
+model = "Jlreq.Wire.stringToken"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.string_token_witness"
+rust = "write_quoted"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.rendered_object"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (fields other : List (List Char × List Char)) (keys : (fields.map Prod.fst).Nodup) (perm : fields.Perm other) : renderedObject reader other = renderedObject .spec fields"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (fields other : List.{0} (Prod.{0, 0} (List.{0} Char) (List.{0} Char))) (keys : @List.Nodup.{0} (List.{0} Char) (@List.map.{0, 0} (Prod.{0, 0} (List.{0} Char) (List.{0} Char)) (List.{0} Char) (@Prod.fst.{0, 0} (List.{0} Char) (List.{0} Char)) fields)) (perm : @List.Perm.{0} (Prod.{0, 0} (List.{0} Char) (List.{0} Char)) fields other), @Eq.{1} (List.{0} Char) (Jlreq.Wire.renderedObject reader other) (Jlreq.Wire.renderedObject Jlreq.Wire.SavedReader.spec fields)"
+model = "Jlreq.Wire.renderedObject"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.rendered_object_witness"
+rust = "write_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.compact_chars"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (value : JsonDatum) : compactChars reader value = compactChars .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), @Eq.{1} (List.{0} Char) (Jlreq.Wire.compactChars reader value) (Jlreq.Wire.compactChars Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.compactChars"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.compact_chars_witness"
+rust = "write_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.printable_reply"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (id : String) (point : Nat) (bound : point < 4194304) : printableReply (replyTree reader id point) = true"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (id : String) (point : Nat) (bound : @LT.lt.{0} Nat instLTNat point (@OfNat.ofNat.{0} Nat (nat_lit 4194304) (instOfNatNat (nat_lit 4194304)))), @Eq.{1} Bool (Jlreq.Wire.printableReply (Jlreq.Wire.replyTree reader id point)) Bool.true"
+model = "Jlreq.Wire.printableReply"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.printable_reply_witness"
+rust = "write_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.compact_json"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (tree : JsonDatum) : compactJson reader tree = compactJson .spec tree"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (tree : Jlreq.Wire.JsonDatum), @Eq.{1} String (Jlreq.Wire.compactJson reader tree) (Jlreq.Wire.compactJson Jlreq.Wire.SavedReader.spec tree)"
+model = "Jlreq.Wire.compactJson"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.compact_json_witness"
+rust = "write_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.native_record"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool) (value : JsonDatum) (id : String) (point : Nat) (domain : assignedDomain (.paragraph value)) (built : builderIssue reader (appendixPairs rows) value = none) (selected : callerOffset reader rows width ideograph value = some point) : nativeRecord reader (replyTree reader id point) = some ((compactJson .spec (replyTree .spec id point)).toUTF8.data.toList ++ [10])"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (value : Jlreq.Wire.JsonDatum) (id : String) (point : Nat) (domain : Jlreq.Wire.assignedDomain (Jlreq.Wire.BlockRequest.paragraph value)) (built : @Eq.{1} (Option.{0} String) (Jlreq.Wire.builderIssue reader (Jlreq.Wire.appendixPairs rows) value) (@Option.none.{0} String)) (selected : @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.callerOffset reader rows width ideograph value) (@Option.some.{0} Nat point)), @Eq.{1} (Option.{0} (List.{0} UInt8)) (Jlreq.Wire.nativeRecord reader (Jlreq.Wire.replyTree reader id point)) (@Option.some.{0} (List.{0} UInt8) (@HAppend.hAppend.{0, 0, 0} (List.{0} UInt8) (List.{0} UInt8) (List.{0} UInt8) (@instHAppendOfAppend.{0} (List.{0} UInt8) (@List.instAppend.{0} UInt8)) (@Array.toList.{0} UInt8 (ByteArray.data (String.toUTF8 (Jlreq.Wire.compactJson Jlreq.Wire.SavedReader.spec (Jlreq.Wire.replyTree Jlreq.Wire.SavedReader.spec id point))))) (@List.cons.{0} UInt8 (@OfNat.ofNat.{0} UInt8 (nat_lit 10) (@UInt8.instOfNat (nat_lit 10))) (@List.nil.{0} UInt8))))"
+model = "Jlreq.Wire.nativeRecord"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.native_record_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.compact_run"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (next : StyledContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : compactRun reader rows width ideograph next chunks = compactRun .spec rows width (fun _ => false) next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (next : Jlreq.Wire.StyledContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.compactRun reader rows width ideograph next chunks) (Jlreq.Wire.compactRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) next parts)"
+model = "Jlreq.Wire.compactRun"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.compact_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.compact_pairs"
+module = "Jlreq.Wire.Replies"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (next : StyledContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (compactRun .rust rows width ideograph next r) (compactRun .haskell rows width ideograph next h) (compactRun .ocaml rows width ideograph next o) (compactRun .racket rows width ideograph next k)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (next : Jlreq.Wire.StyledContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.compactRun Jlreq.Wire.SavedReader.rust rows width ideograph next r) (Jlreq.Wire.compactRun Jlreq.Wire.SavedReader.haskell rows width ideograph next h) (Jlreq.Wire.compactRun Jlreq.Wire.SavedReader.ocaml rows width ideograph next o) (Jlreq.Wire.compactRun Jlreq.Wire.SavedReader.racket rows width ideograph next k)"
+model = "Jlreq.Wire.compactRun"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.compact_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

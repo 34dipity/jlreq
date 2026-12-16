@@ -609,9 +609,10 @@
          ,(if index `(,#'base:let-values (((,index) ,pos)) ,advance) advance))))
   (define more `(app ,#'base:pair? ,remaining))
   (define condition (if index (conjunction more '(literal #t)) more))
+  (define test `(,#'base:if ,condition ,iteration ,stop))
   (define function
     `(,#'base:#%plain-lambda (,@state ,remaining ,@(if index (list pos) '()))
-       (,#'base:let-values () (,#'base:if ,condition ,iteration ,stop))))
+       ,(if (null? state) test `(,#'base:let-values () ,test))))
   (define call
     `(app (,#'base:letrec-values (((,loop) ,function)) ,loop) ,@initial ,items ,@(if index (list start) '())))
   (define checked (sequence-guard 'check-list items))
@@ -3327,8 +3328,97 @@
                   (,#'base:let-values (((document?) (app ,#'base:equal? version (local document-protocol))))
                    ,supported))))
 
+;;; The expansion of a string loop visits the scalar at each position.
+(: quoted-output (-> Any))
+(define (quoted-output)
+  (define quote-byte `(app ,#'base:write-char (literal #\") out))
+  (define prefix `(,#'base:if (app ,#'unsafe-fx< code (literal 16)) (literal "\\u000") (literal "\\u00")))
+  (define hex
+    `(,#'base:let-values (((code) (app ,#'base:char->integer character)))
+       (app ,#'base:display ,prefix out)
+       (app ,#'base:display (app ,#'base:number->string code (literal 16)) out)))
+  (define other
+    `(,#'base:let-values ()
+      (,#'base:if (app ,#'base:char<? character (literal #\space)) ,hex (app ,#'base:write-char character out))))
+  (define dispatch
+    (for/fold ([rest : Any other]) ([key (in-list '(#\tab #\return #\newline #\page #\backspace #\\ #\"))]
+                                   [bytes (in-list '("\\t" "\\r" "\\n" "\\f" "\\b" "\\\\" "\\\""))])
+      (selection key `(app ,#'base:display (literal ,bytes) out) rest)))
+  (define emit `(,#'base:let-values (((tag) character)) ,dispatch))
+  (define none `(app ,#'base:values))
+  (define action `(,#'base:let-values () (,#'base:let-values () ,emit) ,none))
+  (define step `(,#'base:let-values ((() ,action)) ,none))
+  (define recur `(app walk (app ,#'unsafe-fx+ (literal 1) pos)))
+  (define advance
+    `(,#'base:let-values ()
+      (,#'base:let-values ((() ,step)) (,#'base:if ,(loop-next #f) ,recur ,none))))
+  (define visit
+    `(,#'base:let-values (((character) (app ,#'base:string-ref vector pos)))
+       (,#'base:if ,loop-ready ,advance ,none)))
+  (define walk `(,#'base:#%plain-lambda (pos) (,#'base:if (app ,#'unsafe-fx< pos count) ,visit ,none)))
+  (define source
+    `(,#'base:let-values (((text) value))
+      ,(sequence-guard 'check-string 'text)
+      (app ,#'base:values text (app ,#'unsafe-string-length text))))
+  `(,#'base:#%plain-lambda (value out)
+     ,quote-byte
+     (,#'base:begin
+      (,#'base:let-values ()
+        (,#'base:let-values (((vector count) ,source))
+          (app ,#'base:void)
+          (app (,#'base:letrec-values (((walk) ,walk)) walk) (literal 0))))
+      (app ,#'base:void))
+     ,quote-byte))
+
+(: sorted-keys (-> Any))
+(define (sorted-keys)
+  (define lists (path->string (collection-file-path "list.rkt" "racket" "private")))
+  (define proc `(external ,lists ,(string->unreadable-symbol "sort7.1")))
+  (define known `(app ,#'base:variable-reference-constant? (,#'base:#%variable-reference ,proc)))
+  `(,#'base:let-values (((keys) (app ,#'base:hash-keys value)))
+    (,#'base:let-values (((before) ,#'base:symbol<?))
+      (,#'base:if ,known (app (external ,lists ,(string->unreadable-symbol "sort.1")) (literal #f) (literal #f) keys before)
+                         (app ,proc keys before)))))
+
+(: output-items (-> Char Char Any Symbol Any * Any))
+(define (output-items left right sequence item . fields)
+  (define index (gensym 'index))
+  (define comma
+    `(,#'base:if (app ,#'base:zero? ,index) (app ,#'base:void)
+       (,#'base:let-values () (app ,#'base:write-char (literal #\,) out))))
+  (define emit `(,#'base:let-values () ,comma ,@fields))
+  (define steps (fold-items sequence item '() '() `(app ,#'base:values) #:index index #:before (list emit)))
+  `(,#'base:let-values ()
+    (app ,#'base:write-char (literal ,left) out)
+    (,#'base:begin (,#'base:let-values () ,steps) (app ,#'base:void))
+    (app ,#'base:write-char (literal ,right) out)))
+
+(: json-output (-> Node Void))
+(define (json-output root)
+  (check root json-path (cdr (definition root 'write-string)) (quoted-output))
+  (define array (output-items #\[ #\] 'value 'item '(app (local write-json) item out)))
+  (define object
+    (output-items #\{ #\} (sorted-keys) 'key
+                  `(app (local write-string) (app ,#'base:symbol->string key) out)
+                  `(app ,#'base:write-char (literal #\:) out)
+                  `(app (local write-json) (app ,#'base:hash-ref value key) out)))
+  (define (literal [key : (U Boolean Symbol)] [bytes : String] [other : Any])
+    `(,#'base:if (app ,#'base:eq? value (literal ,key))
+       (,#'base:let-values () (app ,#'base:display (literal ,bytes) out))
+       ,other))
+  (define compound `(,#'base:if (app ,#'base:list? value) ,array ,object))
+  (define atoms (literal #t "true" (literal #f "false" (literal 'null "null" compound))))
+  (check root json-path (cdr (definition root 'write-json))
+         `(,#'base:#%plain-lambda (value out)
+            (,#'base:if (app ,#'base:string? value)
+             (,#'base:let-values () (app (local write-string) value out))
+             (,#'base:if (app ,#'base:integer? value)
+              (,#'base:let-values () (app ,#'base:display value out))
+              ,atoms)))))
+
 (: envelope-reader (-> Node Node Operands Void))
 (define (envelope-reader root json limits)
+  (json-output json)
   (check json json-path (cdr (definition json 'json-object?))
          `(,#'base:#%plain-lambda (value) (app ,#'base:hash? value)))
   (define-values (request _ctor _test) (request-record root 'request #f '(id body)))

@@ -5697,15 +5697,9 @@ mod tests {
                     "0x0c => output.write_all(b\"\\\\t\")?",
                 ),
                 ("0..=0x1f =>", "0..=0x20 =>"),
-                ("b\"0123456789abcdef\"", "b\"0123456789ABCDEF\""),
-                (
-                    "digits[usize::from(byte / 16)]",
-                    "digits[usize::from(byte % 16)]",
-                ),
-                (
-                    "digits[usize::from(byte % 16)]",
-                    "digits[usize::from(byte / 16)]",
-                ),
+                ("b'a' - 10", "b'A' - 10"),
+                ("digit(byte / 16)", "digit(byte % 16)"),
+                ("digit(byte % 16)", "digit(byte / 16)"),
                 (
                     "output.write_all(&[byte])?",
                     "output.write_all(&[byte.to_ascii_uppercase()])?",
