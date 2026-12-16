@@ -4449,7 +4449,26 @@ mod tests {
         let source = fs::read_to_string(&file).expect("input");
         let original = extract("json").expect("production decoder");
         assert_eq!(original, "json\t127\t1\t2\n");
+        let arithmetic = project.join(super::module_path("Arithmetic"));
+        let rules = fs::read_to_string(&arithmetic).expect("arithmetic");
+        let limit = "costBound = min 4611686018427387903";
+        assert_eq!(rules.matches(limit).count(), 1);
+        write::file(
+            &arithmetic,
+            rules
+                .replace(limit, "costBound = min 4611686018427387902")
+                .as_bytes(),
+        )
+        .expect("change cost limit");
+        let failure = extract("json").expect_err("unchecked search limit");
+        assert!(failure.to_string().contains("reader:"), "{failure}");
+        write::file(&arithmetic, rules.as_bytes()).expect("restore arithmetic");
         for (before, after) in [
+            ("case reverse (keptLines kept) of", "case keptLines kept of"),
+            (
+                "length (slice atoms s e); [] -> 0",
+                "length (slice atoms e s); [] -> 0",
+            ),
             ("first <- search False", "first <- search True"),
             ("second <- search True", "second <- search False"),
             (
