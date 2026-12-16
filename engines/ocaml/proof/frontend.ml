@@ -810,12 +810,12 @@ let annotation_callers pipeline helper model_path =
     | _ -> refuse "annotation output and orientation call inventory differs")
     ["ornamented_attachments"; "ruby_attachments"]
 
-let attachment_output_contract helper layout pipeline =
+let attachment_output_contract position helper layout pipeline =
   let top = native_bindings pipeline in
   let parameters, body = function_parts (named_binding top "place_line") in
-  let paragraph, line_start, line_end, block_origin = match parameters with
-    | [paragraph; _style; line_start; line_end; _line_index; block_origin; _is_last] ->
-      paragraph, line_start, line_end, block_origin
+  let paragraph, style, line_start, line_end, block_origin = match parameters with
+    | [paragraph; style; line_start; line_end; _line_index; block_origin; _is_last] ->
+      paragraph, style, line_start, line_end, block_origin
     | _ -> refuse "attachment placement parameter inventory differs"
   in
   let rec pattern_ids pattern = match pattern.pat_desc with
@@ -835,7 +835,7 @@ let attachment_output_contract helper layout pipeline =
     | [identity] -> identity
     | _ -> refuse "attachment placement local owner absent or ambiguous"
   in
-  let spans = local "spans" and inlines = local "inlines" and advances = local "advances" in
+  let inlines = local "inlines" and advances = local "advances" in
   let bindings, _ = inspect_expression body in
   let definition value =
     let identity = expression_variable value in
@@ -873,24 +873,10 @@ let attachment_output_contract helper layout pipeline =
         when resolved path ["Stdlib"; "List"; "stable_sort"] && called comparator order -> input
     | _ -> refuse "returned attachments must use the actual stable comparator"
   in
-  let shifted = definition input in
-  let raw = match shifted.exp_desc with
-    | Texp_ifthenelse (_, original, Some transformed) ->
-      let original_id = expression_variable original in
-      (match application ["Stdlib"; "List"; "map"] transformed with
-       | [{exp_desc=Texp_function ([{fp_kind=Tparam_pat pattern; _}], Tfunction_body update); _}; source]
-           when references original_id source ->
-         (match update.exp_desc with
-          | Texp_record {fields; extended_expression=Some owner; _}
-              when references (variable pattern) owner ->
-            let changed = Array.to_list fields |> List.filter_map (fun (label, field) ->
-              match field with Overridden (_, _) -> Some label.lbl_name | Kept _ -> None) in
-            if changed <> ["attachment_block"] then refuse "attachment shift must preserve other placement fields"
-          | _ -> refuse "attachment shift must preserve its actual element")
-       | _ -> refuse "attachment shift must map the same original annotations");
-      definition original
-    | _ -> refuse "attachment sort must consume the actual shifted annotations"
-  in
+  let scope = ["paragraph",paragraph;"style",style;"line_start",line_start;"line_end",line_end;
+               "block_origin",block_origin;"inlines",inlines] @
+      List.map (fun name -> name,local name) ["block_extent";"overhead";"trailing";"stacks";"indent"] in
+  let spans,raw = position top scope bindings definition (definition input) in
   let append value = application ["Stdlib"; "@"] value in
   let producers = match append raw with
     | [ruby; tail] -> (match append tail with [emphasis; ornament] -> [ruby; emphasis; ornament]
@@ -3178,6 +3164,60 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
 
     let paragraph_path name = Path.Pdot (Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Paragraph"),name)
 
+    (** Resolve the coordinate map before tracing the comparator back to each producer. *)
+    let positioned_attachments top scope bindings definition shifted =
+      let attachment = Path.Pdot (Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Layout"),"attachment") in
+      let ctx = { datum=model_path "writing_mode"; cursor=attachment; width=None } in
+      let env = bindings_for top ["below_base";"annotation_bands";"ruby_spans";"+|";"-|";"i64"] @ scope in
+      let verify bindings expected value message =
+        try read ctx bindings expected value with Failure _ -> refuse message in
+      let paragraph = Name "paragraph" and mark = Name "mark" and origin = Name "block_origin" in
+      let integer value = Local ("i64",[value]) in
+      let overhead = integer (Name "overhead") in
+      let below = Local ("below_base",[paragraph;mark]) in
+      let size = Project (attachment,"attachment_size",mark) in
+      let after = Local ("+|",[overhead;integer (Standard (["!"],[Name "block_extent"]))]) in
+      let before = Local ("-|",[overhead;integer (Project (size_path,"block",size))]) in
+      let location op = Local (op,[origin;Name "displacement"]) in
+      let mode = Project (paragraph_path "t","writing_mode",paragraph) in
+      let position = Cases (mode,[case (Tag ("Horizontal_tb",[])) (location "+|");
+                                  case (Tag ("Vertical_rl",[])) (location "-|")]) in
+      let narrowed = Exposed (exported (page_module "Num") "clamp_i32",[Name "position"]) in
+      let update = Update (attachment,mark,"attachment_block",narrowed) in
+      let original = match application ["Stdlib";"List";"map"] shifted with
+        | [{exp_desc=Texp_function ([{fp_arg_label=Nolabel;fp_kind=Tparam_pat parameter;_}],
+              Tfunction_body {exp_desc=Texp_let (Nonrecursive,[offset],
+                {exp_desc=Texp_let (Nonrecursive,[point],result);_});_});_};items] ->
+            let local = ("mark",variable parameter) :: env in
+            verify local (choose below after before) offset.vb_expr
+              "attachment displacement must use the actual script side and depth";
+            let placed = ("displacement",variable offset.vb_pat) :: local in
+            verify placed position point.vb_expr "attachment position must follow the actual writing mode";
+            verify (("position",variable point.vb_pat) :: placed) update result
+              "attachment shift must preserve its actual element";
+            items
+        | _ -> refuse "attachment shift must map the original annotations" in
+      let band = List.filter_map (fun binding -> match binding.vb_pat.pat_desc with
+        | Tpat_tuple [(_,first);(_,last)] when
+            (match first.pat_desc,last.pat_desc with
+             | Tpat_var (a,_,_),Tpat_var (b,_,_) ->
+                 Ident.same a (List.assoc "overhead" scope) && Ident.same b (List.assoc "trailing" scope)
+             | _ -> false) -> Some binding.vb_expr
+        | _ -> None) bindings in
+      (match band with
+       | [value] -> verify (("original",expression_variable original) :: env)
+           (Local ("annotation_bands",[paragraph;Name "original"])) value
+           "attachment bands must measure the same annotations"
+       | _ -> refuse "attachment band binding differs");
+      let labels = List.map (fun key -> Labelled key,Name key) ["stacks";"line_start";"line_end";"indent"] in
+      let params = [Optional "inlines",some (Name "inlines");Nolabel,paragraph;Nolabel,Name "style"] @ labels in
+      match (definition original).exp_desc with
+      | Texp_let (Nonrecursive,[spans],body) ->
+          verify env (Named_call ("ruby_spans",params)) spans.vb_expr
+            "placed ruby spans must use the actual line coordinates";
+          variable spans.vb_pat,body
+      | _ -> refuse "missing positioned ruby spans"
+
     (** Both collection helpers translate the first failing field before trying any later option. *)
     let optional_inputs =
       let key = Name "key" and body = Name "body" and source = Name "source" in
@@ -4758,7 +4798,7 @@ let main () =
     Load_path.init ~auto_include:Load_path.no_auto_include
       ~visible:[Filename.dirname helper; Config.standard_library] ~hidden:[];
     ruby_callers helper model model_source pipeline pipeline_source spec style;
-    attachment_output_contract helper layout (annotation pipeline pipeline_source);
+    attachment_output_contract Reader.Grammar.positioned_attachments helper layout (annotation pipeline pipeline_source);
     ruby_helpers helper source model model_source layout layout_source
   | [_; "framing"] ->
     (try Reader.framing (Reader.entry ()) with Failure message -> refuse ("reader: " ^ message))
