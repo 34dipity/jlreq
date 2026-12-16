@@ -138,7 +138,144 @@ fn fill_page(
     Some(filled.len())
 }
 
+fn spread_pages(previous: usize, reference: usize) -> Option<(usize, usize)> {
+    let next = reference.max(previous.checked_add(1)?);
+    if next == 1 {
+        return Some((1, 1));
+    }
+    let even = next.checked_sub(next % 2)?;
+    Some((even, even.checked_add(1)?))
+}
+
+fn packed_prefix(lines: &[ParallelNoteLine], last: usize, limit: BlockExtent) -> Option<usize> {
+    let mut free = limit;
+    let mut count = 0_usize;
+    for line in lines.iter().take_while(|line| line.page <= last) {
+        let Some(left) = line.take(free, count == 0) else {
+            break;
+        };
+        free = left;
+        count = count.checked_add(1)?;
+    }
+    Some(count)
+}
+
+/// Work backwards to find the fewest lines that must stay on the first leaf.
+/// The gap belongs to the following line.
+fn required_prefix(lines: &[ParallelNoteLine], limit: BlockExtent) -> Option<usize> {
+    let mut following = BlockExtent::zero();
+    let mut free = limit;
+    for (index, line) in lines.iter().enumerate().rev() {
+        let left = free
+            .checked_sub(following)
+            .and_then(|room| room.checked_sub(line.depth));
+        let Some(remaining) = left.filter(|space| !space.is_negative()) else {
+            return index.checked_add(1);
+        };
+        following = line.gap;
+        free = remaining;
+    }
+    Some(0)
+}
+
+fn spread_cut(local: usize, front: usize, required: usize) -> usize {
+    local.min(front).max(required)
+}
+
+const fn on_leaf(
+    line: &ParallelNoteLine,
+    page: usize,
+    packed: bool,
+    end: BlockOffset,
+) -> ParallelNoteLine {
+    let source = line.page;
+    let target = if packed || source < page {
+        Some(BlockOffset::zero())
+    } else if source > page {
+        Some(end)
+    } else {
+        line.target
+    };
+    ParallelNoteLine {
+        page,
+        target,
+        ..*line
+    }
+}
+
 impl PageGrid {
+    fn spread_leaf(
+        self,
+        lines: &[ParallelNoteLine],
+        (page, packed): (usize, bool),
+        rows: &mut Vec<(usize, BlockOffset)>,
+    ) -> Option<()> {
+        let limit = self.size.block();
+        let end = BlockOffset::zero().advanced_by(limit);
+        let leaf = lines
+            .iter()
+            .map(|line| on_leaf(line, page, packed, end))
+            .collect::<Vec<_>>();
+        let placed = fill_page(&leaf, page, limit, rows)?;
+        (placed == lines.len()).then_some(())
+    }
+
+    fn spread(
+        self,
+        lines: &[ParallelNoteLine],
+        (first, last): (usize, usize),
+        rows: &mut Vec<(usize, BlockOffset)>,
+    ) -> Option<usize> {
+        let limit = self.size.block();
+        if first == last {
+            return fill_page(lines, first, limit, rows);
+        }
+        let front = packed_prefix(lines, last, limit)?;
+        let back = packed_prefix(lines.get(front..)?, last, limit)?;
+        let count = front.checked_add(back)?;
+        let packed = lines.get(count).is_some_and(|line| last >= line.page);
+        let here = lines.get(..count)?;
+        let cut = if packed {
+            front
+        } else {
+            let local = here.partition_point(|line| line.page <= first);
+            spread_cut(local, front, required_prefix(here, limit)?)
+        };
+        self.spread_leaf(here.get(..cut)?, (first, packed), rows)?;
+        self.spread_leaf(here.get(cut..)?, (last, packed), rows)?;
+        Some(count)
+    }
+
+    /// Adjust vertical parallel notes over each spread, leaving the opening page alone.
+    ///
+    /// Preserve the reference page where possible.
+    /// Move the fewest lines across the binding that make both leaves fit.
+    /// Overflow starts the next spread ahead of local notes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an input error for an invalid reference, an unplaceable line, or a page number overflow.
+    pub fn place_vertical_parallel_notes_by_spread(
+        self,
+        mut lines: &[ParallelNoteLine],
+    ) -> Result<Vec<(usize, BlockOffset)>, InputError> {
+        validate(lines, self.size.block())?;
+        let mut rows = Vec::with_capacity(lines.len());
+        let mut previous = 0_usize;
+        while let Some(line) = lines.first() {
+            let (first, last) = spread_pages(previous, line.page).ok_or_else(invalid)?;
+            let used = self
+                .spread(lines, (first, last), &mut rows)
+                .ok_or_else(invalid)?;
+            if used == 0 {
+                return Err(invalid());
+            }
+            lines = lines.get(used..).ok_or_else(invalid)?;
+            previous = last;
+        }
+        Ok(rows)
+    }
+
     /// Return one page number and block offset for each parallel note line in reference order.
     ///
     /// Offsets run downwards in horizontal text and leftwards in vertical text.

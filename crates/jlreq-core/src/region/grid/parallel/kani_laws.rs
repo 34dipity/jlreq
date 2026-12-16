@@ -93,3 +93,68 @@ fn each_shift_is_the_closest_feasible_reference_offset() {
     );
     kani::cover!(true, "jlreq-law-reached");
 }
+
+#[kani::proof]
+fn spread_endpoints_cover_the_next_reference_without_wrapping() {
+    let previous: usize = kani::any();
+    let reference: usize = kani::any();
+    kani::assume((previous == 0 || previous % 2 == 1) && reference > 0);
+    let pages = super::spread_pages(previous, reference);
+    let valid = match pages {
+        Some((first, last)) => {
+            let next = reference.max(previous.checked_add(1).expect("representable successor"));
+            first > previous
+                && first <= next
+                && next <= last
+                && last % 2 == 1
+                && (first == 1 && last == 1 || first % 2 == 0 && first.checked_add(1) == Some(last))
+        },
+        None => previous == usize::MAX,
+    };
+    kani::assert(
+        valid,
+        "jlreq-law-assertion:one-recto-or-two-adjacent-leaves",
+    );
+    kani::cover!(pages == Some((1, 1)), "jlreq-law-branch:opening");
+    kani::cover!(
+        pages == Some((2, 3)) && reference == 3,
+        "jlreq-law-branch:preceding"
+    );
+    kani::cover!(
+        pages == Some((usize::MAX - 1, usize::MAX)),
+        "jlreq-law-branch:last"
+    );
+    kani::cover!(pages.is_none(), "jlreq-law-branch:overflow");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+fn the_split_moves_only_the_lines_that_cannot_stay() {
+    let local: usize = kani::any();
+    let front: usize = kani::any();
+    let required: usize = kani::any();
+    let candidate: usize = kani::any();
+    kani::assume(required <= candidate && candidate <= front);
+    let actual = super::spread_cut(local, front, required);
+    kani::assert(
+        required <= actual && actual <= front,
+        "jlreq-law-assertion:both-leaves-fit",
+    );
+    kani::assert(
+        actual.abs_diff(local) <= candidate.abs_diff(local),
+        "jlreq-law-assertion:fewest-transfers",
+    );
+    kani::cover!(
+        local < required && required < front,
+        "jlreq-law-branch:pull"
+    );
+    kani::cover!(
+        front < local && local == usize::MAX,
+        "jlreq-law-branch:push"
+    );
+    kani::cover!(
+        required < local && local < front,
+        "jlreq-law-branch:same-page"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}

@@ -2666,4 +2666,197 @@ private theorem parallel_packed_witness :
     parallelShifts 0 0 [(0,2),(3,6)] = List.replicate 2 0 :=
   parallel_packed [(0,2),(3,6)]
 
+/-- A carried line cannot return to the preceding spread.
+Page one is the only spread with a single leaf. -/
+def parallelLeaves (limit previous reference : Nat) : Option (Nat × Nat) :=
+  let next := max reference (previous + 1)
+  if next > limit then none
+  else if next = 1 then some (1,1)
+  else
+    let even := next - next % 2
+    if even + 1 ≤ limit then some (even,even + 1) else none
+
+/-- An opening page stands alone and every later spread starts on an even page. -/
+theorem parallel_leaves (limit previous reference first last : Nat)
+    (closed : previous = 0 ∨ previous % 2 = 1)
+    (selected : parallelLeaves limit previous reference = some (first,last)) :
+    previous < first ∧ first ≤ max reference (previous + 1) ∧
+      max reference (previous + 1) ≤ last ∧ last ≤ limit ∧ last % 2 = 1 ∧
+      ((first = 1 ∧ last = 1) ∨ (first % 2 = 0 ∧ last = first + 1)) := by
+  simp only [parallelLeaves] at selected
+  split at selected
+  · contradiction
+  · split at selected
+    · simp only [Option.some.injEq,Prod.mk.injEq] at selected
+      omega
+    · split at selected
+      · simp only [Option.some.injEq,Prod.mk.injEq] at selected
+        omega
+      · contradiction
+
+/-- A mark on page three permits a note on page two of the same spread. -/
+private theorem parallel_leaves_witness :
+    1 < 2 ∧ 2 ≤ max 3 (1 + 1) ∧ max 3 (1 + 1) ≤ 3 ∧ 3 ≤ 7 ∧ 3 % 2 = 1 ∧
+      ((2 = 1 ∧ 3 = 1) ∨ (2 % 2 = 0 ∧ 3 = 2 + 1)) :=
+  parallel_leaves 7 1 3 2 3 (by decide) (by decide)
+
+/-- The opening and last representable page fit for every odd machine limit. -/
+theorem parallel_limit_reached (limit previous reference : Nat)
+    (odd : limit % 2 = 1) (valid : reference ≤ limit) :
+    parallelLeaves limit previous reference = none ↔ limit ≤ previous := by
+  simp only [parallelLeaves]
+  split
+  · simp; omega
+  · split
+    · simp; omega
+    · split <;> simp <;> omega
+
+/-- Continuing past the largest representable page cannot wrap to page zero. -/
+private theorem parallel_limit_reached_witness :
+    parallelLeaves 7 7 6 = none ↔ 7 ≤ 7 :=
+  parallel_limit_reached 7 7 6 (by decide) (by decide)
+
+/-- The first leaf must take at least the prefix that cannot fit on the last leaf. -/
+def parallelCut (localRows front required : Nat) : Nat :=
+  max (min localRows front) required
+
+/-- Choose the nearest feasible split in reference order.
+Each unit of distance moves one line across the binding. -/
+theorem parallel_cut (localRows front required alternative : Nat)
+    (suffixFits : required ≤ alternative) (prefixFits : alternative ≤ front) :
+    (let cut := parallelCut localRows front required
+     required ≤ cut ∧ cut ≤ front ∧
+       cut - localRows + (localRows - cut) ≤ alternative - localRows + (localRows - alternative)) := by
+  simp only [parallelCut]
+  omega
+
+/-- A single line crosses to the first leaf when the last leaf is one line short. -/
+private theorem parallel_cut_witness :
+    (let cut := parallelCut 0 2 1
+     1 ≤ cut ∧ cut ≤ 2 ∧ cut - 0 + (0 - cut) ≤ 2 - 0 + (0 - 2)) :=
+  parallel_cut 0 2 1 2 (by decide) (by decide)
+
+/-- A note moved to the preceding leaf seeks its last edge.
+Overflow over the entire spread packs both leaves from their starting edges. -/
+def parallelLeafTarget (packed : Bool) (source page target stop : Nat) : Nat :=
+  if packed || source < page then 0
+  else if source > page then stop
+  else target
+
+/-- The two carry directions and the unshifted case have different targets. -/
+theorem parallel_leaf_target (source page target stop : Nat) :
+    parallelLeafTarget true source page target stop = 0 ∧
+      parallelLeafTarget false source page target stop =
+        if page < source then stop else parallelTarget source page target := by
+  simp [parallelLeafTarget,parallelTarget]
+  split <;> split <;> first | rfl | omega | (split <;> first | rfl | omega)
+
+/-- The reference on the later leaf pulls its note toward the binding. -/
+private theorem parallel_leaf_target_witness :
+    parallelLeafTarget true 3 2 7 10 = 0 ∧
+      parallelLeafTarget false 3 2 7 10 = if 2 < 3 then 10 else parallelTarget 3 2 7 :=
+  parallel_leaf_target 3 2 7 10
+
+/-- Transfer each gap to the line that precedes it when scanning from the last edge. -/
+def parallelRetreat (following : Nat) : List (Nat × Nat) → List (Nat × Nat)
+  | [] => []
+  | (gap,depth) :: rows => (following,depth) :: parallelRetreat gap rows
+
+/-- The backward scan retains one measurement for every line. -/
+private theorem retreat_length (rows : List (Nat × Nat)) (gap : Nat) :
+    (parallelRetreat gap rows).length = rows.length := by
+  induction rows generalizing gap with
+  | nil => rfl
+  | cons item rows ih => simp [parallelRetreat,ih]
+
+/-- Earlier measurements do not change the suffix that has already been measured. -/
+private theorem retreat_take (rows : List (Nat × Nat)) (gap n : Nat) :
+    (parallelRetreat gap rows).take n = parallelRetreat gap (rows.take n) := by
+  induction rows generalizing gap n with
+  | nil => simp [parallelRetreat]
+  | cons item rows ih =>
+    cases n <;> simp [parallelRetreat,ih]
+
+/-- Appending a last line consumes its depth and its gap if it follows another line. -/
+private theorem parallel_last (rows : List (Nat × Nat)) (gap depth : Nat) (first : Bool) :
+    parallelCost first (rows ++ [(gap,depth)]) =
+      parallelCost first rows + depth + (if first && rows.isEmpty then 0 else gap) := by
+  induction rows generalizing first with
+  | nil => cases first <;> simp [parallelCost] <;> omega
+  | cons item rows ih =>
+    obtain ⟨g,d⟩ := item
+    simp [parallelCost,ih]
+    omega
+
+/-- Measuring backwards gives the same total with the external gap at the other end. -/
+private theorem retreat_cost (rows : List (Nat × Nat)) (gap : Nat) :
+    parallelCost false (parallelRetreat gap rows) =
+      parallelCost true rows.reverse + (if rows.isEmpty then 0 else gap) := by
+  induction rows generalizing gap with
+  | nil => simp [parallelCost,parallelRetreat]
+  | cons item rows ih =>
+    obtain ⟨g,d⟩ := item
+    simp [parallelRetreat,parallelCost,ih,parallel_last]
+    split <;> omega
+
+/-- The prefix that cannot fit on the last leaf stays on the first one. -/
+def parallelRequired (room : Nat) (rows : List (Nat × Nat)) : Nat :=
+  rows.length - parallelCount false room (parallelRetreat 0 rows.reverse)
+
+/-- A proposed split leaves a fitting suffix exactly when it preserves the required prefix. -/
+theorem parallel_suffix (room kept : Nat) (rows : List (Nat × Nat)) (existsCut : kept ≤ rows.length) :
+    parallelRequired room rows ≤ kept ↔ parallelCost true (rows.drop kept) ≤ room := by
+  have fits := parallel_prefix (parallelRetreat 0 rows.reverse) false room (rows.length - kept)
+    (by rw [retreat_length,List.length_reverse]; omega)
+  rw [retreat_take,← List.reverse_drop,retreat_cost,List.reverse_reverse] at fits
+  simp at fits
+  unfold parallelRequired
+  omega
+
+/-- Only the later gap counts when two of three lines stay together on the last leaf. -/
+private theorem parallel_suffix_witness :
+    parallelRequired 9 [(2,6),(7,3),(1,5)] ≤ 1 ↔
+      parallelCost true ([(2,6),(7,3),(1,5)].drop 1) ≤ 9 :=
+  parallel_suffix 9 1 [(2,6),(7,3),(1,5)] (by decide)
+
+/-- The packed prefix counts only supplied rows. -/
+private theorem parallel_count_bound (rows : List (Nat × Nat)) (room : Nat) (first : Bool) :
+    parallelCount first room rows ≤ rows.length := by
+  induction rows generalizing room first with
+  | nil => simp [parallelCount]
+  | cons item rows ih =>
+    obtain ⟨gap,depth⟩ := item
+    simp only [parallelCount,List.length_cons]
+    split
+    · omega
+    · next left _ => have := ih left false; omega
+
+/-- Split at the closest legal boundary between leaves after packing in both directions. -/
+def parallelSplit (room localRows : Nat) (rows : List (Nat × Nat)) : Nat :=
+  parallelCut localRows (parallelCount true room rows) (parallelRequired room rows)
+
+/-- Whenever both leaves can hold the notes, the selected split fits and moves the fewest lines. -/
+theorem parallel_spread (room localRows alternative : Nat) (rows : List (Nat × Nat))
+    (supplied : alternative ≤ rows.length)
+    (first : parallelCost true (rows.take alternative) ≤ room)
+    (last : parallelCost true (rows.drop alternative) ≤ room) :
+    (let cut := parallelSplit room localRows rows
+     cut ≤ rows.length ∧ parallelCost true (rows.take cut) ≤ room ∧
+       parallelCost true (rows.drop cut) ≤ room ∧
+       cut - localRows + (localRows - cut) ≤ alternative - localRows + (localRows - alternative)) := by
+  have front := (parallel_prefix rows true room alternative supplied).mpr first
+  have back := (parallel_suffix room alternative rows supplied).mpr last
+  obtain ⟨a,b,closest⟩ := parallel_cut localRows _ _ alternative back front
+  have bound := Nat.le_trans b (parallel_count_bound rows room true)
+  exact ⟨bound,(parallel_prefix rows true room _ bound).mp b,
+    (parallel_suffix room _ rows bound).mp a,closest⟩
+
+/-- The later leaf cannot hold both lines, so the line of depth six moves first. -/
+private theorem parallel_spread_witness :
+    (let cut := parallelSplit 10 0 [(3,6),(1,5)]
+     cut ≤ [(3,6),(1,5)].length ∧ parallelCost true ([(3,6),(1,5)].take cut) ≤ 10 ∧
+       parallelCost true ([(3,6),(1,5)].drop cut) ≤ 10 ∧
+       cut - 0 + (0 - cut) ≤ 1 - 0 + (0 - 1)) :=
+  parallel_spread 10 0 1 [(3,6),(1,5)] (by decide) (by decide) (by decide)
+
 end Jlreq.PageGrid

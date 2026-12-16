@@ -7069,11 +7069,7 @@ mod tests {
             (lines, "next.checked_sub(next % 2)?", "next.checked_sub(1)?"),
             (lines, "even.checked_add(1)?", "even.checked_add(2)?"),
             (lines, "source < page", "source > page"),
-            (
-                lines,
-                "free.checked_sub(following)",
-                "free.checked_sub(line.gap)",
-            ),
+            (lines, ".checked_sub(following)", ".checked_sub(line.gap)"),
             (
                 lines,
                 "following = line.gap;",
@@ -7093,8 +7089,8 @@ mod tests {
             ),
             (
                 lines,
-                "self.spread(lines, (first, last), &mut rows)",
-                "self.spread(lines, (last, first), &mut rows)",
+                ".spread(lines, (first, last), &mut rows)",
+                ".spread(lines, (last, first), &mut rows)",
             ),
             (
                 MODEL,

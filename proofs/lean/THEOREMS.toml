@@ -3057,6 +3057,78 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.parallel_leaves"
+module = "Jlreq.PageGrid"
+statement = "(limit previous reference first last : Nat) (closed : previous = 0 ∨ previous % 2 = 1) (selected : parallelLeaves limit previous reference = some (first,last)) : previous < first ∧ first ≤ max reference (previous + 1) ∧ max reference (previous + 1) ≤ last ∧ last ≤ limit ∧ last % 2 = 1 ∧ ((first = 1 ∧ last = 1) ∨ (first % 2 = 0 ∧ last = first + 1))"
+type = "∀ (limit previous reference first last : Nat) (closed : Or (@Eq.{1} Nat previous (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@Eq.{1} Nat (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) previous (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (selected : @Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.parallelLeaves limit previous reference) (@Option.some.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat first last))), And (@LT.lt.{0} Nat instLTNat previous first) (And (@LE.le.{0} Nat instLENat first (@Max.max.{0} Nat Nat.instMax reference (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) previous (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))))) (And (@LE.le.{0} Nat instLENat (@Max.max.{0} Nat Nat.instMax reference (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) previous (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) last) (And (@LE.le.{0} Nat instLENat last limit) (And (@Eq.{1} Nat (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) last (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (Or (And (@Eq.{1} Nat first (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (@Eq.{1} Nat last (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (And (@Eq.{1} Nat (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) first (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@Eq.{1} Nat last (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) first (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))))))))))"
+model = "Jlreq.PageGrid.parallelLeaves"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_leaves_witness"
+rust = "spread_pages"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_limit_reached"
+module = "Jlreq.PageGrid"
+statement = "(limit previous reference : Nat) (odd : limit % 2 = 1) (valid : reference ≤ limit) : parallelLeaves limit previous reference = none ↔ limit ≤ previous"
+type = "∀ (limit previous reference : Nat) (odd : @Eq.{1} Nat (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) limit (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (valid : @LE.le.{0} Nat instLENat reference limit), Iff (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.parallelLeaves limit previous reference) (@Option.none.{0} (Prod.{0, 0} Nat Nat))) (@LE.le.{0} Nat instLENat limit previous)"
+model = "Jlreq.PageGrid.parallelLeaves"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_limit_reached_witness"
+rust = "spread_pages"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_cut"
+module = "Jlreq.PageGrid"
+statement = "(localRows front required alternative : Nat) (suffixFits : required ≤ alternative) (prefixFits : alternative ≤ front) : (let cut := parallelCut localRows front required required ≤ cut ∧ cut ≤ front ∧ cut - localRows + (localRows - cut) ≤ alternative - localRows + (localRows - alternative))"
+type = "∀ (localRows front required alternative : Nat) (suffixFits : @LE.le.{0} Nat instLENat required alternative) (prefixFits : @LE.le.{0} Nat instLENat alternative front), have cut : Nat := Jlreq.PageGrid.parallelCut localRows front required; And (@LE.le.{0} Nat instLENat required cut) (And (@LE.le.{0} Nat instLENat cut front) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) cut localRows) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) localRows cut)) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) alternative localRows) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) localRows alternative))))"
+model = "Jlreq.PageGrid.parallelCut"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_cut_witness"
+rust = "spread_cut"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_leaf_target"
+module = "Jlreq.PageGrid"
+statement = "(source page target stop : Nat) : parallelLeafTarget true source page target stop = 0 ∧ parallelLeafTarget false source page target stop = if page < source then stop else parallelTarget source page target"
+type = "∀ (source page target stop : Nat), And (@Eq.{1} Nat (Jlreq.PageGrid.parallelLeafTarget Bool.true source page target stop) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@Eq.{1} Nat (Jlreq.PageGrid.parallelLeafTarget Bool.false source page target stop) (@ite.{1} Nat (@LT.lt.{0} Nat instLTNat page source) (Nat.decLt page source) stop (Jlreq.PageGrid.parallelTarget source page target)))"
+model = "Jlreq.PageGrid.parallelLeafTarget"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_leaf_target_witness"
+rust = "on_leaf"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_suffix"
+module = "Jlreq.PageGrid"
+statement = "(room kept : Nat) (rows : List (Nat × Nat)) (existsCut : kept ≤ rows.length) : parallelRequired room rows ≤ kept ↔ parallelCost true (rows.drop kept) ≤ room"
+type = "∀ (room kept : Nat) (rows : List.{0} (Prod.{0, 0} Nat Nat)) (existsCut : @LE.le.{0} Nat instLENat kept (@List.length.{0} (Prod.{0, 0} Nat Nat) rows)), Iff (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.parallelRequired room rows) kept) (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.parallelCost Bool.true (@List.drop.{0} (Prod.{0, 0} Nat Nat) kept rows)) room)"
+model = "Jlreq.PageGrid.parallelRequired"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_suffix_witness"
+rust = "required_prefix"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_spread"
+module = "Jlreq.PageGrid"
+statement = "(room localRows alternative : Nat) (rows : List (Nat × Nat)) (supplied : alternative ≤ rows.length) (first : parallelCost true (rows.take alternative) ≤ room) (last : parallelCost true (rows.drop alternative) ≤ room) : (let cut := parallelSplit room localRows rows cut ≤ rows.length ∧ parallelCost true (rows.take cut) ≤ room ∧ parallelCost true (rows.drop cut) ≤ room ∧ cut - localRows + (localRows - cut) ≤ alternative - localRows + (localRows - alternative))"
+type = "∀ (room localRows alternative : Nat) (rows : List.{0} (Prod.{0, 0} Nat Nat)) (supplied : @LE.le.{0} Nat instLENat alternative (@List.length.{0} (Prod.{0, 0} Nat Nat) rows)) (first : @LE.le.{0} Nat instLENat (Jlreq.PageGrid.parallelCost Bool.true (@List.take.{0} (Prod.{0, 0} Nat Nat) alternative rows)) room) (last : @LE.le.{0} Nat instLENat (Jlreq.PageGrid.parallelCost Bool.true (@List.drop.{0} (Prod.{0, 0} Nat Nat) alternative rows)) room), have cut : Nat := Jlreq.PageGrid.parallelSplit room localRows rows; And (@LE.le.{0} Nat instLENat cut (@List.length.{0} (Prod.{0, 0} Nat Nat) rows)) (And (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.parallelCost Bool.true (@List.take.{0} (Prod.{0, 0} Nat Nat) cut rows)) room) (And (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.parallelCost Bool.true (@List.drop.{0} (Prod.{0, 0} Nat Nat) cut rows)) room) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) cut localRows) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) localRows cut)) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) alternative localRows) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) localRows alternative)))))"
+model = "Jlreq.PageGrid.parallelSplit"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_spread_witness"
+rust = "spread"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.PageGrid.sidenote_column"
 module = "Jlreq.PageGrid"
 statement = "(limit cols mark dest : Nat) (h : 0 < cols) : sideColumn limit cols mark = some dest ↔ dest ≤ limit ∧ dest % cols = cols - 1 ∧ (dest / cols) % 2 = 0 ∧ mark / cols ≤ dest / cols ∧ dest / cols ≤ mark / cols + 1"

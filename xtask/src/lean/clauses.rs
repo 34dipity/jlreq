@@ -256,6 +256,11 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "parallelCount" | "parallelShifts" => "fill_page",
         "parallelTarget" => "goal",
         "parallelStart" => "align",
+        "parallelLeaves" => "spread_pages",
+        "parallelCut" => "spread_cut",
+        "parallelLeafTarget" => "on_leaf",
+        "parallelRequired" => "required_prefix",
+        "parallelSplit" => "spread",
         "sideBand" if theorem == "Jlreq.PageGrid.sidenote_progress" => "finish_sidenotes",
         "sideBand" => "release_sidenotes",
         "sideOverflow" => "side_overflow",
@@ -1484,6 +1489,35 @@ fn section_sidenote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
 }
 
 fn parallel_note_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.parallel_leaves", "parallelLeaves"),
+        ("Jlreq.PageGrid.parallel_limit_reached", "parallelLeaves"),
+        ("Jlreq.PageGrid.parallel_cut", "parallelCut"),
+        ("Jlreq.PageGrid.parallel_leaf_target", "parallelLeafTarget"),
+        ("Jlreq.PageGrid.parallel_suffix", "parallelRequired"),
+        ("Jlreq.PageGrid.parallel_spread", "parallelSplit"),
+    ] {
+        require("4.2.7", name, model, |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "not within the page but within the spread",
+                        "見開きを単位とした調整の処理を行う方法もある",
+                    ),
+                    (
+                        "the bottom of parallel-note area",
+                        "並列注の領域の末尾から配置していく",
+                    ),
+                    (
+                        "the top of the next page or next spread",
+                        "次のページ又は見開きの先頭に配置する",
+                    ),
+                ],
+            )
+        });
+    }
     for (name, model) in [
         ("Jlreq.PageGrid.parallel_room", "parallelRoom"),
         ("Jlreq.PageGrid.parallel_prefix", "parallelCount"),

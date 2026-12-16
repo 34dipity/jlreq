@@ -127,11 +127,15 @@ fn parallel_notes(tree: &Tree) -> Result<(), Error> {
     for (guard, same) in [("==", "="), ("!=", "≠")] {
         let grammar = PARALLEL_LINES.replace("SAME_PAGE", guard);
         for lower in ["max", "min"] {
-            if primitives(source, &grammar.replace("FLOOR", lower)).is_ok() {
-                let model = PARALLEL_TERMS
-                    .replace("SAME_PAGE", same)
-                    .replace("FLOOR", lower);
-                return definitions(tree, MODEL, "PageGrid", &model);
+            let scan = grammar.replace("FLOOR", lower);
+            for split in ["max", "min"] {
+                if primitives(source, &scan.replace("REQUIRED", split)).is_ok() {
+                    let model = PARALLEL_TERMS
+                        .replace("SAME_PAGE", same)
+                        .replace("FLOOR", lower)
+                        .replace("REQUIRED", split);
+                    return definitions(tree, MODEL, "PageGrid", &model);
+                }
             }
         }
     }
@@ -176,7 +180,33 @@ def parallelShifts (slack shift : Nat) : List (Nat × Nat) → List Nat
   | [] => []
   | (packed,target) :: rest =>
     let applied := parallelStart packed shift slack target - packed
-    applied :: parallelShifts slack applied rest";
+    applied :: parallelShifts slack applied rest
+
+def parallelLeaves (limit previous reference : Nat) : Option (Nat × Nat) :=
+  let next := max reference (previous + 1)
+  if next > limit then none
+  else if next = 1 then some (1,1)
+  else
+    let even := next - next % 2
+    if even + 1 ≤ limit then some (even,even + 1) else none
+
+def parallelCut (localRows front required : Nat) : Nat :=
+  REQUIRED (min localRows front) required
+
+def parallelLeafTarget (packed : Bool) (source page target stop : Nat) : Nat :=
+  if packed || source < page then 0
+  else if source > page then stop
+  else target
+
+def parallelRetreat (following : Nat) : List (Nat × Nat) → List (Nat × Nat)
+  | [] => []
+  | (gap,depth) :: rows => (following,depth) :: parallelRetreat gap rows
+
+def parallelRequired (room : Nat) (rows : List (Nat × Nat)) : Nat :=
+  rows.length - parallelCount false room (parallelRetreat 0 rows.reverse)
+
+def parallelSplit (room localRows : Nat) (rows : List (Nat × Nat)) : Nat :=
+  parallelCut localRows (parallelCount true room rows) (parallelRequired room rows)";
 
 const PARALLEL_LINES: &str = r#"use super::PageGrid;
 use crate::axis::{BlockExtent, BlockOffset};
@@ -301,7 +331,135 @@ fn fill_page(
     Some(filled.len())
 }
 
+fn spread_pages(previous: usize, reference: usize) -> Option<(usize, usize)> {
+    let next = reference.max(previous.checked_add(1)?);
+    if next == 1 {
+        return Some((1, 1));
+    }
+    let even = next.checked_sub(next % 2)?;
+    Some((even, even.checked_add(1)?))
+}
+
+fn packed_prefix(lines: &[ParallelNoteLine], last: usize, limit: BlockExtent) -> Option<usize> {
+    let mut free = limit;
+    let mut count = 0_usize;
+    for line in lines.iter().take_while(|line| line.page <= last) {
+        let Some(left) = line.take(free, count == 0) else {
+            break;
+        };
+        free = left;
+        count = count.checked_add(1)?;
+    }
+    Some(count)
+}
+
+/// Work backwards to find the fewest lines that must stay on the first leaf.
+/// The gap belongs to the following line.
+fn required_prefix(lines: &[ParallelNoteLine], limit: BlockExtent) -> Option<usize> {
+    let mut following = BlockExtent::zero();
+    let mut free = limit;
+    for (index, line) in lines.iter().enumerate().rev() {
+        let left = free
+            .checked_sub(following)
+            .and_then(|room| room.checked_sub(line.depth));
+        let Some(remaining) = left.filter(|space| !space.is_negative()) else {
+            return index.checked_add(1);
+        };
+        following = line.gap;
+        free = remaining;
+    }
+    Some(0)
+}
+
+fn spread_cut(local: usize, front: usize, required: usize) -> usize {
+    local.min(front).REQUIRED(required)
+}
+
+const fn on_leaf(
+    line: &ParallelNoteLine,
+    page: usize,
+    packed: bool,
+    end: BlockOffset,
+) -> ParallelNoteLine {
+    let source = line.page;
+    let target = if packed || source < page {
+        Some(BlockOffset::zero())
+    } else if source > page {
+        Some(end)
+    } else {
+        line.target
+    };
+    ParallelNoteLine {
+        page,
+        target,
+        ..*line
+    }
+}
+
 impl PageGrid {
+    fn spread_leaf(
+        self,
+        lines: &[ParallelNoteLine],
+        (page, packed): (usize, bool),
+        rows: &mut Vec<(usize, BlockOffset)>,
+    ) -> Option<()> {
+        let limit = self.size.block();
+        let end = BlockOffset::zero().advanced_by(limit);
+        let leaf = lines
+            .iter()
+            .map(|line| on_leaf(line, page, packed, end))
+            .collect::<Vec<_>>();
+        let placed = fill_page(&leaf, page, limit, rows)?;
+        (placed == lines.len()).then_some(())
+    }
+
+    fn spread(
+        self,
+        lines: &[ParallelNoteLine],
+        (first, last): (usize, usize),
+        rows: &mut Vec<(usize, BlockOffset)>,
+    ) -> Option<usize> {
+        let limit = self.size.block();
+        if first == last {
+            return fill_page(lines, first, limit, rows);
+        }
+        let front = packed_prefix(lines, last, limit)?;
+        let back = packed_prefix(lines.get(front..)?, last, limit)?;
+        let count = front.checked_add(back)?;
+        let packed = lines.get(count).is_some_and(|line| last >= line.page);
+        let here = lines.get(..count)?;
+        let cut = if packed {
+            front
+        } else {
+            let local = here.partition_point(|line| line.page <= first);
+            spread_cut(local, front, required_prefix(here, limit)?)
+        };
+        self.spread_leaf(here.get(..cut)?, (first, packed), rows)?;
+        self.spread_leaf(here.get(cut..)?, (last, packed), rows)?;
+        Some(count)
+    }
+
+    pub fn place_vertical_parallel_notes_by_spread(
+        self,
+        mut lines: &[ParallelNoteLine],
+    ) -> Result<Vec<(usize, BlockOffset)>, InputError> {
+        validate(lines, self.size.block())?;
+        let mut rows = Vec::with_capacity(lines.len());
+        let mut previous = 0_usize;
+        while let Some(line) = lines.first() {
+            let (first, last) = spread_pages(previous, line.page).ok_or_else(invalid)?;
+            let used = self
+                .spread(lines, (first, last), &mut rows)
+                .ok_or_else(invalid)?;
+            if used == 0 {
+                return Err(invalid());
+            }
+            lines = lines.get(used..).ok_or_else(invalid)?;
+            previous = last;
+        }
+        Ok(rows)
+    }
+
     pub fn place_parallel_notes(
         self,
         mut lines: &[ParallelNoteLine],
