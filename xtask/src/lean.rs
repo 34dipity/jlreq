@@ -5631,6 +5631,54 @@ mod tests {
     }
 
     #[test]
+    fn paragraph_refusals_keep_the_accepted_code_range_and_response_channel() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                &[
+                    (
+                        "let (paragraph, style) = parse_request(request)?;",
+                        "let (paragraph, style) = parse_request(&Value::Null)?;",
+                    ),
+                    (
+                        "Ok(refusal_json(code, &range))",
+                        "Ok(refusal_json(code, &(range.end..range.start)))",
+                    ),
+                    (
+                        "Ok(refusal_json(code, &range))",
+                        "Ok(refusal_json(\"input.break\", &range))",
+                    ),
+                    (
+                        "match compose_block(request) {",
+                        "match compose_block(&Value::Null) {",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine/protocol.rs",
+                &[
+                    (
+                        "IN_BAND_REFUSALS: [&str; 1] = [\"input.break-inside-construct\"]",
+                        "IN_BAND_REFUSALS: [&str; 1] = [\"input.break\"]",
+                    ),
+                    (
+                        "Some(range) if IN_BAND_REFUSALS.contains",
+                        "Some(range) if !IN_BAND_REFUSALS.contains",
+                    ),
+                    (
+                        "{\"refusal\": {\"code\": code, \"range\": [range.start, range.end]}}",
+                        "{\"refusal\": {\"code\": code, \"range\": [range.end, range.start]}}",
+                    ),
+                    (
+                        "{\"refusal\": {\"code\": code, \"range\": [range.start, range.end]}}",
+                        "{\"response\": {\"code\": code, \"range\": [range.start, range.end]}}",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

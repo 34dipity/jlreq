@@ -4134,6 +4134,65 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_paragraph_replies_catch_only_the_break_and_emit_both_endpoints() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-refusal-fields").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(\"id\", Json.String id);\n      (\"response\", response);",
+                "(\"id\", Json.String (id ^ version));\n      (\"response\", response);",
+            ),
+            (
+                "(\"spec\", Json.String spec);\n      (\"id\", Json.String id);",
+                "(\"spec\", Json.String version);\n      (\"id\", Json.String id);",
+            ),
+            (
+                "let break_inside_construct = \"input.break-inside-construct\"",
+                "let break_inside_construct = \"input.break\"",
+            ),
+            (
+                "[ (\"code\", Json.String break_inside_construct); (\"range\", json_of_range (offset, offset)) ]",
+                "[ (\"code\", Json.String break_inside_construct); (\"range\", json_of_range (offset, offset + 1)) ]",
+            ),
+            (
+                "Json.Array [ Json.of_int first; Json.of_int last ]",
+                "Json.Array [ Json.of_int last; Json.of_int first ]",
+            ),
+            (
+                "Paragraph.Break_inside_construct offset -> refusal_response ~offset",
+                "Paragraph.Break_inside_construct offset -> refusal_response ~offset:(offset + 1)",
+            ),
+            (
+                "if String.equal request.version document_protocol then document_response",
+                "if String.equal request.version protocol then document_response",
+            ),
+            (
+                "wrap request.version ~id:request.id ~response",
+                "wrap request.version ~id:request.version ~response",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified refusal fields");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -6624,6 +6683,65 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked construct break callers");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_replies_preserve_the_raised_refusal_and_original_id() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-refusal-fields").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "'code (refusal-code one)\n                  'range",
+                "'code \"input.break\"\n                  'range",
+            ),
+            (
+                "'range (list (refusal-offset one) (refusal-offset one))",
+                "'range (list (refusal-offset one) (add1 (refusal-offset one)))",
+            ),
+            (
+                "'protocol protocol 'spec specification 'id id 'response response",
+                "'protocol protocol 'spec specification 'id specification 'response response",
+            ),
+            (
+                "'protocol protocol 'spec specification 'id id 'response response",
+                "'protocol document-protocol 'spec specification 'id id 'response response",
+            ),
+            (
+                "(lambda ([raised : refusal]) raised)",
+                "(lambda ([raised : refusal]) (raise raised))",
+            ),
+            (
+                "(cons lines diagnostics)))",
+                "(cons lines (reverse diagnostics))))",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked refusal fields");
             assert!(
                 failure
                     .to_string()

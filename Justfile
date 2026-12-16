@@ -729,6 +729,7 @@ haskell-reader-proof:
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_page_geometry_tracks_the_two_axes_paragraph_limits_and_running_heads -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_documents_pass_the_selected_measure_through_the_block_readers -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_measurements_check_every_cluster_before_reading_options -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib haskell_proof::tests::renamed_reply_keeps_the_refusal_range_and_envelope_identity -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_splits_use_the_measured_atoms_and_strict_interior -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_math_classes_prefer_literal_keys_and_accept_exactly_two_classes -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_refusals_take_the_least_strictly_internal_break -- --ignored --exact --nocapture
@@ -759,6 +760,7 @@ ocaml-reader-proof:
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_page_geometry_preserves_the_axes_line_limits_and_running_heads -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_documents_pass_the_selected_measure_through_the_block_readers -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_measurements_keep_the_ranges_overrides_and_role_table -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_paragraph_replies_catch_only_the_break_and_emit_both_endpoints -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_formula_predicates_take_classes_from_one_measured_scalar -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_math_tokens_use_the_literal_before_the_width_fold -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_refusals_observe_construct_kinds_and_the_minimum_offset -- --ignored --exact --nocapture
@@ -791,6 +793,7 @@ racket-reader-proof:
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_page_geometry_preserves_the_axes_boundaries_and_label_exceptions -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_documents_pass_the_selected_measure_through_the_block_readers -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_measurements_retain_cluster_roles_and_request_field_priority -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_replies_preserve_the_raised_refusal_and_original_id -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_paragraphs_check_tabs_and_refusals_before_any_lines -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_math_tokens_accept_only_one_scalar_with_a_matching_listing -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_refusals_keep_the_least_internal_blocked_break -- --ignored --exact --nocapture

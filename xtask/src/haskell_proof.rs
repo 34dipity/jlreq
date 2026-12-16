@@ -3908,6 +3908,64 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_reply_keeps_the_refusal_range_and_envelope_identity() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-refusal-fields").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "encodeEnvelope \"jlreq.conformance/1\" identifier (responseJson response)",
+                "encodeEnvelope \"jlreq.conformance/2\" identifier (responseJson response)",
+            ),
+            (
+                "(\"id\", StringValue identifier), (\"response\", response)",
+                "(\"id\", StringValue version), (\"response\", response)",
+            ),
+            ("(\"response\", response)])", "(\"answer\", response)])"),
+            (
+                "(\"spec\", StringValue \"jlreq-2020-08-11+unicode-17.0.0\")",
+                "(\"spec\", StringValue \"jlreq-2020-08-11+unicode-16.0.0\")",
+            ),
+            (
+                "indexJson = Number . toInteger",
+                "indexJson = Number . negate . toInteger",
+            ),
+            (
+                "Array [indexJson start, indexJson end]",
+                "Array [indexJson end, indexJson start]",
+            ),
+            (
+                "StringValue \"input.break-inside-construct\"), (\"range\", rangeJson r)",
+                "StringValue \"input.break\"), (\"range\", rangeJson r)",
+            ),
+            ("(\"range\", rangeJson r)])]", "(\"point\", rangeJson r)])]"),
+            (
+                "responseJson (Refusal r) = Object [(\"refusal\",",
+                "responseJson (Refusal r) = Object [(\"error\",",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified refusal fields");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");
