@@ -23,6 +23,7 @@ const ATTACHMENTS: &str = "proofs/lean/Jlreq/Wire/Attachments.lean";
 const REFERENCES: &str = "proofs/lean/Jlreq/Wire/References.lean";
 const PREFLIGHT: &str = "proofs/lean/Jlreq/Wire/Preflight.lean";
 const CONTINUOUS: &str = "proofs/lean/Jlreq/Wire/Continuous.lean";
+const LAYOUT_ROWS: &str = "proofs/lean/Jlreq/Wire/LayoutRows.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -109,6 +110,26 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn layout_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("write_unit", "layout_json"),
+        ("output_labels", "layout_json"),
+        ("output_dimensions", "size_json"),
+        ("output_box", "layout_json"),
+        ("output_cluster", "layout_json"),
+        ("output_symbol", "layout_json"),
+        ("output_attachment", "layout_json"),
+        ("output_trim", "layout_json"),
+        ("output_diagnostic", "layout_json"),
+        ("output_array", "layout_json"),
+        ("output_line", "layout_json"),
+        ("paragraph_rows", "layout_json"),
+        ("paragraph_counts", "layout_json"),
+        ("standalone_record", "paragraph_response"),
+        ("compose_rows", "text_response"),
+        ("standalone_answer", "paragraph_response"),
+        ("composition_domain", "compose_block"),
+        ("paragraph_calls", "run_stream"),
+        ("paragraph_run", "run_stream"),
+        ("paragraph_pairs", "run_stream"),
         ("tag_item", "text_response"),
         ("store_items", "text_response"),
         ("store_rows", "text_response"),
@@ -8595,6 +8616,258 @@ fn continuous_layout(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, CONTINUOUS, "Wire")?.check(CONTINUOUS_FIELDS)
 }
 
+const PARAGRAPH_OUTPUT: &str = r#"pub(crate) fn layout_json(layout: &jlreq_core::Layout) -> Value {
+    json!({
+        "lines": layout.lines().iter().map(|line| json!({
+            "range": [line.range().start, line.range().end],
+            "inline_origin": line.inline_origin().units(),
+            "block_origin": line.block_origin().units(),
+            "inline_extent": line.inline_extent().units(),
+            "block_extent": line.block_extent().units(),
+            "clusters": line.clusters().iter().map(|placement| json!({
+                "origin": match placement.origin() {
+                    jlreq_core::PlacementOrigin::Cluster(ordinal) => json!({"cluster": ordinal}),
+                    jlreq_core::PlacementOrigin::Construct(ordinal) => json!({"construct": ordinal}),
+                    _ => json!({"unknown": true}),
+                },
+                "range": [placement.range().start, placement.range().end],
+                "inline": placement.inline().units(),
+                "block": placement.block().units(),
+                "advance": placement.advance().units(),
+                "size": size_json(placement.size()),
+                "frame": frame_name(placement.frame()),
+                "writing_mode": writing_mode_name(placement.writing_mode()),
+                "transform": transform_name(placement.transform()),
+            })).collect::<Vec<_>>(),
+            "attachments": line.attachments().iter().map(|attachment| json!({
+                "construct": attachment.construct(),
+                "range": [attachment.range().start, attachment.range().end],
+                "inline": attachment.inline().units(),
+                "block": attachment.block().units(),
+                "advance": attachment.advance().units(),
+                "size": size_json(attachment.size()),
+                "writing_mode": writing_mode_name(attachment.writing_mode()),
+                "transform": transform_name(attachment.transform()),
+                "symbol": attachment.symbol().map(|symbol| symbol.to_string()),
+            })).collect::<Vec<_>>(),
+            "trims": line.trims().iter().map(|trim| json!({
+                "cluster": trim.cluster(),
+                "amount": trim.amount().units(),
+                "side": match trim.side() {
+                    jlreq_core::TrimSide::Before => Some("before"),
+                    jlreq_core::TrimSide::After => Some("after"),
+                    _ => None,
+                }.unwrap_or("after"),
+                "rule": trim.jlreq().to_string(),
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "diagnostics": layout.diagnostics().iter().map(|diagnostic| json!({
+            "code": diagnostic.code(),
+            "severity": match diagnostic.severity() {
+                jlreq_core::Severity::Info => "info",
+                jlreq_core::Severity::Warning => "warning",
+                jlreq_core::Severity::Error => "error",
+                _ => "unknown",
+            },
+            "range": diagnostic.range().map(|range| [range.start, range.end]),
+            "jlreq": diagnostic.jlreq().map(|address| address.to_string()),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn size_json(size: Size) -> Value {
+    json!({"inline": size.inline().units(), "block": size.block().units()})
+}
+
+const fn frame_name(frame: Frame) -> &'static str {
+    match frame {
+        Frame::FullEm => "full-em",
+        Frame::Proportional => "proportional",
+        Frame::HalfEm => "half-em",
+        _ => "unknown",
+    }
+}
+
+const fn writing_mode_name(mode: WritingMode) -> &'static str {
+    match mode {
+        WritingMode::HorizontalTb => "horizontal-tb",
+        WritingMode::VerticalRl => "vertical-rl",
+        _ => "unknown",
+    }
+}
+
+const fn transform_name(transform: CoordinateTransform) -> &'static str {
+    match transform {
+        CoordinateTransform::Identity => "identity",
+        CoordinateTransform::RotateClockwise => "rotate-clockwise",
+        CoordinateTransform::TateChuYoko => "tate-chu-yoko",
+        _ => "unknown",
+    }
+}"#;
+
+const OUTPUT_FIELDS: &str = r#"def outputLimit (value : Int) : Int :=
+  if value < -2147483648 then -2147483648 else if value > 2147483647 then 2147483647 else value
+
+def storedUnit (reader : SavedReader) (field : OutputMeasure) (value : Int) : Int :=
+  match reader,field with
+  | .rust,_ | .ocaml,.coordinate | .ocaml,.size | .racket,.size => outputLimit value
+  | _,_ => value
+
+def writeUnit (reader : SavedReader) (field : OutputMeasure) (value : Int) : JsonDatum :=
+  let raw := storedUnit reader field value
+  .number (match reader,field with
+    | .haskell,_ => max (-2147483648) (min 2147483647 raw)
+    | .racket,.coordinate | .racket,.depth | .ocaml,.depth => outputLimit raw
+    | .spec,_ => outputLimit value
+    | _,_ => raw)
+
+def frameLabel (reader : SavedReader) (frame : RowFrame) : JsonDatum :=
+  .text (match reader,frame with
+    | .racket,.full => "full-em"
+    | .racket,.proportional => "proportional"
+    | .racket,_ => "half-em"
+    | _,.full => "full-em"
+    | _,.proportional => "proportional"
+    | _,.half => "half-em").toList
+
+def transformLabel (reader : SavedReader) (transform : RowTransform) : JsonDatum :=
+  .text (match reader,transform with
+    | .racket,.clockwise => "rotate-clockwise"
+    | .racket,.upright => "tate-chu-yoko"
+    | .racket,_ => "identity"
+    | _,.identity => "identity"
+    | _,.clockwise => "rotate-clockwise"
+    | _,.upright => "tate-chu-yoko").toList
+
+def axisLabel (reader : SavedReader) (vertical : Bool) : JsonDatum :=
+  .text (match reader with
+    | .racket => if vertical then "vertical-rl" else "horizontal-tb"
+    | _ => if !vertical then "horizontal-tb" else "vertical-rl").toList
+
+def rowBoxExample : RowBox := ⟨(3,6),8,-1,4,(4,8),false,.upright⟩
+
+def outputDimensions (reader : SavedReader) (size : Int × Int) : JsonDatum :=
+  .object [("inline".toList,writeUnit reader .size size.1),("block".toList,writeUnit reader .size size.2)]
+
+def boxFields (reader : SavedReader) (box : RowBox) : List (List Char × JsonDatum) :=
+  [("range".toList,rangeReply box.range),("inline".toList,writeUnit reader .coordinate box.along),
+   ("block".toList,writeUnit reader .coordinate box.across),("advance".toList,writeUnit reader .coordinate box.advance),
+   ("size".toList,outputDimensions reader box.size)]
+
+def axisFields (reader : SavedReader) (box : RowBox) : List (List Char × JsonDatum) :=
+  [("writing_mode".toList,axisLabel reader box.vertical),("transform".toList,transformLabel reader box.turn)]
+
+def outputCluster (reader : SavedReader) (item : OutputCluster) : JsonDatum :=
+  let origin := JsonDatum.object [("cluster".toList,.number item.ordinal)]
+  .object ([("origin".toList,origin)] ++ boxFields reader item.box ++
+    [("frame".toList,frameLabel reader item.frame)] ++ axisFields reader item.box)
+
+def outputSymbol (reader : SavedReader) (symbol : Option Char) : JsonDatum :=
+  match reader,symbol with
+  | .haskell,some value => .text (value :: [])
+  | .racket,some value | .ocaml,some value | .rust,some value => .text (String.singleton value).toList
+  | .spec,some value => .text [value]
+  | _,none => .null
+
+def outputAttachment (reader : SavedReader) (item : OutputAttachment) : JsonDatum :=
+  .object ([("construct".toList,.number item.construct)] ++ boxFields reader item.box ++
+    axisFields reader item.box ++ [("symbol".toList,outputSymbol reader item.symbol)])
+
+def outputTrim (reader : SavedReader) (trim : OutputTrim) : JsonDatum :=
+  let side := if trim.before then "before" else "after"
+  .object [("cluster".toList,.number trim.ordinal),("amount".toList,writeUnit reader .coordinate trim.amount),
+    ("side".toList,.text side.toList),("rule".toList,.text trim.rule.toList)]
+
+def warningFields : RowWarning → String × String
+  | .overfull => ("layout.overfull","3.8.1")
+  | .widow => ("layout.widow","3.5.4")
+  | .frame => ("layout.frame-contradicts-advance","3.1.2")
+
+def reportLabels (reader : SavedReader) (kind : RowWarning) : String × String :=
+  match reader,kind with
+  | .racket,.frame => ("layout.frame-contradicts-advance","3.1.2")
+  | .racket,.overfull => ("layout.overfull","3.8.1")
+  | .racket,_ => ("layout.widow","3.5.4")
+  | _,_ => warningFields kind
+
+def outputDiagnostic (reader : SavedReader) (item : RowDiagnostic) : JsonDatum :=
+  let labels := reportLabels reader item.kind
+  let range := match reader with
+    | .rust | .ocaml | .haskell => (some item.range).map rangeReply |>.getD .null
+    | _ => rangeReply item.range
+  .object [("code".toList,.text labels.1.toList),("severity".toList,.text "warning".toList),
+    ("range".toList,range),("jlreq".toList,.text labels.2.toList)]
+
+def outputArray {α : Type} (reader : SavedReader) (write : α → JsonDatum) (items : List α) : List JsonDatum :=
+  match reader with
+  | .racket => (items.foldl (fun acc item => write item :: acc) []).reverse
+  | _ => items.map write
+
+def outputLineExample : OutputLine :=
+  ⟨(3,6),(8,-1),(4,8),[⟨1,rowBoxExample,.half⟩],[⟨0,rowBoxExample,some '﹅'⟩],[⟨1,4,true,"3.1.5"⟩]⟩
+
+def outputLine (reader : SavedReader) (line : OutputLine) : JsonDatum :=
+  .object [("range".toList,rangeReply line.range),
+    ("inline_origin".toList,writeUnit reader .coordinate line.origin.1),
+    ("block_origin".toList,writeUnit reader .coordinate line.origin.2),
+    ("inline_extent".toList,writeUnit reader .coordinate line.extent.1),
+    ("block_extent".toList,writeUnit reader .depth line.extent.2),
+    ("clusters".toList,.array (outputArray reader (outputCluster reader) line.clusters)),
+    ("attachments".toList,.array (outputArray reader (outputAttachment reader) line.attachments)),
+    ("trims".toList,.array (outputArray reader (outputTrim reader) line.trims))]
+
+def composedExample : ComposedParagraph := ⟨[outputLineExample],[⟨.overfull,(3,6)⟩,⟨.frame,(3,6)⟩]⟩
+
+def paragraphRows (reader : SavedReader) (result : ComposedParagraph) : ParagraphRows :=
+  (outputArray reader (outputLine reader) result.lines,outputArray reader (outputDiagnostic reader) result.reports)
+
+def standaloneBody (reader : SavedReader) (result : ComposedParagraph) : JsonDatum :=
+  let rows := paragraphRows reader result
+  .object [("lines".toList,.array rows.1),("diagnostics".toList,.array rows.2)]
+
+def standaloneRecord (reader : SavedReader) (id : String) (result : ComposedParagraph) : String :=
+  compactJson reader (replyEnvelope reader paragraphProtocol id (standaloneBody reader result))
+
+def composeRows (reader : SavedReader) (engine : ParagraphEngine) : RowComposer := fun value =>
+  match engine value with
+  | .error message => .error message
+  | .ok result => .ok (paragraphRows reader result)
+
+def standaloneAnswer (reader : SavedReader) (engine : ParagraphEngine) (id : String) (value : JsonDatum) :
+    String ⊕ String :=
+  match engine value with
+  | .error message => .inl message
+  | .ok result => .inr (standaloneRecord reader id result)
+
+def compositionDomain (rows : ClassRows) (width : Char → Option Char) (value : JsonDatum) : Prop :=
+  (assignedDomain (.paragraph value) ∧ standaloneReady rows width (.paragraph value)) ∨
+    continuousDomain rows width value
+
+def paragraphAnswer (reader : SavedReader) (engine : ParagraphEngine) (pages : LayoutContent) : LayoutContent :=
+  fun route points assets styles line id request =>
+    match request with
+    | .paragraph value => standaloneAnswer reader engine id value
+    | .document .. => pages route points assets styles line id request
+
+def paragraphRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (engine : ParagraphEngine) (pages : LayoutContent) : List (List UInt8) → Transcript :=
+  continuousRun reader rows width ideograph (composeRows reader engine) (paragraphAnswer reader engine pages)
+
+def paragraphMessages : List UInt8 :=
+  ("{\"id\":\"段\",\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"line_extent\":30," ++
+   "\"source\":\"注\",\"frame\":\"full-em\",\"size\":{\"inline\":6,\"block\":6},\"clusters\":[{\"range\":[0,3],\"advance\":6}]}}\n").toUTF8.data.toList ++ continuousMessage"#;
+
+fn paragraph_output(tree: &Tree) -> Result<(), Error> {
+    primitives(
+        required(
+            tree,
+            "crates/jlreq-conformance/src/sample_engine/protocol.rs",
+        )?,
+        PARAGRAPH_OUTPUT,
+    )?;
+    Definitions::read(tree, LAYOUT_ROWS, "Wire")?.check(OUTPUT_FIELDS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -8634,7 +8907,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     attachment_inputs(tree)?;
     document_references(tree, production)?;
     document_dispatch(tree)?;
-    continuous_layout(tree)
+    continuous_layout(tree)?;
+    paragraph_output(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

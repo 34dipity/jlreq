@@ -3,7 +3,7 @@
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 module Main (main) where
 
-import Control.Monad (unless)
+import Control.Monad (forM_, unless)
 import Control.Monad.IO.Class (liftIO)
 import Data.List (elemIndex, sort)
 import Data.Data (Data, cast, gmapQ)
@@ -1715,10 +1715,94 @@ quotedString group = do
             _ -> Left "missing hexadecimal digits"
     general _ = Left "unexpected control escape guards"
 
+-- | Follow the exact constructor and each field of the successful paragraph response.
+paragraphOutput :: HsGroup GhcRn -> Either String ()
+paragraphOutput group = do
+  (_,units) <- functionBodyNamed group "Protocol.unitJson" 0
+  let lower = Primitive "GHC.Internal.Num.negate" [Decimal "2147483648"]
+      bound = baseTerm "." [Primitive "GHC.Internal.Classes.max" [lower],
+                            Primitive "GHC.Internal.Classes.min" [Decimal "2147483647"]]
+  expectRead "coordinate limits" units (baseTerm "." [protocolTerm "Number" [],bound])
+  size <- replyEquation group "sizeJson" "Size" 1
+  case size of
+    ([width,height],body) -> expectRead "output size" body (replyObject
+      [("inline",unit width),("block",unit height)])
+    _ -> Left "expected an output size"
+  labels "frameJson" [("FullEm","full-em"),("Proportional","proportional"),("HalfEm","half-em")]
+  labels "writingJson" [("HorizontalTb","horizontal-tb"),("VerticalRl","vertical-rl")]
+  labels "transformJson" [("Identity","identity"),("RotateClockwise","rotate-clockwise"),
+                          ("TateChuYokoTransform","tate-chu-yoko")]
+  origin 0 "ClusterOrigin" "cluster"
+  origin 1 "ConstructOrigin" "construct"
+  record "placementJson" $ \get ->
+    [("origin",emit "originJson" (get "placementOrigin"))] ++ dimensions get "placement" ++
+    [("frame",emit "frameJson" (get "placementFrame"))] ++ axes get "placement"
+  record "attachmentJson" $ \get ->
+    let symbol = baseTerm "." [protocolTerm "StringValue" [],SingletonSection]
+    in [("construct",index (get "attachmentConstruct"))] ++ dimensions get "attachment" ++
+       axes get "attachment" ++ [("symbol",nullable symbol (get "attachmentSymbol"))]
+  record "trimJson" $ \get ->
+    let side = BranchLabels (get "trimSide") [("Model.Before","before"),("Model.After","after")]
+    in [("cluster",index (get "trimCluster")),("amount",unit (get "trimAmount")),
+        ("side",string side),("rule",text (get "trimRule"))]
+  record "lineJson" $ \get ->
+    [("range",emit "rangeJson" (get "lineRange")),("inline_origin",unit (get "lineInlineOrigin")),
+     ("block_origin",unit (get "lineBlockOrigin")),("inline_extent",unit (get "lineInlineExtent")),
+     ("block_extent",unit (get "lineBlockExtent")),("clusters",many "placementJson" (get "lineClusters")),
+     ("attachments",many "attachmentJson" (get "lineAttachments")),("trims",many "trimJson" (get "lineTrims"))]
+  record "diagnosticJson" $ \get ->
+    let severity = BranchLabels (get "diagnosticSeverity")
+          [("Model.Info","info"),("Model.Warning","warning"),("Model.Error","error")]
+    in [("code",text (get "diagnosticCode")),("severity",string severity),
+        ("range",nullable (protocolTerm "rangeJson" []) (get "diagnosticRange")),("jlreq",text (get "diagnosticJlreq"))]
+  response <- outputEquation group "responseJson" "Layout" 2 1
+  case response of
+    ([rows,notes],body) -> expectRead "paragraph layout" body (replyObject
+      [("lines",many "lineJson" rows),("diagnostics",many "diagnosticJson" notes)])
+    _ -> Left "expected lines and diagnostics"
+  where
+    emit name x = protocolTerm name [x]
+    unit = emit "unitJson"
+    index = emit "indexJson"
+    string = emit "StringValue"
+    text x = string (Primitive "Data.Text.Show.unpack" [x])
+    nullable f x = Primitive "GHC.Internal.Data.Maybe.maybe" [protocolTerm "Null" [],f,x]
+    many name xs = emit "Array" (baseTerm "map" [protocolTerm name [],xs])
+    dimensions get key = [("range",emit "rangeJson" (get (key ++ "Range"))),
+      ("inline",unit (get (key ++ "Inline"))),("block",unit (get (key ++ "Block"))),
+      ("advance",unit (get (key ++ "Advance"))),("size",emit "sizeJson" (get (key ++ "Size")))]
+    axes get key = [("writing_mode",emit "writingJson" (get (key ++ "WritingMode"))),
+                    ("transform",emit "transformJson" (get (key ++ "Transform")))]
+    record key fields = do
+      (args,body) <- functionBodyNamed group ("Protocol." ++ key) 1
+      case args of
+        [arg] -> expectRead key body (replyObject (fields (\name -> modelTerm name [variable arg])))
+        _ -> Left ("unexpected record input in " ++ key)
+    origin position tag key = do
+      choice <- outputEquation group "originJson" tag 2 position
+      case choice of
+        ([value],body) -> expectRead "placement origin" body (replyObject [(key,index value)])
+        _ -> Left "missing placement origin"
+    labels key choices = forM_ (zip [0..] choices) $ \(position,(tag,value)) -> do
+      (items,body) <- outputEquation group key tag (length choices) position
+      unless (null items) (Left "unexpected output tag argument")
+      expectRead key body (string (Message value))
+
+-- | Both the constructor and its literal must be resolved for every local label.
+outputLabel :: LMatch GhcRn (LHsExpr GhcRn) -> Either String (String,String)
+outputLabel (L _ Match {m_pats=pats,m_grhss=rhs})
+  | [L _ ConPat {pat_con=name,pat_args=PrefixCon []}] <- unLoc pats = do
+      value <- unguarded rhs
+      case textLiteral value of
+        Just label -> pure (qualified (unWithUserRdr (unLoc name)),label)
+        _ -> Left "expected a literal output label"
+outputLabel _ = Left "expected a nullary output tag"
+
 -- | Read the four named fields and the version used by a standalone paragraph.
 replyEnvelope :: HsGroup GhcRn -> Either String ()
 replyEnvelope group = do
   compactWriter group
+  paragraphOutput group
   (args,body) <- functionBodyNamed group "Protocol.encodeEnvelope" 3
   let string x = protocolTerm "StringValue" [x]
   case args of
@@ -1754,10 +1838,14 @@ replyObject fields = protocolTerm "Object" [ReadList [ReadPair (Message key) val
 
 -- | The first equation must handle the expected constructor without a guard or a prior alternative.
 replyEquation :: HsGroup GhcRn -> String -> String -> Int -> Either String ([ReadTerm],LHsExpr GhcRn)
-replyEquation group key tag count =
+replyEquation group key tag count = outputEquation group key tag count 0
+
+outputEquation :: HsGroup GhcRn -> String -> String -> Int -> Int -> Either String ([ReadTerm],LHsExpr GhcRn)
+outputEquation group key tag count position =
   case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == "Protocol." ++ key] of
-    [matches@(L _ Match {m_pats=pats,m_grhss=rhs}:_)]
-      | length matches == count, [pat] <- unLoc pats -> do
+    [matches]
+      | length matches == count, L _ Match {m_pats=pats,m_grhss=rhs}:_ <- drop position matches
+      , [pat] <- unLoc pats -> do
           fields <- modelPattern tag pat
           (,) <$> traverse pageVariable fields <*> unguarded rhs
     _ -> Left ("unexpected equations for " ++ key)
@@ -4668,6 +4756,7 @@ data ReadTerm
   | RecordTuple [ReadTerm] | Indices ReadTerm | RightOperand String ReadTerm
   | ReadPairLambda ReadTerm | PartLambda Int ReadTerm | IgnoreAccumulator ReadTerm | IntMaximum
   | BlockRole ReadTerm | BlockRequest ReadTerm | BlockNames ReadTerm
+  | SingletonSection | BranchLabels ReadTerm [(String,String)]
   deriving Eq
 
 readTerm :: LHsExpr GhcRn -> Either String ReadTerm
@@ -4693,6 +4782,7 @@ readWithin scope value
         apply (unWithUserRdr (unLoc minus)) <$> traverse nested [magnitude]
       OpApp _ lhs op rhs | Just callee <- expressionName op -> apply callee <$> traverse nested [lhs,rhs]
       HsIf _ cond yes no -> Branch <$> nested cond <*> nested yes <*> nested no
+      HsCase _ input (MG _ options) -> BranchLabels <$> nested input <*> traverse outputLabel (unLoc options)
       HsDo _ ListComp statements
         | [BindStmt _ (L _ (TuplePat _ [key,L _ (WildPat _),L _ (WildPat _)] Boxed)) items,LastStmt _ result _ _]
             <- map unLoc (unLoc statements) -> do
@@ -4745,6 +4835,11 @@ readWithin scope value
         , samePackage section eqName, qualified section == "GHC.Internal.Prim.rightSection"
         , expressionName resolved == expressionName operator ->
             case expressionName operator of
+              Just op | op == getName consDataCon -> do
+                before <- nested literal
+                after <- nested operand
+                unless (before == emptyListTerm && after == before) (Left "expected the empty list in a singleton")
+                pure SingletonSection
               Just op | op == eqName, Just n <- classInteger literal, classInteger operand == Just n -> pure (Delimiter n)
               Just op | op == eqName -> do
                 before <- nested literal

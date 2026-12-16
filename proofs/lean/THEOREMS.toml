@@ -8553,6 +8553,246 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.write_unit"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (field : OutputMeasure) (value : Int) : writeUnit reader field value = writeUnit .spec field value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (field : Jlreq.Wire.OutputMeasure) (value : Int), @Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.writeUnit reader field value) (Jlreq.Wire.writeUnit Jlreq.Wire.SavedReader.spec field value)"
+model = "Jlreq.Wire.writeUnit"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.write_unit_witness"
+rust = "layout_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.output_labels"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (frame : RowFrame) (turn : RowTransform) (vertical : Bool) : frameLabel reader frame = frameLabel .spec frame ∧ transformLabel reader turn = transformLabel .spec turn ∧ axisLabel reader vertical = axisLabel .spec vertical"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (frame : Jlreq.Wire.RowFrame) (turn : Jlreq.Wire.RowTransform) (vertical : Bool), And (@Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.frameLabel reader frame) (Jlreq.Wire.frameLabel Jlreq.Wire.SavedReader.spec frame)) (And (@Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.transformLabel reader turn) (Jlreq.Wire.transformLabel Jlreq.Wire.SavedReader.spec turn)) (@Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.axisLabel reader vertical) (Jlreq.Wire.axisLabel Jlreq.Wire.SavedReader.spec vertical)))"
+model = "Jlreq.Wire.frameLabel"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.output_labels_witness"
+rust = "layout_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.output_dimensions"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (size : Int × Int) : outputDimensions reader size = outputDimensions .spec size"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (size : Prod.{0, 0} Int Int), @Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.outputDimensions reader size) (Jlreq.Wire.outputDimensions Jlreq.Wire.SavedReader.spec size)"
+model = "Jlreq.Wire.outputDimensions"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.output_dimensions_witness"
+rust = "size_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.output_box"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (box : RowBox) : boxFields reader box = boxFields .spec box ∧ axisFields reader box = axisFields .spec box"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (box : Jlreq.Wire.RowBox), And (@Eq.{1} (List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) (Jlreq.Wire.boxFields reader box) (Jlreq.Wire.boxFields Jlreq.Wire.SavedReader.spec box)) (@Eq.{1} (List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) (Jlreq.Wire.axisFields reader box) (Jlreq.Wire.axisFields Jlreq.Wire.SavedReader.spec box))"
+model = "Jlreq.Wire.boxFields"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.output_box_witness"
+rust = "layout_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.output_cluster"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (item : OutputCluster) : outputCluster reader item = outputCluster .spec item"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (item : Jlreq.Wire.OutputCluster), @Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.outputCluster reader item) (Jlreq.Wire.outputCluster Jlreq.Wire.SavedReader.spec item)"
+model = "Jlreq.Wire.outputCluster"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.output_cluster_witness"
+rust = "layout_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.output_symbol"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (symbol : Option Char) : outputSymbol reader symbol = outputSymbol .spec symbol"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (symbol : Option.{0} Char), @Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.outputSymbol reader symbol) (Jlreq.Wire.outputSymbol Jlreq.Wire.SavedReader.spec symbol)"
+model = "Jlreq.Wire.outputSymbol"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.output_symbol_witness"
+rust = "layout_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.output_attachment"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (item : OutputAttachment) : outputAttachment reader item = outputAttachment .spec item"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (item : Jlreq.Wire.OutputAttachment), @Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.outputAttachment reader item) (Jlreq.Wire.outputAttachment Jlreq.Wire.SavedReader.spec item)"
+model = "Jlreq.Wire.outputAttachment"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.output_attachment_witness"
+rust = "layout_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.output_trim"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (trim : OutputTrim) : outputTrim reader trim = outputTrim .spec trim"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (trim : Jlreq.Wire.OutputTrim), @Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.outputTrim reader trim) (Jlreq.Wire.outputTrim Jlreq.Wire.SavedReader.spec trim)"
+model = "Jlreq.Wire.outputTrim"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.output_trim_witness"
+rust = "layout_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.output_diagnostic"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (item : RowDiagnostic) : outputDiagnostic reader item = outputDiagnostic .spec item"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (item : Jlreq.Wire.RowDiagnostic), @Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.outputDiagnostic reader item) (Jlreq.Wire.outputDiagnostic Jlreq.Wire.SavedReader.spec item)"
+model = "Jlreq.Wire.outputDiagnostic"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.output_diagnostic_witness"
+rust = "layout_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.output_array"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(α : Type) (reader : SavedReader) (write : α → JsonDatum) (items : List α) : outputArray reader write items = items.map write"
+type = "∀ (α : Type) (reader : Jlreq.Wire.SavedReader) (write : α → Jlreq.Wire.JsonDatum) (items : List.{0} α), @Eq.{1} (List.{0} Jlreq.Wire.JsonDatum) (@Jlreq.Wire.outputArray α reader write items) (@List.map.{0, 0} α Jlreq.Wire.JsonDatum write items)"
+model = "Jlreq.Wire.outputArray"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.output_array_witness"
+rust = "layout_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.output_line"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (line : OutputLine) : outputLine reader line = outputLine .spec line"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (line : Jlreq.Wire.OutputLine), @Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.outputLine reader line) (Jlreq.Wire.outputLine Jlreq.Wire.SavedReader.spec line)"
+model = "Jlreq.Wire.outputLine"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.output_line_witness"
+rust = "layout_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.paragraph_rows"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (result : ComposedParagraph) : paragraphRows reader result = paragraphRows .spec result"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (result : Jlreq.Wire.ComposedParagraph), @Eq.{1} Jlreq.Wire.ParagraphRows (Jlreq.Wire.paragraphRows reader result) (Jlreq.Wire.paragraphRows Jlreq.Wire.SavedReader.spec result)"
+model = "Jlreq.Wire.paragraphRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.paragraph_rows_witness"
+rust = "layout_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.paragraph_counts"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (result : ComposedParagraph) : (paragraphRows reader result).1.length = result.lines.length ∧ (paragraphRows reader result).2.length = result.reports.length"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (result : Jlreq.Wire.ComposedParagraph), And (@Eq.{1} Nat (@List.length.{0} Jlreq.Wire.JsonDatum (@Prod.fst.{0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (Jlreq.Wire.paragraphRows reader result))) (@List.length.{0} Jlreq.Wire.OutputLine (Jlreq.Wire.ComposedParagraph.lines result))) (@Eq.{1} Nat (@List.length.{0} Jlreq.Wire.JsonDatum (@Prod.snd.{0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (Jlreq.Wire.paragraphRows reader result))) (@List.length.{0} Jlreq.Wire.RowDiagnostic (Jlreq.Wire.ComposedParagraph.reports result)))"
+model = "Jlreq.Wire.paragraphRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.paragraph_counts_witness"
+rust = "layout_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.standalone_record"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (id : String) (result : ComposedParagraph) : standaloneRecord reader id result = standaloneRecord .spec id result"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (id : String) (result : Jlreq.Wire.ComposedParagraph), @Eq.{1} String (Jlreq.Wire.standaloneRecord reader id result) (Jlreq.Wire.standaloneRecord Jlreq.Wire.SavedReader.spec id result)"
+model = "Jlreq.Wire.standaloneRecord"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.standalone_record_witness"
+rust = "paragraph_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.compose_rows"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (first second : ParagraphEngine) (value : JsonDatum) (same : first value = second value) : composeRows reader first value = composeRows .spec second value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (first second : Jlreq.Wire.ParagraphEngine) (value : Jlreq.Wire.JsonDatum) (same : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (first value) (second value)), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ParagraphRows) (Jlreq.Wire.composeRows reader first value) (Jlreq.Wire.composeRows Jlreq.Wire.SavedReader.spec second value)"
+model = "Jlreq.Wire.composeRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.compose_rows_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.standalone_answer"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (first second : ParagraphEngine) (id : String) (value : JsonDatum) (same : first value = second value) : standaloneAnswer reader first id value = standaloneAnswer .spec second id value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (first second : Jlreq.Wire.ParagraphEngine) (id : String) (value : Jlreq.Wire.JsonDatum) (same : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (first value) (second value)), @Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.standaloneAnswer reader first id value) (Jlreq.Wire.standaloneAnswer Jlreq.Wire.SavedReader.spec second id value)"
+model = "Jlreq.Wire.standaloneAnswer"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.standalone_answer_witness"
+rust = "paragraph_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.composition_domain"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(rows : ClassRows) (width : Char → Option Char) (points : List (Option Nat)) (assets : Attachments) (line : Nat) (value : JsonDatum) (valid : layoutDomain rows width .paragraph points assets line (.paragraph value)) : compositionDomain rows width value"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (value : Jlreq.Wire.JsonDatum) (valid : Jlreq.Wire.layoutDomain rows width Jlreq.Wire.LayoutRoute.paragraph points assets line (Jlreq.Wire.BlockRequest.paragraph value)), Jlreq.Wire.compositionDomain rows width value"
+model = "Jlreq.Wire.compositionDomain"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.composition_domain_witness"
+rust = "compose_block"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.paragraph_calls"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (first second : ParagraphEngine) (agree : ∀ value, compositionDomain rows width value → first value = second value) (left right : LayoutContent) (pages : ∀ geometry columns points assets line id request, layoutDomain rows width (.paginated geometry columns) points assets line request → left (.paginated geometry columns) points assets (blockStyles .spec request) line id request = right (.paginated geometry columns) points assets (blockStyles .spec request) line id request) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : paragraphRun reader rows width ideograph first left chunks = paragraphRun .spec rows width (fun _ => false) second right parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (first second : Jlreq.Wire.ParagraphEngine) (agree : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.compositionDomain rows width value → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (first value) (second value)) (left right : Jlreq.Wire.LayoutContent) (pages : ∀ (geometry : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (request : Jlreq.Wire.BlockRequest), Jlreq.Wire.layoutDomain rows width (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets line request → @Eq.{1} (Sum.{0, 0} String String) (left (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request) (right (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.paragraphRun reader rows width ideograph first left chunks) (Jlreq.Wire.paragraphRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) second right parts)"
+model = "Jlreq.Wire.paragraphRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.paragraph_calls_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.paragraph_run"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (compose : ParagraphEngine) (next : LayoutContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : paragraphRun reader rows width ideograph compose next chunks = paragraphRun .spec rows width (fun _ => false) compose next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (compose : Jlreq.Wire.ParagraphEngine) (next : Jlreq.Wire.LayoutContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.paragraphRun reader rows width ideograph compose next chunks) (Jlreq.Wire.paragraphRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) compose next parts)"
+model = "Jlreq.Wire.paragraphRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.paragraph_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.paragraph_pairs"
+module = "Jlreq.Wire.LayoutRows"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (compose : ParagraphEngine) (next : LayoutContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (paragraphRun .rust rows width ideograph compose next r) (paragraphRun .haskell rows width ideograph compose next h) (paragraphRun .ocaml rows width ideograph compose next o) (paragraphRun .racket rows width ideograph compose next k)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (compose : Jlreq.Wire.ParagraphEngine) (next : Jlreq.Wire.LayoutContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.paragraphRun Jlreq.Wire.SavedReader.rust rows width ideograph compose next r) (Jlreq.Wire.paragraphRun Jlreq.Wire.SavedReader.haskell rows width ideograph compose next h) (Jlreq.Wire.paragraphRun Jlreq.Wire.SavedReader.ocaml rows width ideograph compose next o) (Jlreq.Wire.paragraphRun Jlreq.Wire.SavedReader.racket rows width ideograph compose next k)"
+model = "Jlreq.Wire.paragraphRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.paragraph_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

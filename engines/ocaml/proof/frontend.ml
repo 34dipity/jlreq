@@ -4413,8 +4413,64 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
            | _ -> refuse "reader paragraph dispatch differs")
       | _ -> refuse "reader response wrapper differs"
 
+    (** Follow every successful line and diagnostic from the compiled record projections. *)
+    let paragraph_output ctx definitions =
+      let names = ["response";"json_of_line";"json_of_diagnostic";"json_of_range";"json_of_size";
+                   "json_of_placement";"json_of_attachment";"json_of_trim"] in
+      let verify = inspect ctx (bindings_for definitions names) definitions in
+      let layout kind = Path.Pdot (Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Layout"),kind) in
+      let field kind name = Project (layout kind,name,Name kind) in
+      let integer x = member "of_int" [x] and str x = Tag ("String",[x]) in
+      let array xs = Tag ("Array",[xs]) in
+      let object_ xs = Tag ("Object",[entries (List.map (fun (k,v) -> Pair (Text k,v)) xs) empty]) in
+      let exposed unit_ key x = Exposed (exported (page_module unit_) key,[x]) in
+      let many kind key encode = Standard (["List";"map"],[Name ("json_of_" ^ encode);field kind key]) in
+      let record name fields = verify ("json_of_" ^ name) (Closure ([Name name],object_ fields)) in
+      let interval x = Local ("json_of_range",[x]) in
+      let optional x f value = Cases (x,[case (some value) (f value);case none (Tag ("Null",[]))]) in
+      let size k = integer (Project (model_path "size",k,Name "size")) in
+      record "size" ["inline",size "inline";"block",size "block"];
+      let origin key code =
+        let index = Name "ordinal" in
+        case (Typed_pattern (layout "placement_origin",Tag (key,[index]))) (object_ [code,integer index]) in
+      let placement = field "placement" and attachment = field "attachment" in
+      let source = Cases (placement "origin",[origin "From_cluster" "cluster";origin "From_construct" "construct"]) in
+      let dimensions get = ["range",interval (get "range");"inline",integer (get "inline");
+        "block",integer (get "block");"advance",integer (get "advance");"size",Local ("json_of_size",[get "size"])] in
+      let orientation get = ["writing_mode",str (exposed "Model" "writing_mode_name" (get "writing_mode"));
+                             "transform",str (exposed "Layout" "transform_name" (get "transform"))] in
+      let frame = str (exposed "Model" "frame_name" (placement "frame")) in
+      record "placement" (["origin",source] @ dimensions placement @ ["frame",frame] @ orientation placement);
+      let attached name = attachment ("attachment_" ^ name) in
+      let mark value = str (Exposed (exported utf8 "of_scalar",[value])) in
+      let symbol = optional (attached "symbol") mark (Name "scalar") in
+      record "attachment" (["construct",integer (attached "construct")] @ dimensions attached @
+                           orientation attached @ ["symbol",symbol]);
+      let trim = field "trim" in
+      let side = choose (trim "trim_before") (Text "before") (Text "after") in
+      record "trim" ["cluster",integer (trim "trim_cluster");"amount",integer (trim "trim_amount");
+                     "side",str side;"rule",str (trim "trim_rule")];
+      let line = field "line" in
+      let depth = exposed "Num" "clamp_i32" (Standard (["Int64";"of_int"],[line "block_extent"])) in
+      let items label write = array (many "line" label write) in
+      record "line" ["range",interval (line "line_range");"inline_origin",integer (line "inline_origin");
+        "block_origin",integer (line "block_origin");"inline_extent",integer (line "inline_extent");
+        "block_extent",integer depth;"clusters",items "clusters" "placement";
+        "attachments",items "attachments" "attachment";"trims",items "trims" "trim"];
+      let report = field "diagnostic" in
+      record "diagnostic" ["code",str (report "code");"severity",str (exposed "Layout" "severity_name" (report "severity"));
+                           "range",optional (report "diagnostic_range") interval (Name "range");"jlreq",str (report "jlreq")];
+      let lines = Name "lines" and diagnostics = Name "diagnostics" in
+      let params l d = [Labelled "lines",l;Labelled "diagnostics",d] in
+      let answer = object_ ["lines",array lines;"diagnostics",array diagnostics] in
+      verify "response" (Named_closure (params lines diagnostics,answer));
+      let project key name = Standard (["List";"map"],[Name name;Project (layout "t",key,Name "layout")]) in
+      let args = params (project "lines" "json_of_line") (project "diagnostics" "json_of_diagnostic") in
+      verify "json_of_layout" (Closure ([Name "layout"],Named_call ("response",args)))
+
     (** Check both integer conversions, both endpoints and the echoed identity. *)
     let reply_fields ctx json_ctx info json_definitions definitions =
+      paragraph_output ctx definitions;
       let names = ["wrap";"fail";"measured_fields";"paragraph_of_json";"json_of_layout";"compose_paragraph";
                    "refusal_response";"document_response";"document_protocol";"break_inside_construct";"json_of_range";"spec"] in
       let env = bindings_for definitions names in
