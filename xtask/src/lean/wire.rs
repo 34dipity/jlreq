@@ -2026,8 +2026,18 @@ fn write_quoted(output: &mut dyn Write, text: &str) -> io::Result<()> {
             0x0c => output.write_all(b"\\f")?,
             b'\r' => output.write_all(b"\\r")?,
             0..=0x1f => {
-                let digit = |n: u8| n.wrapping_add(if n < 10 { b'0' } else { b'a' - 10 });
-                output.write_all(&[b'\\', b'u', b'0', b'0', digit(byte / 16), digit(byte % 16)])?;
+                let digit = |n: u8| {
+                    n.checked_add(if n < 10 { b'0' } else { b'a' - 10 })
+                        .ok_or(io::ErrorKind::InvalidData)
+                };
+                output.write_all(&[
+                    b'\\',
+                    b'u',
+                    b'0',
+                    b'0',
+                    digit(byte / 16)?,
+                    digit(byte % 16)?,
+                ])?;
             },
             _ => output.write_all(&[byte])?,
         }
@@ -7496,6 +7506,10 @@ def controlDigits (n : Nat) : List UInt8 :=
 def rustHexDigit (n : UInt8) : UInt8 :=
   n + (if n < 10 then 48 else 97 - 10)
 
+def checkedHexDigit (n : UInt8) : Option UInt8 :=
+  let offset : UInt8 := if n < 10 then 48 else 97 - 10
+  if n.toNat + offset.toNat < 256 then some (rustHexDigit n) else none
+
 def writerControl (reader : SavedReader) (code : Fin 32) : List UInt8 :=
   match code.val with
   | 8 => [92,98]
@@ -7509,7 +7523,10 @@ def writerControl (reader : SavedReader) (code : Fin 32) : List UInt8 :=
     | .spec => escapeControl code
     | .haskell => [92,117] ++ List.replicate (4 - digits.length) 48 ++ digits
     | .racket => (if n < 16 then [92,117,48,48,48] else [92,117,48,48]) ++ digits
-    | .rust => [92,117,48,48,rustHexDigit (n.toUInt8 / 16),rustHexDigit (n.toUInt8 % 16)]
+    | .rust =>
+      let high := checkedHexDigit (code.val.toUInt8 / 16)
+      let low := checkedHexDigit (code.val.toUInt8 % 16)
+      [92,117,48,48,high.get (checked_digits code).1,low.get (checked_digits code).2]
     | .ocaml => [92,117,48,48,hex (n / 16),hex (n % 16)]
 
 def writerScalar (reader : SavedReader) (c : Char) : List Char :=

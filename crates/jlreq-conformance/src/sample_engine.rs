@@ -472,8 +472,18 @@ fn write_quoted(output: &mut dyn Write, text: &str) -> io::Result<()> {
             0x0c => output.write_all(b"\\f")?,
             b'\r' => output.write_all(b"\\r")?,
             0..=0x1f => {
-                let digit = |n: u8| n.wrapping_add(if n < 10 { b'0' } else { b'a' - 10 });
-                output.write_all(&[b'\\', b'u', b'0', b'0', digit(byte / 16), digit(byte % 16)])?;
+                let digit = |n: u8| {
+                    n.checked_add(if n < 10 { b'0' } else { b'a' - 10 })
+                        .ok_or(io::ErrorKind::InvalidData)
+                };
+                output.write_all(&[
+                    b'\\',
+                    b'u',
+                    b'0',
+                    b'0',
+                    digit(byte / 16)?,
+                    digit(byte % 16)?,
+                ])?;
             },
             _ => output.write_all(&[byte])?,
         }

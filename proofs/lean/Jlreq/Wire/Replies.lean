@@ -7,7 +7,7 @@ import Jlreq.Wire.MathTokens
 /-!
 # Constructing and encoding response objects
 
-A paragraph refusal carries a single code and a repeated offset.
+A refused break carries a single code and a repeated offset.
 The writer receives the accepted protocol, specification revision, identifier, and response body.
 The string, collection, and integer rules determine the exact response bytes.
 -/
@@ -323,6 +323,18 @@ private theorem rust_hex_digit_witness :
       (15 : Fin 16).val + (if (15 : Fin 16).val < 10 then 48 else 87) :=
   rust_hex_digit 15
 
+/-- An invalid digit would make the writer return an error before emitting the escape. -/
+def checkedHexDigit (n : UInt8) : Option UInt8 :=
+  let offset : UInt8 := if n < 10 then 48 else 97 - 10
+  if n.toNat + offset.toNat < 256 then some (rustHexDigit n) else none
+
+/-- Both checked additions succeed for every possible four-digit control escape. -/
+private theorem checked_digits (code : Fin 32) :
+    (checkedHexDigit (code.val.toUInt8 / 16)).isSome = true ∧
+    (checkedHexDigit (code.val.toUInt8 % 16)).isSome = true := by
+  revert code
+  decide
+
 /-- Five short controls precede each writer's fallback for the other code points. -/
 def writerControl (reader : SavedReader) (code : Fin 32) : List UInt8 :=
   match code.val with
@@ -337,7 +349,10 @@ def writerControl (reader : SavedReader) (code : Fin 32) : List UInt8 :=
     | .spec => escapeControl code
     | .haskell => [92,117] ++ List.replicate (4 - digits.length) 48 ++ digits
     | .racket => (if n < 16 then [92,117,48,48,48] else [92,117,48,48]) ++ digits
-    | .rust => [92,117,48,48,rustHexDigit (n.toUInt8 / 16),rustHexDigit (n.toUInt8 % 16)]
+    | .rust =>
+      let high := checkedHexDigit (code.val.toUInt8 / 16)
+      let low := checkedHexDigit (code.val.toUInt8 % 16)
+      [92,117,48,48,high.get (checked_digits code).1,low.get (checked_digits code).2]
     | .ocaml => [92,117,48,48,hex (n / 16),hex (n % 16)]
 
 /-- All possible control characters have the same short escape or padded lowercase digits. -/
