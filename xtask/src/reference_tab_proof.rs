@@ -3433,6 +3433,59 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "Model.advance = non_negative \"a cluster's advance\"",
+                "Model.advance = integer \"a cluster's advance\"",
+            ),
+            (
+                "| \"digit-group-separator\" -> Model.Digit_group_separator",
+                "| \"digit-group-separator\" -> Model.Decimal_point",
+            ),
+            (
+                "let first, last = range_field \"cluster\" value \"range\"",
+                "let first, last = range_field \"cluster\" value \"frame\"",
+            ),
+            (
+                "| Some frame -> Some (frame_of_string \"a cluster\" frame)",
+                "| Some frame -> Some (frame_of_string \"a cluster\" (String.trim frame))",
+            ),
+            (
+                "non_negative (what ^ \"'s end\") last",
+                "non_negative (what ^ \"'s end\") (max first last)",
+            ),
+            (
+                "measured_fields ~document:false request.body",
+                "measured_fields ~document:true request.body",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            assert!(
+                extract("json")
+                    .expect_err("unverified measured cluster fields")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_documents_pass_the_selected_measure_through_the_block_readers() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-document-measure").expect("fixture");
@@ -5062,6 +5115,69 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked cluster coverage");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_measurements_retain_cluster_roles_and_request_field_priority() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-measured-clusters").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/model.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(want-non-negative (format \"cluster ~a advance\" index)",
+                "(want-positive (format \"cluster ~a advance\" index)",
+            ),
+            (
+                "(\"digit-group-separator\" . digit-group-separator)",
+                "(\"digit-group-separator\" . decimal-point)",
+            ),
+            (
+                "(values start end)]\n    [_ (fail-input \"~a is not a pair of offsets\"",
+                "(values end start)]\n    [_ (fail-input \"~a is not a pair of offsets\"",
+            ),
+            (
+                "(read 'inline \"invalid size inline\")",
+                "(read 'block \"invalid size inline\")",
+            ),
+            (
+                "(measured-field line \"invalid request clusters\" (lambda () (measured-clusters body source)))",
+                "(measured-field line \"invalid request frame\" (lambda () (measured-clusters body source)))",
+            ),
+            (
+                "(parse-size (format \"cluster ~a size\" index) stated)",
+                "(parse-size (format \"cluster ~a size\" index) value)",
+            ),
+            (
+                "(validate-paragraph (paragraph-fields body line check-style #f))",
+                "(validate-paragraph (paragraph-fields body line check-style #t))",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked measured cluster fields");
             assert!(
                 failure
                     .to_string()

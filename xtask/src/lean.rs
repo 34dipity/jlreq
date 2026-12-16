@@ -4906,6 +4906,58 @@ mod tests {
     }
 
     #[test]
+    fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
+        wire_rejects(&[
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "a ≤ 2147483647 ∧ b ≤ 2147483647",
+                        "a ≤ 2147483647 ∧ b < 2147483647",
+                    ),
+                    (
+                        "(noteField \"advance\" value) &&\n    inputOverride",
+                        "(noteField \"range\" value) &&\n    inputOverride",
+                    ),
+                    (
+                        "(savedFrame reader) value \"frame\"",
+                        "(savedFrame reader) value \"role\"",
+                    ),
+                    (
+                        "sourceCoverage reader chars (items.map noteInterval)",
+                        "sourceCoverage reader chars (items.reverse.map noteInterval)",
+                    ),
+                    (
+                        "(signedField size \"inline\") (signedField size \"block\")",
+                        "(signedField size \"block\") (signedField size \"inline\")",
+                    ),
+                    (
+                        "measuredCheck reader (settings true)",
+                        "measuredCheck reader (settings false)",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "non_negative_i32(cluster.get(\"advance\"), \"cluster advance\")?;",
+                        "positive_i32(cluster.get(\"advance\"), \"cluster advance\")?;",
+                    ),
+                    (
+                        "if let Some(value) = cluster.get(\"role\") {",
+                        "if let Some(value) = cluster.get(\"frame\") {",
+                    ),
+                    (
+                        "if start >= end {\n        return Err(format!(\"{name} must be non-empty and ordered\").into());",
+                        "if start > end {\n        return Err(format!(\"{name} must be non-empty and ordered\").into());",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn bounded_messages_preserve_every_nested_source_and_signed_offset() {
         wire_rejects(&[(
             "proofs/lean/Jlreq/Wire.lean",

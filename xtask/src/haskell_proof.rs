@@ -3175,6 +3175,88 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_measurements_check_every_cluster_before_reading_options() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "required \"advance\" nonNegative fields <*> optional \"size\"",
+                "required \"advance\" positive fields <*> optional \"size\"",
+            ),
+            (
+                "rangeStart result < rangeEnd result",
+                "rangeStart result <= rangeEnd result",
+            ),
+            (
+                "(\"digit-group-separator\", DigitGroupSeparator)",
+                "(\"digit-group-separator\", DecimalPoint)",
+            ),
+            (
+                "\"invalid size inline\" (required \"inline\" positive dimensions)",
+                "\"invalid size inline\" (required \"block\" positive dimensions)",
+            ),
+            (
+                "field \"invalid request clusters\" (validateCoverage measured)",
+                "field \"invalid request frame\" (validateCoverage measured)",
+            ),
+            (
+                "\"invalid line_extent\" (required \"line_extent\" positive fields)",
+                "\"invalid line_extent\" (required \"line_extent\" nonNegative fields)",
+            ),
+            (
+                "request <- requestValue False describe body",
+                "request <- requestValue True describe body",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            assert!(
+                extract("json")
+                    .expect_err("unverified measured cluster fields")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        let secondary = project.join("engines/haskell/src/Spacing.hs");
+        let auxiliary = fs::read_to_string(&secondary).expect("input");
+        for (before, after) in [
+            (
+                "rangeEnd (clusterRange c)) 0 (shapedClusters (requestText req))",
+                "rangeStart (clusterRange c)) 0 (shapedClusters (requestText req))",
+            ),
+            (
+                "rangeEnd (clusterRange c)) 0 (shapedClusters (requestText req))",
+                "rangeEnd (clusterRange c)) 1 (shapedClusters (requestText req))",
+            ),
+        ] {
+            assert_eq!(auxiliary.matches(before).count(), 1, "{before}");
+            write::file(&secondary, auxiliary.replace(before, after).as_bytes())
+                .expect("change input");
+            assert!(
+                extract("json")
+                    .expect_err("unverified measured cluster fields")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&secondary, auxiliary.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_documents_pass_the_selected_measure_through_the_block_readers() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-document-measure").expect("fixture");
