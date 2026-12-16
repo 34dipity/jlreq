@@ -1475,10 +1475,13 @@ fn wire_document_counts_the_rounded_note_gap_and_checks_parallel_lines_first() {
             checked_document_record("note-capacity", &request).expect("note capacity")["expected"]
                 .clone()
         };
-        // A depth of 89 leaves exactly 45 units for the gap and two for the separator.
         let exact = answer(89, 136);
         let lines = exact["lines"].as_array().expect("placed rows");
-        assert_eq!(lines.len(), 4);
+        assert_eq!(
+            lines.len(),
+            4,
+            "the note (89), gap (45) and separator (2) fill the column"
+        );
         assert_eq!(lines[2]["block_id"], "band");
         assert_eq!(lines[2]["line"]["block_extent"], 136);
         assert_eq!(lines[3]["block_id"], "margin");
