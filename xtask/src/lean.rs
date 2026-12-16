@@ -6248,6 +6248,12 @@ mod tests {
                     ),
                 ],
             ),
+        ]);
+    }
+
+    #[test]
+    fn table_fragment_checks_the_first_row_after_optional_caption_and_header() {
+        wire_rejects(&[
             (
                 "crates/jlreq-core/src/region/grid/cursor/table.rs",
                 &[
