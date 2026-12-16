@@ -2466,6 +2466,7 @@ mod tests {
                 "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Json.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Utf8.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Style.cmt",
+                "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Spec.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Paragraph.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Normalize.cmt",
                 "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt",
@@ -3992,6 +3993,56 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
             let failure = extract("json").expect_err("unverified construct refusal");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_math_tokens_use_the_literal_before_the_width_fold() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-math-lookup").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/lib/spec.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            ("let math_symbol = 17", "let math_symbol = 16"),
+            ("let math_operator = 18", "let math_operator = 17"),
+            ("let ideograph = 19", "let ideograph = 18"),
+            (
+                "let literal = listings scalar 0 in\n    if literal <> []",
+                "let literal = listings scalar 1 in\n    if literal <> []",
+            ),
+            (
+                "if literal <> [] then List.exists",
+                "if literal = [] then List.exists",
+            ),
+            (
+                "entry.listing_class = klass) literal",
+                "entry.listing_class <> klass) literal",
+            ),
+            (
+                "entry.listing_class = klass) (listings folded 0)",
+                "entry.listing_class = klass) (listings scalar (folded - folded))",
+            ),
+            (
+                "| None -> false\nlet narrow_by_role",
+                "| None -> true\nlet narrow_by_role",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified math token lookup");
             assert!(
                 failure.to_string().contains("Failure(\"reader:"),
                 "{after}: {failure}"
@@ -6359,6 +6410,69 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked construct refusal");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_math_tokens_accept_only_one_scalar_with_a_matching_listing() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-math-lookup").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/classes.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(= (string-length text) 1) (math-class-of (folded-key text))",
+                "(>= (string-length text) 1) (math-class-of (folded-key text))",
+            ),
+            (
+                "(and (memv (car one) '(17 18)) (car one))",
+                "(and (memv (car one) '(17 19)) (car one))",
+            ),
+            (
+                "(and (memv (car one) '(17 18)) (car one))",
+                "(and (memv (car one) '(16 18)) (car one))",
+            ),
+            (
+                "(if (hash-has-key? listings-by-key raw)",
+                "(if (not (hash-has-key? listings-by-key raw))",
+            ),
+            (
+                "(hash-ref folding-map scalar (lambda () scalar))",
+                "(hash-ref folding-map scalar (lambda () 0))",
+            ),
+            (
+                "(define stated (hash-ref listings-by-key key (lambda () '())))",
+                "(define stated (hash-ref listings-by-key key (lambda () (list (cons 18 \"\")))))",
+            ),
+            (
+                "(append stated (list (cons 19 \"\")))",
+                "(append stated (list (cons 17 \"\")))",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked math token lookup");
             assert!(
                 failure
                     .to_string()

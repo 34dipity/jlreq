@@ -5500,6 +5500,99 @@ mod tests {
     }
 
     #[test]
+    fn math_lookups_cannot_introduce_multiple_scalars_through_the_tables() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("production lookup");
+        for (path, before, after) in [
+            (
+                "spec/derived/appendix-a.tsv",
+                "cl-17\t003D\t",
+                "cl-17\t003D 0061\t",
+            ),
+            (
+                "spec/derived/appendix-a.tsv",
+                "cl-18\t002B\t",
+                "cl-18\t002B 0061\t",
+            ),
+            (
+                "spec/derived/folding.tsv",
+                "FF0B\t002B\t",
+                "FF0B 0061\t002B\t",
+            ),
+            (
+                "spec/derived/folding.tsv",
+                "FF0B\t002B\t",
+                "FF0B\t002B 0061\t",
+            ),
+            ("spec/derived/folding.tsv", "FF0B\t002B\t", "FF0C\t002B\t"),
+        ] {
+            let source = std::fs::read_to_string(root.join(path)).expect("lookup table");
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(path.to_owned(), source.replace(before, after));
+            assert!(
+                super::wire::check(&tree, &list).is_err(),
+                "accepted {after}"
+            );
+            tree.texts.insert(path.to_owned(), source);
+        }
+    }
+
+    #[test]
+    fn math_tokens_require_a_single_scalar_and_prefer_literal_listings() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/construct.rs",
+                &[
+                    (
+                        "single_has_class(character, crate::spec::MATH_SYMBOL)",
+                        "single_has_class(character, crate::spec::MATH_OPERATOR)",
+                    ),
+                    (
+                        "is_math_symbol(character) || is_math_operator(character)",
+                        "is_math_symbol(character) && is_math_operator(character)",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/spec.rs",
+                &[
+                    ("const MATH_SYMBOL: u8 = 17;", "const MATH_SYMBOL: u8 = 18;"),
+                    (
+                        "const MATH_OPERATOR: u8 = 18;",
+                        "const MATH_OPERATOR: u8 = 19;",
+                    ),
+                    ("const IDEOGRAPH: u8 = 19;", "const IDEOGRAPH: u8 = 17;"),
+                    (
+                        "if !literal_listings.is_empty()",
+                        "if literal_listings.is_empty()",
+                    ),
+                    (
+                        "listings([u32::from(folded), 0])\n        .iter()\n        .any(|listing| listing.class == class)",
+                        "listings([u32::from(folded), 1])\n        .iter()\n        .any(|listing| listing.class == class)",
+                    ),
+                    (
+                        "major < first || (major == first && minor < second)",
+                        "major <= first || (major == first && minor < second)",
+                    ),
+                    (
+                        "major == first && minor == second",
+                        "major == first || minor == second",
+                    ),
+                    (
+                        "FOLDS.binary_search_by_key(&u32::from(character), |fold| fold.source)",
+                        "FOLDS.binary_search_by_key(&u32::from(character), |fold| fold.target)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

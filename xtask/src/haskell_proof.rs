@@ -3784,6 +3784,56 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_math_classes_prefer_literal_keys_and_accept_exactly_two_classes() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-math-lookup").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Spec"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "listedKey t | Map.member t listings = t",
+                "listedKey t | not (Map.member t listings) = t",
+            ),
+            (
+                "listedKey t = Map.findWithDefault t t foldings",
+                "listedKey t = Map.findWithDefault \"\" t foldings",
+            ),
+            (
+                "Map.findWithDefault [] (listedKey t) listings, n == 17",
+                "Map.findWithDefault [] t listings, n == 17",
+            ),
+            ("n == 17 || n == 18] of", "n == 17 && n == 18] of"),
+            ("n == 17 || n == 18] of", "n == 17 || n == 19] of"),
+            (
+                "n:_ -> Just n\n  [] -> Nothing\n\nclassify",
+                "n:_ -> Just (n + 1)\n  [] -> Nothing\n\nclassify",
+            ),
+            (
+                "n:_ -> Just n\n  [] -> Nothing\n\nclassify",
+                "n:_ -> Just n\n  [] -> Just 17\n\nclassify",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified math token lookup");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");
