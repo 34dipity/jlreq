@@ -1921,8 +1921,8 @@ mod tests {
             ),
             (
                 "crates/jlreq-core/src/arith.rs",
-                "left.saturating_sub(right)",
-                "left.wrapping_sub(right)",
+                "clamped_wide_difference(left: i64, right: i64) -> i64 {\n    left.saturating_sub(right)",
+                "clamped_wide_difference(left: i64, right: i64) -> i64 {\n    left.wrapping_sub(right)",
             ),
             (cost, "pub overrun: u64,", "pub overrun: u32,"),
             (
