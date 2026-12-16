@@ -4421,7 +4421,7 @@ fn wire_document_rejects_a_deep_body_before_releasing_a_table() {
 }
 
 #[test]
-fn wire_document_checks_table_headers_first_rows_and_later_rows_before_search() -> io::Result<()> {
+fn wire_document_checks_table_headers_first_rows_and_later_rows_before_search() {
     for mode in ["horizontal-tb", "vertical-rl"] {
         let mut request = page_request(mode, [8, 4, 4, 1], [0, 0]);
         request["blocks"] = json!([one_cell("a"), one_cell("b")]);
@@ -4437,7 +4437,8 @@ fn wire_document_checks_table_headers_first_rows_and_later_rows_before_search() 
             ("later-excess", json!([16, 33]), "first"),
         ] {
             request["tables"][0]["rows"] = rows;
-            let record = checked_document_record(id, &request)?;
+            let record =
+                checked_document_record(id, &request).expect("validate the first failed table");
             assert_eq!(
                 record["expected"],
                 json!({"refusal":{"block_id":rejected,"code":"layout.table-does-not-fit","range":[0,0]}})
@@ -4445,10 +4446,10 @@ fn wire_document_checks_table_headers_first_rows_and_later_rows_before_search() 
         }
         request["tables"][0]["rows"] = json!([1]);
         request["tables"][0]["caption"] = json!([i32::MAX, i32::MAX]);
-        let record = checked_document_record("wide-caption-sum", &request)?;
+        let record =
+            checked_document_record("wide-caption-sum", &request).expect("reject the wide sum");
         assert_eq!(record["expected"]["refusal"]["block_id"], "first");
     }
-    Ok(())
 }
 
 #[test]
