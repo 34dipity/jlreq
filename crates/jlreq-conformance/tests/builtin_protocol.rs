@@ -2926,6 +2926,119 @@ fn measured_pair() -> Value {
     })
 }
 
+fn ruby_text() -> Value {
+    json!({"source":"ab","size":{"inline":8,"block":8},"frame":"full-em",
+        "clusters":[{"range":[0,1],"advance":8},{"range":[1,2],"advance":8}]})
+}
+
+fn ruby_ligature() -> Value {
+    json!({"source":"ab","size":{"inline":8,"block":8},"frame":"proportional",
+        "clusters":[{"range":[0,2],"advance":16}]})
+}
+
+fn run_pair(base: [u32; 2], annotation: [u32; 2]) -> Value {
+    json!({"base":base,"annotation":annotation})
+}
+
+fn inline_ruby(kind: &str, mark: &Value, runs: &Value) -> Value {
+    json!({"kind":"ruby","range":[0,2],"ruby_kind":kind,"annotation":mark,"runs":runs})
+}
+
+#[test]
+fn wire_document_diagnoses_ruby_counts_partitions_and_completion() -> io::Result<()> {
+    let mark = ruby_text();
+    let empty = json!({"source":"","size":{"inline":4,"block":4},"frame":"full-em","clusters":[]});
+    let first = run_pair([0, 1], [0, 1]);
+    let second = run_pair([1, 2], [1, 2]);
+    let count = "ruby-without-runs: ruby must contain at least one base-to-annotation run";
+    let base =
+        "invalid-ruby-base-run: ruby base runs must partition the declared base in source order";
+    let reading =
+        "invalid-ruby-annotation-run: ruby annotation runs must partition the shaped annotation";
+    let incomplete =
+        "incomplete-ruby-runs: ruby runs must cover both base and annotation completely";
+    let one = "group-ruby-run-count: group ruby has exactly one run";
+    for (annotation, kind, runs, reason) in [
+        (&empty, "group", json!([]), count),
+        (&mark, "mono", json!([]), count),
+        (&mark, "group", json!([first, second]), one),
+        (&mark, "group", json!([second, first]), one),
+        (&mark, "jukugo", json!([second]), base),
+        (&mark, "mono", json!([first, first]), base),
+        (&mark, "mono", json!([run_pair([0, 1], [1, 2])]), reading),
+        (&mark, "jukugo", json!([first]), incomplete),
+        (
+            &mark,
+            "group",
+            json!([run_pair([0, 2], [0, 1])]),
+            incomplete,
+        ),
+        (
+            &mark,
+            "group",
+            json!([run_pair([0, 1], [0, 2])]),
+            incomplete,
+        ),
+    ] {
+        let mut text = ruby_text();
+        text["constructs"] = json!([inline_ruby(kind, annotation, &runs)]);
+        check_input_error(&text, reason)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn wire_document_checks_ruby_associations_before_base_cluster_boundaries() -> io::Result<()> {
+    let mut text = ruby_ligature();
+    let first = run_pair([0, 1], [0, 1]);
+    let second = run_pair([1, 2], [1, 2]);
+    let bad = run_pair([1, 2], [0, 2]);
+    let missing = "ruby-without-runs: ruby must contain at least one base-to-annotation run";
+    let reading =
+        "invalid-ruby-annotation-run: ruby annotation runs must partition the shaped annotation";
+    let no_runs = inline_ruby("group", &ruby_text(), &json!([]));
+    text["constructs"] = json!([{"kind":"warichu","range":[0,1]},no_runs]);
+    check_input_error(&text, missing)?;
+    text["constructs"] = json!([no_runs]);
+    text["constructs"][0]["range"] = json!([0, 1]);
+    check_input_error(&text, missing)?;
+    text["constructs"] = json!([inline_ruby("mono", &ruby_text(), &json!([first, bad]))]);
+    check_input_error(&text, reading)?;
+    text["constructs"] = json!([inline_ruby(
+        "jukugo",
+        &ruby_ligature(),
+        &json!([first, second])
+    )]);
+    check_input_error(&text, reading)?;
+    let paired = json!([run_pair([0, 1], [0, 2]), run_pair([1, 2], [2, 4])]);
+    text["constructs"] = json!([inline_ruby("jukugo", &measured_pair(), &paired)]);
+    check_input_error(&text, reading)?;
+    Ok(())
+}
+
+#[test]
+fn wire_document_checks_ruby_bases_against_whole_clusters_and_keys() -> io::Result<()> {
+    let split = "ruby-run-splits-cluster: ruby base runs must end at shaped-cluster boundaries";
+    let mark = ruby_text();
+    let mut text = ruby_text();
+    let full = json!([run_pair([0, 2], [0, 2])]);
+    text["constructs"] = json!([inline_ruby("mono", &mark, &full)]);
+    check_input_error(
+        &text,
+        "mono-ruby-run-shape: each mono-ruby run must cover exactly one shaped base cluster",
+    )?;
+    let halves = json!([run_pair([0, 1], [0, 1]), run_pair([1, 2], [1, 2])]);
+    let mut grouped = ruby_ligature();
+    grouped["constructs"] = json!([inline_ruby("mono", &mark, &halves)]);
+    check_input_error(&grouped, split)?;
+    let mut pair = measured_pair();
+    let runs = json!([run_pair([0, 2], [0, 1]), run_pair([2, 4], [1, 2])]);
+    pair["constructs"] = json!([inline_ruby("jukugo", &mark, &runs)]);
+    pair["constructs"][0]["range"] = json!([0, 4]);
+    check_input_error(&pair, split)?;
+    Ok(())
+}
+
 #[test]
 fn wire_document_keeps_separate_measurements_of_an_appendix_pair() {
     let pair = measured_pair();

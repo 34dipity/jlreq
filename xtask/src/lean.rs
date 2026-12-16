@@ -4906,6 +4906,76 @@ mod tests {
     }
 
     #[test]
+    fn ruby_construction_checks_both_partitions_before_base_cluster_checks() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/construct.rs",
+                &[
+                    (
+                        "kind == RubyKind::Group && runs.len() != 1",
+                        "kind == RubyKind::Mono && runs.len() != 1",
+                    ),
+                    (
+                        "run.base.start != base_cursor",
+                        "run.base.start == base_cursor",
+                    ),
+                    (
+                        "!annotation.cluster_boundary(run.annotation.end)",
+                        "!annotation.cluster_boundary(run.base.end)",
+                    ),
+                    (
+                        "base_cursor != base.end || annotation_cursor != annotation.source().len()",
+                        "base_cursor != base.end && annotation_cursor != annotation.source().len()",
+                    ),
+                    (
+                        "Self { base, annotation }",
+                        "Self { base: annotation, annotation: base }",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/paragraph.rs",
+                &[
+                    (
+                        "        text.cluster_ordinal(range.start)?,\n        text.cluster_ordinal(range.end)?,",
+                        "        text.cluster_ordinal(range.start)?,\n        text.cluster_ordinal(range.start)?,",
+                    ),
+                    (
+                        "InputErrorCode::RubyRunSplitsCluster,\n                    Some(run.base()),",
+                        "InputErrorCode::MonoRubyRunShape,\n                    Some(run.base()),",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/normalize.rs",
+                &[("return Some(self.clusters.len());", "return Some(0);")],
+            ),
+            (
+                "crates/jlreq-core/src/model.rs",
+                &[(
+                    "Self::InvalidRubyBaseRun => \"input.invalid-ruby-base-run\",",
+                    "Self::InvalidRubyBaseRun => \"input.invalid-ruby-annotation-run\",",
+                )],
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine/protocol.rs",
+                &[(
+                    "fn render_input_error(error: &jlreq_core::InputError) -> String {\n    format!(\"{}: {}\", error.code(), error.message())",
+                    "fn render_input_error(error: &jlreq_core::InputError) -> String {\n    format!(\"{}: {}\", error.message(), error.code())",
+                )],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    ("run.1.1 ≠ cursor.1", "run.1.1 = cursor.1"),
+                    ("group && runs.length != 1", "group && runs.length == 1"),
+                    ("!readingEdge run.2.2", "!readingEdge run.1.2"),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn adjacent_appendix_keys_filter_interior_edges_and_keep_both_ends() {
         wire_rejects(&[
             (
