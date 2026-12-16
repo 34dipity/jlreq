@@ -4064,6 +4064,32 @@ mod tests {
     }
 
     #[test]
+    fn grouped_signs_require_the_same_exception_in_both_languages() {
+        let (original, entries) = published();
+        for (address, en, ja) in [(
+            "E.2#8",
+            "in front of which inter-character spacing is expandable",
+            "空ける調整が可能な箇所になる",
+        )] {
+            for (language, phrase) in [en, ja].into_iter().enumerate() {
+                let mut changed = original.clone();
+                let wording = changed
+                    .get_mut(address)
+                    .and_then(|pair| pair.get_mut(language))
+                    .expect("published note");
+                assert!(wording.contains(phrase), "{address} lacks {phrase}");
+                *wording = wording.replace(phrase, "deleted");
+                assert!(
+                    compare(&changed, &entries)
+                        .iter()
+                        .any(|line| line.contains(address)),
+                    "accepted {address} without {phrase}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn expansion_notes_require_the_exceptions_in_both_languages() {
         let (original, entries) = published();
         for (address, en, ja) in [

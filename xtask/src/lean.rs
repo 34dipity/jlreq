@@ -4464,6 +4464,54 @@ mod tests {
     }
 
     #[test]
+    fn a_permitted_grouped_sign_changes_all_three_spacing_decisions() {
+        line_rejects(&[
+            (
+                "crates/jlreq-core/src/pipeline/ruby.rs",
+                &[
+                    ("Some('%' | '％')", "Some('％')"),
+                    (
+                        "KinsokuLevel::Loose | KinsokuLevel::VeryLoose",
+                        "KinsokuLevel::Loose",
+                    ),
+                    (
+                        "let after = percent_class(style, before, after, following_character);",
+                        "let after = after;",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/adjustment.rs",
+                &[
+                    (
+                        "let after = percent_class(style, before, after, after_character);",
+                        "let after = 13;",
+                    ),
+                    (
+                        "percent_class(style, before_class, after_class, after_character)",
+                        "after_class",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Occurrence.lean",
+                &[
+                    (
+                        "key = 0x25 ∨ key = 0xFF05) then 19",
+                        "key = 0x25 ∨ key = 0xFF05) then 13",
+                    ),
+                    (
+                        "if order = .book then .blank else upper",
+                        "if order = .jis then .blank else upper",
+                    ),
+                    ("interiorSpace order 24 after", "interiorSpace order 24 13"),
+                    ("reduction order 24 after", "reduction order 24 13"),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_depends_on_permission_kind_role_and_table_stage() {
         line_rejects(&[
             (
