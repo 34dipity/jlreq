@@ -6189,6 +6189,66 @@ mod tests {
     }
 
     #[test]
+    fn the_first_failed_table_retains_its_registration_and_excludes_the_page_search() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                &[
+                    (
+                        "plan.with_table(index, table.mark.byte, table.into())",
+                        "plan.with_table(index, 0, table.into())",
+                    ),
+                    (
+                        "if let Some(registration) = composer.unplaced_table()",
+                        "if let Some(registration) = composer.unplaced_paragraph()",
+                    ),
+                    (
+                        ".get(registration)\n            .ok_or(\"missing failed table\")?",
+                        ".first()\n            .ok_or(\"missing failed table\")?",
+                    ),
+                    (
+                        "refusal(table.mark.id, \"layout.table-does-not-fit\", 0..0)",
+                        "refusal(table.mark.id, \"layout.table-does-not-fit\", 0..1)",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/TableAdmission.lean",
+                &[
+                    ("if line > room then none", "if line ≥ room then none"),
+                    ("reserveLines (room - line) rest", "reserveLines room rest"),
+                    ("if row > free then (0,free)", "if row ≥ free then (0,free)"),
+                    (
+                        "(used + gap - 1) / (em + gap) + 1",
+                        "(used + gap - 1) / (em + gap) + 2",
+                    ),
+                    (
+                        "reserveLines room [table.caption,table.header]",
+                        "reserveLines room [table.header,table.header]",
+                    ),
+                    ("(table.rows.take 1).sum", "(table.rows.take 2).sum"),
+                    (
+                        "decide (table.inline ≤ measure)",
+                        "decide (table.inline < measure)",
+                    ),
+                    ("decide (depth > room)", "decide (depth ≥ room)"),
+                    ("slot.2 ≤ key.2", "slot.2 < key.2"),
+                    ("(bad.map Prod.snd).min?", "(bad.map Prod.snd).max?"),
+                    ("tables.filter rejected", "tables.reverse.filter rejected"),
+                    (
+                        "\"layout.table-does-not-fit\",0,0",
+                        "\"layout.table-does-not-fit\",0,1",
+                    ),
+                    (
+                        "next areas reports route points assets",
+                        "next areas reports route points {assets with tables := []}",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn table_admission_checks_the_first_fragment_and_reports_the_first_registration() {
         wire_rejects(&[
             (

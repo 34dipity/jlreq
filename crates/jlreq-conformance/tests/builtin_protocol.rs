@@ -4421,6 +4421,37 @@ fn wire_document_rejects_a_deep_body_before_releasing_a_table() {
 }
 
 #[test]
+fn wire_document_checks_table_headers_first_rows_and_later_rows_before_search() -> io::Result<()> {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        let mut request = page_request(mode, [8, 4, 4, 1], [0, 0]);
+        request["blocks"] = json!([one_cell("a"), one_cell("b")]);
+        request["tables"] = json!([
+            {"id":"first","anchor":{"block_id":"b","offset":0},"inline":32,
+             "caption":[2,6],"header":[4,4],"rows":[16],"gap":1},
+            {"id":"wide","anchor":{"block_id":"a","offset":0},"inline":33,"rows":[1]}
+        ]);
+        for (id, rows, rejected) in [
+            ("exact-group", json!([16]), "wide"),
+            ("excess-group", json!([17]), "first"),
+            ("later-exact", json!([16, 32]), "wide"),
+            ("later-excess", json!([16, 33]), "first"),
+        ] {
+            request["tables"][0]["rows"] = rows;
+            let record = checked_document_record(id, &request)?;
+            assert_eq!(
+                record["expected"],
+                json!({"refusal":{"block_id":rejected,"code":"layout.table-does-not-fit","range":[0,0]}})
+            );
+        }
+        request["tables"][0]["rows"] = json!([1]);
+        request["tables"][0]["caption"] = json!([i32::MAX, i32::MAX]);
+        let record = checked_document_record("wide-caption-sum", &request)?;
+        assert_eq!(record["expected"]["refusal"]["block_id"], "first");
+    }
+    Ok(())
+}
+
+#[test]
 fn wire_document_checks_static_table_dimensions_before_continuation_fit() {
     for mode in ["horizontal-tb", "vertical-rl"] {
         let mut request = page_request(mode, [8, 4, 4, 1], [0, 0]);
