@@ -69,8 +69,11 @@ fn page_modules(tree: &Tree) -> Result<(), Error> {
     Ok(())
 }
 
-/// The page plan and the protocol use the same Rust decisions for illustration placement and refusal.
+/// The page plan and the protocol share the checks for illustrations and measured note lines.
 pub(super) fn check_pagination(tree: &Tree) -> Result<(), Error> {
+    primitives(required(tree, "crates/jlreq-core/src/model.rs")?, NOTE_SIZE)?;
+    primitives(required(tree, FOOTNOTES)?, NOTES)?;
+    primitives(required(tree, AXIS)?, NOTE_UNITS)?;
     primitives(required(tree, DOCUMENT)?, PAGE_RESPONSE)?;
     primitives(required(tree, DOCUMENT)?, NOTE_ROWS)?;
     primitives(required(tree, FIGURE)?, ILLUSTRATION)
@@ -94,7 +97,6 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         ENDNOTE,
     )?;
     primitives(required(tree, PLAN)?, BLANK_LINES)?;
-    primitives(required(tree, FOOTNOTES)?, NOTES)?;
     primitives(required(tree, TABLE)?, TABLE_FLOW)?;
     primitives(required(tree, ELEMENTS)?, COLUMN)?;
     primitives(required(tree, RESERVATIONS)?, RESERVE_NOTES)?;
@@ -5540,6 +5542,61 @@ impl PageGrid {
 }
 "#;
 
+const NOTE_UNITS: &str = r"
+impl<A: Axis> Extent<A> {
+    #[must_use]
+    pub const fn is_negative(self) -> bool {
+        self.units < 0
+    }
+
+    #[must_use]
+    pub const fn half_rounded_up(self) -> Self {
+        const HALVES_PER_WHOLE: i32 = 2;
+        let half = match self.units.checked_div(HALVES_PER_WHOLE) {
+            Some(value) => value,
+            None => 0_i32,
+        };
+        let remainder = match self.units.checked_rem(HALVES_PER_WHOLE) {
+            Some(value) => value,
+            None => 0_i32,
+        };
+        Self::from_units(half.saturating_add(remainder))
+    }
+}
+";
+
+const NOTE_SIZE: &str = r#"
+impl Size {
+    pub const fn new(inline: InlineExtent, block: BlockExtent) -> Result<Self, InputError> {
+        if !inline.is_positive() || !block.is_positive() {
+            return Err(InputError::new(
+                InputErrorCode::InvalidSize,
+                None,
+                "sizes must be positive i32 values",
+            ));
+        }
+        Ok(Self { inline, block })
+    }
+
+    pub const fn square(size: i32) -> Result<Self, InputError> {
+        Self::new(
+            InlineExtent::from_units(size),
+            BlockExtent::from_units(size),
+        )
+    }
+
+    #[must_use]
+    pub const fn inline(self) -> InlineExtent {
+        self.inline
+    }
+
+    #[must_use]
+    pub const fn block(self) -> BlockExtent {
+        self.block
+    }
+}
+"#;
+
 const NOTES: &str = r"
 impl PageGrid {
     pub(in crate::region) fn left_notes(
@@ -5589,6 +5646,26 @@ impl PageGrid {
     }
 }
 impl FootnoteLine {
+    pub const fn new(
+        anchor: usize,
+        cell: InlineExtent,
+        depth: BlockExtent,
+    ) -> Result<Self, InputError> {
+        if !cell.is_positive() || !depth.is_positive() {
+            return Err(invalid());
+        }
+        Ok(Self {
+            anchor,
+            cell,
+            depth,
+        })
+    }
+
+    #[must_use]
+    pub fn fits_column(self, grid: PageGrid) -> bool {
+        self.cell <= grid.line_extent && self.take(grid.size.block(), true).is_some()
+    }
+
     pub(in crate::region) fn take(self, free: BlockExtent, first: bool) -> Option<BlockExtent> {
         let available = free.checked_sub(self.depth)?;
         let mut remaining = available.checked_sub(self.depth.half_rounded_up())?;
@@ -8917,20 +8994,6 @@ impl<A: Axis> Extent<A> {
             Some(units) => Some(Self::from_units(units)),
             None => None,
         }
-    }
-
-    #[must_use]
-    pub const fn half_rounded_up(self) -> Self {
-        const HALVES_PER_WHOLE: i32 = 2;
-        let half = match self.units.checked_div(HALVES_PER_WHOLE) {
-            Some(value) => value,
-            None => 0_i32,
-        };
-        let remainder = match self.units.checked_rem(HALVES_PER_WHOLE) {
-            Some(value) => value,
-            None => 0_i32,
-        };
-        Self::from_units(half.saturating_add(remainder))
     }
 }
 
