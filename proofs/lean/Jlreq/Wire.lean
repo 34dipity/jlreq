@@ -9637,4 +9637,415 @@ private theorem source_negative_examples :
     sourceCoverage .rust ['𠮟','b'] [(0,4)] = false := by
   decide +kernel
 
+/-- Every accepted JSON string contributes at most one scalar per consumed input character. -/
+private theorem string_body_length (input : List Char) (token : Consumed (List Char) input)
+    (ok : jsonStringBody input = some token) :
+    token.value.length + token.rest.length < input.length := by
+  cases input with
+  | nil => simp [jsonStringBody] at ok
+  | cons c tail =>
+    rw [jsonStringBody] at ok
+    split at ok
+    · cases ok
+      simp
+    split at ok
+    · contradiction
+    split at ok
+    · simp only [bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at ok
+      obtain ⟨scalar,_,body,parsed,rfl⟩ := ok
+      have size := string_body_length scalar.rest body parsed
+      have shorter := scalar.shorter
+      simp only [List.length_cons]
+      omega
+    · simp only [bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at ok
+      obtain ⟨body,parsed,rfl⟩ := ok
+      have size := string_body_length tail body parsed
+      simp only [List.length_cons]
+      omega
+termination_by input.length
+decreasing_by
+  all_goals subst input
+  · exact Nat.lt_succ_self _
+  · exact Nat.lt_succ_of_lt scalar.shorter
+
+/-- The bound includes the opening delimiter and the unused suffix. -/
+theorem string_length (input : List Char) (token : Consumed (List Char) input)
+    (ok : jsonString input = some token) :
+    token.value.length + token.rest.length + 2 ≤ input.length := by
+  simp only [jsonString,bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at ok
+  obtain ⟨openMark,_,body,read,rfl⟩ := ok
+  have shorter := openMark.shorter
+  have size := string_body_length _ _ read
+  dsimp only
+  omega
+
+/-- The surrogate pair has twelve input characters, with a comma after the closing quote. -/
+private def encodedPair : List Char := "\"\\ud842\\udf9f\",".toList
+
+/-- The concrete scanner consumes the pair and leaves the comma for its caller. -/
+private theorem encoded_pair_read :
+    jsonString encodedPair = some ⟨['𠮟'],[','],by decide⟩ := by
+  have parsed : (jsonString encodedPair).map (fun t => (t.value,t.rest)) =
+      some (['𠮟'],[',']) := by decide +kernel
+  obtain ⟨⟨value,rest,short⟩,ok,eq⟩ := Option.map_eq_some_iff.mp parsed
+  simp only [Prod.mk.injEq] at eq
+  obtain ⟨rfl,rfl⟩ := eq
+  exact ok
+
+/-- One scalar survives and the suffix still counts toward the original input length. -/
+private theorem string_length_witness :
+    (['𠮟'] : List Char).length + [','].length + 2 ≤ encodedPair.length :=
+  string_length encodedPair _ encoded_pair_read
+
+/-- Each scalar occupies at least one byte and at most four. -/
+private theorem encoded_widths (chars : List Char) :
+    chars.length ≤ (String.ofList chars).utf8ByteSize ∧
+      (String.ofList chars).utf8ByteSize ≤ 4 * chars.length := by
+  induction chars with
+  | nil => simp
+  | cons c rest ih =>
+    have positive := c.utf8Size_pos
+    have small := c.utf8Size_le_four
+    simp only [List.length_cons,String.ofList_cons,String.utf8ByteSize_append,String.utf8ByteSize_singleton]
+    omega
+
+/-- A single line holds at most 1048576 scalars before escape processing.
+Even the conservative four-byte bound fits in a signed 32-bit source index. -/
+def boundedDatum : JsonDatum → Bool
+  | .text chars => decide ((String.ofList chars).utf8ByteSize ≤ 4194304)
+  | .number n => decide (-9223372036854775808 ≤ n ∧ n < 9223372036854775808)
+  | .object fields => (fields.map fun field => boundedDatum field.2).all id
+  | .array items => (items.map boundedDatum).all id
+  | _ => true
+decreasing_by
+  all_goals simp_wf
+  · have bound := List.sizeOf_lt_of_mem (by assumption : field ∈ fields)
+    cases field
+    simp at *
+    omega
+  · have bound := List.sizeOf_lt_of_mem (by assumption : _ ∈ items)
+    omega
+
+/-- The request handoff also requires unique keys and protocol integers. -/
+def wireDomain (value : JsonDatum) : Bool :=
+  boundedDatum value && uniqueKeys value && integerValues value
+
+/-- Every recursive call reads a suffix of a message that has already passed the line limit. -/
+private def withinLine {α : Type} (scan : JsonScan α) (p : α → Prop) : Prop :=
+  ∀ input token, scan input = some token → input.length ≤ 1048576 → p token.value
+
+/-- Whitespace never increases the number of available characters. -/
+private theorem within_space {α : Type} {scan : JsonScan α} {p : α → Prop} (ok : withinLine scan p) :
+    withinLine (skipJsonSpace scan) p := by
+  intro input token success bound
+  simp only [skipJsonSpace,bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at success
+  obtain ⟨first,parse,rfl⟩ := success
+  exact ok _ first parse (Nat.le_trans (json_space_length input) bound)
+
+/-- Each later value follows a consumed member, optional space and a comma. -/
+private theorem within_members {α : Type} {scan : JsonScan α} {p : α → Prop}
+    (close : Char) (ok : withinLine scan p) :
+    withinLine (jsonMembers close scan) (fun items => ∀ i ∈ items, p i) := by
+  intro input
+  induction input using jsonMembers.induct (α := α) with
+  | case1 input ih =>
+    intro token parsed bound
+    rw [jsonMembers] at parsed
+    simp only [bind,Option.bind_eq_some_iff] at parsed
+    obtain ⟨first,h,parsed⟩ := parsed
+    have good := within_space ok _ _ h bound
+    split at parsed
+    · contradiction
+    · rename_i c tail space
+      split at parsed
+      · cases parsed
+        simpa using good
+      · split at parsed
+        · simp only [Option.bind_eq_some_iff] at parsed
+          obtain ⟨rest,more,done⟩ := parsed
+          cases done
+          simp [good]
+          apply ih first c tail space rest more
+          have short := first.shorter
+          have skipped := json_space_length first.rest
+          rw [space,List.length_cons] at skipped
+          omega
+        · contradiction
+
+/-- A closing bracket can terminate an empty collection without a value read. -/
+private theorem within_collection {α : Type} {scan : JsonScan α} {p : α → Prop}
+    (close : Char) (ok : withinLine scan p) :
+    withinLine (jsonCollection close scan) (fun items => ∀ i ∈ items, p i) := by
+  intro input token success bound
+  unfold jsonCollection at success
+  split at success
+  · cases success
+    simp
+  · exact within_members close ok input token success bound
+
+/-- Reading the name and colon leaves a shorter suffix for the value. -/
+private theorem within_field {scan : JsonScan JsonItem} (ok : withinLine scan (fun i => boundedDatum i.value = true)) :
+    withinLine (jsonField scan) (fun field => boundedDatum field.2.value = true) := by
+  intro input token success bound
+  simp only [jsonField,bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at success
+  obtain ⟨name,_,colon,_,item,h,rfl⟩ := success
+  exact ok _ item h (Nat.le_trans (Nat.le_of_lt (Nat.lt_trans colon.shorter name.shorter)) bound)
+
+/-- The accumulator is converted only after checking the sign and both endpoints. -/
+private theorem decoded_signed (negative : Bool) (magnitude : Nat) (fraction exponent : Bool)
+    (n : Int) (selected : integerToken negative magnitude fraction exponent = some n) :
+    -9223372036854775808 ≤ n ∧ n < 9223372036854775808 := by
+  cases negative <;> simp [integerToken] at selected <;> omega
+
+/-- Every decoded integer falls inside the signed wire domain.
+Other numeric tokens stay marked for rejection. -/
+private theorem decimal_bound (chars : List Char) (num : JsonItem) (ok : decimalToken chars = some num) :
+    boundedDatum num.value = true := by
+  simp only [decimalToken,bind,Option.bind_eq_some_iff] at ok
+  obtain ⟨⟨whole,rest⟩,_,⟨fraction,tail⟩,_,power,_,ok⟩ := ok
+  split at ok
+  · rename_i n selected
+    cases ok
+    simp only [jsonLeaf,boundedDatum,decide_eq_true_eq]
+    exact decoded_signed _ _ _ _ n selected
+  · cases ok
+    simp [boundedDatum]
+
+/-- All literals fit, including strings with escapes and numbers at either signed endpoint. -/
+private theorem within_atom : withinLine (jsonAtom decimalToken) (fun i => boundedDatum i.value = true) := by
+  intro input token success bound
+  unfold jsonAtom at success
+  split at success
+  · unfold jsonKeyword at success
+    split at success <;> cases success
+    simp [jsonLeaf,boundedDatum]
+  · unfold jsonKeyword at success
+    split at success <;> cases success
+    simp [jsonLeaf,boundedDatum]
+  · unfold jsonKeyword at success
+    split at success <;> cases success
+    simp [jsonLeaf,boundedDatum]
+  · simp only [bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at success
+    obtain ⟨value,read,rfl⟩ := success
+    have short := string_length _ value read
+    have width := (encoded_widths value.value).2
+    simp only [jsonLeaf,boundedDatum,decide_eq_true_eq]
+    omega
+  · cases input with
+    | nil => contradiction
+    | cons c tail =>
+      simp only [jsonNumber,bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at success
+      obtain ⟨num,h,rfl⟩ := success
+      exact decimal_bound _ num h
+
+/-- The line constraint descends through every level of the array and object grammar. -/
+private theorem within_value (depth : Nat) :
+    withinLine (jsonValue decimalToken depth) (fun i => boundedDatum i.value = true) := by
+  induction depth with
+  | zero => exact within_space within_atom
+  | succ depth ih =>
+    rw [jsonValue]
+    apply within_space
+    intro input token success bound
+    dsimp only at success
+    split at success
+    · simp only [jsonArray,bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at success
+      obtain ⟨openMark,_,items,h,rfl⟩ := success
+      have children := within_collection ']' ih _ items h (Nat.le_trans (Nat.le_of_lt openMark.shorter) bound)
+      simpa [jsonGroup,boundedDatum,List.all_eq_true] using children
+    · simp only [jsonObject,bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at success
+      obtain ⟨openMark,_,fields,h,rfl⟩ := success
+      have children := within_collection '}' (within_field ih) _ fields h (Nat.le_trans (Nat.le_of_lt openMark.shorter) bound)
+      simpa [jsonGroup,boundedDatum,List.all_eq_true] using children
+    · exact within_atom input token success bound
+
+/-- A parsed line cannot hide an oversized source or an out-of-range signed value at any depth. -/
+theorem bounded_json (depth : Nat) (input : List Char) (item : JsonItem)
+    (parsed : jsonText depth input = some item) (bound : input.length ≤ 1048576) :
+    boundedDatum item.value = true := by
+  simp only [jsonText,scanText,bind,Option.bind_eq_some_iff] at parsed
+  obtain ⟨token,h,parsed⟩ := parsed
+  split at parsed
+  · cases parsed
+    exact within_value depth input token h bound
+  · contradiction
+
+/-- The witness contains an object, an array, a supplementary character and the least integer. -/
+private def nestedMessage : List Char := "{\"x\":[\"𠮟\",-9223372036854775808]}".toList
+
+/-- The parser accepts the example at its exact nesting limit. -/
+private theorem nested_present : (jsonText 2 nestedMessage).isSome = true := by
+  decide +kernel
+
+/-- Use the actual parsed value to instantiate the bound. -/
+private theorem bounded_json_witness :
+    boundedDatum ((jsonText 2 nestedMessage).get nested_present).value = true :=
+  bounded_json 2 nestedMessage _ (Option.some_get nested_present).symm (by decide)
+
+/-- A projected field keeps all the bounds checked on its enclosing object. -/
+theorem field_domain (fields : List (List Char × JsonDatum)) (key : String) (value : JsonDatum)
+    (valid : wireDomain (.object fields) = true) (found : memberValue key fields = some value) :
+    wireDomain value = true := by
+  simp only [wireDomain,boundedDatum,uniqueKeys,integerValues,Bool.and_eq_true,decide_eq_true_eq] at valid
+  obtain ⟨⟨bounded,fresh,unique⟩,integers⟩ := valid
+  have distinct := (count_bound (fields.map Prod.fst)).2.mp (by simpa using fresh)
+  have member := (member_exact key fields value distinct).mp found
+  simp only [List.all_map,List.all_eq_true,Function.comp_apply,id_eq] at bounded unique integers
+  simp only [wireDomain,Bool.and_eq_true]
+  exact ⟨⟨bounded _ member,unique _ member⟩,integers _ member⟩
+
+/-- The projection preserves the text even after an earlier field. -/
+private theorem field_domain_witness :
+    wireDomain (.text ['文']) = true :=
+  field_domain [(['a'],.null),(['b'],.text ['文'])] "b" _ (by simp [wireDomain,boundedDatum,uniqueKeys,integerValues,keyCount] <;> decide) (by rfl)
+
+/-- Each array member is independently usable at the next decoding step. -/
+theorem item_domain (items : List JsonDatum) (value : JsonDatum)
+    (valid : wireDomain (.array items) = true) (member : value ∈ items) :
+    wireDomain value = true := by
+  simp only [wireDomain,boundedDatum,uniqueKeys,integerValues,List.all_map,List.all_eq_true,
+    Function.comp_apply,id_eq,Bool.and_eq_true] at valid
+  exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨valid.1.1 _ member,valid.1.2 _ member⟩,valid.2 _ member⟩
+
+/-- Signed lower and upper bounds may occur together in an array. -/
+private theorem item_domain_witness :
+    wireDomain (.number 9223372036854775807) = true :=
+  item_domain [.number (-9223372036854775808),.number 9223372036854775807] _
+    (by simp [wireDomain,boundedDatum,uniqueKeys,integerValues] <;> decide) (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+
+/-- The protocol guards make all other outcomes independent of the JSON handler. -/
+private theorem domain_answers (left right : JsonContent)
+    (agree : ∀ n value, wireDomain value = true → left n value = right n value)
+    (line : Nat) (chars : List Char) (bound : chars.length ≤ 1048576) :
+    jsonResponse left line chars = jsonResponse right line chars := by
+  unfold jsonResponse
+  cases parsed : jsonText 127 chars with
+  | none => rfl
+  | some item =>
+    obtain ⟨depth,keys,values⟩ := json_traversals _ _ _ parsed
+    have small := bounded_json _ _ _ parsed bound
+    simp only [jsonLine,numberStatus,jsonFault,Bool.true_and,depth,decide_true]
+    cases duplicate : item.scopes.any repeated with
+    | true => rfl
+    | false =>
+      cases other : item.outside with
+      | true => rfl
+      | false =>
+        exact agree line item.value (by simp only [wireDomain,small,keys.mpr duplicate,values.mpr other,Bool.and_self])
+
+/-- A decoded line contains no more scalars than the raw byte count. -/
+private theorem decode_length (raw : List UInt8) (chars : List Char)
+    (read : decode ⟨raw.toArray⟩ = some chars) : chars.length ≤ raw.length := by
+  have count := (encoded_widths chars).1
+  rw [String.utf8ByteSize,String.toByteArray_ofList,(decode_exact _ _).mp read] at count
+  change chars.length ≤ raw.toArray.size at count
+  simpa using count
+
+/-- A request reader is called only with an object whose strings and signed numbers fit. -/
+private theorem request_domain (checks : RecordedCheck) (left right : RequestContent)
+    (agree : ∀ line version name fields, wireDomain (.object fields) = true →
+      left line version name (.object fields) = right line version name (.object fields))
+    (line : Nat) (value : JsonDatum) (valid : wireDomain value = true) :
+    requestSpec checks left line value = requestSpec checks right line value := by
+  cases value with
+  | object fields =>
+    cases issue : earliest (envelopeChecks (recordedCase checks) (.object fields)) with
+    | some n => rw [request_diagnostic _ _ _ _ issue,request_diagnostic _ _ _ _ issue]
+    | none =>
+      obtain ⟨v,id,body,_,_,_,_,request,answer⟩ := request_success checks fields issue
+      rw [answer,answer]
+      exact agree _ _ _ _ (field_domain fields "request" _ valid request)
+  | _ => rfl
+
+/-- Only material already buffered for the current record is eligible for dispatch. -/
+private theorem finite_dispatch (left right : Handler)
+    (agree : ∀ n chars, chars.length ≤ 1048576 → left n chars = right n chars)
+    (s : Reader) (limit : s.bytes.length ≤ 1048576) :
+    dispatch left s = dispatch right s ∧ (dispatch left s).bytes.length ≤ 1048576 := by
+  unfold dispatch
+  dsimp only
+  cases decoded : decode ⟨s.bytes.reverse.toArray⟩ with
+  | none => exact ⟨rfl,limit⟩
+  | some chars =>
+    have bound : chars.length ≤ 1048576 := by
+      have le := decode_length _ _ decoded
+      exact Nat.le_trans le (by simpa using limit : s.bytes.reverse.length ≤ 1048576)
+    dsimp only
+    rw [agree _ _ bound]
+    constructor
+    · rfl
+    · repeat' split
+      all_goals first | exact limit | exact Nat.zero_le _
+
+/-- The byte counter and LF reset preserve the line bound through every stream state. -/
+private theorem finite_step (left right : Handler)
+    (agree : ∀ n chars, chars.length ≤ 1048576 → left n chars = right n chars)
+    (s : Reader) (limit : s.bytes.length ≤ 1048576) (b : UInt8) :
+    byteStep left s b = byteStep right s b ∧ (byteStep left s b).bytes.length ≤ 1048576 := by
+  unfold byteStep
+  dsimp only
+  split
+  · exact ⟨rfl,limit⟩
+  split
+  · exact ⟨rfl,limit⟩
+  split
+  · exact finite_dispatch left right agree _ limit
+  split
+  · exact ⟨rfl,limit⟩
+  · refine ⟨rfl,?_⟩
+    change (b :: s.bytes).length ≤ 1048576
+    rw [List.length_cons]
+    omega
+
+/-- Reader equality only needs handler equality on lines within the transport limit. -/
+theorem bounded_stream (left right : Handler)
+    (agree : ∀ n chars, chars.length ≤ 1048576 → left n chars = right n chars)
+    (chunks : List (List UInt8)) :
+    readStream left chunks = readStream right chunks := by
+  have same (s : Reader) (limit : s.bytes.length ≤ 1048576) (bytes : List UInt8) :
+      close left (feed left s bytes) = close right (feed right s bytes) := by
+    induction bytes generalizing s with
+    | nil =>
+      change close left s = close right s
+      unfold close
+      rw [(finite_dispatch left right agree s limit).1]
+    | cons b rest ih =>
+      obtain ⟨step,ok⟩ := finite_step left right agree s limit b
+      change close left (feed left (byteStep left s b) rest) =
+        close right (feed right (byteStep right s b) rest)
+      rw [← step,ih _ ok]
+  unfold readStream
+  rw [read_chunks,read_chunks]
+  exact same _ (by decide) _
+
+/-- The two handlers would return different statuses outside the reachable length range. -/
+private theorem bounded_stream_witness :
+    readStream (fun _ _ => .inr [10]) [[65,10],[66]] =
+      readStream (fun _ cs => if cs.length ≤ 1048576 then .inr [10] else .inl [10]) [[65,10],[66]] :=
+  bounded_stream _ _ (by intro n cs bound; simp [bound]) _
+
+/-- Stream equality requires agreement only for well-formed objects within the actual input domain.
+The two transport partitions, the decoder and the downstream functions can all differ. -/
+theorem recorded_domain (reader : SavedReader) (left right : RequestContent)
+    (agree : ∀ line version name fields, wireDomain (.object fields) = true →
+      left line version name (.object fields) = right line version name (.object fields))
+    (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) :
+    recordedRun reader left chunks = recordedRun .spec right parts := by
+  rw [recorded_run reader left chunks parts bytes]
+  unfold recordedRun
+  apply bounded_stream
+  intro line chars bound
+  unfold send
+  rw [domain_answers _ _ (request_domain (recordedChecks .spec) left right agree) line chars bound]
+
+/-- A common handler that returns an identifier without a redundant bounds check. -/
+private def domainName : RequestContent := fun _ _ name _ => .inr name
+
+/-- An unreachable rejection outside the domain cannot alter a valid response or the following error. -/
+private theorem recorded_domain_witness :
+    recordedRun .ocaml (fun _ _ name value => if wireDomain value then .inr name else .inl name)
+        [invalidBlock,[255]] =
+      recordedRun .spec domainName [invalidBlock ++ [255]] :=
+  recorded_domain .ocaml _ _ (by intro n v i fields ok; simp [domainName,ok]) _ _ (by simp)
+
 end Jlreq.Wire

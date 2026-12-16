@@ -98,6 +98,12 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn request_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("string_length", "parse_json"),
+        ("bounded_json", "parse_json"),
+        ("field_domain", "request_header"),
+        ("item_domain", "parse_json"),
+        ("bounded_stream", "run_stream"),
+        ("recorded_domain", "run_stream"),
         ("haskell_boundary", "validate_input_clusters"),
         ("racket_boundary", "validate_input_clusters"),
         ("ocaml_boundary", "validate_input_clusters"),
@@ -6946,11 +6952,22 @@ pub(super) fn json_report(source: &str) -> Result<String, Error> {
 fn decoded_keys(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     let code = json_program(required(tree, JSON)?)?;
     model.check(JSON_READER_MODEL)?;
+    model.check(DECODED_DOMAIN)?;
     model.check(JSON_CHECKS)?;
     model.check(&code.order())?;
     model.check(&NUMBERS.replace("LIMIT", code.limit))?;
     model.check(&KEYS.replace("MATCHED", code.matched))
 }
+
+const DECODED_DOMAIN: &str = r"def boundedDatum : JsonDatum → Bool
+  | .text chars => decide ((String.ofList chars).utf8ByteSize ≤ 4194304)
+  | .number n => decide (-9223372036854775808 ≤ n ∧ n < 9223372036854775808)
+  | .object fields => (fields.map fun field => boundedDatum field.2).all id
+  | .array items => (items.map boundedDatum).all id
+  | _ => true
+
+def wireDomain (value : JsonDatum) : Bool :=
+  boundedDatum value && uniqueKeys value && integerValues value";
 
 const JSON_READER_MODEL: &str = r#"def optionalDigits (retry : Bool) (input : List Char) (attempt : Option (Bool × List Char)) :
     Option (Bool × List Char) :=
