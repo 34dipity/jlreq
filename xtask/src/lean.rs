@@ -6189,6 +6189,103 @@ mod tests {
     }
 
     #[test]
+    fn table_admission_checks_the_first_fragment_and_reports_the_first_registration() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/pipeline/composition/pagination.rs",
+                &[
+                    (
+                        "self.validate_page_plan(paragraphs, plan)?;",
+                        "self.validate_page_plan(paragraphs, plan).ok();",
+                    ),
+                    (
+                        "plan.inline_heading(i).is_none() && plan.endnote(i).is_none()",
+                        "plan.inline_heading(i).is_none() || plan.endnote(i).is_none()",
+                    ),
+                    (
+                        "plan.check_notes(source)?;",
+                        "plan.check_notes(source).ok();",
+                    ),
+                    (
+                        "self.unplaced_table = Some(id);\n            error",
+                        "self.unplaced_table = Some(0);\n            error",
+                    ),
+                    (
+                        "pub const fn unplaced_table(&self) -> Option<usize> {\n        self.unplaced_table",
+                        "pub const fn unplaced_table(&self) -> Option<usize> {\n        self.unplaced",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/tables.rs",
+                &[
+                    ("id: self.tables.len()", "id: 0"),
+                    (".min_by_key(|(id, _)| *id)", ".max_by_key(|(id, _)| *id)"),
+                    (
+                        "if self.heading(block).is_some()",
+                        "if self.heading(block).is_none()",
+                    ),
+                    (
+                        "table.rows.iter().any(|&row| row > limit)",
+                        "table.rows.iter().any(|&row| row >= limit)",
+                    ),
+                    (
+                        ".fragment(PageCursor::new(self.grid, mode), 0, limit)",
+                        ".fragment(PageCursor::new(self.grid, mode), 1, limit)",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                &[
+                    (
+                        "(mode != WritingMode::HorizontalTb) != note.side",
+                        "(mode != WritingMode::HorizontalTb) == note.side",
+                    ),
+                    (
+                        "!note.lines.iter().all(|line| line.fits_column(self.grid))",
+                        "!note.lines.iter().any(|line| line.fits_column(self.grid))",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/cursor/table.rs",
+                &[
+                    ("&& self.inline <= limit", "&& self.inline < limit"),
+                    (
+                        "free = reserve(free, self.caption)?;",
+                        "free = reserve(free, self.header)?;",
+                    ),
+                    (
+                        "let header = self.includes_header(start == 0",
+                        "let header = self.includes_header(start != 0",
+                    ),
+                    ("if row > free {", "if row >= free {"),
+                    (
+                        "(count != 0).then_some((count, free))",
+                        "(count == 0).then_some((count, free))",
+                    ),
+                    ("if self.slot == 0_i32 {", "if self.slot != 0_i32 {"),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/cursor.rs",
+                &[(
+                    "ordinal: 0,\n            slot: 0,",
+                    "ordinal: 0,\n            slot: 1,",
+                )],
+            ),
+            (
+                "crates/jlreq-core/src/axis.rs",
+                &[(
+                    "last.checked_div(step)?.checked_add(1)?",
+                    "last.checked_div(step)?.checked_add(2)?",
+                )],
+            ),
+        ]);
+    }
+
+    #[test]
     fn note_capacity_reserves_the_ceiling_gap_and_selects_the_first_overflow() {
         wire_rejects(&[
             (
