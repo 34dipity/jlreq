@@ -1339,6 +1339,7 @@ module Reader = struct
       | Label_edge of Path.t * string
       | Default_value of form * form
       | Field_title of form * form
+      | Cluster_title of form
       | Column_limit of form * form * bool option ref
       | Negation of form * bool option ref
       | Recursion of string * form list * form * form
@@ -1586,6 +1587,12 @@ module Reader = struct
       | Default_value (arg,fallback),Texp_apply ({exp_desc=Texp_ident (path,_,_);_},
           [(Nolabel,Arg item);(Labelled "default",Arg initial)]) when resolved path ["Stdlib";"Option";"value"] ->
           visit arg item; visit fallback initial
+      | Cluster_title ordinal,_ ->
+          (match application ["Stdlib";"Printf";"sprintf"] actual with
+          | [{exp_desc=Texp_construct (_,ctor,[fmt;literal]);_};arg] when ctor.cstr_name = "Format" ->
+              check (constant_string literal = "cluster %d" && format_text fmt = "cluster %d");
+              visit ordinal arg
+          | _ -> refuse "reader cluster title differs")
       | Field_title (kind,key),_ ->
           (match application ["Stdlib";"Printf";"sprintf"] actual with
           | [{exp_desc=Texp_construct (_,ctor,[fmt;literal]);_};a;b] when ctor.cstr_name = "Format" ->
@@ -3221,6 +3228,57 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           read ctx (("profile",variable key) :: ("overrides",variable items) :: env) complete body
       | _ -> refuse "unexpected style parameters"
 
+    (** Each scalar belongs to one nonempty slice with the supplied size and frame. *)
+    let normalization ctx =
+      let info = annotation (page_module "Normalize") "engines/ocaml/lib/normalize.ml" in
+      let definitions = native_bindings info in
+      let names = ["check_size";"check_measurements";"check_indivisible"] in
+      let env = ("fail",diagnostic_helper info definitions) :: bindings_for definitions names in
+      let verify = inspect {ctx with datum = model_path "frame"} env definitions in
+      let text = Name "text" and cluster = Name "cluster" and size = Name "size" and what = Name "what" in
+      let shaped key = Project (model_path "shaped_text",key,text) in
+      let item key = Project (model_path "cluster",key,cluster) in
+      let invert value = Standard (["not"],[value]) in
+      let i32 value = Exposed (exported (page_module "Num") "is_i32",[value]) in
+      let inline = Project (model_path "size","inline",size) and block = Project (model_path "size","block",size) in
+      let small value = binary "<=" value (Number 0) in
+      let positive = when_ (binary "||" (small inline) (small block)) (Syntax_error [what;inline;block]) in
+      let fits = when_ (invert (both (i32 inline) (i32 block))) (Syntax_error [what]) in
+      verify "check_size" (Closure ([what;size],positive >> fits));
+      let model key = Exposed (exported (page_module "Model") key,[text;cluster]) in
+      let fixed = binary "<>" (model "cluster_frame") (Tag ("Proportional",[])) in
+      let first = Name "first" and second = Name "second" in
+      let pair = Exposed (exported (page_module "Spec") "is_pair",[first;second]) in
+      let reject = Failure_text
+        "input.cluster-covers-multiple-keys: a non-proportional shaped cluster may cover only one Appendix A key" in
+      let chars = Exposed (exported utf8 "scalars",[Name "piece"]) in
+      let check = Cases (chars,[
+        case (Patterns [empty;entries [Any] empty]) unit;
+        guard (entries [first;second] empty) (both fixed pair) unit;
+        case (entries [Any;Any] Any) (when_ fixed reject)]) in
+      verify "check_indivisible" (Closure ([text;cluster],Let ("piece",model "cluster_piece",check)));
+      let source = shaped "source" and clusters = shaped "clusters" in
+      let ordinal = Name "ordinal" and cursor = Name "cursor" and length = Name "length" in
+      let offset = Standard (["!"],[cursor]) in
+      let start = item "first" and stop = item "last" and advance = item "advance" in
+      let edge pos = Exposed (exported utf8 "is_boundary",[source;pos]) in
+      let fail test args = when_ test (Syntax_error (ordinal :: args)) in
+      let override = Cases (item "size_override",[
+        case (some size) (Local ("check_size",[Cluster_title ordinal;size]));case none unit]) in
+      let visit = List.fold_right ( >> ) [
+        fail (binary "<>" start offset) [start;offset];
+        fail (binary "<=" stop start) [];fail (binary ">" stop length) [stop;length];
+        fail (invert (edge start)) [start];fail (invert (edge stop)) [stop];
+        fail (less advance (Number 0)) [advance];fail (invert (i32 advance)) [];override]
+        (binary ":=" cursor stop) in
+      let scan = Standard (["Array";"iteri"],[Closure ([ordinal;cluster],visit);clusters]) in
+      let complete = when_ (binary "<>" offset length) (Syntax_error [offset;length]) in
+      let bounds = note_lets ["length",string_length source;"cursor",Standard (["ref"],[Number 0])] (scan >> complete) in
+      let valid = Standard (["ignore"],[Exposed (exported utf8 "length",[source])]) in
+      verify "check_measurements" (Closure ([text],valid >> (Local ("check_size",[Text "the text";shaped "size"]) >> bounds)));
+      let keys = Standard (["Array";"iter"],[Local ("check_indivisible",[text]);clusters]) in
+      verify "check" (Closure ([text],Local ("check_measurements",[text]) >> keys))
+
     let style_values ctx =
       let info = annotation (page_module "Style") "engines/ocaml/lib/style.ml" in
       let definitions = native_bindings info in
@@ -3270,6 +3328,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       annotation_reader ctx env definitions;
       break_reader ctx env definitions;
       tab_stop_reader ctx env definitions;
+      normalization ctx;
       style_values ctx;
       style_reader ctx env definitions;
       verify "construct_of_json" [Name "value"] construct_body;

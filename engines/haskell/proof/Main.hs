@@ -778,6 +778,42 @@ layoutBoundaries group = do
       expectRead "layout boundaries" body (Primitive (qualified (getName consDataCon)) [Decimal "0",offsets])
     _ -> Left "layout boundaries must use one shaped text"
 
+-- | Resolve the count and the table lookup against the same slice at every position.
+clusterAdmission :: HsGroup GhcRn -> Either String ()
+clusterAdmission group = do
+  (args,guard) <- functionBodyNamed group "Protocol.clusterKeyAdmitted" 3
+  case args of
+    [frame,count,listed] -> do
+      let width n = pageEq (variable count) (Decimal n)
+          flexible = pageEq (variable frame) (modelTerm "Proportional" [])
+          pair = pageBoth (width "2") (variable listed)
+      expectRead "cluster key alternatives" guard
+        (comparisonTerm "||" [flexible,comparisonTerm "||" [width "1",pair]])
+    _ -> Left "unexpected key parameters"
+  (inputs,body,local) <- localReader group "validateShaped"
+  helpers <- parserBindings local
+  (source,params,prepare) <- parserHelper helpers "source"
+  (callback,items,check) <- parserHelper helpers "validateKey"
+  case (inputs,items,readerStatements body,readerStatements check) of
+    ([input],[cluster],[LastStmt _ run _ _],[LetStmt _ slice,LastStmt _ result _ _])
+      | null params && length helpers == 2 -> do
+        let field name = modelTerm name [variable input]
+            member name = modelTerm name [variable cluster]
+        expectRead "prepared cluster source" prepare (Primitive "Normalize.prepareSource" [field "shapedSource"])
+        expectRead "complete key traversal" run
+          (Primitive "GHC.Internal.Data.Foldable.mapM_" [variable callback,field "shapedClusters"])
+        pieces <- parserBindings slice
+        (piece,parameters,rhs) <- parserHelper pieces "piece"
+        unless (null parameters && length pieces == 1) (Left "unexpected cluster slice helpers")
+        expectRead "cluster slice" rhs (Primitive "Normalize.preparedSlice" [variable source,member "clusterRange"])
+        let frame = Primitive "GHC.Internal.Data.Maybe.fromMaybe" [field "shapedFrame",member "clusterFrame"]
+            count = Primitive "GHC.Internal.Real.toInteger" [Primitive "Data.Text.length" [variable piece]]
+            listed = Primitive "Data.Map.Internal.member" [variable piece,Primitive "Spec.listings" []]
+            allowed = protocolTerm "clusterKeyAdmitted" [frame,count,listed]
+            failure = "input.cluster-covers-multiple-keys: a non-proportional shaped cluster may cover only one Appendix A key"
+        expectRead "cluster key rejection" result (protocolTerm "ensure" [allowed,Message failure])
+    _ -> Left "unexpected key traversal"
+
 -- | Keep the ranges and scalar positions separate throughout the zip and both sums.
 clusterCoverage :: HsGroup GhcRn -> Either String ()
 clusterCoverage group = do
@@ -1447,6 +1483,7 @@ jsonChecks mode group = do
   documentInputs group
   blockInput group
   clusterCoverage group
+  clusterAdmission group
   layoutBoundaries group
   clusterReader group
   constructReader group

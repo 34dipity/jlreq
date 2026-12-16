@@ -6129,6 +6129,102 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.cluster_piece"
+module = "Jlreq.Wire.Paragraph"
+statement = "(chars : List Char) (a b : Nat) (ordered : a < b) (left : a ∈ haskellEdges chars) (right : b ∈ haskellEdges chars) : (clusterPiece chars (a,b)).utf8Encode = chars.utf8Encode.extract a b ∧ clusterPiece chars (a,b) ≠ []"
+type = "∀ (chars : List.{0} Char) (a b : Nat) (ordered : @LT.lt.{0} Nat instLTNat a b) (left : @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (Jlreq.Wire.haskellEdges chars) a) (right : @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (Jlreq.Wire.haskellEdges chars) b), And (@Eq.{1} ByteArray (List.utf8Encode (Jlreq.Wire.clusterPiece chars (@Prod.mk.{0, 0} Nat Nat a b))) (ByteArray.extract (List.utf8Encode chars) a b)) (@Ne.{1} (List.{0} Char) (Jlreq.Wire.clusterPiece chars (@Prod.mk.{0, 0} Nat Nat a b)) (@List.nil.{0} Char))"
+model = "Jlreq.Wire.clusterPiece"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.cluster_piece_witness"
+rust = "validate_clusters"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.key_pieces"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (chars : List Char) (spans : List (Nat × Nat)) (covered : sourceCoverage reader chars spans = true) : (keyPieces chars spans).flatten = chars ∧ (keyPieces chars spans).all (fun piece => !piece.isEmpty) = true"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (chars : List.{0} Char) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (covered : @Eq.{1} Bool (Jlreq.Wire.sourceCoverage reader chars spans) Bool.true), And (@Eq.{1} (List.{0} Char) (@List.flatten.{0} Char (Jlreq.Wire.keyPieces chars spans)) chars) (@Eq.{1} Bool (@List.all.{0} (List.{0} Char) (Jlreq.Wire.keyPieces chars spans) fun (piece : List.{0} Char) => Bool.not (@List.isEmpty.{0} Char piece)) Bool.true)"
+model = "Jlreq.Wire.keyPieces"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.key_pieces_witness"
+rust = "validate_clusters"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.effective_frame"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (value item : JsonDatum) (valid : frameOverride item = true) : effectiveFrame reader value item = effectiveFrame .spec value item"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value item : Jlreq.Wire.JsonDatum) (valid : @Eq.{1} Bool (Jlreq.Wire.frameOverride item) Bool.true), @Eq.{1} (Option.{0} String) (Jlreq.Wire.effectiveFrame reader value item) (Jlreq.Wire.effectiveFrame Jlreq.Wire.SavedReader.spec value item)"
+model = "Jlreq.Wire.effectiveFrame"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.effective_frame_witness"
+rust = "parse_shaped_text"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.key_permitted"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (flexible : Bool) (piece : List Char) (nonempty : piece ≠ []) : keyPermitted reader keys flexible piece = keyPermitted .spec keys flexible piece"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (flexible : Bool) (piece : List.{0} Char) (nonempty : @Ne.{1} (List.{0} Char) piece (@List.nil.{0} Char)), @Eq.{1} Bool (Jlreq.Wire.keyPermitted reader keys flexible piece) (Jlreq.Wire.keyPermitted Jlreq.Wire.SavedReader.spec keys flexible piece)"
+model = "Jlreq.Wire.keyPermitted"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.key_permitted_witness"
+rust = "covers_multiple_keys"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.input_spans"
+module = "Jlreq.Wire.Paragraph"
+statement = "(value : JsonDatum) (ok : measuredSlices value = true) : sourceCoverage .spec (inputChars value) (inputSpans value) = true ∧ (measuredItems value).all (clusterFields .spec (String.ofList (inputChars value)).utf8ByteSize) = true"
+type = "∀ (value : Jlreq.Wire.JsonDatum) (ok : @Eq.{1} Bool (Jlreq.Wire.measuredSlices value) Bool.true), And (@Eq.{1} Bool (Jlreq.Wire.sourceCoverage Jlreq.Wire.SavedReader.spec (Jlreq.Wire.inputChars value) (Jlreq.Wire.inputSpans value)) Bool.true) (@Eq.{1} Bool (@List.all.{0} Jlreq.Wire.JsonDatum (Jlreq.Wire.measuredItems value) (Jlreq.Wire.clusterFields Jlreq.Wire.SavedReader.spec (String.utf8ByteSize (String.ofList (Jlreq.Wire.inputChars value))))) Bool.true)"
+model = "Jlreq.Wire.inputSpans"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.input_spans_witness"
+rust = "parse_shaped_text"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.measured_key"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (value item : JsonDatum) (ok : measuredSlices value = true) (member : item ∈ measuredItems value) : measuredKey reader keys value item = measuredKey .spec keys value item"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (value item : Jlreq.Wire.JsonDatum) (ok : @Eq.{1} Bool (Jlreq.Wire.measuredSlices value) Bool.true) (member : @Membership.mem.{0, 0} Jlreq.Wire.JsonDatum (List.{0} Jlreq.Wire.JsonDatum) (@List.instMembership.{0} Jlreq.Wire.JsonDatum) (Jlreq.Wire.measuredItems value) item), @Eq.{1} Bool (Jlreq.Wire.measuredKey reader keys value item) (Jlreq.Wire.measuredKey Jlreq.Wire.SavedReader.spec keys value item)"
+model = "Jlreq.Wire.measuredKey"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.measured_key_witness"
+rust = "validate_clusters"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.key_issue"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) (ok : measuredSlices value = true) : keyIssue reader keys value = keyIssue .spec keys value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (value : Jlreq.Wire.JsonDatum) (ok : @Eq.{1} Bool (Jlreq.Wire.measuredSlices value) Bool.true), @Eq.{1} (Option.{0} String) (Jlreq.Wire.keyIssue reader keys value) (Jlreq.Wire.keyIssue Jlreq.Wire.SavedReader.spec keys value)"
+model = "Jlreq.Wire.keyIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.key_issue_witness"
+rust = "validate_clusters"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.text_edge"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) (ok : measuredSlices value = true) : textEdge reader keys value = textEdge .spec keys value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (value : Jlreq.Wire.JsonDatum) (ok : @Eq.{1} Bool (Jlreq.Wire.measuredSlices value) Bool.true), @Eq.{1} (Nat → Bool) (Jlreq.Wire.textEdge reader keys value) (Jlreq.Wire.textEdge Jlreq.Wire.SavedReader.spec keys value)"
+model = "Jlreq.Wire.textEdge"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.text_edge_witness"
+rust = "cluster_boundary"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

@@ -1205,4 +1205,286 @@ private theorem assigned_pairs_witness :
       (assignedRun .racket (fun _ => blockMarker) [[],badStyle,[]]) :=
   assigned_pairs (fun _ => blockMarker) [badStyle] [[],badStyle] [badStyle,[]] [[],badStyle,[]] (by simp) (by simp) (by simp)
 
+/-- Decode exactly the half-open byte interval supplied by a measured cluster. -/
+def clusterPiece (chars : List Char) (span : Nat × Nat) : List Char :=
+  (decode ((String.ofList chars).toByteArray.extract span.1 span.2)).getD []
+
+/-- Neither replacement characters nor changes of normalization occur at legal boundaries. -/
+theorem cluster_piece (chars : List Char) (a b : Nat) (ordered : a < b)
+    (left : a ∈ haskellEdges chars) (right : b ∈ haskellEdges chars) :
+    (clusterPiece chars (a,b)).utf8Encode = chars.utf8Encode.extract a b ∧
+      clusterPiece chars (a,b) ≠ [] := by
+  have valid : ∀ i ∈ haskellEdges chars, String.Pos.Raw.IsValid (String.ofList chars) ⟨i⟩ := by
+    intro i h
+    apply String.Pos.Raw.isValid_eq_true_iff.mp
+    rw [← rustBoundary,← haskell_boundary]
+    exact List.contains_iff_mem.mpr h
+  have last := valid b right
+  have bound : b ≤ (String.ofList chars).utf8ByteSize := last.le_utf8ByteSize
+  have encoded := (String.Pos.Raw.isValidUTF8_extract_iff (s := String.ofList chars) ⟨a⟩ ⟨b⟩
+    (String.Pos.Raw.le_iff.mpr (Nat.le_of_lt ordered)) (String.Pos.Raw.le_iff.mpr bound)).mpr (.inr ⟨valid a left,last⟩)
+  rw [String.toByteArray_ofList] at encoded
+  obtain ⟨cs,e⟩ := encoded
+  have h := e.symm
+  have ok := (decode_exact (chars.utf8Encode.extract a b) cs).mpr h
+  change cs.utf8Encode = chars.utf8Encode.extract a b at h
+  simp only [clusterPiece,String.toByteArray_ofList,ok,Option.getD_some]
+  refine ⟨h,?_⟩
+  rintro rfl
+  rw [List.utf8Encode_nil,eq_comm,ByteArray.extract_eq_empty_iff] at h
+  rw [← String.size_toByteArray,String.toByteArray_ofList] at bound
+  omega
+
+/-- A supplementary scalar next to a two-byte scalar occupies exactly four bytes. -/
+private theorem cluster_piece_witness :
+    (clusterPiece ['Ā','𠮟'] (2,6)).utf8Encode = ['Ā','𠮟'].utf8Encode.extract 2 6 ∧
+      clusterPiece ['Ā','𠮟'] (2,6) ≠ [] :=
+  cluster_piece _ _ _ (by decide) (by decide +kernel) (by decide +kernel)
+
+/-- Joining the remaining slices yields precisely the bytes from the cursor onwards. -/
+private theorem joined_pieces (chars : List Char) (cursor : Nat) (spans : List (Nat × Nat))
+    (ok : clusterCoverage (haskellEdges chars) chars.utf8Encode.size cursor spans = true) :
+    (spans.flatMap (clusterPiece chars)).utf8Encode =
+      chars.utf8Encode.extract cursor chars.utf8Encode.size := by
+  induction spans generalizing cursor with
+  | nil =>
+    simp only [clusterCoverage,beq_iff_eq] at ok
+    simp [ok]
+  | cons span rest ih =>
+    rcases span with ⟨a,b⟩
+    simp only [clusterCoverage] at ok
+    split at ok
+    · contradiction
+    split at ok
+    · contradiction
+    split at ok
+    · contradiction
+    rename_i ab limits edges
+    simp at edges limits
+    obtain ⟨rfl,bound⟩ := limits
+    have ordered : a < b := by omega
+    rw [List.flatMap_cons,List.utf8Encode_append,(cluster_piece chars a b ordered edges.1 edges.2).1,
+      ih b ok,ByteArray.extract_append_extract,Nat.min_eq_left (Nat.le_of_lt ordered),Nat.max_eq_right bound]
+
+/-- Keep each cluster in source order, even if it contains more than one scalar. -/
+def keyPieces (chars : List Char) (spans : List (Nat × Nat)) : List (List Char) :=
+  spans.map (clusterPiece chars)
+
+/-- Accepted partitions preserve the complete scalar sequence and contain no empty pieces. -/
+theorem key_pieces (reader : SavedReader) (chars : List Char) (spans : List (Nat × Nat))
+    (covered : sourceCoverage reader chars spans = true) :
+    (keyPieces chars spans).flatten = chars ∧
+      (keyPieces chars spans).all (fun piece => !piece.isEmpty) = true := by
+  rw [source_coverage reader] at covered
+  change clusterCoverage (haskellEdges chars) (String.ofList chars).utf8ByteSize 0 spans = true at covered
+  rw [← String.size_toByteArray,String.toByteArray_ofList] at covered
+  constructor
+  · apply String.ofList_inj.mp
+    apply String.toByteArray_inj.mp
+    rw [String.toByteArray_ofList,String.toByteArray_ofList]
+    change (spans.flatMap (clusterPiece chars)).utf8Encode = _
+    rw [joined_pieces chars 0 spans covered,ByteArray.extract_zero_size]
+  · apply List.all_eq_true.mpr
+    intro piece h
+    obtain ⟨⟨a,b⟩,mem,rfl⟩ := List.mem_map.mp h
+    have all := (cluster_partition _ _ _ _ covered).2
+    have info := of_decide_eq_true (List.all_eq_true.mp all _ mem)
+    have ne := (cluster_piece chars a b info.2.1 info.2.2.2.1 info.2.2.2.2).2
+    simpa using ne
+
+/-- A multi-scalar piece can precede a distinct final cluster. -/
+private theorem key_pieces_witness :
+    (keyPieces ['a','b','z'] [(0,2),(2,3)]).flatten = ['a','b','z'] ∧
+      (keyPieces ['a','b','z'] [(0,2),(2,3)]).all (fun piece => !piece.isEmpty) = true :=
+  key_pieces .haskell _ _ (by decide +kernel)
+
+/-- Rust converts a present override to a string before consulting the enclosing frame. -/
+def effectiveFrame (reader : SavedReader) (paragraph cluster : JsonDatum) : Option String :=
+  let fallback := ruleString (noteField "frame" paragraph)
+  let own := noteMember "frame" cluster
+  match reader with
+  | .rust => (own >>= ruleString).orElse fun _ => fallback
+  | .haskell => ruleString (own.getD (noteField "frame" paragraph))
+  | .ocaml | .racket | .spec =>
+    match own with
+    | some frame => ruleString frame
+    | none => fallback
+
+/-- An explicit override must name one of the three supported frames. -/
+def frameOverride (item : JsonDatum) : Bool :=
+  inputOverride (savedFrame .spec) item "frame"
+
+/-- Malformed overrides cannot trigger fallback once the measured fields have passed. -/
+theorem effective_frame (reader : SavedReader) (value item : JsonDatum)
+    (valid : frameOverride item = true) :
+    effectiveFrame reader value item = effectiveFrame .spec value item := by
+  unfold effectiveFrame
+  unfold frameOverride inputOverride at valid
+  cases h : noteMember "frame" item with
+  | none => cases reader <;> rfl
+  | some frame =>
+    rw [h] at valid
+    cases frame <;> try contradiction
+    cases reader <;> rfl
+
+/-- A proportional override wins over the full-em default. -/
+private theorem effective_frame_witness :
+    effectiveFrame .rust emptyAnnotation (.object [("frame".toList,.text "proportional".toList)]) =
+      effectiveFrame .spec emptyAnnotation (.object [("frame".toList,.text "proportional".toList)]) :=
+  effective_frame .rust _ _ (by decide +kernel)
+
+/-- The table lookup uses scalar order and consumes the entire candidate key. -/
+def listedPair (keys : List (Nat × Nat)) : List Char → Bool
+  | [a,b] => keys.contains (a.toNat,b.toNat)
+  | _ => false
+
+/-- Distinguish a third iterator result from a failed pair lookup and a missing second scalar. -/
+def keyPermitted (reader : SavedReader) (keys : List (Nat × Nat)) (flexible : Bool)
+    (piece : List Char) : Bool :=
+  match reader with
+  | .rust =>
+    match piece with
+    | first :: second :: rest => !(!flexible && (!rest.isEmpty || !keys.contains (first.toNat,second.toNat)))
+    | _ => true
+  | .haskell => flexible || piece.length == 1 || piece.length == 2 && listedPair keys piece
+  | .ocaml =>
+    match piece with
+    | [] | [_] => true
+    | [first,second] => (!flexible && keys.contains (first.toNat,second.toNat)) || flexible
+    | _ => flexible
+  | .racket =>
+    let codes := piece.map Char.toNat
+    !(!flexible && codes.length > 1 && !(codes.length == 2 && listedPair keys piece))
+  | .spec => flexible || piece.length == 1 || listedPair keys piece
+
+/-- The readers agree on every nonempty slice, including arbitrary proportional ligatures. -/
+theorem key_permitted (reader : SavedReader) (keys : List (Nat × Nat)) (flexible : Bool)
+    (piece : List Char) (nonempty : piece ≠ []) :
+    keyPermitted reader keys flexible piece = keyPermitted .spec keys flexible piece := by
+  rcases piece with _|⟨a,_|⟨b,_|⟨c,rest⟩⟩⟩
+  · contradiction
+  all_goals cases reader <;> cases flexible <;> simp [keyPermitted,listedPair]
+
+/-- The first two scalars being listed cannot license a third scalar in a fixed frame. -/
+private theorem key_permitted_witness :
+    keyPermitted .rust [(741,745)] false ['˥','˩','a'] = keyPermitted .spec [(741,745)] false ['˥','˩','a'] :=
+  key_permitted _ _ _ _ (by decide)
+
+/-- Keep only array members and preserve their original order. -/
+def inputItems (value : JsonDatum) (name : String) : List JsonDatum :=
+  match noteField name value with
+  | .array items => items
+  | _ => []
+
+/-- The engine receives an already checked ordered sequence of cluster records. -/
+def measuredSlices (value : JsonDatum) : Bool :=
+  inputClusters .spec (inputChars value) (noteField "clusters" value)
+
+/-- Project the original array without sorting its entries. -/
+def measuredItems (value : JsonDatum) : List JsonDatum :=
+  inputItems value "clusters"
+
+/-- Reuse the exact offsets of the validated records for cluster and annotation checks. -/
+def inputSpans (value : JsonDatum) : List (Nat × Nat) :=
+  (measuredItems value).map noteInterval
+
+/-- The size and both endpoints derive from the same input. -/
+theorem input_spans (value : JsonDatum) (ok : measuredSlices value = true) :
+    sourceCoverage .spec (inputChars value) (inputSpans value) = true ∧
+      (measuredItems value).all (clusterFields .spec (String.ofList (inputChars value)).utf8ByteSize) = true := by
+  unfold measuredSlices at ok
+  unfold inputSpans measuredItems inputItems
+  cases h : noteField "clusters" value <;> rw [h] at ok <;> try contradiction
+  exact Bool.and_eq_true_iff.mp ok
+
+/-- Empty annotations have no intervals. -/
+private theorem input_spans_witness :
+    sourceCoverage .spec (inputChars emptyAnnotation) (inputSpans emptyAnnotation) = true ∧
+      (measuredItems emptyAnnotation).all
+        (clusterFields .spec (String.ofList (inputChars emptyAnnotation)).utf8ByteSize) = true :=
+  input_spans _ (by decide +kernel)
+
+/-- Check a single measured item while retaining its actual enclosing paragraph or annotation. -/
+def measuredKey (reader : SavedReader) (keys : List (Nat × Nat)) (value item : JsonDatum) : Bool :=
+  keyPermitted reader keys (effectiveFrame reader value item == some "proportional")
+    (clusterPiece (inputChars value) (noteInterval item))
+
+/-- Both the override check and the nonempty slice premise follow from measurement alone. -/
+theorem measured_key (reader : SavedReader) (keys : List (Nat × Nat)) (value item : JsonDatum)
+    (ok : measuredSlices value = true) (member : item ∈ measuredItems value) :
+    measuredKey reader keys value item = measuredKey .spec keys value item := by
+  obtain ⟨coverage,fields⟩ := input_spans value ok
+  have checked := List.all_eq_true.mp fields item member
+  simp only [clusterFields,Bool.and_eq_true] at checked
+  have valid : frameOverride item = true := checked.1.2
+  have pieces := (key_pieces .spec _ _ coverage).2
+  have h : noteInterval item ∈ inputSpans value := List.mem_map_of_mem member
+  have nonempty : clusterPiece (inputChars value) (noteInterval item) ≠ [] := by
+    simpa using List.all_eq_true.mp pieces _ (List.mem_map_of_mem h)
+  unfold measuredKey
+  rw [effective_frame reader _ _ valid,key_permitted reader _ _ _ nonempty]
+
+/-- Two separately measured tones may form a single key across their shared endpoint. -/
+private def toneInput : JsonDatum :=
+  .object [("source".toList,.text ['˥','˩']),("frame".toList,.text "full-em".toList),
+    ("clusters".toList,.array [
+      .object [("range".toList,.array [.number 0,.number 2]),("advance".toList,.number 4)],
+      .object [("range".toList,.array [.number 2,.number 4]),("advance".toList,.number 4)]])]
+
+/-- Read the second tone from its own nonzero byte position. -/
+private theorem measured_key_witness :
+    measuredKey .racket [(741,745)] toneInput
+        (.object [("range".toList,.array [.number 2,.number 4]),("advance".toList,.number 4)]) =
+      measuredKey .spec [(741,745)] toneInput
+        (.object [("range".toList,.array [.number 2,.number 4]),("advance".toList,.number 4)]) :=
+  measured_key .racket _ _ _ (by decide +kernel) (.tail _ (.head _))
+
+/-- An invalid cluster ends the stream with the same diagnostic for every offending interval. -/
+def keyIssue (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) : Option String :=
+  if (measuredItems value).all (measuredKey reader keys value) then none
+  else some "input.cluster-covers-multiple-keys: a non-proportional shaped cluster may cover only one Appendix A key"
+
+/-- Validate every item in the supplied order, including all the annotation clusters. -/
+theorem key_issue (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum)
+    (ok : measuredSlices value = true) :
+    keyIssue reader keys value = keyIssue .spec keys value := by
+  have equal : (measuredItems value).all (measuredKey reader keys value) =
+      (measuredItems value).all (measuredKey .spec keys value) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [List.all_eq_true]
+    constructor <;> intro all item h <;> specialize all item h
+    · rwa [← measured_key reader _ _ _ ok h]
+    · rwa [measured_key reader _ _ _ ok h]
+  unfold keyIssue
+  rw [equal]
+
+/-- Each tone passes the singleton test. -/
+private theorem key_issue_witness :
+    keyIssue .ocaml [(741,745)] toneInput = keyIssue .spec [(741,745)] toneInput :=
+  key_issue .ocaml _ _ (by decide +kernel)
+
+/-- Filter the actual byte endpoints using their immediately adjacent slices. -/
+def textEdge (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) : Nat → Bool :=
+  let chars := inputChars value
+  let spans := inputSpans value
+  layoutEdge reader keys (keyPieces chars spans) spans (String.ofList chars).utf8ByteSize
+
+/-- No external list of pieces or precomputed edge flags is required. -/
+theorem text_edge (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum)
+    (ok : measuredSlices value = true) :
+    textEdge reader keys value = textEdge .spec keys value := by
+  funext offset
+  exact layout_edge reader keys _ (haskellEdges (inputChars value)) _ _ offset (input_spans _ ok).1
+    (by simp [keyPieces])
+
+/-- A measured endpoint may still be internal to a key. -/
+private theorem text_edge_witness :
+    textEdge .haskell [(741,745)] toneInput = textEdge .spec [(741,745)] toneInput :=
+  text_edge .haskell _ _ (by decide +kernel)
+
+/-- Removing the ordered pair restores the byte position between the two measured tones. -/
+private theorem tone_edge :
+    textEdge .spec [(741,745)] toneInput 2 = false ∧ textEdge .spec [(745,741)] toneInput 2 = true := by
+  decide +kernel
+
 end Jlreq.Wire

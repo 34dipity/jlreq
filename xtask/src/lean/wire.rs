@@ -99,8 +99,16 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
     ]
 }
 
-const fn measured_bindings() -> &'static [(&'static str, &'static str)] {
+const fn paragraph_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("cluster_piece", "validate_clusters"),
+        ("key_pieces", "validate_clusters"),
+        ("effective_frame", "parse_shaped_text"),
+        ("key_permitted", "covers_multiple_keys"),
+        ("input_spans", "parse_shaped_text"),
+        ("measured_key", "validate_clusters"),
+        ("key_issue", "validate_clusters"),
+        ("text_edge", "cluster_boundary"),
         ("profile_value", "profile_style"),
         ("effective_choice", "apply_style_setting"),
         ("write_slot", "apply_style_setting"),
@@ -128,6 +136,11 @@ const fn measured_bindings() -> &'static [(&'static str, &'static str)] {
         ("style_pairs", "run_stream"),
         ("style_error_pairs", "run_stream"),
         ("style_exclusions", "compatible_kinsoku"),
+    ]
+}
+
+const fn measured_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
         ("block_domain", "read_document"),
         ("frame_preserves", "run_stream"),
         ("lookup_domain", "parse_json"),
@@ -344,6 +357,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .iter()
         .chain(reader_bindings())
         .chain(saved_response_bindings())
+        .chain(paragraph_bindings())
         .chain(measured_bindings())
         .chain(request_bindings())
     {
@@ -5536,13 +5550,439 @@ def blockStyles (reader : SavedReader) (request : BlockRequest) : List (Option (
 def assignedRun (reader : SavedReader) (next : StyledContent) : List (List UInt8) → Transcript :=
   styleRun reader fun line id request => next (blockStyles reader request) line id request"#;
 
+const SHAPED_ARGUMENTS: &str = r#"fn parse_shaped_text(value: &Value) -> Result<ShapedText, RequestError> {
+    let shaped = object(value, "shaped text")?;
+    let source = string(shaped, "source")?;
+    let size = parse_size(
+        shaped
+            .get("size")
+            .ok_or_else(|| "size is required".to_owned())?,
+    )?;
+    let frame = parse_frame(string(shaped, "frame")?)?;
+    let mut clusters = Vec::new();
+    for element in array(
+        shaped
+            .get("clusters")
+            .ok_or_else(|| "clusters are required".to_owned())?,
+        "clusters",
+    )? {
+        let entry = object(element, "cluster")?;
+        let range = parse_range(
+            entry
+                .get("range")
+                .ok_or_else(|| "cluster range is required".to_owned())?,
+        )?;
+        let mut cluster = Cluster::new(range, InlineExtent::from_units(integer(entry, "advance")?));
+        if let Some(cluster_size) = entry.get("size") {
+            cluster = cluster.with_size(parse_size(cluster_size)?);
+        }
+        if let Some(cluster_frame) = entry.get("frame").and_then(Value::as_str) {
+            cluster = cluster.with_frame(parse_frame(cluster_frame)?);
+        }
+        if let Some(role) = entry.get("role").and_then(Value::as_str) {
+            cluster = cluster.with_role(match role {
+                "text" => ClusterRole::Text,
+                "decimal-point" => ClusterRole::DecimalPoint,
+                "digit-group-separator" => ClusterRole::DigitGroupSeparator,
+                "sentence-medial" => ClusterRole::SentenceMedial,
+                "sentence-terminator" => ClusterRole::SentenceTerminator,
+                "grouped-numeral" => ClusterRole::GroupedNumeral,
+                "unit-symbol" => ClusterRole::UnitSymbol,
+                "quantity-symbol" => ClusterRole::QuantitySymbol,
+                "formula" => ClusterRole::Formula,
+                "warichu-bracket" => ClusterRole::WarichuBracket,
+                other => return Err(format!("unknown cluster role {other:?}").into()),
+            });
+        }
+        clusters.push(cluster);
+    }
+    Ok(ShapedText::new(source, size, frame, clusters)
+        .map_err(|error| render_input_error(&error))?)
+}
+
+fn parse_size(value: &Value) -> Result<Size, RequestError> {
+    let size = object(value, "size")?;
+    Ok(Size::new(
+        InlineExtent::from_units(integer(size, "inline")?),
+        BlockExtent::from_units(integer(size, "block")?),
+    )
+    .map_err(|error| render_input_error(&error))?)
+}
+
+fn render_input_error(error: &jlreq_core::InputError) -> String {
+    format!("{}: {}", error.code(), error.message())
+}
+
+fn parse_frame(frame: &str) -> Result<Frame, RequestError> {
+    match frame {
+        "full-em" => Ok(Frame::FullEm),
+        "proportional" => Ok(Frame::Proportional),
+        "half-em" => Ok(Frame::HalfEm),
+        other => Err(format!("unknown frame {other:?}").into()),
+    }
+}
+
+fn parse_writing_mode(mode: &str) -> Result<WritingMode, RequestError> {
+    match mode {
+        "horizontal-tb" => Ok(WritingMode::HorizontalTb),
+        "vertical-rl" => Ok(WritingMode::VerticalRl),
+        other => Err(format!("unknown writing mode {other:?}").into()),
+    }
+}
+
+fn parse_range(value: &Value) -> Result<std::ops::Range<usize>, RequestError> {
+    let values = array(value, "range")?;
+    let [start, end] = values else {
+        return Err("a range must contain exactly two offsets".into());
+    };
+    let start = start
+        .as_u64()
+        .ok_or_else(|| "range start must be a non-negative integer".to_owned())?;
+    let end = end
+        .as_u64()
+        .ok_or_else(|| "range end must be a non-negative integer".to_owned())?;
+    Ok(
+        usize::try_from(start).map_err(|error| format!("range start is too large: {error}"))?
+            ..usize::try_from(end).map_err(|error| format!("range end is too large: {error}"))?,
+    )
+}
+
+pub(crate) fn object<'a>(
+    value: &'a Value,
+    name: &str,
+) -> Result<&'a Map<String, Value>, RequestError> {
+    Ok(value
+        .as_object()
+        .ok_or_else(|| format!("{name} must be an object"))?)
+}
+
+fn array<'a>(value: &'a Value, name: &str) -> Result<&'a [Value], RequestError> {
+    Ok(value
+        .as_array()
+        .map(Vec::as_slice)
+        .ok_or_else(|| format!("{name} must be an array"))?)
+}
+
+pub(crate) fn string<'a>(
+    object: &'a Map<String, Value>,
+    name: &str,
+) -> Result<&'a str, RequestError> {
+    Ok(object
+        .get(name)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{name} must be a string"))?)
+}
+
+fn integer(object: &Map<String, Value>, name: &str) -> Result<i32, RequestError> {
+    let value = object
+        .get(name)
+        .and_then(Value::as_i64)
+        .ok_or_else(|| format!("{name} must be an integer"))?;
+    to_i32(value, name)
+}
+
+fn usize_integer(object: &Map<String, Value>, name: &str) -> Result<usize, RequestError> {
+    let value = object
+        .get(name)
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("{name} must be a non-negative integer"))?;
+    Ok(usize::try_from(value).map_err(|error| format!("{name} is too large: {error}"))?)
+}
+
+fn u16_integer(object: &Map<String, Value>, name: &str) -> Result<u16, RequestError> {
+    let value = object
+        .get(name)
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("{name} must be a non-negative integer"))?;
+    Ok(u16::try_from(value).map_err(|error| format!("{name} is too large: {error}"))?)
+}
+
+fn to_i32(value: i64, name: &str) -> Result<i32, RequestError> {
+    Ok(i32::try_from(value).map_err(|error| format!("{name} is outside i32: {error}"))?)
+}
+
+fn one_char(value: &str, name: &str) -> Result<char, RequestError> {
+    let mut characters = value.chars();
+    let character = characters
+        .next()
+        .ok_or_else(|| format!("{name} is empty"))?;
+    if characters.next().is_some() {
+        return Err(format!("{name} must contain one Unicode scalar").into());
+    }
+    Ok(character)
+}"#;
+
+const SHAPED_COVERAGE: &str = r#"impl ShapedText {
+    pub fn new<S, I>(source: S, size: Size, frame: Frame, clusters: I) -> Result<Self, InputError>
+    where
+        S: Into<String>,
+        I: IntoIterator<Item = Cluster>,
+    {
+        let source = source.into();
+        let clusters: Vec<_> = clusters.into_iter().collect();
+        validate_clusters(&source, frame, &clusters)?;
+        Ok(Self {
+            source,
+            size,
+            frame,
+            clusters,
+        })
+    }
+}
+
+fn validate_clusters(
+    source: &str,
+    default_frame: Frame,
+    clusters: &[Cluster],
+) -> Result<(), InputError> {
+    validate_cluster_presence(source, clusters)?;
+
+    let source_end = ByteOffset::new(source.len());
+    let mut cursor = ByteOffset::new(0);
+    for cluster in clusters {
+        let range = cluster.range();
+        let start = ByteOffset::new(range.start);
+        let end = ByteOffset::new(range.end);
+        if end.distance_from(start) == 0 || end > source_end {
+            return Err(InputError::new(
+                InputErrorCode::ClusterOutOfRange,
+                Some(range),
+                "a cluster range is empty or outside the source",
+            ));
+        }
+        let Some(piece) = source.get(range.clone()) else {
+            return Err(InputError::new(
+                InputErrorCode::InvalidUtf8Boundary,
+                Some(range),
+                "a cluster endpoint is not a UTF-8 code-point boundary",
+            ));
+        };
+        match start.cmp(&cursor) {
+            core::cmp::Ordering::Less => {
+                return Err(InputError::new(
+                    InputErrorCode::OverlappingClusters,
+                    Some(range),
+                    "clusters must cover the source exactly once in source order",
+                ));
+            },
+            core::cmp::Ordering::Greater => {
+                return Err(InputError::new(
+                    InputErrorCode::UncoveredText,
+                    Some(range),
+                    "clusters must cover the source exactly once in source order",
+                ));
+            },
+            core::cmp::Ordering::Equal => {},
+        }
+        if cluster.advance_units() < 0_i32 {
+            return Err(InputError::new(
+                InputErrorCode::NegativeAdvance,
+                Some(range),
+                "a shaped advance cannot be negative",
+            ));
+        }
+        if cluster.frame_override().unwrap_or(default_frame) != Frame::Proportional
+            && covers_multiple_keys(piece)
+        {
+            return Err(InputError::new(
+                InputErrorCode::ClusterCoversMultipleKeys,
+                Some(range),
+                "a non-proportional shaped cluster may cover only one Appendix A key",
+            ));
+        }
+        cursor = end;
+    }
+    if cursor != source_end {
+        return Err(InputError::new(
+            InputErrorCode::UncoveredText,
+            Some(cursor.get()..source_end.get()),
+            "clusters must cover the source exactly once",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_cluster_presence(source: &str, clusters: &[Cluster]) -> Result<(), InputError> {
+    if source.is_empty() && !clusters.is_empty() {
+        return Err(InputError::new(
+            InputErrorCode::ClusterOutOfRange,
+            clusters.first().map(Cluster::range),
+            "an empty source cannot contain shaped clusters",
+        ));
+    }
+    if !source.is_empty() && clusters.is_empty() {
+        return Err(InputError::new(
+            InputErrorCode::UncoveredText,
+            Some(0..source.len()),
+            "non-empty source text must be covered by shaped clusters",
+        ));
+    }
+    Ok(())
+}
+
+fn covers_multiple_keys(piece: &str) -> bool {
+    let mut characters = piece.chars();
+    let Some(first) = characters.next() else {
+        return false;
+    };
+    let Some(second) = characters.next() else {
+        return false;
+    };
+    characters.next().is_some() || !spec::is_pair(first, second)
+}"#;
+
+const CLUSTER_OVERRIDES: &str = r"impl Cluster {
+    #[must_use]
+    pub const fn new(range: Range<usize>, advance: InlineExtent) -> Self {
+        Self {
+            range,
+            advance,
+            size: None,
+            frame: None,
+            role: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_size(mut self, size: Size) -> Self {
+        self.size = Some(size);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_frame(mut self, frame: Frame) -> Self {
+        self.frame = Some(frame);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_role(mut self, role: ClusterRole) -> Self {
+        self.role = Some(role);
+        self
+    }
+
+    #[must_use]
+    pub fn range(&self) -> Range<usize> {
+        self.range.clone()
+    }
+
+    #[must_use]
+    pub const fn advance(&self) -> InlineExtent {
+        self.advance
+    }
+
+    pub(crate) const fn advance_units(&self) -> i32 {
+        self.advance.units()
+    }
+
+    #[must_use]
+    pub const fn size_override(&self) -> Option<Size> {
+        self.size
+    }
+
+    #[must_use]
+    pub const fn frame_override(&self) -> Option<Frame> {
+        self.frame
+    }
+
+    #[must_use]
+    pub const fn role(&self) -> Option<ClusterRole> {
+        self.role
+    }
+}";
+
+const CLUSTER_KEYS: &str = r#"def clusterPiece (chars : List Char) (span : Nat × Nat) : List Char :=
+  (decode ((String.ofList chars).toByteArray.extract span.1 span.2)).getD []
+
+def keyPieces (chars : List Char) (spans : List (Nat × Nat)) : List (List Char) :=
+  spans.map (clusterPiece chars)
+
+def effectiveFrame (reader : SavedReader) (paragraph cluster : JsonDatum) : Option String :=
+  let fallback := ruleString (noteField "frame" paragraph)
+  let own := noteMember "frame" cluster
+  match reader with
+  | .rust => (own >>= ruleString).orElse fun _ => fallback
+  | .haskell => ruleString (own.getD (noteField "frame" paragraph))
+  | .ocaml | .racket | .spec =>
+    match own with
+    | some frame => ruleString frame
+    | none => fallback
+
+def frameOverride (item : JsonDatum) : Bool :=
+  inputOverride (savedFrame .spec) item "frame"
+
+def listedPair (keys : List (Nat × Nat)) : List Char → Bool
+  | [a,b] => keys.contains (a.toNat,b.toNat)
+  | _ => false
+
+def keyPermitted (reader : SavedReader) (keys : List (Nat × Nat)) (flexible : Bool)
+    (piece : List Char) : Bool :=
+  match reader with
+  | .rust =>
+    match piece with
+    | first :: second :: rest => !(!flexible && (!rest.isEmpty || !keys.contains (first.toNat,second.toNat)))
+    | _ => true
+  | .haskell => flexible || piece.length == 1 || piece.length == 2 && listedPair keys piece
+  | .ocaml =>
+    match piece with
+    | [] | [_] => true
+    | [first,second] => (!flexible && keys.contains (first.toNat,second.toNat)) || flexible
+    | _ => flexible
+  | .racket =>
+    let codes := piece.map Char.toNat
+    !(!flexible && codes.length > 1 && !(codes.length == 2 && listedPair keys piece))
+  | .spec => flexible || piece.length == 1 || listedPair keys piece
+
+def inputItems (value : JsonDatum) (name : String) : List JsonDatum :=
+  match noteField name value with
+  | .array items => items
+  | _ => []
+
+def measuredSlices (value : JsonDatum) : Bool :=
+  inputClusters .spec (inputChars value) (noteField "clusters" value)
+
+def measuredItems (value : JsonDatum) : List JsonDatum :=
+  inputItems value "clusters"
+
+def inputSpans (value : JsonDatum) : List (Nat × Nat) :=
+  (measuredItems value).map noteInterval
+
+def measuredKey (reader : SavedReader) (keys : List (Nat × Nat)) (value item : JsonDatum) : Bool :=
+  keyPermitted reader keys (effectiveFrame reader value item == some "proportional")
+    (clusterPiece (inputChars value) (noteInterval item))
+
+def keyIssue (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) : Option String :=
+  if (measuredItems value).all (measuredKey reader keys value) then none
+  else some "input.cluster-covers-multiple-keys: a non-proportional shaped cluster may cover only one Appendix A key"
+
+def textEdge (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) : Nat → Bool :=
+  let chars := inputChars value
+  let spans := inputSpans value
+  layoutEdge reader keys (keyPieces chars spans) spans (String.ofList chars).utf8ByteSize"#;
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
+    primitives(
+        required(
+            tree,
+            "crates/jlreq-conformance/src/sample_engine/protocol.rs",
+        )?,
+        SHAPED_ARGUMENTS,
+    )?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/model.rs")?,
+        CLUSTER_OVERRIDES,
+    )?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/normalize.rs")?,
+        SHAPED_COVERAGE,
+    )?;
     let paragraph = Definitions::read(tree, PARAGRAPH, "Wire")?;
     paragraph.check(OPTION_FIELDS)?;
     paragraph.check(KINSOKU_OVERRIDES)?;
     profile_rows(tree, &paragraph, production)?;
     paragraph.check(STYLE_INPUT)?;
-    paragraph.check(STYLE_VALUES)
+    paragraph.check(STYLE_VALUES)?;
+    paragraph.check(CLUSTER_KEYS)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
