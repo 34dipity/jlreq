@@ -3488,6 +3488,57 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_breaks_and_tab_stops_preserve_kinds_positions_and_characters() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-paragraph-options").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "Paragraph.offset = non_negative \"a break's offset\"",
+                "Paragraph.offset = integer \"a break's offset\"",
+            ),
+            (
+                "\"mandatory\" -> Paragraph.Mandatory",
+                "\"mandatory\" -> Paragraph.Allowed",
+            ),
+            (
+                "closed \"tab stop\" value [ \"position\"; \"alignment\"; \"character\" ]",
+                "closed \"tab stop\" value [ \"position\"; \"alignment\" ]",
+            ),
+            (
+                "\"center\", None -> Paragraph.Tab_center",
+                "\"center\", None -> Paragraph.Tab_end",
+            ),
+            (
+                "Paragraph.position = integer_field \"tab stop\" value \"position\"",
+                "Paragraph.position = integer_field \"tab stop\" value \"alignment\"",
+            ),
+            (
+                "Paragraph.Tab_character (one_scalar \"a tab stop's character\" text)",
+                "Paragraph.Tab_character (one_scalar \"a tab stop's character\" (String.trim text))",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified paragraph options");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -5246,6 +5297,69 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked construct inputs");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_options_keep_the_earliest_bad_setting_and_internal_offsets() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-paragraph-options").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/model.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(and (< 0 offset limit) (utf8-boundary? source offset))",
+                "(and (<= 0 offset limit) (utf8-boundary? source offset))",
+            ),
+            ("(\"mandatory\" . mandatory)", "(\"mandatory\" . allowed)"),
+            ("(eq? alignment 'character)", "(eq? alignment 'end)"),
+            (
+                "(want-scalar \"a tab stop character\" character)",
+                "(want-scalar \"a tab stop character\" value)",
+            ),
+            ("(field body 'tab_stops)", "(field body 'breaks)"),
+            (
+                "(<= 0 value (sub1 line-extent))",
+                "(<= 0 value line-extent)",
+            ),
+            ("(field body 'alignment))", "(field body 'frame))"),
+            (
+                "(want-count \"widow_minimum_clusters\" stated)",
+                "(want-positive \"widow_minimum_clusters\" stated)",
+            ),
+            (
+                "(if (string? stated-mode) \"invalid writing_mode\"",
+                "(if (string? stated-mode) \"invalid first_line_indent\"",
+            ),
+            (
+                "(check-style stated) stated",
+                "(check-style \"jlreq-2020\") stated",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked paragraph options");
             assert!(
                 failure
                     .to_string()

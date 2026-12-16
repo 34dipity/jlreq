@@ -3255,6 +3255,79 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_options_preserve_internal_breaks_character_tabs_and_setting_priority() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-paragraph-options").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "internal n = n > 0 && n < limit",
+                "internal n = n >= 0 && n < limit",
+            ),
+            (
+                "(\"discretionary\", Discretionary)",
+                "(\"discretionary\", Mandatory)",
+            ),
+            (
+                "ensure (all (internal . breakOffset) breaks)",
+                "ensure (any (internal . breakOffset) breaks)",
+            ),
+            (
+                "lookup \"character\" fields == Nothing",
+                "lookup \"character\" fields /= Nothing",
+            ),
+            ("(\"center\", TabCenter)", "(\"center\", TabEnd)"),
+            (
+                "defaulted \"tab_stops\" [] (array tabStop)",
+                "defaulted \"breaks\" [] (array tabStop)",
+            ),
+            (
+                "ensure (indent < measure) (describe",
+                "ensure (indent <= measure) (describe",
+            ),
+            (
+                "defaulted \"alignment\" Justify",
+                "defaulted \"alignment\" Center",
+            ),
+            (
+                "optional \"widow_minimum_clusters\" smallPositive",
+                "optional \"widow_minimum_clusters\" offset",
+            ),
+            (
+                "Just (StringValue _) -> \"invalid writing_mode\"",
+                "Just (StringValue _) -> \"invalid alignment\"",
+            ),
+            (
+                "defaulted \"writing_mode\" HorizontalTb",
+                "defaulted \"writing_mode\" VerticalRl",
+            ),
+            (
+                "settings <- field \"invalid style\"",
+                "settings <- field \"invalid tab_stops\"",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified paragraph options");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");
