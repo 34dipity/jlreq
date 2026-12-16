@@ -6448,6 +6448,61 @@ mod tests {
     }
 
     #[test]
+    fn failed_tables_are_ordered_by_line_start_anchor_and_registration() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/region/page_plan/tables.rs",
+                &[
+                    (
+                        ".partition_point(|t| t.mark <= mark)",
+                        ".partition_point(|t| t.mark < mark)",
+                    ),
+                    (
+                        "let start = self.tables.partition_point(|t| t.mark < range.start);",
+                        "let start = self.tables.partition_point(|t| t.mark <= range.start);",
+                    ),
+                    (
+                        ".take_while(|t| t.mark < range.end)",
+                        ".take_while(|t| t.mark <= range.end)",
+                    ),
+                    (
+                        ".ok_or((table.mark.1, table.id))?",
+                        ".ok_or((table.id, table.mark.1))?",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/composition/pagination.rs",
+                &[
+                    (
+                        "work.failed_table.max(Some((line.source_start, byte, id)))",
+                        "work.failed_table.max(Some((byte, line.source_start, id)))",
+                    ),
+                    (
+                        "(origin == start).then_some(id)",
+                        "(origin <= start).then_some(id)",
+                    ),
+                    (
+                        "Self::failed_table(item.failed_table, offset)",
+                        "Self::failed_table(item.failed_table, start)",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/TableFailure.lean",
+                &[
+                    ("entry.1.mark.byte < finish", "entry.1.mark.byte ≤ finish"),
+                    ("start ≤ entry.1.mark.byte", "start < entry.1.mark.byte"),
+                    ("Search.laterTable a b", "Search.laterTable b b"),
+                    ("entry.1.mark.id == id", "entry.1.mark.id != id"),
+                    ("List.find? failed group.reverse", "List.find? failed group"),
+                    (".idxOf registration", ".idxOf 0"),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_first_unpaired_heading_blocks_only_reachable_transitions() {
         wire_rejects(&[
             (
