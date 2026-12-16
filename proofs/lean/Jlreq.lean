@@ -24,7 +24,7 @@ import Jlreq.Partition
 import Jlreq.Remainder
 import Jlreq.Ruby
 import Jlreq.Search
-import Jlreq.Wire.PageFailure
+import Jlreq.Wire.HeadingPair
 
 /-!
 # The jlreq theorem layer

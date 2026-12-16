@@ -33,6 +33,7 @@ const NOTE_ORDER: &str = "proofs/lean/Jlreq/Wire/NoteOrder.lean";
 const NOTE_OVERFLOW: &str = "proofs/lean/Jlreq/Wire/NoteOverflow.lean";
 const TABLE_ADMISSION: &str = "proofs/lean/Jlreq/Wire/TableAdmission.lean";
 const PAGE_FAILURE: &str = "proofs/lean/Jlreq/Wire/PageFailure.lean";
+const HEADING_PAIR: &str = "proofs/lean/Jlreq/Wire/HeadingPair.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -174,6 +175,37 @@ const fn note_bindings() -> &'static [(&'static str, &'static str)] {
         ("registration_calls", "run_stream"),
         ("registration_run", "run_stream"),
         ("registration_pairs", "run_stream"),
+    ]
+}
+
+const fn heading_pair_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("block_directions", "unpaired"),
+        ("admitted_pair", "validate_page_plan"),
+        ("heading_mode", "page_search"),
+        ("paired_body", "unpaired"),
+        ("rust_pair_modes", "unpaired"),
+        ("rust_missing", "unpaired"),
+        ("unpaired_bound", "unpaired"),
+        ("first_unpaired", "unpaired"),
+        ("pair_prefix", "page_search"),
+        ("pair_barrier", "page_search"),
+        ("pair_reach", "page_search"),
+        ("heading_step", "page_search"),
+        ("heading_advance", "page_search"),
+        ("heading_walk", "page_search"),
+        ("before_heading", "page_search"),
+        ("heading_bound", "page_search"),
+        ("no_complete_pair", "page_search"),
+        ("reached_heading", "page_failure"),
+        ("same_heading", "page_failure"),
+        ("heading_response", "page_failure"),
+        ("heading_refusal", "page_failure"),
+        ("pair_search", "page_search"),
+        ("heading_attempt", "page_search"),
+        ("paired_calls", "run_stream"),
+        ("paired_run", "run_stream"),
+        ("paired_pairs", "run_stream"),
     ]
 }
 
@@ -777,6 +809,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(attachment_bindings())
         .chain(layout_bindings())
         .chain(note_bindings())
+        .chain(heading_pair_bindings())
         .chain(page_result_bindings())
         .chain(pagination_bindings())
         .chain(measured_bindings())
@@ -10238,6 +10271,112 @@ fn page_failure(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, PAGE_FAILURE, "Wire")?.check(PAGE_FAILURE_CHECKS)
 }
 
+const HEADING_PAIR_CHECKS: &str = r#"def sharesBody : RequestedRole → Bool
+  | .shared .. => true
+  | _ => false
+
+def blockVertical (block : PreparedBlock) : Bool :=
+  ruleString (noteField "writing_mode" block.text) == some "vertical-rl"
+
+def pairReady (vertical : Bool) (block : PreparedBlock) : Prop :=
+  blockReady block ∧ blockVertical block = vertical ∧
+    (sharesBody block.role = true → sourceEmpty .spec block.text = false)
+
+def headingMode (block : PreparedBlock) : Option Bool :=
+  if vacantNote .racket block.text then none else some (blockVertical block)
+
+def bodyRole : RequestedRole → Bool
+  | .body => true
+  | _ => false
+
+def pairedBody (reader : SavedReader) (blocks : List PreparedBlock) (index : Nat) : Bool :=
+  match pageBlockAt reader blocks (index + 1) with
+  | none => false
+  | some block =>
+    match reader with
+    | .haskell => bodyRole block.role && decide (sourceEnd .haskell block.text > 0)
+    | .ocaml => bodyRole block.role && decide (sourceEnd .ocaml block.text > 0)
+    | .racket => !headingRole .racket block.role && !block.endnote && !vacantNote .racket block.text
+    | .rust => bodyRole block.role && (headingMode block).isSome
+    | .spec => bodyRole block.role && !sourceEmpty .spec block.text
+
+def sharedIndex (blocks : List PreparedBlock) (index : Nat) : Bool :=
+  match blocks[index]? with
+  | some block => sharesBody block.role
+  | none => false
+
+def rustMissing (blocks : List PreparedBlock) (index : Nat) : Bool :=
+  let source := blocks[index]?.bind headingMode
+  let body := blocks[index + 1]?.bind fun next =>
+    if bodyRole next.role then headingMode next else none
+  body.isNone || source != body
+
+def firstUnpaired (blocks : List PreparedBlock) : Option Nat :=
+  ((List.range blocks.length).filter (sharedIndex blocks)).find? (rustMissing blocks)
+
+def pairBarrier (reader : SavedReader) (blocks : List PreparedBlock) (index : Nat) : Bool :=
+  match reader with
+  | .rust => firstUnpaired blocks == some index
+  | _ => sharedIndex blocks index && !pairedBody reader blocks index
+
+def pairPrefix (reader : SavedReader) (blocks : List PreparedBlock) : Nat → Bool
+  | 0 => true
+  | n + 1 => pairPrefix reader blocks n && !pairBarrier reader blocks n
+
+def headingStep (reader : SavedReader) (blocks : List PreparedBlock) (fromPos toPos : PageAddress) : Bool :=
+  !pairBarrier reader blocks fromPos.1 &&
+    ((fromPos.1 == toPos.1 && decide (fromPos.2 < toPos.2)) ||
+      (toPos.1 == fromPos.1 + 1 && toPos.2 == 0))
+
+def headingWalk (reader : SavedReader) (blocks : List PreparedBlock) :
+    PageAddress → List PageAddress → Bool
+  | _, [] => true
+  | current, next :: rest => headingStep reader blocks current next && headingWalk reader blocks next rest
+
+def beforeHeading (blocks : List PreparedBlock) (point : PageAddress) : Prop :=
+  pairPrefix .spec blocks point.1 = true ∧ (pairBarrier .spec blocks point.1 = true → point.2 = 0)
+
+def visitedHeading (reader : SavedReader) (blocks : List PreparedBlock) (point : PageAddress) : Prop :=
+  ∃ path, headingWalk reader blocks (0,0) path = true ∧ point ∈ (0,0) :: path
+
+def followsHeadings {Step : Type} (reader : SavedReader) (job : PageJob) (attempt : PageAttempt Step job) :
+    Prop :=
+  match attempt with
+  | .inl blocked =>
+    (∀ point ∈ (0,0) :: blocked.visits, visitedHeading reader job.blocks point) ∧
+    (∀ point, blocked.failure point ≠ none → pairBarrier reader job.blocks point.1 = false)
+  | .inr _ => visitedHeading reader job.blocks (job.blocks.length,0)
+
+def enteredBlock {Step : Type} (job : PageJob) (attempt : PageAttempt Step job) (index : Nat) : Prop :=
+  match attempt with
+  | .inl blocked => (index,0) ∈ (0,0) :: blocked.visits
+  | .inr _ => index < job.blocks.length
+
+def pairSearch {Step : Type} (reader : SavedReader) (search : PairedSearch Step) : PageSearch Step :=
+  fun job => search job (headingWalk reader job.blocks (0,0))
+
+def pairTrial : PairedSearch Nat :=
+  fun job allow =>
+    if one : 0 < job.blocks.length then
+      if two : 1 < job.blocks.length ∧ allow [(0,3),(1,0)] = true then
+        .inl ⟨[(0,3),(1,0)],by simp; omega,fun _ => none⟩
+      else .inl ⟨[],by simp [one],fun _ => none⟩
+    else .inr []
+
+def headingComparison {Step : Type} (job : PageJob) (left right : PageAttempt Step job) : Prop :=
+  followsHeadings .spec job left ∧ followsHeadings .spec job right ∧
+    (∀ i, firstUnpaired job.blocks = some i → (enteredBlock job left i ↔ enteredBlock job right i)) ∧
+    ((∀ i, firstUnpaired job.blocks = some i → ¬ enteredBlock job right i) → samePageAttempt left right)
+
+def pairedRun {Step : Type} (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement)
+    (search : PairedSearch Step) (render : PageRendering Step) : List (List UInt8) → Transcript :=
+  pageRun reader rows width ideograph prepare place (pairSearch reader search) render"#;
+
+fn heading_pair(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, HEADING_PAIR, "Wire")?.check(HEADING_PAIR_CHECKS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -10287,7 +10426,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     note_order(tree)?;
     note_overflow(tree)?;
     table_admission(tree)?;
-    page_failure(tree)
+    page_failure(tree)?;
+    heading_pair(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
