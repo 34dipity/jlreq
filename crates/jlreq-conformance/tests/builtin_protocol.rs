@@ -3066,6 +3066,21 @@ fn wire_document_keeps_separate_measurements_of_an_appendix_pair() {
 }
 
 #[test]
+fn wire_document_counts_both_measured_clusters_before_checking_furiwake_splits() -> io::Result<()> {
+    let mut text = measured_pair();
+    text["constructs"] = json!([{"kind":"furiwake","range":[0,4],"columns":2,"line_gap":0}]);
+    check_input_error(
+        &text,
+        "furiwake-split-count: furiwake needs exactly one declared split between adjacent sublines",
+    )?;
+    text["constructs"][0]["columns"] = json!(3);
+    check_input_error(
+        &text,
+        "furiwake-empty-subline: every furiwake subline must contain at least one shaped cluster",
+    )
+}
+
+#[test]
 fn wire_document_blocks_breaks_and_constructs_inside_an_appendix_pair() -> io::Result<()> {
     let mut text = measured_pair();
     text["breaks"] = json!([{"kind":"allowed","offset":2}]);
