@@ -5006,6 +5006,61 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_table_failures_keep_the_original_identifier_at_the_last_line() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-failed-table-choice").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "failure := max !failure (Some (source,index,rank,key))",
+                "failure := min !failure (Some (source,index,rank,key))",
+            ),
+            (
+                "when source = i && start = j -> Some key",
+                "when source = i && start <> j -> Some key",
+            ),
+            (
+                "acc) By_id.empty (List.rev tables)",
+                "acc) By_id.empty tables",
+            ),
+            (
+                "fun index table -> index,table",
+                "fun index table -> index+1,table",
+            ),
+            (
+                "if offset < cut.slice_start || offset >= cut.slice_end then current",
+                "if offset < cut.slice_start || offset > cut.slice_end then current",
+            ),
+            (
+                "blocked rank item.table_id; None",
+                "blocked rank item.reference; None",
+            ),
+            (
+                "release_tables grid columns tabular (blocked source index)",
+                "release_tables grid columns tabular (blocked index source)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified failed table selection");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_pagination_rejects_the_first_oversize_illustration_before_blocks() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-illustration-refusals").expect("fixture");
@@ -8409,6 +8464,65 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked heading pairing");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_table_refusals_scan_the_failed_keys_in_reverse_anchor_order() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-failed-table-choice").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/compose.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(reverse tables))\n           source)]",
+                "tables)\n           source)]",
+            ),
+            (
+                "(hash-set! failed (list source first (measured-table-id found)) #t)",
+                "(hash-set! failed (list first source (measured-table-id found)) #t)",
+            ),
+            (
+                "(hash-has-key? failed (list source start (measured-table-id t)))",
+                "(hash-has-key? failed (list source start (measured-table-target t)))",
+            ),
+            (
+                "(filter (lambda ([t : measured-table]) (and (<= from (measured-table-offset t)) (< (measured-table-offset t) to))) tables)",
+                "(filter (lambda ([t : measured-table]) (and (< from (measured-table-offset t)) (< (measured-table-offset t) to))) tables)",
+            ),
+            (
+                "(release-tables closed grid tables from to (if tab?",
+                "(release-tables closed grid tables to from (if tab?",
+            ),
+            (
+                "(< (measured-table-offset a) (measured-table-offset b))",
+                "(> (measured-table-offset a) (measured-table-offset b))",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked failed table selection");
             assert!(
                 failure
                     .to_string()
