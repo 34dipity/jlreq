@@ -12,6 +12,7 @@ const ROOT: &str = "crates/jlreq-conformance/src/sample_engine.rs";
 const TRANSPORT: &str = "crates/jlreq-conformance/src/transport.rs";
 const JSON: &str = "crates/jlreq-conformance/src/strict_json.rs";
 const MODEL: &str = "proofs/lean/Jlreq/Wire.lean";
+const PARAGRAPH: &str = "proofs/lean/Jlreq/Wire/Paragraph.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -98,6 +99,23 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn measured_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("block_domain", "read_document"),
+        ("frame_preserves", "run_stream"),
+        ("lookup_domain", "parse_json"),
+        ("input_budget", "validate_text"),
+        ("break_offset", "validate_break"),
+        ("break_fields", "validate_break"),
+        ("stop_character", "validate_tab_stop"),
+        ("stop_fields", "validate_tab_stop"),
+        ("indent_field", "validate_text"),
+        ("option_checks", "validate_text"),
+        ("option_result", "validate_text"),
+        ("paragraph_fields", "validate_text"),
+        ("paragraph_blocks", "read_document"),
+        ("option_run", "run_stream"),
+        ("option_pairs", "run_stream"),
+        ("option_independence", "run_stream"),
+        ("option_error_pairs", "run_stream"),
         ("construct_count", "positive_u16"),
         ("input_scalar", "one_char"),
         ("construct_side", "annotated_fields"),
@@ -1998,6 +2016,7 @@ fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     page_fields(model, production)?;
     document_fields(model, production)?;
     note_fields(model, production)?;
+    Definitions::read(tree, PARAGRAPH, "Wire")?.check(OPTION_FIELDS)?;
     setting_fields(model, production)?;
     script_placement(tree, model)?;
     let core = required(tree, "crates/jlreq-core/src/lib.rs")?;
@@ -4697,6 +4716,90 @@ def constructFields (reader : SavedReader) (document : Bool) (source : List Char
 def constructArray (reader : SavedReader) (document : Bool) (source : List Char) : SavedCheck
   | .array items => items.all (constructFields reader document source)
   | _ => false"#;
+
+const OPTION_FIELDS: &str = r#"def breakOffset (reader : SavedReader) (chars : List Char) : SavedCheck
+  | .number n =>
+    let size := (String.ofList chars).utf8ByteSize
+    let atByte := n.toNat
+    nativeBounds reader size 0 atByte && decide (0 < n ∧ atByte < size) && spanBoundary reader chars atByte
+  | _ => false
+
+def breakFields (reader : SavedReader) (chars : List Char) (entry : JsonDatum) : Bool :=
+  closedInput ["offset","kind"] entry &&
+    savedChoice ["allowed","mandatory","discretionary"] (noteField "kind" entry) &&
+    breakOffset reader chars (noteField "offset" entry)
+
+def stopCharacter (reader : SavedReader) (alignment : Option String) (mark : Option JsonDatum) : Bool :=
+  match reader with
+  | .rust | .ocaml =>
+    match alignment,mark with
+    | some "character",some value => inputScalar reader value
+    | some "character",none => false
+    | _,some _ => false
+    | _,none => true
+  | .haskell | .racket | .spec =>
+    if alignment == some "character" then mark.any (inputScalar reader) else mark.isNone
+
+def stopFields (reader : SavedReader) (item : JsonDatum) : Bool :=
+  closedInput ["position","alignment","character"] item &&
+    savedMeasure reader .dimension (noteField "position" item) &&
+    savedChoice ["start","center","end","character"] (noteField "alignment" item) &&
+    stopCharacter reader (ruleString (noteField "alignment" item)) (noteMember "character" item)
+
+def indentField (reader : SavedReader) (width : Nat) : SavedCheck
+  | .number n =>
+    match reader with
+    | .racket => savedMeasure reader .coordinate (.number n) && decide (0 ≤ n ∧ n ≤ (width : Int) - 1)
+    | _ => savedMeasure reader .extent (.number n) && decide (n < (width : Int))
+  | _ => false
+
+def styleField (accepts : SavedCheck) : SavedCheck
+  | value@(.text _) | value@(.object _) => accepts value
+  | _ => false
+
+def optionMessage (value : JsonDatum) : Nat → String
+  | 0 => "invalid breaks"
+  | 1 => "invalid constructs"
+  | 2 => "invalid tab_stops"
+  | 3 => "invalid first_line_indent"
+  | 4 => "invalid alignment"
+  | 5 => "invalid widow_minimum_clusters"
+  | 6 => if (ruleString (noteField "writing_mode" value)).isSome then "invalid writing_mode"
+         else "writing_mode must be a string"
+  | _ => "invalid style"
+
+def optionChecks (reader : SavedReader) (document : Bool) (style : SavedCheck) (value : JsonDatum) : List Bool :=
+  let chars := inputChars value
+  [inputOverride (savedItems (breakFields reader chars)) value "breaks",
+   inputOverride (constructArray reader document chars) value "constructs",
+   inputOverride (savedItems (stopFields reader)) value "tab_stops",
+   inputOverride (indentField reader (noteNumber "line_extent" value)) value "first_line_indent",
+   inputOverride (savedChoice ["start","center","end","justify"]) value "alignment",
+   inputOverride (constructCount reader) value "widow_minimum_clusters",
+   inputOverride (savedChoice ["horizontal-tb","vertical-rl"]) value "writing_mode",
+   inputOverride (styleField style) value "style"]
+
+def optionDomain (value : JsonDatum) : Prop :=
+  (String.ofList (inputChars value)).utf8ByteSize ≤ 4194304 ∧ wireDomain (noteField "constructs" value) = true
+
+def optionResult (reader : SavedReader) (style : SavedCheck) (document : Bool) (value : JsonDatum) :
+    Except String JsonDatum :=
+  match earliest (optionChecks reader document style value) with
+  | none => .ok value
+  | some index => .error (optionMessage value index)
+
+def paragraphFields (reader : SavedReader) (style : SavedCheck) (document : Bool) : TextCheck :=
+  measuredCheck reader (optionResult reader style document)
+
+def optionAnswer (reader : SavedReader) (style : SavedCheck) (next : BlockContent) : FrameContent :=
+  blockAnswer reader (paragraphFields reader style true)
+    (paragraphChecker (paragraphFields reader style false) next)
+
+def optionRun (reader : SavedReader) (style : SavedCheck) (next : BlockContent) : List (List UInt8) → Transcript :=
+  frameRun reader (optionAnswer reader style next)
+
+def optionProbe (style : SavedCheck) : FrameContent :=
+  optionAnswer .spec style (fun _ name _ => .inr name)"#;
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     model.check(CONSTRUCT_FIELDS)?;

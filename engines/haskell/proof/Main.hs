@@ -880,8 +880,11 @@ emptyListTerm = Primitive (qualified (getName nilDataCon)) []
 modelTerm :: String -> [ReadTerm] -> ReadTerm
 modelTerm name = Primitive ("Model." ++ name)
 
+modelTable :: [(String,String)] -> ReadTerm
+modelTable entries = ReadList [ReadPair (Message key) (modelTerm name []) | (key,name) <- entries]
+
 modelChoices :: [(String,String)] -> ReadTerm
-modelChoices entries = protocolTerm "enum" [ReadList [ReadPair (Message key) (modelTerm name []) | (key,name) <- entries]]
+modelChoices entries = protocolTerm "enum" [modelTable entries]
 
 -- | Annotation decoding calls the same cluster reader and coverage check as a body paragraph.
 annotationReader :: HsGroup GhcRn -> Either String ()
@@ -1052,9 +1055,115 @@ constructPositions scalars item expression
       expectRead "construct and ruby ends" result (pageBoth ordered (pageBoth (member a) (pageBoth (member b) runs)))
 constructPositions _ _ _ = Left "missing construct range pattern"
 
+-- | Keep the input kind and byte offset in the same break record.
+breakReader :: HsGroup GhcRn -> Either String ()
+breakReader group = do
+  (params,body) <- functionBodyNamed group "Protocol.breakValue" 1
+  case (params,readerStatements body) of
+    ([input],[object,LastStmt _ result _ _]) -> do
+      fields <- pageBind object (protocolTerm "object" [blockKeys ["offset","kind"],variable input])
+      let begin = readMap (modelTerm "Break" []) (blockRequired "offset" (recordedName "offset") fields)
+          choices = modelChoices [("allowed","Allowed"),("mandatory","Mandatory"),("discretionary","Discretionary")]
+      expectRead "break constructor" result (baseTerm "<*>" [begin,blockRequired "kind" choices fields])
+    _ -> Left "missing break constructor"
+
+-- | Each alignment either consumes one Unicode scalar or forbids a character field.
+tabChoice :: ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String ()
+tabChoice fields alignment expression
+  | HsIf _ test yes no <- stripExpression (unLoc expression)
+  , [BodyStmt _ guardExpr _ _,LastStmt _ decode _ _] <- readerStatements no = do
+      expectRead "character tab" test (pageEq alignment (Message "character"))
+      expectRead "alignment scalar" yes (readMap (modelTerm "TabCharacter" [])
+        (blockRequired "character" (recordedName "scalarValue") fields))
+      let found = Primitive "GHC.Internal.List.lookup" [Message "character",fields]
+          absent = pageEq found (Primitive "GHC.Internal.Maybe.Nothing" [])
+          names = [("start","TabStart"),("center","TabCenter"),("end","TabEnd")]
+      expectRead "no tab character" guardExpr (protocolTerm "ensure" [absent,Message "Unexpected tab character."])
+      expectRead "tab alignment" decode (protocolTerm "enum" [modelTable names,protocolTerm "StringValue" [alignment]])
+tabChoice _ _ _ = Left "unexpected tab alignment"
+
+tabStopReader :: HsGroup GhcRn -> Either String ()
+tabStopReader group = do
+  (params,body) <- functionBodyNamed group "Protocol.tabStop" 1
+  case (params,readerStatements body) of
+    ([input],[object,measure,option,BindStmt XBindStmtRn {xbsrn_bindOp=SyntaxExprRn op} positioned choice,LastStmt _ result _ _])
+      | Just (bind,[]) <- applicationView op, qualified bind == "GHC.Internal.Base.>>=" -> do
+        fields <- pageBind object (protocolTerm "object" [blockKeys ["position","alignment","character"],variable input])
+        position <- pageBind measure (blockRequired "position" (recordedName "positive") fields)
+        alignment <- pageBind option (blockRequired "alignment" (recordedName "stringValue") fields)
+        tabChoice fields alignment choice
+        actual <- pageVariable positioned
+        expectRead "tab stop" result (readPure (modelTerm "TabStop" [position,actual]))
+    _ -> Left "missing tab stop fields"
+
+-- | Exclude both source endpoints before looking up the offset in the scalar set.
+breakInputs :: [ParserBinding] -> (ReadTerm,ReadTerm,ReadTerm) -> (Name,Name) ->
+               ParserStmt -> LHsExpr GhcRn -> Either String ReadTerm
+breakInputs helpers (fields,source,scalars) (field,describe) parse check = do
+  (limit,args,total) <- parserHelper helpers "limit"
+  (internal,params,predicate) <- parserHelper helpers "internal"
+  case params of
+    [n] | null args -> do
+      let widths = baseTerm "map" [recordedName "utf8Width",source]
+          first = comparisonTerm ">" [variable n,Decimal "0"]
+          lastByte = comparisonTerm "<" [variable n,variable limit]
+          edge = noteSet "member" [variable n,scalars]
+          itemsReader = protocolTerm "array" [recordedName "breakValue"]
+          decode = protocolTerm "defaulted" [Message "breaks",emptyListTerm,itemsReader,fields]
+          reason = Message "invalid breaks"
+      expectRead "break limit" total (Primitive "GHC.Internal.Data.Foldable.sum" [widths])
+      expectRead "internal break" predicate (pageBoth first (pageBoth lastByte edge))
+      values <- pageBind parse (Bound field [reason,decode])
+      let valid = baseTerm "." [variable internal,modelTerm "breakOffset" []]
+      expectRead "checked breaks" check (protocolTerm "ensure" [pageAll valid values,Bound describe [reason]])
+      pure values
+    _ -> Left "missing internal break predicate"
+
+-- | Distinguish an invalid mode string from a field of the wrong type.
+modeMessage :: ReadTerm -> ParserStmt -> Either String ReadTerm
+modeMessage fields step = do
+  (reason,args,body) <- pageLocal step "modeReason"
+  unless (null args) (Left "unexpected mode arguments")
+  arms <- envelopeCase (Primitive "GHC.Internal.List.lookup" [Message "writing_mode",fields]) body
+  case arms of
+    [(present,invalid),(L _ (WildPat _),wrong)] -> do
+      value <- constructorField "GHC.Internal.Maybe.Just" present >>= constructorField "Protocol.StringValue"
+      case unLoc value of
+        WildPat _ -> do
+          unguarded invalid >>= \item -> expectRead "invalid writing mode" item (Message "invalid writing_mode")
+          unguarded wrong >>= \item -> expectRead "mode type" item (Message "writing_mode must be a string")
+          pure (variable reason)
+        _ -> Left "mode check must accept every string"
+    _ -> Left "unexpected mode type branches"
+
+-- | The remaining options must reach the request in the same order and with their original values.
+requestOptions :: (Name,Name) -> ReadTerm -> (ReadTerm,ReadTerm,ReadTerm,ReadTerm) -> [ParserStmt] -> Either String ()
+requestOptions (field,describe) fields (text,extent,breaks,constructs) steps = case steps of
+  [tabs,initial,BodyStmt _ check _ _,align,minimumStep,diagnose,direction,profile,LastStmt _ result _ _] -> do
+    let fallback key initialValue decoder = protocolTerm "defaulted" [Message key,initialValue,decoder,fields]
+        option step key parse = pageBind step (Bound field [Message ("invalid " ++ key),parse])
+        tab = protocolTerm "array" [recordedName "tabStop"]
+        choices = modelChoices [("start","Start"),("center","Center"),("end","End"),("justify","Justify")]
+        modes = modelChoices [("horizontal-tb","HorizontalTb"),("vertical-rl","VerticalRl")]
+        defaultStyle = modelTerm "Style" [Primitive "Data.Text.Internal.pack" [Message "jlreq-2020"],
+          Primitive "Data.Map.Internal.empty" []]
+    stops <- option tabs "tab_stops" (fallback "tab_stops" emptyListTerm tab)
+    indent <- option initial "first_line_indent" (fallback "first_line_indent" (Decimal "0") (recordedName "nonNegative"))
+    expectRead "indent limit" check (envelopeGuard describe "invalid first_line_indent" (comparisonTerm "<" [indent,extent]))
+    alignment <- option align "alignment" (fallback "alignment" (modelTerm "Justify" []) choices)
+    let key = "widow_minimum_clusters"
+    widow <- option minimumStep key (protocolTerm "optional" [Message key,recordedName "smallPositive",fields])
+    message <- modeMessage fields diagnose
+    mode <- pageBind direction (Bound field [message,fallback "writing_mode" (modelTerm "HorizontalTb" []) modes])
+    settings <- option profile "style" (fallback "style" defaultStyle (recordedName "style"))
+    expectRead "measured request" result (readPure (modelTerm "Request"
+      [text,extent,breaks,constructs,stops,indent,alignment,widow,mode,settings]))
+  _ -> Left "unexpected paragraph options"
+
 -- | The construct list uses the original input and the document flag supplied by its caller.
-constructInputs :: (Name,Name,Name) -> (ReadTerm,ReadTerm) -> [ParserStmt] -> Either String ()
-constructInputs (document,field,describe) (fields,source) (LetStmt _ local : _ : _ : values : BodyStmt _ guardExpr _ _ : _) = do
+constructInputs :: (Name,Name,Name) -> (ReadTerm,ReadTerm,ReadTerm,ReadTerm) -> [ParserStmt] -> Either String ()
+constructInputs (document,field,describe) (fields,source,text,extent)
+    (LetStmt _ local : breakStep : BodyStmt _ check _ _ : values : BodyStmt _ guardExpr _ _ : tailSteps) = do
   helpers <- parserBindings local
   unless (length helpers == 5) (Left "unexpected paragraph settings")
   (bytes,empty,offsets) <- parserHelper helpers "bytes"
@@ -1064,12 +1173,14 @@ constructInputs (document,field,describe) (fields,source) (LetStmt _ local : _ :
     [item] | null empty && null args -> do
       expectRead "source positions" offsets (bytePositions source)
       expectRead "source boundaries" points (noteSet "fromList" [variable bytes])
+      breaks <- breakInputs helpers (fields,source,variable scalars) (field,describe) breakStep check
       constructPositions (variable scalars) (variable item) body
       let message = Message "invalid constructs"
           parse = protocolTerm "array" [protocolTerm "construct" [variable document]]
           optional = protocolTerm "defaulted" [Message "constructs",emptyListTerm,parse,fields]
       items <- pageBind values (Bound field [message,optional])
       expectRead "construct preflight" guardExpr (protocolTerm "ensure" [pageAll (variable covered) items,Bound describe [message]])
+      requestOptions (field,describe) fields (text,extent,breaks,items) tailSteps
     _ -> Left "missing construct validator"
 constructInputs _ _ _ = Left "missing construct input"
 
@@ -1118,8 +1229,8 @@ measuredReader group = do
         [Primitive "Data.Text.Internal.pack" [source],Primitive "Model.Size" [inline,block],metrics,items])
       expectRead "measurement coverage" coverage (Bound field
         [Message "invalid request clusters",protocolTerm "validateCoverage" [variable measured]])
-      _ <- convert extent "invalid line_extent" "line_extent" positive fields
-      constructInputs (document,field,describe) (fields,source) options
+      measure <- convert extent "invalid line_extent" "line_extent" positive fields
+      constructInputs (document,field,describe) (fields,source,variable measured,measure) options
     _ -> Left "unexpected measurement order"
 
 -- | Follow the caller's line and payload into the checks on the single complete parse.
@@ -1133,6 +1244,8 @@ jsonChecks mode group = do
   layoutBoundaries group
   clusterReader group
   constructReader group
+  breakReader group
+  tabStopReader group
   measuredReader group
   stringGrammar group
   rulePredicates group

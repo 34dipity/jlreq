@@ -9069,10 +9069,10 @@ theorem prepared_block (reader : SavedReader) (frame : DocumentFrame) (value : J
   simp only [prepareBlock,input_role reader,fresh_geometry reader]
 
 /-- A continuous horizontal document supplies a measure of twenty units. -/
-private def sampleFrame : DocumentFrame := ⟨false,.continuous,20,[]⟩
+def sampleFrame : DocumentFrame := ⟨false,.continuous,20,[]⟩
 
 /-- A valid block with a short source that will be checked at the next stage. -/
-private def bodyInput : JsonDatum :=
+def bodyInput : JsonDatum :=
   .object [("kind".toList,.text "paragraph".toList),("id".toList,.text "p".toList),
     ("text".toList,.object [("source".toList,.text "a".toList)])]
 
@@ -9177,7 +9177,7 @@ private def invalidBlock : List UInt8 :=
   "{\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"p\",\"request\":{\"writing_mode\":\"vertical-rl\",\"line_extent\":1,\"blocks\":[null]}}\n".toUTF8.data.toList
 
 /-- An observable handoff to the remaining request readers. -/
-private def blockMarker : BlockContent := fun _ name _ => .inr name
+def blockMarker : BlockContent := fun _ name _ => .inr name
 
 /-- An invalid block is rejected independently of the final empty chunk. -/
 private theorem block_run_witness :
@@ -9236,7 +9236,7 @@ private theorem first_block_error (check : TextCheck) (next : BlockContent)
         exact failed
 
 /-- Lift preservation of input errors through the document header, the JSON reader and stream delivery. -/
-private theorem frame_preserves (initial actual : FrameContent)
+theorem frame_preserves (initial actual : FrameContent)
     (preserve : ∀ n i x e, initial n i x = .inl e → actual n i x = .inl e)
     (chunks : List (List UInt8)) (early : (frameRun .spec initial chunks).1 = []) :
     frameRun .spec actual chunks = frameRun .spec initial chunks := by
@@ -10211,7 +10211,7 @@ private theorem inline_precedence :
     measuredCheck .spec Except.ok invalidDimensions = .error (measuredMessage 3) := by rfl
 
 /-- A missing or inaccessible key defaults to null and cannot violate the input bounds. -/
-private theorem lookup_domain (key : String) (value : JsonDatum) (valid : wireDomain value = true) :
+theorem lookup_domain (key : String) (value : JsonDatum) (valid : wireDomain value = true) :
     wireDomain (noteField key value) = true := by
   have fallback : wireDomain .null = true := by simp [wireDomain,boundedDatum,uniqueKeys,integerValues]
   cases value <;> try exact fallback
@@ -10222,7 +10222,7 @@ private theorem lookup_domain (key : String) (value : JsonDatum) (valid : wireDo
   | some item => exact field_domain fields key item valid h
 
 /-- Project the source budget through the paragraph object, including a malformed source. -/
-private theorem input_budget (value : JsonDatum) (valid : wireDomain value = true) :
+theorem input_budget (value : JsonDatum) (valid : wireDomain value = true) :
     (String.ofList (inputChars value)).utf8ByteSize ≤ 4194304 := by
   have info := lookup_domain "source" value valid
   simp only [wireDomain,Bool.and_eq_true] at info
@@ -10283,6 +10283,25 @@ private theorem original_blocks (request : JsonDatum) (frame : DocumentFrame)
   all_goals try contradiction
   all_goals cases success; assumption
 
+/-- Selecting a continuous or paged frame preserves the input domain of the entire block array. -/
+theorem block_domain (request : JsonDatum) (frame : DocumentFrame)
+    (valid : wireDomain request = true) (success : readFrame .spec request = .ok frame) :
+    wireDomain (.array frame.blocks) = true := by
+  rw [← original_blocks _ _ success]
+  exact lookup_domain _ _ valid
+
+/-- A continuous frame can have a block whose own fields will fail later. -/
+private def incompleteBody : JsonDatum :=
+  .object [("writing_mode".toList,.text "horizontal-tb".toList),
+    ("line_extent".toList,.number 20),("blocks".toList,.array [.null])]
+
+/-- The array domain applies even before the paragraph keys are read. -/
+private theorem block_domain_witness :
+    wireDomain (.array ({sampleFrame with blocks := [.null]} : DocumentFrame).blocks) = true :=
+  block_domain incompleteBody {sampleFrame with blocks := [.null]}
+    (by simp [incompleteBody,wireDomain,boundedDatum,integerValues,uniqueKeys,keyCount] <;> decide +kernel)
+    (by rfl)
+
 /-- Only version one reaches the paragraph decoder outside the document loop. -/
 def paragraphChecker (check : TextCheck) (next : BlockContent) : BlockContent :=
   fun line id input =>
@@ -10312,8 +10331,7 @@ theorem measured_run (reader : SavedReader) (settings : Bool → TextCheck) (nex
     cases h : readFrame .spec (.object fields) with
     | error => rfl
     | ok frame =>
-      have domain := lookup_domain "blocks" _ valid
-      rw [original_blocks _ _ h] at domain
+      have domain := block_domain _ _ valid h
       have ok := fun item member => item_domain frame.blocks item domain member
       simp only [blockAnswer,measured_blocks reader _ frame frame.blocks ok]
       cases readBlocks .spec (measuredCheck .spec (settings true)) frame frame.blocks <;> rfl
@@ -11278,5 +11296,24 @@ private theorem script_input_examples :
     constructFields .spec false ['a','月'] subscriptInput = false ∧
     constructFields .spec true ['月','a'] subscriptInput = false := by
   decide +kernel
+
+/-- A missing key stays inside the domain even on an empty object. -/
+private theorem lookup_domain_witness :
+    wireDomain (noteField "constructs" (.object [])) = true :=
+  lookup_domain "constructs" (.object []) (by
+    simp [wireDomain,boundedDatum,integerValues,uniqueKeys,keyCount] <;> decide +kernel)
+
+/-- A source with a supplementary character contributes its encoded width. -/
+private theorem input_budget_witness :
+    (String.ofList (inputChars (.object [("source".toList,.text ['𠮟'])]))).utf8ByteSize ≤ 4194304 :=
+  input_budget _ (by
+    simp [wireDomain,boundedDatum,integerValues,uniqueKeys,keyCount] <;> decide +kernel)
+
+/-- Conflicting measures prevent a frame handler from emitting its marker. -/
+private theorem frame_preserves_witness :
+    frameRun .spec (markedFrame 2) [badMeasure] = frameRun .spec frameMarker [badMeasure] :=
+  frame_preserves frameMarker (markedFrame 2) (by
+    intro n i x e failure
+    simp [frameMarker] at failure) [badMeasure] (by rw [bad_measure_error])
 
 end Jlreq.Wire

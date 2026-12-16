@@ -112,24 +112,6 @@
        (define test (if heading? `(app ,#'base:zero? start) `(app ,#'base:null? spreads)))
        (visit actual (if reversed? `(app ,#'base:not ,test) test))
        (hash-set! limits (if heading? 'heading 'spread) (if reversed? 1 0))]
-      [(list 'paragraph-options (? list? names) body)
-       (match (nodes actual)
-         [(list head bindings result)
-          (visit head #'base:letrec-values)
-          (define values
-            (append-map (lambda ([binding : Node])
-                          (match (nodes binding)
-                            [(list ids _) (nodes ids)]
-                            [_ (reject 'paragraph-bindings)]))
-                        (nodes bindings)))
-          (unless (= (length values) (length names)) (reject 'paragraph-settings))
-          (define options (filter (lambda ([entry : Node]) (pair? (nodes (car (nodes entry))))) (nodes bindings)))
-          (unless (= (length options) (length names)) (reject 'paragraph-settings))
-          (for ([value (in-list values)] [name (in-list names)] [entry (in-list options)])
-            (visit value name)
-            (when (eq? name 'constructs) (visit (cadr (nodes entry)) (construct-array))))
-          (visit result body)]
-         [_ (reject 'paragraph-options)])]
       [(list 'document-arrays signature reader blocks)
        (match (nodes actual)
          [(list* head bindings _ _)
@@ -1776,14 +1758,14 @@
   (verify 'parse-construct (construct-input record)))
 
 ;;; A present array is decoded in order and an absent array contributes no values.
-(: paragraph-array (-> Symbol String String Any Any))
-(define (paragraph-array key label reason body)
+(: paragraph-array (-> Symbol String String Symbol Any Any))
+(define (paragraph-array key label reason item body)
   (define guess (gensym 'field))
   (define sequence
     `(,#'base:if (app (local present?) ,guess) (app (local want-array) (literal ,label) ,guess) (datum ())))
   (block-field reason
     `(,#'base:let-values (((,guess) (app (local field) body (literal ,key))))
-      ,(measured-list sequence 'one body))))
+      ,(measured-list sequence item body))))
 
 (: construct-array (-> Any))
 (define (construct-array)
@@ -1793,8 +1775,116 @@
   (define valid (conjunction `(app ,#'base:< ,first ,last) edges))
   (define reject-empty (page-when (conjunction 'line `(app ,#'base:not ,valid))
                                   '(app (local fail-input) (literal "expected a nonempty UTF-8 range"))))
-  (paragraph-array 'constructs "constructs" "invalid constructs"
+  (paragraph-array 'constructs "constructs" "invalid constructs" 'one
     `(,#'base:let-values (((item) (app (local parse-construct) one source document?))) ,reject-empty item)))
+
+;;; Recover both field decoders before checking the array walks.
+(: break-and-stop-readers (-> Node Void))
+(define (break-and-stop-readers model)
+  (define (verify [name : Symbol] [pattern : Any])
+    (check model model-path (cdr (definition model name)) pattern))
+  (define-values (_break point _break?) (request-record model 'brk #f '(offset kind) model-path))
+  (define-values (_tab stop _tab?) (request-record model 'tab-stop #f '(position alignment character) model-path))
+  (define-values (_type _missing missing?) (request-record model 'missing #f '() model-path))
+  (verify 'break-kinds '(datum (("allowed" . allowed) ("mandatory" . mandatory) ("discretionary" . discretionary))))
+  (verify 'tab-alignments '(datum (("start" . start) ("center" . center) ("end" . end) ("character" . character))))
+  (verify 'alignments '(datum (("start" . start) ("center" . center) ("end" . end) ("justify" . justify))))
+  (define offset `(app (local want-offset) (literal "a break offset") ,(construct-field 'offset "a break")))
+  (define kind `(app (local want-enum) (literal "a break kind") ,(construct-field 'kind "a break") (local break-kinds)))
+  (define beyond
+    (page-when `(app ,#'base:> offset limit)
+               '(app (local fail-input) (literal "a break is stated at ~a, past the ~a byte(s) of source") offset limit)))
+  (define read-break
+    `(,#'base:let-values (((offset) ,offset)) ,beyond (app ,point offset ,kind)))
+  (verify 'parse-break
+    `(,#'base:#%plain-lambda (value limit)
+      (,#'base:let-values (((object) (app (local want-object) (literal "a break") value)))
+       ,(side-effect '(app (local closed!) (literal "a break") object (datum (offset kind))) read-break))))
+  (define position `(app (local want-positive) (literal "a tab stop position") ,(construct-field 'position "a tab stop")))
+  (define alignment `(app (local want-enum) (literal "a tab stop alignment")
+                         ,(construct-field 'alignment "a tab stop") (local tab-alignments)))
+  (define absent `(app ,missing? character))
+  (define required (page-when absent '(app (local fail-input) (literal "a tab stop aligns on a character and states none"))))
+  (define forbidden (page-unless absent "a tab stop states a character and does not align on one"))
+  (define read-tab
+    `(,#'base:let-values (((position) ,position))
+      (,#'base:let-values (((alignment) ,alignment))
+       (,#'base:let-values (((character) (app (local field) object (literal character))))
+        (,#'base:if (app ,#'base:eq? alignment (literal character))
+         (,#'base:let-values () ,required
+          (app ,stop position alignment (app (local want-scalar) (literal "a tab stop character") character)))
+         (,#'base:let-values () ,forbidden (app ,stop position alignment (literal #f))))))))
+  (define closed '(app (local closed!) (literal "a tab stop") object (datum (position alignment character))))
+  (verify 'parse-stop
+    `(,#'base:#%plain-lambda (value)
+      (,#'base:let-values (((object) (app (local want-object) (literal "a tab stop") value)))
+       ,(side-effect closed read-tab)))))
+
+;;; A legal protocol break is strictly internal and begins at a UTF-8 scalar boundary.
+(: break-array (-> Any))
+(define (break-array)
+  (define inside (conjunction `(app ,#'base:< (literal 0) offset limit) '(app (local utf8-boundary?) source offset)))
+  (define reject-end (page-when (conjunction 'line `(app ,#'base:not ,inside))
+                                '(app (local fail-input) (literal "expected a break inside the source"))))
+  (paragraph-array 'breaks "breaks" "invalid breaks" 'break-value
+    `(,#'base:let-values (((point) (app (local parse-break) break-value limit)))
+      (,#'base:let-values (((offset) (app ,#'unsafe-struct-ref point (literal 0)))) ,reject-end point))))
+
+(: indent-option (-> Any))
+(define (indent-option)
+  (define valid `(app ,#'base:<= (literal 0) indent-value (app ,#'base:sub1 measure)))
+  (define guard (page-when (conjunction 'line `(app ,#'base:not ,valid))
+                           '(app (local fail-input) (literal "indent outside the measure"))))
+  (define read
+    `(,#'base:if (app (local present?) stated-indent)
+       (app (local want-i32) (literal "first_line_indent") stated-indent) (literal 0)))
+  (block-field "invalid first_line_indent"
+    `(,#'base:let-values (((stated-indent) (app (local field) body (literal first_line_indent))))
+      (,#'base:let-values (((indent-value) ,read)) ,guard indent-value))))
+
+(: style-option (-> Any))
+(define (style-option)
+  (define shape (disjunction `(app ,#'base:string? stated-style) `(app (external ,json-path json-object?) stated-style)))
+  (block-field "invalid style"
+    `(,#'base:let-values (((stated-style) (app (local field) body (literal style))))
+      (,#'base:if (app ,#'base:not (app (local present?) stated-style))
+        (,#'base:let-values () (literal jlreq-default))
+        (,#'base:if ,shape
+          (,#'base:let-values () (app check-style stated-style) stated-style)
+          (,#'base:let-values () (app (local fail-input) (literal "style is neither a profile name nor an object"))))))))
+
+;;; A typed declaration has no other effects between the left-to-right reads.
+(: paragraph-options (-> Node Any))
+(define (paragraph-options constructor)
+  (define (declaration [name : Symbol] [type : Any])
+    `(() (,#'base:begin (signature (:-internal ,name ,type)) (app ,#'base:values))))
+  (define stops (paragraph-array 'tab_stops "tab_stops" "invalid tab_stops" 'stop-value '(app (local parse-stop) stop-value)))
+  (define (selected [name : Symbol] [key : Symbol] [reason : String] [read : Any])
+    (block-field reason
+      `(,#'base:let-values (((,name) (app (local field) body (literal ,key))))
+        ,(conjunction `(app (local present?) ,name) read))))
+  (define align (selected 'stated-alignment 'alignment "invalid alignment"
+                         '(app (local want-enum) (literal "alignment") stated-alignment (local alignments))))
+  (define widow (selected 'stated-widow 'widow_minimum_clusters "invalid widow_minimum_clusters"
+                         '(app (local want-count) (literal "widow_minimum_clusters") stated-widow)))
+  (define direction
+    `(app (local measured-field) line
+          (,#'base:if (app ,#'base:string? stated-mode) (literal "invalid writing_mode") (literal "writing_mode must be a string"))
+          (,#'base:#%plain-lambda ()
+           (,#'base:if (app (local present?) stated-mode)
+             (app (local want-enum) (literal "writing_mode") stated-mode (local writing-modes))
+             (literal horizontal-tb)))))
+  `(,#'base:letrec-values
+    (,(declaration 'breaks '(Listof brk)) ((breaks) ,(break-array))
+     ,(declaration 'constructs '(Listof construct)) ((constructs) ,(construct-array))
+     ,(declaration 'stops '(Listof tab-stop)) ((stops) ,stops)
+     ((indent) ,(indent-option))
+     ,(declaration 'alignment '(Option Alignment)) ((alignment) ,align)
+     ,(declaration 'widow '(Option Positive-Integer)) ((widow) ,widow)
+     ((stated-mode) (app (local field) body (literal writing_mode)))
+     ,(declaration 'writing-mode 'WritingMode) ((mode) ,direction)
+     ,(declaration 'style 'StyleInput) ((style) ,(style-option)))
+    (app ,constructor source size frame clusters measure breaks constructs stops indent alignment widow mode style)))
 
 ;;; Both size dimensions have their own diagnostic before the common extent constructor.
 (: input-dimensions (-> Node Any))
@@ -1833,9 +1923,7 @@
   (define width
     (block-field "invalid line_extent"
       '(app (local want-positive) (literal "line_extent") (app (local require-field) body (literal line_extent)))))
-  (define options
-    `(paragraph-options (breaks constructs stops indent alignment widow stated-mode mode style)
-      (app ,constructor source size frame clusters measure breaks constructs stops indent alignment widow mode style)))
+  (define options (paragraph-options constructor))
   (define body
     `(,#'base:let-values (((source) ,source))
       (,#'base:let-values (((limit) (app ,#'unsafe-bytes-length source)))
@@ -2003,6 +2091,7 @@
   (document-block-reader model)
   (cluster-reader model)
   (construct-readers model)
+  (break-and-stop-readers model)
   (parallel-area-reader model)
   (define-values (_grid make-grid _grid?)
     (request-record model 'page-grid #f

@@ -3084,6 +3084,42 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       note_lets ["items",helper "List" "optional_array";"setting",helper "Option" "object_field"]
         (List.fold_right ( >> ) actions finish)
 
+    (** Match the exact kind selected by the break decoder and preserve the decoded offset. *)
+    let break_reader ctx env definitions =
+      let value = Name "value" and other = Name "other" in
+      let label name = Label_edge (paragraph_path "break_kind",name) in
+      let keys = object_keys "break" value ["offset";"kind"] in
+      let read name key = Local (name,[Text "break";value;Text key]) in
+      let offset = Local ("non_negative",[Text "a break's offset";read "required" "offset"]) in
+      let kind = Cases (read "string_field" "kind",[
+        case (Text "allowed") (label "Allowed");case (Text "mandatory") (label "Mandatory");
+        case (Text "discretionary") (label "Discretionary");case other (Syntax_error [other])]) in
+      let output = Output (paragraph_path "break_opportunity",["offset",offset;"kind",kind]) in
+      inspect ctx env definitions "break_of_json" (Closure ([value],keys >> output))
+
+    (** Character alignment requires one scalar and forbids the character field for every other alignment. *)
+    let tab_stop_reader ctx env definitions =
+      let value = Name "value" and alignment = Name "alignment" and mark = Name "character" in
+      let keys = object_keys "tab stop" value ["position";"alignment";"character"] in
+      let read name key = Local (name,[Text "tab stop";value;Text key]) in
+      let text = Name "text" and other = Name "other" and item = Name "item" in
+      let invalid = Failure_text "a character tab stop does not state its character" in
+      let scalar = Local ("one_scalar",[Text "a tab stop's character";text]) in
+      let character = Cases (member "string_value" [item],[
+        case (some text) (Tag ("Tab_character",[scalar]));case none invalid]) in
+      let matches label field = Tuple [Text label;field] in
+      let selected = Cases (Pair (alignment,mark),[
+        case (matches "character" (some item)) character;case (matches "character" none) invalid;
+        case (Tuple [Any;some Any]) (Syntax_error [alignment]);
+        case (matches "start" none) (Tag ("Tab_start",[]));case (matches "center" none) (Tag ("Tab_center",[]));
+        case (matches "end" none) (Tag ("Tab_end",[]));case (Tuple [other;none]) (Syntax_error [other])]) in
+      let output = Output (paragraph_path "tab_stop",["position",read "integer_field" "position";
+                                                       "tab_alignment",Name "tab_alignment"]) in
+      let options = note_lets ["alignment",read "string_field" "alignment";"character",read "object_field" "character";
+                               "tab_alignment",selected] output in
+      inspect { ctx with datum = paragraph_path "tab_alignment" } env definitions "tab_stop_of_json"
+        (Closure ([value],keys >> options))
+
     let construct_reader ctx expected definitions =
       let names = ["closed";"required";"fail";"non_negative";"object_field";"range_field";"array_field";
                    "size_of_json";"frame_of_string";"cluster_of_json";"string_field";"integer_field";
@@ -3100,6 +3136,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
             read ctx (parameters ctx scope inputs args) body actual
         | _ -> refuse "reader construct arguments differ" in
       annotation_reader ctx env definitions;
+      break_reader ctx env definitions;
+      tab_stop_reader ctx env definitions;
       verify "construct_of_json" [Name "value"] construct_body;
       verify "check_construct" [Name "source";Name "value"] construct_ranges;
       verify "optional_fields" [Name "source";Name "body"] optional_inputs
