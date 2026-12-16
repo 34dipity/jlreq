@@ -3819,7 +3819,7 @@ mod tests {
             (
                 "B.2#16",
                 "HIRAGANA LETTER SMALL * shall be treated as part of the hiragana (cl-15) class",
-                "片仮名の“小書きの仮名”は片仮名（cl-16）に含める",
+                "片仮名の“小書きの仮名”は片仮名（cl-16）に含ませる",
             ),
             (
                 "C.2#4",
