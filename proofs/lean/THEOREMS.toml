@@ -9237,6 +9237,162 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.heading_grid"
+module = "Jlreq.Wire.HeadingAdmission"
+statement = "(body : JsonDatum) (frame : DocumentFrame) (size : GridSize) (columns : Fin 2147483648) (fields : readFrame .spec body = .ok frame) (paged : frame.grid = .page size columns) : headingGrid size.2.2 columns.val (blockGap body)"
+type = "∀ (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (size : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (fields : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.DocumentFrame) (Jlreq.Wire.readFrame Jlreq.Wire.SavedReader.spec body) (@Except.ok.{0, 0} String Jlreq.Wire.DocumentFrame frame)) (paged : @Eq.{1} Jlreq.Wire.RequestedGrid (Jlreq.Wire.DocumentFrame.grid frame) (Jlreq.Wire.RequestedGrid.page size columns)), Jlreq.Wire.headingGrid (@Prod.snd.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) size)) (@Fin.val (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648))) columns) (Jlreq.Wire.blockGap body)"
+model = "Jlreq.Wire.headingGrid"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.heading_grid_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.span_fits_grid"
+module = "Jlreq.Wire.HeadingAdmission"
+statement = "(reader : SavedReader) (measure columns gap count first : Nat) (grid : headingGrid measure columns gap) (positive : 0 < count) : spanFitsGrid reader measure columns gap count first = decide (columns ≥ first + count)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (measure columns gap count first : Nat) (grid : Jlreq.Wire.headingGrid measure columns gap) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) count), @Eq.{1} Bool (Jlreq.Wire.spanFitsGrid reader measure columns gap count first) (@Decidable.decide (@GE.ge.{0} Nat instLENat columns (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) first count)) (Nat.decLe (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) first count) columns))"
+model = "Jlreq.Wire.spanFitsGrid"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.span_fits_grid_witness"
+rust = "measure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.span_last_start"
+module = "Jlreq.Wire.HeadingAdmission"
+statement = "(reader : SavedReader) (measure columns gap count : Nat) (grid : headingGrid measure columns gap) (positive : 0 < count) (within : count ≤ columns) : spanFitsGrid reader measure columns gap count (columns - count) = true ∧ spanFitsGrid reader measure columns gap count (columns - count + 1) = false"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (measure columns gap count : Nat) (grid : Jlreq.Wire.headingGrid measure columns gap) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) count) (within : @LE.le.{0} Nat instLENat count columns), And (@Eq.{1} Bool (Jlreq.Wire.spanFitsGrid reader measure columns gap count (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) columns count)) Bool.true) (@Eq.{1} Bool (Jlreq.Wire.spanFitsGrid reader measure columns gap count (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) columns count) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) Bool.false)"
+model = "Jlreq.Wire.spanFitsGrid"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.span_last_start_witness"
+rust = "last_start"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.declared_blocks"
+module = "Jlreq.Wire.HeadingAdmission"
+statement = "(frame : DocumentFrame) (items : List JsonDatum) (blocks : List PreparedBlock) (parsed : readBlocks .spec (paragraphFields .spec (readStyle .spec) true) frame items = .ok blocks) : ∀ block ∈ blocks, blockReady block"
+type = "∀ (frame : Jlreq.Wire.DocumentFrame) (items : List.{0} Jlreq.Wire.JsonDatum) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (parsed : @Eq.{1} (Except.{0, 0} String (List.{0} Jlreq.Wire.PreparedBlock)) (Jlreq.Wire.readBlocks Jlreq.Wire.SavedReader.spec (Jlreq.Wire.paragraphFields Jlreq.Wire.SavedReader.spec (Jlreq.Wire.readStyle Jlreq.Wire.SavedReader.spec) Bool.true) frame items) (@Except.ok.{0, 0} String (List.{0} Jlreq.Wire.PreparedBlock) blocks)) (block : Jlreq.Wire.PreparedBlock), @Membership.mem.{0, 0} Jlreq.Wire.PreparedBlock (List.{0} Jlreq.Wire.PreparedBlock) (@List.instMembership.{0} Jlreq.Wire.PreparedBlock) blocks block → Jlreq.Wire.blockReady block"
+model = "Jlreq.Wire.blockReady"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.declared_blocks_witness"
+rust = "parse_request"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.heading_guard"
+module = "Jlreq.Wire.HeadingAdmission"
+statement = "(reader : SavedReader) (measure columns gap : Nat) (role : RequestedRole) (grid : headingGrid measure columns gap) (declared : declaredSpan role) : headingRole reader role = requiresHeadingPage role ∧ outsideGrid reader measure columns gap role = outsideGrid .spec measure columns gap role"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (measure columns gap : Nat) (role : Jlreq.Wire.RequestedRole) (grid : Jlreq.Wire.headingGrid measure columns gap) (declared : Jlreq.Wire.declaredSpan role), And (@Eq.{1} Bool (Jlreq.Wire.headingRole reader role) (Jlreq.Wire.requiresHeadingPage role)) (@Eq.{1} Bool (Jlreq.Wire.outsideGrid reader measure columns gap role) (Jlreq.Wire.outsideGrid Jlreq.Wire.SavedReader.spec measure columns gap role))"
+model = "Jlreq.Wire.outsideGrid"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.heading_guard_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_block_issue"
+module = "Jlreq.Wire.HeadingAdmission"
+statement = "(reader : SavedReader) (measure columns gap : Nat) (block : PreparedBlock) (offset : Option Nat) (grid : headingGrid measure columns gap) (ready : blockReady block) : pageBlockIssue reader measure columns gap block offset = requestedIssue measure columns gap block offset"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (measure columns gap : Nat) (block : Jlreq.Wire.PreparedBlock) (offset : Option.{0} Nat) (grid : Jlreq.Wire.headingGrid measure columns gap) (ready : Jlreq.Wire.blockReady block), @Eq.{1} (Option.{0} Jlreq.Wire.ParagraphFailure) (Jlreq.Wire.pageBlockIssue reader measure columns gap block offset) (Jlreq.Wire.requestedIssue measure columns gap block offset)"
+model = "Jlreq.Wire.pageBlockIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_block_issue_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.admit_blocks"
+module = "Jlreq.Wire.HeadingAdmission"
+statement = "(reader : SavedReader) (measure columns gap index : Nat) (prior : List Nat) (jobs : List ContinuousJob) (grid : headingGrid measure columns gap) (before : ∀ i ∈ prior, i < index) (ready : ∀ job ∈ jobs, blockReady job.1) : admitBlocks reader measure columns gap index prior jobs = .ok (match firstBlockIssue measure columns gap jobs with | some failure => .inl failure | none => .inr ())"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (measure columns gap index : Nat) (prior : List.{0} Nat) (jobs : List.{0} Jlreq.Wire.ContinuousJob) (grid : Jlreq.Wire.headingGrid measure columns gap) (before : ∀ (i : Nat), @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) prior i → @LT.lt.{0} Nat instLTNat i index) (ready : ∀ (job : Jlreq.Wire.ContinuousJob), @Membership.mem.{0, 0} Jlreq.Wire.ContinuousJob (List.{0} Jlreq.Wire.ContinuousJob) (@List.instMembership.{0} Jlreq.Wire.ContinuousJob) jobs job → Jlreq.Wire.blockReady (@Prod.fst.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) job)), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.Admission) (Jlreq.Wire.admitBlocks reader measure columns gap index prior jobs) (@Except.ok.{0, 0} String Jlreq.Wire.Admission (Jlreq.Wire.admit_blocks.match_1.{1} (fun (x : Option.{0} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure)) => Jlreq.Wire.Admission) (Jlreq.Wire.firstBlockIssue measure columns gap jobs) (fun (failure : Prod.{0, 0} String Jlreq.Wire.ParagraphFailure) => @Sum.inl.{0, 0} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure) Unit failure) fun (_ : Unit) => @Sum.inr.{0, 0} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure) Unit Unit.unit))"
+model = "Jlreq.Wire.admitBlocks"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.admit_blocks_witness"
+rust = "reserve_block"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_offsets"
+module = "Jlreq.Wire.HeadingAdmission"
+statement = "(rows : ClassRows) (width : Char → Option Char) (size : GridSize) (columns : Fin 2147483648) (points : List (Option Nat)) (assets : Attachments) (line : Nat) (body : JsonDatum) (frame : DocumentFrame) (blocks : List PreparedBlock) (valid : fittingDomain rows width size columns points assets line (.document body frame blocks)) : (blocks.zip points).map Prod.fst = blocks ∧ (blocks.zip points).map Prod.snd = blocks.map (cachedIssue rows width) ∧ points.drop blocks.length = assets.notes.map (fun note => cachedIssue rows width note.block)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (size : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (valid : Jlreq.Wire.fittingDomain rows width size columns points assets line (Jlreq.Wire.BlockRequest.document body frame blocks)), And (@Eq.{1} (List.{0} Jlreq.Wire.PreparedBlock) (@List.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat)) Jlreq.Wire.PreparedBlock (@Prod.fst.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat)) (@List.zip.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) blocks points)) blocks) (And (@Eq.{1} (List.{0} (Option.{0} Nat)) (@List.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat)) (Option.{0} Nat) (@Prod.snd.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat)) (@List.zip.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) blocks points)) (@List.map.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) (Jlreq.Wire.cachedIssue rows width) blocks)) (@Eq.{1} (List.{0} (Option.{0} Nat)) (@List.drop.{0} (Option.{0} Nat) (@List.length.{0} Jlreq.Wire.PreparedBlock blocks) points) (@List.map.{0, 0} Jlreq.Wire.PreparedNote (Option.{0} Nat) (fun (note : Jlreq.Wire.PreparedNote) => Jlreq.Wire.cachedIssue rows width (Jlreq.Wire.PreparedNote.block note)) (Jlreq.Wire.Attachments.notes assets))))"
+model = "Jlreq.Wire.cachedIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_offsets_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.admitted_jobs"
+module = "Jlreq.Wire.HeadingAdmission"
+statement = "(measure columns gap : Nat) (jobs : List ContinuousJob) (job : ContinuousJob) (clear : firstBlockIssue measure columns gap jobs = none) (used : job ∈ jobs) : pagePermit measure columns gap job"
+type = "∀ (measure columns gap : Nat) (jobs : List.{0} Jlreq.Wire.ContinuousJob) (job : Jlreq.Wire.ContinuousJob) (clear : @Eq.{1} (Option.{0} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure)) (Jlreq.Wire.firstBlockIssue measure columns gap jobs) (@Option.none.{0} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure))) (used : @Membership.mem.{0, 0} Jlreq.Wire.ContinuousJob (List.{0} Jlreq.Wire.ContinuousJob) (@List.instMembership.{0} Jlreq.Wire.ContinuousJob) jobs job), Jlreq.Wire.pagePermit measure columns gap job"
+model = "Jlreq.Wire.pagePermit"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.admitted_jobs_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.heading_answer"
+module = "Jlreq.Wire.HeadingAdmission"
+statement = "(reader : SavedReader) (rows : ClassRows) (width : Char → Option Char) (geometry : GridSize) (columns : Fin 2147483648) (points : List (Option Nat)) (assets : Attachments) (line : Nat) (id : String) (input : BlockRequest) (before after : LayoutContent) (valid : fittingDomain rows width geometry columns points assets line input) (pages : headingDomain rows width geometry columns points assets line input → before (.paginated geometry columns) points assets (blockStyles .spec input) line id input = after (.paginated geometry columns) points assets (blockStyles .spec input) line id input) : headingAnswer reader before (.paginated geometry columns) points assets (blockStyles .spec input) line id input = headingAnswer .spec after (.paginated geometry columns) points assets (blockStyles .spec input) line id input"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (geometry : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (input : Jlreq.Wire.BlockRequest) (before after : Jlreq.Wire.LayoutContent) (valid : Jlreq.Wire.fittingDomain rows width geometry columns points assets line input) (pages : Jlreq.Wire.headingDomain rows width geometry columns points assets line input → @Eq.{1} (Sum.{0, 0} String String) (before (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec input) line id input) (after (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec input) line id input)), @Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.headingAnswer reader before (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec input) line id input) (Jlreq.Wire.headingAnswer Jlreq.Wire.SavedReader.spec after (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec input) line id input)"
+model = "Jlreq.Wire.headingAnswer"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.heading_answer_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.heading_calls"
+module = "Jlreq.Wire.HeadingAdmission"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (first second : LinePreparation) (left right : LinePlacement) (inputs : ∀ value, admittedDomain rows width value → first value = second value) (placed : ∀ value path warning, admittedDomain rows width value → chosenLines second value path warning → left value path warning = right value path warning) (before after : LayoutContent) (pages : ∀ geometry columns points assets line id request, headingDomain rows width geometry columns points assets line request → before (.paginated geometry columns) points assets (blockStyles .spec request) line id request = after (.paginated geometry columns) points assets (blockStyles .spec request) line id request) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : headingRun reader rows width ideograph first left before chunks = headingRun .spec rows width (fun _ => false) second right after parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (first second : Jlreq.Wire.LinePreparation) (left right : Jlreq.Wire.LinePlacement) (inputs : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.admittedDomain rows width value → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.BreakProblem) (first value) (second value)) (placed : ∀ (value : Jlreq.Wire.JsonDatum) (path : List.{0} Nat) (warning : Bool), Jlreq.Wire.admittedDomain rows width value → Jlreq.Wire.chosenLines second value path warning → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (left value path warning) (right value path warning)) (before after : Jlreq.Wire.LayoutContent) (pages : ∀ (geometry : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (request : Jlreq.Wire.BlockRequest), Jlreq.Wire.headingDomain rows width geometry columns points assets line request → @Eq.{1} (Sum.{0, 0} String String) (before (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request) (after (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.headingRun reader rows width ideograph first left before chunks) (Jlreq.Wire.headingRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) second right after parts)"
+model = "Jlreq.Wire.headingRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.heading_calls_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.heading_run"
+module = "Jlreq.Wire.HeadingAdmission"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement) (pages : LayoutContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : headingRun reader rows width ideograph prepare place pages chunks = headingRun .spec rows width (fun _ => false) prepare place pages parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (prepare : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (pages : Jlreq.Wire.LayoutContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.headingRun reader rows width ideograph prepare place pages chunks) (Jlreq.Wire.headingRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) prepare place pages parts)"
+model = "Jlreq.Wire.headingRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.heading_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.heading_pairs"
+module = "Jlreq.Wire.HeadingAdmission"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement) (next : LayoutContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (headingRun .rust rows width ideograph prepare place next r) (headingRun .haskell rows width ideograph prepare place next h) (headingRun .ocaml rows width ideograph prepare place next o) (headingRun .racket rows width ideograph prepare place next k)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (prepare : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (next : Jlreq.Wire.LayoutContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.headingRun Jlreq.Wire.SavedReader.rust rows width ideograph prepare place next r) (Jlreq.Wire.headingRun Jlreq.Wire.SavedReader.haskell rows width ideograph prepare place next h) (Jlreq.Wire.headingRun Jlreq.Wire.SavedReader.ocaml rows width ideograph prepare place next o) (Jlreq.Wire.headingRun Jlreq.Wire.SavedReader.racket rows width ideograph prepare place next k)"
+model = "Jlreq.Wire.headingRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.heading_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

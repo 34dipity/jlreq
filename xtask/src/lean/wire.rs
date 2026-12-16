@@ -27,6 +27,7 @@ const LAYOUT_ROWS: &str = "proofs/lean/Jlreq/Wire/LayoutRows.lean";
 const ILLUSTRATION_PRIORITY: &str = "proofs/lean/Jlreq/Wire/IllustrationPriority.lean";
 const LINE_SEARCH: &str = "proofs/lean/Jlreq/Wire/LineSearch.lean";
 const PARAGRAPH_LIMITS: &str = "proofs/lean/Jlreq/Wire/ParagraphLimits.lean";
+const HEADING_ADMISSION: &str = "proofs/lean/Jlreq/Wire/HeadingAdmission.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -113,6 +114,19 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn pagination_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("heading_grid", "paginate"),
+        ("span_fits_grid", "measure"),
+        ("span_last_start", "last_start"),
+        ("declared_blocks", "parse_request"),
+        ("heading_guard", "paginate"),
+        ("page_block_issue", "paginate"),
+        ("admit_blocks", "reserve_block"),
+        ("page_offsets", "paginate"),
+        ("admitted_jobs", "paginate"),
+        ("heading_answer", "paginate"),
+        ("heading_calls", "run_stream"),
+        ("heading_run", "run_stream"),
+        ("heading_pairs", "run_stream"),
         ("count_limit", "paragraph_limit"),
         ("source_end", "admit_paragraph"),
         ("input_limit", "admit_paragraph"),
@@ -9314,6 +9328,144 @@ fn paragraph_limits(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, PARAGRAPH_LIMITS, "Wire")?.check(LIMIT_GUARDS)
 }
 
+const HEADING_CHECKS: &str = r#"def headingGrid (measure columns gap : Nat) : Prop :=
+  0 < measure ∧ measure * columns + gap * (columns - 1) ≤ 2147483647
+
+def blockGap (body : JsonDatum) : Nat :=
+  noteNumber "column_gap" (noteField "page" body)
+
+def spanFitsGrid (reader : SavedReader) (measure columns gap count first : Nat) : Bool :=
+  match reader with
+  | .rust => decide (count ≤ columns ∧ first ≤ columns - count) &&
+      decide (0 < measure ∧ 0 < count) && spanAllowed .rust measure count gap
+  | .haskell => decide (first + count ≤ columns)
+  | .ocaml => decide (count + first ≤ columns)
+  | .racket => !(decide (columns < first + count))
+  | .spec => decide (columns ≥ first + count)
+
+def declaredSpan : RequestedRole → Prop
+  | .heading _ _ _ (some count) _ => 2 ≤ count
+  | _ => True
+
+def blockReady (block : PreparedBlock) : Prop :=
+  declaredSpan block.role ∧ completeClusters block.text = true
+
+def spanRequest : JsonDatum :=
+  .object [("kind".toList,.text "heading".toList),("id".toList,.text ['h']),
+    ("line_span".toList,.number 1),("column_span".toList,.number 2),
+    ("first_column".toList,.number 1),("text".toList,noteField "text" markedNote)]
+
+def spanExample : PreparedBlock :=
+  ⟨"h",.heading 1 false "auto" (some 2) (some 1),noteExampleText⟩
+
+def headingRole (reader : SavedReader) (role : RequestedRole) : Bool :=
+  match reader with
+  | .spec => requiresHeadingPage role
+  | .rust | .haskell | .ocaml | .racket =>
+    match role with
+    | .heading .. | .shared .. => true
+    | _ => false
+
+def outsideGrid (reader : SavedReader) (measure columns gap : Nat) : RequestedRole → Bool
+  | .heading _ _ _ (some count) start => !(spanFitsGrid reader measure columns gap count (start.getD 0))
+  | _ => false
+
+def sourceEmpty (reader : SavedReader) (input : JsonDatum) : Bool :=
+  match reader with
+  | .rust => (inputChars input).isEmpty
+  | _ => sourceEnd reader input == 0
+
+def headingFailure : String := "layout.heading-does-not-fit"
+
+def pageBlockIssue (reader : SavedReader) (measure columns gap : Nat)
+    (block : PreparedBlock) (offset : Option Nat) : Option ParagraphFailure :=
+  match paragraphFailure reader block.text offset with
+  | some refused => some refused
+  | none =>
+    if headingRole reader block.role then
+      let outside := outsideGrid reader measure columns gap block.role
+      let empty := sourceEmpty reader block.text
+      if outside || empty then some (headingFailure,0,sourceEnd reader block.text) else none
+    else none
+
+def requestedIssue (measure columns gap : Nat) (block : PreparedBlock)
+    (offset : Option Nat) : Option ParagraphFailure :=
+  let title := requiresHeadingPage block.role
+  let wrong := sourceEmpty .spec block.text || outsideGrid .spec measure columns gap block.role
+  (paragraphFailure .spec block.text offset).orElse fun _ =>
+    if title && wrong then some (headingFailure,0,sourceEnd .spec block.text) else none
+
+def roleIndexes (index : Nat) (prior : List Nat) : RequestedRole → List Nat
+  | .body => prior
+  | _ => index :: prior
+
+def reservationFailed (reader : SavedReader) (measure columns gap index : Nat)
+    (prior : List Nat) (role : RequestedRole) : Bool :=
+  match reader,role with
+  | .rust,.body => false
+  | .rust,_ => prior.contains index || outsideGrid .rust measure columns gap role
+  | _,_ => false
+
+def admitBlocks (reader : SavedReader) (measure columns gap : Nat) :
+    Nat → List Nat → List ContinuousJob → Except String Admission
+  | _,_,[] => .ok (.inr ())
+  | index,prior,(block,offset) :: rest =>
+    match pageBlockIssue reader measure columns gap block offset with
+    | some problem => .ok (.inl (block.id,problem))
+    | none =>
+      if reservationFailed reader measure columns gap index prior block.role then .error "invalid reservation"
+      else admitBlocks reader measure columns gap (index + 1) (roleIndexes index prior block.role) rest
+
+def firstBlockIssue (measure columns gap : Nat) (jobs : List ContinuousJob) :
+    Option (String × ParagraphFailure) :=
+  jobs.findSome? fun job =>
+    (requestedIssue measure columns gap job.1 job.2).map fun reason => (job.1.id,reason)
+
+def cachedIssue (rows : ClassRows) (width : Char → Option Char) (block : PreparedBlock) : Option Nat :=
+  callerOffset .spec rows width (fun _ => false) block.text
+
+def spanDocument : JsonDatum :=
+  .object [("writing_mode".toList,.text "vertical-rl".toList),
+    ("page".toList,.object [("em".toList,.number 10),("characters_per_line".toList,.number 3),
+      ("lines_per_column".toList,.number 1),("columns".toList,.number 2),
+      ("line_gap".toList,.number 0),("column_gap".toList,.number 0)]),
+    ("blocks".toList,.array [spanRequest])]
+
+def spanFrame : DocumentFrame := ⟨true,.page (10,60,30) ⟨2,by decide⟩,30,[spanRequest]⟩
+
+def pagePermit (measure columns gap : Nat) (job : ContinuousJob) : Prop :=
+  job.2 = none ∧ inputLimit .spec job.1.text = none ∧
+    (requiresHeadingPage job.1.role = true →
+      sourceEmpty .spec job.1.text = false ∧ outsideGrid .spec measure columns gap job.1.role = false)
+
+def headingDomain (rows : ClassRows) (width : Char → Option Char) (size : GridSize)
+    (columns : Fin 2147483648) (points : List (Option Nat)) (assets : Attachments) (line : Nat)
+    (input : BlockRequest) : Prop :=
+  fittingDomain rows width size columns points assets line input ∧
+  match input with
+  | .paragraph _ => False
+  | .document body _ blocks =>
+    ∀ job ∈ blocks.zip points, pagePermit size.2.2 columns.val (blockGap body) job
+
+def headingAnswer (reader : SavedReader) (pages : LayoutContent) : LayoutContent :=
+  fun route points assets styles line id request =>
+    match route,request with
+    | .paginated geometry columns,.document body _ blocks =>
+      match admitBlocks reader geometry.2.2 columns.val (blockGap body) 0 [] (blocks.zip points) with
+      | .error message => .inl message
+      | .ok (.inl (key,issue)) => .inr (documentFailure reader id key issue)
+      | .ok (.inr ()) => pages route points assets styles line id request
+    | _,_ => pages route points assets styles line id request
+
+def headingRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement)
+    (pages : LayoutContent) : List (List UInt8) → Transcript :=
+  limitRun reader rows width ideograph prepare place (headingAnswer reader pages)"#;
+
+fn heading_admission(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, HEADING_ADMISSION, "Wire")?.check(HEADING_CHECKS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -9357,7 +9509,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     paragraph_output(tree)?;
     illustration_priority(tree)?;
     line_search(tree)?;
-    paragraph_limits(tree)
+    paragraph_limits(tree)?;
+    heading_admission(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

@@ -23,7 +23,7 @@ import Jlreq.Partition
 import Jlreq.Remainder
 import Jlreq.Ruby
 import Jlreq.Search
-import Jlreq.Wire.ParagraphLimits
+import Jlreq.Wire.HeadingAdmission
 
 /-!
 # The jlreq theorem layer
