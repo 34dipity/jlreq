@@ -32,6 +32,7 @@ use super::{mapped_text, ruby, styled_line, text};
 enum AdjustmentFixtureError {
     Input(crate::InputError),
     Compose(crate::ComposeError),
+    Style(crate::style::StyleError),
     Body {
         actual: Option<crate::InlineExtent>,
         expected: Option<crate::InlineExtent>,
@@ -45,6 +46,7 @@ enum AdjustmentFixtureError {
 impl core::fmt::Display for AdjustmentFixtureError {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Self::Style(error) => error.fmt(formatter),
             Self::Input(error) => error.fmt(formatter),
             Self::Compose(error) => error.fmt(formatter),
             Self::Body { actual, expected } => {
@@ -60,6 +62,12 @@ impl core::fmt::Display for AdjustmentFixtureError {
 impl From<crate::InputError> for AdjustmentFixtureError {
     fn from(error: crate::InputError) -> Self {
         Self::Input(error)
+    }
+}
+
+impl From<crate::style::StyleError> for AdjustmentFixtureError {
+    fn from(error: crate::style::StyleError) -> Self {
+        Self::Style(error)
     }
 }
 
@@ -831,6 +839,57 @@ fn formula_and_inseparable_interiors_withhold_expansion() {
         boundary_expansion_site(&plain_formula_pair, &rigid, 0),
         ExpansionSite::None
     );
+}
+
+#[test]
+fn permitted_line_heads_select_expansion_rows_and_columns() -> Result<(), AdjustmentFixtureError> {
+    use crate::style::{
+        GroupedNumeralBeforeWestern, IterationMarkAtLineHead, KinsokuLevel, RelaxationMechanism,
+    };
+
+    let third = ExpansionSite::Site {
+        weight: 1_000_i32,
+        bounded: Some((250_i32, 3)),
+        residual: false,
+    };
+    let residual = ExpansionSite::Site {
+        weight: 1_000_i32,
+        bounded: None,
+        residual: true,
+    };
+    let site = |source: &str, style: &Style| -> Result<_, AdjustmentFixtureError> {
+        let paragraph =
+            Paragraph::builder(text(source)?, crate::axis::InlineExtent::from_units(4_000))
+                .build()?;
+        Ok(boundary_expansion_site(&paragraph, style, 0))
+    };
+    for method in [RelaxationMechanism::Reclassify, RelaxationMechanism::Matrix] {
+        let base = Style::builder().relaxation_mechanism(method);
+        let permitted = base
+            .iteration_mark_at_line_head(IterationMarkAtLineHead::Permitted)
+            .build()?;
+        for mark in ["々", "ー", "ぁ", "ァ"] {
+            matching(&site(&format!("{mark}—"), &permitted)?, &third)?;
+            matching(&site(&format!("。{mark}"), &permitted)?, &residual)?;
+        }
+        matching(&site("〻—", &permitted)?, &residual)?;
+        matching(&site("々—", &base.build()?)?, &residual)?;
+        let newspaper = base.kinsoku_level(KinsokuLevel::VeryLoose).build()?;
+        matching(&site("々—", &newspaper)?, &third)?;
+    }
+    let strictest = Style::builder()
+        .kinsoku_level(KinsokuLevel::VeryStrict)
+        .relaxation_mechanism(RelaxationMechanism::Matrix)
+        .grouped_numeral_before_western(GroupedNumeralBeforeWestern::Unbreakable)
+        .build()?;
+    for mark in ["々", "ー", "ぁ", "ァ"] {
+        matching(&site(&format!("{mark}—"), &strictest)?, &residual)?;
+        matching(
+            &site(&format!("。{mark}"), &strictest)?,
+            &ExpansionSite::None,
+        )?;
+    }
+    Ok(())
 }
 
 #[test]

@@ -96,6 +96,30 @@ tateChuYokoMetricChecks = do
       (lineInlineExtent line == 2000 && map placementInline (lineClusters line) == [0,0])
     other -> fail ("Unexpected annotated tate-chu-yoko layout: " ++ show other)
 
+lineHeadExpansionChecks :: IO ()
+lineHeadExpansionChecks = do
+  forM_ ["reclassify","matrix"] $ \method ->
+    forM_ [("strict","permitted"),("strict","prohibited"),("very-loose","prohibited"),("very-strict","permitted")] $ \(level,iteration) ->
+      unless (level == "very-strict" && method == "reclassify") $ do
+        let style = Style "jlreq-2020" (Map.fromList
+              [ ("kinsoku.relaxation_mechanism",method), ("kinsoku.level",level)
+              , ("kinsoku.iteration_mark_at_line_head",iteration)
+              , ("kinsoku.grouped_numeral_before_western","unbreakable") ])
+            checkGap source extent expected = do
+              let shape = ShapedText source (Size 1000 1000) FullEm
+                    [Cluster (Range i (i+3)) 1000 Nothing Nothing TextRole | i <- [0,3,6,9]]
+                  input = Request shape extent [Break 9 Mandatory] [] [] 0 Justify Nothing HorizontalTb style
+              case layout input of
+                Right (Layout [line,_] []) -> check (show (source,level,method,iteration))
+                  (map placementInline (lineClusters line) == [0,expected,extent-1000])
+                other -> fail ("Unexpected line head layout " ++ show other)
+        forM_ ["々","ー","ぁ","ァ","〻"] $ \mark -> do
+          let permitted = level /= "very-strict" && mark /= "〻" &&
+                (mark /= "々" || iteration /= "prohibited" || level == "very-loose")
+              expected = if permitted then 1125 else 1000
+          checkGap (mark <> "—日末") 3250 expected
+          checkGap ("。" <> mark <> "日末") 3500 expected
+
 postfixChecks :: IO ()
 postfixChecks = do
   let digits = [(Text.singleton digit,TextRole,2000) | digit <- ['0'..'9']]
@@ -121,6 +145,7 @@ postfixChecks = do
 
 coreChecks :: IO ()
 coreChecks = do
+  lineHeadExpansionChecks
   postfixChecks
   constructPriorityChecks
   tateChuYokoMetricChecks

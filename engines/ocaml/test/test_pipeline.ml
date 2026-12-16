@@ -1426,7 +1426,31 @@ let annotation_declaration_order () : unit =
       [[0; 1; 2; 3]; [1; 0; 3; 2]; [3; 2; 1; 0]; [2; 1; 0; 3]])
     [Model.Horizontal_tb; Model.Vertical_rl]
 
+let expansion_classes () =
+  List.iter
+    (fun (level, mechanism, iteration) ->
+      let style = kinsoku ~iteration level mechanism in
+      List.iter
+        (fun mark ->
+          let permitted =
+            level <> "very-strict" && mark <> hiragana_iteration_mark
+            && (mark <> ideographic_iteration_mark || iteration <> "prohibited" || level = "very-loose")
+          in
+          let second = if permitted then 1125 else 1000 in
+          let check extent a b =
+            Check.equal_string
+              (Printf.sprintf "Expansion at %s%s for %s %s %s" a b level mechanism iteration)
+              ~expected:(Printf.sprintf "0 %d %d" second (extent - 1000))
+              ~actual:(first_line (placed ~style ~extent ~break_after:3
+                         [ p a; p b; p ideograph; p ideograph ]))
+          in
+          check 3250 mark em_dash;
+          check 3500 full_stop mark)
+        [ ideographic_iteration_mark; prolonged_sound_mark; "ぁ"; "ァ"; hiragana_iteration_mark ])
+    kinsoku_combinations
+
 let run () =
+  expansion_classes ();
   annotation_declaration_order ();
   western_ruby_solid_setting ();
   annotation_orientation_domain ();

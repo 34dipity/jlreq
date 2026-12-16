@@ -940,6 +940,33 @@
     (check-equal? (third (first lines)) (if numeral? 2000 2250)
                   (string-append "Postfix expansion for " prefix)))
 
+  (for* ([mechanism : String (in-list '("reclassify" "matrix"))]
+         [level : String (in-list '("very-strict" "strict" "very-loose"))]
+         #:unless (and (string=? mechanism "reclassify") (string=? level "very-strict"))
+         [iteration : String (in-list '("permitted" "prohibited" "replaced"))]
+         [mark : String (in-list '("々" "ー" "ぁ" "ァ" "〻"))])
+    (define style
+      (hasheq 'profile "jlreq-2020" 'kinsoku.level level
+              'kinsoku.relaxation_mechanism mechanism
+              'kinsoku.grouped_numeral_before_western "unbreakable"
+              'kinsoku.iteration_mark_at_line_head iteration))
+    (define permitted?
+      (and (not (string=? level "very-strict")) (not (string=? mark "〻"))
+           (or (not (string=? mark "々")) (not (string=? iteration "prohibited"))
+               (string=? level "very-loose"))))
+    (define (check-gap [source : String] [extent : Integer])
+      (define lines
+        (layout-of (request source
+                            (list (cluster* 0 3 1000) (cluster* 3 6 1000)
+                                  (cluster* 6 9 1000) (cluster* 9 12 1000))
+                            extent #:style style #:alignment "justify"
+                            #:breaks (list (break* 9 "mandatory")))))
+      (check-equal? (map (lambda ([entry : PlacementView]) (second entry)) (fourth (first lines)))
+                    (list 0 (if permitted? 1125 1000) (- extent 1000))
+                    (string-append source " " level " " mechanism " " iteration)))
+    (check-gap (string-append mark "—日末") 3250)
+    (check-gap (string-append "。" mark "日末") 3500))
+
   (define sound-mark : (-> String Natural)
     (lambda ([level : String])
       (length (layout-of (request "日ー"
