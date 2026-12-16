@@ -43,7 +43,9 @@ layout req
 
 layoutValidated :: Request -> Either EngineError Response
 layoutValidated req
-  | refused:_ <- refusals = Right (Refusal (Range refused refused))
+  | refused:_ <- refusals = Right (Refusal "input.break-inside-construct" (Range refused refused))
+  | length (requestConstructs req) > 4096 = Right (Refusal "compose.construct-limit" (Range 0 end))
+  | length (requestTabStops req) > 4096 = Right (Refusal "compose.tab-stop-limit" (Range 0 end))
   | null atoms = Right (Layout [] [])
   | otherwise = do
       first <- search False

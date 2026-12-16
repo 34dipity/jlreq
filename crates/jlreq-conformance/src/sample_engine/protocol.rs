@@ -14,9 +14,9 @@
 use std::fmt;
 
 use jlreq_core::{
-    Alignment, BlockExtent, Break, Cluster, ClusterRole, Construct, CoordinateTransform, Frame,
-    InlineExtent, Paragraph, Ruby, RubyKind, RubyRun, ScriptPosition, ShapedText, Size, Style,
-    TabAlignment, TabStop, Widow, WritingMode,
+    Alignment, BlockExtent, Break, Cluster, ClusterRole, CompositionLimits, Construct,
+    CoordinateTransform, Frame, InlineExtent, Paragraph, Ruby, RubyKind, RubyRun, ScriptPosition,
+    ShapedText, Size, Style, TabAlignment, TabStop, Widow, WritingMode,
     style::{
         AdjustmentPreference, AmbiguousContext, ExpansionOrder, GroupRubyDistribution,
         GroupedNumeralBeforeWestern, GroupedNumeralQualification, HangingPunctuation,
@@ -28,9 +28,7 @@ use jlreq_core::{
 };
 use serde_json::{Map, Value, json};
 
-/// The codes the protocol answers in band: the input errors a published reading makes the answer to a request, rather than a sign that the request is invalid.
-///
-/// `docs/decisions/construct-break-refusal.md` is the one such reading, and `protocol.schema.json` lists the same codes as the `refusal` response's vocabulary.
+/// Only a break inside a construct turns a builder error into an in-band refusal.
 pub(crate) const IN_BAND_REFUSALS: [&str; 1] = ["input.break-inside-construct"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,7 +57,7 @@ impl fmt::Display for RequestError {
 pub(crate) enum Unanswered {
     /// A refusal the protocol carries in band, as a `refusal` response naming its code and the range it refuses (`docs/design/conformance.md`, "Response model").
     Refused {
-        /// One of [`IN_BAND_REFUSALS`].
+        /// The code for a refused break or a paragraph limit.
         code: &'static str,
         /// The byte range the refusal names.
         range: std::ops::Range<usize>,
@@ -94,6 +92,26 @@ fn unanswered(error: &jlreq_core::InputError) -> Unanswered {
 /// The `refusal` response the protocol answers an in-band refusal with.
 pub(crate) fn refusal_json(code: &str, range: &std::ops::Range<usize>) -> Value {
     json!({"refusal": {"code": code, "range": [range.start, range.end]}})
+}
+
+const fn paragraph_limit(constructs: usize, tab_stops: usize) -> Option<&'static str> {
+    if constructs > CompositionLimits::DEFAULT_MAX_CONSTRUCTS {
+        Some("compose.construct-limit")
+    } else if tab_stops > CompositionLimits::DEFAULT_MAX_TAB_STOPS {
+        Some("compose.tab-stop-limit")
+    } else {
+        None
+    }
+}
+
+fn admit_paragraph(paragraph: Paragraph) -> Result<Paragraph, Unanswered> {
+    if let Some(code) = paragraph_limit(paragraph.constructs().len(), paragraph.tab_stops().len()) {
+        return Err(Unanswered::Refused {
+            code,
+            range: 0..paragraph.text().source().len(),
+        });
+    }
+    Ok(paragraph)
 }
 
 /// Read a request into the paragraph and style it states, or say why it is answered with no layout.
@@ -178,7 +196,8 @@ pub(crate) fn parse_request(value: &Value) -> Result<(Paragraph, Style), Unanswe
     let style = request
         .get("style")
         .map_or_else(|| Ok(Style::default()), parse_style)?;
-    Ok((builder.build().map_err(|error| unanswered(&error))?, style))
+    let paragraph = builder.build().map_err(|error| unanswered(&error))?;
+    Ok((admit_paragraph(paragraph)?, style))
 }
 
 fn parse_shaped_text(value: &Value) -> Result<ShapedText, RequestError> {

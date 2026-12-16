@@ -781,17 +781,16 @@ let json_of_layout (layout : Layout.t) : Json.t =
 (** A paragraph that produced no lines and no diagnostics. *)
 let empty_response : Json.t = response ~lines:[] ~diagnostics:[]
 
-(** The code of the one refusal the protocol's closed vocabulary holds. *)
+(** A builder refusal identifies a single byte offset. *)
 let break_inside_construct = "input.break-inside-construct"
 
-(** The [refusal] response to a request that states a break strictly inside an indivisible construct, in place of [lines] and [diagnostics].
-    Its range is the empty range at [offset], the least refused offset among the breaks the request states (docs/decisions/construct-break-refusal.md, "How the refusal is answered"). *)
-let refusal_response ~(offset : int) : Json.t =
+(** The refusal code determines whether the range names a point or an entire paragraph. *)
+let refusal_response code range : Json.t =
   Json.Object
     [
       ( "refusal",
         Json.Object
-          [ ("code", Json.String break_inside_construct); ("range", json_of_range (offset, offset)) ]
+          [ ("code", Json.String code); ("range", json_of_range range) ]
       );
     ]
 
@@ -1414,10 +1413,14 @@ let document_block number mode measure value =
   if length = 0 && is_endnote heading then fail "line %d: invalid endnote" number;
   (id,(heading,length,request))
 
-let build_block request =
-  match paragraph_of_json ~document:true request with
-  | paragraph -> Ok paragraph
-  | exception Paragraph.Break_inside_construct offset -> Error offset
+let build_block ~document request =
+  match paragraph_of_json ~document request with
+  | (paragraph, style) ->
+      let range = (0, String.length paragraph.Paragraph.text.Model.source) in
+      if Array.length paragraph.Paragraph.constructs > 4096 then Error ("compose.construct-limit", range)
+      else if Array.length paragraph.Paragraph.tab_stops > 4096 then Error ("compose.tab-stop-limit", range)
+      else Ok (paragraph, style)
+  | exception Paragraph.Break_inside_construct offset -> Error (break_inside_construct, (offset, offset))
 
 module Block_ids = Set.Make (String)
 
@@ -2351,7 +2354,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
     By_id.empty (List.rev pictures) in
   let rec prepare acc = function
     | [] -> Ok (Array.of_list (List.rev acc))
-    | (key,(_,_,Error index))::_ -> Error (refuse key break_inside_construct (index,index))
+    | (key,(_,_,Error (code,range)))::_ -> Error (refuse key code range)
     | (key,(heading,_,Ok (paragraph,style)))::rest ->
       let paragraph = if shared heading && paragraph.Paragraph.alignment = Paragraph.Justify
         then {paragraph with Paragraph.alignment = Paragraph.Start} else paragraph in
@@ -2380,7 +2383,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
        | Some (_,row),_ -> Error (refuse row.key "layout.line-does-not-fit" row.item.Layout.line_range)
        | None,None -> Ok (ordinary,List.map snd band,List.rev reports)
        | None,Some (_,row) -> Error (refuse row.key (if grid.vertical then "layout.sidenote-does-not-fit" else "layout.footnote-does-not-fit") row.item.Layout.line_range))
-    | (key,_,Error at)::_ -> Error (refuse key break_inside_construct (at,at))
+    | (key,_,Error (code,range))::_ -> Error (refuse key code range)
     | (key,mark,Ok input)::tail ->
       let result = compose_paragraph input in
       let tagged = List.map (fun item ->
@@ -2726,18 +2729,18 @@ let document_response number body =
   if ends || not (List.is_empty footnotes && List.is_empty pictures && List.is_empty tables) then
     valid_marks mode paragraphs footnotes pictures tables;
   let paragraphs = List.map (fun (id,(heading,length,request)) ->
-    id, (heading, length, build_block request)) paragraphs in
+    id, (heading, length, build_block ~document:true request)) paragraphs in
   let footnotes = List.map (fun (id,mark,request) ->
-    id, mark, build_block request) footnotes in
+    id, mark, build_block ~document:true request) footnotes in
   let tag id key item = [ ("block_id", Json.String id); (key, item) ] in
   let rec continuous lines notes = function
     | [] ->
       Json.Object [ ("grid", grid); ("diagnostics", Json.Array (List.rev notes));
                     ("lines", Json.Array (List.rev lines)); ("spreads", Json.Array []) ]
-    | (id, (_, _, Error offset)) :: _ ->
+    | (id, (_, _, Error (code, range))) :: _ ->
       Json.Object [ ("refusal", Json.Object
-        [ ("block_id", Json.String id); ("code", Json.String break_inside_construct);
-          ("range", json_of_range (offset, offset)) ]) ]
+        [ ("block_id", Json.String id); ("code", Json.String code);
+          ("range", json_of_range range) ]) ]
     | (id, (_, _, Ok measured)) :: rest ->
       let layout = compose_paragraph measured in
       let rows = List.fold_left (fun acc one -> Json.Object (tag id "line" (json_of_line one)) :: acc)
@@ -2763,17 +2766,16 @@ let request_of_line ?(number = 1) ?(at_limit = false) (line : string) : request 
     let value = Json.parse ~number line in
     try Some (request_of_json ~number value) with Invalid message -> fail "line %d: %s" number message
 
-(** Read one request, compose it, and answer it: with a layout, or with a refusal when the request states a break strictly inside an indivisible construct.
-    A refusal is an answer like a layout, so the engine goes on to the next request after it.
-    Every other invalid request still raises, and ends the run. *)
+(** Read a valid request and return a layout or a refusal.
+    Invalid messages end the stream. *)
 let answer (request : request) : Json.t =
   let response =
     if String.equal request.version document_protocol then document_response request.number request.body
     else (
       (try measured_fields ~document:false request.body
        with Invalid reason -> fail "line %d: %s" request.number reason);
-      match paragraph_of_json ~document:false request.body with
-      | measured -> json_of_layout (compose_paragraph measured)
-      | exception Paragraph.Break_inside_construct offset -> refusal_response ~offset)
+      match build_block ~document:false request.body with
+      | Ok measured -> json_of_layout (compose_paragraph measured)
+      | Error (code, range) -> refusal_response code range)
   in
   wrap request.version ~id:request.id ~response

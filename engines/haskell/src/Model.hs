@@ -77,7 +77,7 @@ data Line = Line
   } deriving (Eq, Show)
 data Severity = Info | Warning | Error deriving (Eq, Show)
 data Diagnostic = Diagnostic { diagnosticCode :: !Text, diagnosticSeverity :: !Severity, diagnosticRange :: !(Maybe Range), diagnosticJlreq :: !Text } deriving (Eq, Show)
-data Response = Layout ![Line] ![Diagnostic] | Refusal !Range deriving (Eq, Show)
+data Response = Layout ![Line] ![Diagnostic] | Refusal !String !Range deriving (Eq, Show)
 newtype EngineError = EngineError Text deriving (Eq, Show)
 
 constructRange :: Construct -> Range

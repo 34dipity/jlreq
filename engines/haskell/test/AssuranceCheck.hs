@@ -51,7 +51,7 @@ clusters advances = zipWith (\index advance -> Cluster (Range (index*3) ((index+
 inspectRequest :: Request -> IO ()
 inspectRequest input = case layout input of
   Left reason -> fail ("A valid simple paragraph has no answer: " ++ show reason)
-  Right (Refusal _) -> fail "A paragraph without constructs was refused."
+  Right (Refusal _ _) -> fail "A paragraph without constructs was refused."
   Right (Layout output diagnostics) -> do
     let ranges = map lineRange output
         placements = concatMap lineClusters output

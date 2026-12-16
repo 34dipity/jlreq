@@ -119,7 +119,7 @@ protocolChecks = do
       check "identifier preserved" (identifier == "case")
       check "default alignment" (requestAlignment value == Justify)
       check "default style" (requestStyle value == Style (Text.pack "jlreq-2020") Map.empty)
-  check "refusal exact format" (encodeResponse "case" (Refusal (Range 4 4)) == "{\"id\":\"case\",\"protocol\":\"jlreq.conformance/1\",\"response\":{\"refusal\":{\"code\":\"input.break-inside-construct\",\"range\":[4,4]}},\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\"}")
+  check "refusal exact format" (encodeResponse "case" (Refusal "input.break-inside-construct" (Range 4 4)) == "{\"id\":\"case\",\"protocol\":\"jlreq.conformance/1\",\"response\":{\"refusal\":{\"code\":\"input.break-inside-construct\",\"range\":[4,4]}},\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\"}")
   check "empty layout exact format" (encodeResponse "case" (Layout [] []) == "{\"id\":\"case\",\"protocol\":\"jlreq.conformance/1\",\"response\":{\"diagnostics\":[],\"lines\":[]},\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\"}")
   check "control character escaping" ("\"id\":\"\\n\\\"\\\\\"" `isInfixOf` encodeResponse "\n\"\\" (Layout [] []))
   let wide = Line (Range 0 0) 2147483648 (-2147483649) 4294967294 0 [] [] []
@@ -202,7 +202,7 @@ protocolProcessChecks executable = do
   check "stream handles blank lines, CRLF, and final line without newline" (streamOutput == input (encodeResponse "first" (Layout [] []) ++ "\n" ++ encodeResponse "second" (Layout [] []) ++ "\n"))
   let refused = request "ab" ["{\"range\":[0,1],\"advance\":1000}", "{\"range\":[1,2],\"advance\":1000}"] ",\"breaks\":[{\"offset\":1,\"kind\":\"allowed\"}],\"constructs\":[{\"kind\":\"tate-chu-yoko\",\"range\":[0,2]}]"
   (refusalStatus, refusalOutput, refusalErrors) <- run [] (input (refused ++ "\n" ++ emptyRequest "after-refusal" ++ "\n"))
-  check "refusal keeps stream running" (refusalStatus == ExitSuccess && Bytes.null refusalErrors && refusalOutput == input (encodeResponse "case" (Refusal (Range 1 1)) ++ "\n" ++ encodeResponse "after-refusal" (Layout [] []) ++ "\n"))
+  check "refusal keeps stream running" (refusalStatus == ExitSuccess && Bytes.null refusalErrors && refusalOutput == input (encodeResponse "case" (Refusal "input.break-inside-construct" (Range 1 1)) ++ "\n" ++ encodeResponse "after-refusal" (Layout [] []) ++ "\n"))
   (invalidStatus, invalidOutput, invalidErrors) <- run [] (input (emptyRequest "before-error" ++ "\n{}\n" ++ emptyRequest "unanswered" ++ "\n"))
   check "malformed request ends stream with status 2" (invalidStatus == ExitFailure 2 && invalidOutput == input (encodeResponse "before-error" (Layout [] []) ++ "\n") && not (Bytes.null invalidErrors))
   let duplicateTabs = oneCluster ",\"tab_stops\":[{\"position\":1000,\"alignment\":\"start\"},{\"position\":1000,\"alignment\":\"end\"}]"

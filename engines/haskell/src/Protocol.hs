@@ -432,8 +432,8 @@ documentResponse compose line input = do
       Right (Object [("grid",grid),("lines",Array (reverse rows)),("spreads",Array []),("diagnostics",Array (reverse notes))])
     continuous grid rows notes ((key,_,request):rest) = case compose request of
       Left (EngineError message) -> Left (Text.unpack message)
-      Right (Refusal r) -> Right (Object [("refusal",Object [("block_id",StringValue key),
-                            ("code",StringValue "input.break-inside-construct"),("range",rangeJson r)])])
+      Right (Refusal code r) -> Right (Object [("refusal",Object [("block_id",StringValue key),
+                            ("code",StringValue code),("range",rangeJson r)])])
       Right (Layout ls ds) ->
         let placed = [Object [("block_id",StringValue key),("line",lineJson one)] | one <- ls]
             reported = [Object [("block_id",StringValue key),("diagnostic",diagnosticJson one)] | one <- ds]
@@ -1569,7 +1569,7 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
             in headingRows ++ balance limit rest
       validate ((key,title,req):rest) = case compose req of
         Left (EngineError message) -> Left (Text.unpack message)
-        Right (Refusal r) -> refused key "input.break-inside-construct" r
+        Right (Refusal code r) -> refused key code r
         Right Layout {} | isJust (asTitle title) && (Spacing.sourceEnd req == 0 || not (fitsColumns grid (asTitle title))) ->
           refused key "layout.heading-does-not-fit" (Range 0 (Spacing.sourceEnd req))
         Right Layout {} -> validate rest
@@ -1578,7 +1578,7 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
         let key = noteKey note
         in case compose (noteRequest note) of
           Left (EngineError message) -> Left (Text.unpack message)
-          Right (Refusal r) -> refused key "input.break-inside-construct" r
+          Right (Refusal code r) -> refused key code r
           Right (Layout ls ds) ->
             let rows = [(noteByte note,Row key ln note) | ln <- ls]
                 tagged = [Object [("block_id",StringValue key),("diagnostic",diagnosticJson d)] | d <- ds]
@@ -2316,7 +2316,7 @@ transformJson RotateClockwise = StringValue "rotate-clockwise"
 transformJson TateChuYokoTransform = StringValue "tate-chu-yoko"
 
 responseJson :: Response -> Json
-responseJson (Refusal r) = Object [("refusal", Object [("code", StringValue "input.break-inside-construct"), ("range", rangeJson r)])]
+responseJson (Refusal code r) = Object [("refusal", Object [("code", StringValue code), ("range", rangeJson r)])]
 responseJson (Layout outputLines diagnostics) = Object [("lines", Array (map lineJson outputLines)), ("diagnostics", Array (map diagnosticJson diagnostics))]
 
 lineJson :: Line -> Json

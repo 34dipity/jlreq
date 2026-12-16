@@ -9,9 +9,10 @@
          break-inside-construct
          refused-at?
          least-refused-offset
-         refuse-construct-breaks)
+         refuse-construct-breaks
+         refuse-composition-limits)
 
-(struct refusal exn:fail ([code : String] [offset : Natural]) #:transparent)
+(struct refusal exn:fail ([code : String] [offset : Natural] [end : Natural]) #:transparent)
 
 (define break-inside-construct : String "input.break-inside-construct")
 
@@ -75,4 +76,14 @@
     (raise (refusal break-inside-construct
                     (current-continuation-marks)
                     break-inside-construct
-                    found))))
+                    found found))))
+
+(: refuse-composition-limits (-> paragraph Void))
+(define (refuse-composition-limits para)
+  (define reason
+    (cond [(> (length (paragraph-constructs para)) 4096) "compose.construct-limit"]
+          [(> (length (paragraph-tab-stops para)) 4096) "compose.tab-stop-limit"]
+          [else #f]))
+  (when reason
+    (raise (refusal reason (current-continuation-marks) reason
+                    0 (bytes-length (paragraph-source para))))))

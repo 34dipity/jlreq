@@ -720,7 +720,7 @@
        (cond
          [(refusal? answer)
           (define at (refusal-offset answer))
-          (hasheq 'refusal (hasheq 'block_id key 'code (refusal-code answer) 'range (list at at)))]
+          (hasheq 'refusal (hasheq 'block_id key 'code (refusal-code answer) 'range (list at (refusal-end answer))))]
          [else
           (define target (measured-note-target note))
           (define prior (hash-ref by-source target (lambda () '())))
@@ -1039,7 +1039,7 @@
           (cond
             [(refusal? item)
              (define at (refusal-offset item))
-             (hasheq 'refusal (hasheq 'block_id (measured-block-id block) 'code (refusal-code item) 'range (list at at)))]
+             (hasheq 'refusal (hasheq 'block_id (measured-block-id block) 'code (refusal-code item) 'range (list at (refusal-end item))))]
             [(and title (or outside? (zero? size)))
              (hasheq 'refusal (hasheq 'block_id (measured-block-id block)
                                        'code "layout.heading-does-not-fit" 'range (list 0 size)))]
@@ -1215,7 +1215,7 @@
        (cond
          [(refusal? result)
           (define at (refusal-offset result))
-          (hasheq 'refusal (hasheq 'block_id id 'code (refusal-code result) 'range (list at at)))]
+          (hasheq 'refusal (hasheq 'block_id id 'code (refusal-code result) 'range (list at (refusal-end result))))]
          [else
           (loop (cdr remaining)
                 (for/fold ([acc : (Listof Json) rows]) ([one (in-list (car result))])
@@ -1238,7 +1238,7 @@
 (define (refusal->json one)
   (hasheq 'refusal
           (hasheq 'code (refusal-code one)
-                  'range (list (refusal-offset one) (refusal-offset one)))))
+                  'range (list (refusal-offset one) (refusal-end one)))))
 
 (: layout->json (-> (Listof line) (Listof Diagnostic) JsonObject))
 (define (layout->json lines diagnostics)

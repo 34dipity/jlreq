@@ -1618,6 +1618,7 @@
     (normalize-frames para (with-ruby para style (items-of para style))))
   (validate-tabs para)
   (refuse-construct-breaks para)
+  (refuse-composition-limits para)
   (define count (vector-length items))
   (cond
     [(zero? count) (values '() '())]
@@ -2762,6 +2763,7 @@
     (define items (normalize-frames para (with-ruby para style (items-of para style))))
     (validate-tabs para)
     (refuse-construct-breaks para)
+    (refuse-composition-limits para)
     (define own (filter (lambda ([p : picture]) (string=? (measured-block-id block) (picture-target p))) pictures))
     (define ordered (sort own (lambda ([a : picture] [b : picture]) (< (picture-offset a) (picture-offset b)))))
     (define kinds (break-kinds para items))
