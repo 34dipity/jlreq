@@ -101,6 +101,28 @@ fn margin_note_kind_preserves_the_reference_offset() {
 }
 
 #[kani::proof]
+#[kani::unwind(3)]
+fn parallel_note_kind_preserves_the_reference_offset() {
+    use crate::document::{Anchor, BlockRole, DocumentBlock};
+    let offset: usize = kani::any();
+    let block = DocumentBlock {
+        id: String::new(),
+        range: 0..1,
+        role: BlockRole::Parallel(Anchor::new(String::new(), offset)),
+    };
+    kani::assert(
+        block.note_anchor().map(Anchor::offset) == Some(offset)
+            && block.parallel_note().map(Anchor::offset) == Some(offset)
+            && block.margin_note().is_none()
+            && block.endnote().is_none(),
+        "jlreq-law-assertion:parallel-note-has-a-distinct-role",
+    );
+    kani::cover!(offset == 0, "jlreq-law-branch:first-parallel-reference");
+    kani::cover!(offset > 0, "jlreq-law-branch:later-parallel-reference");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 #[kani::unwind(13)]
 fn page_exceptions_affect_only_the_chosen_leaves() {
     let page: usize = kani::any();

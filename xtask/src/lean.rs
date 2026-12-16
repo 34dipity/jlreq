@@ -7067,7 +7067,6 @@ mod tests {
         let records = "crates/jlreq/src/replay.rs";
         let engine = "crates/jlreq/src/engine/layout.rs";
         let rows = "crates/jlreq/src/engine/layout/footnotes.rs";
-        let note = "crates/jlreq/src/engine/layout/footnotes/parallel.rs";
         grid_rejects(&[
             (
                 document,
@@ -7107,6 +7106,13 @@ mod tests {
             ),
             (rows, "Source::Parallel(id) =>", "Source::Endnote(id) =>"),
             (rows, "&mut state.parallel_notes", "&mut state.footnotes"),
+        ]);
+    }
+
+    #[test]
+    fn parallel_reference_bounds_and_note_gaps_reach_the_grid() {
+        let note = "crates/jlreq/src/engine/layout/footnotes/parallel.rs";
+        grid_rejects(&[
             (note, "if area.uses_spread()", "if !area.uses_spread()"),
             (
                 note,
@@ -7132,7 +7138,7 @@ mod tests {
             ),
             (
                 note,
-                "note.first_line_indent = 0;",
+                "note.first_line_indent = 0_i32;",
                 "note.first_line_indent = 1;",
             ),
             (
@@ -7705,8 +7711,8 @@ mod tests {
                         "fields.get(BlockField::Target),",
                     ),
                     (
-                        "(None, None, None, Some(target), Some(offset)) => Ok(BlockRole::Sidenote(",
-                        "(None, None, None, Some(target), Some(offset)) => Ok(BlockRole::Footnote(",
+                        "(None, None, None, Some(target), None, Some(offset)) => Ok(BlockRole::Sidenote(",
+                        "(None, None, None, Some(target), None, Some(offset)) => Ok(BlockRole::Footnote(",
                     ),
                 ],
             ),

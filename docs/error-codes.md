@@ -30,6 +30,7 @@ Codes are compatibility keys; messages may change.
 | `document.page-coordinate-overflow` | A placed cell exceeds the page coordinate range. |
 | `document.invalid-anchor` | A reference must name a body paragraph and the start of a cluster in it. |
 | `document.requires-pages` | A document with anchored objects or labels requires a page grid. |
+| `document.missing-parallel-area` | A parallel note requires a page format that reserves space for parallel notes. |
 | `document.invalid-page-labels` | A list of page numbers for moving or hiding labels contains zero or a duplicate. |
 | `document.invalid-block-id` | A block needs a nonempty name. |
 | `document.duplicate-block-id` | Two blocks share a name. |

@@ -528,6 +528,10 @@ fn write_records(out: &mut String, document: &Document) {
             field_quoted(out, BlockField::Sidenote, anchor.block_id());
             field_usize(out, BlockField::Offset, anchor.offset());
         }
+        if let Some(anchor) = block.parallel_note() {
+            field_quoted(out, BlockField::Parallel, anchor.block_id());
+            field_usize(out, BlockField::Offset, anchor.offset());
+        }
         if let Some(note) = block.endnote() {
             write_endnote(out, note);
         }
@@ -1322,6 +1326,7 @@ named!(BlockField {
     Compact => "compact-foot",
     Target => "footnote-of",
     Sidenote => "sidenote-of",
+    Parallel => "parallel-of",
     Endnote => "endnote-of",
     FirstLine => "first-line-characters",
     Continuation => "continuation-indent",
@@ -2281,6 +2286,7 @@ fn read_endnote(
         || [
             Key::Heading,
             Key::Sidenote,
+            Key::Parallel,
             Key::Target,
             Key::Gap,
             Key::Indent,
@@ -2290,7 +2296,7 @@ fn read_endnote(
         .any(|key| fields.get(key).is_some())
     {
         return Err(malformed(
-            "an endnote cannot also be a heading, footnote, or sidenote",
+            "an endnote cannot also be a heading or another kind of note",
         ));
     }
     let byte = fields
@@ -2331,15 +2337,19 @@ fn read_role(fields: &Fields<'_, BlockField>) -> Result<crate::document::BlockRo
         read_inline_heading(fields)?,
         fields.get(BlockField::Target),
         fields.get(BlockField::Sidenote),
+        fields.get(BlockField::Parallel),
         fields.get(BlockField::Offset),
     ) {
-        (None, None, None, None, None) => Ok(BlockRole::Body),
-        (Some(title), None, None, None, None) => Ok(title),
-        (None, Some(title), None, None, None) => Ok(BlockRole::Inline(title)),
-        (None, None, None, Some(target), Some(offset)) => Ok(BlockRole::Sidenote(
+        (None, None, None, None, None, None) => Ok(BlockRole::Body),
+        (Some(title), None, None, None, None, None) => Ok(title),
+        (None, Some(title), None, None, None, None) => Ok(BlockRole::Inline(title)),
+        (None, None, None, None, Some(target), Some(offset)) => Ok(BlockRole::Parallel(
             crate::Anchor::new(target, number(offset)?),
         )),
-        (None, None, Some(target), None, Some(offset)) => Ok(BlockRole::Footnote(
+        (None, None, None, Some(target), None, Some(offset)) => Ok(BlockRole::Sidenote(
+            crate::Anchor::new(target, number(offset)?),
+        )),
+        (None, None, Some(target), None, None, Some(offset)) => Ok(BlockRole::Footnote(
             crate::Anchor::new(target, number(offset)?),
         )),
         _ => Err(malformed(

@@ -232,6 +232,18 @@ fn anchor_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(),
         "document.requires-pages",
         code_of(jlreq::layout_document(&picture.build()?, fonts, options()?)),
     ));
+    let mut book = DocumentBuilder::new("日\n本");
+    book.parallel_note("note", 0..FIRST_BASE_END, jlreq::Anchor::new("p", 0))?
+        .paragraph("p", "日\n".len().."日\n本".len())?;
+    let page = jlreq::PageFormat::from_cell(em, 2, 2, 1)?;
+    found.push((
+        "document.missing-parallel-area",
+        code_of(jlreq::layout_document(
+            &book.build()?,
+            fonts,
+            LayoutOptions::for_pages(page),
+        )),
+    ));
     Ok(())
 }
 

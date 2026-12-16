@@ -3092,4 +3092,92 @@ private theorem parallel_replay_witness :
        fields.2.2.1 = 96 ∧ fields.2.2.2.2 = some 0) :=
   parallel_replay 1000 328 3 984 96 176 (some 0) (by decide)
 
+/-- Membership in a body line excludes the first byte of its successor. -/
+def parallelReference (start stop byte : Nat) : Prop :=
+  start ≤ byte ∧ byte < stop
+
+/-- Skip all completed ranges before checking the first remaining start. -/
+def parallelLookup (byte : Nat) : List (Nat × Nat × Nat) → Option Nat
+  | [] => none
+  | (start,stop,row) :: rest =>
+    if stop ≤ byte then parallelLookup byte rest
+    else if start ≤ byte then some row else none
+
+/-- A reference at the exclusive endpoint cannot select the last available row. -/
+theorem parallel_bounds (start stop row byte : Nat) :
+    parallelLookup byte [(start,stop,row)] = some row ↔ parallelReference start stop byte := by
+  by_cases ended : stop ≤ byte
+  · simp [parallelLookup, parallelReference, ended, Nat.not_lt.mpr ended]
+  · simp [parallelLookup, parallelReference, ended, Nat.lt_of_not_ge ended]
+
+/-- No row follows the sixth byte. -/
+private theorem parallel_bounds_witness :
+    parallelLookup 6 [(3,6,9)] = some 9 ↔ parallelReference 3 6 6 :=
+  parallel_bounds 3 6 9 6
+
+/-- A reference at a break selects the next line, including after empty lines. -/
+theorem parallel_reference (before after : List (Nat × Nat × Nat))
+    (start stop row byte : Nat) (done : ∀ r ∈ before, r.2.1 ≤ byte) (next : byte < stop) :
+    parallelLookup byte (before ++ (start,stop,row) :: after) = some row ↔
+      parallelReference start stop byte := by
+  induction before with
+  | nil => simp [parallelLookup, parallelReference, next, Nat.not_le.mpr next]
+  | cons r rs ih =>
+    obtain ⟨a,b,i⟩ := r
+    have past : b ≤ byte := done (a,b,i) (by simp)
+    simpa only [List.cons_append, parallelLookup, past, ↓reduceIte] using
+      ih (fun r h => done r (List.mem_cons_of_mem _ h))
+
+/-- The earlier line ends exactly at the reference. -/
+private theorem parallel_reference_witness :
+    parallelLookup 3 ([(0,3,7),(3,3,8)] ++ (3,6,9) :: []) = some 9 ↔
+      parallelReference 3 6 3 :=
+  parallel_reference [(0,3,7),(3,3,8)] [] 3 6 9 3 (by simp) (by decide)
+
+/-- Only the first row has an anchor and uses the distance between notes. -/
+def parallelEntry (first : Bool) (offset between lineGap : Nat) : Option Nat × Nat :=
+  if first then (some offset, between) else (none, lineGap)
+
+/-- Attach the reference and spacing to the measured rows without changing their order. -/
+def parallelRows (offset between lineGap : Nat) : List Nat → List (Nat × Option Nat × Nat)
+  | [] => []
+  | row :: rest => (row,parallelEntry true offset between lineGap) ::
+      rest.map (fun r => (r,parallelEntry false offset between lineGap))
+
+/-- All rows survive and continuation rows keep their own gap without an anchor. -/
+theorem parallel_entries (offset between lineGap row : Nat) (rest : List Nat) :
+    (let rows := parallelRows offset between lineGap (row :: rest)
+     rows.map Prod.fst = row :: rest ∧ rows.head? = some (row,some offset,between) ∧
+       rows.tail = rest.map (fun r => (r,none,lineGap))) := by
+  simp [parallelRows, parallelEntry, Function.comp_def]
+
+/-- The gaps differ by two units. -/
+private theorem parallel_entries_witness :
+    (let rows := parallelRows 6 4 2 [8,7,9]
+     rows.map Prod.fst = [8,7,9] ∧ rows.head? = some (8,some 6,4) ∧
+       rows.tail = [7,9].map (fun r => (r,none,2))) :=
+  parallel_entries 6 4 2 8 [7,9]
+
+/-- Choose the positions from the specified unit of adjustment. -/
+def parallelChoice (perSpread : Bool) (single paired : List (Nat × Nat)) : List (Nat × Nat) :=
+  if perSpread then paired else single
+
+/-- An earlier page can be used only when spread layout is selected and assigns it. -/
+theorem parallel_choice (perSpread : Bool) (single paired : List (Nat × Nat))
+    (reference : Nat) (pages : ∀ p ∈ single, reference ≤ p.1) :
+    (∃ p ∈ parallelChoice perSpread single paired, p.1 < reference) ↔
+      perSpread = true ∧ ∃ p ∈ paired, p.1 < reference := by
+  cases perSpread with
+  | true => simp [parallelChoice]
+  | false =>
+    simp only [parallelChoice, Bool.false_eq_true, ↓reduceIte, false_and, iff_false]
+    rintro ⟨p,mem,earlier⟩
+    exact Nat.not_lt.mpr (pages p mem) earlier
+
+/-- A two-line note on the third page can begin on page two. -/
+private theorem parallel_choice_witness :
+    (∃ p ∈ parallelChoice true [(3,0),(4,0)] [(2,0),(3,0)], p.1 < 3) ↔
+      true = true ∧ ∃ p ∈ [(2,0),(3,0)], p.1 < 3 :=
+  parallel_choice true [(3,0),(4,0)] [(2,0),(3,0)] 3 (by simp)
+
 end Jlreq.PageGrid

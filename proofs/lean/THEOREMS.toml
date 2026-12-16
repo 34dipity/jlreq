@@ -3297,6 +3297,54 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.parallel_bounds"
+module = "Jlreq.PageGrid"
+statement = "(start stop row byte : Nat) : parallelLookup byte [(start,stop,row)] = some row ↔ parallelReference start stop byte"
+type = "∀ (start stop row byte : Nat), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.parallelLookup byte (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) start (@Prod.mk.{0, 0} Nat Nat stop row)) (@List.nil.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))))) (@Option.some.{0} Nat row)) (Jlreq.PageGrid.parallelReference start stop byte)"
+model = "Jlreq.PageGrid.parallelLookup"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_bounds_witness"
+rust = "reference"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_reference"
+module = "Jlreq.PageGrid"
+statement = "(before after : List (Nat × Nat × Nat)) (start stop row byte : Nat) (done : ∀ r ∈ before, r.2.1 ≤ byte) (next : byte < stop) : parallelLookup byte (before ++ (start,stop,row) :: after) = some row ↔ parallelReference start stop byte"
+type = "∀ (before after : List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (start stop row byte : Nat) (done : ∀ (r : Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)), @Membership.mem.{0, 0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (@List.instMembership.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) before r → @LE.le.{0} Nat instLENat (@Prod.fst.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) r)) byte) (next : @LT.lt.{0} Nat instLTNat byte stop), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.parallelLookup byte (@HAppend.hAppend.{0, 0, 0} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (@instHAppendOfAppend.{0} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (@List.instAppend.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)))) before (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) start (@Prod.mk.{0, 0} Nat Nat stop row)) after))) (@Option.some.{0} Nat row)) (Jlreq.PageGrid.parallelReference start stop byte)"
+model = "Jlreq.PageGrid.parallelLookup"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_reference_witness"
+rust = "reference"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_entries"
+module = "Jlreq.PageGrid"
+statement = "(offset between lineGap row : Nat) (rest : List Nat) : (let rows := parallelRows offset between lineGap (row :: rest) rows.map Prod.fst = row :: rest ∧ rows.head? = some (row,some offset,between) ∧ rows.tail = rest.map (fun r => (r,none,lineGap)))"
+type = "∀ (offset between lineGap row : Nat) (rest : List.{0} Nat), have rows : List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} (Option.{0} Nat) Nat)) := Jlreq.PageGrid.parallelRows offset between lineGap (@List.cons.{0} Nat row rest); And (@Eq.{1} (List.{0} Nat) (@List.map.{0, 0} (Prod.{0, 0} Nat (Prod.{0, 0} (Option.{0} Nat) Nat)) Nat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} (Option.{0} Nat) Nat)) rows) (@List.cons.{0} Nat row rest)) (And (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat (Prod.{0, 0} (Option.{0} Nat) Nat))) (@List.head?.{0} (Prod.{0, 0} Nat (Prod.{0, 0} (Option.{0} Nat) Nat)) rows) (@Option.some.{0} (Prod.{0, 0} Nat (Prod.{0, 0} (Option.{0} Nat) Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} (Option.{0} Nat) Nat) row (@Prod.mk.{0, 0} (Option.{0} Nat) Nat (@Option.some.{0} Nat offset) between)))) (@Eq.{1} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} (Option.{0} Nat) Nat))) (@List.tail.{0} (Prod.{0, 0} Nat (Prod.{0, 0} (Option.{0} Nat) Nat)) rows) (@List.map.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} (Option.{0} Nat) Nat)) (fun (r : Nat) => @Prod.mk.{0, 0} Nat (Prod.{0, 0} (Option.{0} Nat) Nat) r (@Prod.mk.{0, 0} (Option.{0} Nat) Nat (@Option.none.{0} Nat) lineGap)) rest)))"
+model = "Jlreq.PageGrid.parallelRows"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_entries_witness"
+rust = "measured_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_choice"
+module = "Jlreq.PageGrid"
+statement = "(perSpread : Bool) (single paired : List (Nat × Nat)) (reference : Nat) (pages : ∀ p ∈ single, reference ≤ p.1) : (∃ p ∈ parallelChoice perSpread single paired, p.1 < reference) ↔ perSpread = true ∧ ∃ p ∈ paired, p.1 < reference"
+type = "∀ (perSpread : Bool) (single paired : List.{0} (Prod.{0, 0} Nat Nat)) (reference : Nat) (pages : ∀ (p : Prod.{0, 0} Nat Nat), @Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) single p → @LE.le.{0} Nat instLENat reference (@Prod.fst.{0, 0} Nat Nat p)), Iff (@Exists.{1} (Prod.{0, 0} Nat Nat) fun (p : Prod.{0, 0} Nat Nat) => And (@Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.parallelChoice perSpread single paired) p) (@LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat Nat p) reference)) (And (@Eq.{1} Bool perSpread Bool.true) (@Exists.{1} (Prod.{0, 0} Nat Nat) fun (p : Prod.{0, 0} Nat Nat) => And (@Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) paired p) (@LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat Nat p) reference)))"
+model = "Jlreq.PageGrid.parallelChoice"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_choice_witness"
+rust = "parallel"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.PageGrid.sidenote_column"
 module = "Jlreq.PageGrid"
 statement = "(limit cols mark dest : Nat) (h : 0 < cols) : sideColumn limit cols mark = some dest ↔ dest ≤ limit ∧ dest % cols = cols - 1 ∧ (dest / cols) % 2 = 0 ∧ mark / cols ≤ dest / cols ∧ dest / cols ≤ mark / cols + 1"

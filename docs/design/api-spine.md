@@ -88,7 +88,7 @@ Supply its byte range in the full source, excluding the paragraph separator.
 Use `heading`, `spanning_heading`, or `inline_heading` to register a heading with its own range.
 A run-in or cut-in heading shares space with the paragraph that follows it.
 
-Use `Anchor::new` to attach a footnote, sidenote, endnote, illustration, or table to a body cluster.
+Use `Anchor::new` to attach a footnote, sidenote, parallel note, endnote, illustration, or table to a body cluster.
 Pass the name of the body paragraph and the byte offset of the cluster within the paragraph.
 Each note has its own range in the source.
 For figures and tables, supply measured dimensions and keep the artwork and cell content for drawing.
@@ -105,7 +105,15 @@ The note starts at the left of the lowest column on the odd page of the spread.
 Overflow precedes local notes on the next spread.
 Before an explicit page break, the notes follow the last body line and any remaining space follows the notes.
 
-`DocumentLayout::endnotes`, `DocumentLayout::footnotes`, and `DocumentLayout::sidenotes` return separate lists of fragments in reading order.
+For [parallel notes](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_headnote_footnote_and_sidenote), pass a `ParallelNoteArea` to `PageFormat::with_parallel_area`.
+Choose `Head` or `Foot` for vertical text and `Right` or `ForeEdge` for horizontal text.
+Pass a font size smaller than the body font size and a character count per line to `ParallelNoteArea::try_new`.
+The area adds space to the page while preserving the body line length.
+Call `DocumentBuilder::parallel_note` with a name, a source range, and an anchor.
+Notes follow their references in reading order and can span pages.
+In vertical text, a note can start on the facing page when you call `ParallelNoteArea::by_spread`.
+
+`DocumentLayout::endnotes`, `DocumentLayout::footnotes`, `DocumentLayout::parallel_notes`, and `DocumentLayout::sidenotes` return separate lists of fragments in reading order.
 Each fragment gives its page, column, and range of lines.
 Follow `previous` and `next` within the same list when a note spans columns or pages.
 
@@ -120,6 +128,11 @@ Pass the page number to `hit_test_on_page` or `selection_rects_on_page` to disam
 
 `replay::write_document` saves the grid, labels, and references in `jlreq.replay/2`.
 A block with `sidenote-of` and `offset` identifies the body cluster that refers to a vertical sidenote.
+A block with `parallel-of` and `offset` identifies a parallel note.
+The page options include `parallel-edge`, `parallel-cell`, and `parallel-characters`.
+The writer saves the gaps within and between notes as `parallel-line-gap` and `parallel-note-gap`.
+The optional `parallel-clearance` sets the distance from the body.
+Use `parallel-adjustment=spread` to place notes across facing pages.
 A block record with `endnote-of` and `offset` cites an earlier body paragraph.
 Optional `first-line-characters` and `continuation-indent` count note cells.
 The `line-gap` field uses the same 26.6 fixed-point units as the page grid.

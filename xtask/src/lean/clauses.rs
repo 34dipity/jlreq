@@ -213,6 +213,9 @@ fn figure_75(en: &str, ja: &str) -> bool {
 fn parallel_method(theorem: &str, model: &str) -> Option<&'static str> {
     Some(match model {
         "parallelMeasure" | "parallelGap" => "new",
+        "parallelLookup" => "reference",
+        "parallelRows" => "measured_line",
+        "parallelChoice" => "parallel",
         "parallelCharacters" => "characters_per_line",
         "parallelMode" => "check_parallel_area",
         "savedParallelArea" => "write",
@@ -1574,6 +1577,7 @@ fn parallel_note_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     parallel_area_rules(&mut require);
     parallel_position_rules(&mut require);
     for (name, model) in [
+        ("Jlreq.PageGrid.parallel_choice", "parallelChoice"),
         ("Jlreq.PageGrid.parallel_leaves", "parallelLeaves"),
         ("Jlreq.PageGrid.parallel_limit_reached", "parallelLeaves"),
         ("Jlreq.PageGrid.parallel_cut", "parallelCut"),
@@ -1603,6 +1607,9 @@ fn parallel_note_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         });
     }
     for (name, model) in [
+        ("Jlreq.PageGrid.parallel_bounds", "parallelLookup"),
+        ("Jlreq.PageGrid.parallel_reference", "parallelLookup"),
+        ("Jlreq.PageGrid.parallel_entries", "parallelRows"),
         ("Jlreq.PageGrid.parallel_room", "parallelRoom"),
         ("Jlreq.PageGrid.parallel_prefix", "parallelCount"),
         ("Jlreq.PageGrid.parallel_carry", "parallelCount"),

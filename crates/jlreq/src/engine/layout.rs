@@ -416,6 +416,7 @@ impl LayoutEngine {
                 pages: Vec::new(),
                 footnotes: Vec::new(),
                 sidenotes: Vec::new(),
+                parallel_notes: Vec::new(),
                 endnotes: Vec::new(),
                 tables: Vec::new(),
                 source_order: Vec::new(),
@@ -451,6 +452,7 @@ impl LayoutEngine {
             tables: Vec::new(),
             footnotes: Vec::new(),
             sidenotes: Vec::new(),
+            parallel_notes: Vec::new(),
             endnotes: Vec::new(),
             pages: Vec::new(),
             illustrations: Vec::new(),
@@ -485,7 +487,7 @@ impl LayoutEngine {
             state.append_empty(&plan);
             return Ok(());
         }
-        let measured = self.measure_paragraph(state, plan, trace)?;
+        let measured = self.measure_paragraph(state, (plan, state.options), trace)?;
         let options = state.options;
         let paragraph_lines = self.compose_fixed(measured, state, trace)?;
         state.block_offset = crate::units::block_offset(next_paragraph_block_offset(
@@ -534,22 +536,30 @@ impl LayoutEngine {
         let format = options.page_format.ok_or_else(incomplete_page)?;
         let mut measured = Vec::with_capacity(segments.len());
         let mut notes = Vec::new();
+        let mut pending = Vec::new();
+        let note_options = format
+            .grid
+            .parallel_area()
+            .map(|area| footnotes::parallel::options(options, area))
+            .transpose()?;
         let (orphan, widow) = format.line_minima();
         let mut pages = jlreq_core::PagePlan::new(format.grid)
             .with_minima(orphan.get(), widow.get())
             .with_blank_lines();
         for (index, segment) in segments.iter().enumerate() {
             let block = state.document.block_at(segment.content.start);
-            let anchor = block.and_then(crate::DocumentBlock::margin_note);
-            let mut plan =
-                plan_paragraph(state.document, options, ParagraphSite { index, segment })?;
+            let parallel = block.and_then(crate::DocumentBlock::parallel_note);
+            let style = footnotes::parallel::style(options, note_options.as_ref(), parallel)?;
+            let mut plan = plan_paragraph(state.document, style, ParagraphSite { index, segment })?;
             if let Some(named) = block {
                 pages = reserve_block(pages, measured.len(), named)?;
                 plan.apply_block(state.document, named, format.grid)?;
             }
             plan.record(trace);
-            let source = self.measure_paragraph(state, plan, trace)?;
-            if let Some(mark) = anchor {
+            let source = self.measure_paragraph(state, (plan, style), trace)?;
+            if let Some(mark) = parallel {
+                pending.push((mark, self.compose_fixed(source, state, trace)?));
+            } else if let Some(mark) = block.and_then(crate::DocumentBlock::margin_note) {
                 notes.push(self.compose_note((mark, source), state, trace)?);
             } else {
                 measured.push(source);
@@ -598,29 +608,19 @@ impl LayoutEngine {
             let rows = state.render(source, result.layout(), trace)?;
             placed.add((rows, endnote), &result, &mut notes)?;
         }
+        placed.parallel(pending, state.document, format.grid)?;
         placed.finish(state, &mut notes, format.grid)?;
-        let completed = state
-            .tables
-            .iter()
-            .filter(|part| part.next().is_none())
-            .count();
-        if state.illustrations.len() != state.document.images.len()
-            || completed != state.document.tables.len()
-        {
-            return Err(incomplete_page());
-        }
-        Ok(())
+        state.check_objects()
     }
 
     fn measure_paragraph<'a>(
         &mut self,
         state: &mut LayoutState<'_>,
-        plan: ParagraphPlan<'a>,
+        (plan, options): (ParagraphPlan<'a>, &LayoutOptions),
         trace: &mut DocumentTrace,
     ) -> Result<MeasuredParagraph<'a>, LayoutError> {
         let document = state.document;
         let fonts = state.fonts;
-        let options = state.options;
         let paragraph_index = plan.index;
         let segment = plan.segment;
         let content = plan.content;
@@ -659,7 +659,7 @@ impl LayoutEngine {
         let (constructs, attachments, construct_globals) =
             self.lower_constructs(&mut construct_paragraph, &mut state.call, trace)?;
         let paragraph = build_core_paragraph(
-            state,
+            (document, options),
             &plan,
             &prepared,
             CoreParagraphInput { shaped, constructs },
@@ -1673,6 +1673,7 @@ struct LayoutState<'a> {
     tables: Vec<crate::TableFragment>,
     footnotes: Vec<crate::FootnoteFragment>,
     sidenotes: Vec<crate::NoteFragment>,
+    parallel_notes: Vec<crate::NoteFragment>,
     endnotes: Vec<crate::NoteFragment>,
     illustrations: Vec<crate::PlacedIllustration>,
     pages: Vec<crate::pages::PageBody>,
@@ -1814,6 +1815,20 @@ impl ParagraphPlan<'_> {
     }
 }
 impl LayoutState<'_> {
+    fn check_objects(&self) -> Result<(), LayoutError> {
+        let completed = self
+            .tables
+            .iter()
+            .filter(|part| part.next().is_none())
+            .count();
+        if self.illustrations.len() != self.document.images.len()
+            || completed != self.document.tables.len()
+        {
+            return Err(incomplete_page());
+        }
+        Ok(())
+    }
+
     fn record_objects(&mut self, result: &jlreq_core::PageLayout) -> Result<(), LayoutError> {
         let mode = self.options.writing_mode;
         for (index, part) in result.tables() {
@@ -1944,6 +1959,7 @@ impl LayoutState<'_> {
             pages,
             footnotes: self.footnotes,
             sidenotes: self.sidenotes,
+            parallel_notes: self.parallel_notes,
             endnotes: self.endnotes,
             tables: self.tables,
             source_order,
@@ -1958,13 +1974,11 @@ impl LayoutState<'_> {
     }
 }
 fn build_core_paragraph(
-    state: &LayoutState<'_>,
+    (document, options): (&Document, &LayoutOptions),
     plan: &ParagraphPlan<'_>,
     prepared: &PreparedText,
     input: CoreParagraphInput,
 ) -> Result<jlreq_core::Paragraph, LayoutError> {
-    let document = state.document;
-    let options = state.options;
     let segment = plan.segment;
     let content = plan.content;
     let ParagraphPlan {

@@ -4,6 +4,8 @@
 
 //! Reserve composed note lines and merge the selected placements with body lines.
 
+pub(super) mod parallel;
+
 use super::{
     DocumentTrace, LayoutEngine, LayoutError, LayoutState, MeasuredParagraph, ParagraphPlan,
     TextLine, incomplete_page, pair_placements,
@@ -37,6 +39,17 @@ pub(super) struct Note<'a> {
     cell: Positive26_6,
     lines: Vec<Option<TextLine>>,
     last: Option<usize>,
+}
+
+impl Note<'_> {
+    const fn separator(&self, rule: PagePoint, length: i32) -> Rect {
+        let (x, y) = rule.coordinates();
+        if self.side {
+            Rect::from_fixed(x, y, 1, length)
+        } else {
+            Rect::from_fixed(x, y, length, 1)
+        }
+    }
 }
 
 impl LayoutEngine {
@@ -100,6 +113,7 @@ enum Source {
     Body,
     Margin(usize, Option<PagePoint>),
     Endnote(usize),
+    Parallel(usize),
 }
 
 struct Row {
@@ -166,7 +180,7 @@ impl Rows {
             (
                 r.position.page(),
                 r.position.column(),
-                matches!(r.source, Source::Margin(..)),
+                matches!(r.source, Source::Margin(..)) || matches!(r.source, Source::Parallel(..)),
             )
         });
         let length = raw_inline_extent(grid.line_extent())
@@ -199,6 +213,12 @@ impl Rows {
             PageBody::record(&mut state.pages, position, index)?;
             match source {
                 Source::Body => {},
+                Source::Parallel(id) => crate::NoteFragment::record(
+                    &mut state.parallel_notes,
+                    ends.entry(id).or_default(),
+                    (position, None),
+                    index,
+                )?,
                 Source::Endnote(id) => crate::NoteFragment::record(
                     &mut state.endnotes,
                     ends.entry(id).or_default(),
@@ -207,14 +227,7 @@ impl Rows {
                 )?,
                 Source::Margin(id, rule) => {
                     let note = notes.get_mut(id).ok_or_else(incomplete_page)?;
-                    let separator = rule.map(|p| {
-                        let (x, y) = p.coordinates();
-                        if note.side {
-                            Rect::from_fixed(x, y, 1, length)
-                        } else {
-                            Rect::from_fixed(x, y, length, 1)
-                        }
-                    });
+                    let separator = rule.map(|point| note.separator(point, length));
                     FootnoteFragment::record(
                         if note.side {
                             &mut state.sidenotes

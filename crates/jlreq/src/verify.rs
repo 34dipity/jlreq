@@ -385,6 +385,7 @@ fn check_progression(layout: &TextLayout, report: &mut Report) {
     let mut established = 0_i32;
     let mut body = None;
     let mut heading = None;
+    let mut parallel = None;
     for (ordinal, line) in layout.lines().iter().enumerate() {
         if layout
             .column_for_line(ordinal)
@@ -393,9 +394,12 @@ fn check_progression(layout: &TextLayout, report: &mut Report) {
             established = 0_i32;
             body = None;
             heading = None;
+            parallel = None;
         }
         let origin = block_origin(line, mode);
-        let last = if shares_body_lines(layout, ordinal) {
+        let last = if in_parallel_area(layout, ordinal) {
+            &mut parallel
+        } else if shares_body_lines(layout, ordinal) {
             &mut heading
         } else {
             heading = None;
@@ -509,6 +513,14 @@ fn shares_body_lines(layout: &TextLayout, index: usize) -> bool {
             .is_some()
 }
 
+fn in_parallel_area(layout: &TextLayout, index: usize) -> bool {
+    !layout.parallel_notes().is_empty()
+        && layout
+            .block_for_line(index)
+            .and_then(crate::DocumentBlock::parallel_note)
+            .is_some()
+}
+
 fn cells_overlap(layout: &TextLayout, (a, left): (usize, Rect), (b, right): (usize, Rect)) -> bool {
     if !same_page(layout, a, b) {
         return false;
@@ -516,6 +528,7 @@ fn cells_overlap(layout: &TextLayout, (a, left): (usize, Rect), (b, right): (usi
     if layout.column_for_line(a).map(crate::PageColumn::index)
         == layout.column_for_line(b).map(crate::PageColumn::index)
         && shares_body_lines(layout, a) == shares_body_lines(layout, b)
+        && in_parallel_area(layout, a) == in_parallel_area(layout, b)
     {
         return overlaps_block(layout.writing_mode(), left, right);
     }
@@ -863,6 +876,7 @@ mod tests {
             tables: Vec::new(),
             footnotes: Vec::new(),
             sidenotes: Vec::new(),
+            parallel_notes: Vec::new(),
             endnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),

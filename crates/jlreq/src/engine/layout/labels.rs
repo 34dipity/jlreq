@@ -166,6 +166,7 @@ impl LayoutEngine {
             tables: Vec::new(),
             footnotes: Vec::new(),
             sidenotes: Vec::new(),
+            parallel_notes: Vec::new(),
             endnotes: Vec::new(),
             pages: Vec::new(),
             illustrations: Vec::new(),

@@ -122,6 +122,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         required(tree, "crates/jlreq/src/engine/preparation.rs")?,
         SCALE,
     )?;
+    parallel_paragraphs(tree)?;
     saved_areas(tree)?;
     parallel_area(tree)?;
     parallel_positions(tree)?;
@@ -131,6 +132,405 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     folded_prefix(tree)?;
     page_coordinates(tree, edge)
 }
+
+fn parallel_paragraphs(tree: &Tree) -> Result<(), Error> {
+    primitives(
+        required(tree, "crates/jlreq/src/document.rs")?,
+        PARALLEL_ROLE,
+    )?;
+    primitives(
+        required(tree, "crates/jlreq/src/replay.rs")?,
+        PARALLEL_RECORD,
+    )?;
+    let source = required(tree, "crates/jlreq/src/engine/layout/footnotes/parallel.rs")?;
+    for (test, choice) in [
+        ("area.uses_spread()", "perSpread"),
+        ("!area.uses_spread()", "!perSpread"),
+    ] {
+        if primitives(source, &PARALLEL_PARAGRAPH.replace("SELECTION", test)).is_ok() {
+            let model = PARALLEL_BINDING.replace("PER_SPREAD", choice);
+            return definitions(tree, MODEL, "PageGrid", &model);
+        }
+    }
+    Err(Error::Unsupported("placement of parallel note paragraphs"))
+}
+
+const PARALLEL_BINDING: &str = r"def parallelReference (start stop byte : Nat) : Prop :=
+  start ≤ byte ∧ byte < stop
+
+def parallelLookup (byte : Nat) : List (Nat × Nat × Nat) → Option Nat
+  | [] => none
+  | (start,stop,row) :: rest =>
+    if stop ≤ byte then parallelLookup byte rest
+    else if start ≤ byte then some row else none
+
+def parallelEntry (first : Bool) (offset between lineGap : Nat) : Option Nat × Nat :=
+  if first then (some offset, between) else (none, lineGap)
+
+def parallelRows (offset between lineGap : Nat) : List Nat → List (Nat × Option Nat × Nat)
+  | [] => []
+  | row :: rest => (row,parallelEntry true offset between lineGap) ::
+      rest.map (fun r => (r,parallelEntry false offset between lineGap))
+
+def parallelChoice (perSpread : Bool) (single paired : List (Nat × Nat)) : List (Nat × Nat) :=
+  if PER_SPREAD then paired else single";
+
+const PARALLEL_ROLE: &str = r"
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum BlockRole {
+    Body,
+    Heading(crate::BlockHeading),
+    Spanning(crate::SpanningHeading),
+    Inline(crate::InlineHeading),
+    Footnote(Anchor),
+    Sidenote(Anchor),
+    Parallel(Anchor),
+    Endnote(crate::Endnote),
+}
+
+impl DocumentBlock {
+    pub(crate) fn margin_note(&self) -> Option<(&Anchor, bool)> {
+        self.footnote()
+            .map(|anchor| (anchor, false))
+            .or_else(|| self.sidenote().map(|anchor| (anchor, true)))
+    }
+
+    pub(crate) fn note_anchor(&self) -> Option<&Anchor> {
+        self.margin_note()
+            .map(|(anchor, _)| anchor)
+            .or_else(|| self.parallel_note())
+            .or_else(|| self.endnote().map(crate::Endnote::anchor))
+    }
+
+    #[must_use]
+    pub const fn parallel_note(&self) -> Option<&Anchor> {
+        if let BlockRole::Parallel(anchor) = &self.role {
+            Some(anchor)
+        } else {
+            None
+        }
+    }
+}
+
+impl DocumentBuilder {
+    pub fn parallel_note(
+        &mut self,
+        id: impl Into<String>,
+        range: Range<usize>,
+        anchor: Anchor,
+    ) -> Result<&mut Self, LayoutError> {
+        self.block(DocumentBlock {
+            id: id.into(),
+            range,
+            role: BlockRole::Parallel(anchor),
+        })
+    }
+}
+";
+
+const PARALLEL_RECORD: &str = r#"
+fn write_records(out: &mut String, document: &Document) {
+    if let Some(labels) = document.page_labels() {
+        write_labels(out, labels);
+    }
+    for block in document.blocks() {
+        out.push_str(RecordKind::Block.name());
+        field_range(out, BlockField::Range, &block.range);
+        field_quoted(out, BlockField::Id, block.id());
+        if let Some(anchor) = block.footnote() {
+            field_quoted(out, BlockField::Target, anchor.block_id());
+            field_usize(out, BlockField::Offset, anchor.offset());
+        }
+        if let Some(anchor) = block.sidenote() {
+            field_quoted(out, BlockField::Sidenote, anchor.block_id());
+            field_usize(out, BlockField::Offset, anchor.offset());
+        }
+        if let Some(anchor) = block.parallel_note() {
+            field_quoted(out, BlockField::Parallel, anchor.block_id());
+            field_usize(out, BlockField::Offset, anchor.offset());
+        }
+        if let Some(note) = block.endnote() {
+            write_endnote(out, note);
+        }
+        if let Some(title) = block.inline_heading() {
+            write_inline_heading(out, title);
+        }
+        if let Some(heading) = block.heading() {
+            field_i32(out, BlockField::Span, heading.line_span());
+            if let Some(span) = block.spanning_heading() {
+                field_i32(out, BlockField::Columns, span.columns());
+                if let Some(start) = span.requested_column() {
+                    field_i32(out, BlockField::FirstColumn, start);
+                }
+            }
+            field_name(out, BlockField::Start, heading.start().name());
+            field_name(
+                out,
+                BlockField::Even,
+                if heading.moves_from_even_page() {
+                    "move"
+                } else {
+                    "keep"
+                },
+            );
+        }
+        out.push('\n');
+    }
+    write_images(out, document);
+    write_tables(out, document);
+    write_spans(out, document);
+    write_paragraphs(out, document);
+    write_breaks(out, document);
+    for construct in &document.constructs {
+        write_construct(out, construct);
+    }
+}
+
+named!(BlockField {
+    Heading => "heading",
+    Gap => "gap",
+    Indent => "indent",
+    LineGap => "line-gap",
+    Compact => "compact-foot",
+    Target => "footnote-of",
+    Sidenote => "sidenote-of",
+    Parallel => "parallel-of",
+    Endnote => "endnote-of",
+    FirstLine => "first-line-characters",
+    Continuation => "continuation-indent",
+    Offset => "offset",
+    Span => "line-span",
+    Columns => "column-span",
+    FirstColumn => "first-column",
+    Start => "break-before",
+    Even => "even-page-end",
+    Range => "range",
+    Id => "id",
+});
+
+fn read_endnote(
+    fields: &Fields<'_, BlockField>,
+    target: &str,
+) -> Result<crate::document::BlockRole, LayoutError> {
+    use BlockField as Key;
+    if read_heading(fields)?.is_some()
+        || [
+            Key::Heading,
+            Key::Sidenote,
+            Key::Parallel,
+            Key::Target,
+            Key::Gap,
+            Key::Indent,
+            Key::Compact,
+        ]
+        .into_iter()
+        .any(|key| fields.get(key).is_some())
+    {
+        return Err(malformed(
+            "an endnote cannot also be a heading or another kind of note",
+        ));
+    }
+    let byte = fields
+        .get(Key::Offset)
+        .ok_or_else(|| malformed("an endnote requires an offset"))?;
+    let mut note = crate::Endnote::new(crate::Anchor::new(target, number(byte)?));
+    if let Some(n) = fields.get(Key::FirstLine) {
+        note = note.with_first_line_characters(number(n)?)?;
+    }
+    match fields.get(Key::Continuation) {
+        None | Some("2") => {},
+        Some("1") => note = note.with_single_cell_indent(),
+        _ => {
+            return Err(malformed(
+                "an endnote continuation indent must be one or two cells",
+            ));
+        },
+    }
+    if let Some(n) = fields.get(Key::LineGap) {
+        note = note.gap(crate::units::block_extent(number(n)?))?;
+    }
+    Ok(crate::document::BlockRole::Endnote(note))
+}
+
+fn read_role(fields: &Fields<'_, BlockField>) -> Result<crate::document::BlockRole, LayoutError> {
+    use crate::document::BlockRole;
+    if let Some(target) = fields.get(BlockField::Endnote) {
+        return read_endnote(fields, target);
+    }
+    if fields.get(BlockField::FirstLine).is_some() || fields.get(BlockField::Continuation).is_some()
+    {
+        return Err(malformed(
+            "endnote line lengths and indents require a target",
+        ));
+    }
+    match (
+        read_heading(fields)?,
+        read_inline_heading(fields)?,
+        fields.get(BlockField::Target),
+        fields.get(BlockField::Sidenote),
+        fields.get(BlockField::Parallel),
+        fields.get(BlockField::Offset),
+    ) {
+        (None, None, None, None, None, None) => Ok(BlockRole::Body),
+        (Some(title), None, None, None, None, None) => Ok(title),
+        (None, Some(title), None, None, None, None) => Ok(BlockRole::Inline(title)),
+        (None, None, None, None, Some(target), Some(offset)) => Ok(BlockRole::Parallel(
+            crate::Anchor::new(target, number(offset)?),
+        )),
+        (None, None, None, Some(target), None, Some(offset)) => Ok(BlockRole::Sidenote(
+            crate::Anchor::new(target, number(offset)?),
+        )),
+        (None, None, Some(target), None, None, Some(offset)) => Ok(BlockRole::Footnote(
+            crate::Anchor::new(target, number(offset)?),
+        )),
+        _ => Err(malformed(
+            "expected a single heading style or one note target with an offset",
+        )),
+    }
+}
+"#;
+
+const PARALLEL_PARAGRAPH: &str = r#"
+use super::{
+    Anchor, Document, LayoutError, PageGrid, PagePosition, Row, Rows, Source, TextLine,
+    incomplete_page,
+};
+use crate::LayoutOptions;
+use crate::units::{Positive26_6, raw_block_extent, raw_inline_extent};
+use jlreq_core::{ParallelNoteArea, ParallelNoteLine};
+use std::{collections::BTreeMap, ops::Range};
+
+pub(in crate::engine::layout) const fn missing() -> LayoutError {
+    LayoutError::invalid_document(
+        "document.missing-parallel-area",
+        None,
+        "a parallel note requires a reserved area on the page",
+    )
+}
+
+pub(in crate::engine::layout) fn options(
+    options: &LayoutOptions,
+    area: ParallelNoteArea,
+) -> Result<LayoutOptions, LayoutError> {
+    let cell = Positive26_6::from_raw(area.cell()).ok_or_else(missing)?;
+    let mut note = options.clone();
+    note.font_size = cell;
+    note.line_extent =
+        Positive26_6::from_raw(raw_inline_extent(area.line_extent())).ok_or_else(missing)?;
+    note.line_gap = raw_block_extent(area.line_gap());
+    note.first_line_indent = 0_i32;
+    Ok(note)
+}
+
+pub(in crate::engine::layout) fn style<'a>(
+    options: &'a LayoutOptions,
+    note_options: Option<&'a LayoutOptions>,
+    parallel: Option<&Anchor>,
+) -> Result<&'a LayoutOptions, LayoutError> {
+    if parallel.is_some() {
+        note_options.ok_or_else(missing)
+    } else {
+        Ok(options)
+    }
+}
+
+fn reference(body: &[(Range<usize>, PagePosition)], byte: usize) -> Option<PagePosition> {
+    let index = body.partition_point(|(range, _)| range.end <= byte);
+    let (range, position) = body.get(index)?;
+    range.contains(&byte).then_some(*position)
+}
+
+fn in_order(
+    notes: Vec<(&Anchor, Vec<TextLine>)>,
+    document: &Document,
+) -> Result<Vec<(usize, Vec<TextLine>)>, LayoutError> {
+    let starts = document
+        .blocks()
+        .iter()
+        .map(|b| (b.id(), b.range().start))
+        .collect::<BTreeMap<_, _>>();
+    let mut pending = Vec::with_capacity(notes.len());
+    for (anchor, rows) in notes {
+        let byte = starts
+            .get(anchor.block_id())
+            .and_then(|n| n.checked_add(anchor.offset()))
+            .ok_or_else(crate::document::invalid_anchor)?;
+        pending.push((byte, rows));
+    }
+    pending.sort_by_key(|entry| entry.0);
+    Ok(pending)
+}
+
+fn measured_line(
+    grid: PageGrid,
+    mark: PagePosition,
+    line: &TextLine,
+    first: bool,
+) -> Result<ParallelNoteLine, LayoutError> {
+    let area = grid.parallel_area().ok_or_else(missing)?;
+    let (target, gap) = if first {
+        let offset = grid.parallel_target(mark).ok_or_else(incomplete_page)?;
+        (Some(offset), area.note_gap())
+    } else {
+        (None, area.line_gap())
+    };
+    Ok(ParallelNoteLine::new(
+        mark.page(),
+        target,
+        line.block_extent_fixed(),
+        gap,
+    )?)
+}
+
+impl Rows {
+    pub(in crate::engine::layout) fn parallel(
+        &mut self,
+        notes: Vec<(&Anchor, Vec<TextLine>)>,
+        document: &Document,
+        grid: PageGrid,
+    ) -> Result<(), LayoutError> {
+        if notes.is_empty() {
+            return Ok(());
+        }
+        let area = grid.parallel_area().ok_or_else(missing)?;
+        let body = self
+            .0
+            .iter()
+            .filter(|row| matches!(row.source, Source::Body))
+            .map(|row| (row.line.range(), row.position))
+            .collect::<Vec<_>>();
+        let mut lines = Vec::new();
+        let mut texts = Vec::new();
+        for (byte, rows) in in_order(notes, document)? {
+            let mark = reference(&body, byte).ok_or_else(crate::document::invalid_anchor)?;
+            let id = rows.first().ok_or_else(incomplete_page)?.range().start;
+            for (index, row) in rows.into_iter().enumerate() {
+                lines.push(measured_line(grid, mark, &row, index == 0)?);
+                texts.push((id, row));
+            }
+        }
+        let positions = if SELECTION {
+            grid.place_vertical_parallel_notes_by_spread(&lines)?
+        } else {
+            grid.place_parallel_notes(&lines)?
+        };
+        if positions.len() != texts.len() {
+            return Err(incomplete_page());
+        }
+        for ((id, line), (page, start)) in texts.into_iter().zip(positions) {
+            let position = grid
+                .parallel_position(page, start, line.block_extent_fixed())
+                .ok_or_else(incomplete_page)?;
+            self.0.push(Row {
+                line,
+                position,
+                source: Source::Parallel(id),
+            });
+        }
+        Ok(())
+    }
+}
+"#;
 
 fn saved_areas(tree: &Tree) -> Result<(), Error> {
     primitives(
@@ -2835,22 +3235,30 @@ impl LayoutEngine {
         let format = options.page_format.ok_or_else(incomplete_page)?;
         let mut measured = Vec::with_capacity(segments.len());
         let mut notes = Vec::new();
+        let mut pending = Vec::new();
+        let note_options = format
+            .grid
+            .parallel_area()
+            .map(|area| footnotes::parallel::options(options, area))
+            .transpose()?;
         let (orphan, widow) = format.line_minima();
         let mut pages = jlreq_core::PagePlan::new(format.grid)
             .with_minima(orphan.get(), widow.get())
             .with_blank_lines();
         for (index, segment) in segments.iter().enumerate() {
             let block = state.document.block_at(segment.content.start);
-            let anchor = block.and_then(crate::DocumentBlock::margin_note);
-            let mut plan =
-                plan_paragraph(state.document, options, ParagraphSite { index, segment })?;
+            let parallel = block.and_then(crate::DocumentBlock::parallel_note);
+            let style = footnotes::parallel::style(options, note_options.as_ref(), parallel)?;
+            let mut plan = plan_paragraph(state.document, style, ParagraphSite { index, segment })?;
             if let Some(named) = block {
                 pages = reserve_block(pages, measured.len(), named)?;
                 plan.apply_block(state.document, named, format.grid)?;
             }
             plan.record(trace);
-            let source = self.measure_paragraph(state, plan, trace)?;
-            if let Some(mark) = anchor {
+            let source = self.measure_paragraph(state, (plan, style), trace)?;
+            if let Some(mark) = parallel {
+                pending.push((mark, self.compose_fixed(source, state, trace)?));
+            } else if let Some(mark) = block.and_then(crate::DocumentBlock::margin_note) {
                 notes.push(self.compose_note((mark, source), state, trace)?);
             } else {
                 measured.push(source);
@@ -2899,19 +3307,122 @@ impl LayoutEngine {
             let rows = state.render(source, result.layout(), trace)?;
             placed.add((rows, endnote), &result, &mut notes)?;
         }
+        placed.parallel(pending, state.document, format.grid)?;
         placed.finish(state, &mut notes, format.grid)?;
-        let completed = state
+        state.check_objects()
+    }
+
+    fn measure_paragraph<'a>(
+        &mut self,
+        state: &mut LayoutState<'_>,
+        (plan, options): (ParagraphPlan<'a>, &LayoutOptions),
+        trace: &mut DocumentTrace,
+    ) -> Result<MeasuredParagraph<'a>, LayoutError> {
+        let document = state.document;
+        let fonts = state.fonts;
+        let paragraph_index = plan.index;
+        let segment = plan.segment;
+        let content = plan.content;
+        let mut prepared = self.prepare_text(
+            &PrepareRequest {
+                source: content,
+                paragraph_index,
+                global_offset: segment.content.start,
+                spans: &document.spans,
+                inline_sizes: &[],
+                mandatory_breaks: &document.mandatory_breaks,
+                fonts,
+                options,
+                diagnostic_range: None,
+            },
+            &mut state.call,
+            trace,
+        )?;
+
+        let warichu = warichu_ranges(document, &segment.content)?;
+        for range in &warichu {
+            prepared.reduce_to_half(range);
+        }
+        let shaped = prepared.to_core(content, plan.cell.square_size()?)?;
+        let mut construct_paragraph = ConstructParagraph {
+            context: LowerRequest {
+                document,
+                prepared: &prepared,
+                fonts,
+                options,
+            },
+            index: paragraph_index,
+            range: &segment.content,
+            next_construct: &mut state.next_construct,
+        };
+        let (constructs, attachments, construct_globals) =
+            self.lower_constructs(&mut construct_paragraph, &mut state.call, trace)?;
+        let paragraph = build_core_paragraph(
+            (document, options),
+            &plan,
+            &prepared,
+            CoreParagraphInput { shaped, constructs },
+        )?;
+        trace_breaks(trace, paragraph_index, &segment.content, paragraph.breaks());
+        Ok(MeasuredParagraph {
+            plan,
+            prepared,
+            warichu,
+            paragraph,
+            attachments,
+            construct_globals,
+        })
+    }
+}
+impl LayoutState<'_> {
+    fn check_objects(&self) -> Result<(), LayoutError> {
+        let completed = self
             .tables
             .iter()
             .filter(|part| part.next().is_none())
             .count();
-        if state.illustrations.len() != state.document.images.len()
-            || completed != state.document.tables.len()
+        if self.illustrations.len() != self.document.images.len()
+            || completed != self.document.tables.len()
         {
             return Err(incomplete_page());
         }
         Ok(())
     }
+}
+fn build_core_paragraph(
+    (document, options): (&Document, &LayoutOptions),
+    plan: &ParagraphPlan<'_>,
+    prepared: &PreparedText,
+    input: CoreParagraphInput,
+) -> Result<jlreq_core::Paragraph, LayoutError> {
+    let segment = plan.segment;
+    let content = plan.content;
+    let ParagraphPlan {
+        overrides,
+        line_extent,
+        alignment,
+        first_line_indent,
+        widow,
+        ..
+    } = *plan;
+    let CoreParagraphInput { shaped, constructs } = input;
+    let breaks = collect_breaks(document, &segment.content, content, prepared)?;
+    let explicit_stops = overrides
+        .and_then(|style| style.tab_stops.as_deref())
+        .unwrap_or(&options.tab_stops);
+    let tabs = collect_tab_stops(content, options, line_extent, explicit_stops)?;
+    let paragraph = jlreq_core::Paragraph::builder(shaped, line_extent)
+        .breaks(breaks.explicit)
+        .automatic_breaks(breaks.automatic)
+        .constructs(constructs)
+        .tab_stops(tabs)
+        .alignment(alignment.core())
+        .writing_mode(options.writing_mode.core())
+        .first_line_indent(first_line_indent)
+        .widow(widow.core())
+        .build()?;
+
+    Ok(paragraph)
 }
 impl ParagraphPlan<'_> {
     fn apply_block(
@@ -3084,12 +3595,25 @@ fn read_image(rest: &str) -> Result<crate::document::Anchored<crate::Illustratio
 "#;
 
 const ROW_ORDER: &str = r"
+pub(super) mod parallel;
+
 pub(super) struct Note<'a> {
     anchor: &'a Anchor,
     side: bool,
     cell: Positive26_6,
     lines: Vec<Option<TextLine>>,
     last: Option<usize>,
+}
+
+impl Note<'_> {
+    const fn separator(&self, rule: PagePoint, length: i32) -> Rect {
+        let (x, y) = rule.coordinates();
+        if self.side {
+            Rect::from_fixed(x, y, 1, length)
+        } else {
+            Rect::from_fixed(x, y, length, 1)
+        }
+    }
 }
 
 impl LayoutEngine {
@@ -3153,6 +3677,7 @@ enum Source {
     Body,
     Margin(usize, Option<PagePoint>),
     Endnote(usize),
+    Parallel(usize),
 }
 
 struct Row {
@@ -3219,7 +3744,7 @@ impl Rows {
             (
                 r.position.page(),
                 r.position.column(),
-                matches!(r.source, Source::Margin(..)),
+                matches!(r.source, Source::Margin(..)) || matches!(r.source, Source::Parallel(..)),
             )
         });
         let length = raw_inline_extent(grid.line_extent())
@@ -3252,6 +3777,12 @@ impl Rows {
             PageBody::record(&mut state.pages, position, index)?;
             match source {
                 Source::Body => {},
+                Source::Parallel(id) => crate::NoteFragment::record(
+                    &mut state.parallel_notes,
+                    ends.entry(id).or_default(),
+                    (position, None),
+                    index,
+                )?,
                 Source::Endnote(id) => crate::NoteFragment::record(
                     &mut state.endnotes,
                     ends.entry(id).or_default(),
@@ -3260,14 +3791,7 @@ impl Rows {
                 )?,
                 Source::Margin(id, rule) => {
                     let note = notes.get_mut(id).ok_or_else(incomplete_page)?;
-                    let separator = rule.map(|p| {
-                        let (x, y) = p.coordinates();
-                        if note.side {
-                            Rect::from_fixed(x, y, 1, length)
-                        } else {
-                            Rect::from_fixed(x, y, length, 1)
-                        }
-                    });
+                    let separator = rule.map(|point| note.separator(point, length));
                     FootnoteFragment::record(
                         if note.side {
                             &mut state.sidenotes
@@ -3320,6 +3844,7 @@ impl LayoutState<'_> {
             pages,
             footnotes: self.footnotes,
             sidenotes: self.sidenotes,
+            parallel_notes: self.parallel_notes,
             endnotes: self.endnotes,
             tables: self.tables,
             source_order,
@@ -7288,6 +7813,7 @@ impl LayoutEngine {
             tables: Vec::new(),
             footnotes: Vec::new(),
             sidenotes: Vec::new(),
+            parallel_notes: Vec::new(),
             endnotes: Vec::new(),
             pages: Vec::new(),
             illustrations: Vec::new(),
@@ -7705,6 +8231,7 @@ impl LayoutEngine {
                 pages: Vec::new(),
                 footnotes: Vec::new(),
                 sidenotes: Vec::new(),
+                parallel_notes: Vec::new(),
                 endnotes: Vec::new(),
                 tables: Vec::new(),
                 source_order: Vec::new(),
@@ -7740,6 +8267,7 @@ impl LayoutEngine {
             tables: Vec::new(),
             footnotes: Vec::new(),
             sidenotes: Vec::new(),
+            parallel_notes: Vec::new(),
             endnotes: Vec::new(),
             pages: Vec::new(),
             illustrations: Vec::new(),
