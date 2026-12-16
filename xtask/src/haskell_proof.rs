@@ -3637,21 +3637,8 @@ mod tests {
         assert_eq!(extract("json").expect("restored decoder"), original);
     }
 
-    #[test]
-    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
-    fn renamed_tab_checks_partition_line_signs_at_mandatory_breaks() {
-        let root = shared::workspace_root().expect("workspace");
-        let scratch = write::Scratch::empty("haskell-tab-validation").expect("fixture");
-        let project = scratch.path();
-        super::snapshot(&root, project).expect("production sources");
-        super::prepare(project).expect("compiler");
-        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
-        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
-        let file = project.join(super::module_path("Protocol"));
-        let source = fs::read_to_string(&file).expect("input");
-        let original = extract("json").expect("production decoder");
-        assert_eq!(original, "json\t127\t1\t2\n");
-        for (before, after) in [
+    fn tab_protocol_changes() -> [(&'static str, &'static str); 13] {
+        [
             (
                 "all (< requestLineExtent request) positions",
                 "all (<= requestLineExtent request) positions",
@@ -3689,41 +3676,53 @@ mod tests {
                 "adjacentDifferent (sort positions)",
                 "adjacentDifferent (reverse positions)",
             ),
-        ] {
-            assert_eq!(source.matches(before).count(), 1, "{before}");
-            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
-            let failure = extract("json").expect_err("unverified tab validation");
-            assert!(
-                failure.to_string().contains("reader:"),
-                "{after}: {failure}"
-            );
-        }
-        write::file(&file, source.as_bytes()).expect("restore input");
-        let file = project.join(super::module_path("Model"));
-        let source = fs::read_to_string(&file).expect("model");
-        for (before, after) in [
-            (
-                "rangeStart range <= offset && offset < rangeEnd range",
-                "rangeStart range < offset && offset < rangeEnd range",
-            ),
-            (
-                "any holds (requestConstructs req)",
-                "all holds (requestConstructs req)",
-            ),
-            (
-                "TateChuYoko {} -> mode == VerticalRl",
-                "TateChuYoko {} -> mode /= VerticalRl",
-            ),
-        ] {
-            assert_eq!(source.matches(before).count(), 1, "{before}");
-            write::file(&file, source.replace(before, after).as_bytes()).expect("change model");
-            let failure = extract("json").expect_err("unverified stacked tab");
-            assert!(
-                failure.to_string().contains("reader:"),
-                "{after}: {failure}"
-            );
-        }
-        write::file(&file, source.as_bytes()).expect("restore model");
+        ]
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_tab_checks_partition_line_signs_at_mandatory_breaks() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-tab-validation").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let reject = |name: &str, changes: &[(&str, &str)]| {
+            let file = project.join(super::module_path(name));
+            let source = fs::read_to_string(&file).expect("input");
+            for &(before, after) in changes {
+                assert_eq!(source.matches(before).count(), 1, "{before}");
+                write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+                let failure = extract("json").expect_err("unverified tab validation");
+                assert!(
+                    failure.to_string().contains("reader:"),
+                    "{after}: {failure}"
+                );
+            }
+            write::file(&file, source.as_bytes()).expect("restore input");
+        };
+        reject("Protocol", &tab_protocol_changes());
+        reject(
+            "Model",
+            &[
+                (
+                    "rangeStart range <= offset && offset < rangeEnd range",
+                    "rangeStart range < offset && offset < rangeEnd range",
+                ),
+                (
+                    "any holds (requestConstructs req)",
+                    "all holds (requestConstructs req)",
+                ),
+                (
+                    "TateChuYoko {} -> mode == VerticalRl",
+                    "TateChuYoko {} -> mode /= VerticalRl",
+                ),
+            ],
+        );
         assert_eq!(extract("json").expect("restored decoder"), original);
     }
 
