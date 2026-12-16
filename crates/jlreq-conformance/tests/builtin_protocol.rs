@@ -3201,10 +3201,14 @@ fn wire_document_checks_style_exclusions_after_profile_overrides() -> io::Result
         for message in paragraph_inputs(&text)? {
             let output =
                 document_exchange("compatible-settings", format!("{message}\n").as_bytes())?;
-            assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-            assert!(output.stderr.is_empty());
-            let response = parse_json(&utf8(&output.stdout))?;
-            assert!(response["response"]["lines"][0].is_object());
+            if output.status.code() != Some(0)
+                || !output.stderr.is_empty()
+                || !parse_json(&utf8(&output.stdout))?["response"]["lines"][0].is_object()
+            {
+                return Err(io::Error::other(format!(
+                    "expected a line for {message}, got {output:?}"
+                )));
+            }
         }
     }
     Ok(())
@@ -3230,7 +3234,7 @@ fn wire_document_checks_style_exclusions_in_field_order() -> io::Result<()> {
             "invalid first_line_indent",
         )?;
     }
-    let mut body = page_request("vertical-rl", [8, 4, 8, 1], [4, 0]);
+    let mut body = page_request("horizontal-tb", [8, 4, 8, 1], [4, 0]);
     let mut note = footnote("n", "missing", 1);
     note["text"]["style"] = text["style"].clone();
     body["blocks"] = json!([one_cell("body")]);

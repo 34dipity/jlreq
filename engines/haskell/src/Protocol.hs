@@ -2080,6 +2080,13 @@ styleOptions =
   , ("kinsoku.relaxation_mechanism", ["reclassify", "matrix"])
   ]
 
+-- | All five profiles need both overrides when the strictest level is selected.
+compatibleKinsoku :: [(String, String)] -> Bool
+compatibleKinsoku settings =
+  lookup "kinsoku.level" settings /= Just "very-strict" ||
+    (lookup "kinsoku.grouped_numeral_before_western" settings == Just "unbreakable" &&
+     lookup "kinsoku.relaxation_mechanism" settings == Just "matrix")
+
 style :: Json -> Either String Style
 style (StringValue name) = do
   ensure (name `elem` profiles) "Unknown style profile."
@@ -2087,6 +2094,7 @@ style (StringValue name) = do
 style value = do
   fields <- object (map fst styleOptions) value
   settings <- traverse setting fields
+  ensure (compatibleKinsoku settings) "Incompatible kinsoku settings."
   let profile = maybe "jlreq-2020" id (lookup "profile" settings)
   pure (Style (Text.pack profile) (Map.fromList [(Text.pack key, Text.pack chosen) | (key, chosen) <- settings, key /= "profile"]))
   where

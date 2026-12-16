@@ -2177,7 +2177,25 @@ fn validate_style(value: &Value) -> Result<(), ValidationError> {
             .ok_or_else(|| format!("unknown style setting {name:?}"))?;
         enum_string(Some(setting), name, choices)?;
     }
+    let answer = |name: &str| style.get(name).and_then(Value::as_str);
+    if !compatible_kinsoku(
+        answer("kinsoku.level"),
+        answer("kinsoku.grouped_numeral_before_western"),
+        answer("kinsoku.relaxation_mechanism"),
+    ) {
+        return Err("incompatible settings for very-strict kinsoku".into());
+    }
     Ok(())
+}
+
+/// Each profile sets the grouped numeral boundary to `breakable` and relaxation to `reclassify`.
+/// The strictest level requires explicit overrides of both choices.
+fn compatible_kinsoku(
+    level: Option<&str>,
+    numeral: Option<&str>,
+    relaxation: Option<&str>,
+) -> bool {
+    level != Some("very-strict") || (numeral == Some("unbreakable") && relaxation == Some("matrix"))
 }
 
 fn validate_line(value: &Value) -> Result<(), ValidationError> {

@@ -422,4 +422,39 @@ private theorem option_error_pairs_witness :
       change (optionRun .spec savedScalar blockMarker [badStop]).1 = []
       rw [bad_stop_result])
 
+/-- The two questions have the same defaults in all five named profiles. -/
+def kinsokuDomain (numeral relaxation : Option String) : Prop :=
+  (numeral = none ∨ numeral = some "breakable" ∨ numeral = some "unbreakable") ∧
+  (relaxation = none ∨ relaxation = some "reclassify" ∨ relaxation = some "matrix")
+
+/-- The validator reads all overrides before admitting a combination. -/
+def compatibleKinsoku (level numeral relaxation : Option String) : Bool :=
+  level != some "very-strict" || (numeral == some "unbreakable" && relaxation == some "matrix")
+
+/-- Evaluate both exclusion rows against the answers left after applying the profile. -/
+def styleConflict (level numeral relaxation : Option String) : Bool :=
+  (level == some "very-strict" && numeral.getD "breakable" == "breakable") ||
+  (level == some "very-strict" && relaxation.getD "reclassify" == "reclassify")
+
+/-- Omitting either override uses the corresponding profile default at every level. -/
+theorem style_exclusions (level numeral relaxation : Option String)
+    (valid : kinsokuDomain numeral relaxation) :
+    compatibleKinsoku level numeral relaxation = !styleConflict level numeral relaxation := by
+  rcases valid with ⟨rfl|rfl|rfl,rfl|rfl|rfl⟩ <;>
+    simp [compatibleKinsoku,styleConflict,bne]
+
+/-- Overriding only the grouped numeral setting leaves the profile's reclassification in force. -/
+private theorem style_exclusions_witness :
+    compatibleKinsoku (some "very-strict") (some "unbreakable") none =
+      !styleConflict (some "very-strict") (some "unbreakable") none :=
+  style_exclusions _ _ _ ⟨.inr (.inr rfl),.inl rfl⟩
+
+/-- The two exclusions apply independently and the strict level permits both defaults. -/
+private theorem compatible_examples :
+    compatibleKinsoku (some "very-strict") none (some "matrix") = false ∧
+    compatibleKinsoku (some "very-strict") (some "unbreakable") none = false ∧
+    compatibleKinsoku (some "very-strict") (some "unbreakable") (some "matrix") = true ∧
+    compatibleKinsoku (some "strict") none none = true := by
+  decide +kernel
+
 end Jlreq.Wire

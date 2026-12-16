@@ -111,6 +111,11 @@ Choose `horizontal-tb` or `vertical-rl` in the required `writing_mode` field.
 Each paragraph has a unique nonempty string `id`, the `kind` value `paragraph`, and a `text` object.
 The object holds the version 1 request fields except for the measure and writing mode, which apply to the entire document.
 
+Both protocols apply all `style` overrides to the chosen profile before checking the [exclusions](../../spec/derived/questions.tsv).
+To select `very-strict` for `kinsoku.level`, set `kinsoku.grouped_numeral_before_western` to `unbreakable` and `kinsoku.relaxation_mechanism` to `matrix`.
+All five profiles default to `breakable` and `reclassify`.
+A conflict yields `invalid style` on the input line before reference checks or layout.
+
 In a document, a `script` construct can also set `position` to `superscript` or `subscript`.
 Omitting `position` selects `superscript`.
 A superscript touches the top of a horizontal base or the right edge of a vertical base.

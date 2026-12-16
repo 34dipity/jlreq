@@ -99,6 +99,7 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn measured_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("style_exclusions", "compatible_kinsoku"),
         ("block_domain", "read_document"),
         ("frame_preserves", "run_stream"),
         ("lookup_domain", "parse_json"),
@@ -2016,7 +2017,7 @@ fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     page_fields(model, production)?;
     document_fields(model, production)?;
     note_fields(model, production)?;
-    Definitions::read(tree, PARAGRAPH, "Wire")?.check(OPTION_FIELDS)?;
+    paragraph_options(tree)?;
     setting_fields(model, production)?;
     script_placement(tree, model)?;
     let core = required(tree, "crates/jlreq-core/src/lib.rs")?;
@@ -4801,6 +4802,23 @@ def optionRun (reader : SavedReader) (style : SavedCheck) (next : BlockContent) 
 def optionProbe (style : SavedCheck) : FrameContent :=
   optionAnswer .spec style (fun _ name _ => .inr name)"#;
 
+const KINSOKU_OVERRIDES: &str = r#"def kinsokuDomain (numeral relaxation : Option String) : Prop :=
+  (numeral = none ∨ numeral = some "breakable" ∨ numeral = some "unbreakable") ∧
+  (relaxation = none ∨ relaxation = some "reclassify" ∨ relaxation = some "matrix")
+
+def compatibleKinsoku (level numeral relaxation : Option String) : Bool :=
+  level != some "very-strict" || (numeral == some "unbreakable" && relaxation == some "matrix")
+
+def styleConflict (level numeral relaxation : Option String) : Bool :=
+  (level == some "very-strict" && numeral.getD "breakable" == "breakable") ||
+  (level == some "very-strict" && relaxation.getD "reclassify" == "reclassify")"#;
+
+fn paragraph_options(tree: &Tree) -> Result<(), Error> {
+    let paragraph = Definitions::read(tree, PARAGRAPH, "Wire")?;
+    paragraph.check(OPTION_FIELDS)?;
+    paragraph.check(KINSOKU_OVERRIDES)
+}
+
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     model.check(CONSTRUCT_FIELDS)?;
     model.check(ANNOTATION_FIELDS)?;
@@ -5102,7 +5120,25 @@ fn validate_style(value: &Value) -> Result<(), ValidationError> {
             .ok_or_else(|| format!("unknown style setting {name:?}"))?;
         enum_string(Some(setting), name, choices)?;
     }
+    let answer = |name: &str| style.get(name).and_then(Value::as_str);
+    if !compatible_kinsoku(
+        answer("kinsoku.level"),
+        answer("kinsoku.grouped_numeral_before_western"),
+        answer("kinsoku.relaxation_mechanism"),
+    ) {
+        return Err("incompatible settings for very-strict kinsoku".into());
+    }
     Ok(())
+}
+
+/// Each profile sets the grouped numeral boundary to `breakable` and relaxation to `reclassify`.
+/// The strictest level requires explicit overrides of both choices.
+fn compatible_kinsoku(
+    level: Option<&str>,
+    numeral: Option<&str>,
+    relaxation: Option<&str>,
+) -> bool {
+    level != Some("very-strict") || (numeral == Some("unbreakable") && relaxation == Some("matrix"))
 }
 
 fn writing_mode(value: Option<&Value>) -> Result<&str, ValidationError> {
