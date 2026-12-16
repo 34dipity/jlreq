@@ -1021,7 +1021,7 @@ impl Composer {
         plan: &PagePlan,
     ) -> Result<Vec<PageLayout>, PageError> {
         self.reset_for_call();
-        self.validate_page_plan(paragraphs, plan)?;
+        let unpaired = self.validate_page_plan(paragraphs, plan)?;
         let mut work = Vec::new();
         for (index, &(paragraph, style)) in paragraphs.iter().enumerate() {
             self.check_static_limits(paragraph)?;
@@ -1047,7 +1047,7 @@ impl Composer {
             block.exchange(self);
             work.push(block);
         }
-        let mut path = self.page_search(&mut work)?;
+        let mut path = self.page_search(&mut work, unpaired)?;
         let mut retry = false;
         for step in &path.steps {
             let block = work.get_mut(step.paragraph_index).ok_or_else(invalid)?;
@@ -1057,7 +1057,7 @@ impl Composer {
             }
         }
         if retry {
-            let bought = self.page_search(&mut work)?;
+            let bought = self.page_search(&mut work, unpaired)?;
             if bought.steps.len() == path.steps.len()
                 && bought.steps.iter().zip(&path.steps).all(|(after, before)| {
                     after.paragraph_index == before.paragraph_index
@@ -1101,7 +1101,7 @@ impl Composer {
         &mut self,
         paragraphs: &[(&Paragraph, &Style)],
         plan: &PagePlan,
-    ) -> Result<(), PageError> {
+    ) -> Result<Option<usize>, PageError> {
         let body = |i: usize| {
             paragraphs
                 .get(i)
@@ -1118,11 +1118,12 @@ impl Composer {
         {
             return Err(PageError::InvalidIllustrationAnchor);
         }
-        if let Some(index) = plan.unpaired(|i| {
+        let unpaired = plan.unpaired(|i| {
             paragraphs
                 .get(i)
                 .and_then(|(p, _)| (!p.text.clusters().is_empty()).then_some(p.writing_mode))
-        }) {
+        });
+        if let Some(index) = unpaired.filter(|&i| i >= paragraphs.len()) {
             self.unplaced = Some(index);
             return Err(PageError::NoPlacement);
         }
@@ -1133,10 +1134,14 @@ impl Composer {
         }) {
             return Err(PageError::NoPlacement);
         }
-        Ok(())
+        Ok(unpaired)
     }
 
-    fn page_search(&mut self, work: &mut [Work<'_>]) -> Result<Path, PageError> {
+    fn page_search(
+        &mut self,
+        work: &mut [Work<'_>],
+        unpaired: Option<usize>,
+    ) -> Result<Path, PageError> {
         for block in work.iter_mut() {
             block.failed_table = None;
         }
@@ -1161,6 +1166,7 @@ impl Composer {
             }
             let Some(path) = layer
                 .get(&state)
+                .filter(|_| unpaired != Some(index))
                 .and_then(|paths| paths.iter().find(|p| p.cost == cost && p.space == space))
                 .cloned()
             else {
