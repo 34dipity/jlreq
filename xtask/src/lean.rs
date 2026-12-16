@@ -6448,6 +6448,67 @@ mod tests {
     }
 
     #[test]
+    fn page_positions_use_the_ordered_candidates_of_the_original_paragraph() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/pipeline/composition.rs",
+                &[
+                    ("offset: opportunity.offset(),", "offset: 0,"),
+                    (
+                        "!is_internal_furiwake_offset(paragraph, opportunity.offset())",
+                        "is_internal_furiwake_offset(paragraph, opportunity.offset())",
+                    ),
+                    (
+                        "self.candidates.push(Candidate {\n            offset: 0,",
+                        "self.candidates.push(Candidate {\n            offset: 1,",
+                    ),
+                    (
+                        ".map(|candidate| cluster_index_at_or_after(paragraph, candidate.offset))",
+                        ".map(|candidate| cluster_index_at_or_after(paragraph, 0))",
+                    ),
+                    (
+                        ".get(edge.start)\n                .ok_or_else(missing_origin)?\n                .offset",
+                        ".get(edge.end)\n                .ok_or_else(missing_origin)?\n                .offset",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/composition/pagination.rs",
+                &[
+                    (
+                        "let offset = item.candidates.get(start)?.offset;",
+                        "let offset = item.candidates.get(block)?.offset;",
+                    ),
+                    (
+                        "let line = self.candidate_line(CandidateEdge { start, end }, state.lines)?;",
+                        "let line = self.candidate_line(CandidateEdge { start: end, end }, state.lines)?;",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/LineAddresses.lean",
+                &[
+                    ("0 :: (stated.filter", "1 :: (stated.filter"),
+                    ("if stop = 0 then [0]", "if stop = 1 then [0]"),
+                    (
+                        "(items.map Prod.fst) ++ [stop]",
+                        "(items.map Prod.snd) ++ [stop]",
+                    ),
+                    (
+                        "(points paragraph)[index]?.getD 0",
+                        "(points paragraph)[0]?.getD 0",
+                    ),
+                    ("visits.map (lineAddress points)", "visits.reverse"),
+                    (
+                        "(lineByte points paragraph attempt.start)",
+                        "(lineByte points paragraph attempt.finish)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn failed_tables_are_ordered_by_line_start_anchor_and_registration() {
         wire_rejects(&[
             (
