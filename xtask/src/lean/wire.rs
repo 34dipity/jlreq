@@ -30,6 +30,7 @@ const PARAGRAPH_LIMITS: &str = "proofs/lean/Jlreq/Wire/ParagraphLimits.lean";
 const HEADING_ADMISSION: &str = "proofs/lean/Jlreq/Wire/HeadingAdmission.lean";
 const NOTE_ADMISSION: &str = "proofs/lean/Jlreq/Wire/NoteAdmission.lean";
 const NOTE_ORDER: &str = "proofs/lean/Jlreq/Wire/NoteOrder.lean";
+const NOTE_OVERFLOW: &str = "proofs/lean/Jlreq/Wire/NoteOverflow.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -116,6 +117,28 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn note_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("depth_gap", "half_rounded_up"),
+        ("reserve_depth", "take"),
+        ("note_fit", "fits_column"),
+        ("baseline_room", "grid_span"),
+        ("column_room", "paginate"),
+        ("margin_cell", "note_input"),
+        ("margin_cells", "note_input"),
+        ("note_on_title", "paginate"),
+        ("capacity_rows", "collect_at"),
+        ("native_depth", "append"),
+        ("band_blocked", "overflow"),
+        ("margin_blocked", "overflow"),
+        ("margin_reason", "overflow"),
+        ("valid_areas", "paginate"),
+        ("note_issues", "overflow"),
+        ("first_note_issue", "overflow"),
+        ("note_overflow", "overflow"),
+        ("overflow_clear", "overflow"),
+        ("overflow_answer", "paginate"),
+        ("overflow_calls", "run_stream"),
+        ("overflow_run", "run_stream"),
+        ("overflow_pairs", "run_stream"),
         ("stable_note_rows", "collect_at"),
         ("note_order_unique", "collect_at"),
         ("sorted_note_filter", "collect_at"),
@@ -9722,6 +9745,190 @@ fn note_order(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, NOTE_ORDER, "Wire")?.check(NOTE_ORDER_CHECKS)
 }
 
+const NOTE_OVERFLOW_CHECKS: &str = r#"def depthGap (reader : SavedReader) (depth : Nat) : Nat :=
+  match reader with
+  | .rust => depth / 2 + depth % 2
+  | .ocaml | .haskell => (depth + 1) / 2
+  | .racket => depth.succ / 2
+  | .spec => (depth + 1) / 2
+
+def subtractNote (room used : Int) : Option Int :=
+  let left := room - used
+  if -2147483648 ≤ left ∧ left ≤ 2147483647 then some left else none
+
+def reserveDepth (room depth : Nat) (first : Bool) : Option Int := do
+  let available ← subtractNote room depth
+  let remaining ← subtractNote available (depthGap .rust depth)
+  let result ← if first then subtractNote remaining 2 else some remaining
+  if result < 0 then none else some result
+
+def noteFit (measure cell room depth : Nat) : Bool :=
+  decide (cell ≤ measure) && (reserveDepth room depth true).isSome
+
+def bodyExtent (vertical : Bool) (size : GridSize) : Nat :=
+  if vertical then size.1 else size.2.1
+
+def baselineDepth (em gap lines : Nat) : Nat :=
+  (lines - 1) * (em + gap) + em
+
+def columnRoom (reader : SavedReader) (body : JsonDatum) (vertical : Bool) (size : GridSize) : Nat :=
+  let page := noteField "page" body
+  let lines := noteNumber "lines_per_column" page
+  let em := noteNumber "em" page
+  let gap := noteNumber "line_gap" page
+  match reader with
+  | .haskell | .ocaml => baselineDepth em gap lines
+  | .rust | .racket | .spec => bodyExtent vertical size
+
+def noteCell (note : PreparedNote) : Nat :=
+  noteNumber "inline" (noteField "size" note.block.text)
+
+def marginCell (frame : DocumentFrame) (note : PreparedNote) : Prop :=
+  0 < noteCell note ∧ ∀ side, note.mode = .inl side →
+    frame.vertical = side ∧ note.inset = frame.measure % noteCell note
+
+def noteOnTitle (blocks : List PreparedBlock) (row : NoteLine) : Bool :=
+  blocks.any fun block =>
+    block.id == row.1.target && match block.role with
+      | .body => false
+      | _ => true
+
+def noteHeight (line : OutputLine) : Prop :=
+  0 < line.extent.2 ∧ line.extent.2 ≤ 2147483647
+
+def capacityRow (frame : DocumentFrame) (blocks : List PreparedBlock) (row : NoteLine) : Prop :=
+  noteHeight row.2 ∧ marginCell frame row.1 ∧ noteOnTitle blocks row = false
+
+def placedHeights (compose : ParagraphEngine) (rows : ClassRows) (width : Char → Option Char) : Prop :=
+  ∀ entry, composedBy rows width compose entry → ∀ line ∈ entry.2.lines, noteHeight line
+
+def nativeDepth (reader : SavedReader) (row : NoteLine) : Nat :=
+  (storedUnit reader .depth row.2.extent.2).toNat
+
+def bandBlocked (reader : SavedReader) (body : JsonDatum) (frame : DocumentFrame)
+    (size : GridSize) (row : NoteLine) : Bool :=
+  let room := columnRoom reader body frame.vertical size
+  let depth := nativeDepth reader row
+  match reader with
+  | .rust => decide (depth > room)
+  | .haskell | .ocaml | .racket => decide (room < depth)
+  | .spec => !(decide (depth ≤ room))
+
+def marginBlocked (reader : SavedReader) (body : JsonDatum) (frame : DocumentFrame)
+    (size : GridSize) (row : NoteLine) : Bool :=
+  let room := columnRoom reader body frame.vertical size
+  let depth := nativeDepth reader row
+  match reader with
+  | .rust => !(noteFit size.2.2 (noteCell row.1) room depth)
+  | .ocaml | .haskell | .racket =>
+    decide (row.1.inset ≥ size.2.2) || decide (depth + depthGap reader depth + 2 > room)
+  | .spec => decide (size.2.2 ≤ row.1.inset) ||
+      decide (room < depth + (depth + 1) / 2 + 2)
+
+def bandOverflow : String := "layout.line-does-not-fit"
+
+def footOverflow : String := "layout.footnote-does-not-fit"
+
+def sideOverflow : String := "layout.sidenote-does-not-fit"
+
+def marginReason (reader : SavedReader) (vertical : Bool) (row : NoteLine) : String :=
+  match reader,row.1.mode with
+  | .rust,.inl side => if side then sideOverflow else footOverflow
+  | .racket,.inr _ => bandOverflow
+  | _,_ => if vertical then sideOverflow else footOverflow
+
+def noteProblem (code : String) (row : NoteLine) : String × ParagraphFailure :=
+  (row.1.block.id,code,row.2.range)
+
+def validAreas (body : JsonDatum) (frame : DocumentFrame) (size : GridSize)
+    (columns : Fin 2147483648) (blocks : List PreparedBlock) (areas : OrderedNotes) : Prop :=
+  readFrame .spec body = .ok frame ∧ frame.grid = .page size columns ∧
+  (∀ row ∈ areas.1, capacityRow frame blocks row ∧ bandLine row = false) ∧
+  (∀ row ∈ areas.2, capacityRow frame blocks row ∧ bandLine row = true)
+
+def noteIssues (reader : SavedReader) (items : List NoteLine) (test : NoteLine → Bool)
+    (emit : NoteLine → NoteIssue) : List NoteIssue :=
+  match reader with
+  | .haskell => (items.filter test).map emit
+  | _ => ((items.find? test).map emit).toList
+
+def bandProblem (reader : SavedReader) (vertical : Bool) (row : NoteLine) : NoteIssue :=
+  match reader with
+  | .racket => noteProblem (if bandLine row then bandOverflow else marginReason reader vertical row) row
+  | _ => noteProblem bandOverflow row
+
+def noteOverflow (reader : SavedReader) (body : JsonDatum) (frame : DocumentFrame)
+    (size : GridSize) (blocks : List PreparedBlock) (areas : OrderedNotes) : Option NoteIssue :=
+  let margin := fun row => noteProblem (marginReason reader frame.vertical row) row
+  let bands := noteIssues reader areas.2 (bandBlocked reader body frame size) (bandProblem reader frame.vertical)
+  let margins := noteIssues reader areas.1 (marginBlocked reader body frame size) margin
+  let targets := match reader with
+    | .rust | .ocaml => areas.1
+    | _ => areas.1 ++ areas.2
+  let titles := noteIssues reader targets (noteOnTitle blocks) margin
+  let bandFailure := bands.head?
+  let marginFailure := margins.head?
+  match reader with
+  | .rust => match bandFailure with
+    | some issue => some issue
+    | none => marginFailure.orElse (fun _ => titles.head?)
+  | .haskell => (bands ++ margins ++ titles).head?
+  | .ocaml =>
+    match bandFailure,marginFailure.orElse (fun _ => titles.head?) with
+    | some issue,_ => some issue
+    | none,other => other
+  | .racket => bandFailure.orElse fun _ => marginFailure.orElse fun _ => titles.head?
+  | .spec => bandFailure.orElse fun _ => marginFailure
+
+def tallBand : JsonDatum :=
+  .object [("id".toList,.text ['b']),("kind".toList,.text "parallel".toList),
+    ("anchor".toList,.object [("block_id".toList,.text ['p']),("offset".toList,.number 0)]),
+    ("text".toList,.object [("source".toList,.text ['注']),("frame".toList,.text "full-em".toList),
+      ("size".toList,.object [("inline".toList,.number 5),("block".toList,.number 9)]),
+      ("clusters".toList,.array [.object [("range".toList,.array [.number 0,.number 3]),
+        ("advance".toList,.number 5)]])])]
+
+def overflowPage : JsonDatum :=
+  .object [("writing_mode".toList,.text "vertical-rl".toList),("page".toList,noteField "page" noteDocument),
+    ("blocks".toList,.array [notedBlock]),("notes".toList,.array [markedNote,tallBand])]
+
+def overflowFrame : DocumentFrame := {noteFrame with blocks := [notedBlock]}
+
+def overflowBody : PreparedBlock :=
+  let fields := match noteField "text" markedNote with | .object fields => fields | _ => []
+  { notedBody with text := inheritedText overflowFrame fields }
+
+def overflowBand : PreparedNote :=
+  let text := inheritedText {overflowFrame with measure := 15}
+    (match noteField "text" tallBand with | .object fields => fields | _ => [])
+  ⟨⟨"b",.body,text⟩,"p",0,.inr 15,0,paragraphStyle .spec text⟩
+
+def overflowingAreas : OrderedNotes :=
+  ([(preparedSide,⟨(0,3),(0,0),(6,6),[],[],[]⟩)],[(overflowBand,⟨(0,3),(0,0),(5,9),[],[],[]⟩)])
+
+def fittingNotes (body : JsonDatum) (frame : DocumentFrame) (size : GridSize) (areas : OrderedNotes) : Prop :=
+  (∀ row ∈ areas.1, marginBlocked .spec body frame size row = false) ∧
+  (∀ row ∈ areas.2, bandBlocked .spec body frame size row = false)
+
+def overflowAnswer (reader : SavedReader) (next : OrderedContent) : OrderedContent :=
+  fun areas reports route points assets styles line id input =>
+    let proceed := fun (_ : Unit) => next areas reports route points assets styles line id input
+    match route,input with
+    | .paginated size _,.document body frame blocks =>
+      match noteOverflow reader body frame size blocks areas with
+      | some (key,problem) => .inr (documentFailure reader id key problem)
+      | none => proceed ()
+    | _,_ => proceed ()
+
+def overflowRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement)
+    (pages : OrderedContent) : List (List UInt8) → Transcript :=
+  orderedRun reader rows width ideograph prepare place (overflowAnswer reader pages)"#;
+
+fn note_overflow(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, NOTE_OVERFLOW, "Wire")?.check(NOTE_OVERFLOW_CHECKS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -9768,7 +9975,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     paragraph_limits(tree)?;
     heading_admission(tree)?;
     note_admission(tree)?;
-    note_order(tree)
+    note_order(tree)?;
+    note_overflow(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
