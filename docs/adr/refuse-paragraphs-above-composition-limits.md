@@ -36,6 +36,8 @@ Truncation can change line breaks.
 ## Consequences
 
 Readers need two more codes.
+Apply matching guards to the archived [Haskell cost comparison](0041-haskell-native-source-proof-fragments.md) in memory.
+Keep the archive intact.
 Revisit the project limits when core defaults change.
 
 ## Confirmation
