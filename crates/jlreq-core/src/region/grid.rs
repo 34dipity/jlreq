@@ -13,6 +13,7 @@ mod cursor;
 mod footnotes;
 mod illustration;
 mod labels;
+mod parallel;
 mod spanning;
 
 pub use cursor::{
@@ -22,6 +23,7 @@ pub use cursor::{
 pub use footnotes::{FootnoteLine, FootnotePlacement};
 pub use illustration::{IllustratedRow, Illustration, IllustrationPosition};
 pub use labels::{LabelPosition, PageLabelPositions, PageLabels};
+pub use parallel::ParallelNoteLine;
 pub use spanning::SpanningHeading;
 
 #[cfg(kani)]

@@ -26,8 +26,8 @@ pub use page_plan::{
 pub use grid::{
     BlockHeading, DividableTable, FootnoteLine, FootnotePlacement, HeadingStart, IllustratedRow,
     Illustration, IllustrationPosition, LabelPosition, PageCursor, PageElement, PageElementKind,
-    PageGrid, PageLabelPositions, PageLabels, PagePosition, PlacedElement, SpanningHeading,
-    TableFragment, UnplacedElement,
+    PageGrid, PageLabelPositions, PageLabels, PagePosition, ParallelNoteLine, PlacedElement,
+    SpanningHeading, TableFragment, UnplacedElement,
 };
 
 use alloc::vec;

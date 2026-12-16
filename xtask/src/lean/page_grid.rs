@@ -53,6 +53,7 @@ fn page_modules(tree: &Tree) -> Result<(), Error> {
         (GRID, "footnotes"),
         (GRID, "illustration"),
         (GRID, "labels"),
+        (GRID, "parallel"),
         (GRID, "spanning"),
     ] {
         smt::core_module_link(required(tree, file)?, module)
@@ -114,11 +115,212 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         required(tree, "crates/jlreq/src/engine/preparation.rs")?,
         SCALE,
     )?;
+    parallel_notes(tree)?;
     interlinear_marks(tree)?;
     spanning_column(tree)?;
     folded_prefix(tree)?;
     page_coordinates(tree, edge)
 }
+
+fn parallel_notes(tree: &Tree) -> Result<(), Error> {
+    let source = required(tree, "crates/jlreq-core/src/region/grid/parallel.rs")?;
+    for (guard, same) in [("==", "="), ("!=", "≠")] {
+        let grammar = PARALLEL_LINES.replace("SAME_PAGE", guard);
+        for lower in ["max", "min"] {
+            if primitives(source, &grammar.replace("FLOOR", lower)).is_ok() {
+                let model = PARALLEL_TERMS
+                    .replace("SAME_PAGE", same)
+                    .replace("FLOOR", lower);
+                return definitions(tree, MODEL, "PageGrid", &model);
+            }
+        }
+    }
+    Err(Error::Unsupported("parallel note alignment and carry"))
+}
+
+const PARALLEL_TERMS: &str = r"def parallelRoom (first : Bool) (free gap depth : Nat) : Option Nat :=
+  let cost := (if first then 0 else gap) + depth
+  if cost ≤ free then some (free - cost) else none
+
+def parallelCount (first : Bool) (free : Nat) : List (Nat × Nat) → Nat
+  | [] => 0
+  | (gap,depth) :: rows =>
+    match parallelRoom first free gap depth with
+    | none => 0
+    | some left => 1 + parallelCount false left rows
+
+def parallelCost (first : Bool) : List (Nat × Nat) → Nat
+  | [] => 0
+  | (gap,depth) :: rows =>
+    (if first then depth else gap + depth) + parallelCost false rows
+
+def parallelTarget (source page target : Nat) : Nat :=
+  if source SAME_PAGE page then target else 0
+
+def parallelStart (packed shift slack target : Nat) : Nat :=
+  min (FLOOR target (packed + shift)) (packed + slack)
+
+def parallelForward (shift : Nat) : List (Nat × Nat) → List Nat
+  | [] => []
+  | (packed,target) :: rest =>
+    let required := max shift (target - packed)
+    required :: parallelForward required rest
+
+def parallelBackward (slack : Nat) : List Nat → List Nat
+  | [] => []
+  | requested :: rest =>
+    let later := parallelBackward slack rest
+    min requested (later.headD slack) :: later
+
+def parallelShifts (slack shift : Nat) : List (Nat × Nat) → List Nat
+  | [] => []
+  | (packed,target) :: rest =>
+    let applied := parallelStart packed shift slack target - packed
+    applied :: parallelShifts slack applied rest";
+
+const PARALLEL_LINES: &str = r#"use super::PageGrid;
+use crate::axis::{BlockExtent, BlockOffset};
+use crate::model::{InputError, InputErrorCode};
+use alloc::vec::Vec;
+
+#[cfg(kani)]
+mod kani_laws;
+
+const fn invalid() -> InputError {
+    InputError::new(
+        InputErrorCode::InvalidLineExtent,
+        None,
+        "a parallel note needs an ordered reference and room for every line",
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParallelNoteLine {
+    page: usize,
+    target: Option<BlockOffset>,
+    depth: BlockExtent,
+    gap: BlockExtent,
+}
+
+impl ParallelNoteLine {
+    pub fn new(
+        page: usize,
+        target: Option<BlockOffset>,
+        depth: BlockExtent,
+        gap: BlockExtent,
+    ) -> Result<Self, InputError> {
+        if page == 0
+            || target.is_some_and(|at| at < BlockOffset::zero())
+            || !depth.is_positive()
+            || gap.is_negative()
+        {
+            return Err(invalid());
+        }
+        Ok(Self {
+            page,
+            target,
+            depth,
+            gap,
+        })
+    }
+
+    fn take(self, free: BlockExtent, first: bool) -> Option<BlockExtent> {
+        let gap = if first { BlockExtent::zero() } else { self.gap };
+        let room = free.checked_sub(gap)?;
+        let left = room.checked_sub(self.depth)?;
+        (!left.is_negative()).then_some(left)
+    }
+
+    fn goal(self, page: usize) -> BlockOffset {
+        if self.page SAME_PAGE page {
+            self.target.unwrap_or_else(BlockOffset::zero)
+        } else {
+            BlockOffset::zero()
+        }
+    }
+
+    fn align(
+        self,
+        row: &mut (usize, BlockOffset),
+        shift: BlockExtent,
+        slack: BlockExtent,
+    ) -> BlockExtent {
+        let (page, position) = row;
+        let packed = *position;
+        let lower = packed.advanced_by(shift);
+        let upper = packed.advanced_by(slack);
+        let target = self.goal(*page);
+        *position = target.FLOOR(lower).min(upper);
+        packed.extent_to(*position)
+    }
+}
+
+fn validate(lines: &[ParallelNoteLine], limit: BlockExtent) -> Result<(), InputError> {
+    let mut previous = 0_usize;
+    let end = BlockOffset::zero().advanced_by(limit);
+    for line in lines {
+        if line.page < previous
+            || line.target.is_none() && line.page != previous
+            || line.target.is_some_and(|offset| offset >= end)
+            || line.depth > limit
+        {
+            return Err(invalid());
+        }
+        previous = line.page;
+    }
+    Ok(())
+}
+
+/// A full page keeps its packed positions.
+/// Otherwise the unused extent gives the latest start of every line in a backward pass.
+fn fill_page(
+    lines: &[ParallelNoteLine],
+    page: usize,
+    limit: BlockExtent,
+    rows: &mut Vec<(usize, BlockOffset)>,
+) -> Option<usize> {
+    let start = rows.len();
+    let end = BlockOffset::zero().advanced_by(limit);
+    let mut free = limit;
+    for line in lines {
+        if line.page > page {
+            break;
+        }
+        let Some(left) = line.take(free, rows.len() == start) else {
+            return rows.len().checked_sub(start);
+        };
+        let position = end.retreated_by(left).retreated_by(line.depth);
+        rows.push((page, position));
+        free = left;
+    }
+    let filled = rows.get_mut(start..)?;
+    let mut shift = BlockExtent::zero();
+    for (line, row) in lines.iter().zip(&mut *filled) {
+        shift = line.align(row, shift, free);
+    }
+    Some(filled.len())
+}
+
+impl PageGrid {
+    pub fn place_parallel_notes(
+        self,
+        mut lines: &[ParallelNoteLine],
+    ) -> Result<Vec<(usize, BlockOffset)>, InputError> {
+        let limit = self.size.block();
+        validate(lines, limit)?;
+        let mut rows = Vec::with_capacity(lines.len());
+        let mut page = 0_usize;
+        while let Some(first) = lines.first() {
+            page = first.page.max(page.checked_add(1).ok_or_else(invalid)?);
+            let used = fill_page(lines, page, limit, &mut rows).ok_or_else(invalid)?;
+            if used == 0 {
+                return Err(invalid());
+            }
+            lines = lines.get(used..).ok_or_else(invalid)?;
+        }
+        Ok(rows)
+    }
+}"#;
 
 fn interlinear_marks(tree: &Tree) -> Result<(), Error> {
     primitives(

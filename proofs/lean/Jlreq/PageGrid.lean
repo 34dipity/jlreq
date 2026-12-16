@@ -2479,4 +2479,191 @@ private theorem sidenote_table_witness :
     (sideBand 17 17 1 [5] []).1 ≠ [] ↔ 17 + 1 + noteCost true 5 ≤ 17 :=
   sidenote_table 17 17 1 5 [] [] (by decide)
 
+/-- The first line on a page needs no preceding gap, even when it continues a note. -/
+def parallelRoom (first : Bool) (free gap depth : Nat) : Option Nat :=
+  let cost := (if first then 0 else gap) + depth
+  if cost ≤ free then some (free - cost) else none
+
+/-- Greedy packing stops before the first line whose full cost exceeds the remaining extent. -/
+def parallelCount (first : Bool) (free : Nat) : List (Nat × Nat) → Nat
+  | [] => 0
+  | (gap,depth) :: rows =>
+    match parallelRoom first free gap depth with
+    | none => 0
+    | some left => 1 + parallelCount false left rows
+
+/-- Minimum block extent of a run of lines, with a gap only between adjacent lines. -/
+def parallelCost (first : Bool) : List (Nat × Nat) → Nat
+  | [] => 0
+  | (gap,depth) :: rows =>
+    (if first then depth else gap + depth) + parallelCost false rows
+
+/-- A line fits exactly when its last edge does, with the gap absent only at the start. -/
+theorem parallel_room (first : Bool) (free gap depth left : Nat) :
+    parallelRoom first free gap depth = some left ↔
+      free = left + depth + (if first then 0 else gap) := by
+  cases first <;> simp [parallelRoom] <;> omega
+
+/-- A gap of three is suppressed before a carried first line. -/
+private theorem parallel_room_witness :
+    parallelRoom true 5 3 5 = some 0 ↔ 5 = 0 + 5 + (if true then 0 else 3) :=
+  parallel_room true 5 3 5 0
+
+/-- The largest fitting prefix is determined by the sum of depths and internal gaps. -/
+theorem parallel_prefix (rows : List (Nat × Nat)) (first : Bool) (free count : Nat)
+    (present : count ≤ rows.length) :
+    count ≤ parallelCount first free rows ↔ parallelCost first (rows.take count) ≤ free := by
+  induction rows generalizing first free count with
+  | nil => simp [parallelCount,parallelCost] at *
+           exact present
+  | cons item rows ih =>
+    obtain ⟨gap,depth⟩ := item
+    cases count with
+    | zero => simp [parallelCost]
+    | succ n =>
+      simp only [List.length_cons,Nat.succ_le_succ_iff] at present
+      simp only [List.take_succ_cons,parallelCost,parallelCount]
+      cases room : parallelRoom first free gap depth with
+      | none =>
+        simp only [parallelRoom] at room
+        split at room <;> cases first <;> simp_all <;> omega
+      | some left =>
+        have cost := (parallel_room _ _ _ _ _).mp room
+        have tail := ih false left n present
+        cases first <;> simp at cost ⊢ <;> omega
+
+/-- Both lines fit exactly with one internal gap. -/
+private theorem parallel_prefix_witness :
+    2 ≤ parallelCount true 6 [(3,2),(1,3)] ↔
+      parallelCost true ([(3,2),(1,3)].take 2) ≤ 6 :=
+  parallel_prefix [(3,2),(1,3)] true 6 2 (by decide)
+
+/-- Retain every line in order and advance whenever the first pending line fits an empty page. -/
+theorem parallel_carry (gap depth limit : Nat) (pending localRows : List (Nat × Nat))
+    (fits : depth ≤ limit) :
+    (let rows := (gap,depth) :: (pending ++ localRows)
+     let n := parallelCount true limit rows
+     0 < n ∧ (rows.take n ++ rows.drop n = rows) ∧ (rows.drop n).length < rows.length) := by
+  dsimp only
+  have progress := (parallel_prefix ((gap,depth) :: (pending ++ localRows)) true limit 1 (by simp)).mpr
+    (by simp [parallelCost,fits])
+  refine ⟨progress,List.take_append_drop ..,?_⟩
+  simp only [List.length_drop,List.length_cons]
+  omega
+
+/-- Only the carried line fits before the local note. -/
+private theorem parallel_carry_witness :
+    let rows := (1,4) :: ([] ++ [(2,3)])
+    let n := parallelCount true 6 rows
+    0 < n ∧ (rows.take n ++ rows.drop n = rows) ∧ (rows.drop n).length < rows.length :=
+  parallel_carry 1 4 6 [] [(2,3)] (by decide)
+
+/-- A carried line aims at the start of its new page.
+A new note keeps the reference offset on its own page. -/
+def parallelTarget (source page target : Nat) : Nat :=
+  if source = page then target else 0
+
+/-- The prior shift gives the lower bound and the packed suffix gives the upper bound. -/
+def parallelStart (packed shift slack target : Nat) : Nat :=
+  min (max target (packed + shift)) (packed + slack)
+
+/-- Continued and local notes choose separate targets. -/
+theorem parallel_target (source page target : Nat) :
+    parallelTarget source page target = target ↔ source = page ∨ target = 0 := by
+  unfold parallelTarget
+  split <;> omega
+
+/-- A carried line on page two forgets an offset of four on page one. -/
+private theorem parallel_target_witness :
+    parallelTarget 1 2 4 = 4 ↔ 1 = 2 ∨ 4 = 0 :=
+  parallel_target 1 2 4
+
+/-- The result is the closest position to the target that preserves all required gaps. -/
+theorem parallel_nearest (packed shift slack target alternative : Nat)
+    (before : packed + shift ≤ alternative) (after : alternative ≤ packed + slack) :
+    (let start := parallelStart packed shift slack target
+     packed + shift ≤ start ∧ start ≤ packed + slack ∧
+       start - target + (target - start) ≤ alternative - target + (target - alternative)) := by
+  simp only [parallelStart]
+  omega
+
+/-- A target near the end moves back so that the following lines still fit. -/
+private theorem parallel_nearest_witness :
+    let start := parallelStart 3 1 4 9
+    3 + 1 ≤ start ∧ start ≤ 3 + 4 ∧
+      start - 9 + (9 - start) ≤ 5 - 9 + (9 - 5) :=
+  parallel_nearest 3 1 4 9 5 (by decide) (by decide)
+
+/-- Track the forward displacement of each line from the fully packed positions. -/
+def parallelForward (shift : Nat) : List (Nat × Nat) → List Nat
+  | [] => []
+  | (packed,target) :: rest =>
+    let required := max shift (target - packed)
+    required :: parallelForward required rest
+
+/-- Work backwards from the end and limit the shift by the next line's shift. -/
+def parallelBackward (slack : Nat) : List Nat → List Nat
+  | [] => []
+  | requested :: rest =>
+    let later := parallelBackward slack rest
+    min requested (later.headD slack) :: later
+
+/-- Compute each displacement in one forward scan using the slack of the whole page. -/
+def parallelShifts (slack shift : Nat) : List (Nat × Nat) → List Nat
+  | [] => []
+  | (packed,target) :: rest =>
+    let applied := parallelStart packed shift slack target - packed
+    applied :: parallelShifts slack applied rest
+
+/-- The backward pass preserves the smaller of the incoming shift and the page slack. -/
+private theorem parallel_limit (slack shift : Nat) (rows : List (Nat × Nat)) :
+    min shift slack ≤ (parallelBackward slack (parallelForward shift rows)).headD slack ∧
+      (parallelBackward slack (parallelForward shift rows)).headD slack ≤ slack := by
+  induction rows generalizing shift with
+  | nil => simp [parallelForward,parallelBackward]; omega
+  | cons item rows ih =>
+    obtain ⟨packed,target⟩ := item
+    have bound := ih (max shift (target - packed))
+    simp only [parallelForward,parallelBackward,List.headD_cons]
+    omega
+
+/-- For any length of input the scan agrees with forward alignment followed by backward correction. -/
+theorem parallel_passes (slack shift : Nat) (rows : List (Nat × Nat)) :
+    parallelShifts slack (min shift slack) rows =
+      parallelBackward slack (parallelForward shift rows) := by
+  induction rows generalizing shift with
+  | nil => rfl
+  | cons item rows ih =>
+    obtain ⟨packed,target⟩ := item
+    have bound := parallel_limit slack (max shift (target - packed)) rows
+    have first : parallelStart packed (min shift slack) slack target - packed =
+        min (max shift (target - packed)) slack := by
+      unfold parallelStart
+      omega
+    simp only [parallelShifts,parallelForward,parallelBackward,first]
+    rw [List.cons.injEq]
+    refine ⟨?_,ih _⟩
+    omega
+
+/-- Both notes move when the last target would place a line beyond the page. -/
+private theorem parallel_passes_witness :
+    parallelShifts 4 (min 0 4) [(0,7),(3,9)] =
+      parallelBackward 4 (parallelForward 0 [(0,7),(3,9)]) :=
+  parallel_passes 4 0 [(0,7),(3,9)]
+
+/-- Overflowing a fully packed page leaves all its lines at the earliest legal positions. -/
+theorem parallel_packed (rows : List (Nat × Nat)) :
+    parallelShifts 0 0 rows = List.replicate rows.length 0 := by
+  induction rows with
+  | nil => rfl
+  | cons item rows ih =>
+    obtain ⟨packed,target⟩ := item
+    have fixed : parallelStart packed 0 0 target = packed := by unfold parallelStart; omega
+    simp only [parallelShifts,fixed,Nat.sub_self,ih,List.length_cons,List.replicate_succ]
+
+/-- A third line that must move to another page leaves the first two lines packed. -/
+private theorem parallel_packed_witness :
+    parallelShifts 0 0 [(0,2),(3,6)] = List.replicate 2 0 :=
+  parallel_packed [(0,2),(3,6)]
+
 end Jlreq.PageGrid

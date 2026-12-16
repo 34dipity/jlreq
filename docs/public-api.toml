@@ -165,6 +165,7 @@ items = [
   "PagePlan",
   "PagePoint",
   "PagePosition",
+  "ParallelNoteLine",
   "Paragraph",
   "ParagraphBuilder",
   "Extent",

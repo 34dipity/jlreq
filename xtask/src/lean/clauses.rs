@@ -239,7 +239,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "weightedProduct" => "weighted",
         "columnAddress" | "spreadSide" | "keepsIllustration" => "position",
         "alignPage" | "pageStart" => "heading_start",
-        "noteRoom" => "take",
+        "noteRoom" | "parallelRoom" => "take",
         "releases" | "atReference" => "release",
         "overlapsBand" => "intersects",
         "wrapMeasure" => "wrap_with",
@@ -253,6 +253,9 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "admitNote" => "note_room",
         "bodyLimit" => "bottom",
         "notePrefix" => "fill",
+        "parallelCount" | "parallelShifts" => "fill_page",
+        "parallelTarget" => "goal",
+        "parallelStart" => "align",
         "sideBand" if theorem == "Jlreq.PageGrid.sidenote_progress" => "finish_sidenotes",
         "sideBand" => "release_sidenotes",
         "sideOverflow" => "side_overflow",
@@ -1480,6 +1483,53 @@ fn section_sidenote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn parallel_note_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.parallel_room", "parallelRoom"),
+        ("Jlreq.PageGrid.parallel_prefix", "parallelCount"),
+        ("Jlreq.PageGrid.parallel_carry", "parallelCount"),
+        ("Jlreq.PageGrid.parallel_target", "parallelTarget"),
+        ("Jlreq.PageGrid.parallel_nearest", "parallelStart"),
+        ("Jlreq.PageGrid.parallel_passes", "parallelShifts"),
+        ("Jlreq.PageGrid.parallel_packed", "parallelShifts"),
+    ] {
+        require("4.2.7", name, model, |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    ("the right edge of the target word", "該当項目の文字の右端"),
+                    ("the upper edge of the target word", "該当項目の文字の上端"),
+                    (
+                        "the line gap within the parallel-note itself",
+                        "指定がないときは並列注の行間の大きさ",
+                    ),
+                    (
+                        "the instructed line gap or corresponding position",
+                        "本文の該当箇所又は直前の並列注",
+                    ),
+                    (
+                        "the bottom of parallel-note area",
+                        "並列注の領域の末尾から配置していく",
+                    ),
+                    (
+                        "the top of the parallel-note area with appropriate line gap",
+                        "先頭から出現順に，各並列注の間に所定の空き量",
+                    ),
+                    (
+                        "the top of the next page or next spread",
+                        "次のページ又は見開きの先頭に配置する",
+                    ),
+                    (
+                        "the instructed line gap is inserted between",
+                        "その配置した並列注の後ろに所定の空き量",
+                    ),
+                ],
+            )
+        });
+    }
+}
+
 fn sidenote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     section_sidenote_rules(&mut require);
     require(
@@ -2054,6 +2104,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     dividable_table_rules(&mut require);
     endnote_rules(&mut require);
     sidenote_rules(&mut require);
+    parallel_note_rules(&mut require);
     footnote_rules(&mut require);
     heading_rules(&mut require);
     line_rules(&mut require);

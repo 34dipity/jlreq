@@ -2973,6 +2973,90 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.parallel_room"
+module = "Jlreq.PageGrid"
+statement = "(first : Bool) (free gap depth left : Nat) : parallelRoom first free gap depth = some left ↔ free = left + depth + (if first then 0 else gap)"
+type = "∀ (first : Bool) (free gap depth left : Nat), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.parallelRoom first free gap depth) (@Option.some.{0} Nat left)) (@Eq.{1} Nat free (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) left depth) (@ite.{1} Nat (@Eq.{1} Bool first Bool.true) (instDecidableEqBool first Bool.true) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) gap)))"
+model = "Jlreq.PageGrid.parallelRoom"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_room_witness"
+rust = "take"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_prefix"
+module = "Jlreq.PageGrid"
+statement = "(rows : List (Nat × Nat)) (first : Bool) (free count : Nat) (present : count ≤ rows.length) : count ≤ parallelCount first free rows ↔ parallelCost first (rows.take count) ≤ free"
+type = "∀ (rows : List.{0} (Prod.{0, 0} Nat Nat)) (first : Bool) (free count : Nat) (present : @LE.le.{0} Nat instLENat count (@List.length.{0} (Prod.{0, 0} Nat Nat) rows)), Iff (@LE.le.{0} Nat instLENat count (Jlreq.PageGrid.parallelCount first free rows)) (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.parallelCost first (@List.take.{0} (Prod.{0, 0} Nat Nat) count rows)) free)"
+model = "Jlreq.PageGrid.parallelCount"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_prefix_witness"
+rust = "fill_page"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_carry"
+module = "Jlreq.PageGrid"
+statement = "(gap depth limit : Nat) (pending localRows : List (Nat × Nat)) (fits : depth ≤ limit) : (let rows := (gap,depth) :: (pending ++ localRows) let n := parallelCount true limit rows 0 < n ∧ (rows.take n ++ rows.drop n = rows) ∧ (rows.drop n).length < rows.length)"
+type = "∀ (gap depth limit : Nat) (pending localRows : List.{0} (Prod.{0, 0} Nat Nat)) (fits : @LE.le.{0} Nat instLENat depth limit), have rows : List.{0} (Prod.{0, 0} Nat Nat) := @List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat gap depth) (@HAppend.hAppend.{0, 0, 0} (List.{0} (Prod.{0, 0} Nat Nat)) (List.{0} (Prod.{0, 0} Nat Nat)) (List.{0} (Prod.{0, 0} Nat Nat)) (@instHAppendOfAppend.{0} (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instAppend.{0} (Prod.{0, 0} Nat Nat))) pending localRows); have n : Nat := Jlreq.PageGrid.parallelCount Bool.true limit rows; And (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) n) (And (@Eq.{1} (List.{0} (Prod.{0, 0} Nat Nat)) (@HAppend.hAppend.{0, 0, 0} (List.{0} (Prod.{0, 0} Nat Nat)) (List.{0} (Prod.{0, 0} Nat Nat)) (List.{0} (Prod.{0, 0} Nat Nat)) (@instHAppendOfAppend.{0} (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instAppend.{0} (Prod.{0, 0} Nat Nat))) (@List.take.{0} (Prod.{0, 0} Nat Nat) n rows) (@List.drop.{0} (Prod.{0, 0} Nat Nat) n rows)) rows) (@LT.lt.{0} Nat instLTNat (@List.length.{0} (Prod.{0, 0} Nat Nat) (@List.drop.{0} (Prod.{0, 0} Nat Nat) n rows)) (@List.length.{0} (Prod.{0, 0} Nat Nat) rows)))"
+model = "Jlreq.PageGrid.parallelCount"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_carry_witness"
+rust = "fill_page"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_target"
+module = "Jlreq.PageGrid"
+statement = "(source page target : Nat) : parallelTarget source page target = target ↔ source = page ∨ target = 0"
+type = "∀ (source page target : Nat), Iff (@Eq.{1} Nat (Jlreq.PageGrid.parallelTarget source page target) target) (Or (@Eq.{1} Nat source page) (@Eq.{1} Nat target (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))))"
+model = "Jlreq.PageGrid.parallelTarget"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_target_witness"
+rust = "goal"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_nearest"
+module = "Jlreq.PageGrid"
+statement = "(packed shift slack target alternative : Nat) (before : packed + shift ≤ alternative) (after : alternative ≤ packed + slack) : (let start := parallelStart packed shift slack target packed + shift ≤ start ∧ start ≤ packed + slack ∧ start - target + (target - start) ≤ alternative - target + (target - alternative))"
+type = "∀ (packed shift slack target alternative : Nat) (before : @LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) packed shift) alternative) (after : @LE.le.{0} Nat instLENat alternative (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) packed slack)), have start : Nat := Jlreq.PageGrid.parallelStart packed shift slack target; And (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) packed shift) start) (And (@LE.le.{0} Nat instLENat start (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) packed slack)) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) start target) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) target start)) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) alternative target) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) target alternative))))"
+model = "Jlreq.PageGrid.parallelStart"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_nearest_witness"
+rust = "align"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_passes"
+module = "Jlreq.PageGrid"
+statement = "(slack shift : Nat) (rows : List (Nat × Nat)) : parallelShifts slack (min shift slack) rows = parallelBackward slack (parallelForward shift rows)"
+type = "∀ (slack shift : Nat) (rows : List.{0} (Prod.{0, 0} Nat Nat)), @Eq.{1} (List.{0} Nat) (Jlreq.PageGrid.parallelShifts slack (@Min.min.{0} Nat instMinNat shift slack) rows) (Jlreq.PageGrid.parallelBackward slack (Jlreq.PageGrid.parallelForward shift rows))"
+model = "Jlreq.PageGrid.parallelShifts"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_passes_witness"
+rust = "fill_page"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_packed"
+module = "Jlreq.PageGrid"
+statement = "(rows : List (Nat × Nat)) : parallelShifts 0 0 rows = List.replicate rows.length 0"
+type = "∀ (rows : List.{0} (Prod.{0, 0} Nat Nat)), @Eq.{1} (List.{0} Nat) (Jlreq.PageGrid.parallelShifts (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) rows) (@List.replicate.{0} Nat (@List.length.{0} (Prod.{0, 0} Nat Nat) rows) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))"
+model = "Jlreq.PageGrid.parallelShifts"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_packed_witness"
+rust = "fill_page"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.PageGrid.sidenote_column"
 module = "Jlreq.PageGrid"
 statement = "(limit cols mark dest : Nat) (h : 0 < cols) : sideColumn limit cols mark = some dest ↔ dest ≤ limit ∧ dest % cols = cols - 1 ∧ (dest / cols) % 2 = 0 ∧ mark / cols ≤ dest / cols ∧ dest / cols ≤ mark / cols + 1"
