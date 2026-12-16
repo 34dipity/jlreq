@@ -1433,6 +1433,176 @@ fn measured_note(id: &str, block_id: &str, count: usize, (kind, cell): (&str, i3
     })
 }
 
+fn parallel_request(mode: &str, edge: &str, lines: i32) -> Value {
+    let mut request = page_request(mode, [8, 2, lines, 1], [0, 0]);
+    request["page"]["parallel_area"] = json!({
+        "edge":edge,"em":4,"characters_per_line":2
+    });
+    request
+}
+
+#[test]
+fn wire_document_carries_parallel_notes_in_stable_reference_order() {
+    for (edge, left) in [("fore-edge", 0), ("right", 32)] {
+        let mut request = parallel_request("horizontal-tb", edge, 2);
+        request["blocks"] = json!([one_cell("a"), one_cell("b")]);
+        request["notes"] = json!([
+            measured_note("local", "b", 1, ("parallel", 4)),
+            measured_note("split", "a", 4, ("parallel", 4)),
+            measured_note("also", "b", 1, ("parallel", 4))
+        ]);
+        let record = checked_document_record("parallel-carry", &request).expect("continued notes");
+        let rows = record["expected"]["lines"].as_array().expect("placed rows");
+        let positions = rows
+            .iter()
+            .map(|row| json!([row["block_id"], row["page"], row["x"], row["y"]]))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            Value::Array(positions),
+            json!([
+                ["a", 1, 0, 0],
+                ["b", 1, 0, 8],
+                ["split", 1, 32, 0],
+                ["split", 1, 32, 6],
+                ["split", 1, 32, 12],
+                ["split", 2, left, 0],
+                ["local", 2, left, 6],
+                ["also", 2, left, 12]
+            ])
+        );
+        assert_eq!(
+            rows[4]["parallel_note"],
+            json!({
+                "anchor":{"block_id":"a","offset":0},"previous":null,"next":[2,0]
+            })
+        );
+        assert_eq!(rows[5]["parallel_note"]["previous"], json!([1, 0]));
+        assert!(rows[5]["parallel_note"]["next"].is_null());
+        assert_eq!(rows[5]["line"]["range"], json!([9, 12]));
+        assert_eq!(rows[6]["measure"], 8);
+        assert_eq!(rows[7]["parallel_note"]["anchor"]["block_id"], "b");
+    }
+}
+
+#[test]
+fn wire_document_adjusts_parallel_notes_over_the_selected_vertical_spread() {
+    for (adjustment, count, expected) in [
+        ("page", 2, json!([[3, 4], [4, 4]])),
+        ("spread", 1, json!([[3, 4]])),
+        ("spread", 2, json!([[2, 0], [3, 4]])),
+        ("spread", 3, json!([[2, 4], [3, 4], [4, 4]])),
+    ] {
+        for (edge, along) in [("head", 0), ("foot", 32)] {
+            let mut request = parallel_request("vertical-rl", edge, 1);
+            request["page"]["parallel_area"]["adjustment"] = json!(adjustment);
+            request["blocks"] = json!([one_cell("a"), one_cell("b"), one_cell("c")]);
+            request["notes"] = json!([measured_note("n", "c", count, ("parallel", 4))]);
+            let record =
+                checked_document_record("parallel-spread", &request).expect("vertical notes");
+            let rows = record["expected"]["lines"].as_array().expect("lines");
+            let positions = rows
+                .iter()
+                .filter(|r| r["block_id"] == "n")
+                .map(|r| {
+                    assert_eq!(r["y"], along);
+                    assert_eq!(r["parallel_note"]["anchor"]["block_id"], "c");
+                    json!([r["page"], r["x"]])
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(Value::Array(positions), expected, "{adjustment} {count}");
+        }
+    }
+}
+
+#[test]
+fn wire_document_keeps_parallel_notes_out_of_the_body_break_search() {
+    let mut request = page_request("horizontal-tb", [8, 4, 6, 2], [4, 8]);
+    request["page"]["parallel_area"] = json!({
+        "edge":"right","em":4,"characters_per_line":3,"line_gap":1,"note_gap":3
+    });
+    request["blocks"] = json!([heading_block(2, false), one_cell("a"), one_cell("b")]);
+    request["notes"] = json!([footnote("note", "a", 4)]);
+    request["illustrations"] = json!([{"id":"plate","anchor":{"block_id":"b","offset":0},"size":{"inline":16,"block":20}}]);
+    let base = document_body("parallel-body-only", &request).expect("body with a footnote");
+    request["notes"] = json!([
+        measured_note("p", "a", 2, ("parallel", 4)),
+        footnote("note", "a", 4),
+        measured_note("q", "a", 1, ("parallel", 4))
+    ]);
+    let record = checked_document_record("parallel-mixed", &request).expect("separate notes");
+    let (notes, ordinary): (Vec<_>, Vec<_>) = record["expected"]["lines"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .cloned()
+        .partition(|r| r.get("parallel_note").is_some());
+    assert_eq!(Value::Array(ordinary), base["lines"]);
+    let positions = notes
+        .iter()
+        .map(|r| json!([r["page"], r["column"], r["x"], r["y"], r["measure"]]))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        Value::Array(positions),
+        json!([[1, 1, 88, 24, 12], [1, 1, 88, 29, 12], [1, 1, 88, 36, 12]])
+    );
+}
+
+#[test]
+fn wire_document_requires_a_parallel_area_cell_and_body_mark() -> io::Result<()> {
+    let missing = "a parallel note requires a reserved area on the page";
+    for mut request in [
+        page_request("vertical-rl", [8, 2, 1, 1], [0, 0]),
+        page_request("horizontal-tb", [8, 2, 1, 1], [0, 0]),
+        json!({"writing_mode":"horizontal-tb","line_extent":16,"blocks":[]}),
+    ] {
+        request["notes"] = json!([{"kind":"parallel"}]);
+        check_document_failure("missing-parallel-area", &request, missing)?;
+    }
+    let mut request = parallel_request("horizontal-tb", "right", 1);
+    request["blocks"] = json!([one_cell("a")]);
+    for (count, size) in [(0, 4), (1, 5)] {
+        request["notes"] = json!([measured_note("n", "missing", count, ("parallel", size))]);
+        check_document_failure("bad-parallel-cell", &request, "invalid parallel note")?;
+    }
+    request["notes"] = json!([measured_note("n", "a", 1, ("parallel", 4))]);
+    request["notes"][0]["anchor"]["offset"] = json!(1);
+    let line = document_message("invalid", "request", &request);
+    check_diagnostic(
+        "bad-parallel-mark",
+        &line.to_string(),
+        "a parallel note must reference the start of a body cluster",
+    )
+}
+
+#[test]
+fn wire_document_refuses_a_deep_parallel_line_and_continues() {
+    let mut request = parallel_request("horizontal-tb", "fore-edge", 1);
+    request["blocks"] = json!([one_cell("a")]);
+    request["notes"] = json!([measured_note("n", "a", 1, ("parallel", 4))]);
+    request["notes"][0]["text"]["size"]["block"] = json!(9);
+    let invalid = document_message("deep", "request", &request);
+    let refused = document_message(
+        "deep",
+        "response",
+        &json!({
+            "refusal":{"code":"layout.line-does-not-fit","block_id":"n","range":[0,3]}
+        }),
+    );
+    let empty = page_request("horizontal-tb", [8, 2, 1, 1], [0, 0]);
+    let after = document_message("after", "request", &empty);
+    let kept = document_message(
+        "after",
+        "response",
+        &json!({
+            "grid":{"width":16,"height":8,"line_extent":16},"spreads":[],"lines":[],"diagnostics":[]
+        }),
+    );
+    let output = document_exchange("deep-parallel", format!("{invalid}\n{after}\n").as_bytes())
+        .expect("responses");
+    assert!(output.status.success(), "{}", utf8(&output.stderr));
+    assert_eq!(utf8(&output.stdout), format!("{refused}\n{kept}\n"));
+}
+
 #[test]
 fn wire_document_carries_a_split_footnote_before_the_next_mark() {
     for (columns, page, column, next_x) in [(1, 2, 0, 0), (2, 1, 1, 40)] {

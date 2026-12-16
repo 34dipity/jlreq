@@ -7574,6 +7574,66 @@ mod tests {
     }
 
     #[test]
+    fn parallel_requests_require_the_reserved_measure_and_matching_cell() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "item.get(\"kind\").and_then(Value::as_str) == Some(\"parallel\")",
+                        "false",
+                    ),
+                    ("cell.units() != area.cell()", "cell.units() == area.cell()"),
+                    (
+                        "\"a parallel note requires a reserved area on the page\"",
+                        "\"no area\"",
+                    ),
+                    (
+                        "\"a parallel note must reference the start of a body cluster\"",
+                        "\"missing\"",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "if kind == \"parallel\" then",
+                        "if kind != \"parallel\" then",
+                    ),
+                    ("if width == band.cell then", "if width != band.cell then"),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn parallel_output_uses_the_reference_line_and_the_selected_spread() {
+        let file = "crates/jlreq-conformance/src/footnotes.rs";
+        grid_rejects(&[
+            (file, "if mark.parallel {", "if !mark.parallel {"),
+            (file, "grid.parallel_target(reference)", "None"),
+            (file, "if area.uses_spread() {", "if !area.uses_spread() {"),
+            (
+                file,
+                ".parallel_position(page, start, part.depth)",
+                ".parallel_position(1, start, part.depth)",
+            ),
+            (
+                file,
+                "part.depth > grid.size().block()",
+                "part.depth >= grid.size().block()",
+            ),
+            (file, "area.note_gap()", "area.line_gap()"),
+            (
+                file,
+                ".find(|part| part.depth",
+                ".find(|_| true).filter(|part| part.depth",
+            ),
+        ]);
+    }
+
+    #[test]
     fn sidenote_checks_both_the_page_direction_and_the_rule() {
         wire_rejects(&[
             (
