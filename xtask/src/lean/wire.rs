@@ -28,6 +28,7 @@ const ILLUSTRATION_PRIORITY: &str = "proofs/lean/Jlreq/Wire/IllustrationPriority
 const LINE_SEARCH: &str = "proofs/lean/Jlreq/Wire/LineSearch.lean";
 const PARAGRAPH_LIMITS: &str = "proofs/lean/Jlreq/Wire/ParagraphLimits.lean";
 const HEADING_ADMISSION: &str = "proofs/lean/Jlreq/Wire/HeadingAdmission.lean";
+const NOTE_ADMISSION: &str = "proofs/lean/Jlreq/Wire/NoteAdmission.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -114,6 +115,21 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn pagination_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("note_coverage", "note_input"),
+        ("note_jobs", "paginate"),
+        ("note_row_count", "collect_at"),
+        ("note_guard", "collect_at"),
+        ("admitted_note", "collect_at"),
+        ("register_notes", "collect_at"),
+        ("first_note_refusal", "collect_at"),
+        ("note_results", "collect_at"),
+        ("note_result", "collect_at"),
+        ("note_reports", "collect_at"),
+        ("note_tags", "collect_at"),
+        ("registration_answer", "paginate"),
+        ("registration_calls", "run_stream"),
+        ("registration_run", "run_stream"),
+        ("registration_pairs", "run_stream"),
         ("heading_grid", "paginate"),
         ("span_fits_grid", "measure"),
         ("span_last_start", "last_start"),
@@ -9483,6 +9499,111 @@ fn heading_admission(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, HEADING_ADMISSION, "Wire")?.check(HEADING_CHECKS)
 }
 
+const NOTE_ADMISSION_CHECKS: &str = r#"def noteJobs (points : List (Option Nat)) (blocks : List PreparedBlock) (assets : Attachments) :
+    List NoteJob :=
+  assets.notes.zip (points.drop blocks.length)
+
+def readyNote (rows : ClassRows) (width : Char → Option Char) (job : NoteJob) : Prop :=
+  (∃ request frame item, readNote .spec request frame item = .ok job.1) ∧
+  completeClusters job.1.block.text = true ∧
+  pageBuild .spec rows width (fun _ => false) job.1.block.text = .ok job.2
+
+def notedBlock : JsonDatum :=
+  .object [("kind".toList,.text "paragraph".toList),("id".toList,.text ['p']),
+    ("text".toList,noteField "text" markedNote)]
+
+def notedDocument : JsonDatum :=
+  .object [("writing_mode".toList,.text "vertical-rl".toList),
+    ("page".toList,.object [("em".toList,.number 10),("characters_per_line".toList,.number 3),
+      ("lines_per_column".toList,.number 3),("columns".toList,.number 2),
+      ("line_gap".toList,.number 0),("column_gap".toList,.number 0)]),
+    ("blocks".toList,.array [notedBlock]),("notes".toList,.array [markedNote])]
+
+def notedFrame : DocumentFrame := ⟨true,.page (30,60,30) ⟨2,by decide⟩,30,[notedBlock]⟩
+
+def placedSide : PreparedNote := { preparedSide with inset := 0 }
+
+def notedBody : PreparedBlock := ⟨"p",.body,noteExampleText⟩
+
+def missingNoteRows (reader : SavedReader) (output : ComposedParagraph) : Bool :=
+  match reader with
+  | .rust => (paragraphRows reader output).1.length != output.lines.length
+  | _ => false
+
+def registerNotes (reader : SavedReader) (compose : ParagraphEngine) :
+    List ComposedNote → List NoteJob → Except String NoteSelection
+  | prior,[] => .ok (.inr prior.reverse)
+  | prior,job :: rest =>
+    match paragraphFailure reader job.1.block.text job.2 with
+    | some issue => .ok (.inl (job.1.block.id,issue))
+    | none => do
+      let output ← compose job.1.block.text
+      if missingNoteRows reader output then .error "incomplete layout"
+      else registerNotes reader compose ((job.1,output) :: prior) rest
+
+def notePermit (rows : ClassRows) (width : Char → Option Char) (note : PreparedNote) : Prop :=
+  readyNote rows width (note,none) ∧ inputLimit .spec note.block.text = none
+
+def notePrefix (reader : SavedReader) (compose : ParagraphEngine) (jobs : List NoteJob) : Prop :=
+  ∀ item ∈ jobs, paragraphFailure reader item.1.block.text item.2 = none ∧
+    ∃ result, compose item.1.block.text = .ok result
+
+def composedBy (rows : ClassRows) (width : Char → Option Char) (compose : ParagraphEngine)
+    (entry : ComposedNote) : Prop :=
+  notePermit rows width entry.1 ∧ compose entry.1.block.text = .ok entry.2
+
+def noteTags (reader : SavedReader) (placed : ComposedNote) : List JsonDatum :=
+  (paragraphRows reader placed.2).2.map (tagItem placed.1.block.id "diagnostic")
+
+def noteReports (reader : SavedReader) (notes : List ComposedNote) : List JsonDatum :=
+  let groups := notes.foldl (fun prior placed => noteTags reader placed :: prior) []
+  match reader with
+  | .spec => notes.flatMap (noteTags .spec)
+  | .haskell => groups.reverse.flatten
+  | _ => restoreItems reader (notes.foldl (fun prior placed =>
+      storeItems reader placed.1.block.id "diagnostic" prior (paragraphRows reader placed.2).2) [])
+
+def noteDiagnosticKey : String := "diagnostic"
+
+def registeredDomain (rows : ClassRows) (width : Char → Option Char) (compose : ParagraphEngine)
+    (size : GridSize) (columns : Fin 2147483648) (points : List (Option Nat)) (assets : Attachments)
+    (line : Nat) (input : BlockRequest) (notes : List ComposedNote) : Prop :=
+  headingDomain rows width size columns points assets line input ∧
+  notes.map Prod.fst = assets.notes ∧ ∀ entry ∈ notes, composedBy rows width compose entry
+
+def registrationAnswer (reader : SavedReader) (compose : ParagraphEngine) (next : RegisteredContent) :
+    LayoutContent :=
+  fun route points assets styles line id input =>
+    match route,input with
+    | .paginated ..,.document _ _ blocks =>
+      match registerNotes reader compose [] (noteJobs points blocks assets) with
+      | .error reason => .inl reason
+      | .ok (.inl (key,reason)) => .inr (documentFailure reader id key reason)
+      | .ok (.inr notes) => next notes (noteReports reader notes) route points assets styles line id input
+    | _,_ => next [] [] route points assets styles line id input
+
+def reportMarker : RegisteredContent := fun _ reports _ _ _ _ _ _ _ => .inr (compactJson .spec (.array reports))
+
+def registrationInput (rows : ClassRows) (width : Char → Option Char) (value : JsonDatum) : Prop :=
+  admittedDomain rows width value ∨
+    ∃ note, notePermit rows width note ∧ note.block.text = value
+
+def registrationRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement)
+    (pages : RegisteredContent) : List (List UInt8) → Transcript :=
+  headingRun reader rows width ideograph prepare place
+    (registrationAnswer reader (searchedParagraph reader prepare place) pages)
+
+def noteMessages : List UInt8 :=
+  paragraphMessages ++ (compactJson .spec (.object [
+    ("id".toList,.text ['d']),("protocol".toList,.text "jlreq.conformance/2".toList),
+    ("spec".toList,.text "jlreq-2020-08-11+unicode-17.0.0".toList),
+    ("request".toList,notedDocument)])).toUTF8.data.toList ++ [10]"#;
+
+fn note_admission(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, NOTE_ADMISSION, "Wire")?.check(NOTE_ADMISSION_CHECKS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -9527,7 +9648,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     illustration_priority(tree)?;
     line_search(tree)?;
     paragraph_limits(tree)?;
-    heading_admission(tree)
+    heading_admission(tree)?;
+    note_admission(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
