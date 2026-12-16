@@ -36,6 +36,7 @@ import GHC.Types.Name (nameModule_maybe, nameOccName)
 import GHC.Types.Name.Occurrence (occNameString, isTcOcc)
 import GHC.Types.FieldLabel (flSelector)
 import GHC.Data.FastString (unpackFS)
+import GHC.Data.StringBuffer (stringToStringBuffer)
 import GHC.Utils.Outputable (Outputable, ppr, showSDocUnsafe)
 import System.Environment (getArgs)
 import System.FilePath ((</>), normalise)
@@ -751,6 +752,26 @@ scalarWidths group =
       expectRead "scalar width" result (Decimal size)
     guardWidth _ _ _ = Left "unexpected scalar guard"
 
+-- | Keep every cluster end except an interior two-scalar key and append the unpaired terminal flag.
+layoutBoundaries :: HsGroup GhcRn -> Either String ()
+layoutBoundaries group = do
+  (args,body,local) <- localReader group "boundaries"
+  helpers <- parserBindings local
+  (ends,params,positions) <- parserHelper helpers "ends"
+  case args of
+    [source] | null params && length helpers == 1 -> do
+      let field = baseTerm "." [Primitive "Model.rangeEnd" [],Primitive "Model.clusterRange" []]
+          clusters = Primitive "Model.shapedClusters" [variable source]
+          paired = Primitive "Core.pairedEdges" [variable source]
+          flags = baseTerm "++" [paired,ReadList [readBoolean False]]
+          entries = Primitive "GHC.Internal.List.zip" [variable ends,flags]
+          keep = baseTerm "." [comparisonTerm "not" [],Primitive "GHC.Internal.Data.Tuple.snd" []]
+          valid = Primitive "GHC.Internal.List.filter" [keep,entries]
+          offsets = baseTerm "map" [Primitive "GHC.Internal.Data.Tuple.fst" [],valid]
+      expectRead "cluster ends" positions (baseTerm "map" [field,clusters])
+      expectRead "layout boundaries" body (Primitive (qualified (getName consDataCon)) [Decimal "0",offsets])
+    _ -> Left "layout boundaries must use one shaped text"
+
 -- | Keep the ranges and scalar positions separate throughout the zip and both sums.
 clusterCoverage :: HsGroup GhcRn -> Either String ()
 clusterCoverage group = do
@@ -909,6 +930,7 @@ jsonChecks mode group = do
   documentInputs group
   blockInput group
   clusterCoverage group
+  layoutBoundaries group
   clusterReader group
   measuredReader group
   stringGrammar group
@@ -2869,7 +2891,7 @@ textGuard output (decode,every,member,inject,unpack,alternative) (line,count,byt
             , expressionName fallback == Just alternative
             , HsCase _ handle cases <- stripExpression (unLoc answered)
             , Just (respond,[compose,number,payload]) <- applicationView (unLoc handle)
-            , qualified respond == "Protocol.respondWith", refers "Core.layout" compose, expressionName number == Just line
+            , qualified respond == "Protocol.respondWith", refers "Core.layoutValidated" compose, expressionName number == Just line
             , Just (expand,[source]) <- applicationView (unLoc payload), expand == unpack, expressionName source == Just text
             , Just (test,[predicate,checked]) <- applicationView (unLoc condition), test == every
             , expressionName checked == Just text -> do
@@ -3155,11 +3177,29 @@ extractClassification modelGroup summaries = do
   liftIO (putStrLn "tcyConsumers\tchecked")
   liftIO (putStrLn "classConsumers\tchecked")
 
+-- | Apply the pair rule to the archived input before isolating the cost transformation.
+pairContext :: SourceBytes.ByteString -> Either String SourceBytes.ByteString
+pairContext archived = do
+  let original = lines (SourceBytes.unpack archived)
+      edits =
+        [ ("module Core (layout, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, bodyDepth, lineCost, slice) where",["module Core (layout, layoutValidated, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, bodyDepth, lineCost, slice, pairedEdges) where"])
+        , ("  | splitPair = Left (EngineError \"a shaped boundary splits an Appendix A pair\")",["  | splitPair = Left (EngineError \"a shaped boundary splits an Appendix A pair\")","  | otherwise = layoutValidated req","  where","    splitPair = any (or . pairedEdges) (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation _ -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])","","layoutValidated :: Request -> Either EngineError Response","layoutValidated req"])
+        , ("    splitPair = any shapedPairSplit (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation _ -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])",[])
+        , ("shapedPairSplit :: ShapedText -> Bool",["pairedEdges :: ShapedText -> [Bool]"])
+        , ("shapedPairSplit shape = any splits (zip texts (drop 1 texts))",["pairedEdges shape = map splits (zip texts (drop 1 texts))"])
+        ]
+      uniqueLine (line,_) = length (filter (== line) original) == 1
+      adjust line = maybe [line] id (lookup line edits)
+  unless (all uniqueLine edits) (Left "archived pair declarations differ")
+  pure (SourceBytes.pack (unlines (concatMap adjust original)))
+
 costSharing :: ModSummary -> Ghc ()
 costSharing summary = do
-  historicalParsed <- parseModule summary { ms_hspp_file = "engines/haskell/proof/LineCostBefore.hs", ms_hspp_buf = Nothing, ms_parsed_mod = Nothing }
+  let baseline = "engines/haskell/proof/LineCostBefore.hs"
+  historicalSource <- liftIO (SourceBytes.readFile baseline >>= either fail pure . pairContext)
+  let buffer = stringToStringBuffer (SourceBytes.unpack historicalSource)
+  historicalParsed <- parseModule summary { ms_hspp_file = baseline, ms_hspp_buf = Just buffer, ms_parsed_mod = Nothing }
   currentParsed <- parseModule summary
-  historicalSource <- liftIO (SourceBytes.readFile "engines/haskell/proof/LineCostBefore.hs")
   currentSource <- liftIO (SourceBytes.readFile "engines/haskell/src/Core.hs")
   liftIO $ either fail pure $ do
     oldContext <- costContext historicalParsed historicalSource
@@ -3179,8 +3219,8 @@ costSharing summary = do
     lintCore flags before lifted
     unless (eqType (CoreUtils.exprType lifted) (CoreUtils.exprType newBody) && eqCoreExpr lifted newBody)
       (Left "complete lineCost Core differs from the authenticated let lift")
-    (_,oldLayout) <- coreFunction before "Core.layout"
-    (_,newLayout) <- coreFunction after "Core.layout"
+    (_,oldLayout) <- coreFunction before "Core.layoutValidated"
+    (_,newLayout) <- coreFunction after "Core.layoutValidated"
     undone <- undoCostCaller oldCost newCost newLayout
     lintCore flags before undone
     unless (eqType (CoreUtils.exprType oldLayout) (CoreUtils.exprType undone) && eqCoreExpr oldLayout undone)
@@ -3190,13 +3230,13 @@ costContext :: ParsedModule -> SourceBytes.ByteString -> Either String [SourceBy
 costContext parsed source = do
   let declarations = hsmodDecls (unLoc (pm_parsed_source parsed))
       selectedDeclarations = [(label,getLocA declaration) | declaration@(L _ body) <- declarations,Just label <- [selectedDeclaration body]]
-  unless (sort (map fst selectedDeclarations) == ["layout","lineCost","lineCost-signature"])
+  unless (sort (map fst selectedDeclarations) == ["layoutValidated","lineCost","lineCost-signature"])
     (Left "authenticated cost source declaration inventory differs")
   intervals <- traverse sourceLines (map snd selectedDeclarations)
   pure [line | (index,line) <- zip [1..] (SourceBytes.lines source),not (any (\(start,end) -> start <= index && index <= end) intervals)]
   where
     selectedDeclaration (ValD _ FunBind {fun_id=name})
-      | let label = occNameString (rdrNameOcc (unLoc name)),label `elem` ["layout","lineCost"] = Just label
+      | let label = occNameString (rdrNameOcc (unLoc name)),label `elem` ["layoutValidated","lineCost"] = Just label
     selectedDeclaration (SigD _ (TypeSig _ [name] _))
       | occNameString (rdrNameOcc (unLoc name)) == "lineCost" = Just "lineCost-signature"
     selectedDeclaration _ = Nothing
@@ -4781,10 +4821,10 @@ annotationCache lists group values = do
 
 pairSourceBindings :: ListBindings -> Name -> HsGroup GhcRn -> Either String ()
 pairSourceBindings lists packName group = do
-  parameters <- functionArguments group "Core.shapedPairSplit"
-  texts <- namedOuter group "Core.shapedPairSplit" "texts"
-  predicate <- namedOuter group "Core.shapedPairSplit" "splits"
-  body <- case [matches | (name,matches) <- functions group,qualified name == "Core.shapedPairSplit"] of
+  parameters <- functionArguments group "Core.pairedEdges"
+  texts <- namedOuter group "Core.pairedEdges" "texts"
+  predicate <- namedOuter group "Core.pairedEdges" "splits"
+  body <- case [matches | (name,matches) <- functions group,qualified name == "Core.pairedEdges"] of
     [MG _ alternatives] -> case unLoc alternatives of
       [L _ Match {m_grhss=rhs}] -> case NonEmpty.toList (grhssGRHSs rhs) of
         [L _ (GRHS _ [] value)] -> Right value
@@ -4792,7 +4832,7 @@ pairSourceBindings lists packName group = do
       _ -> Left "pair validation must return its actual predicate"
     _ -> Left "pair validation must return its actual predicate"
   case applicationView (unLoc body) of
-    Just (anyName,[test,pairs]) | anyName == nativeAny lists, expressionName test == Just predicate ->
+    Just (each,[test,pairs]) | each == nativeMap lists, expressionName test == Just predicate ->
       case applicationView (unLoc pairs) of
         Just (zipName,[first,tailValues]) | zipName == nativeZip lists, expressionName first == Just texts ->
           case applicationView (unLoc tailValues) of
@@ -4808,7 +4848,7 @@ pairSourceBindings lists packName group = do
           , Just selector <- expressionName project, qualified selector == "Model.clusterRange" ->
             case applicationView (unLoc slice) of
               Just (callee,[source]) | qualified callee == "Normalize.preparedSlice", Just cache <- expressionName source ->
-                preparedOwner group "Core.shapedPairSplit" cache owner
+                preparedOwner group "Core.pairedEdges" cache owner
               _ -> Left "pair validation must consume its prepared source"
         _ -> Left "pair validation must slice each actual cluster range"
     _ -> Left "pair validation must map its actual shaped clusters"

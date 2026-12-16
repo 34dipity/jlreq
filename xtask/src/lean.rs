@@ -4930,10 +4930,13 @@ mod tests {
                 &[
                     ("(pieces.zip pieces.tail).map", "(pieces.zip pieces).map"),
                     (
-                        "(pairFlags keys pieces ++ [false])",
-                        "(pairFlags keys pieces ++ [true])",
+                        "(pairFlags keys pieces ++ [false])).filter",
+                        "(pairFlags keys pieces ++ [true])).filter",
                     ),
-                    ("!edge.2", "edge.2"),
+                    (
+                        "[false])).filter (fun edge => !edge.2)).map Prod.fst",
+                        "[false])).filter (fun edge => edge.2)).map Prod.fst",
+                    ),
                 ],
             ),
         ]);

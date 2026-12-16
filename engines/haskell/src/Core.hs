@@ -2,7 +2,7 @@
 --
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 {-# LANGUAGE OverloadedStrings #-}
-module Core (layout, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, bodyDepth, lineCost, slice) where
+module Core (layout, layoutValidated, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, bodyDepth, lineCost, slice, pairedEdges) where
 
 import Data.List (find, minimumBy, sortOn)
 import qualified Data.Map.Strict as Map
@@ -37,6 +37,12 @@ data Kept = Kept { keptOverrun :: !Unit, keptBadness :: !Unit, keptLines :: ![(I
 layout :: Request -> Either EngineError Response
 layout req
   | splitPair = Left (EngineError "a shaped boundary splits an Appendix A pair")
+  | otherwise = layoutValidated req
+  where
+    splitPair = any (or . pairedEdges) (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation _ -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])
+
+layoutValidated :: Request -> Either EngineError Response
+layoutValidated req
   | refused:_ <- refusals = Right (Refusal (Range refused refused))
   | null atoms = Right (Layout [] [])
   | otherwise = do
@@ -54,7 +60,6 @@ layout req
   where
     atoms = normalize req
     end = sourceEnd req
-    splitPair = any shapedPairSplit (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation _ -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])
     refusals = sortOn id [o | Break o _ <- requestBreaks req, o > 0, k <- requestConstructs req, inside o (constructRange k), refuses k o]
     refuses :: Construct -> Int -> Bool
     refuses Furiwake {} _ = False
@@ -144,8 +149,8 @@ renderWith onGrid req atoms (blockOrigin,ls,ds) (s,e) = (blockOrigin+height,ls +
 slice :: [Atom] -> Int -> Int -> [Atom]
 slice atoms s e = filter (contains (Range s e) . atomRange) atoms
 
-shapedPairSplit :: ShapedText -> Bool
-shapedPairSplit shape = any splits (zip texts (drop 1 texts))
+pairedEdges :: ShapedText -> [Bool]
+pairedEdges shape = map splits (zip texts (drop 1 texts))
   where
     source = prepareSource (shapedSource shape)
     texts = map (preparedSlice source . clusterRange) (shapedClusters shape)

@@ -20,10 +20,11 @@ The [Rust boundary test](../../crates/jlreq-core/src/normalize.rs) accepts the m
 ## Decision
 
 Follow the [partition rule](0018-an-item-is-one-occurrence.md).
-Keep both measurements and exclude the interior offset from breaks, construct endpoints, and ruby associations.
-Apply the same test to annotations.
+Exclude pair interiors from breaks, construct endpoints, and ruby associations.
+Direct calls keep strict pair checks.
+The protocol checks boundaries before layout.
 
-Apply the boundary change independently to the authenticated comparison input for the [line cost proof](0041-haskell-native-source-proof-fragments.md).
+Apply the same change to the reference input for the [line cost proof](0041-haskell-native-source-proof-fragments.md).
 Preserve the archived source and its digest.
 Compare the complete adjusted layout and unchanged cost context after reversing the sharing transformation.
 

@@ -5397,6 +5397,54 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.cluster_edges"
+module = "Jlreq.Wire"
+statement = "(boundaries : List Nat) (limit cursor : Nat) (spans : List (Nat × Nat)) (accepted : clusterCoverage boundaries limit cursor spans = true) : cursor :: spans.map Prod.snd = spans.map Prod.fst ++ [limit] ∧ (cursor :: spans.map Prod.snd).Pairwise (· < ·)"
+type = "∀ (boundaries : List.{0} Nat) (limit cursor : Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (accepted : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage boundaries limit cursor spans) Bool.true), And (@Eq.{1} (List.{0} Nat) (@List.cons.{0} Nat cursor (@List.map.{0, 0} (Prod.{0, 0} Nat Nat) Nat (@Prod.snd.{0, 0} Nat Nat) spans)) (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) (@List.map.{0, 0} (Prod.{0, 0} Nat Nat) Nat (@Prod.fst.{0, 0} Nat Nat) spans) (@List.cons.{0} Nat limit (@List.nil.{0} Nat)))) (@List.Pairwise.{0} Nat (fun (x1 x2 : Nat) => @LT.lt.{0} Nat instLTNat x1 x2) (@List.cons.{0} Nat cursor (@List.map.{0, 0} (Prod.{0, 0} Nat Nat) Nat (@Prod.snd.{0, 0} Nat Nat) spans)))"
+model = "Jlreq.Wire.clusterCoverage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.cluster_edges_witness"
+rust = "cluster_boundary"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.pair_neighbors"
+module = "Jlreq.Wire"
+statement = "(keys : List (Nat × Nat)) (before left right after : List Char) (first : left ≠ []) (second : right ≠ []) : pairAcross keys left right = pairAcross keys (before ++ left) (right ++ after)"
+type = "∀ (keys : List.{0} (Prod.{0, 0} Nat Nat)) (before left right after : List.{0} Char) (first : @Ne.{1} (List.{0} Char) left (@List.nil.{0} Char)) (second : @Ne.{1} (List.{0} Char) right (@List.nil.{0} Char)), @Eq.{1} Bool (Jlreq.Wire.pairAcross keys left right) (Jlreq.Wire.pairAcross keys (@HAppend.hAppend.{0, 0, 0} (List.{0} Char) (List.{0} Char) (List.{0} Char) (@instHAppendOfAppend.{0} (List.{0} Char) (@List.instAppend.{0} Char)) before left) (@HAppend.hAppend.{0, 0, 0} (List.{0} Char) (List.{0} Char) (List.{0} Char) (@instHAppendOfAppend.{0} (List.{0} Char) (@List.instAppend.{0} Char)) right after))"
+model = "Jlreq.Wire.pairAcross"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.pair_neighbors_witness"
+rust = "splits_appendix_pair"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.pair_flag"
+module = "Jlreq.Wire"
+statement = "(keys : List (Nat × Nat)) (preceding following : List (List Char)) (left right : List Char) (first : left ≠ []) (second : right ≠ []) : ((pairFlags keys (preceding ++ left :: right :: following)).drop preceding.length).head? = some (pairAcross keys (preceding.flatten ++ left) (right ++ following.flatten))"
+type = "∀ (keys : List.{0} (Prod.{0, 0} Nat Nat)) (preceding following : List.{0} (List.{0} Char)) (left right : List.{0} Char) (first : @Ne.{1} (List.{0} Char) left (@List.nil.{0} Char)) (second : @Ne.{1} (List.{0} Char) right (@List.nil.{0} Char)), @Eq.{1} (Option.{0} Bool) (@List.head?.{0} Bool (@List.drop.{0} Bool (@List.length.{0} (List.{0} Char) preceding) (Jlreq.Wire.pairFlags keys (@HAppend.hAppend.{0, 0, 0} (List.{0} (List.{0} Char)) (List.{0} (List.{0} Char)) (List.{0} (List.{0} Char)) (@instHAppendOfAppend.{0} (List.{0} (List.{0} Char)) (@List.instAppend.{0} (List.{0} Char))) preceding (@List.cons.{0} (List.{0} Char) left (@List.cons.{0} (List.{0} Char) right following)))))) (@Option.some.{0} Bool (Jlreq.Wire.pairAcross keys (@HAppend.hAppend.{0, 0, 0} (List.{0} Char) (List.{0} Char) (List.{0} Char) (@instHAppendOfAppend.{0} (List.{0} Char) (@List.instAppend.{0} Char)) (@List.flatten.{0} Char preceding) left) (@HAppend.hAppend.{0, 0, 0} (List.{0} Char) (List.{0} Char) (List.{0} Char) (@instHAppendOfAppend.{0} (List.{0} Char) (@List.instAppend.{0} Char)) right (@List.flatten.{0} Char following))))"
+model = "Jlreq.Wire.pairFlags"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.pair_flag_witness"
+rust = "splits_appendix_pair"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.layout_edge"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (pieces : List (List Char)) (boundaries : List Nat) (spans : List (Nat × Nat)) (limit atByte : Nat) (covered : clusterCoverage boundaries limit 0 spans = true) (same : spans.length = pieces.length) : layoutEdge reader keys pieces spans limit atByte = layoutEdge .spec keys pieces spans limit atByte"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (pieces : List.{0} (List.{0} Char)) (boundaries : List.{0} Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (limit atByte : Nat) (covered : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage boundaries limit (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) spans) Bool.true) (same : @Eq.{1} Nat (@List.length.{0} (Prod.{0, 0} Nat Nat) spans) (@List.length.{0} (List.{0} Char) pieces)), @Eq.{1} Bool (Jlreq.Wire.layoutEdge reader keys pieces spans limit atByte) (Jlreq.Wire.layoutEdge Jlreq.Wire.SavedReader.spec keys pieces spans limit atByte)"
+model = "Jlreq.Wire.layoutEdge"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.layout_edge_witness"
+rust = "cluster_boundary"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

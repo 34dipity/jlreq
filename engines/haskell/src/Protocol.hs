@@ -2150,7 +2150,9 @@ utf8Width c | ord c < 0x80 = 1
             | otherwise = 4
 
 boundaries :: ShapedText -> [Int]
-boundaries text = 0 : map (rangeEnd . clusterRange) (shapedClusters text)
+boundaries text =
+  0 : map fst (filter (not . snd) (zip ends (Core.pairedEdges text ++ [False])))
+  where ends = map (rangeEnd . clusterRange) (shapedClusters text)
 
 adjacentDifferent :: [Unit] -> Bool
 adjacentDifferent [] = True

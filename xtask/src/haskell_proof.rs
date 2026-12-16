@@ -982,8 +982,8 @@ const REJECTIONS: [(&str, &str, &str, &str); 87] = [
     ),
     (
         "engines/haskell/src/Core.hs",
-        "shapedPairSplit shape = any splits (zip texts (drop 1 texts))",
-        "shapedPairSplit shape = False",
+        "pairedEdges shape = map splits (zip texts (drop 1 texts))",
+        "pairedEdges shape = []",
         "pair validation must return its actual predicate",
     ),
     (
@@ -2114,6 +2114,15 @@ mod tests {
                 ),
             }
         }
+        let direct = source.replace("layoutValidated", "layout");
+        assert_ne!(direct, source);
+        write::file(&main, direct.as_bytes()).expect("change layout entry");
+        assert!(
+            extract()
+                .expect_err("the protocol cannot reject every measured pair")
+                .to_string()
+                .contains("reader")
+        );
         write::file(&main, source.as_bytes()).expect("restore");
         let restored = extract().expect("restored reader");
         assert_eq!(restored, native);
@@ -3142,6 +3151,11 @@ mod tests {
         assert_eq!(original, "json\t127\t1\t2\n");
         for (before, after) in [
             ("rangeEnd . clusterRange", "rangeStart . clusterRange"),
+            ("filter (not . snd)", "filter snd"),
+            (
+                "Core.pairedEdges text ++ [False]",
+                "Core.pairedEdges text ++ [True]",
+            ),
             (
                 "previous == rangeStart r && rangeStart r < rangeEnd r",
                 "previous <= rangeStart r && rangeStart r < rangeEnd r",

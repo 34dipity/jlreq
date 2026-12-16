@@ -98,6 +98,10 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn request_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("cluster_edges", "cluster_boundary"),
+        ("pair_neighbors", "splits_appendix_pair"),
+        ("pair_flag", "splits_appendix_pair"),
+        ("layout_edge", "cluster_boundary"),
         ("annotation_fields", "validate_annotation"),
         ("annotation_empty", "validate_annotation"),
         ("annotation_coverage", "validate_annotation"),
@@ -3585,7 +3589,63 @@ fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
     Ok(())
 }"#;
 
+const EDGE_CHECK: &str = r"impl ShapedText {
+    pub(crate) fn cluster_boundary(&self, at: usize) -> bool {
+        let shaped_boundary = at == 0
+            || at == self.source.len()
+            || self
+                .clusters
+                .binary_search_by_key(&at, |cluster| cluster.range().start)
+                .is_ok();
+        shaped_boundary && !splits_appendix_pair(&self.source, at)
+    }
+}
+
+fn splits_appendix_pair(source: &str, at: usize) -> bool {
+    let Some((prefix, suffix)) = source.split_at_checked(at) else {
+        return false;
+    };
+    let Some(before) = prefix.chars().next_back() else {
+        return false;
+    };
+    let Some(after) = suffix.chars().next() else {
+        return false;
+    };
+    spec::is_pair(before, after)
+}";
+
+const LAYOUT_EDGES: &str = r"def pairAcross (keys : List (Nat × Nat)) (left right : List Char) : Bool :=
+  match left.getLast?,right.head? with
+  | some a,some b => keys.contains (a.toNat,b.toNat)
+  | _,_ => false
+
+def pairFlags (keys : List (Nat × Nat)) (pieces : List (List Char)) : List Bool :=
+  (pieces.zip pieces.tail).map (fun pair => pairAcross keys pair.1 pair.2)
+
+def haskellLayoutEdges (keys : List (Nat × Nat)) (pieces : List (List Char)) (ends : List Nat) : List Nat :=
+  0 :: ((ends.zip (pairFlags keys pieces ++ [false])).filter (fun edge => !edge.2)).map Prod.fst
+
+def pairInterior (keys : List (Nat × Nat)) (pieces : List (List Char)) (ends : List Nat) (atByte : Nat) : Bool :=
+  (ends.zip (pairFlags keys pieces ++ [false])).contains (atByte,true)
+
+def layoutEdge (reader : SavedReader) (keys : List (Nat × Nat)) (pieces : List (List Char))
+    (spans : List (Nat × Nat)) (limit atByte : Nat) : Bool :=
+  let ends := spans.map Prod.snd
+  let starts := spans.map Prod.fst
+  let paired := pairInterior keys pieces ends atByte
+  match reader with
+  | .haskell => (haskellLayoutEdges keys pieces ends).contains atByte
+  | .racket => ((0 :: starts ++ [limit]).filter (fun pos => !pairInterior keys pieces ends pos)).contains atByte
+  | .ocaml => (atByte == 0 || atByte == limit || starts.contains atByte) && !paired
+  | .rust => (atByte == 0 || atByte == limit || starts.contains atByte) && !paired
+  | .spec => (0 :: ends).contains atByte && !paired";
+
 fn paragraph(tree: &Tree, model: &Definitions) -> Result<(), Error> {
+    primitives(
+        required(tree, "crates/jlreq-core/src/normalize.rs")?,
+        EDGE_CHECK,
+    )?;
+    model.check(LAYOUT_EDGES)?;
     let source = required(tree, "crates/jlreq-core/src/paragraph.rs")?;
     for (end, test) in [(">=", "≥"), (">", ">")] {
         if primitives(source, &BUILDER.replace("TERMINAL", end)).is_ok() {

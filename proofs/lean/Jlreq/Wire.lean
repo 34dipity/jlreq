@@ -10651,4 +10651,181 @@ private theorem annotation_coverage_witness :
     (String.ofList (inputChars emptyAnnotation)).utf8ByteSize = 0 ↔ annotationClusters emptyAnnotation = .array [] :=
   annotation_coverage .racket _ (annotation_empty .racket)
 
+/-- Each shaped end except the last is also the start of the next cluster. -/
+theorem cluster_edges (boundaries : List Nat) (limit cursor : Nat) (spans : List (Nat × Nat))
+    (accepted : clusterCoverage boundaries limit cursor spans = true) :
+    cursor :: spans.map Prod.snd = spans.map Prod.fst ++ [limit] ∧
+      (cursor :: spans.map Prod.snd).Pairwise (· < ·) := by
+  induction spans generalizing cursor with
+  | nil =>
+    simp only [clusterCoverage,beq_iff_eq] at accepted
+    simp [accepted]
+  | cons span rest ih =>
+    obtain ⟨a,b⟩ := span
+    rw [clusterCoverage] at accepted
+    split at accepted
+    · contradiction
+    split at accepted
+    · contradiction
+    split at accepted
+    · contradiction
+    rename_i nonempty fits edges
+    simp at fits
+    obtain ⟨next,sorted⟩ := ih b accepted
+    have equal : a = cursor := by omega
+    subst a
+    constructor
+    · simp only [List.map_cons,List.cons_append,next]
+    · refine List.pairwise_cons.mpr ⟨?_,sorted⟩
+      intro endAt present
+      rcases List.mem_cons.mp present with rfl|later
+      · omega
+      · exact Nat.lt_trans (by omega) ((List.pairwise_cons.mp sorted).1 endAt later)
+
+/-- Two shaped scalar ranges have three distinct boundaries. -/
+private theorem cluster_edges_witness :
+    0 :: ([(0,3),(3,6)] : List (Nat × Nat)).map Prod.snd =
+      ([(0,3),(3,6)] : List (Nat × Nat)).map Prod.fst ++ [6] ∧
+      (0 :: ([(0,3),(3,6)] : List (Nat × Nat)).map Prod.snd).Pairwise (· < ·) :=
+  cluster_edges [0,3,6] 6 0 _ (by decide)
+
+/-- Test the ordered two-scalar key on either side of a candidate byte offset. -/
+def pairAcross (keys : List (Nat × Nat)) (left right : List Char) : Bool :=
+  match left.getLast?,right.head? with
+  | some a,some b => keys.contains (a.toNat,b.toNat)
+  | _,_ => false
+
+/-- The adjacent nonempty slices supply the same two scalars as the full prefix and suffix. -/
+theorem pair_neighbors (keys : List (Nat × Nat)) (before left right after : List Char)
+    (first : left ≠ []) (second : right ≠ []) :
+    pairAcross keys left right = pairAcross keys (before ++ left) (right ++ after) := by
+  unfold pairAcross
+  rw [List.getLast?_append,List.head?_append]
+  cases last : left.getLast? with
+  | none => simp [first] at last
+  | some a =>
+    cases next : right.head? with
+    | none => simp [second] at next
+    | some b => rfl
+
+/-- U+02E5 followed by U+02E9 remains a key in the middle of a line. -/
+private theorem pair_neighbors_witness :
+    pairAcross [(741,745)] ['˥'] ['˩'] = pairAcross [(741,745)] (['a'] ++ ['˥']) (['˩'] ++ ['z']) :=
+  pair_neighbors _ _ _ _ _ (by decide) (by decide)
+
+/-- A flag describes an interior offset, so a list of n nonempty slices has n − 1 flags. -/
+def pairFlags (keys : List (Nat × Nat)) (pieces : List (List Char)) : List Bool :=
+  (pieces.zip pieces.tail).map (fun pair => pairAcross keys pair.1 pair.2)
+
+/-- The flag at each interior index uses the full source immediately before and after that offset. -/
+theorem pair_flag (keys : List (Nat × Nat)) (preceding following : List (List Char)) (left right : List Char)
+    (first : left ≠ []) (second : right ≠ []) :
+    ((pairFlags keys (preceding ++ left :: right :: following)).drop preceding.length).head? =
+      some (pairAcross keys (preceding.flatten ++ left) (right ++ following.flatten)) := by
+  rw [← pair_neighbors keys _ _ _ _ first second]
+  induction preceding with
+  | nil => rfl
+  | cons p rest ih =>
+    have step (pieces : List (List Char)) :
+        (pairFlags keys (p :: pieces)).drop 1 = pairFlags keys pieces := by
+      cases pieces <;> simp [pairFlags]
+    simp only [List.cons_append,List.length_cons,Nat.add_comm rest.length 1,← List.drop_drop,step]
+    exact ih
+
+/-- A single unpaired scalar precedes the flagged boundary. -/
+private theorem pair_flag_witness :
+    ((pairFlags [(741,745)] ([['x']] ++ ['˥'] :: ['˩'] :: [['y']])).drop [['x']].length).head? =
+      some (pairAcross [(741,745)] ([['x']].flatten ++ ['˥']) (['˩'] ++ [['y']].flatten)) :=
+  pair_flag _ [['x']] [['y']] ['˥'] ['˩'] (by decide) (by decide)
+
+/-- The terminal boundary has no following scalar and is always retained. -/
+def haskellLayoutEdges (keys : List (Nat × Nat)) (pieces : List (List Char)) (ends : List Nat) : List Nat :=
+  0 :: ((ends.zip (pairFlags keys pieces ++ [false])).filter (fun edge => !edge.2)).map Prod.fst
+
+/-- Distinct offsets prevent a discarded neighbor from hiding a second, valid occurrence. -/
+private theorem kept_offsets (ends : List Nat) (flags : List Bool) (atByte : Nat)
+    (ordered : ends.Nodup) (enough : ends.length ≤ flags.length) :
+    atByte ∈ ((ends.zip flags).filter (fun edge => !edge.2)).map Prod.fst ↔
+      atByte ∈ ends ∧ (atByte,true) ∉ ends.zip flags := by
+  induction ends generalizing flags with
+  | nil => simp
+  | cons n rest ih =>
+    cases flags with
+    | nil => simp at enough
+    | cons flag tail =>
+      have unique := List.nodup_cons.mp ordered
+      have smaller := ih tail unique.2 (by simpa using enough)
+      by_cases same : atByte = n
+      · subst n
+        have absent : (atByte,true) ∉ rest.zip tail := fun h => unique.1 (List.of_mem_zip h).1
+        cases flag <;> simp [smaller,absent,unique.1]
+      · cases flag <;> simp [smaller,same]
+
+/-- Pair membership is tested only at the ends of measured clusters. -/
+def pairInterior (keys : List (Nat × Nat)) (pieces : List (List Char)) (ends : List Nat) (atByte : Nat) : Bool :=
+  (ends.zip (pairFlags keys pieces ++ [false])).contains (atByte,true)
+
+/-- A valid partition makes starts plus the terminal offset interchangeable with the initial offset and ends. -/
+def layoutEdge (reader : SavedReader) (keys : List (Nat × Nat)) (pieces : List (List Char))
+    (spans : List (Nat × Nat)) (limit atByte : Nat) : Bool :=
+  let ends := spans.map Prod.snd
+  let starts := spans.map Prod.fst
+  let paired := pairInterior keys pieces ends atByte
+  match reader with
+  | .haskell => (haskellLayoutEdges keys pieces ends).contains atByte
+  | .racket => ((0 :: starts ++ [limit]).filter (fun pos => !pairInterior keys pieces ends pos)).contains atByte
+  | .ocaml => (atByte == 0 || atByte == limit || starts.contains atByte) && !paired
+  | .rust => (atByte == 0 || atByte == limit || starts.contains atByte) && !paired
+  | .spec => (0 :: ends).contains atByte && !paired
+
+/-- Filter the pair flags in lockstep with the ends and include byte zero even on an empty source. -/
+private theorem filtered_edges (keys : List (Nat × Nat)) (pieces : List (List Char))
+    (ends : List Nat) (atByte : Nat) (same : ends.length = pieces.length)
+    (ordered : (0 :: ends).Nodup) :
+    (haskellLayoutEdges keys pieces ends).contains atByte =
+      ((0 :: ends).contains atByte && !pairInterior keys pieces ends atByte) := by
+  have enough : ends.length ≤ (pairFlags keys pieces ++ [false]).length := by
+    simp only [pairFlags,List.length_append,List.length_zip,List.length_tail,List.length_map,List.length_cons,
+      List.length_nil]
+    omega
+  have ok := List.nodup_cons.mp ordered
+  have initial : (0,true) ∉ ends.zip (pairFlags keys pieces ++ [false]) :=
+    fun h => ok.1 (List.of_mem_zip h).1
+  apply Bool.eq_iff_iff.mpr
+  simp only [haskellLayoutEdges,pairInterior,List.contains_iff_mem,List.mem_cons,
+    kept_offsets ends _ atByte ok.2 enough,Bool.and_eq_true,Bool.not_eq_true',
+    Bool.eq_false_iff]
+  grind
+
+/-- The four edge tests agree for any ordered coverage with one slice per cluster. -/
+theorem layout_edge (reader : SavedReader) (keys : List (Nat × Nat)) (pieces : List (List Char))
+    (boundaries : List Nat) (spans : List (Nat × Nat)) (limit atByte : Nat)
+    (covered : clusterCoverage boundaries limit 0 spans = true) (same : spans.length = pieces.length) :
+    layoutEdge reader keys pieces spans limit atByte = layoutEdge .spec keys pieces spans limit atByte := by
+  obtain ⟨edges,sorted⟩ := cluster_edges _ _ _ _ covered
+  have ordered : (0 :: spans.map Prod.snd).Nodup := sorted.imp (fun h => Nat.ne_of_lt h)
+  have starts : ∀ n, n ∈ spans.map Prod.fst ∨ n = limit ↔ n = 0 ∨ n ∈ spans.map Prod.snd := by
+    intro n
+    have h := congrArg (fun xs => n ∈ xs) edges
+    simpa only [List.mem_cons,List.mem_append,List.not_mem_nil,or_false,eq_iff_iff] using h.symm
+  cases reader
+  · rfl
+  all_goals try exact filtered_edges keys pieces _ atByte (by simpa using same) ordered
+  all_goals
+    apply Bool.eq_iff_iff.mpr
+    simp only [layoutEdge,List.contains_iff_mem,List.mem_cons,List.mem_filter,List.mem_append,
+      List.not_mem_nil,or_false,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq]
+    specialize starts atByte
+    grind
+
+/-- Two measurements of a single key leave no layout boundary after the first. -/
+private theorem layout_edge_witness :
+    layoutEdge .haskell [(741,745)] [['˥'],['˩']] [(0,2),(2,4)] 4 2 =
+      layoutEdge .spec [(741,745)] [['˥'],['˩']] [(0,2),(2,4)] 4 2 :=
+  layout_edge .haskell _ _ [0,2,4] _ _ _ (by decide) rfl
+
+/-- Only the interior of the pair disappears from the set of usable offsets. -/
+private theorem measured_pair_edges :
+    haskellLayoutEdges [(741,745)] [['˥'],['˩']] [2,4] = [0,4] := by decide +kernel
+
 end Jlreq.Wire
