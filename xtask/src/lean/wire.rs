@@ -2640,6 +2640,9 @@ const REQUEST_GRID: &str = r#"def rustVerticalPage : Bool := VERTICAL_MODE
 def haskellVerticalPage : Bool :=
   true
 
+def ocamlVerticalPage : Bool :=
+  true
+
 def pageDirection (reader : SavedReader) (request : JsonDatum) : Except String Bool :=
   match ruleString (noteField "writing_mode" request) with
   | none => .error "writing_mode must be a string"
@@ -2647,6 +2650,7 @@ def pageDirection (reader : SavedReader) (request : JsonDatum) : Except String B
   | some "vertical-rl" => .ok (match reader with
     | .rust => rustVerticalPage
     | .haskell => haskellVerticalPage
+    | .ocaml => ocamlVerticalPage
     | _ => true)
   | some _ => .error "invalid writing_mode"
 

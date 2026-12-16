@@ -7726,6 +7726,10 @@ def rustVerticalPage : Bool := true
 def haskellVerticalPage : Bool :=
   true
 
+/-- The OCaml page reader uses the block extent as the width of vertical text. -/
+def ocamlVerticalPage : Bool :=
+  true
+
 /-- A mistyped mode and an unsupported string have separate diagnostics. -/
 def pageDirection (reader : SavedReader) (request : JsonDatum) : Except String Bool :=
   match ruleString (noteField "writing_mode" request) with
@@ -7734,6 +7738,7 @@ def pageDirection (reader : SavedReader) (request : JsonDatum) : Except String B
   | some "vertical-rl" => .ok (match reader with
     | .rust => rustVerticalPage
     | .haskell => haskellVerticalPage
+    | .ocaml => ocamlVerticalPage
     | _ => true)
   | some _ => .error "invalid writing_mode"
 

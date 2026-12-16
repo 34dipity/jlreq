@@ -3379,13 +3379,27 @@ mod tests {
         assert_eq!(extract("json").expect("restored decoder"), original);
         let direction = extract("page-direction").expect("axes");
         assert_eq!(direction, "page-direction\t0\n");
+        let page_reader = crate::reader_proof::Reader::OcamlPage;
+        page_reader
+            .check(project, &direction, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the page axis selection");
         let (before, after) = changes[0];
         write::file(&file, source.replace(before, after).as_bytes()).expect("reverse axes");
         let flipped = extract("page-direction").expect("reversed axes");
         assert_eq!(flipped, "page-direction\t1\n");
+        page_reader
+            .check(
+                project,
+                &flipped,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("reject the reversed selection");
         write::file(&file, source.as_bytes()).expect("restore axes");
         let restored = extract("page-direction").expect("restored axes");
         assert_eq!(restored, direction);
+        page_reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the restored selection");
     }
 
     fn ocaml_grid_changes() -> [(&'static str, &'static str); 14] {

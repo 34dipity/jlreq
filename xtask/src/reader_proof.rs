@@ -48,6 +48,7 @@ pub(crate) enum Reader {
     OcamlLeading,
     OcamlSeparator,
     OcamlColumn,
+    OcamlPage,
     OcamlSymbol,
     RacketJson,
     RacketWidth,
@@ -113,6 +114,12 @@ const OCAML_SYMBOL: (&str, &str, &str) = (
     "symbol-bound",
     "def ocamlComplete (width size : Nat) : Bool :=\n",
     "private theorem ocaml_span ",
+);
+
+const OCAML_PAGE: (&str, &str, &str) = (
+    "page-direction",
+    "def ocamlVerticalPage : Bool :=\n",
+    "private theorem page_direction ",
 );
 
 const OCAML_COLUMN: (&str, &str, &str) = (
@@ -380,6 +387,7 @@ impl Reader {
             Self::OcamlLeading => OCAML_LEADING,
             Self::OcamlSeparator => OCAML_SEPARATOR,
             Self::OcamlColumn => OCAML_COLUMN,
+            Self::OcamlPage => OCAML_PAGE,
             Self::OcamlSymbol => OCAML_SYMBOL,
             Self::RacketPair => RACKET_PAIR,
             Self::RacketLine => RACKET_LINE,
@@ -464,6 +472,7 @@ impl Reader {
             | Self::OcamlLabel
             | Self::OcamlLeading
             | Self::OcamlSeparator
+            | Self::OcamlPage
             | Self::OcamlColumn
             | Self::OcamlLine
             | Self::OcamlHeading
@@ -542,7 +551,7 @@ impl Reader {
             Self::HaskellSeparator | Self::RacketSeparator | Self::OcamlSeparator => {
                 separator_test(&values)
             },
-            Self::HaskellPage => page_test(&values),
+            Self::OcamlPage | Self::HaskellPage => page_test(&values),
             Self::HaskellColumn | Self::RacketColumn | Self::OcamlColumn => column_test(&values),
             Self::OcamlSymbol => symbol_test(&values),
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values),
@@ -593,7 +602,7 @@ impl Reader {
 
     fn counterexample(self, report: &str) -> bool {
         match self {
-            Self::HaskellPage => {
+            Self::OcamlPage | Self::HaskellPage => {
                 report.contains("is not definitionally equal") && report.contains("VerticalPage")
             },
             Self::HaskellColumn

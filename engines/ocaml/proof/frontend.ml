@@ -238,7 +238,7 @@ let clamp_contract info =
        if not (references low minimum && references high maximum) then refuse "clamp limits differ";
        (match application ["Stdlib"; "Int64"; "to_int"] inside with
         | [value] when references parameter value ->
-          Printf.printf "clamp\t(if value < (-2147483648 : Int) then (-2147483648 : Int) else (if value > (2147483647 : Int) then (2147483647 : Int) else value))\n"
+          ()
         | _ -> refuse "clamp conversion differs")
      | _ -> refuse "clamp branches differ")
   | _ -> refuse "clamp function differs"
@@ -248,6 +248,7 @@ let caller helper_path caller_path caller_source num_path num_source =
   let clamp = exported num_path "clamp_i32" in
   let info = annotation caller_path caller_source in
   clamp_contract (annotation num_path num_source);
+  Printf.printf "clamp\t(if value < (-2147483648 : Int) then (-2147483648 : Int) else (if value > (2147483647 : Int) then (2147483647 : Int) else value))\n";
   let bindings = ref [] and calls = ref [] and references = ref 0 in
   let visitor = { Tast_iterator.default_iterator with
     Tast_iterator.value_binding = (fun self binding ->
@@ -1323,6 +1324,10 @@ module Reader = struct
       | Handle of Uid.t * form * form
       | Failure_text of string
       | Comparison of form * form * bool option ref
+      | Page_axes of string * string * bool option ref
+      | Label_edge of Path.t * string
+      | Default_value of form * form
+      | Field_title of form * form
       | Column_limit of form * form * bool option ref
       | Negation of form * bool option ref
       | Recursion of string * form list * form * form
@@ -1513,6 +1518,24 @@ module Reader = struct
       | Comparison (a,b,choice),Texp_apply (callee,args) ->
           comparisons ("=","<>") choice callee;
           fields [a;b] (positional args)
+      | Page_axes (block,inline,choice),Texp_tuple [None,width;None,height] ->
+          check (Option.is_none !choice);
+          let transposed = references (List.assoc block env) width && references (List.assoc inline env) height in
+          let horizontal = references (List.assoc inline env) width && references (List.assoc block env) height in
+          check (transposed || horizontal);
+          choice := Some horizontal
+      | Label_edge (kind,key),Texp_construct (_,tag,[]) ->
+          check (tag.cstr_name = key);
+          result_type kind tag.cstr_res
+      | Default_value (arg,fallback),Texp_apply ({exp_desc=Texp_ident (path,_,_);_},
+          [(Nolabel,Arg item);(Labelled "default",Arg initial)]) when resolved path ["Stdlib";"Option";"value"] ->
+          visit arg item; visit fallback initial
+      | Field_title (kind,key),_ ->
+          (match application ["Stdlib";"Printf";"sprintf"] actual with
+          | [{exp_desc=Texp_construct (_,ctor,[fmt;literal]);_};a;b] when ctor.cstr_name = "Format" ->
+              check (constant_string literal = "%s's %s" && format_text fmt = "%s's %s");
+              visit kind a; visit key b
+          | _ -> refuse "reader page field format differs")
       | Column_limit (a,b,choice),Texp_apply (callee,args) ->
           comparisons ("<","<=") choice callee;
           fields [a;b] (positional args)
@@ -1765,6 +1788,7 @@ module Reader = struct
         verify fn (Function_cases [payload kind value,some value;missing kind,none]))
         ["string_value","String";"array_value","Array";"object_value","Object";"integer_value","Int"];
       verify "is_null" (Function_cases [Tag ("Null",[]),truth;missing "Null",falsehood]);
+      verify "of_int" (Closure ([value],payload "Int" (Standard (["Int64";"of_int"],[value]))));
       let access fn args operation fallback =
         verify fn (Closure (args,Cases (value,
           [case (payload "Object" fields) operation;case (missing "Object") fallback]))) in
@@ -1788,6 +1812,7 @@ module Reader = struct
         | _ -> None) items in
       match name,matches with
       | "Keys",[id,Tmod_ident (path,_)] when resolved path ["Stdlib";"String"] -> id
+      | "Leaf_set",[id,Tmod_ident (path,_)] when resolved path ["Stdlib";"Int"] -> id
       | "Marks",[id,Tmod_structure {str_items=[{str_desc=Tstr_type (_,[_]);_};
           {str_desc=Tstr_value (Nonrecursive,[comparison]);_}];_}] ->
           check (Ident.name (variable comparison.vb_pat) = "compare");
@@ -2302,6 +2327,232 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     let reject_unless test message =
       when_ (Standard (["not"],[test])) (Failure_text message)
 
+    let page_module name =
+      "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__" ^ name ^ ".cmt"
+
+    let size_path =
+      let root = Path.Pident (Ident.create_persistent "Jlreq") in
+      Path.Pdot (Path.Pdot (root,"Model"),"size")
+
+    let object_keys kind value fields =
+      Local ("closed",[Text kind;value;entries (List.map (fun key -> Text key) fields) empty])
+
+    let page_failure test message = when_ test (Failure_text message)
+
+    (** Check the exact exceptions that the page reader maps to a field diagnostic. *)
+    let page_errors ctx info definitions =
+      let fail = diagnostic_helper info definitions in
+      let expected = [local_invalid info;invalid_uid (page_module "Normalize");invalid_uid (page_module "Style")] in
+      let caught (p : pattern) = match p.pat_desc with
+        | Tpat_construct (_,ctor,[{pat_desc=Tpat_any;_}],None) -> ctor.cstr_uid
+        | _ -> refuse "reader page exception differs" in
+      let member = named_binding definitions "measured_field" in
+      match function_parts member with
+      | [reason;test],{exp_desc=Texp_try (body,[{c_lhs=pat;c_guard=None;c_rhs=failure;_}],[]);_} ->
+          check (List.equal Uid.equal expected (List.map caught (leaves pat)));
+          read ctx ["test",test] (Local ("test",[unit])) body;
+          diagnostic fail "%s" [reason] failure
+      | _ -> refuse "reader page diagnostic differs"
+
+    (** Resolve the field lookup, closed object and signed narrowing used before page arithmetic. *)
+    let page_scalars verify =
+      let value = Name "value" and key = Name "name" and kind = Name "what" in
+      let found = Name "found" and accepted = Name "accepted" in
+      let args = [kind;value;key] in
+      let invalid = Syntax_error [kind;key] in
+      let known = Standard (["List";"mem"],[key;accepted]) in
+      let check_name = Closure ([key],when_ (Standard (["not"],[known])) invalid) in
+      verify "closed" (Closure ([kind;value;accepted],Standard (["List";"iter"],[check_name;member "names" [value]])));
+      verify "object_field" (Closure (args,Cases (member "member" [key;value],
+        [guard (some found) (member "is_null" [found]) invalid;case found found])));
+      verify "required" (Closure (args,Cases (Local ("object_field",args),
+        [case (some found) found;case none invalid])));
+      let number = Name "number" and native = Name "native" in
+      let narrowed = Exposed (exported (page_module "Num") "clamp_i32",[number]) in
+      let matches = Standard (["Int64";"equal"],[Standard (["Int64";"of_int"],[native]);number]) in
+      let success = Let ("native",narrowed,when_ (Standard (["not"],[matches])) (Syntax_error [kind;number]) >> native) in
+      verify "integer" (Closure ([kind;value],Cases (member "integer_value" [value],
+        [case (some number) success;case none (Syntax_error [kind])])));
+      let required = Local ("required",args) in
+      verify "integer_field" (Closure (args,Local ("integer",[Field_title (kind,key);required])));
+      verify "string_field" (Closure (args,Cases (member "string_value" [required],
+        [case (some found) found;case none invalid])));
+      let items = Name "items" in
+      let array = Cases (member "array_value" [found],[case (some items) items;case none invalid]) in
+      verify "optional_array" (Closure (args,Cases (Local ("object_field",args),
+        [case none empty;case (some found) array])));
+      let length name = name,Local ("integer_field",[kind;value;Text name]) in
+      let size = Output (size_path,List.map length ["inline";"block"]) in
+      let keys = entries [Text "inline";Text "block"] empty in
+      let validate = Local ("closed",[binary "^" kind (Text " size");value;keys]) in
+      verify "size_of_json" (Closure ([kind;value],validate >> size))
+
+    (** Compose the two wide products with a single interior gap count before narrowing. *)
+    let page_span =
+      let body = Name "body" and count = Name "count" and gap = Name "gap" in
+      let wide op args = Standard (["Int64";op],args) in
+      let nonpositive n = binary "<=" n (Number 0) in
+      let invalid = binary "||" (nonpositive body) (binary "||" (nonpositive count) (less gap (Number 0))) in
+      let size = Name "size" and n = Name "n" in
+      let product = Closure ([size;n],wide "mul" [wide "of_int" [size];wide "of_int" [n]]) in
+      let multiply a b = Local ("product",[a;b]) in
+      let sum = wide "add" [multiply body count;multiply gap (subtract count (Number 1))] in
+      let total = Name "total" in
+      let overflow = binary ">" (wide "compare" [total;Wide 2147483647L]) (Number 0) in
+      let result = page_failure overflow "page dimension exceeds i32" >> wide "to_int" [total] in
+      Closure ([body;count;gap],page_failure invalid "invalid page dimension" >>
+        Let ("product",product,Let ("total",sum,result)))
+
+    (** Check physical page insertion separately for each list of label exceptions. *)
+    let label_pages =
+      let name = Name "name" and value = Name "value" and v = Name "v" in
+      let n = Name "n" and seen = Name "seen" in
+      let set fn = Set_call ("Leaf_set",fn,[n;seen]) in
+      let duplicate = binary "||" (binary "<=" n (Number 0)) (set "mem") in
+      let insert = page_failure duplicate "invalid page number" >> set "add" in
+      let add = Closure ([seen;v],Let ("n",Local ("integer",[name;v]),insert)) in
+      let pages = Local ("optional_array",[Text "labels";value;name]) in
+      let collect = Standard (["List";"fold_left"],[Name "add";Set_member ("Leaf_set","empty");pages]) in
+      Closure ([name],Let ("add",add,collect))
+
+    let label_size =
+      let result = Name "result" and data = Name "data" in
+      let small key = binary "<=" (Project (size_path,key,result)) (Number 0) in
+      let invalid = binary "||" (small "inline") (small "block") in
+      let checked = page_failure invalid "invalid label size" >> result in
+      Closure ([data],Let ("result",Local ("size_of_json",[Text "label";data]),checked))
+
+    let label_title =
+      let item = Name "item" and text = Name "text" in
+      let title key label = Local (key,[Text "running head";item;Text label]) in
+      let valid = page_failure (string_equal text (Text "")) "empty running head" in
+      let result = Pair (text,Local ("size",[title "required" "size"])) in
+      Closure ([item],object_keys "running head" item ["text";"size"] >>
+        Let ("text",title "string_field" "text",valid >> result))
+
+    let label_positions edge =
+      let item = Name "item" in
+      let position key value = case (some (Text key)) (Label_edge (edge,value)) in
+      let options = [position "top-outer" "Top_outer";position "top-center" "Top_center";
+                     position "bottom-outer" "Bottom_outer";position "bottom-center" "Bottom_center";
+                     position "fore-edge" "Fore_edge";case Any (Failure_text "unknown label position")] in
+      Closure ([item],Cases (member "string_value" [item],options))
+
+    let label_settings edge =
+      let read key parse = Local ("read",[Text key;parse]) in
+      let position key fallback = Default_value (read key (Name "edge"),Label_edge (edge,fallback)) in
+      let n = Name "n" and v = Name "v" in
+      let gap = Closure ([v],Let ("n",Local ("integer",[Text "gap";v]),
+        page_failure (less n (Number 0)) "negative gap" >> n)) in
+      let flag b = eq v (Tag ("Bool",[b])) in
+      let inset = Closure ([v],choose (flag truth) truth (choose (flag falsehood) falsehood (Failure_text "invalid inset"))) in
+      let mode key first second message =
+        let selected name = some (some (Text name)) in
+        Cases (read key (External (exported json "string_value")),
+          [case (selected first) truth;case (Patterns [none;selected second]) falsehood;
+           case Any (Failure_text message)]) in
+      ["edge",label_positions edge;
+       "head_position",position "head_position" "Top_outer";
+       "number_position",position "number_position" "Bottom_outer";
+       "clearance",read "gap" gap;"label_inset",read "inset" inset;
+       "narrow_pair",mode "pair_spacing" "one-and-half" "double" "invalid pair spacing";
+       "allow_adjacent",mode "number_clearance" "overlap" "adjacent" "invalid number clearance"]
+
+    (** Verify the required running head, defaults and destination of each exception set. *)
+    let copy_reader info =
+      let value = Name "value" and name = Name "name" and parse = Name "parse" in
+      let field = Local ("object_field",[Text "labels";value;name]) in
+      let read = Closure ([name;parse],Standard (["Option";"map"],[parse;field])) in
+      let head key = key,Local ("read",[Text key;Name "title"]) in
+      let opt fn key = Standard (["Option";fn],[Name key]) in
+      let absent = both (opt "is_none" "odd_head")
+        (binary "||" (opt "is_some" "even_head") (opt "is_none" "page_number")) in
+      let keys = ["odd_head";"even_head";"page_number";"head_position";"number_position";"gap";"inset";
+                  "pair_spacing";"number_clearance";"omit_heads_on";"omit_numbers_on";"bottom_center_numbers_on"] in
+      let items = ["odd_head";"even_head";"page_number";"head_position";"number_position";"clearance";
+                   "label_inset";"narrow_pair";"allow_adjacent"] in
+      let exceptions key field = key,Local ("leaves",[Text field]) in
+      let exceptions = [exceptions "hidden_heads" "omit_heads_on";exceptions "hidden_numbers" "omit_numbers_on";
+                        exceptions "centered_numbers" "bottom_center_numbers_on"] in
+      let output = Output (type_path info "page_copy",List.map (fun key -> key,Name key) items @ exceptions) in
+      let result = page_failure absent "missing running head" >>
+                   note_lets (label_settings (type_path info "label_edge")) output in
+      let number = Local ("read",[Text "page_number";Name "size"]) in
+      let titles = Together ([head "odd_head";head "even_head"],Let ("page_number",number,result)) in
+      let readers = ["leaves",label_pages;"size",label_size;"title",label_title;"read",read] in
+      Closure ([value],object_keys "labels" value keys >> note_lets readers titles)
+
+    let page_field reason expression =
+      Local ("measured_field",[reason;Closure ([unit],expression)])
+
+    (** A page must be a closed object before any of its six scalar fields is read. *)
+    let page_object =
+      let page = Name "page" in
+      let keys = ["em";"characters_per_line";"lines_per_column";"columns";"line_gap";"column_gap";
+                  "orphan_minimum_lines";"widow_minimum_lines";"labels"] in
+      let required = Local ("required",[Text "document";Name "body";Text "page"]) in
+      let invalid = Standard (["Option";"is_none"],[member "object_value" [page]]) in
+      page_field (Text "invalid page") (Let ("page",required,
+        page_failure invalid "expected a page" >> (object_keys "page" page keys >> page)))
+
+    let page_readers =
+      let page = Name "page" and name = Name "name" and minimum = Name "minimum" in
+      let value = Name "value" and n = Name "n" in
+      let checked = page_field (binary "^" (Text "invalid page ") name) in
+      let scalar = Local ("integer_field",[Text "page";page;name]) in
+      let field = Closure ([minimum;name],checked (Let ("value",scalar,
+        page_failure (less value minimum) "invalid page field" >> value))) in
+      let option key = Local ("object_field",[Text "page";page;key]) in
+      let outside = binary "||" (less n (Number 1)) (binary ">" n (Number 65535)) in
+      let present = Let ("n",Local ("integer",[name;value]),page_failure outside "invalid line minimum" >> n) in
+      let limit = Closure ([name],checked (Cases (option name,[case none (Number 1);case (some value) present]))) in
+      let labels = page_field (Text "invalid page labels") (Standard (["Option";"map"],
+        [Name "page_copy";option (Text "labels")])) in
+      let count key low = Local ("field",[Number low;Text key]) in
+      let span cell count gap = Local ("grid_span",[Name cell;Name count;gap]) in
+      ["page",page_object;"field",field;"em",count "em" 1;"characters",count "characters_per_line" 1;
+       "capacity",count "lines_per_column" 1;"columns",count "columns" 1;
+       "line_gap",count "line_gap" 0;"column_gap",count "column_gap" 0;
+       "measure",span "em" "characters" (Number 0);"inline",span "measure" "columns" (Name "column_gap");
+       "block",span "em" "capacity" (Name "line_gap");"limit",limit;
+       "orphan_lines",Local ("limit",[Text "orphan_minimum_lines"]);
+       "widow_lines",Local ("limit",[Text "widow_minimum_lines"]);"labels",labels]
+
+    (** Follow the selected pair to the serialized grid and the column count to the layout plan. *)
+    let grid_reader info axes =
+      let body = Name "body" and measure = Name "measure" in
+      let mode = Local ("string_field",[Text "document";body;Text "writing_mode"]) in
+      let swap = Cases (mode,
+        [case (Text "horizontal-tb") (Pair (Name "inline",Name "block"));
+         case (Text "vertical-rl") (Page_axes ("block","inline",axes));
+         case (Name "other") (Syntax_error [Name "other"])]) in
+      let size key length = named key (member "of_int" [length]) in
+      let dimensions = [size "width" (Name "width");size "height" (Name "height");size "line_extent" measure] in
+      let saved = Tag ("Object",[entries dimensions empty]) in
+      let fields = ["em";"measure";"columns";"capacity";"orphan_lines";"widow_lines";"labels"] in
+      let settings = ["vertical",string_equal mode (Text "vertical-rl");
+                      "column_step",plus measure (Name "column_gap");
+                      "line_step",plus (Name "em") (Name "line_gap")] in
+      let plan = Output (type_path info "page_grid",List.map (fun key -> key,Name key) fields @ settings) in
+      let result = note_lets ["grid",saved;"plan",plan] (Tuple [measure;Name "grid";some (Name "plan")]) in
+      let pair = Unpack (Tuple [Name "width";Name "height"],swap,result) in
+      Closure ([body],note_lets page_readers pair)
+
+    let requested_page ctx info definitions =
+      let sets = ordered_set (implementation info).str_items "Leaf_set" in
+      let required = ["fail";"closed";"object_field";"required";"integer";"integer_field";"optional_array";
+                      "string_field";"size_of_json";"grid_span";"page_copy";"measured_field"] in
+      let env = ("Leaf_set",sets) :: bindings_for definitions required in
+      let verify = inspect ctx env definitions in
+      clamp_contract (annotation (page_module "Num") "engines/ocaml/lib/num.ml");
+      page_errors ctx info definitions;
+      page_scalars verify;
+      verify "grid_span" page_span;
+      verify "page_copy" (copy_reader info);
+      let axes = ref None in
+      verify "page_geometry" (grid_reader info axes);
+      match !axes with Some reversed -> reversed | None -> refuse "reader orientation is missing"
+
     let suite_check info definitions (choice,column) =
       let names = Name "names" and envelope = Name "envelope" in
       let contains key = Standard (["List";"mem"],[Text key;names]) in
@@ -2376,6 +2627,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let label = read_partition ctx expected bad in
       let unequal = symbol_bound ctx decoding in
       let bindings = native_bindings protocol_info in
+      let axes = requested_page { ctx with datum } protocol_info bindings in
       let literals = ["protocol","jlreq.conformance/1"; "document_protocol","jlreq.conformance/2";
                       "spec","jlreq-2020-08-11+unicode-17.0.0"] in
       let env = bindings_for bindings ("fail" :: "page_geometry" :: List.map fst literals) in
@@ -2389,7 +2641,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           let scope = ("number",variable at) :: ("envelope",variable input) :: env in
           read ctx scope expression body;
           (match !choice,!column with
-          | Some mismatch,Some flipped -> mismatch,positive,unequal,reversed,spread,label,leading,separator,flipped
+          | Some mismatch,Some flipped -> mismatch,positive,unequal,reversed,spread,label,leading,separator,flipped,axes
           | _ -> refuse "missing metadata or column guard")
       | _ -> refuse "reader request parameters differ"
 
@@ -2444,7 +2696,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         | _ -> refuse "reader JSON value differs")
     | _ -> refuse "reader syntax handler differs"
 
-  let json_order info mode (paired,positive,unequal,reversed,spread,label,leading,separator,column) =
+  let json_order info mode (paired,positive,unequal,reversed,spread,label,leading,separator,column,axes) =
     let bindings = native_bindings info in
     let width = Grammar.digit_width info bindings in
     let local key = variable (named_binding bindings key).vb_pat in
@@ -2471,6 +2723,10 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
             let order = List.map (json_guard fail number cursor) [a;b] in
             check (List.sort String.compare order = ["1";"2"]);
             (match mode with
+            | "page-direction" when paired && not positive && not unequal && not reversed && not spread
+                                 && not label && not leading && not separator && not column && limit = 127 && width = 20 && order = ["1";"2"] ->
+                Printf.printf "page-direction\t%d\n" (Bool.to_int axes)
+            | _ when axes -> refuse "reader vertical page axes differ"
             | "column-limit" when paired && not positive && not unequal && not reversed && not spread
                                  && not label && not leading && not separator && limit = 127 && width = 20 && order = ["1";"2"] ->
                 Printf.printf "column-limit\t%d\n" (Bool.to_int column)
@@ -2549,7 +2805,7 @@ let main () =
     ruby_helpers helper source model model_source layout layout_source
   | [_; "framing"] ->
     (try Reader.framing (Reader.entry ()) with Failure message -> refuse ("reader: " ^ message))
-  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound" | "heading-start" | "empty-spreads" | "blank-label" | "leading-rule" | "first-separator" | "column-limit") as mode] ->
+  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound" | "heading-start" | "empty-spreads" | "blank-label" | "leading-rule" | "first-separator" | "column-limit" | "page-direction") as mode] ->
     (try Reader.run mode with Failure message -> refuse ("reader: " ^ message))
   | [_; "graph"] ->
     dependency "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt"
