@@ -1631,4 +1631,791 @@ private theorem builder_pairs_witness :
   builder_pairs [] (fun _ => blockMarker) [tabReset] [[],tabReset] [tabReset,[]] [[],tabReset,[]]
     (by simp) (by simp) (by simp)
 
+/-- The bitmap builder orders ranges by start and then by end. -/
+def ascendingSpans (a b : Nat × Nat) : Bool :=
+  decide (a.1 < b.1 ∨ (a.1 = b.1 ∧ a.2 ≤ b.2))
+
+/-- Test whether the clipped iterator writes one particular slot. -/
+def writtenBoundary (count point reached : Nat) (span : Nat × Nat) : Bool :=
+  let first := max span.1 reached
+  let skip := if first == span.1 then 1 else 0
+  decide (point < count) && ((List.range' first (span.2 - first)).drop skip).contains point
+
+/-- Strictness applies at the start of the range, even if the prior run ends there. -/
+theorem written_boundary (count point reached : Nat) (span : Nat × Nat) :
+    writtenBoundary count point reached span =
+      decide (point < count ∧ reached ≤ point ∧ span.1 < point ∧ point < span.2) := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [writtenBoundary,List.drop_range',Nat.mul_one,Bool.and_eq_true,List.contains_iff_mem,
+    List.mem_range',Nat.one_mul,decide_eq_true_eq]
+  split <;> rename_i equal <;> simp only [beq_iff_eq] at equal
+  all_goals
+    constructor
+    · rintro ⟨_,i,_,_⟩
+      omega
+    · intro h
+      refine ⟨h.1,point - max (span.1 + 1) reached,?_,?_⟩ <;> omega
+
+/-- The start is earlier than the previous end, which remains writable. -/
+private theorem written_boundary_witness :
+    writtenBoundary 6 3 3 (1,5) = decide (3 < 6 ∧ 3 ≤ 3 ∧ (1,5).1 < 3 ∧ 3 < (1,5).2) :=
+  written_boundary 6 3 3 (1,5)
+
+/-- A slot remains set after any write, while the greatest end advances monotonically. -/
+def markInterior (count point reached : Nat) : List (Nat × Nat) → Bool
+  | [] => false
+  | span :: rest => writtenBoundary count point reached span ||
+      markInterior count point (max reached span.2) rest
+
+/-- A slot belongs to the interior of a single span. -/
+def internalPoint (point : Nat) (span : Nat × Nat) : Bool :=
+  decide (span.1 < point ∧ point < span.2)
+
+/-- Earlier starts cannot hide a slot beyond the covered prefix. -/
+private theorem mark_interior (count point reached : Nat) (spans : List (Nat × Nat))
+    (sorted : spans.Pairwise (fun a b => ascendingSpans a b = true)) :
+    markInterior count point reached spans =
+      (decide (point < count ∧ reached ≤ point) && spans.any (internalPoint point)) := by
+  induction spans generalizing reached with
+  | nil => simp [markInterior]
+  | cons span rest ih =>
+    obtain ⟨order,tail⟩ := List.pairwise_cons.mp sorted
+    rw [markInterior,written_boundary,ih _ tail,List.any_cons]
+    have later : rest.any (internalPoint point) = true → span.1 < point := by
+      intro h
+      obtain ⟨other,hmem,edge⟩ := List.any_eq_true.mp h
+      have first := order other hmem
+      simp only [internalPoint,ascendingSpans,decide_eq_true_eq] at first edge
+      omega
+    apply Bool.eq_iff_iff.mpr
+    simp only [internalPoint,Bool.or_eq_true,Bool.and_eq_true,decide_eq_true_eq]
+    grind
+
+/-- Read a slot of the Rust vector after sorting all spans and marking their interiors. -/
+def boundaryMask (count point : Nat) (spans : List (Nat × Nat)) : Bool :=
+  markInterior count point 0 (spans.mergeSort ascendingSpans)
+
+/-- Nested, repeated and adjacent spans give exactly the union of their open interiors. -/
+theorem boundary_mask (count point : Nat) (spans : List (Nat × Nat)) :
+    boundaryMask count point spans =
+      (decide (point < count) && spans.any (internalPoint point)) := by
+  have ordered := List.pairwise_mergeSort (le := ascendingSpans)
+    (by simp only [ascendingSpans,decide_eq_true_eq]; intros; omega)
+    (by simp only [ascendingSpans,Bool.or_eq_true,decide_eq_true_eq]; intros; omega) spans
+  rw [boundaryMask,mark_interior _ _ _ _ ordered,(List.mergeSort_perm spans ascendingSpans).any_eq]
+  simp
+
+/-- The end shared by two adjacent spans is outside both. -/
+private theorem boundary_mask_witness :
+    boundaryMask 6 3 [(3,5),(0,3),(1,2)] =
+      (decide (3 < 6) && [(3,5),(0,3),(1,2)].any (internalPoint 3)) :=
+  boundary_mask 6 3 [(3,5),(0,3),(1,2)]
+
+/-- The strict ordering of byte edges agrees with the order of their ranks. -/
+private theorem rank_less (edges : List Nat) (a b : Nat) (sorted : edges.Pairwise (· < ·))
+    (ha : a ∈ edges) (hb : b ∈ edges) : edges.idxOf a < edges.idxOf b ↔ a < b := by
+  have converse := rank_order edges b a sorted hb ha
+  omega
+
+/-- Rust converts each endpoint to a cluster ordinal before visiting the bitmap. -/
+def byteMask (spans : List (Nat × Nat)) (limit point : Nat) (ranges : List (Nat × Nat)) : Bool :=
+  let index := measuredOrdinal spans limit
+  boundaryMask spans.length (index point) (ranges.map fun r => (index r.1,index r.2))
+
+/-- The terminal boundary has no bitmap slot and cannot be strictly inside a range. -/
+theorem byte_mask (boundaries : List Nat) (limit point : Nat) (spans ranges : List (Nat × Nat))
+    (covered : clusterCoverage boundaries limit 0 spans = true)
+    (edge : point ∈ 0 :: spans.map Prod.snd)
+    (aligned : ∀ r ∈ ranges, r.1 ∈ 0 :: spans.map Prod.snd ∧ r.2 ∈ 0 :: spans.map Prod.snd) :
+    byteMask spans limit point ranges = ranges.any (internalPoint point) := by
+  have sorted := (cluster_edges _ _ _ _ covered).2
+  have rank := measured_ordinal _ _ _ covered
+  have equiv (r : Nat × Nat) (member : r ∈ ranges) :
+      internalPoint (measuredOrdinal spans limit point)
+        (measuredOrdinal spans limit r.1,measuredOrdinal spans limit r.2) =
+        internalPoint point r := by
+    obtain ⟨l,u⟩ := aligned r member
+    simp only [internalPoint,rank _ edge,rank _ l,rank _ u,rank_less _ _ _ sorted l edge,
+      rank_less _ _ _ sorted edge u]
+  rw [byteMask,boundary_mask,List.any_map]
+  rw [any_members (rows := ranges) (right := internalPoint point) (left :=
+    internalPoint (measuredOrdinal spans limit point) ∘ fun r : Nat × Nat =>
+      (measuredOrdinal spans limit r.1,measuredOrdinal spans limit r.2)) equiv]
+  apply Bool.eq_iff_iff.mpr
+  simp only [Bool.and_eq_true,decide_eq_true_eq,rank _ edge]
+  refine ⟨And.right, fun h => ⟨?_,h⟩⟩
+  obtain ⟨r,mem,inside⟩ := List.any_eq_true.mp h
+  have endOf := (aligned r mem).2
+  have upper := List.idxOf_lt_length_iff.mpr endOf
+  simp only [List.length_cons,List.length_map] at upper
+  simp only [internalPoint,decide_eq_true_eq] at inside
+  have below := (rank_less _ _ _ sorted edge endOf).mpr inside.2
+  omega
+
+/-- A range from the first byte to the terminal encloses the second cluster start. -/
+private theorem byte_mask_witness :
+    byteMask [(0,3),(3,5)] 5 3 [(0,5)] = [(0,5)].any (internalPoint 3) :=
+  byte_mask [0,3,5] 5 3 [(0,3),(3,5)] [(0,5)] (by decide) (by decide) (by simp)
+
+/-- An endpoint occurs on at most one cluster on each side. -/
+private theorem endpoint_lookup (side : Nat × Nat → Nat) (token : Nat × Nat → Bool)
+    (point : Nat) (spans : List (Nat × Nat)) (unique : (spans.map side).Nodup) :
+    (spans[(spans.map side).idxOf point]?).any token =
+      spans.any (fun span => side span == point && token span) := by
+  induction spans with
+  | nil => simp
+  | cons first rest ih =>
+    rw [List.map_cons,List.nodup_cons] at unique
+    by_cases hit : side first = point
+    · subst point
+      have miss : rest.any (fun span => side span == side first && token span) = false := by
+        apply Bool.eq_false_iff.mpr
+        intro h
+        obtain ⟨span,mem,ok⟩ := List.any_eq_true.mp h
+        exact unique.1 (List.mem_map.mpr ⟨span,mem,beq_iff_eq.mp (Bool.and_eq_true_iff.mp ok).1⟩)
+      simp [miss]
+    · simp [List.idxOf_cons,hit,ih unique.2]
+
+/-- Look at the two measurements adjacent to an aligned byte position. -/
+def besideToken (spans : List (Nat × Nat)) (limit point : Nat) (token : Nat × Nat → Bool) : Bool :=
+  let ordinal := measuredOrdinal spans limit point
+  (ordinal != 0 && (spans[ordinal - 1]?).any token) || (spans[ordinal]?).any token
+
+/-- Ordinal lookup on both sides agrees with scanning the measured start and end fields. -/
+theorem beside_token (bounds : List Nat) (limit point : Nat) (spans : List (Nat × Nat))
+    (token : Nat × Nat → Bool) (ok : clusterCoverage bounds limit 0 spans = true)
+    (edge : point ∈ 0 :: spans.map Prod.snd) :
+    besideToken spans limit point token =
+      spans.any (fun span => (span.2 == point || span.1 == point) && token span) := by
+  obtain ⟨order,sorted⟩ := cluster_edges _ _ _ _ ok
+  have nd : (0 :: spans.map Prod.snd).Nodup := sorted.imp fun h => Nat.ne_of_lt h
+  have ends := List.nodup_cons.mp nd
+  rw [order] at nd
+  obtain ⟨starts,_,last⟩ := List.pairwise_append.mp nd
+  have absent (items : List Nat) (n : Nat) (miss : n ∉ items) : items.idxOf n = items.length := by
+    induction items with
+    | nil => rfl
+    | cons x xs ih =>
+      simp only [List.mem_cons,not_or] at miss
+      simp only [List.idxOf_cons,beq_iff_eq,Ne.symm miss.1,ite_false,ih miss.2,List.length_cons]
+  have ordinal : measuredOrdinal spans limit point = (spans.map Prod.fst).idxOf point := by
+    rw [measuredOrdinal]
+    split
+    · subst point
+      have outside : limit ∉ spans.map Prod.fst := fun h => last limit h limit (by simp) rfl
+      simp [absent _ _ outside]
+    · rfl
+  have left : (measuredOrdinal spans limit point != 0 &&
+      (spans[measuredOrdinal spans limit point - 1]?).any token) =
+      (spans[(spans.map Prod.snd).idxOf point]?).any token := by
+    rw [measured_ordinal _ _ _ ok _ edge]
+    by_cases initial : point = 0
+    · subst point
+      simp [absent _ _ ends.1]
+    · simp [List.idxOf_cons,Ne.symm initial]
+  rw [besideToken,left,ordinal,endpoint_lookup _ _ _ _ ends.2,endpoint_lookup _ _ _ _ starts]
+  apply Bool.eq_iff_iff.mpr
+  simp only [Bool.or_eq_true,List.any_eq_true,Bool.and_eq_true]
+  constructor
+  · rintro (⟨r,mem,atEnd,t⟩ | ⟨r,mem,atStart,t⟩)
+    · exact ⟨r,mem,Or.inl atEnd,t⟩
+    · exact ⟨r,mem,Or.inr atStart,t⟩
+  · rintro ⟨r,mem,(atEnd | atStart),t⟩
+    · exact Or.inl ⟨r,mem,atEnd,t⟩
+    · exact Or.inr ⟨r,mem,atStart,t⟩
+
+/-- The first cluster licenses the split from the left. -/
+private theorem beside_token_witness :
+    besideToken [(0,3),(3,4)] 4 3 (fun span => span.1 == 0) =
+      [(0,3),(3,4)].any (fun span => (span.2 == 3 || span.1 == 3) && span.1 == 0) :=
+  beside_token [0,3,4] 4 3 [(0,3),(3,4)] (fun span => span.1 == 0) (by decide) (by decide)
+
+/-- Accepted bases form a consecutive partition, so the only internal openings are run ends. -/
+private theorem open_bases (limit extent : Nat) (edge : Nat → Bool)
+    (cursor : Nat × Nat) (runs : List ((Nat × Nat) × (Nat × Nat)))
+    (ok : rubyWalk limit extent edge cursor runs = .ok (limit,extent)) (point : Nat) :
+    (∀ run ∈ runs, cursor.1 < run.1.2) ∧
+    (runs.any (fun run => internalPoint point run.1) = true ↔
+      cursor.1 < point ∧ point < limit ∧ ∀ run ∈ runs, run.1.2 ≠ point) := by
+  induction runs generalizing cursor with
+  | nil =>
+    simp only [rubyWalk,Except.ok.injEq] at ok
+    subst cursor
+    simp
+    omega
+  | cons run rest ih =>
+    rw [rubyWalk,rubyAdvance] at ok
+    split at ok
+    · contradiction
+    rename_i next step
+    split at step
+    · rename_i segment
+      split at step
+      · have eq := Except.ok.inj step
+        subst next
+        obtain ⟨later,tail⟩ := ih _ ok
+        have first := segment.1
+        have progress := segment.2.1
+        have bound := segment.2.2
+        simp only [List.mem_cons,List.any_cons,Bool.or_eq_true,internalPoint,decide_eq_true_eq,
+          forall_eq_or_imp]
+        simp only [internalPoint] at tail
+        constructor
+        · exact ⟨by omega,fun other h => Nat.lt_trans (by omega : cursor.1 < run.1.2) (later other h)⟩
+        · have next : point ≤ run.1.2 → ∀ other ∈ rest, other.1.2 ≠ point := by
+            intro before other h
+            have := later other h
+            omega
+          rw [tail]
+          grind only
+      · contradiction
+    · contradiction
+
+/-- Haskell tests the absence of a separating base end inside the whole construct.
+Racket first checks the enclosing range, then visits each independent base. -/
+def rubyHeld (reader : SavedReader) (group : Bool) (span : Nat × Nat)
+    (runs : List ((Nat × Nat) × (Nat × Nat))) (point : Nat) : Bool :=
+  let contained := runs.any fun run => internalPoint point run.1
+  match reader with
+  | .haskell => internalPoint point span && (group || !(runs.any fun run => run.1.2 == point))
+  | .racket => internalPoint point span && contained
+  | _ => contained
+
+/-- A grouped reading has exactly one run, which must cover the whole base. -/
+private theorem sole_base (span : Nat × Nat) (extent : Nat) (edge : Nat → Bool)
+    (run : (Nat × Nat) × (Nat × Nat))
+    (ok : rubyWalk span.2 extent edge (span.1,0) [run] = .ok (span.2,extent)) : run.1 = span := by
+  rw [rubyWalk,rubyAdvance] at ok
+  split at ok
+  · contradiction
+  rename_i next step
+  split at step
+  · rename_i bounds
+    split at step
+    · have eq := Except.ok.inj step
+      subst next
+      rw [rubyWalk] at ok
+      exact Prod.ext bounds.1 (congrArg Prod.fst (Except.ok.inj ok))
+    · contradiction
+  · contradiction
+
+/-- All accepted ruby styles leave exactly the same break opportunities. -/
+theorem ruby_held (reader : SavedReader) (group : Bool) (span : Nat × Nat)
+    (extent : Nat) (edge : Nat → Bool) (runs : List ((Nat × Nat) × (Nat × Nat)))
+    (ok : rubyAssociations .spec group span.1 span.2 extent edge runs = none) (point : Nat) :
+    rubyHeld reader group span runs point = rubyHeld .spec group span runs point := by
+  simp only [rubyAssociations] at ok
+  split at ok
+  · contradiction
+  split at ok
+  · contradiction
+  rename_i count
+  split at ok
+  · contradiction
+  rename_i pos result
+  split at ok
+  · rename_i done
+    subst pos
+    have opened := (open_bases _ _ _ _ _ result point).2
+    cases reader with
+    | haskell =>
+      cases group
+      · apply Bool.eq_iff_iff.mpr
+        simp only [rubyHeld,Bool.and_eq_true,Bool.false_or]
+        rw [opened]
+        simp [internalPoint,and_assoc,List.any_eq_false]
+      · simp at count
+        obtain ⟨run,rfl⟩ := List.length_eq_one_iff.mp count
+        simp [rubyHeld,sole_base _ _ _ _ result]
+    | racket =>
+      apply Bool.eq_iff_iff.mpr
+      simp only [rubyHeld,Bool.and_eq_true,opened]
+      simp only [internalPoint,decide_eq_true_eq]
+      grind only
+    | _ => rfl
+  · contradiction
+
+/-- The end shared by two consecutive runs remains open. -/
+private theorem ruby_held_witness :
+    rubyHeld .haskell false (1,5) [((1,3),(0,1)),((3,5),(1,2))] 3 =
+      rubyHeld .spec false (1,5) [((1,3),(0,1)),((3,5),(1,2))] 3 :=
+  ruby_held .haskell false (1,5) 2 (fun _ => true) _ (by decide +kernel) 3
+
+/-- The four always indivisible constructs use the whole range.
+Ruby contributes its bases separately, and formulae use an independent mask. -/
+def heldRanges (formula : Bool) (item : JsonDatum) : List (Nat × Nat) :=
+  let kind := ruleString (noteField "kind" item)
+  if formula then
+    if kind == some "formula" then [noteInterval item] else []
+  else if kind == some "ruby" then (runIntervals item).map Prod.fst
+  else if [some "tate-chu-yoko",some "jidori",some "reference-mark",some "script"].contains kind then
+    [noteInterval item]
+  else []
+
+/-- Check a single construct at a requested position, allowing formula splits beside a math token. -/
+def rowHeld (reader : SavedReader) (token : Bool) (point : Nat) (item : JsonDatum) : Bool :=
+  let kind := ruleString (noteField "kind" item)
+  let whole := internalPoint point (noteInterval item)
+  if kind == some "ruby" then
+    rubyHeld reader (ruleString (noteField "ruby_kind" item) == some "group")
+      (noteInterval item) (runIntervals item) point
+  else if kind == some "formula" then whole && !token
+  else if kind == some "tate-chu-yoko" || kind == some "script" ||
+      kind == some "reference-mark" || kind == some "jidori" then whole
+  else false
+
+/-- The order of kind tests has no effect, including when a ruby contains several bases. -/
+theorem row_held (reader : SavedReader) (keys : List (Nat × Nat)) (token : Bool) (point : Nat)
+    (item : JsonDatum) (ok : annotationIssue .spec keys item = none) :
+    rowHeld reader token point item =
+      ((heldRanges false item).any (internalPoint point) ||
+        ((heldRanges true item).any (internalPoint point) && !token)) := by
+  generalize kind : ruleString (noteField "kind" item) = name
+  by_cases ruby : name = some "ruby"
+  · rw [ruby] at kind
+    rw [annotationIssue,kind] at ok
+    cases key : keyIssue .spec keys (noteField "annotation" item) with
+    | some => simp [key] at ok
+    | none =>
+      simp only [key,Option.orElse_none,readingIssue] at ok
+      simp [rowHeld,kind,heldRanges,Function.comp_def]
+      exact ruby_held reader _ _ _ _ _ ok point
+  · by_cases formula : name = some "formula"
+    · rw [formula] at kind
+      simp [rowHeld,heldRanges,kind]
+    · simp [rowHeld,heldRanges,kind,ruby,formula]
+      split <;> simp <;> grind only
+
+/-- A formula covers two bytes. -/
+private def heldFormula : JsonDatum :=
+  .object [("kind".toList,.text "formula".toList),("range".toList,.array [.number 1,.number 3])]
+
+/-- An interior without a token is held. -/
+private theorem row_held_witness :
+    rowHeld .ocaml false 2 heldFormula =
+      ((heldRanges false heldFormula).any (internalPoint 2) ||
+        ((heldRanges true heldFormula).any (internalPoint 2) && !false)) :=
+  row_held .ocaml [] false 2 heldFormula (by decide +kernel)
+
+/-- The annotation pass visits every item before the builder can enter refusal handling. -/
+private theorem annotated_rows (keys : List (Nat × Nat)) (value : JsonDatum)
+    (ok : constructIssue .spec keys value = none) :
+    ∀ item ∈ constructItems value, annotationIssue .spec keys item = none := by
+  apply List.findSome?_eq_none_iff.mp
+  simp only [constructIssue] at ok
+  cases a : keyIssue .spec keys value <;> rw [a] at ok
+  · cases b : (constructItems value).findSome? (annotationIssue .spec keys) with
+    | none => rfl
+    | some => rw [b] at ok; contradiction
+  · contradiction
+
+/-- Flattening the two kinds of ranges does not depend on their order in the construct list. -/
+private theorem ranges_held (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum)
+    (token : Bool) (point : Nat) (ok : constructIssue .spec keys value = none) :
+    (constructItems value).any (rowHeld reader token point) =
+      (((constructItems value).flatMap (heldRanges false)).any (internalPoint point) ||
+        (((constructItems value).flatMap (heldRanges true)).any (internalPoint point) && !token)) := by
+  apply Bool.eq_iff_iff.mpr
+  rw [List.any_eq_true]
+  simp only [Bool.or_eq_true,Bool.and_eq_true,List.any_eq_true,List.mem_flatMap]
+  constructor
+  · rintro ⟨item,mem,held⟩
+    rw [row_held reader keys token point item (annotated_rows keys value ok item mem)] at held
+    simp only [Bool.or_eq_true,Bool.and_eq_true,List.any_eq_true] at held
+    rcases held with ⟨r,hit,inside⟩ | ⟨⟨r,hit,inside⟩,no⟩
+    · exact Or.inl ⟨r,⟨item,mem,hit⟩,inside⟩
+    · exact Or.inr ⟨⟨r,⟨item,mem,hit⟩,inside⟩,no⟩
+  · rintro (⟨r,⟨item,mem,hit⟩,inside⟩ | ⟨⟨r,⟨item,mem,hit⟩,inside⟩,no⟩)
+    all_goals
+      refine ⟨item,mem,?_⟩
+      rw [row_held reader keys token point item (annotated_rows keys value ok item mem)]
+      simp only [Bool.or_eq_true,Bool.and_eq_true,List.any_eq_true]
+    · exact Or.inl ⟨r,hit,inside⟩
+    · exact Or.inr ⟨⟨r,hit,inside⟩,no⟩
+
+/-- Each endpoint used by the mask was validated against an actual cluster edge. -/
+private theorem aligned_ranges (keys : List (Nat × Nat)) (value : JsonDatum)
+    (ok : constructIssue .spec keys value = none) (formula : Bool) :
+    ∀ r ∈ (constructItems value).flatMap (heldRanges formula),
+      r.1 ∈ 0 :: (inputSpans value).map Prod.snd ∧ r.2 ∈ 0 :: (inputSpans value).map Prod.snd := by
+  intro r has
+  obtain ⟨item,present,mem⟩ := List.mem_flatMap.mp has
+  have base := aligned_items keys value ok item present
+  have physical (k : Nat) (h : textEdge .spec keys value k = true) :
+      k ∈ 0 :: (inputSpans value).map Prod.snd :=
+    List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp h).1
+  simp only [baseIssue] at base
+  split at base
+  · contradiction
+  rename_i valid
+  simp at valid
+  have whole := And.intro (physical _ valid.1) (physical _ valid.2)
+  simp only [heldRanges] at mem
+  split at mem
+  · split at mem
+    · simpa only [List.mem_singleton.mp mem] using whole
+    · contradiction
+  · split at mem
+    · rename_i ruby
+      rw [ite_eq_left ruby] at base
+      obtain ⟨run,inRuns,rfl⟩ := List.mem_map.mp mem
+      have endOk := List.findSome?_eq_none_iff.mp base run inRuns
+      simp only [rubyBaseError] at endOk
+      split at endOk
+      · contradiction
+      · rename_i good
+        simp at good
+        exact ⟨physical _ good.1,physical _ good.2⟩
+    · split at mem
+      · simpa only [List.mem_singleton.mp mem] using whole
+      · contradiction
+
+/-- Rust probes two bitmaps, while the other engines visit declarations at the requested byte. -/
+def pointHeld (reader : SavedReader) (value : JsonDatum) (token : Nat × Nat → Bool) (point : Nat) : Bool :=
+  let spans := inputSpans value
+  let items := constructItems value
+  let limit := (String.ofList (inputChars value)).utf8ByteSize
+  match reader with
+  | .rust =>
+    let mask := fun formula => byteMask spans limit point (items.flatMap (heldRanges formula))
+    mask false || (mask true && !besideToken spans limit point token)
+  | _ =>
+    let adjacent := spans.any (fun span => (span.2 == point || span.1 == point) && token span)
+    items.any (rowHeld reader adjacent point)
+
+/-- Overlap cannot let the formula exception cancel an independent fixed range. -/
+theorem point_held (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum)
+    (token : Nat × Nat → Bool) (point : Nat) (ok : measuredSlices value = true)
+    (accepted : constructIssue .spec keys value = none)
+    (edge : point ∈ 0 :: (inputSpans value).map Prod.snd) :
+    pointHeld reader value token point = pointHeld .spec value token point := by
+  have covered := (input_spans _ ok).1
+  cases reader <;> simp only [pointHeld,ranges_held _ keys value _ point accepted]
+  rw [byte_mask _ _ _ _ _ covered edge (aligned_ranges _ _ accepted false),
+      byte_mask _ _ _ _ _ covered edge (aligned_ranges _ _ accepted true),
+      beside_token _ _ _ _ _ covered edge]
+
+/-- A furiwake range with a declared split is absent from both refusal masks. -/
+private theorem point_held_witness :
+    pointHeld .rust groupedTabs (fun _ => false) 2 = pointHeld .spec groupedTabs (fun _ => false) 2 :=
+  point_held .rust [] groupedTabs (fun _ => false) 2 (by decide +kernel) (by decide +kernel) (by decide +kernel)
+
+/-- Multiplicity and enumeration order do not change the least offset. -/
+private theorem same_minimum (left right : List Nat) (same : ∀ n, n ∈ left ↔ n ∈ right) :
+    left.min? = right.min? := by
+  cases h : left.min? with
+  | none =>
+    have empty := List.min?_eq_none_iff.mp h
+    subst left
+    symm
+    apply List.min?_eq_none_iff.mpr
+    cases right with
+    | nil => rfl
+    | cons a rest => have := same a; simp at this
+  | some n =>
+    have member := List.min?_eq_some_iff.mp h
+    exact (List.min?_eq_some_iff.mpr ⟨(same _).mp member.1,
+      fun m mem => member.2 m ((same _).mpr mem)⟩).symm
+
+/-- The first match in sorted order is the minimum of the surviving offsets. -/
+private theorem first_blocked (points : List Nat) (blocked : Nat → Bool)
+    (order : points.Pairwise (· ≤ ·)) :
+    points.find? blocked = (points.filter blocked).min? := by
+  have first (items : List Nat) : items.find? blocked = (items.filter blocked).head? := by
+    induction items with
+    | nil => rfl
+    | cons n rest ih =>
+      cases h : blocked n <;> simp only [List.find?,List.filter,h] <;> first | rfl | exact ih
+  rw [first]
+  exact (List.min?_eq_head? ((order.filter _).imp fun h => Nat.min_eq_left h)).symm
+
+/-- The OCaml fold starts with the first refused opportunity. -/
+def minimumBreak : List Nat → Option Nat
+  | [] => none
+  | first :: rest => some (rest.foldl min first)
+
+/-- Starting at the first rejected offset is safe even if later offsets are smaller. -/
+theorem minimum_break (points : List Nat) : minimumBreak points = points.min? := by
+  cases points with
+  | nil => rfl
+  | cons n rest =>
+    rw [minimumBreak,List.foldl_min,List.min?_cons]
+    cases rest.min? <;> simp
+
+/-- The first entry is the larger one. -/
+private theorem minimum_break_witness : minimumBreak [5,2] = [5,2].min? :=
+  minimum_break [5,2]
+
+/-- Racket folds an optional minimum over the declarations whose offsets are held. -/
+def foldBlocked (blocked : Nat → Bool) (points : List Nat) : Option Nat :=
+  points.foldl (fun least point =>
+    if blocked point then some (least.elim point (fun soFar => min soFar point)) else least) none
+
+/-- An unblocked prefix cannot seed the optional minimum. -/
+theorem fold_blocked (blocked : Nat → Bool) (points : List Nat) :
+    foldBlocked blocked points = (points.filter blocked).min? := by
+  have fold (items : List Nat) (seed : Option Nat) :
+      items.foldl (fun least point =>
+        if blocked point then some (least.elim point (fun n => min n point)) else least) seed =
+        minimumBreak (seed.toList ++ items.filter blocked) := by
+    induction items generalizing seed with
+    | nil => cases seed <;> rfl
+    | cons n rest ih =>
+      rw [List.foldl_cons,ih]
+      cases h : blocked n <;> cases seed <;> simp [h,minimumBreak]
+  rw [foldBlocked,fold,minimum_break]
+  rfl
+
+/-- The two breaks above the threshold arrive in decreasing order. -/
+private theorem fold_blocked_witness :
+    foldBlocked (fun point => decide (1 < point)) [1,5,2] =
+      ([1,5,2].filter fun point => decide (1 < point)).min? :=
+  fold_blocked _ _
+
+/-- Terminal insertion preserves the first refusal, since the terminal is never blocked. -/
+private theorem terminal_ignored (blocked : Nat → Bool) (limit : Nat)
+    (terminal : blocked limit = false) (points : List Nat) (keep : Bool) :
+    (if keep then points else points ++ [limit]).filter blocked = points.filter blocked := by
+  cases keep <;> simp [terminal]
+
+/-- Appending a final opportunity cannot change the first match. -/
+private theorem terminal_skipped (blocked : Nat → Bool) (limit : Nat)
+    (terminal : blocked limit = false) (points : List Nat) (keep : Bool) :
+    (if keep then points else points ++ [limit]).find? blocked = points.find? blocked := by
+  cases keep <;> simp [List.find?_append,terminal]
+
+/-- Rust adds tab opportunities only at open noninitial edges outside the declaration set. -/
+def tabOpportunities (blocked : Nat → Bool) (stated tabs : List Nat) : List Nat :=
+  tabs.filter (fun n => n != 0 && !blocked n && !stated.contains n)
+
+/-- Haskell includes a copy for every enclosing construct that rejects the offset. -/
+def repeatedBlocks (items : List JsonDatum) (holds : Nat → JsonDatum → Bool) (points : List Nat) :=
+  points.flatMap fun n =>
+    if n > 0 then (items.filter (holds n)).map (fun _ => n) else []
+
+/-- Sorting or folding the candidates selects the earliest actual refusal. -/
+def firstBlocked (reader : SavedReader) (limit : Nat) (points tabs : List Nat)
+    (blocked : Nat → Bool) (items : List JsonDatum) (holds : Nat → JsonDatum → Bool) : Option Nat :=
+  let stated := sortedOffsets (points.filter fun n => n != 0)
+  match reader with
+  | .rust =>
+    let sorted := sortedOffsets (stated ++ tabOpportunities blocked stated tabs)
+    let completed := if sorted.getLast? == some limit then sorted else sorted ++ [limit]
+    completed.find? blocked
+  | .haskell => (sortedOffsets (repeatedBlocks items holds points)).head?
+  | .ocaml =>
+    let completed := if stated.contains limit then stated else stated ++ [limit]
+    minimumBreak (completed.filter blocked)
+  | .racket => foldBlocked blocked points
+  | .spec => (points.filter blocked).min?
+
+/-- The declaration order is irrelevant and every added tab opportunity is unblocked. -/
+private theorem stated_member (points : List Nat) (positive : ∀ n ∈ points, n ≠ 0) (n : Nat) :
+    n ∈ sortedOffsets (points.filter fun p => p != 0) ↔ n ∈ points := by
+  rw [sortedOffsets,(List.mergeSort_perm _ _).mem_iff,List.mem_filter]
+  exact ⟨And.left,fun h => ⟨h,by simp [positive n h]⟩⟩
+
+/-- Neither generated tabs nor the implicit terminal can displace an earlier blocked declaration. -/
+theorem first_blocked_offset (reader : SavedReader) (limit : Nat) (points tabs : List Nat)
+    (blocked : Nat → Bool) (items : List JsonDatum) (holds : Nat → JsonDatum → Bool)
+    (positive : ∀ n ∈ points, n ≠ 0) (terminal : blocked limit = false)
+    (rows : ∀ n ∈ points, items.any (holds n) = blocked n) :
+    firstBlocked reader limit points tabs blocked items holds = (points.filter blocked).min? := by
+  cases reader with
+  | spec => rfl
+  | racket => exact fold_blocked _ _
+  | ocaml =>
+    simp only [firstBlocked,terminal_ignored _ _ terminal,minimum_break]
+    apply same_minimum
+    intro n
+    simp only [List.mem_filter,stated_member points positive]
+  | rust =>
+    simp only [firstBlocked,terminal_skipped _ _ terminal,first_blocked _ _ (ordered_offsets _)]
+    apply same_minimum
+    intro n
+    rw [List.mem_filter,List.mem_filter,sortedOffsets,(List.mergeSort_perm _ _).mem_iff,
+      List.mem_append,stated_member points positive]
+    cases h : blocked n <;> simp [tabOpportunities,h]
+  | haskell =>
+    let repeated := repeatedBlocks items holds points
+    have sorted := (ordered_offsets repeated).imp (fun h => Nat.min_eq_left h)
+    rw [firstBlocked,← List.min?_eq_head? sorted]
+    apply same_minimum
+    intro n
+    rw [sortedOffsets,(List.mergeSort_perm _ _).mem_iff, List.mem_filter]
+    simp only [repeated,repeatedBlocks,List.mem_flatMap]
+    constructor
+    · rintro ⟨p,mem,hit⟩
+      rw [ite_eq_left (Nat.pos_of_ne_zero (positive p mem))] at hit
+      obtain ⟨item,held,rfl⟩ := List.mem_map.mp hit
+      rw [← rows p mem]
+      exact ⟨mem,List.any_eq_true.mpr ⟨item,List.mem_filter.mp held⟩⟩
+    · rintro ⟨mem,hit⟩
+      rw [← rows n mem] at hit
+      obtain ⟨item,kept,test⟩ := List.any_eq_true.mp hit
+      refine ⟨n,mem,?_⟩
+      rw [ite_eq_left (Nat.pos_of_ne_zero (positive n mem))]
+      exact List.mem_map.mpr ⟨item,List.mem_filter.mpr ⟨kept,test⟩,rfl⟩
+
+/-- The first two declarations are reversed, one tab is blocked and one has no declaration. -/
+private theorem first_blocked_offset_witness :
+    firstBlocked .rust 9 [5,2,3] [1,2,4] (fun n => n == 5 || n == 2) [.null]
+      (fun n _ => n == 5 || n == 2) = ([5,2,3].filter fun n => n == 5 || n == 2).min? :=
+  first_blocked_offset .rust 9 [5,2,3] [1,2,4] (fun n => n == 5 || n == 2) [.null]
+    (fun n _ => n == 5 || n == 2) (by simp) (by decide) (by simp)
+
+/-- The only generated opportunities in the wire builder come from parent-line tab signs. -/
+def generatedTabs (reader : SavedReader) (value : JsonDatum) : List Nat :=
+  ((inputSpans value).filter (inputTab reader value)).map Prod.fst
+
+/-- The first held declaration uses the original cluster text on both sides. -/
+def refusedOffset (reader : SavedReader) (math : List Char → Bool) (value : JsonDatum) : Option Nat :=
+  let source := inputChars value
+  let limit := (String.ofList source).utf8ByteSize
+  let token := fun span => math (clusterPiece source span)
+  let near := fun n => (inputSpans value).any (fun span => (span.2 == n || span.1 == n) && token span)
+  firstBlocked reader limit (statedOffsets value) (generatedTabs reader value) (pointHeld reader value token)
+    (constructItems value) (fun n => rowHeld reader (near n) n)
+
+/-- A terminal ordinal cannot index either bitmap. -/
+private theorem terminal_open (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum)
+    (token : Nat × Nat → Bool) (ok : measuredSlices value = true)
+    (accepted : constructIssue .spec keys value = none) :
+    pointHeld reader value token (String.ofList (inputChars value)).utf8ByteSize = false := by
+  let limit := (String.ofList (inputChars value)).utf8ByteSize
+  have covered := (input_spans value ok).1
+  have order := (cluster_edges _ _ _ _ covered).1
+  have last : limit ∈ 0 :: (inputSpans value).map Prod.snd := by
+    rw [order]
+    exact List.mem_append_right _ (by simp [limit])
+  rw [point_held reader _ _ token limit ok accepted last,← point_held .rust _ _ token limit ok accepted last]
+  simp [pointHeld,byteMask,boundary_mask,measuredOrdinal,limit]
+
+/-- A successful builder checked every declaration against both the wire and the measured edges. -/
+private theorem declared_edges (keys : List (Nat × Nat)) (value : JsonDatum)
+    (valid : offsetDomain value = true) (accepted : offsetIssue .spec keys value = none) :
+    ∀ n ∈ statedOffsets value, n ≠ 0 ∧ n ∈ 0 :: (inputSpans value).map Prod.snd := by
+  intro n present
+  have positive : n ≠ 0 := by
+    obtain ⟨entry,mem,rfl⟩ := List.mem_map.mp present
+    exact break_positive _ _ (List.all_eq_true.mp valid entry mem)
+  simp only [offsetIssue] at accepted
+  split at accepted
+  · contradiction
+  · rename_i checked
+    simp only [Bool.not_eq_true',Bool.not_eq_false] at checked
+    have edge := List.all_eq_true.mp checked n present
+    exact ⟨positive,List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp edge).1⟩
+
+/-- Every measured and validated paragraph has the same earliest refused byte, if any. -/
+theorem refused_offset (reader : SavedReader) (keys : List (Nat × Nat)) (math : List Char → Bool)
+    (value : JsonDatum) (measured : measuredSlices value = true) (valid : offsetDomain value = true)
+    (shapes : constructIssue .spec keys value = none) (declared : offsetIssue .spec keys value = none) :
+    refusedOffset reader math value = refusedOffset .spec math value := by
+  let token := fun span => math (clusterPiece (inputChars value) span)
+  let near := fun n => (inputSpans value).any (fun span => (span.2 == n || span.1 == n) && token span)
+  have edges := declared_edges keys value valid declared
+  have positive := fun n h => (edges n h).1
+  have matchAt (n : Nat) (present : n ∈ statedOffsets value) :
+      pointHeld reader value token n = pointHeld .spec value token n :=
+    point_held reader _ _ token n measured shapes (edges n present).2
+  have rows (n : Nat) (present : n ∈ statedOffsets value) :
+      (constructItems value).any (rowHeld reader (near n) n) = pointHeld reader value token n := by
+    rw [matchAt n present]
+    change _ = (constructItems value).any (rowHeld .spec (near n) n)
+    rw [ranges_held reader keys value _ n shapes,ranges_held .spec keys value _ n shapes]
+  unfold refusedOffset
+  rw [first_blocked_offset reader _ _ _ _ _ _ positive (terminal_open reader keys value token measured shapes) rows]
+  change _ = ((statedOffsets value).filter (pointHeld .spec value token)).min?
+  apply congrArg List.min?
+  exact List.filter_congr matchAt
+
+/-- A declared subline split is legal despite lying strictly inside its enclosing furiwake. -/
+private theorem refused_offset_witness :
+    refusedOffset .racket (fun _ => false) groupedTabs = refusedOffset .spec (fun _ => false) groupedTabs :=
+  refused_offset .racket [] (fun _ => false) groupedTabs (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel)
+
+/-- A valid paragraph refusal goes to the successful reply channel and does not end the stream. -/
+def selectRefusal (reader : SavedReader) (math : List Char → Bool) (reply : String → Nat → String)
+    (next : StyledContent) : StyledContent :=
+  fun settings line id request =>
+    match request with
+    | .document .. => next settings line id request
+    | .paragraph value =>
+      match refusedOffset reader math value with
+      | none => next settings line id request
+      | some point => .inr (reply id point)
+
+/-- Thread the checked builder into the refusal branch and retain the request identifier. -/
+def refusalRun (reader : SavedReader) (keys : List (Nat × Nat)) (math : List Char → Bool)
+    (reply : String → Nat → String) (next : StyledContent) : List (List UInt8) → Transcript :=
+  builderRun reader keys (selectRefusal reader math reply next)
+
+/-- Every byte stream has a common prefix through the refusal branch for fixed downstream functions. -/
+theorem refusal_run (reader : SavedReader) (keys : List (Nat × Nat)) (math : List Char → Bool)
+    (reply : String → Nat → String) (next : StyledContent)
+    (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) :
+    refusalRun reader keys math reply next chunks = refusalRun .spec keys math reply next parts := by
+  apply assigned_domain reader _ _ _ chunks parts bytes
+  intro n id request ok
+  cases request with
+  | document => rfl
+  | paragraph value =>
+    obtain ⟨source,_,fields⟩ := ok
+    have valid := construct_domain _ _ _ _ fields
+    have points := offset_domain _ _ _ _ fields
+    simp only [checkedBuilder,builder_issue reader keys false value valid points]
+    cases prior : builderIssue .spec keys value with
+    | some => rfl
+    | none =>
+      simp only [builderIssue,breakIssue] at prior
+      cases shapes : constructIssue .spec keys value with
+      | some => rw [shapes] at prior; contradiction
+      | none =>
+        rw [shapes] at prior
+        simp only [Option.orElse_none] at prior
+        split at prior
+        · contradiction
+        · cases declared : offsetIssue .spec keys value with
+          | some => rw [declared] at prior; contradiction
+          | none =>
+            have same := refused_offset reader keys math value (Bool.and_eq_true_iff.mp valid).1 points shapes declared
+            simp only [selectRefusal,same]
+
+/-- A formula with two reversed declarations and no math symbols refuses the earlier byte. -/
+private def blockedBytes : List UInt8 :=
+  "{\"protocol\":\"jlreq.conformance/1\",\"id\":\"p\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"source\":\"😀xy\",\"frame\":\"proportional\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,4],\"advance\":8},{\"range\":[4,5],\"advance\":8},{\"range\":[5,6],\"advance\":8}],\"constructs\":[{\"kind\":\"formula\",\"range\":[0,6]}],\"breaks\":[{\"kind\":\"allowed\",\"offset\":5},{\"kind\":\"mandatory\",\"offset\":4}],\"line_extent\":96,\"writing_mode\":\"horizontal-tb\"}}\n".toUTF8.data.toList
+
+/-- A chunk boundary may split a multibyte scalar. -/
+private theorem refusal_run_witness :
+    refusalRun .rust [] (fun _ => false) (fun _ => toString) (fun _ => blockMarker)
+      [blockedBytes.take 106,blockedBytes.drop 106] =
+    refusalRun .spec [] (fun _ => false) (fun _ => toString) (fun _ => blockMarker) [blockedBytes] :=
+  refusal_run .rust [] (fun _ => false) (fun _ => toString) (fun _ => blockMarker) _ _ (by simp)
+
+/-- All pairs agree for arbitrary partitions through paragraph refusal with common continuations. -/
+theorem refusal_pairs (keys : List (Nat × Nat)) (math : List Char → Bool)
+    (reply : String → Nat → String) (next : StyledContent) (r h o k : List (List UInt8))
+    (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) :
+    sixTranscripts (refusalRun .rust keys math reply next r) (refusalRun .haskell keys math reply next h)
+      (refusalRun .ocaml keys math reply next o) (refusalRun .racket keys math reply next k) := by
+  rw [refusal_run .rust _ _ _ _ r r rfl,refusal_run .haskell _ _ _ _ h r hsBytes.symm,
+    refusal_run .ocaml _ _ _ _ o r mlBytes.symm,refusal_run .racket _ _ _ _ k r rkBytes.symm]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- Another valid line follows the in-band refusal. -/
+private theorem refusal_pairs_witness :
+    sixTranscripts (refusalRun .rust [] (fun _ => false) (fun _ => toString)
+        (fun _ => blockMarker) [blockedBytes,tabReset])
+      (refusalRun .haskell [] (fun _ => false) (fun _ => toString)
+        (fun _ => blockMarker) [blockedBytes ++ tabReset])
+      (refusalRun .ocaml [] (fun _ => false) (fun _ => toString)
+        (fun _ => blockMarker) [blockedBytes,[],tabReset])
+      (refusalRun .racket [] (fun _ => false) (fun _ => toString)
+        (fun _ => blockMarker) [[],blockedBytes,tabReset]) :=
+  refusal_pairs [] (fun _ => false) (fun _ => toString) (fun _ => blockMarker)
+    [blockedBytes,tabReset] [blockedBytes ++ tabReset] [blockedBytes,[],tabReset] [[],blockedBytes,tabReset]
+    (by simp) (by simp) (by simp)
+
 end Jlreq.Wire

@@ -80,12 +80,13 @@ extract output readInput = do
       case mode of
         _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit","page-direction"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
+          core <- selected summaries "Core" >>= parseModule >>= typecheckModule >>= renamed
           spacing <- selected summaries "Spacing" >>= parseModule >>= typecheckModule >>= renamed
           spec <- selected summaries "Spec" >>= parseModule >>= typecheckModule >>= renamed
           questions <- liftIO (SourceBytes.readFile "spec/derived/questions.tsv")
           liftIO (either (fail . ("reader: " ++)) putStrLn
             (spacingEnd spacing >> profileSource spec questions >> profileSetting spec >> styleVocabulary group questions >>
-             styleExclusions group >> styleEquations group >> modelTabChecks modelGroup >> jsonChecks mode group))
+             styleExclusions group >> styleEquations group >> modelTabChecks modelGroup >> refusalChecks core >> jsonChecks mode group))
         _ -> pure ()
     Nothing -> extractClassification modelGroup summaries
 
@@ -1003,6 +1004,70 @@ furiwakeChecks local text offsets = do
           pure name
         _ -> Left "unexpected subline range or count"
     _ -> Left "missing subline checks"
+
+-- | Read the first guard and the exact comprehension that supplies its ordered offsets.
+refusalChecks :: HsGroup GhcRn -> Either String ()
+refusalChecks group = do
+  let entry = "Core.layoutValidated"
+  names <- functionArguments group entry
+  offsets <- namedOuter group entry "refusals"
+  atoms <- namedOuter group entry "atoms"
+  blocks <- namedOuter group entry "refuses"
+  case (names,[unLoc ms | (name,MG _ ms) <- functions group,qualified name == entry]) of
+    ([request],[[L _ Match {m_grhss=GRHSs {grhssGRHSs=branches}}]])
+      | L _ (GRHS _ [L _ (BindStmt _ pat source)] response) <- NonEmpty.head branches -> do
+          (headPat,tailPat) <- consPattern pat
+          case unLoc tailPat of
+            WildPat {} -> pure ()
+            _ -> Left "a single refused break must suffice"
+          point <- pageVariable headPat
+          expectRead "refusal guard" source (variable offsets)
+          let refusal = modelTerm "Refusal" [modelTerm "Range" [point,point]]
+          expectRead "refused range" response (Primitive "GHC.Internal.Data.Either.Right" [refusal])
+          inputAtoms <- bindingBody group atoms
+          expectRead "refusal atoms" inputAtoms (Primitive "Normalize.normalize" [variable request])
+          refusalCases group blocks atoms
+          bindingBody group offsets >>= refusalOffsets request blocks
+    _ -> Left "missing first break refusal"
+
+-- | A furiwake split controls sublines and never produces an indivisibility refusal.
+refusalCases :: HsGroup GhcRn -> Name -> Name -> Either String ()
+refusalCases group blocks atoms = do
+  bindings <- outerBindings group "Core.layoutValidated"
+  case [unLoc ms | FunBind {fun_id=name,fun_matches=MG _ ms} <- bindings,unLoc name == blocks] of
+    [[L _ Match {m_pats=first,m_grhss=no},L _ Match {m_pats=second,m_grhss=other}]]
+      | [tag,L _ WildPat {}] <- unLoc first,[item,at] <- unLoc second -> do
+          kinds <- classPattern tag
+          unless (kinds == ["Furiwake"]) (Left "unexpected refusal exception")
+          unguarded no >>= \body -> expectRead "furiwake refusal" body (readBoolean False)
+          one <- pageVariable item
+          edge <- pageVariable at
+          let allowed = Primitive "Normalize.canSplitConstruct" [variable atoms,one,edge]
+          unguarded other >>= \body -> expectRead "indivisible construct" body (pageNot allowed)
+    _ -> Left "missing construct refusal cases"
+
+-- | The ordered list retains every blocked break even when several constructs overlap.
+refusalOffsets :: Name -> Name -> LHsExpr GhcRn -> Either String ()
+refusalOffsets request blocks expression = case applicationView (unLoc expression) of
+  Just (order,[key,entries])
+    | qualified order == "GHC.Internal.Data.OldList.sortOn"
+    , HsDo _ ListComp steps <- stripExpression (unLoc entries)
+    , [BindStmt _ br breaks,BodyStmt _ positive _ _,BindStmt _ item items,
+        BodyStmt _ inside _ _,BodyStmt _ blocked _ _,LastStmt _ result _ _] <- map unLoc (unLoc steps) -> do
+        expectRead "refusal order" key (baseTerm "id" [])
+        fields <- modelPattern "Break" br
+        case fields of
+          [position,L _ WildPat {}] -> do
+            point <- pageVariable position
+            one <- pageVariable item
+            expectRead "refusal opportunities" breaks (modelTerm "requestBreaks" [variable request])
+            expectRead "positive offset" positive (comparisonTerm ">" [point,Decimal "0"])
+            expectRead "refusal constructs" items (modelTerm "requestConstructs" [variable request])
+            expectRead "strict interior" inside (Primitive "Normalize.inside" [point,modelTerm "constructRange" [one]])
+            expectRead "blocked opportunity" blocked (Bound blocks [one,point])
+            expectRead "refused offset" result point
+          _ -> Left "unexpected refusal break pattern"
+  _ -> Left "missing refusal order or comprehension"
 
 -- | A tab inside a stacked lane consumes no stop on the parent line.
 modelTabChecks :: HsGroup GhcRn -> Either String ()

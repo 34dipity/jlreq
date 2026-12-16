@@ -6669,6 +6669,162 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.written_boundary"
+module = "Jlreq.Wire.Breaks"
+statement = "(count point reached : Nat) (span : Nat × Nat) : writtenBoundary count point reached span = decide (point < count ∧ reached ≤ point ∧ span.1 < point ∧ point < span.2)"
+type = "∀ (count point reached : Nat) (span : Prod.{0, 0} Nat Nat), @Eq.{1} Bool (Jlreq.Wire.writtenBoundary count point reached span) (@Decidable.decide (And (@LT.lt.{0} Nat instLTNat point count) (And (@LE.le.{0} Nat instLENat reached point) (And (@LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat Nat span) point) (@LT.lt.{0} Nat instLTNat point (@Prod.snd.{0, 0} Nat Nat span))))) (@instDecidableAnd (@LT.lt.{0} Nat instLTNat point count) (And (@LE.le.{0} Nat instLENat reached point) (And (@LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat Nat span) point) (@LT.lt.{0} Nat instLTNat point (@Prod.snd.{0, 0} Nat Nat span)))) (Nat.decLt point count) (@instDecidableAnd (@LE.le.{0} Nat instLENat reached point) (And (@LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat Nat span) point) (@LT.lt.{0} Nat instLTNat point (@Prod.snd.{0, 0} Nat Nat span))) (Nat.decLe reached point) (@instDecidableAnd (@LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat Nat span) point) (@LT.lt.{0} Nat instLTNat point (@Prod.snd.{0, 0} Nat Nat span)) (Nat.decLt (@Prod.fst.{0, 0} Nat Nat span) point) (Nat.decLt point (@Prod.snd.{0, 0} Nat Nat span))))))"
+model = "Jlreq.Wire.writtenBoundary"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.written_boundary_witness"
+rust = "boundaries_strictly_inside"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.boundary_mask"
+module = "Jlreq.Wire.Breaks"
+statement = "(count point : Nat) (spans : List (Nat × Nat)) : boundaryMask count point spans = (decide (point < count) && spans.any (internalPoint point))"
+type = "∀ (count point : Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)), @Eq.{1} Bool (Jlreq.Wire.boundaryMask count point spans) (Bool.and (@Decidable.decide (@LT.lt.{0} Nat instLTNat point count) (Nat.decLt point count)) (@List.any.{0} (Prod.{0, 0} Nat Nat) spans (Jlreq.Wire.internalPoint point)))"
+model = "Jlreq.Wire.boundaryMask"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.boundary_mask_witness"
+rust = "boundaries_strictly_inside"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.byte_mask"
+module = "Jlreq.Wire.Breaks"
+statement = "(boundaries : List Nat) (limit point : Nat) (spans ranges : List (Nat × Nat)) (covered : clusterCoverage boundaries limit 0 spans = true) (edge : point ∈ 0 :: spans.map Prod.snd) (aligned : ∀ r ∈ ranges, r.1 ∈ 0 :: spans.map Prod.snd ∧ r.2 ∈ 0 :: spans.map Prod.snd) : byteMask spans limit point ranges = ranges.any (internalPoint point)"
+type = "∀ (boundaries : List.{0} Nat) (limit point : Nat) (spans ranges : List.{0} (Prod.{0, 0} Nat Nat)) (covered : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage boundaries limit (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) spans) Bool.true) (edge : @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@List.map.{0, 0} (Prod.{0, 0} Nat Nat) Nat (@Prod.snd.{0, 0} Nat Nat) spans)) point) (aligned : ∀ (r : Prod.{0, 0} Nat Nat), @Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) ranges r → And (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@List.map.{0, 0} (Prod.{0, 0} Nat Nat) Nat (@Prod.snd.{0, 0} Nat Nat) spans)) (@Prod.fst.{0, 0} Nat Nat r)) (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@List.map.{0, 0} (Prod.{0, 0} Nat Nat) Nat (@Prod.snd.{0, 0} Nat Nat) spans)) (@Prod.snd.{0, 0} Nat Nat r))), @Eq.{1} Bool (Jlreq.Wire.byteMask spans limit point ranges) (@List.any.{0} (Prod.{0, 0} Nat Nat) ranges (Jlreq.Wire.internalPoint point))"
+model = "Jlreq.Wire.byteMask"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.byte_mask_witness"
+rust = "blocked_break_boundaries"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.beside_token"
+module = "Jlreq.Wire.Breaks"
+statement = "(bounds : List Nat) (limit point : Nat) (spans : List (Nat × Nat)) (token : Nat × Nat → Bool) (ok : clusterCoverage bounds limit 0 spans = true) (edge : point ∈ 0 :: spans.map Prod.snd) : besideToken spans limit point token = spans.any (fun span => (span.2 == point || span.1 == point) && token span)"
+type = "∀ (bounds : List.{0} Nat) (limit point : Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (token : Prod.{0, 0} Nat Nat → Bool) (ok : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage bounds limit (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) spans) Bool.true) (edge : @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@List.map.{0, 0} (Prod.{0, 0} Nat Nat) Nat (@Prod.snd.{0, 0} Nat Nat) spans)) point), @Eq.{1} Bool (Jlreq.Wire.besideToken spans limit point token) (@List.any.{0} (Prod.{0, 0} Nat Nat) spans fun (span : Prod.{0, 0} Nat Nat) => Bool.and (Bool.or (@BEq.beq.{0} Nat (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) (@Prod.snd.{0, 0} Nat Nat span) point) (@BEq.beq.{0} Nat (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) (@Prod.fst.{0, 0} Nat Nat span) point)) (token span))"
+model = "Jlreq.Wire.besideToken"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.beside_token_witness"
+rust = "boundary_touches_math_token"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ruby_held"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (group : Bool) (span : Nat × Nat) (extent : Nat) (edge : Nat → Bool) (runs : List ((Nat × Nat) × (Nat × Nat))) (ok : rubyAssociations .spec group span.1 span.2 extent edge runs = none) (point : Nat) : rubyHeld reader group span runs point = rubyHeld .spec group span runs point"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (group : Bool) (span : Prod.{0, 0} Nat Nat) (extent : Nat) (edge : Nat → Bool) (runs : List.{0} (Prod.{0, 0} (Prod.{0, 0} Nat Nat) (Prod.{0, 0} Nat Nat))) (ok : @Eq.{1} (Option.{0} String) (Jlreq.Wire.rubyAssociations Jlreq.Wire.SavedReader.spec group (@Prod.fst.{0, 0} Nat Nat span) (@Prod.snd.{0, 0} Nat Nat span) extent edge runs) (@Option.none.{0} String)) (point : Nat), @Eq.{1} Bool (Jlreq.Wire.rubyHeld reader group span runs point) (Jlreq.Wire.rubyHeld Jlreq.Wire.SavedReader.spec group span runs point)"
+model = "Jlreq.Wire.rubyHeld"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ruby_held_witness"
+rust = "blocked_break_boundaries"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.row_held"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (token : Bool) (point : Nat) (item : JsonDatum) (ok : annotationIssue .spec keys item = none) : rowHeld reader token point item = ((heldRanges false item).any (internalPoint point) || ((heldRanges true item).any (internalPoint point) && !token))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (token : Bool) (point : Nat) (item : Jlreq.Wire.JsonDatum) (ok : @Eq.{1} (Option.{0} String) (Jlreq.Wire.annotationIssue Jlreq.Wire.SavedReader.spec keys item) (@Option.none.{0} String)), @Eq.{1} Bool (Jlreq.Wire.rowHeld reader token point item) (Bool.or (@List.any.{0} (Prod.{0, 0} Nat Nat) (Jlreq.Wire.heldRanges Bool.false item) (Jlreq.Wire.internalPoint point)) (Bool.and (@List.any.{0} (Prod.{0, 0} Nat Nat) (Jlreq.Wire.heldRanges Bool.true item) (Jlreq.Wire.internalPoint point)) (Bool.not token)))"
+model = "Jlreq.Wire.rowHeld"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.row_held_witness"
+rust = "blocked_break_boundaries"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.point_held"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) (token : Nat × Nat → Bool) (point : Nat) (ok : measuredSlices value = true) (accepted : constructIssue .spec keys value = none) (edge : point ∈ 0 :: (inputSpans value).map Prod.snd) : pointHeld reader value token point = pointHeld .spec value token point"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (value : Jlreq.Wire.JsonDatum) (token : Prod.{0, 0} Nat Nat → Bool) (point : Nat) (ok : @Eq.{1} Bool (Jlreq.Wire.measuredSlices value) Bool.true) (accepted : @Eq.{1} (Option.{0} String) (Jlreq.Wire.constructIssue Jlreq.Wire.SavedReader.spec keys value) (@Option.none.{0} String)) (edge : @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@List.map.{0, 0} (Prod.{0, 0} Nat Nat) Nat (@Prod.snd.{0, 0} Nat Nat) (Jlreq.Wire.inputSpans value))) point), @Eq.{1} Bool (Jlreq.Wire.pointHeld reader value token point) (Jlreq.Wire.pointHeld Jlreq.Wire.SavedReader.spec value token point)"
+model = "Jlreq.Wire.pointHeld"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.point_held_witness"
+rust = "blocked_break_boundaries"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.minimum_break"
+module = "Jlreq.Wire.Breaks"
+statement = "(points : List Nat) : minimumBreak points = points.min?"
+type = "∀ (points : List.{0} Nat), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.minimumBreak points) (@List.min?.{0} Nat instMinNat points)"
+model = "Jlreq.Wire.minimumBreak"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.minimum_break_witness"
+rust = "refuse_breaks_inside_constructs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.fold_blocked"
+module = "Jlreq.Wire.Breaks"
+statement = "(blocked : Nat → Bool) (points : List Nat) : foldBlocked blocked points = (points.filter blocked).min?"
+type = "∀ (blocked : Nat → Bool) (points : List.{0} Nat), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.foldBlocked blocked points) (@List.min?.{0} Nat instMinNat (@List.filter.{0} Nat blocked points))"
+model = "Jlreq.Wire.foldBlocked"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.fold_blocked_witness"
+rust = "refuse_breaks_inside_constructs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.first_blocked_offset"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (limit : Nat) (points tabs : List Nat) (blocked : Nat → Bool) (items : List JsonDatum) (holds : Nat → JsonDatum → Bool) (positive : ∀ n ∈ points, n ≠ 0) (terminal : blocked limit = false) (rows : ∀ n ∈ points, items.any (holds n) = blocked n) : firstBlocked reader limit points tabs blocked items holds = (points.filter blocked).min?"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (limit : Nat) (points tabs : List.{0} Nat) (blocked : Nat → Bool) (items : List.{0} Jlreq.Wire.JsonDatum) (holds : Nat → Jlreq.Wire.JsonDatum → Bool) (positive : ∀ (n : Nat), @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) points n → @Ne.{1} Nat n (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (terminal : @Eq.{1} Bool (blocked limit) Bool.false) (rows : ∀ (n : Nat), @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) points n → @Eq.{1} Bool (@List.any.{0} Jlreq.Wire.JsonDatum items (holds n)) (blocked n)), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.firstBlocked reader limit points tabs blocked items holds) (@List.min?.{0} Nat instMinNat (@List.filter.{0} Nat blocked points))"
+model = "Jlreq.Wire.firstBlocked"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.first_blocked_offset_witness"
+rust = "refuse_breaks_inside_constructs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.refused_offset"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (math : List Char → Bool) (value : JsonDatum) (measured : measuredSlices value = true) (valid : offsetDomain value = true) (shapes : constructIssue .spec keys value = none) (declared : offsetIssue .spec keys value = none) : refusedOffset reader math value = refusedOffset .spec math value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (math : List.{0} Char → Bool) (value : Jlreq.Wire.JsonDatum) (measured : @Eq.{1} Bool (Jlreq.Wire.measuredSlices value) Bool.true) (valid : @Eq.{1} Bool (Jlreq.Wire.offsetDomain value) Bool.true) (shapes : @Eq.{1} (Option.{0} String) (Jlreq.Wire.constructIssue Jlreq.Wire.SavedReader.spec keys value) (@Option.none.{0} String)) (declared : @Eq.{1} (Option.{0} String) (Jlreq.Wire.offsetIssue Jlreq.Wire.SavedReader.spec keys value) (@Option.none.{0} String)), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.refusedOffset reader math value) (Jlreq.Wire.refusedOffset Jlreq.Wire.SavedReader.spec math value)"
+model = "Jlreq.Wire.refusedOffset"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.refused_offset_witness"
+rust = "refuse_breaks_inside_constructs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.refusal_run"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (math : List Char → Bool) (reply : String → Nat → String) (next : StyledContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : refusalRun reader keys math reply next chunks = refusalRun .spec keys math reply next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (math : List.{0} Char → Bool) (reply : String → Nat → String) (next : Jlreq.Wire.StyledContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.refusalRun reader keys math reply next chunks) (Jlreq.Wire.refusalRun Jlreq.Wire.SavedReader.spec keys math reply next parts)"
+model = "Jlreq.Wire.refusalRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.refusal_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.refusal_pairs"
+module = "Jlreq.Wire.Breaks"
+statement = "(keys : List (Nat × Nat)) (math : List Char → Bool) (reply : String → Nat → String) (next : StyledContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (refusalRun .rust keys math reply next r) (refusalRun .haskell keys math reply next h) (refusalRun .ocaml keys math reply next o) (refusalRun .racket keys math reply next k)"
+type = "∀ (keys : List.{0} (Prod.{0, 0} Nat Nat)) (math : List.{0} Char → Bool) (reply : String → Nat → String) (next : Jlreq.Wire.StyledContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.refusalRun Jlreq.Wire.SavedReader.rust keys math reply next r) (Jlreq.Wire.refusalRun Jlreq.Wire.SavedReader.haskell keys math reply next h) (Jlreq.Wire.refusalRun Jlreq.Wire.SavedReader.ocaml keys math reply next o) (Jlreq.Wire.refusalRun Jlreq.Wire.SavedReader.racket keys math reply next k)"
+model = "Jlreq.Wire.refusalRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.refusal_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

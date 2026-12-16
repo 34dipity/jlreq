@@ -100,6 +100,24 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
     ]
 }
 
+const fn refusal_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("written_boundary", "boundaries_strictly_inside"),
+        ("boundary_mask", "boundaries_strictly_inside"),
+        ("byte_mask", "blocked_break_boundaries"),
+        ("beside_token", "boundary_touches_math_token"),
+        ("ruby_held", "blocked_break_boundaries"),
+        ("row_held", "blocked_break_boundaries"),
+        ("point_held", "blocked_break_boundaries"),
+        ("minimum_break", "refuse_breaks_inside_constructs"),
+        ("fold_blocked", "refuse_breaks_inside_constructs"),
+        ("first_blocked_offset", "refuse_breaks_inside_constructs"),
+        ("refused_offset", "refuse_breaks_inside_constructs"),
+        ("refusal_run", "run_stream"),
+        ("refusal_pairs", "run_stream"),
+    ]
+}
+
 const fn paragraph_bindings() -> &'static [(&'static str, &'static str)] {
     &[
         ("stop_issue", "validate_tab_stops"),
@@ -396,6 +414,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(reader_bindings())
         .chain(saved_response_bindings())
         .chain(paragraph_bindings())
+        .chain(refusal_bindings())
         .chain(measured_bindings())
         .chain(request_bindings())
     {
@@ -4614,6 +4633,76 @@ fn validate_tabs(
     Ok(())
 }
 
+fn blocked_break_boundaries(text: &ShapedText, constructs: &[Construct]) -> Vec<bool> {
+    let mut indivisible = Vec::new();
+    let mut formulae = Vec::new();
+    for construct in constructs {
+        match construct.structure() {
+            ConstructKind::TateChuYoko(range)
+            | ConstructKind::Jidori { range, .. }
+            | ConstructKind::ReferenceMark { range, .. }
+            | ConstructKind::Script { range, .. } => {
+                indivisible.extend(cluster_span(text, range));
+            },
+            ConstructKind::Ruby(ruby) => indivisible.extend(
+                ruby.runs()
+                    .iter()
+                    .filter_map(|run| cluster_span(text, &run.base())),
+            ),
+            ConstructKind::Formula(range) => formulae.extend(cluster_span(text, range)),
+            ConstructKind::Emphasis { .. }
+            | ConstructKind::Warichu(_)
+            | ConstructKind::Furiwake { .. } => {},
+        }
+    }
+    let boundary_count = text.clusters().len();
+    let inside_indivisible = boundaries_strictly_inside(boundary_count, indivisible);
+    let inside_formula = boundaries_strictly_inside(boundary_count, formulae);
+    inside_indivisible
+        .iter()
+        .zip(&inside_formula)
+        .enumerate()
+        .map(|(boundary, (&held, &in_formula))| {
+            held || (in_formula && !boundary_touches_math_token(text, boundary))
+        })
+        .collect()
+}
+
+fn boundaries_strictly_inside(boundary_count: usize, mut spans: Vec<(usize, usize)>) -> Vec<bool> {
+    spans.sort_unstable();
+    let mut inside = vec![false; boundary_count];
+    let mut reached = 0_usize;
+    for (start, end) in spans {
+        let first = start.max(reached);
+        for boundary in (first..end).skip(usize::from(first == start)) {
+            if let Some(flag) = inside.get_mut(boundary) {
+                *flag = true;
+            }
+        }
+        reached = reached.max(end);
+    }
+    inside
+}
+
+fn boundary_touches_math_token(text: &ShapedText, boundary: usize) -> bool {
+    boundary
+        .checked_sub(1)
+        .and_then(|ordinal| text.clusters().get(ordinal))
+        .and_then(|cluster| single_cluster_character(text, cluster))
+        .is_some_and(is_math_token)
+        || text
+            .clusters()
+            .get(boundary)
+            .and_then(|cluster| single_cluster_character(text, cluster))
+            .is_some_and(is_math_token)
+}
+
+fn single_cluster_character(text: &ShapedText, cluster: &crate::Cluster) -> Option<char> {
+    let mut characters = text.source().get(cluster.range())?.chars();
+    let character = characters.next()?;
+    characters.next().is_none().then_some(character)
+}
+
 fn refuse_breaks_inside_constructs(
     text: &ShapedText,
     blocked: &[bool],
@@ -6542,6 +6631,128 @@ def builderRun (reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledC
     List (List UInt8) → Transcript :=
   assignedRun reader (checkedBuilder reader keys next)"#;
 
+const REFUSAL_SHAPES: &str = r#"def ascendingSpans (a b : Nat × Nat) : Bool :=
+  decide (a.1 < b.1 ∨ (a.1 = b.1 ∧ a.2 ≤ b.2))
+
+def writtenBoundary (count point reached : Nat) (span : Nat × Nat) : Bool :=
+  let first := max span.1 reached
+  let skip := if first == span.1 then 1 else 0
+  decide (point < count) && ((List.range' first (span.2 - first)).drop skip).contains point
+
+def markInterior (count point reached : Nat) : List (Nat × Nat) → Bool
+  | [] => false
+  | span :: rest => writtenBoundary count point reached span ||
+      markInterior count point (max reached span.2) rest
+
+def internalPoint (point : Nat) (span : Nat × Nat) : Bool :=
+  decide (span.1 < point ∧ point < span.2)
+
+def boundaryMask (count point : Nat) (spans : List (Nat × Nat)) : Bool :=
+  markInterior count point 0 (spans.mergeSort ascendingSpans)
+
+def byteMask (spans : List (Nat × Nat)) (limit point : Nat) (ranges : List (Nat × Nat)) : Bool :=
+  let index := measuredOrdinal spans limit
+  boundaryMask spans.length (index point) (ranges.map fun r => (index r.1,index r.2))
+
+def besideToken (spans : List (Nat × Nat)) (limit point : Nat) (token : Nat × Nat → Bool) : Bool :=
+  let ordinal := measuredOrdinal spans limit point
+  (ordinal != 0 && (spans[ordinal - 1]?).any token) || (spans[ordinal]?).any token
+
+def rubyHeld (reader : SavedReader) (group : Bool) (span : Nat × Nat)
+    (runs : List ((Nat × Nat) × (Nat × Nat))) (point : Nat) : Bool :=
+  let contained := runs.any fun run => internalPoint point run.1
+  match reader with
+  | .haskell => internalPoint point span && (group || !(runs.any fun run => run.1.2 == point))
+  | .racket => internalPoint point span && contained
+  | _ => contained
+
+def heldRanges (formula : Bool) (item : JsonDatum) : List (Nat × Nat) :=
+  let kind := ruleString (noteField "kind" item)
+  if formula then
+    if kind == some "formula" then [noteInterval item] else []
+  else if kind == some "ruby" then (runIntervals item).map Prod.fst
+  else if [some "tate-chu-yoko",some "jidori",some "reference-mark",some "script"].contains kind then
+    [noteInterval item]
+  else []
+
+def rowHeld (reader : SavedReader) (token : Bool) (point : Nat) (item : JsonDatum) : Bool :=
+  let kind := ruleString (noteField "kind" item)
+  let whole := internalPoint point (noteInterval item)
+  if kind == some "ruby" then
+    rubyHeld reader (ruleString (noteField "ruby_kind" item) == some "group")
+      (noteInterval item) (runIntervals item) point
+  else if kind == some "formula" then whole && !token
+  else if kind == some "tate-chu-yoko" || kind == some "script" ||
+      kind == some "reference-mark" || kind == some "jidori" then whole
+  else false
+
+def pointHeld (reader : SavedReader) (value : JsonDatum) (token : Nat × Nat → Bool) (point : Nat) : Bool :=
+  let spans := inputSpans value
+  let items := constructItems value
+  let limit := (String.ofList (inputChars value)).utf8ByteSize
+  match reader with
+  | .rust =>
+    let mask := fun formula => byteMask spans limit point (items.flatMap (heldRanges formula))
+    mask false || (mask true && !besideToken spans limit point token)
+  | _ =>
+    let adjacent := spans.any (fun span => (span.2 == point || span.1 == point) && token span)
+    items.any (rowHeld reader adjacent point)
+
+def minimumBreak : List Nat → Option Nat
+  | [] => none
+  | first :: rest => some (rest.foldl min first)
+
+def foldBlocked (blocked : Nat → Bool) (points : List Nat) : Option Nat :=
+  points.foldl (fun least point =>
+    if blocked point then some (least.elim point (fun soFar => min soFar point)) else least) none
+
+def tabOpportunities (blocked : Nat → Bool) (stated tabs : List Nat) : List Nat :=
+  tabs.filter (fun n => n != 0 && !blocked n && !stated.contains n)
+
+def repeatedBlocks (items : List JsonDatum) (holds : Nat → JsonDatum → Bool) (points : List Nat) :=
+  points.flatMap fun n =>
+    if n > 0 then (items.filter (holds n)).map (fun _ => n) else []
+
+def firstBlocked (reader : SavedReader) (limit : Nat) (points tabs : List Nat)
+    (blocked : Nat → Bool) (items : List JsonDatum) (holds : Nat → JsonDatum → Bool) : Option Nat :=
+  let stated := sortedOffsets (points.filter fun n => n != 0)
+  match reader with
+  | .rust =>
+    let sorted := sortedOffsets (stated ++ tabOpportunities blocked stated tabs)
+    let completed := if sorted.getLast? == some limit then sorted else sorted ++ [limit]
+    completed.find? blocked
+  | .haskell => (sortedOffsets (repeatedBlocks items holds points)).head?
+  | .ocaml =>
+    let completed := if stated.contains limit then stated else stated ++ [limit]
+    minimumBreak (completed.filter blocked)
+  | .racket => foldBlocked blocked points
+  | .spec => (points.filter blocked).min?
+
+def generatedTabs (reader : SavedReader) (value : JsonDatum) : List Nat :=
+  ((inputSpans value).filter (inputTab reader value)).map Prod.fst
+
+def refusedOffset (reader : SavedReader) (math : List Char → Bool) (value : JsonDatum) : Option Nat :=
+  let source := inputChars value
+  let limit := (String.ofList source).utf8ByteSize
+  let token := fun span => math (clusterPiece source span)
+  let near := fun n => (inputSpans value).any (fun span => (span.2 == n || span.1 == n) && token span)
+  firstBlocked reader limit (statedOffsets value) (generatedTabs reader value) (pointHeld reader value token)
+    (constructItems value) (fun n => rowHeld reader (near n) n)
+
+def selectRefusal (reader : SavedReader) (math : List Char → Bool) (reply : String → Nat → String)
+    (next : StyledContent) : StyledContent :=
+  fun settings line id request =>
+    match request with
+    | .document .. => next settings line id request
+    | .paragraph value =>
+      match refusedOffset reader math value with
+      | none => next settings line id request
+      | some point => .inr (reply id point)
+
+def refusalRun (reader : SavedReader) (keys : List (Nat × Nat)) (math : List Char → Bool)
+    (reply : String → Nat → String) (next : StyledContent) : List (List UInt8) → Transcript :=
+  builderRun reader keys (selectRefusal reader math reply next)"#;
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     primitives(
         required(
@@ -6568,7 +6779,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     paragraph.check(CONSTRUCT_ISSUES)?;
     let breaks = Definitions::read(tree, BREAKS, "Wire")?;
     breaks.check(FURIWAKE_CHECKS)?;
-    breaks.check(TAB_SHAPES)
+    breaks.check(TAB_SHAPES)?;
+    breaks.check(REFUSAL_SHAPES)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

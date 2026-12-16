@@ -2169,6 +2169,16 @@
          (,#'base:if ,known (app (external ,lists ,(string->unreadable-symbol "sort.1")) (literal #f) (literal #f) stops before)
                             (app ,proc stops before))))))
 
+(: measured-entry (-> Any))
+(define (measured-entry)
+  (define (select [size : Node] [read : Node])
+    `(,#'base:if (app ,#'unsafe-fx< i (app ,size vector))
+      (app ,read vector i) (app ,#'base:vector-ref vector i)))
+  `(,#'base:let-values (((i) index) ((vector) clusters))
+       (,#'base:if (app ,#'base:impersonator? vector)
+         ,(select #'unsafe-vector-length #'unsafe-vector-ref)
+         ,(select #'unsafe-vector*-length #'unsafe-vector*-ref))))
+
 (: tab-count (-> Any))
 (define (tab-count)
   (define failure
@@ -2176,14 +2186,7 @@
        (literal "input.insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line")))
   (define enough
     `(,#'base:if (app ,#'base:<= signs stops) (app ,#'base:void) (,#'base:let-values () ,failure)))
-  (define (select [size : Node] [read : Node])
-    `(,#'base:if (app ,#'unsafe-fx< i (app ,size vector))
-      (app ,read vector i) (app ,#'base:vector-ref vector i)))
-  (define entry
-    `(,#'base:let-values (((i) index) ((vector) clusters))
-       (,#'base:if (app ,#'base:impersonator? vector)
-         ,(select #'unsafe-vector-length #'unsafe-vector-ref)
-         ,(select #'unsafe-vector*-length #'unsafe-vector*-ref))))
+  (define entry (measured-entry))
   (define cut (conjunction `(app ,#'base:memv ,(note-member 'cluster 0) mandatory) '(literal #t)))
   (define more
     `(app ,#'base:+ (,#'base:if cut (literal 0) signs)
@@ -2230,6 +2233,91 @@
        (,#'base:let-values (((measure) ,(note-member 'para 4)))
          (,#'base:let-values (((ordered) (app (local stops-in-order) para)))
            ,(effect (each-item 'ordered 'stop interior) (effect distinct supply)))))))
+
+;;; Each enclosed ruby base and each full construct is visited in source order.
+(: refusal-walk (-> Symbol Any Any Any))
+(define (refusal-walk items source holds)
+  (define more `(app walk (app ,#'unsafe-cdr ,items)))
+  (define body
+    (conjunction `(app ,#'base:not (app ,#'base:null? ,items)) (disjunction holds more)))
+  `(app (,#'base:letrec-values (((walk) (,#'base:#%plain-lambda (,items) ,body))) walk) ,source))
+
+(: ruby-refusal (-> Any))
+(define (ruby-refusal)
+  (define invalid
+    `(app (external ,model-path fail-input) (literal "internal.construct-payload: ruby has a non-ruby payload")))
+  (define valid
+    `(,#'base:if (app (external ,model-path ruby-payload?) payload)
+       (app ,#'base:void) (,#'base:let-values () ,invalid)))
+  (define (edge [index : Natural])
+    `(app ,#'unsafe-struct-ref (app ,#'unsafe-car runs) (literal ,index)))
+  (define inside `(app (local strictly-inside?) ,(edge 0) ,(edge 1) offset))
+  `(,#'base:#%plain-lambda (one offset)
+     (,#'base:let-values (((payload) ,(note-member 'one 3)))
+       ,valid ,(refusal-walk 'runs (note-member 'payload 2) inside))))
+
+(: formula-neighbor (-> Any))
+(define (formula-neighbor)
+  (define (edge [index : Natural]) `(app ,#'base:= ,(note-member 'one index) offset))
+  (define text `(app (external ,model-path cluster-text) para one))
+  (define test `(app (external "engines/racket/classes.rkt" math-token-class) ,text))
+  (define beside (conjunction (disjunction (edge 1) (edge 0)) (conjunction test '(literal #t))))
+  (define tail `(app walk (app ,#'unsafe-fx+ index (literal 1))))
+  (define step `(,#'base:let-values (((one) ,(measured-entry))) ,(disjunction beside tail)))
+  (define body (conjunction `(app ,#'base:< index (app ,#'unsafe-vector-length clusters)) step))
+  `(,#'base:#%plain-lambda (para offset)
+     (,#'base:let-values (((clusters) ,(note-member 'para 3)))
+       (app (,#'base:letrec-values (((walk) (,#'base:#%plain-lambda (index) ,body))) walk) (literal 0)))))
+
+(: refusal-row (-> Any))
+(define (refusal-row)
+  (define (matches [kind : Symbol]) `(app ,#'base:equal? tag (literal ,kind)))
+  (define (one-of [head : Symbol] [tail : Any])
+    `(,#'base:if ,(matches head) (literal #t) ,tail))
+  (define fixed (foldr one-of (ann (matches 'jidori) Any) '(tate-chu-yoko script reference-mark)))
+  (define open (one-of 'emphasis-dots (one-of 'warichu (matches 'furiwake))))
+  (define unknown
+    `(app (external ,model-path fail-input) (literal "internal.construct-kind: unknown construct")))
+  (define rest
+    `(,#'base:if (,#'base:begin ,open (literal #t))
+       (,#'base:let-values () (literal #f)) (,#'base:let-values () ,unknown)))
+  (define formula (selection 'formula `(app ,#'base:not (app (local beside-math-token?) para offset)) rest))
+  (define ruby (selection 'ruby '(app (local inside-a-run?) one offset) formula))
+  `(,#'base:#%plain-lambda (para one offset)
+     (,#'base:let-values (((tag) ,(note-member 'one 0)))
+       (,#'base:if ,fixed (,#'base:let-values () (literal #t)) ,ruby))))
+
+(: refusal-reader (-> Void))
+(define (refusal-reader)
+  (define path "engines/racket/refusal.rkt")
+  (define root (expanded path))
+  (define (verify [name : Symbol] [pattern : Any])
+    (check root path (cdr (definition root name)) pattern))
+  (define-values (_type make _test)
+    (request-record root 'refusal #'base:struct:exn:fail '(code offset) path))
+  (verify 'break-inside-construct '(literal "input.break-inside-construct"))
+  (verify 'strictly-inside? `(,#'base:#%plain-lambda (start end offset) (app ,#'base:< start offset end)))
+  (verify 'inside-a-run? (ruby-refusal))
+  (verify 'beside-math-token? (formula-neighbor))
+  (verify 'row-refuses? (refusal-row))
+  (define head `(app ,#'unsafe-car rest))
+  (define (at [index : Natural]) `(app ,#'unsafe-struct-ref ,head (literal ,index)))
+  (define inside `(app (local strictly-inside?) ,(at 1) ,(at 2) offset))
+  (define holds (conjunction inside `(app (local row-refuses?) para ,head offset)))
+  (verify 'refused-at?
+    `(,#'base:#%plain-lambda (para offset) ,(refusal-walk 'rest (note-member 'para 6) holds)))
+  (define point (note-member 'one 0))
+  (define step `(,#'base:if least (app ,#'base:min least ,point) ,point))
+  (define minimum
+    (fold-items (note-member 'para 5) 'one '(least) '((literal #f)) step
+                #:when `(app (local refused-at?) para ,point) #:list? #t))
+  (verify 'least-refused-offset `(,#'base:#%plain-lambda (para) ,minimum))
+  (define code '(local break-inside-construct))
+  (define refusal `(app ,make ,code (app ,#'base:current-continuation-marks) ,code found))
+  (verify 'refuse-construct-breaks
+    `(,#'base:#%plain-lambda (para)
+       (,#'base:let-values (((found) (app (local least-refused-offset) para)))
+         ,(page-when 'found `(app ,#'base:raise ,refusal))))))
 
 (: tab-reader (-> Void))
 (define (tab-reader)
@@ -2806,6 +2894,7 @@
   (construct-readers model)
   (break-and-stop-readers model)
   (tab-reader)
+  (refusal-reader)
   (style-reader)
   (parallel-area-reader model)
   (define-values (_grid make-grid _grid?)
@@ -3223,7 +3312,7 @@
 (define (side-effect action body)
   `(,#'base:let-values ((() (,#'base:begin ,action (app ,#'base:values)))) ,body))
 
-(: selection (-> Char Any Any Any))
+(: selection (-> (U Symbol Char) Any Any Any))
 (define (selection key body rest)
   `(,#'base:if (app ,#'base:equal? tag (literal ,key)) (,#'base:let-values () ,body) ,rest))
 

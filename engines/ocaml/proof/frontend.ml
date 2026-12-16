@@ -3546,6 +3546,50 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let body = Let ("supply",supply,Let ("boundaries",init offsets,Let ("signs",init (Number 0),loop))) in
       verify "check_tab_stop_supply" (Closure ([text;breaks;items;mode;stops],body))
 
+    (** Both neighbors can license a formula split, but only for a single scalar. *)
+    let formula_checks verify =
+      let text = Name "text" and cluster = Name "cluster" and value = Name "scalar" in
+      let single = Exposed (exported (page_module "Model") "single_scalar",[text;cluster]) in
+      let token = Exposed (exported (page_module "Construct") "is_math_token",[value]) in
+      let selected = Cases (single,[case (some value) token;case none falsehood]) in
+      verify "is_math_token_cluster" (Closure ([text;cluster],selected));
+      let offset = Name "offset" in
+      let matches key = eq (Project (model_path "cluster",key,cluster)) offset in
+      let touches = binary "||" (matches "last") (matches "first") in
+      let holds = Closure ([cluster],both touches (Local ("is_math_token_cluster",[text;cluster]))) in
+      let source = Project (model_path "shaped_text","clusters",text) in
+      verify "beside_a_math_token" (Closure ([text;offset],Standard (["Array";"exists"],[holds;source])))
+
+    (** Read the strict interval test, including the separate interval of each ruby run. *)
+    let refusal_shapes verify =
+      let text = Name "text" and offset = Name "offset" and item = Name "construct" in
+      let first = Name "first" and last = Name "last" and runs = Name "runs" and run = Name "run" in
+      let inside = Closure ([Tuple [first;last]],both (less first offset) (less offset last)) in
+      let contains range = Local ("inside",[range]) in
+      let whole = contains (construct_part "range") in
+      let fixed = Patterns [Tag ("Tate_chu_yoko",[]);Tag ("Jidori",[Any]);
+        Tag ("Reference_mark",[Any]);Tag ("Script",[Any])] in
+      let formula = both whole (Standard (["not"],[Local ("beside_a_math_token",[text;offset])])) in
+      let base = Project (construct_path "ruby_run","run_base",run) in
+      let ruby = Standard (["List";"exists"],[Closure ([run],contains base);runs]) in
+      let rest = Patterns [Tag ("Warichu",[]);Tag ("Emphasis_dots",[Any]);Tag ("Furiwake",[Any])] in
+      let body = Cases (construct_part "kind",[case fixed whole;case (Tag ("Formula",[])) formula;
+        case (payload_record "Ruby" ["runs",runs]) ruby;case rest falsehood]) in
+      verify "construct_blocks_break" (Closure ([text;offset;item],Let ("inside",inside,body)))
+
+    (** Check the filter before the minimum so that legal opportunities cannot obscure a refusal. *)
+    let refusal_minimum info verify =
+      let text = Name "text" and items = Name "constructs" and breaks = Name "breaks" in
+      let point = Name "opportunity" and least = Name "least" and first = Name "first" and rest = Name "rest" in
+      let at entry = Project (type_path info "break_opportunity","offset",entry) in
+      let blocks = Local ("construct_blocks_break",[text;at point]) in
+      let held = Closure ([point],Standard (["Array";"exists"],[blocks;items])) in
+      let filtered = Standard (["List";"filter"],[held;breaks]) in
+      let step = Closure ([least;point],binary "min" least (at point)) in
+      let found = Standard (["List";"fold_left"],[step;at first;rest]) in
+      let body = Cases (filtered,[case empty none;case (Tag ("::",[first;rest])) (some found)]) in
+      verify "least_refused_break" (Closure ([text;breaks;items],body))
+
     (** Only the completed list can supply tabs or cause an in-band refusal. *)
     let paragraph_result info =
       let text = Name "text" and items = Name "constructs" and breaks = Name "completed" in
@@ -3624,7 +3668,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let definitions = native_bindings info in
       let names = ["check_boundary";"cluster_boundary";"check_ruby_runs";"check_annotation";"check_ruby_base";
         "check_constructs";"check_break_between_clusters";"check_unique";"check_furiwake_splits";
-        "line_tab_in";"check_tab_stop_supply";"least_refused_break"] in
+        "line_tab_in";"check_tab_stop_supply";"is_math_token_cluster";"beside_a_math_token";
+        "construct_blocks_break";"least_refused_break"] in
       let env = ("fail",diagnostic_helper info definitions) :: bindings_for definitions names in
       let verify = inspect {ctx with datum = construct_path "kind"} env definitions in
       association_boundaries verify;
@@ -3634,6 +3679,9 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       break_checks info verify;
       line_tabs verify;
       tab_supply info verify;
+      formula_checks verify;
+      refusal_shapes verify;
+      refusal_minimum info verify;
       paragraph_build info (inspect {ctx with datum = type_path info "widow"} env definitions)
 
     let style_values ctx =
