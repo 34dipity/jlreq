@@ -756,22 +756,22 @@
                (,#'base:let-values (((last) ,(absent 'next))) (app ,fields value))))))
 
 ;;; A list iteration with no accumulator must visit the tail after every effect.
-(: each-item (->* (Any Symbol Any) (#:when Any) Any))
-(define (each-item sequence item body #:when [filter #f])
+(: each-item (->* (Any Symbol Any) (#:when Any #:after (Listof Any)) Any))
+(define (each-item sequence item body #:when [filter #f] #:after [after '()])
   (define items (gensym 'items))
   (define remaining (gensym 'remaining))
   (define rest (gensym 'rest))
   (define loop (gensym 'loop))
   (define none `(app ,#'base:values))
-  (define (consume [effect : Any])
-    (define read `(,#'base:let-values () (,#'base:let-values () ,effect) ,none))
+  (define (consume [effect : Any] [tail : (Listof Any)])
+    (define read `(,#'base:let-values () (,#'base:let-values () ,effect ,@tail) ,none))
     `(,#'base:let-values ((() ,read)) ,none))
   (define checked
     (if filter
         `(,#'base:if ,filter
-           ,(consume `(,#'base:begin (,#'base:let-values () ,(consume body)) (app ,#'base:void)))
+           ,(consume `(,#'base:begin (,#'base:let-values () ,(consume body after)) (app ,#'base:void)) '())
            ,none)
-        (consume body)))
+        (consume body after)))
   (define step
     `(,#'base:let-values ()
        (,#'base:let-values ((() ,checked))
@@ -1792,6 +1792,198 @@
        (,#'base:let-values (((start end) ,span))
         (,#'base:let-values (((tag) kind)) ,dispatch)))))))
 
+;;; Read the adjacent scalars from the complete sequence, including multi-byte characters.
+(: pair-neighbors (-> Any))
+(define (pair-neighbors)
+  (define width `(app ,#'unsafe-bytes-length (app ,#'base:string->bytes/utf-8 (app ,#'base:string character))))
+  (define (select [at : Symbol] [previous : Symbol])
+    `(,#'base:if (app ,#'base:= ,at offset) (app ,#'base:char->integer character) ,previous))
+  (define recur
+    `(app walk (app ,#'unsafe-cdr characters) next ,(select 'next 'left) ,(select 'cursor 'right)))
+  (define advance
+    `(,#'base:let-values (((character) (app ,#'unsafe-car characters)))
+      (,#'base:let-values (((width) ,width))
+       (,#'base:let-values (((next) (app ,#'base:+ cursor width))) ,recur))))
+  (define visit
+    `(,#'base:#%plain-lambda (characters cursor left right)
+       (,#'base:if (app ,#'base:null? characters)
+        (,#'base:let-values () (app ,#'base:values left right)) (,#'base:let-values () ,advance))))
+  (define chars `(app ,#'base:string->list (app ,#'base:bytes->string/utf-8 source)))
+  (define read
+    `(app (,#'base:letrec-values (((walk) ,visit)) walk) ,chars (literal 0) (literal #f) (literal #f)))
+  (define keys '(external "engines/racket/tables.rkt" appendix-a-keys))
+  (define listed `(app ,#'base:hash-has-key? ,keys (app ,#'base:list before after)))
+  `(,#'base:#%plain-lambda (source offset)
+    (,#'base:let-values (((before after) ,read)) ,(conjunction 'before (conjunction 'after listed)))))
+
+;;; The edge set and the mono test use the same vector iterator with different accumulators.
+(: cluster-fold (->* (Any Any Symbol Any) (Boolean) Any))
+(define (cluster-fold vector initial state body [early? #f])
+  (define step
+    `(,#'base:let-values (((value) (,#'base:let-values () ,body))) (app ,#'base:values value)))
+  (define recur `(app visit updated (app ,#'unsafe-fx+ (literal 1) pos)))
+  (define pending `(app ,#'base:not (app (,#'base:#%plain-lambda ignored updated) held)))
+  (define continue
+    (if early? (conjunction (conjunction loop-ready pending) `(app ,#'base:not (literal #f))) (loop-next #f)))
+  (define update
+    `(,#'base:let-values ()
+      (,#'base:let-values (((updated) ,step)) (,#'base:if ,continue ,recur updated))))
+  (define iteration
+    `(,#'base:let-values (((held) (app ,#'unsafe-vector-ref vec pos)))
+      (,#'base:if ,loop-ready ,update ,state)))
+  (define function
+    `(,#'base:#%plain-lambda (,state pos)
+       (,#'base:let-values () (,#'base:if (app ,#'unsafe-fx< pos len) ,iteration ,state))))
+  (define input
+    `(,#'base:let-values (((raw) ,vector)) ,(sequence-guard 'check-vector 'raw)
+      (app ,#'base:values raw (app ,#'unsafe-vector-length raw))))
+  `(,#'base:let-values (((initial) (,#'base:let-values (((seed) ,initial)) seed)))
+    (,#'base:let-values (((vec len) ,input)) (app ,#'base:void)
+     (app (,#'base:letrec-values (((visit) ,function)) visit) initial (literal 0)))))
+
+(: measured-boundaries (-> Any))
+(define (measured-boundaries)
+  (define populated
+    `(app ,#'base:hash-set (app ,#'base:hasheqv (literal 0) (literal #t)) (app ,#'unsafe-bytes-length source) (literal #t)))
+  (define insert `(app ,#'base:hash-set entries ,(note-member 'held 0) (literal #t)))
+  (define starts (cluster-fold 'clusters populated 'entries insert))
+  (define omit
+    `(,#'base:if (app (local splits-appendix-pair?) source offset)
+      (app ,#'base:hash-remove kept offset) kept))
+  (define step
+    `(,#'base:let-values (((answer) (,#'base:let-values () ,omit))) (app ,#'base:values answer)))
+  (define recur `(app walk filtered (app ,#'base:hash-iterate-next table index)))
+  (define advance
+    `(,#'base:let-values ()
+      (,#'base:let-values (((filtered) ,step)) (,#'base:if ,(loop-next #f) ,recur filtered))))
+  (define iteration
+    `(,#'base:let-values (((offset) (app ,#'base:hash-iterate-key table index)))
+      (,#'base:if ,loop-ready ,advance kept)))
+  (define visit
+    `(,#'base:#%plain-lambda (kept index) (,#'base:let-values () (,#'base:if index ,iteration kept))))
+  (define filter
+    `(,#'base:let-values (((all) (,#'base:let-values (((original) found)) original)))
+      (,#'base:let-values (((table) found)) ,(sequence-guard 'check-in-hash-keys 'table)
+       (app (,#'base:letrec-values (((walk) ,visit)) walk) all (app ,#'base:hash-iterate-first table)))))
+  `(,#'base:#%plain-lambda (source clusters)
+    (,#'base:letrec-values
+     ((() (,#'base:begin (signature (:-internal found (Immutable-HashTable Integer Boolean))) (app ,#'base:values)))
+      ((found) ,starts)) ,filter)))
+
+(: association-edges (-> Symbol Any Any Any))
+(define (association-edges edges first last)
+  (define (has [pos : Any]) `(app ,#'base:hash-ref ,edges ,pos (literal #f)))
+  (conjunction (has first) (has last)))
+
+;;; Follow both cursor arguments through the tail of the fold and the final coverage test.
+(: association-runs (-> Any))
+(define (association-runs)
+  (define limit (note-member 'one 2))
+  (define extent `(app ,#'unsafe-bytes-length source))
+  (define (interval [first : Symbol] [last : Symbol] [cursor : Symbol] [end : Any] [edges : Any])
+    (define fits `(app ,#'base:<= ,last ,end))
+    (conjunction `(app ,#'base:= ,first ,cursor)
+      (conjunction `(app ,#'base:< ,first ,last) (if edges (conjunction fits edges) fits))))
+  (define base (interval 'a 'b 'position limit #f))
+  (define reading (interval 'c 'd 'offset extent (association-edges 'edges 'c 'd)))
+  (define advance
+    `(,#'base:let-values (((a) ,(note-member 'run 0)))
+      (,#'base:let-values (((b) ,(note-member 'run 1)))
+       (,#'base:let-values (((c) ,(note-member 'run 2)))
+        (,#'base:let-values (((d) ,(note-member 'run 3)))
+         ,(page-unless base "input.invalid-ruby-base-run: ruby base runs must partition the declared base in source order")
+         ,(page-unless reading "input.invalid-ruby-annotation-run: ruby annotation runs must partition the shaped annotation")
+         (app ,#'base:values b d))))))
+  (define steps (fold-items 'runs 'run '(position offset) (list (note-member 'one 1) '(literal 0)) advance))
+  (define finished (conjunction `(app ,#'base:= last ,limit) `(app ,#'base:= end ,extent)))
+  (define checked
+    `(,#'base:let-values (((edges) (app (local cluster-boundaries) source ,(note-member 'annotation 3))))
+      (,#'base:let-values (((last end) ,steps))
+       ,(page-unless finished "input.incomplete-ruby-runs: ruby runs must cover both base and annotation completely"))))
+  (define missing
+    (page-when `(app ,#'base:null? runs)
+      '(app (local fail-input) (literal "input.ruby-without-runs: ruby must contain at least one base-to-annotation run"))))
+  (define multi `(app ,#'base:not (app ,#'unsafe-fx= (app ,#'base:length runs) (literal 1))))
+  (define group
+    (page-when (conjunction `(app ,#'base:eq? kind (literal group)) multi)
+      '(app (local fail-input) (literal "input.group-ruby-run-count: group ruby has exactly one run"))))
+  `(,#'base:#%plain-lambda (one payload)
+    (,#'base:let-values (((kind) ,(note-member 'payload 0)))
+     (,#'base:let-values (((annotation) ,(note-member 'payload 1)))
+      (,#'base:let-values (((source) ,(note-member 'annotation 0)))
+       (,#'base:let-values (((runs) ,(note-member 'payload 2)))
+        ,(side-effect missing (side-effect group checked))))))))
+
+(: annotation-validation (-> Node Node Any))
+(define (annotation-validation ruby? marked?)
+  (define select
+    `(,#'base:if (app ,ruby? payload) (,#'base:let-values () ,(note-member 'payload 1))
+      (,#'base:if (app ,marked? payload) (,#'base:let-values () ,(note-member 'payload 0))
+       (,#'base:let-values () (literal #f)))))
+  (define read
+    `(app (local validate-clusters) (literal "the annotation")
+       ,(note-member 'annotation 0) ,(note-member 'annotation 2) ,(note-member 'annotation 3)))
+  `(,#'base:#%plain-lambda (item)
+    (,#'base:let-values (((payload) ,(note-member 'item 3)))
+     (,#'base:let-values (((annotation) ,select))
+      ,(page-when 'annotation read)
+      ,(page-when `(app ,ruby? payload) '(app (local validate-ruby-runs) item payload))))))
+
+(: paragraph-validation (-> Any))
+(define (paragraph-validation)
+  (define indent (note-member 'para 8))
+  (define invalid (disjunction `(app ,#'base:< ,indent (literal 0)) `(app ,#'base:>= ,indent ,(note-member 'para 4))))
+  (define failure
+    '(app (local fail-input) (literal "input.invalid-indent: first_line_indent must be non-negative and smaller than line_extent")))
+  `(,#'base:#%plain-lambda (para)
+    ,(page-when invalid failure)
+    (app (local validate-clusters) (literal "the paragraph")
+      ,(note-member 'para 0) ,(note-member 'para 2) ,(note-member 'para 3))
+    (app ,#'base:for-each (local validate-annotation) ,(note-member 'para 6))
+    (app (local validate-construct-shapes) para)
+    (app (local validate-nesting) para)
+    (app (local validate-break-boundaries) para)
+    (app (local validate-distinct-breaks) para)
+    (app (local validate-furiwake-splits) para) para))
+
+;;; A mono run must name one whole cluster after both endpoints have survived pair filtering.
+(: association-bases (-> Node Any))
+(define (association-bases ruby?)
+  (define match-span
+    (conjunction `(app ,#'base:= ,(note-member 'held 0) start) `(app ,#'base:= ,(note-member 'held 1) end)))
+  (define whole (cluster-fold (note-member 'para 3) '(literal #f) 'found `(,#'base:let-values () ,match-span) #t))
+  (define mono `(app ,#'base:eq? ,(note-member 'payload 0) (literal mono)))
+  (define missing (conjunction mono `(app ,#'base:not ,whole)))
+  (define fail
+    '(app (local fail-input) (literal "input.mono-ruby-run-shape: each mono-ruby run must cover exactly one shaped base cluster")))
+  (define body
+    `(,#'base:let-values (((start) ,(note-member 'run 0)))
+      (,#'base:let-values (((end) ,(note-member 'run 1)))
+       ,(page-unless (association-edges 'edges 'start 'end)
+                     "input.ruby-run-splits-cluster: ruby base runs must end at shaped-cluster boundaries")
+       ,(page-when missing fail))))
+  `(,#'base:#%plain-lambda (para one edges)
+    (,#'base:let-values (((payload) ,(note-member 'one 3)))
+     ,(page-unless `(app ,ruby? payload) "internal.invalid-ruby-payload")
+     ,(each-item (note-member 'payload 2) 'run body))))
+
+(: construct-bases (-> Any))
+(define (construct-bases)
+  (define boundaries `(app (local cluster-boundaries) ,(note-member 'para 0) ,(note-member 'para 3)))
+  (define first (note-member 'one 1))
+  (define last (note-member 'one 2))
+  (define nonempty (page-unless `(app ,#'base:< ,first ,last) "input.empty-construct: a construct range is empty"))
+  (define aligned (page-unless (association-edges 'boundaries first last)
+                               "input.construct-splits-cluster: construct endpoints must be shaped-cluster boundaries"))
+  (define ruby
+    `(,#'base:let-values (((kind) ,(note-member 'one 0)))
+      (,#'base:if (app ,#'base:equal? kind (literal ruby))
+       (,#'base:let-values () (app (local validate-ruby-bases) para one boundaries))
+       (,#'base:let-values () (app ,#'base:void)))))
+  `(,#'base:#%plain-lambda (para)
+    (,#'base:let-values (((boundaries) ,boundaries))
+     ,(each-item (note-member 'para 6) 'one nonempty #:after (list aligned ruby)))))
+
 (: construct-readers (-> Node Void))
 (define (construct-readers model)
   (define (record [name : Symbol] [fields : (Listof Symbol)])
@@ -1800,6 +1992,15 @@
   (define (verify [name : Symbol] [pattern : Any])
     (check model model-path (cdr (definition model name)) pattern))
   (define-values (_descriptor _missing missing?) (request-record model 'missing #f '() model-path))
+  (verify 'splits-appendix-pair? (pair-neighbors))
+  (verify 'cluster-boundaries (measured-boundaries))
+  (define-values (_ruby _build ruby?) (request-record model 'ruby-payload #f '(kind annotation runs) model-path))
+  (define-values (_mark _make marked?) (request-record model 'annotation-payload #f '(annotation subscript?) model-path))
+  (verify 'validate-annotation (annotation-validation ruby? marked?))
+  (verify 'validate-ruby-runs (association-runs))
+  (verify 'validate-ruby-bases (association-bases ruby?))
+  (verify 'validate-construct-shapes (construct-bases))
+  (verify 'validate-paragraph (paragraph-validation))
   (verify 'field-or-fail
           `(,#'base:#%plain-lambda (object name what)
             (,#'base:let-values (((found) (app (local field) object name)))

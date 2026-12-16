@@ -6225,6 +6225,102 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.reading_issue"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (source : List Char) (item : JsonDatum) (ok : rubyFields .spec source item = true) : readingIssue reader keys item = readingIssue .spec keys item"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (source : List.{0} Char) (item : Jlreq.Wire.JsonDatum) (ok : @Eq.{1} Bool (Jlreq.Wire.rubyFields Jlreq.Wire.SavedReader.spec source item) Bool.true), @Eq.{1} (Option.{0} String) (Jlreq.Wire.readingIssue reader keys item) (Jlreq.Wire.readingIssue Jlreq.Wire.SavedReader.spec keys item)"
+model = "Jlreq.Wire.readingIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reading_issue_witness"
+rust = "parse_construct"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.annotation_issue"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (document : Bool) (source : List Char) (item : JsonDatum) (ok : constructFields .spec document source item = true) : annotationIssue reader keys item = annotationIssue .spec keys item"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (document : Bool) (source : List.{0} Char) (item : Jlreq.Wire.JsonDatum) (ok : @Eq.{1} Bool (Jlreq.Wire.constructFields Jlreq.Wire.SavedReader.spec document source item) Bool.true), @Eq.{1} (Option.{0} String) (Jlreq.Wire.annotationIssue reader keys item) (Jlreq.Wire.annotationIssue Jlreq.Wire.SavedReader.spec keys item)"
+model = "Jlreq.Wire.annotationIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.annotation_issue_witness"
+rust = "parse_construct"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.base_issue"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (value item : JsonDatum) (ok : measuredSlices value = true) : baseIssue reader keys value item = baseIssue .spec keys value item"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (value item : Jlreq.Wire.JsonDatum) (ok : @Eq.{1} Bool (Jlreq.Wire.measuredSlices value) Bool.true), @Eq.{1} (Option.{0} String) (Jlreq.Wire.baseIssue reader keys value item) (Jlreq.Wire.baseIssue Jlreq.Wire.SavedReader.spec keys value item)"
+model = "Jlreq.Wire.baseIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.base_issue_witness"
+rust = "validate_construct"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.construct_domain"
+module = "Jlreq.Wire.Paragraph"
+statement = "(style : SavedCheck) (document : Bool) (value kept : JsonDatum) (ok : paragraphFields .spec style document value = .ok kept) : constructDomain document kept = true"
+type = "∀ (style : Jlreq.Wire.SavedCheck) (document : Bool) (value kept : Jlreq.Wire.JsonDatum) (ok : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.JsonDatum) (Jlreq.Wire.paragraphFields Jlreq.Wire.SavedReader.spec style document value) (@Except.ok.{0, 0} String Jlreq.Wire.JsonDatum kept)), @Eq.{1} Bool (Jlreq.Wire.constructDomain document kept) Bool.true"
+model = "Jlreq.Wire.constructDomain"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.construct_domain_witness"
+rust = "validate_construct"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.construct_issue"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (document : Bool) (value : JsonDatum) (valid : constructDomain document value = true) : constructIssue reader keys value = constructIssue .spec keys value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (document : Bool) (value : Jlreq.Wire.JsonDatum) (valid : @Eq.{1} Bool (Jlreq.Wire.constructDomain document value) Bool.true), @Eq.{1} (Option.{0} String) (Jlreq.Wire.constructIssue reader keys value) (Jlreq.Wire.constructIssue Jlreq.Wire.SavedReader.spec keys value)"
+model = "Jlreq.Wire.constructIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.construct_issue_witness"
+rust = "parse_request"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.assigned_domain"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (left right : StyledContent) (agree : ∀ n id request, assignedDomain request → left (blockStyles .spec request) n id request = right (blockStyles .spec request) n id request) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : assignedRun reader left chunks = assignedRun .spec right parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (left right : Jlreq.Wire.StyledContent) (agree : ∀ (n : Nat) (id : String) (request : Jlreq.Wire.BlockRequest), Jlreq.Wire.assignedDomain request → @Eq.{1} (Sum.{0, 0} String String) (left (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) n id request) (right (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) n id request)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.assignedRun reader left chunks) (Jlreq.Wire.assignedRun Jlreq.Wire.SavedReader.spec right parts)"
+model = "Jlreq.Wire.assignedDomain"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.assigned_domain_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.construct_run"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : constructRun reader keys next chunks = constructRun .spec keys next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (next : Jlreq.Wire.StyledContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.constructRun reader keys next chunks) (Jlreq.Wire.constructRun Jlreq.Wire.SavedReader.spec keys next parts)"
+model = "Jlreq.Wire.constructRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.construct_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.construct_pairs"
+module = "Jlreq.Wire.Paragraph"
+statement = "(keys : List (Nat × Nat)) (next : StyledContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (constructRun .rust keys next r) (constructRun .haskell keys next h) (constructRun .ocaml keys next o) (constructRun .racket keys next k)"
+type = "∀ (keys : List.{0} (Prod.{0, 0} Nat Nat)) (next : Jlreq.Wire.StyledContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.constructRun Jlreq.Wire.SavedReader.rust keys next r) (Jlreq.Wire.constructRun Jlreq.Wire.SavedReader.haskell keys next h) (Jlreq.Wire.constructRun Jlreq.Wire.SavedReader.ocaml keys next o) (Jlreq.Wire.constructRun Jlreq.Wire.SavedReader.racket keys next k)"
+model = "Jlreq.Wire.constructRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.construct_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

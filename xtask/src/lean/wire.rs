@@ -101,6 +101,14 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn paragraph_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("reading_issue", "parse_construct"),
+        ("annotation_issue", "parse_construct"),
+        ("base_issue", "validate_construct"),
+        ("construct_domain", "validate_construct"),
+        ("construct_issue", "parse_request"),
+        ("assigned_domain", "run_stream"),
+        ("construct_run", "run_stream"),
+        ("construct_pairs", "run_stream"),
         ("cluster_piece", "validate_clusters"),
         ("key_pieces", "validate_clusters"),
         ("effective_frame", "parse_shaped_text"),
@@ -3857,6 +3865,74 @@ impl Construct {
     }
 
     #[must_use]
+    pub const fn tate_chu_yoko(range: Range<usize>) -> Self {
+        Self {
+            kind: ConstructKind::TateChuYoko(range),
+        }
+    }
+
+    #[must_use]
+    pub const fn emphasis_dots(range: Range<usize>, mark: char) -> Self {
+        Self {
+            kind: ConstructKind::Emphasis { range, mark },
+        }
+    }
+
+    #[must_use]
+    pub const fn warichu(range: Range<usize>) -> Self {
+        Self {
+            kind: ConstructKind::Warichu(range),
+        }
+    }
+
+    #[must_use]
+    pub const fn furiwake(range: Range<usize>, columns: u16, line_gap: BlockExtent) -> Self {
+        Self {
+            kind: ConstructKind::Furiwake {
+                range,
+                columns,
+                line_gap,
+            },
+        }
+    }
+
+    #[must_use]
+    pub const fn jidori(range: Range<usize>, cells: u16) -> Self {
+        Self {
+            kind: ConstructKind::Jidori { range, cells },
+        }
+    }
+
+    #[must_use]
+    pub const fn reference_mark(range: Range<usize>, mark: ShapedText) -> Self {
+        Self {
+            kind: ConstructKind::ReferenceMark { range, mark },
+        }
+    }
+
+    #[must_use]
+    pub const fn script_at(
+        range: Range<usize>,
+        annotation: ShapedText,
+        position: ScriptPosition,
+    ) -> Self {
+        Self {
+            kind: ConstructKind::Script {
+                range,
+                annotation,
+                position,
+            },
+        }
+    }
+
+    #[must_use]
+    pub const fn formula(range: Range<usize>) -> Self {
+        Self {
+            kind: ConstructKind::Formula(range),
+        }
+    }
+
+    #[must_use]
     pub fn range(&self) -> Range<usize> {
         match &self.kind {
             ConstructKind::Ruby(ruby) => ruby.base(),
@@ -5831,7 +5907,29 @@ fn covers_multiple_keys(piece: &str) -> bool {
     characters.next().is_some() || !spec::is_pair(first, second)
 }"#;
 
-const CLUSTER_OVERRIDES: &str = r"impl Cluster {
+const CLUSTER_OVERRIDES: &str = r"impl ShapedText {
+    #[must_use]
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    #[must_use]
+    pub const fn size(&self) -> Size {
+        self.size
+    }
+
+    #[must_use]
+    pub const fn frame(&self) -> Frame {
+        self.frame
+    }
+
+    #[must_use]
+    pub fn clusters(&self) -> &[Cluster] {
+        &self.clusters
+    }
+}
+
+impl Cluster {
     #[must_use]
     pub const fn new(range: Range<usize>, advance: InlineExtent) -> Self {
         Self {
@@ -5960,6 +6058,66 @@ def textEdge (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatu
   let spans := inputSpans value
   layoutEdge reader keys (keyPieces chars spans) spans (String.ofList chars).utf8ByteSize"#;
 
+const CONSTRUCT_ISSUES: &str = r#"def runIntervals (construct : JsonDatum) : List ((Nat × Nat) × (Nat × Nat)) :=
+  (inputItems construct "runs").map fun run =>
+    ((notePair (noteField "base" run)).getD (0,0),(notePair (noteField "annotation" run)).getD (0,0))
+
+def readingIssue (reader : SavedReader) (keys : List (Nat × Nat)) (item : JsonDatum) : Option String :=
+  let base := noteInterval item
+  let annotation := noteField "annotation" item
+  let grouped := ruleString (noteField "ruby_kind" item) == some "group"
+  let extent := (String.ofList (inputChars annotation)).utf8ByteSize
+  rubyAssociations reader grouped base.1 base.2 extent (textEdge reader keys annotation) (runIntervals item)
+
+def annotationIssue (reader : SavedReader) (keys : List (Nat × Nat)) (item : JsonDatum) : Option String :=
+  let measured := keyIssue reader keys (noteField "annotation" item)
+  match ruleString (noteField "kind" item) with
+  | some "ruby" => measured.orElse fun _ => readingIssue reader keys item
+  | some "script" | some "reference-mark" => measured
+  | _ => none
+
+def baseIssue (reader : SavedReader) (keys : List (Nat × Nat)) (value item : JsonDatum) : Option String :=
+  let edges := textEdge reader keys value
+  let span := noteInterval item
+  let mono := ruleString (noteField "ruby_kind" item) == some "mono"
+  let size := (String.ofList (inputChars value)).utf8ByteSize
+  if !(edges span.1 && edges span.2) then
+    some "input.construct-splits-cluster: construct endpoints must be shaped-cluster boundaries"
+  else if ruleString (noteField "kind" item) == some "ruby" then
+    (runIntervals item).findSome? (rubyBaseError reader mono edges (inputSpans value) size)
+  else none
+
+def constructItems (value : JsonDatum) : List JsonDatum :=
+  inputItems value "constructs"
+
+def constructDomain (document : Bool) (value : JsonDatum) : Bool :=
+  measuredSlices value && (constructItems value).all (constructFields .spec document (inputChars value))
+
+def constructIssue (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) : Option String :=
+  let items := constructItems value
+  (keyIssue reader keys value).orElse fun _ =>
+    (items.findSome? (annotationIssue reader keys)).orElse fun _ =>
+      items.findSome? (baseIssue reader keys value)
+
+def assignedDomain : BlockRequest → Prop
+  | .paragraph value => ∃ source, wireDomain source = true ∧
+    paragraphFields .spec (readStyle .spec) false source = .ok value
+  | .document request frame blocks => wireDomain request = true ∧ readFrame .spec request = .ok frame ∧
+    readBlocks .spec (paragraphFields .spec (readStyle .spec) true) frame frame.blocks = .ok blocks
+
+def standaloneChecks (reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledContent) : StyledContent :=
+  fun settings line id request =>
+    match request with
+    | .document .. => next settings line id request
+    | .paragraph value =>
+      match constructIssue reader keys value with
+      | some reason => .inl reason
+      | none => next settings line id request
+
+def constructRun (reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledContent) :
+    List (List UInt8) → Transcript :=
+  assignedRun reader (standaloneChecks reader keys next)"#;
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     primitives(
         required(
@@ -5982,7 +6140,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     profile_rows(tree, &paragraph, production)?;
     paragraph.check(STYLE_INPUT)?;
     paragraph.check(STYLE_VALUES)?;
-    paragraph.check(CLUSTER_KEYS)
+    paragraph.check(CLUSTER_KEYS)?;
+    paragraph.check(CONSTRUCT_ISSUES)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

@@ -1339,7 +1339,9 @@ module Reader = struct
       | Label_edge of Path.t * string
       | Default_value of form * form
       | Field_title of form * form
-      | Cluster_title of form
+      | Indexed_title of string * form
+      | Named_closure of (Asttypes.arg_label * form) list * form
+      | Named_call of string * (Asttypes.arg_label * form) list
       | Column_limit of form * form * bool option ref
       | Negation of form * bool option ref
       | Recursion of string * form list * form * form
@@ -1587,12 +1589,25 @@ module Reader = struct
       | Default_value (arg,fallback),Texp_apply ({exp_desc=Texp_ident (path,_,_);_},
           [(Nolabel,Arg item);(Labelled "default",Arg initial)]) when resolved path ["Stdlib";"Option";"value"] ->
           visit arg item; visit fallback initial
-      | Cluster_title ordinal,_ ->
+      | Named_closure (params,expression),Texp_function (actuals,Tfunction_body body) ->
+          check (List.length params = List.length actuals);
+          let add scope (label,pattern) parameter =
+            match parameter.fp_kind with
+            | Tparam_pat item when label = parameter.fp_arg_label -> bind ctx scope pattern item
+            | _ -> refuse "unexpected labeled parameter" in
+          read ctx (List.fold_left2 add env params actuals) expression body
+      | Named_call (key,items),Texp_apply (callee,args) ->
+          same env key callee;
+          check (List.length items = List.length args);
+          List.iter2 (fun (label,item) -> function
+            | actual_label,Arg value when actual_label = label -> visit item value
+            | _ -> refuse "unexpected labeled argument") items args
+      | Indexed_title (message,ordinal),_ ->
           (match application ["Stdlib";"Printf";"sprintf"] actual with
           | [{exp_desc=Texp_construct (_,ctor,[fmt;literal]);_};arg] when ctor.cstr_name = "Format" ->
-              check (constant_string literal = "cluster %d" && format_text fmt = "cluster %d");
+              check (constant_string literal = message && format_text fmt = message);
               visit ordinal arg
-          | _ -> refuse "reader cluster title differs")
+          | _ -> refuse "reader indexed title differs")
       | Field_title (kind,key),_ ->
           (match application ["Stdlib";"Printf";"sprintf"] actual with
           | [{exp_desc=Texp_construct (_,ctor,[fmt;literal]);_};a;b] when ctor.cstr_name = "Format" ->
@@ -3264,7 +3279,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let edge pos = Exposed (exported utf8 "is_boundary",[source;pos]) in
       let fail test args = when_ test (Syntax_error (ordinal :: args)) in
       let override = Cases (item "size_override",[
-        case (some size) (Local ("check_size",[Cluster_title ordinal;size]));case none unit]) in
+        case (some size) (Local ("check_size",[Indexed_title ("cluster %d",ordinal);size]));case none unit]) in
       let visit = List.fold_right ( >> ) [
         fail (binary "<>" start offset) [start;offset];
         fail (binary "<=" stop start) [];fail (binary ">" stop length) [stop;length];
@@ -3278,6 +3293,149 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       verify "check_measurements" (Closure ([text],valid >> (Local ("check_size",[Text "the text";shaped "size"]) >> bounds)));
       let keys = Standard (["Array";"iter"],[Local ("check_indivisible",[text]);clusters]) in
       verify "check" (Closure ([text],Local ("check_measurements",[text]) >> keys))
+
+    (** A pair crossing an otherwise valid cluster start still belongs to one layout item. *)
+    let association_boundaries verify =
+      let text = Name "text" and offset = Name "offset" and what = Name "what" in
+      let field key = Project (model_path "shaped_text",key,text) in
+      let source = field "source" and cluster = Name "cluster" in
+      let absent = Standard (["not"],[Exposed (exported utf8 "is_boundary",[source;offset])]) in
+      verify "check_boundary" (Closure ([text;what;offset],when_ absent (Syntax_error [what;offset])));
+      let start = Project (model_path "cluster","first",cluster) in
+      let begins = Standard (["Array";"exists"],[Closure ([cluster],eq start offset);field "clusters"]) in
+      let either = binary "||" in
+      let possible = either (eq offset (Number 0)) (either (eq offset (string_length source)) begins) in
+      let before = Name "before" and after = Name "after" and first = Name "first" and second = Name "second" in
+      let width = Name "width" and code = Name "code" in
+      let args = [Nolabel,Tuple [before;after];Labelled "offset",first;Labelled "code",code;Labelled "width",width] in
+      let left = choose (eq (plus first width) offset) (some code) before in
+      let right = choose (eq first offset) (some code) after in
+      let scan = Exposed (exported utf8 "fold",[Named_closure (args,Pair (left,right));Pair (none,none);source]) in
+      let pair = Exposed (exported (page_module "Spec") "is_pair",[first;second]) in
+      let listed = Cases (Pair (before,after),[case (Tuple [some first;some second]) pair;case Any falsehood]) in
+      let allowed = both (Name "starts_cluster") (Standard (["not"],[listed])) in
+      let body = Let ("starts_cluster",possible,Unpack (Tuple [before;after],scan,allowed)) in
+      verify "cluster_boundary" (Closure ([text;offset],body))
+
+    let association_parameters =
+      [Labelled "first",Name "first";Labelled "last",Name "last";Nolabel,Name "ruby_kind";
+       Nolabel,Name "annotation";Nolabel,Name "runs"]
+
+    (** Check the independent base and reading cursors against their respective byte limits. *)
+    let association_runs verify =
+      let first = Name "first" and last = Name "last" and annotation = Name "annotation" in
+      let reading = Name "reading" and runs = Name "runs" and kind = Name "ruby_kind" in
+      let different = binary "<>" and either = binary "||" in
+      let missing = page_failure (eq runs empty)
+        "input.ruby-without-runs: ruby must contain at least one base-to-annotation run" in
+      let group = eq kind (Label_edge (construct_path "ruby_kind","Group")) in
+      let count = different (Standard (["List";"length"],[runs])) (Number 1) in
+      let single = page_failure (both group count) "input.group-ruby-run-count: group ruby has exactly one run" in
+      let a = Name "base_first" and b = Name "base_last" and c = Name "mark_first" and d = Name "mark_last" in
+      let base = Name "base_cursor" and mark = Name "mark_cursor" in
+      let get x = Standard (["!"],[x]) in
+      let edge pos = Local ("cluster_boundary",[annotation;pos]) in
+      let boundaries = Standard (["not"],[both (edge c) (edge d)]) in
+      let uncovered = either (different a (get base)) (either (binary "<=" b a) (binary ">" b last)) in
+      let gap = either (different c (get mark)) (either (binary "<=" d c) (either (binary ">" d reading) boundaries)) in
+      let body = page_failure uncovered
+        "input.invalid-ruby-base-run: ruby base runs must partition the declared base in source order" in
+      let caption = page_failure gap
+        "input.invalid-ruby-annotation-run: ruby annotation runs must partition the shaped annotation" in
+      let step = body >> (caption >> (binary ":=" base b >> binary ":=" mark d)) in
+      let run = Name "run" in
+      let field key = Project (construct_path "ruby_run",key,run) in
+      let advance = Unpack (Tuple [a;b],field "run_base",Unpack (Tuple [c;d],field "run_annotation",step)) in
+      let visit = Standard (["List";"iter"],[Closure ([run],advance);runs]) in
+      let final = page_failure (either (different (get base) last) (different (get mark) reading))
+        "input.incomplete-ruby-runs: ruby runs must cover both base and annotation completely" in
+      let cursors = Together (["base_cursor",Standard (["ref"],[first]);"mark_cursor",Standard (["ref"],[Number 0])],
+                              visit >> final) in
+      let extent = string_length (Project (model_path "shaped_text","source",annotation)) in
+      verify "check_ruby_runs" (Named_closure (association_parameters,missing >> (single >> Let ("reading",extent,cursors))))
+
+    let construct_part key = Project (construct_path "t",key,Name "construct")
+    let payload_record kind fields = Tag (kind,[Record_pattern (payload_path kind,fields)])
+
+    (** Every reading is checked before any base and a mono run must match both ends of one cluster. *)
+    let annotation_checks verify =
+      let text = Name "text" and item = Name "construct" and runs = Name "runs" in
+      let annotation = Name "annotation" and kind = Name "ruby_kind" in
+      let first = Name "first" and last = Name "last" in
+      let measured = Exposed (exported (page_module "Normalize") "check",[annotation]) in
+      let ruby = payload_record "Ruby" ["annotation",annotation;"ruby_kind",kind;"runs",runs] in
+      let other name = payload_record name ["annotation",annotation] in
+      let shared = Shared_patterns ("annotation",[other "Reference_mark";other "Script"]) in
+      let rest = Patterns [Tag ("Emphasis_dots",[Any]);Tag ("Tate_chu_yoko",[]);Tag ("Warichu",[]);
+                  Tag ("Formula",[]);Tag ("Furiwake",[Any]);Tag ("Jidori",[Any])] in
+      let inspect = measured >> Named_call ("check_ruby_runs",association_parameters) in
+      let range = Unpack (Tuple [first;last],construct_part "range",inspect) in
+      let choices = Cases (construct_part "kind",[case ruby range;case shared measured;case rest unit]) in
+      verify "check_annotation" (Closure ([item],choices));
+      let run = Name "run" and tag = Name "kind" in
+      let base = Project (construct_path "ruby_run","run_base",run) in
+      let edge x = Local ("cluster_boundary",[text;x]) in
+      let invert condition = Standard (["not"],[condition]) in
+      let aligned = page_failure (invert (both (edge first) (edge last)))
+        "input.ruby-run-splits-cluster: ruby base runs must end at shaped-cluster boundaries" in
+      let mono = eq tag (Label_edge (construct_path "ruby_kind","Mono")) in
+      let cluster = Name "cluster" in
+      let field name = Project (model_path "cluster",name,cluster) in
+      let matches = Closure ([cluster],both (eq (field "first") first) (eq (field "last") last)) in
+      let complete = Standard (["Array";"exists"],[matches;Project (model_path "shaped_text","clusters",text)]) in
+      let single = page_failure (both mono (invert complete))
+        "input.mono-ruby-run-shape: each mono-ruby run must cover exactly one shaped base cluster" in
+      verify "check_ruby_base" (Closure ([text;tag;run],Unpack (Tuple [first;last],base,aligned >> single)))
+
+    (** The second traversal checks individual bases before comparing any pair for a crossing. *)
+    let shape_checks verify =
+      let text = Name "text" and items = Name "constructs" and item = Name "construct" in
+      let first = Name "first" and last = Name "last" and ordinal = Name "ordinal" in
+      let length = Name "length" and runs = Name "runs" and kind = Name "ruby_kind" in
+      let columns = Name "columns" and gap = Name "line_gap" and cells = Name "cells" in
+      let furiwake = payload_record "Furiwake" ["columns",columns;"line_gap",gap] in
+      let counts = when_ (less columns (Number 1)) (Syntax_error [ordinal;columns]) >>
+        when_ (less gap (Number 0)) (Syntax_error [ordinal;gap]) in
+      let valid = when_ (less cells (Number 1)) (Syntax_error [ordinal;cells]) in
+      let ruby = payload_record "Ruby" ["ruby_kind",kind;"runs",runs] in
+      let bases = Standard (["List";"iter"],[Local ("check_ruby_base",[text;kind]);runs]) in
+      let rest = Patterns [Tag ("Reference_mark",[Any]);Tag ("Script",[Any]);Tag ("Emphasis_dots",[Any]);
+                  Tag ("Tate_chu_yoko",[]);Tag ("Warichu",[]);Tag ("Formula",[])] in
+      let payload = Cases (construct_part "kind",[case furiwake counts;
+        case (payload_record "Jidori" ["cells",cells]) valid;case ruby bases;case rest unit]) in
+      let either = binary "||" in
+      let outside = either (binary ">=" first last) (binary ">" last length) in
+      let location name pos = Local ("check_boundary",[text;Indexed_title ("construct %d's " ^ name,ordinal);pos]) in
+      let edge pos = Local ("cluster_boundary",[text;pos]) in
+      let splits = Standard (["not"],[both (edge first) (edge last)]) in
+      let check = List.fold_right ( >> ) [
+        when_ outside (Syntax_error [ordinal;first;last;length]);location "start" first;location "end" last;
+        page_failure splits "input.construct-splits-cluster: construct endpoints must be shaped-cluster boundaries"] payload in
+      let visit body = Standard (["Array";"iteri"],[
+        Closure ([ordinal;item],Unpack (Tuple [first;last],construct_part "range",body));items]) in
+      let index = Name "other_ordinal" and other = Name "other" in
+      let a = Name "other_first" and b = Name "other_last" in
+      let overlap i j k l = both (less i j) (both (less j k) (less k l)) in
+      let crosses = either (overlap first a last b) (overlap a first b last) in
+      let reject = page_failure (Name "crosses")
+        "input.crossing-constructs: inline construct ranges may nest or be disjoint, but may not cross" in
+      let compare = Unpack (Tuple [a;b],Project (construct_path "t","range",other),Let ("crosses",crosses,reject)) in
+      let inner = Closure ([index;other],when_ (binary ">" index ordinal) compare) in
+      let nesting = visit (Standard (["Array";"iteri"],[inner;items])) in
+      let size = string_length (Project (model_path "shaped_text","source",text)) in
+      let annotations = Standard (["Array";"iter"],[Name "check_annotation";items]) in
+      verify "check_constructs" (Closure ([text;items],annotations >> Let ("length",size,visit check >> nesting)))
+
+    let association_checks ctx =
+      let info = annotation (page_module "Paragraph") "engines/ocaml/lib/paragraph.ml" in
+      let definitions = native_bindings info in
+      let names = ["check_boundary";"cluster_boundary";"check_ruby_runs";"check_annotation";"check_ruby_base"] in
+      let env = ("fail",diagnostic_helper info definitions) :: bindings_for definitions names in
+      let verify = inspect {ctx with datum = construct_path "kind"} env definitions in
+      association_boundaries verify;
+      association_runs verify;
+      annotation_checks verify;
+      shape_checks verify
 
     let style_values ctx =
       let info = annotation (page_module "Style") "engines/ocaml/lib/style.ml" in
@@ -3329,6 +3487,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       break_reader ctx env definitions;
       tab_stop_reader ctx env definitions;
       normalization ctx;
+      association_checks ctx;
       style_values ctx;
       style_reader ctx env definitions;
       verify "construct_of_json" [Name "value"] construct_body;

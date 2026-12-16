@@ -1487,4 +1487,315 @@ private theorem tone_edge :
     textEdge .spec [(741,745)] toneInput 2 = false ∧ textEdge .spec [(745,741)] toneInput 2 = true := by
   decide +kernel
 
+/-- A run carries absolute base offsets and local reading offsets, in that order. -/
+def runIntervals (construct : JsonDatum) : List ((Nat × Nat) × (Nat × Nat)) :=
+  (inputItems construct "runs").map fun run =>
+    ((notePair (noteField "base" run)).getD (0,0),(notePair (noteField "annotation" run)).getD (0,0))
+
+/-- Use each annotation's own extent and cluster edges after successful measurement. -/
+def readingIssue (reader : SavedReader) (keys : List (Nat × Nat)) (item : JsonDatum) : Option String :=
+  let base := noteInterval item
+  let annotation := noteField "annotation" item
+  let grouped := ruleString (noteField "ruby_kind" item) == some "group"
+  let extent := (String.ofList (inputChars annotation)).utf8ByteSize
+  rubyAssociations reader grouped base.1 base.2 extent (textEdge reader keys annotation) (runIntervals item)
+
+/-- The selected ruby fields supply the run list and the two distinct terminal offsets. -/
+theorem reading_issue (reader : SavedReader) (keys : List (Nat × Nat)) (source : List Char)
+    (item : JsonDatum) (ok : rubyFields .spec source item = true) :
+    readingIssue reader keys item = readingIssue .spec keys item := by
+  simp only [rubyFields,annotationFields,Bool.and_eq_true] at ok
+  simp only [readingIssue,text_edge reader keys _ ok.1.2.2,ruby_associations reader]
+
+/-- Two base bytes follow an unannotated prefix and share a single reading byte. -/
+private def sharedRuby : JsonDatum :=
+  .object [("kind".toList,.text "ruby".toList),("range".toList,.array [.number 1,.number 3]),
+    ("ruby_kind".toList,.text "mono".toList),("annotation".toList,.object [
+      ("source".toList,.text ['x']),("size".toList,.object [("inline".toList,.number 4),("block".toList,.number 4)]),
+      ("frame".toList,.text "full-em".toList),("clusters".toList,.array [
+        .object [("range".toList,.array [.number 0,.number 1]),("advance".toList,.number 4)]])]),
+    ("runs".toList,.array [.object [("base".toList,.array [.number 1,.number 3]),
+      ("annotation".toList,.array [.number 0,.number 1])]])]
+
+/-- The reading partition is complete even when the mono rule will fail later. -/
+private theorem reading_issue_witness :
+    readingIssue .ocaml [] sharedRuby = readingIssue .spec [] sharedRuby :=
+  reading_issue .ocaml _ ['a','b','c'] _ (by decide +kernel)
+
+/-- Scripts and reference marks need measured keys but no ruby runs. -/
+def annotationIssue (reader : SavedReader) (keys : List (Nat × Nat)) (item : JsonDatum) : Option String :=
+  let measured := keyIssue reader keys (noteField "annotation" item)
+  match ruleString (noteField "kind" item) with
+  | some "ruby" => measured.orElse fun _ => readingIssue reader keys item
+  | some "script" | some "reference-mark" => measured
+  | _ => none
+
+/-- Field checks determine exactly which auxiliary text is measured for a construct. -/
+theorem annotation_issue (reader : SavedReader) (keys : List (Nat × Nat)) (document : Bool)
+    (source : List Char) (item : JsonDatum) (ok : constructFields .spec document source item = true) :
+    annotationIssue reader keys item = annotationIssue .spec keys item := by
+  have fields := (Bool.and_eq_true_iff.mp ok).2
+  unfold annotationIssue
+  split
+  · rename_i ruby
+    rw [ruby] at fields
+    change rubyFields .spec source item = true at fields
+    rw [reading_issue reader keys source item fields]
+    simp only [rubyFields,annotationFields,Bool.and_eq_true] at fields
+    rw [key_issue reader keys _ fields.1.2.2]
+  all_goals try rfl
+  all_goals
+    rename_i kind
+    rw [kind] at fields
+    simp only [constructPayload,annotationFields,Bool.and_eq_true] at fields
+    exact key_issue reader keys _ fields.2.2
+
+/-- A complete reading may cover a base beginning after the first scalar. -/
+private theorem annotation_issue_witness :
+    annotationIssue .haskell [] sharedRuby = annotationIssue .spec [] sharedRuby :=
+  annotation_issue .haskell _ true ['a','b','c'] _ (by decide +kernel)
+
+/-- Check construct endpoints and then the shape of each ruby base. -/
+def baseIssue (reader : SavedReader) (keys : List (Nat × Nat)) (value item : JsonDatum) : Option String :=
+  let edges := textEdge reader keys value
+  let span := noteInterval item
+  let mono := ruleString (noteField "ruby_kind" item) == some "mono"
+  let size := (String.ofList (inputChars value)).utf8ByteSize
+  if !(edges span.1 && edges span.2) then
+    some "input.construct-splits-cluster: construct endpoints must be shaped-cluster boundaries"
+  else if ruleString (noteField "kind" item) == some "ruby" then
+    (runIntervals item).findSome? (rubyBaseError reader mono edges (inputSpans value) size)
+  else none
+
+/-- Use the measured paragraph partition for every run, including a mono run spanning two clusters. -/
+theorem base_issue (reader : SavedReader) (keys : List (Nat × Nat)) (value item : JsonDatum)
+    (ok : measuredSlices value = true) :
+    baseIssue reader keys value item = baseIssue .spec keys value item := by
+  simp only [baseIssue,text_edge reader _ _ ok,ruby_bases reader _ _ (haskellEdges (inputChars value)) _ _ _ (input_spans _ ok).1]
+
+/-- Three separate measured clusters make the two-byte base invalid for mono ruby. -/
+private def threeClusters (items : List JsonDatum) : JsonDatum :=
+  .object [("source".toList,.text ['a','b','c']),("frame".toList,.text "full-em".toList),
+    ("size".toList,.object [("inline".toList,.number 8),("block".toList,.number 8)]),
+    ("clusters".toList,.array [
+      .object [("range".toList,.array [.number 0,.number 1]),("advance".toList,.number 8)],
+      .object [("range".toList,.array [.number 1,.number 2]),("advance".toList,.number 8)],
+      .object [("range".toList,.array [.number 2,.number 3]),("advance".toList,.number 8)]]),
+    ("line_extent".toList,.number 24),("constructs".toList,.array items)]
+
+/-- The Rust ordinal test gives the same answer as exact interval membership. -/
+private theorem base_issue_witness :
+    baseIssue .rust [] (threeClusters [sharedRuby]) sharedRuby =
+      baseIssue .spec [] (threeClusters [sharedRuby]) sharedRuby :=
+  base_issue .rust _ _ _ (by decide +kernel)
+
+/-- Recover the original list supplied to the paragraph builder. -/
+def constructItems (value : JsonDatum) : List JsonDatum :=
+  inputItems value "constructs"
+
+/-- The paragraph and each construct have passed their separate field checks. -/
+def constructDomain (document : Bool) (value : JsonDatum) : Bool :=
+  measuredSlices value && (constructItems value).all (constructFields .spec document (inputChars value))
+
+/-- A successful scan supplies each premise at its actual position in the check list. -/
+private theorem checked_position (checks : List Bool) (valid : earliest checks = none)
+    (test : Bool) (member : test ∈ checks) : test = true := by
+  induction checks with
+  | nil => contradiction
+  | cons h tail ih =>
+    cases h
+    · contradiction
+    rw [List.mem_cons] at member
+    exact member.elim id (ih (by simpa [earliest] using valid))
+
+/-- Optional arrays are either absent or entirely valid, including their last element. -/
+private theorem checked_items (key : String) (value : JsonDatum) (test : SavedCheck)
+    (ok : inputOverride (savedItems test) value key = true) :
+    (inputItems value key).all test = true := by
+  unfold inputOverride at ok
+  unfold inputItems noteField
+  cases h : noteMember key value with
+  | none => rfl
+  | some item =>
+    rw [h] at ok
+    cases item <;> try contradiction
+    exact ok
+
+/-- A successful paragraph decoder suffices for both ordered construct passes. -/
+theorem construct_domain (style : SavedCheck) (document : Bool) (value kept : JsonDatum)
+    (ok : paragraphFields .spec style document value = .ok kept) :
+    constructDomain document kept = true := by
+  unfold paragraphFields measuredCheck optionResult at ok
+  split at ok
+  · rename_i measured
+    split at ok
+    · rename_i optional
+      cases ok
+      simp only [measuredIssue,measured_priority] at measured
+      apply Bool.and_eq_true_iff.mpr
+      constructor
+      · apply checked_position _ measured
+        simp [measuredSlices]
+      · have valid := checked_position _ optional
+          (inputOverride (constructArray .spec document (inputChars value)) value "constructs")
+          (by simp [optionChecks])
+        have same : constructArray .spec document (inputChars value) =
+            savedItems (constructFields .spec document (inputChars value)) := by
+          funext item
+          cases item <;> rfl
+        rw [same] at valid
+        exact checked_items _ _ _ valid
+    · contradiction
+  · contradiction
+
+/-- A well-formed mono run reaches the builder even though its base spans two clusters. -/
+private theorem construct_domain_witness : constructDomain true (threeClusters [sharedRuby]) = true :=
+  construct_domain (readStyle .spec) true (threeClusters [sharedRuby]) _ (by rfl)
+
+/-- The first failure is invariant under replacement by a check agreeing on all visited items. -/
+private theorem first_issue (items : List JsonDatum) (left right : JsonDatum → Option String)
+    (agree : ∀ item ∈ items, left item = right item) :
+    items.findSome? left = items.findSome? right := by
+  induction items with
+  | nil => rfl
+  | cons item tail ih =>
+    have same := agree item (by simp)
+    have later := ih (fun value h => agree value (List.mem_cons_of_mem _ h))
+    simp only [List.findSome?_cons,same,later]
+
+/-- Check keys first, all annotations second, and all bases last. -/
+def constructIssue (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) : Option String :=
+  let items := constructItems value
+  (keyIssue reader keys value).orElse fun _ =>
+    (items.findSome? (annotationIssue reader keys)).orElse fun _ =>
+      items.findSome? (baseIssue reader keys value)
+
+/-- A later annotation error precedes even the first invalid base in each implementation. -/
+theorem construct_issue (reader : SavedReader) (keys : List (Nat × Nat)) (document : Bool) (value : JsonDatum)
+    (valid : constructDomain document value = true) :
+    constructIssue reader keys value = constructIssue .spec keys value := by
+  obtain ⟨measured,fields⟩ := Bool.and_eq_true_iff.mp valid
+  have annotations := first_issue (constructItems value) (annotationIssue reader keys) (annotationIssue .spec keys)
+    (fun item h => annotation_issue reader keys document _ item (List.all_eq_true.mp fields item h))
+  have bases := funext (fun item => base_issue reader keys value item measured)
+  simp only [constructIssue,key_issue reader _ _ measured,annotations,bases]
+
+/-- A single run passes the association checks and fails the mono check. -/
+private theorem construct_issue_witness :
+    constructIssue .racket [] (threeClusters [sharedRuby]) = constructIssue .spec [] (threeClusters [sharedRuby]) :=
+  construct_issue .racket _ true _ (by decide +kernel)
+
+/-- The second annotation is valid measured text with an empty run list. -/
+private def noRuns : JsonDatum :=
+  .object [("kind".toList,.text "ruby".toList),("range".toList,.array [.number 0,.number 1]),
+    ("ruby_kind".toList,.text "group".toList),("annotation".toList,emptyAnnotation),("runs".toList,.array [])]
+
+/-- Checking each base immediately after its reading would reverse the second diagnostic. -/
+private theorem annotation_before_base :
+    constructDomain true (threeClusters [sharedRuby,noRuns]) = true ∧
+    constructIssue .spec [] (threeClusters [sharedRuby]) = some (rubyMessage 6) ∧
+    constructIssue .spec [] (threeClusters [sharedRuby,noRuns]) = some (rubyMessage 0) := by
+  decide +kernel
+
+/-- The continuation sees the original decoded request and the successful field results. -/
+def assignedDomain : BlockRequest → Prop
+  | .paragraph value => ∃ source, wireDomain source = true ∧
+    paragraphFields .spec (readStyle .spec) false source = .ok value
+  | .document request frame blocks => wireDomain request = true ∧ readFrame .spec request = .ok frame ∧
+    readBlocks .spec (paragraphFields .spec (readStyle .spec) true) frame frame.blocks = .ok blocks
+
+/-- Subsequent stages need only agree on requests reached after field validation and style selection. -/
+theorem assigned_domain (reader : SavedReader) (left right : StyledContent)
+    (agree : ∀ n id request, assignedDomain request →
+      left (blockStyles .spec request) n id request = right (blockStyles .spec request) n id request)
+    (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) :
+    assignedRun reader left chunks = assignedRun .spec right parts := by
+  rw [assigned_run reader left chunks parts bytes]
+  unfold assignedRun styleRun optionRun frameRun
+  apply recorded_domain .spec _ _ _ parts parts rfl
+  intro line version name fields valid
+  unfold frameAnswer optionAnswer
+  by_cases doc : (version == documentProtocol) = true
+  · rw [ite_eq_left doc,ite_eq_left doc]
+    cases h : readFrame .spec (.object fields) with
+    | error => rfl
+    | ok frame =>
+      simp only [blockAnswer]
+      cases input : readBlocks .spec (paragraphFields .spec (readStyle .spec) true) frame frame.blocks with
+      | error => rfl
+      | ok items => exact agree line name (.document _ frame items) ⟨valid,h,input⟩
+  · rw [ite_eq_right doc,ite_eq_right doc]
+    simp only [blockAnswer,paragraphChecker]
+    cases input : paragraphFields .spec (readStyle .spec) false (.object fields) with
+    | error => rfl
+    | ok item => exact agree line name (.paragraph item) ⟨_,valid,input⟩
+
+/-- A style error prevents entry into either continuation. -/
+private theorem assigned_domain_witness :
+    assignedRun .rust (fun _ => blockMarker) [badStyle] =
+      assignedRun .spec (fun _ => blockMarker) [badStyle,[]] :=
+  assigned_domain .rust _ _ (by intros; rfl) _ _ (by simp)
+
+/-- A standalone paragraph reaches its construct checks immediately.
+Documents must resolve the remaining references before checking the first base. -/
+def standaloneChecks (reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledContent) : StyledContent :=
+  fun settings line id request =>
+    match request with
+    | .document .. => next settings line id request
+    | .paragraph value =>
+      match constructIssue reader keys value with
+      | some reason => .inl reason
+      | none => next settings line id request
+
+/-- Keep key and association diagnostics separate from field errors with a line number. -/
+def constructRun (reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledContent) :
+    List (List UInt8) → Transcript :=
+  assignedRun reader (standaloneChecks reader keys next)
+
+/-- The measurement hypotheses are consequences of actual input processing on every finite byte stream. -/
+theorem construct_run (reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledContent)
+    (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) :
+    constructRun reader keys next chunks = constructRun .spec keys next parts := by
+  apply assigned_domain reader _ _ _ chunks parts bytes
+  intro n id request ok
+  cases request with
+  | document => rfl
+  | paragraph value =>
+    obtain ⟨source,_,fields⟩ := ok
+    simp only [standaloneChecks,construct_issue reader keys false value (construct_domain _ _ _ _ fields)]
+
+/-- A two-character fixed-width measurement is not an Appendix A pair. -/
+private def twoKeys : List UInt8 :=
+  "{\"id\":\"p\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"protocol\":\"jlreq.conformance/1\",\"request\":{\"source\":\"ab\",\"frame\":\"full-em\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,2],\"advance\":8}],\"line_extent\":32,\"constructs\":[]}}\n".toUTF8.data.toList
+
+/-- No placement answer follows the invalid fixed-frame cluster. -/
+private theorem construct_run_witness :
+    constructRun .ocaml [] (fun _ => blockMarker) [twoKeys,[]] =
+      constructRun .spec [] (fun _ => blockMarker) [twoKeys] :=
+  construct_run .ocaml _ _ _ _ (by simp)
+
+/-- Six comparisons include standalone construct checks while document references use the continuation. -/
+theorem construct_pairs (keys : List (Nat × Nat)) (next : StyledContent) (r h o k : List (List UInt8))
+    (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) :
+    sixTranscripts (constructRun .rust keys next r) (constructRun .haskell keys next h)
+      (constructRun .ocaml keys next o) (constructRun .racket keys next k) := by
+  rw [construct_run .rust _ _ r r rfl,construct_run .haskell _ _ h r hsBytes.symm,
+    construct_run .ocaml _ _ o r mlBytes.symm,construct_run .racket _ _ k r rkBytes.symm]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- Empty chunks may surround the failed measurement. -/
+private theorem construct_pairs_witness :
+    sixTranscripts (constructRun .rust [] (fun _ => blockMarker) [twoKeys])
+      (constructRun .haskell [] (fun _ => blockMarker) [[],twoKeys])
+      (constructRun .ocaml [] (fun _ => blockMarker) [twoKeys,[]])
+      (constructRun .racket [] (fun _ => blockMarker) [[],twoKeys,[]]) :=
+  construct_pairs [] (fun _ => blockMarker) [twoKeys] [[],twoKeys] [twoKeys,[]] [[],twoKeys,[]]
+    (by simp) (by simp) (by simp)
+
+/-- The first invalid measurement ends the stream before a later malformed style is read. -/
+private theorem key_diagnostic :
+    constructRun .spec [] (fun _ => blockMarker) [twoKeys,badStyle] =
+      ([],diagnostic "input.cluster-covers-multiple-keys: a non-proportional shaped cluster may cover only one Appendix A key",2) := by
+  decide +kernel
+
 end Jlreq.Wire

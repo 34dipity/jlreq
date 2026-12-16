@@ -814,6 +814,167 @@ clusterAdmission group = do
         expectRead "cluster key rejection" result (protocolTerm "ensure" [allowed,Message failure])
     _ -> Left "unexpected key traversal"
 
+-- | Both cursors advance in the source order of the original run array.
+associationStep :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> ReadTerm -> Either String ReadTerm
+associationStep (HsValBinds _ (XValBindsLR (NValBinds groups []))) limit extent edges = case
+    [(unLoc key,unLoc params,rhs) | (NonRecursive,values) <- groups,
+      L _ FunBind {fun_id=key,fun_matches=MG _ defs} <- values, occurrence (unLoc key) == "advance",
+      [L _ Match {m_pats=params,m_grhss=rhs}] <- [unLoc defs]] of
+  [(step,[L _ (TuplePat _ [base,mark] Boxed),run],rhs)] -> do
+    position <- pageVariable base
+    offset <- pageVariable mark
+    ranges <- modelPattern "RubyRun" run
+    body <- unguarded rhs
+    case (ranges,readerStatements body) of
+      ([text,reading],[BodyStmt _ first _ _,BodyStmt _ second _ _,LastStmt _ next _ _]) -> do
+        (a,b) <- rangePattern text
+        (c,e) <- rangePattern reading
+        let ordered x y = comparisonTerm "<" [x,y]
+            within x y = comparisonTerm "<=" [x,y]
+            member x = Primitive "GHC.Internal.Data.Foldable.elem" [x,edges]
+            valid = pageBoth (pageEq a position) (pageBoth (ordered a b) (within b limit))
+            complete = pageBoth (within e extent) (pageBoth (member c) (member e))
+            covered = pageBoth (pageEq c offset) (pageBoth (ordered c e) complete)
+        expectRead "base coverage" first (protocolTerm "ensure" [valid,
+          Message "input.invalid-ruby-base-run: ruby base runs must partition the declared base in source order"])
+        expectRead "reading coverage" second (protocolTerm "ensure" [covered,
+          Message "input.invalid-ruby-annotation-run: ruby annotation runs must partition the shaped annotation"])
+        expectRead "advanced ruby cursors" next (readPure (ReadPair b e))
+        pure (variable step)
+      _ -> Left "ruby step must check both ranges before advancing"
+  _ -> Left "ruby traversal requires a single local step"
+associationStep _ _ _ _ = Left "unexpected ruby bindings"
+
+-- | Read the original measured annotation before inspecting the number or coverage of the runs.
+associationCheck :: LMatch GhcRn (LHsExpr GhcRn) -> Either String ()
+associationCheck (L _ Match {m_pats=parameters,m_grhss=rhs})
+  | [item] <- unLoc parameters = do
+      fields <- modelPattern "Ruby" item
+      body <- directResult rhs
+      case (fields,readerStatements body) of
+        ([base,tag,annotation,items],[BodyStmt _ measured _ _,BodyStmt _ present _ _,BodyStmt _ group _ _,
+                                       folded,LastStmt _ final _ _]) -> do
+          (first,limit) <- rangePattern base
+          kind <- pageVariable tag
+          reading <- pageVariable annotation
+          runs <- pageVariable items
+          let local = grhssLocalBinds rhs
+              constant name expected = do
+                (key,args,value) <- documentHelper local name
+                unless (null args) (Left "constant ruby helper has parameters")
+                expectRead name value expected
+                pure (variable key)
+              chars = Primitive "Data.Text.Show.unpack" [modelTerm "shapedSource" [reading]]
+              widths = baseTerm "map" [recordedName "utf8Width",chars]
+              single = pageEq (pageLength runs) (Decimal "1")
+              valid = comparisonTerm "||" [comparisonTerm "/=" [kind,modelTerm "Group" []],single]
+          extent <- constant "extent" (Primitive "GHC.Internal.Data.Foldable.sum" [widths])
+          edges <- constant "edges" (protocolTerm "boundaries" [reading])
+          step <- associationStep local limit extent edges
+          expectRead "ruby measurements" measured (protocolTerm "validateShaped" [reading])
+          expectRead "nonempty ruby runs" present (protocolTerm "ensure" [pageNot (pageNull runs),
+            Message "input.ruby-without-runs: ruby must contain at least one base-to-annotation run"])
+          expectRead "group ruby count" group (protocolTerm "ensure" [valid,
+            Message "input.group-ruby-run-count: group ruby has exactly one run"])
+          finish <- pageBind folded (pageFold step (ReadPair first (Decimal "0")) runs)
+          expectRead "complete ruby coverage" final (protocolTerm "ensure" [pageEq finish (ReadPair limit extent),
+            Message "input.incomplete-ruby-runs: ruby runs must cover both base and annotation completely"])
+        _ -> Left "unexpected order of ruby association checks"
+associationCheck _ = Left "unexpected ruby clause"
+
+annotationChecks :: HsGroup GhcRn -> Either String ()
+annotationChecks group = case [unLoc arms | (name,MG _ arms) <- functions group,
+                                qualified name == "Protocol.validateAnnotation"] of
+  [[ruby,script,mark,L _ Match {m_pats=others,m_grhss=fallback}]]
+    | [L _ (WildPat _)] <- unLoc others -> do
+        associationCheck ruby
+        checked "Script" script
+        checked "ReferenceMark" mark
+        unguarded fallback >>= \value -> expectRead "unannotated construct" value validationDone
+  _ -> Left "unexpected annotation dispatch"
+  where
+    checked :: String -> LMatch GhcRn (LHsExpr GhcRn) -> Either String ()
+    checked name (L _ Match {m_pats=parameters,m_grhss=rhs})
+      | [pat] <- unLoc parameters = do
+          fields <- modelPattern name pat
+          annotation <- case fields of
+            [L _ (WildPat _),item,L _ (WildPat _)] | name == "Script" -> pageVariable item
+            [L _ (WildPat _),item] | name == "ReferenceMark" -> pageVariable item
+            _ -> Left ("unexpected annotation fields for " ++ name)
+          unguarded rhs >>= \value -> expectRead name value (protocolTerm "validateShaped" [annotation])
+    checked _ _ = Left "unexpected annotation clause"
+
+validationDone :: ReadTerm
+validationDone = readPure (Primitive (qualified (getName unitDataCon)) [])
+
+-- | Enforce both edges before testing a mono run against an entire cluster.
+baseChecks :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> Either String Name
+baseChecks local text edges = do
+  (name,args,body) <- documentHelper local "validateBase"
+  case (args,readerStatements body) of
+    ([kind,run],[definition,BodyStmt _ split _ _,LastStmt _ mono _ _]) -> do
+      (base,params,source) <- pageLocal definition "base"
+      unless (null params) (Left "unexpected base arguments")
+      expectRead "base range" source (modelTerm "rubyBase" [variable run])
+      let spanTerm = variable base
+          ranges = baseTerm "map" [modelTerm "clusterRange" [],modelTerm "shapedClusters" [text]]
+          whole = Primitive "GHC.Internal.Data.Foldable.elem" [spanTerm,ranges]
+          valid = comparisonTerm "||" [comparisonTerm "/=" [variable kind,modelTerm "Mono" []],whole]
+      expectRead "ruby base boundaries" split (protocolTerm "ensure" [wholeSpan spanTerm edges,
+        Message "input.ruby-run-splits-cluster: ruby base runs must end at shaped-cluster boundaries"])
+      expectRead "mono ruby cluster" mono (protocolTerm "ensure" [valid,
+        Message "input.mono-ruby-run-shape: each mono-ruby run must cover exactly one shaped base cluster"])
+      pure name
+    _ -> Left "unexpected ruby base checks"
+
+wholeSpan :: ReadTerm -> ReadTerm -> ReadTerm
+wholeSpan interval edges =
+  let boundary name = Primitive "GHC.Internal.Data.Foldable.elem" [modelTerm name [interval],edges]
+  in pageBoth (boundary "rangeStart") (boundary "rangeEnd")
+
+-- | All annotations must be accepted before validation of the first base begins.
+constructChecks :: HsGroup GhcRn -> Either String ()
+constructChecks group = do
+  annotationChecks group
+  (args,body,local) <- localReader group "validateRequest"
+  (text,textArgs,source) <- documentHelper local "text"
+  (edges,edgeArgs,positions) <- documentHelper local "edges"
+  (check,inputs,validate) <- documentHelper local "validateConstruct"
+  base <- baseChecks local (variable text) (variable edges)
+  case (args,inputs,readerStatements body,readerStatements validate) of
+    ([request],[item],BodyStmt _ measured _ _:BodyStmt _ indent _ _:BodyStmt _ annotations _ _:BodyStmt _ shapes _ _:_,
+      [definition,BodyStmt _ range _ _,LastStmt _ dispatch _ _])
+      | null textArgs && null edgeArgs -> do
+        let field name = modelTerm name [variable request]
+            walkAll f xs = Primitive "GHC.Internal.Data.Foldable.mapM_" [f,xs]
+            constructs = field "requestConstructs"
+            small = comparisonTerm "<" [field "requestFirstLineIndent",field "requestLineExtent"]
+        expectRead "paragraph text" source (field "requestText")
+        expectRead "paragraph edges" positions (protocolTerm "boundaries" [variable text])
+        expectRead "paragraph clusters" measured (protocolTerm "validateShaped" [variable text])
+        expectRead "paragraph indent" indent (protocolTerm "ensure"
+          [small,Message "First-line indent must be smaller than line extent."])
+        expectRead "annotation pass" annotations (walkAll (protocolTerm "validateAnnotation" []) constructs)
+        expectRead "construct pass" shapes (walkAll (variable check) constructs)
+        (interval,params,declared) <- pageLocal definition "r"
+        unless (null params) (Left "unexpected construct range parameters")
+        expectRead "construct range" declared (modelTerm "constructRange" [variable item])
+        expectRead "construct edges" range (protocolTerm "ensure" [wholeSpan (variable interval) (variable edges),
+          Message "input.construct-splits-cluster: construct endpoints must be shaped-cluster boundaries"])
+        cases <- envelopeCase (variable item) dispatch
+        case cases of
+          [(pat,ruby),(L _ (WildPat _),other)] -> do
+            fields <- modelPattern "Ruby" pat
+            case fields of
+              [L _ (WildPat _),kind,L _ (WildPat _),runs] -> do
+                tag <- pageVariable kind
+                items <- pageVariable runs
+                unguarded ruby >>= \value -> expectRead "base pass" value (walkAll (Bound base [tag]) items)
+                unguarded other >>= \value -> expectRead "non-ruby base" value validationDone
+              _ -> Left "unexpected base fields"
+          _ -> Left "unexpected base cases"
+    _ -> Left "unexpected paragraph validation order"
+
 -- | Keep the ranges and scalar positions separate throughout the zip and both sums.
 clusterCoverage :: HsGroup GhcRn -> Either String ()
 clusterCoverage group = do
@@ -1484,6 +1645,7 @@ jsonChecks mode group = do
   blockInput group
   clusterCoverage group
   clusterAdmission group
+  constructChecks group
   layoutBoundaries group
   clusterReader group
   constructReader group
