@@ -9573,6 +9573,222 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.stable_note_rows"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(key : NoteLine → NotePosition) (atKey : NotePosition) (items : List NoteLine) : tiedRows key atKey (items.mergeSort (positionLE key)) = tiedRows key atKey items"
+type = "∀ (key : Jlreq.Wire.NoteLine → Jlreq.Wire.NotePosition) (atKey : Jlreq.Wire.NotePosition) (items : List.{0} Jlreq.Wire.NoteLine), @Eq.{1} (List.{0} Jlreq.Wire.NoteLine) (Jlreq.Wire.tiedRows key atKey (@List.mergeSort.{0} Jlreq.Wire.NoteLine items (Jlreq.Wire.positionLE key))) (Jlreq.Wire.tiedRows key atKey items)"
+model = "Jlreq.Wire.tiedRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.stable_note_rows_witness"
+rust = "collect_at"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_order_unique"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(key : NoteLine → NotePosition) (left right : List NoteLine) (first : left.Pairwise (fun a b => positionLE key a b = true)) (second : right.Pairwise (fun a b => positionLE key a b = true)) (ties : ∀ pos, tiedRows key pos left = tiedRows key pos right) : left = right"
+type = "∀ (key : Jlreq.Wire.NoteLine → Jlreq.Wire.NotePosition) (left right : List.{0} Jlreq.Wire.NoteLine) (first : @List.Pairwise.{0} Jlreq.Wire.NoteLine (fun (a b : Jlreq.Wire.NoteLine) => @Eq.{1} Bool (Jlreq.Wire.positionLE key a b) Bool.true) left) (second : @List.Pairwise.{0} Jlreq.Wire.NoteLine (fun (a b : Jlreq.Wire.NoteLine) => @Eq.{1} Bool (Jlreq.Wire.positionLE key a b) Bool.true) right) (ties : ∀ (pos : Jlreq.Wire.NotePosition), @Eq.{1} (List.{0} Jlreq.Wire.NoteLine) (Jlreq.Wire.tiedRows key pos left) (Jlreq.Wire.tiedRows key pos right)), @Eq.{1} (List.{0} Jlreq.Wire.NoteLine) left right"
+model = "Jlreq.Wire.tiedRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.note_order_unique_witness"
+rust = "collect_at"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.sorted_note_filter"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(key : NoteLine → NotePosition) (keep : NoteLine → Bool) (items : List NoteLine) : (items.mergeSort (positionLE key)).filter keep = (items.filter keep).mergeSort (positionLE key)"
+type = "∀ (key : Jlreq.Wire.NoteLine → Jlreq.Wire.NotePosition) (keep : Jlreq.Wire.NoteLine → Bool) (items : List.{0} Jlreq.Wire.NoteLine), @Eq.{1} (List.{0} Jlreq.Wire.NoteLine) (@List.filter.{0} Jlreq.Wire.NoteLine keep (@List.mergeSort.{0} Jlreq.Wire.NoteLine items (Jlreq.Wire.positionLE key))) (@List.mergeSort.{0} Jlreq.Wire.NoteLine (@List.filter.{0} Jlreq.Wire.NoteLine keep items) (Jlreq.Wire.positionLE key))"
+model = "Jlreq.Wire.positionLE"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.sorted_note_filter_witness"
+rust = "collect_at"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.target_order"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(ids : List String) (target : String) (items : List NoteLine) : targetRows target (items.mergeSort (positionLE (notePosition ids))) = (targetRows target items).mergeSort (positionLE byteKey)"
+type = "∀ (ids : List.{0} String) (target : String) (items : List.{0} Jlreq.Wire.NoteLine), @Eq.{1} (List.{0} Jlreq.Wire.NoteLine) (Jlreq.Wire.targetRows target (@List.mergeSort.{0} Jlreq.Wire.NoteLine items (Jlreq.Wire.positionLE (Jlreq.Wire.notePosition ids)))) (@List.mergeSort.{0} Jlreq.Wire.NoteLine (Jlreq.Wire.targetRows target items) (Jlreq.Wire.positionLE Jlreq.Wire.byteKey))"
+model = "Jlreq.Wire.targetRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.target_order_witness"
+rust = "collect_at"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.body_note_order"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(ids : List String) (items : List NoteLine) (unique : ids.Nodup) (known : ∀ row ∈ items, row.1.target ∈ ids) : ids.flatMap (fun id => (targetRows id items).mergeSort (positionLE byteKey)) = items.mergeSort (positionLE (notePosition ids))"
+type = "∀ (ids : List.{0} String) (items : List.{0} Jlreq.Wire.NoteLine) (unique : @List.Nodup.{0} String ids) (known : ∀ (row : Jlreq.Wire.NoteLine), @Membership.mem.{0, 0} Jlreq.Wire.NoteLine (List.{0} Jlreq.Wire.NoteLine) (@List.instMembership.{0} Jlreq.Wire.NoteLine) items row → @Membership.mem.{0, 0} String (List.{0} String) (@List.instMembership.{0} String) ids (Jlreq.Wire.PreparedNote.target (@Prod.fst.{0, 0} Jlreq.Wire.PreparedNote Jlreq.Wire.OutputLine row))), @Eq.{1} (List.{0} Jlreq.Wire.NoteLine) (@List.flatMap.{0, 0} String Jlreq.Wire.NoteLine (fun (id : String) => @List.mergeSort.{0} Jlreq.Wire.NoteLine (Jlreq.Wire.targetRows id items) (Jlreq.Wire.positionLE Jlreq.Wire.byteKey)) ids) (@List.mergeSort.{0} Jlreq.Wire.NoteLine items (Jlreq.Wire.positionLE (Jlreq.Wire.notePosition ids)))"
+model = "Jlreq.Wire.notePosition"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.body_note_order_witness"
+rust = "collect_at"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_line_origin"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(notes : List ComposedNote) (row : NoteLine) (used : row ∈ allNoteLines notes) : ∃ entry ∈ notes, row.1 = entry.1 ∧ row.2 ∈ entry.2.lines"
+type = "∀ (notes : List.{0} Jlreq.Wire.ComposedNote) (row : Jlreq.Wire.NoteLine) (used : @Membership.mem.{0, 0} Jlreq.Wire.NoteLine (List.{0} Jlreq.Wire.NoteLine) (@List.instMembership.{0} Jlreq.Wire.NoteLine) (Jlreq.Wire.allNoteLines notes) row), @Exists.{1} Jlreq.Wire.ComposedNote fun (entry : Jlreq.Wire.ComposedNote) => And (@Membership.mem.{0, 0} Jlreq.Wire.ComposedNote (List.{0} Jlreq.Wire.ComposedNote) (@List.instMembership.{0} Jlreq.Wire.ComposedNote) notes entry) (And (@Eq.{1} Jlreq.Wire.PreparedNote (@Prod.fst.{0, 0} Jlreq.Wire.PreparedNote Jlreq.Wire.OutputLine row) (@Prod.fst.{0, 0} Jlreq.Wire.PreparedNote Jlreq.Wire.ComposedParagraph entry)) (@Membership.mem.{0, 0} Jlreq.Wire.OutputLine (List.{0} Jlreq.Wire.OutputLine) (@List.instMembership.{0} Jlreq.Wire.OutputLine) (Jlreq.Wire.ComposedParagraph.lines (@Prod.snd.{0, 0} Jlreq.Wire.PreparedNote Jlreq.Wire.ComposedParagraph entry)) (@Prod.snd.{0, 0} Jlreq.Wire.PreparedNote Jlreq.Wire.OutputLine row)))"
+model = "Jlreq.Wire.allNoteLines"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.note_line_origin_witness"
+rust = "collect_at"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.registered_names"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(rows : ClassRows) (width : Char → Option Char) (compose : ParagraphEngine) (size : GridSize) (columns : Fin 2147483648) (points : List (Option Nat)) (assets : Attachments) (line : Nat) (body : JsonDatum) (frame : DocumentFrame) (blocks : List PreparedBlock) (notes : List ComposedNote) (valid : registeredDomain rows width compose size columns points assets line (.document body frame blocks) notes) : (blocks.map (·.id)).Nodup"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (compose : Jlreq.Wire.ParagraphEngine) (size : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (notes : List.{0} Jlreq.Wire.ComposedNote) (valid : Jlreq.Wire.registeredDomain rows width compose size columns points assets line (Jlreq.Wire.BlockRequest.document body frame blocks) notes), @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) blocks)"
+model = "Jlreq.Wire.registeredDomain"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.registered_names_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.placed_domain"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(result : ComposedParagraph) : registeredDomain [] (fun _ => none) (fun _ => .ok result) (30,60,30) ⟨2,by decide⟩ [none,none] ⟨[placedSide],[],[]⟩ 1 (.document notedDocument notedFrame [notedBody]) [(placedSide,result)]"
+type = "∀ (result : Jlreq.Wire.ComposedParagraph), Jlreq.Wire.registeredDomain (@List.nil.{0} (Prod.{0, 0} (List.{0} Char) Nat)) (fun (x : Char) => @Option.none.{0} Char) (fun (x : Jlreq.Wire.JsonDatum) => @Except.ok.{0, 0} String Jlreq.Wire.ComposedParagraph result) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@OfNat.ofNat.{0} Nat (nat_lit 30) (instOfNatNat (nat_lit 30))) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 60) (instOfNatNat (nat_lit 60))) (@OfNat.ofNat.{0} Nat (nat_lit 30) (instOfNatNat (nat_lit 30))))) (@Fin.mk (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648))) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@of_decide_eq_true (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (Nat.decLt (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (@id.{0} (@Eq.{1} Bool (@Decidable.decide (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (Nat.decLt (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648))))) Bool.true) (@Eq.refl.{1} Bool Bool.true)))) (@List.cons.{0} (Option.{0} Nat) (@Option.none.{0} Nat) (@List.cons.{0} (Option.{0} Nat) (@Option.none.{0} Nat) (@List.nil.{0} (Option.{0} Nat)))) (Jlreq.Wire.Attachments.mk (@List.cons.{0} Jlreq.Wire.PreparedNote Jlreq.Wire.placedSide (@List.nil.{0} Jlreq.Wire.PreparedNote)) (@List.nil.{0} Jlreq.Wire.PreparedPicture) (@List.nil.{0} Jlreq.Wire.PreparedTable)) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (Jlreq.Wire.BlockRequest.document Jlreq.Wire.notedDocument Jlreq.Wire.notedFrame (@List.cons.{0} Jlreq.Wire.PreparedBlock Jlreq.Wire.notedBody (@List.nil.{0} Jlreq.Wire.PreparedBlock))) (@List.cons.{0} Jlreq.Wire.ComposedNote (@Prod.mk.{0, 0} Jlreq.Wire.PreparedNote Jlreq.Wire.ComposedParagraph Jlreq.Wire.placedSide result) (@List.nil.{0} Jlreq.Wire.ComposedNote))"
+model = "Jlreq.Wire.registeredDomain"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.placed_domain_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.registered_anchor"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(rows : ClassRows) (width : Char → Option Char) (compose : ParagraphEngine) (size : GridSize) (columns : Fin 2147483648) (points : List (Option Nat)) (assets : Attachments) (line : Nat) (body : JsonDatum) (frame : DocumentFrame) (blocks : List PreparedBlock) (notes : List ComposedNote) (row : NoteLine) (valid : registeredDomain rows width compose size columns points assets line (.document body frame blocks) notes) (used : row ∈ allNoteLines notes) : ∃ block ∈ blocks, block.id = row.1.target ∧ block.role = .body"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (compose : Jlreq.Wire.ParagraphEngine) (size : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (notes : List.{0} Jlreq.Wire.ComposedNote) (row : Jlreq.Wire.NoteLine) (valid : Jlreq.Wire.registeredDomain rows width compose size columns points assets line (Jlreq.Wire.BlockRequest.document body frame blocks) notes) (used : @Membership.mem.{0, 0} Jlreq.Wire.NoteLine (List.{0} Jlreq.Wire.NoteLine) (@List.instMembership.{0} Jlreq.Wire.NoteLine) (Jlreq.Wire.allNoteLines notes) row), @Exists.{1} Jlreq.Wire.PreparedBlock fun (block : Jlreq.Wire.PreparedBlock) => And (@Membership.mem.{0, 0} Jlreq.Wire.PreparedBlock (List.{0} Jlreq.Wire.PreparedBlock) (@List.instMembership.{0} Jlreq.Wire.PreparedBlock) blocks block) (And (@Eq.{1} String (Jlreq.Wire.PreparedBlock.id block) (Jlreq.Wire.PreparedNote.target (@Prod.fst.{0, 0} Jlreq.Wire.PreparedNote Jlreq.Wire.OutputLine row))) (@Eq.{1} Jlreq.Wire.RequestedRole (Jlreq.Wire.PreparedBlock.role block) Jlreq.Wire.RequestedRole.body))"
+model = "Jlreq.Wire.allNoteLines"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.registered_anchor_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_line_sequence"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(pair : ComposedNote) : (linesOfNote pair).map Prod.snd = pair.2.lines"
+type = "∀ (pair : Jlreq.Wire.ComposedNote), @Eq.{1} (List.{0} Jlreq.Wire.OutputLine) (@List.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedNote Jlreq.Wire.OutputLine) Jlreq.Wire.OutputLine (@Prod.snd.{0, 0} Jlreq.Wire.PreparedNote Jlreq.Wire.OutputLine) (Jlreq.Wire.linesOfNote pair)) (Jlreq.Wire.ComposedParagraph.lines (@Prod.snd.{0, 0} Jlreq.Wire.PreparedNote Jlreq.Wire.ComposedParagraph pair))"
+model = "Jlreq.Wire.linesOfNote"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.note_line_sequence_witness"
+rust = "collect_at"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.collected_group"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(reader : SavedReader) (target : String) (notes : List ComposedNote) : collectedGroup reader target notes = targetRows target (allNoteLines notes)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (target : String) (notes : List.{0} Jlreq.Wire.ComposedNote), @Eq.{1} (List.{0} Jlreq.Wire.NoteLine) (Jlreq.Wire.collectedGroup reader target notes) (Jlreq.Wire.targetRows target (Jlreq.Wire.allNoteLines notes))"
+model = "Jlreq.Wire.collectedGroup"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.collected_group_witness"
+rust = "collect_at"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ordered_group"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(reader : SavedReader) (key : String) (notes : List ComposedNote) : orderedGroup reader key notes = (targetRows key (allNoteLines notes)).mergeSort (positionLE byteKey)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (key : String) (notes : List.{0} Jlreq.Wire.ComposedNote), @Eq.{1} (List.{0} Jlreq.Wire.NoteLine) (Jlreq.Wire.orderedGroup reader key notes) (@List.mergeSort.{0} Jlreq.Wire.NoteLine (Jlreq.Wire.targetRows key (Jlreq.Wire.allNoteLines notes)) (Jlreq.Wire.positionLE Jlreq.Wire.byteKey))"
+model = "Jlreq.Wire.orderedGroup"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ordered_group_witness"
+rust = "collect_at"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.order_notes"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(reader : SavedReader) (ids : List String) (notes : List ComposedNote) (unique : ids.Nodup) (known : ∀ row ∈ allNoteLines notes, row.1.target ∈ ids) : orderNotes reader ids notes = orderNotes .spec ids notes"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (ids : List.{0} String) (notes : List.{0} Jlreq.Wire.ComposedNote) (unique : @List.Nodup.{0} String ids) (known : ∀ (row : Jlreq.Wire.NoteLine), @Membership.mem.{0, 0} Jlreq.Wire.NoteLine (List.{0} Jlreq.Wire.NoteLine) (@List.instMembership.{0} Jlreq.Wire.NoteLine) (Jlreq.Wire.allNoteLines notes) row → @Membership.mem.{0, 0} String (List.{0} String) (@List.instMembership.{0} String) ids (Jlreq.Wire.PreparedNote.target (@Prod.fst.{0, 0} Jlreq.Wire.PreparedNote Jlreq.Wire.OutputLine row))), @Eq.{1} Jlreq.Wire.OrderedNotes (Jlreq.Wire.orderNotes reader ids notes) (Jlreq.Wire.orderNotes Jlreq.Wire.SavedReader.spec ids notes)"
+model = "Jlreq.Wire.orderNotes"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.order_notes_witness"
+rust = "collect_at"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ordered_line"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(ids : List String) (notes : List ComposedNote) (row : NoteLine) : (row ∈ (orderNotes .spec ids notes).1 ↔ row ∈ allNoteLines notes ∧ bandLine row = false) ∧ (row ∈ (orderNotes .spec ids notes).2 ↔ row ∈ allNoteLines notes ∧ bandLine row = true)"
+type = "∀ (ids : List.{0} String) (notes : List.{0} Jlreq.Wire.ComposedNote) (row : Jlreq.Wire.NoteLine), And (Iff (@Membership.mem.{0, 0} Jlreq.Wire.NoteLine (List.{0} Jlreq.Wire.NoteLine) (@List.instMembership.{0} Jlreq.Wire.NoteLine) (@Prod.fst.{0, 0} (List.{0} Jlreq.Wire.NoteLine) (List.{0} Jlreq.Wire.NoteLine) (Jlreq.Wire.orderNotes Jlreq.Wire.SavedReader.spec ids notes)) row) (And (@Membership.mem.{0, 0} Jlreq.Wire.NoteLine (List.{0} Jlreq.Wire.NoteLine) (@List.instMembership.{0} Jlreq.Wire.NoteLine) (Jlreq.Wire.allNoteLines notes) row) (@Eq.{1} Bool (Jlreq.Wire.bandLine row) Bool.false))) (Iff (@Membership.mem.{0, 0} Jlreq.Wire.NoteLine (List.{0} Jlreq.Wire.NoteLine) (@List.instMembership.{0} Jlreq.Wire.NoteLine) (@Prod.snd.{0, 0} (List.{0} Jlreq.Wire.NoteLine) (List.{0} Jlreq.Wire.NoteLine) (Jlreq.Wire.orderNotes Jlreq.Wire.SavedReader.spec ids notes)) row) (And (@Membership.mem.{0, 0} Jlreq.Wire.NoteLine (List.{0} Jlreq.Wire.NoteLine) (@List.instMembership.{0} Jlreq.Wire.NoteLine) (Jlreq.Wire.allNoteLines notes) row) (@Eq.{1} Bool (Jlreq.Wire.bandLine row) Bool.true)))"
+model = "Jlreq.Wire.orderNotes"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ordered_line_witness"
+rust = "collect_at"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ordered_answer"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(reader : SavedReader) (rows : ClassRows) (width : Char → Option Char) (compose : ParagraphEngine) (size : GridSize) (columns : Fin 2147483648) (points : List (Option Nat)) (assets : Attachments) (line : Nat) (id : String) (body : JsonDatum) (frame : DocumentFrame) (blocks : List PreparedBlock) (notes : List ComposedNote) (before after : OrderedContent) (valid : registeredDomain rows width compose size columns points assets line (.document body frame blocks) notes) (pages : before (orderNotes .spec (blocks.map (·.id)) notes) (noteReports .spec notes) (.paginated size columns) points assets (blockStyles .spec (.document body frame blocks)) line id (.document body frame blocks) = after (orderNotes .spec (blocks.map (·.id)) notes) (noteReports .spec notes) (.paginated size columns) points assets (blockStyles .spec (.document body frame blocks)) line id (.document body frame blocks)) : orderedAnswer reader before notes (noteReports .spec notes) (.paginated size columns) points assets (blockStyles .spec (.document body frame blocks)) line id (.document body frame blocks) = after (orderNotes .spec (blocks.map (·.id)) notes) (noteReports .spec notes) (.paginated size columns) points assets (blockStyles .spec (.document body frame blocks)) line id (.document body frame blocks)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (compose : Jlreq.Wire.ParagraphEngine) (size : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (notes : List.{0} Jlreq.Wire.ComposedNote) (before after : Jlreq.Wire.OrderedContent) (valid : Jlreq.Wire.registeredDomain rows width compose size columns points assets line (Jlreq.Wire.BlockRequest.document body frame blocks) notes) (pages : @Eq.{1} (Sum.{0, 0} String String) (before (Jlreq.Wire.orderNotes Jlreq.Wire.SavedReader.spec (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) blocks) notes) (Jlreq.Wire.noteReports Jlreq.Wire.SavedReader.spec notes) (Jlreq.Wire.LayoutRoute.paginated size columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document body frame blocks)) line id (Jlreq.Wire.BlockRequest.document body frame blocks)) (after (Jlreq.Wire.orderNotes Jlreq.Wire.SavedReader.spec (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) blocks) notes) (Jlreq.Wire.noteReports Jlreq.Wire.SavedReader.spec notes) (Jlreq.Wire.LayoutRoute.paginated size columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document body frame blocks)) line id (Jlreq.Wire.BlockRequest.document body frame blocks))), @Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.orderedAnswer reader before notes (Jlreq.Wire.noteReports Jlreq.Wire.SavedReader.spec notes) (Jlreq.Wire.LayoutRoute.paginated size columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document body frame blocks)) line id (Jlreq.Wire.BlockRequest.document body frame blocks)) (after (Jlreq.Wire.orderNotes Jlreq.Wire.SavedReader.spec (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) blocks) notes) (Jlreq.Wire.noteReports Jlreq.Wire.SavedReader.spec notes) (Jlreq.Wire.LayoutRoute.paginated size columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document body frame blocks)) line id (Jlreq.Wire.BlockRequest.document body frame blocks))"
+model = "Jlreq.Wire.orderedAnswer"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ordered_answer_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ordered_calls"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (first second : LinePreparation) (left right : LinePlacement) (inputs : ∀ value, registrationInput rows width value → first value = second value) (placed : ∀ value path warning, registrationInput rows width value → chosenLines second value path warning → left value path warning = right value path warning) (before after : OrderedContent) (pages : ∀ size columns points assets line id body frame blocks notes, registeredDomain rows width (searchedParagraph .spec second right) size columns points assets line (.document body frame blocks) notes → before (orderNotes .spec (blocks.map (·.id)) notes) (noteReports .spec notes) (.paginated size columns) points assets (blockStyles .spec (.document body frame blocks)) line id (.document body frame blocks) = after (orderNotes .spec (blocks.map (·.id)) notes) (noteReports .spec notes) (.paginated size columns) points assets (blockStyles .spec (.document body frame blocks)) line id (.document body frame blocks)) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : orderedRun reader rows width ideograph first left before chunks = orderedRun .spec rows width (fun _ => false) second right after parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (first second : Jlreq.Wire.LinePreparation) (left right : Jlreq.Wire.LinePlacement) (inputs : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.registrationInput rows width value → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.BreakProblem) (first value) (second value)) (placed : ∀ (value : Jlreq.Wire.JsonDatum) (path : List.{0} Nat) (warning : Bool), Jlreq.Wire.registrationInput rows width value → Jlreq.Wire.chosenLines second value path warning → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (left value path warning) (right value path warning)) (before after : Jlreq.Wire.OrderedContent) (pages : ∀ (size : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (notes : List.{0} Jlreq.Wire.ComposedNote), Jlreq.Wire.registeredDomain rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec second right) size columns points assets line (Jlreq.Wire.BlockRequest.document body frame blocks) notes → @Eq.{1} (Sum.{0, 0} String String) (before (Jlreq.Wire.orderNotes Jlreq.Wire.SavedReader.spec (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) blocks) notes) (Jlreq.Wire.noteReports Jlreq.Wire.SavedReader.spec notes) (Jlreq.Wire.LayoutRoute.paginated size columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document body frame blocks)) line id (Jlreq.Wire.BlockRequest.document body frame blocks)) (after (Jlreq.Wire.orderNotes Jlreq.Wire.SavedReader.spec (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) blocks) notes) (Jlreq.Wire.noteReports Jlreq.Wire.SavedReader.spec notes) (Jlreq.Wire.LayoutRoute.paginated size columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document body frame blocks)) line id (Jlreq.Wire.BlockRequest.document body frame blocks))) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.orderedRun reader rows width ideograph first left before chunks) (Jlreq.Wire.orderedRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) second right after parts)"
+model = "Jlreq.Wire.orderedRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ordered_calls_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ordered_run"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement) (pages : OrderedContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : orderedRun reader rows width ideograph prepare place pages chunks = orderedRun .spec rows width (fun _ => false) prepare place pages parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (prepare : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (pages : Jlreq.Wire.OrderedContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.orderedRun reader rows width ideograph prepare place pages chunks) (Jlreq.Wire.orderedRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) prepare place pages parts)"
+model = "Jlreq.Wire.orderedRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ordered_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ordered_pairs"
+module = "Jlreq.Wire.NoteOrder"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement) (next : OrderedContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (orderedRun .rust rows width ideograph prepare place next r) (orderedRun .haskell rows width ideograph prepare place next h) (orderedRun .ocaml rows width ideograph prepare place next o) (orderedRun .racket rows width ideograph prepare place next k)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (prepare : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (next : Jlreq.Wire.OrderedContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.orderedRun Jlreq.Wire.SavedReader.rust rows width ideograph prepare place next r) (Jlreq.Wire.orderedRun Jlreq.Wire.SavedReader.haskell rows width ideograph prepare place next h) (Jlreq.Wire.orderedRun Jlreq.Wire.SavedReader.ocaml rows width ideograph prepare place next o) (Jlreq.Wire.orderedRun Jlreq.Wire.SavedReader.racket rows width ideograph prepare place next k)"
+model = "Jlreq.Wire.orderedRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ordered_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

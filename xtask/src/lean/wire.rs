@@ -29,6 +29,7 @@ const LINE_SEARCH: &str = "proofs/lean/Jlreq/Wire/LineSearch.lean";
 const PARAGRAPH_LIMITS: &str = "proofs/lean/Jlreq/Wire/ParagraphLimits.lean";
 const HEADING_ADMISSION: &str = "proofs/lean/Jlreq/Wire/HeadingAdmission.lean";
 const NOTE_ADMISSION: &str = "proofs/lean/Jlreq/Wire/NoteAdmission.lean";
+const NOTE_ORDER: &str = "proofs/lean/Jlreq/Wire/NoteOrder.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -113,8 +114,26 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
     ]
 }
 
-const fn pagination_bindings() -> &'static [(&'static str, &'static str)] {
+const fn note_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("stable_note_rows", "collect_at"),
+        ("note_order_unique", "collect_at"),
+        ("sorted_note_filter", "collect_at"),
+        ("target_order", "collect_at"),
+        ("body_note_order", "collect_at"),
+        ("note_line_origin", "collect_at"),
+        ("registered_names", "paginate"),
+        ("placed_domain", "paginate"),
+        ("registered_anchor", "paginate"),
+        ("note_line_sequence", "collect_at"),
+        ("collected_group", "collect_at"),
+        ("ordered_group", "collect_at"),
+        ("order_notes", "collect_at"),
+        ("ordered_line", "collect_at"),
+        ("ordered_answer", "paginate"),
+        ("ordered_calls", "run_stream"),
+        ("ordered_run", "run_stream"),
+        ("ordered_pairs", "run_stream"),
         ("note_coverage", "note_input"),
         ("note_jobs", "paginate"),
         ("note_row_count", "collect_at"),
@@ -130,6 +149,11 @@ const fn pagination_bindings() -> &'static [(&'static str, &'static str)] {
         ("registration_calls", "run_stream"),
         ("registration_run", "run_stream"),
         ("registration_pairs", "run_stream"),
+    ]
+}
+
+const fn pagination_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
         ("heading_grid", "paginate"),
         ("span_fits_grid", "measure"),
         ("span_last_start", "last_start"),
@@ -674,6 +698,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(refusal_bindings())
         .chain(attachment_bindings())
         .chain(layout_bindings())
+        .chain(note_bindings())
         .chain(pagination_bindings())
         .chain(measured_bindings())
         .chain(request_bindings())
@@ -9604,6 +9629,99 @@ fn note_admission(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, NOTE_ADMISSION, "Wire")?.check(NOTE_ADMISSION_CHECKS)
 }
 
+const NOTE_ORDER_CHECKS: &str = r#"def notePosition (ids : List String) (row : NoteLine) : NotePosition :=
+  (ids.idxOf row.1.target,row.1.byte)
+
+def positionLE (key : NoteLine → NotePosition) (a b : NoteLine) : Bool :=
+  decide ((key a).1 < (key b).1 ∨ ((key a).1 = (key b).1 ∧ (key a).2 ≤ (key b).2))
+
+def tiedRows (key : NoteLine → NotePosition) (atKey : NotePosition) (items : List NoteLine) : List NoteLine :=
+  items.filter fun row => key row == atKey
+
+def rowAt (id target : String) (byte : Nat) : NoteLine :=
+  ({placedSide with block := { placedSide.block with id },target,byte},outputLineExample)
+
+def byteKey (row : NoteLine) : NotePosition := (0,row.1.byte)
+
+def targetRows (target : String) (rows : List NoteLine) : List NoteLine :=
+  rows.filter fun row => row.1.target == target
+
+def linesOfNote (pair : ComposedNote) : List NoteLine :=
+  pair.2.lines.map (fun line => (pair.1,line))
+
+def allNoteLines (notes : List ComposedNote) : List NoteLine :=
+  notes.flatMap linesOfNote
+
+def collectedGroup (reader : SavedReader) (target : String) (notes : List ComposedNote) : List NoteLine :=
+  let chosen := fun pair : ComposedNote => if pair.1.target == target then linesOfNote pair else []
+  match reader with
+  | .haskell => notes.reverse.foldl (fun acc pair => chosen pair ++ acc) []
+  | .ocaml => notes.foldl (fun acc pair => acc ++ chosen pair) []
+  | .racket =>
+    (notes.foldl (fun acc pair => (chosen pair).foldl (fun kept line => line :: kept) acc) []).reverse
+  | _ => targetRows target (allNoteLines notes)
+
+def inputNotes : List ComposedNote :=
+  [((rowAt "late" "a" 0).1,composedExample),((rowAt "x" "z" 3).1,composedExample),
+    ((rowAt "last" "a" 0).1,composedExample),((rowAt "y" "z" 0).1,composedExample)]
+
+def earlierMark (reader : SavedReader) (row other : NoteLine) : Bool :=
+  match reader with
+  | .racket => !(decide (other.1.byte < row.1.byte))
+  | _ => decide (row.1.byte ≤ other.1.byte)
+
+def orderedGroup (reader : SavedReader) (key : String) (notes : List ComposedNote) : List NoteLine :=
+  (collectedGroup reader key notes).mergeSort (earlierMark reader)
+
+def bandLine (row : NoteLine) : Bool :=
+  match row.1.mode with
+  | .inl _ => false
+  | .inr _ => true
+
+def marginLine (row : NoteLine) : Bool := !bandLine row
+
+def emittedGroup (group : List NoteLine) : List NoteLine :=
+  let kept := group.filter marginLine
+  if kept.isEmpty then [] else kept
+
+def orderNotes (reader : SavedReader) (ids : List String) (notes : List ComposedNote) : OrderedNotes :=
+  let all := allNoteLines notes
+  let groups := ids.map (fun key => orderedGroup reader key notes)
+  let ordered := groups.flatten
+  let compare := positionLE (notePosition ids)
+  match reader with
+  | .rust => ((all.filter marginLine).mergeSort compare,(all.filter bandLine).mergeSort compare)
+  | .haskell => ((groups.map emittedGroup).flatten,ordered.filter bandLine)
+  | .ocaml =>
+    let parts := ordered.partition bandLine
+    (parts.2,parts.1)
+  | .racket => ((groups.map (fun group => group.filter marginLine)).flatten,ordered.filter bandLine)
+  | .spec =>
+    let rows := all.mergeSort compare
+    (rows.filter marginLine,rows.filter bandLine)
+
+def sampleBand : PreparedNote := { placedSide with mode := .inr 8 }
+
+def orderedAnswer (reader : SavedReader) (next : OrderedContent) : RegisteredContent :=
+  fun notes reports route points assets styles line id input =>
+    match input with
+    | .document _ _ blocks =>
+      let ordered := orderNotes reader (blocks.map (·.id)) notes
+      next ordered reports route points assets styles line id input
+    | .paragraph _ => next ([],[]) reports route points assets styles line id input
+
+def areaMarker : OrderedContent := fun areas reports _ _ _ _ _ _ _ =>
+  .inr (compactJson .spec (.array [.number areas.1.length,.number areas.2.length,.array reports]))
+
+def orderedRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement)
+    (pages : OrderedContent) : List (List UInt8) → Transcript :=
+  registrationRun reader rows width ideograph prepare place (orderedAnswer reader pages)"#;
+
+fn note_order(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, NOTE_ORDER, "Wire")?.check(NOTE_ORDER_CHECKS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -9649,7 +9767,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     line_search(tree)?;
     paragraph_limits(tree)?;
     heading_admission(tree)?;
-    note_admission(tree)
+    note_admission(tree)?;
+    note_order(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

@@ -23,7 +23,7 @@ import Jlreq.Partition
 import Jlreq.Remainder
 import Jlreq.Ruby
 import Jlreq.Search
-import Jlreq.Wire.NoteAdmission
+import Jlreq.Wire.NoteOrder
 
 /-!
 # The jlreq theorem layer
