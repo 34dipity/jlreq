@@ -98,6 +98,13 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn measured_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("construct_count", "positive_u16"),
+        ("input_scalar", "one_char"),
+        ("construct_side", "annotated_fields"),
+        ("ruby_fields", "validate_construct"),
+        ("construct_payload", "validate_construct"),
+        ("construct_fields", "validate_construct"),
+        ("construct_array", "validate_items"),
         ("ruby_advance", "parse_construct"),
         ("ruby_walk", "parse_construct"),
         ("ruby_associations", "parse_construct"),
@@ -4627,7 +4634,72 @@ def emptyAnnotation : JsonDatum :=
   .object [("source".toList,.text []),("size".toList,.object [("inline".toList,.number 4),
       ("block".toList,.number 4)]),("frame".toList,.text "full-em".toList),("clusters".toList,.array [])]"#;
 
+const CONSTRUCT_FIELDS: &str = r#"def constructCount (reader : SavedReader) : SavedCheck
+  | .number n => checkedMinimum reader n
+  | _ => false
+
+def inputScalar (reader : SavedReader) : SavedCheck :=
+  match reader with
+  | .ocaml => ocamlMark
+  | _ => savedScalar
+
+def constructSide (reader : SavedReader) (document script : Bool) (position : Option JsonDatum) : Option Bool :=
+  let permitted := document && script
+  match reader with
+  | .rust | .spec => scriptPosition document script position
+  | .racket =>
+    if !permitted && position.isSome then none
+    else
+      let field := (position.map ruleString).getD (some "superscript")
+      if field == some "superscript" || field == some "subscript" then some (field == some "subscript") else none
+  | .ocaml | .haskell =>
+    match position with
+    | none => some false
+    | some value =>
+      if permitted then
+        match ruleString value with
+        | some "superscript" => some false
+        | some "subscript" => some true
+        | _ => none
+      else none
+
+def rubyFields (reader : SavedReader) (source : List Char) (value : JsonDatum) : Bool :=
+  let base := noteInterval value
+  let annotation := noteField "annotation" value
+  closedInput ["kind","range","ruby_kind","annotation","runs"] value &&
+    savedChoice ["mono","group","jukugo"] (noteField "ruby_kind" value) &&
+    annotationFields reader annotation &&
+    rubyRunArray reader source (inputChars annotation) base.1 base.2 (noteField "runs" value)
+
+def constructPayload (reader : SavedReader) (document : Bool) (source : List Char) (value : JsonDatum) :
+    Option String → Bool
+  | some "ruby" => rubyFields reader source value
+  | some "tate-chu-yoko" | some "warichu" | some "formula" => closedInput ["kind","range"] value
+  | some "emphasis-dots" =>
+    closedInput ["kind","range","mark"] value && inputScalar reader (noteField "mark" value)
+  | some "jidori" =>
+    closedInput ["kind","range","cells"] value && constructCount reader (noteField "cells" value)
+  | some "furiwake" =>
+    closedInput ["kind","range","columns","line_gap"] value &&
+    constructCount reader (noteField "columns" value) && savedMeasure reader .extent (noteField "line_gap" value)
+  | some "reference-mark" =>
+    closedInput ["kind","range","annotation"] value && annotationFields reader (noteField "annotation" value)
+  | some "script" =>
+    closedInput ["kind","range","annotation","position"] value &&
+    (constructSide reader document true (noteMember "position" value)).isSome &&
+    annotationFields reader (noteField "annotation" value)
+  | _ => false
+
+def constructFields (reader : SavedReader) (document : Bool) (source : List Char) (value : JsonDatum) : Bool :=
+  rubySlice reader source 0 (String.ofList source).utf8ByteSize (noteField "range" value) &&
+    constructPayload reader document source value (ruleString (noteField "kind" value))
+
+def constructArray (reader : SavedReader) (document : Bool) (source : List Char) : SavedCheck
+  | .array items => items.all (constructFields reader document source)
+  | _ => false"#;
+
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
+    model.check(CONSTRUCT_FIELDS)?;
     model.check(ANNOTATION_FIELDS)?;
     for (end, test) in [(">=", "≥"), (">", ">")] {
         let settings = SETTINGS.replace("SAFETY", end);

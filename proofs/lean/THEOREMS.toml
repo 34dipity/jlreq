@@ -5517,6 +5517,90 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.construct_count"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (value : JsonDatum) : constructCount reader value = constructCount .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.constructCount reader value) (Jlreq.Wire.constructCount Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.constructCount"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.construct_count_witness"
+rust = "positive_u16"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.input_scalar"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (value : JsonDatum) : inputScalar reader value = savedScalar value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.inputScalar reader value) (Jlreq.Wire.savedScalar value)"
+model = "Jlreq.Wire.inputScalar"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.input_scalar_witness"
+rust = "one_char"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.construct_side"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (document script : Bool) (position : Option JsonDatum) : constructSide reader document script position = scriptPosition document script position"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (document script : Bool) (position : Option.{0} Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} Bool) (Jlreq.Wire.constructSide reader document script position) (Jlreq.Wire.scriptPosition document script position)"
+model = "Jlreq.Wire.constructSide"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.construct_side_witness"
+rust = "annotated_fields"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ruby_fields"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (source : List Char) (value : JsonDatum) (body : (String.ofList source).utf8ByteSize ≤ 4194304) (valid : wireDomain value = true) : rubyFields reader source value = rubyFields .spec source value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (source : List.{0} Char) (value : Jlreq.Wire.JsonDatum) (body : @LE.le.{0} Nat instLENat (String.utf8ByteSize (String.ofList source)) (@OfNat.ofNat.{0} Nat (nat_lit 4194304) (instOfNatNat (nat_lit 4194304)))) (valid : @Eq.{1} Bool (Jlreq.Wire.wireDomain value) Bool.true), @Eq.{1} Bool (Jlreq.Wire.rubyFields reader source value) (Jlreq.Wire.rubyFields Jlreq.Wire.SavedReader.spec source value)"
+model = "Jlreq.Wire.rubyFields"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ruby_fields_witness"
+rust = "validate_construct"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.construct_payload"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (document : Bool) (source : List Char) (value : JsonDatum) (kind : Option String) (body : (String.ofList source).utf8ByteSize ≤ 4194304) (valid : wireDomain value = true) : constructPayload reader document source value kind = constructPayload .spec document source value kind"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (document : Bool) (source : List.{0} Char) (value : Jlreq.Wire.JsonDatum) (kind : Option.{0} String) (body : @LE.le.{0} Nat instLENat (String.utf8ByteSize (String.ofList source)) (@OfNat.ofNat.{0} Nat (nat_lit 4194304) (instOfNatNat (nat_lit 4194304)))) (valid : @Eq.{1} Bool (Jlreq.Wire.wireDomain value) Bool.true), @Eq.{1} Bool (Jlreq.Wire.constructPayload reader document source value kind) (Jlreq.Wire.constructPayload Jlreq.Wire.SavedReader.spec document source value kind)"
+model = "Jlreq.Wire.constructPayload"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.construct_payload_witness"
+rust = "validate_construct"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.construct_fields"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (document : Bool) (source : List Char) (value : JsonDatum) (body : (String.ofList source).utf8ByteSize ≤ 4194304) (valid : wireDomain value = true) : constructFields reader document source value = constructFields .spec document source value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (document : Bool) (source : List.{0} Char) (value : Jlreq.Wire.JsonDatum) (body : @LE.le.{0} Nat instLENat (String.utf8ByteSize (String.ofList source)) (@OfNat.ofNat.{0} Nat (nat_lit 4194304) (instOfNatNat (nat_lit 4194304)))) (valid : @Eq.{1} Bool (Jlreq.Wire.wireDomain value) Bool.true), @Eq.{1} Bool (Jlreq.Wire.constructFields reader document source value) (Jlreq.Wire.constructFields Jlreq.Wire.SavedReader.spec document source value)"
+model = "Jlreq.Wire.constructFields"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.construct_fields_witness"
+rust = "validate_construct"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.construct_array"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (document : Bool) (source : List Char) (value : JsonDatum) (body : (String.ofList source).utf8ByteSize ≤ 4194304) (valid : wireDomain value = true) : constructArray reader document source value = constructArray .spec document source value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (document : Bool) (source : List.{0} Char) (value : Jlreq.Wire.JsonDatum) (body : @LE.le.{0} Nat instLENat (String.utf8ByteSize (String.ofList source)) (@OfNat.ofNat.{0} Nat (nat_lit 4194304) (instOfNatNat (nat_lit 4194304)))) (valid : @Eq.{1} Bool (Jlreq.Wire.wireDomain value) Bool.true), @Eq.{1} Bool (Jlreq.Wire.constructArray reader document source value) (Jlreq.Wire.constructArray Jlreq.Wire.SavedReader.spec document source value)"
+model = "Jlreq.Wire.constructArray"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.construct_array_witness"
+rust = "validate_items"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

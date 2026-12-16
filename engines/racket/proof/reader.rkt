@@ -123,7 +123,11 @@
                             [_ (reject 'paragraph-bindings)]))
                         (nodes bindings)))
           (unless (= (length values) (length names)) (reject 'paragraph-settings))
-          (for ([value (in-list values)] [name (in-list names)]) (visit value name))
+          (define options (filter (lambda ([entry : Node]) (pair? (nodes (car (nodes entry))))) (nodes bindings)))
+          (unless (= (length options) (length names)) (reject 'paragraph-settings))
+          (for ([value (in-list values)] [name (in-list names)] [entry (in-list options)])
+            (visit value name)
+            (when (eq? name 'constructs) (visit (cadr (nodes entry)) (construct-array))))
           (visit result body)]
          [_ (reject 'paragraph-options)])]
       [(list 'document-arrays signature reader blocks)
@@ -1613,6 +1617,185 @@
             (,#'base:letrec-values (((entries) ,(cluster-vector)) ((end) ,(cluster-vector-end)))
              ,full entries)))))
 
+;;; Decoding an annotation shares the cluster walk with a paragraph and admits no paragraph options.
+(: annotation-input (-> Node Any))
+(define (annotation-input make)
+  (define (member [key : Symbol]) `(app (local field-or-fail) object (literal ,key) what))
+  (define (label [message : String]) `(app ,#'base:format (literal ,message) what))
+  (define source `(app ,#'base:string->bytes/utf-8 (app (local want-string) ,(label "~a source") ,(member 'source))))
+  (define size `(app (local parse-size) ,(label "~a size") ,(member 'size)))
+  (define frame `(app (local want-enum) ,(label "~a frame") ,(member 'frame) (local frames)))
+  (define text
+    `(,#'base:let-values (((source) ,source))
+      (,#'base:let-values (((size) ,size))
+       (,#'base:let-values (((frame) ,frame))
+        (,#'base:let-values (((clusters) (app (local measured-clusters) object source)))
+         (app ,make source size frame clusters))))))
+  `(,#'base:#%plain-lambda (what value)
+    (,#'base:let-values (((object) (app (local want-object) what value)))
+     ,(side-effect '(app (local closed!) what object (datum (source size frame clusters))) text))))
+
+;;; Map every item in order, including the checked initial state and the final reversal.
+(: measured-list (->* (Any Symbol Any) ((Option Symbol)) Any))
+(define (measured-list source item body [index #f])
+  (define state (gensym 'reversed))
+  (define step `(app ,#'base:cons (,#'base:let-values () ,body) ,state))
+  (define entries (fold-items source item (list state) (list #'base:null) step #:index index #:list? #t))
+  `(app ,#'base:reverse ,entries))
+
+(: construct-field (-> Symbol String Any))
+(define (construct-field key label)
+  `(app (local field-or-fail) object (literal ,key) (literal ,label)))
+
+;;; Check absolute base intervals against the source and relative reading intervals against the annotation.
+(: ruby-input (-> Node Any))
+(define (ruby-input make)
+  (define (label [message : String]) `(app ,#'base:format (literal ,message) index))
+  (define (range [key : Symbol] [message : String] [limit : Any])
+    `(app (local parse-range) ,(label message) ,(construct-field key "a ruby run") ,limit))
+  (define (edge [text : Symbol] [at : Symbol]) `(app (local utf8-boundary?) ,text ,at))
+  (define tests
+    (list `(app ,#'base:<= first base-start) `(app ,#'base:< base-start base-end)
+          `(app ,#'base:< annotation-start annotation-end)
+          (edge 'source 'base-start) (edge 'source 'base-end) (edge 'annotation 'annotation-start)))
+  (define valid (foldr conjunction (edge 'annotation 'annotation-end) tests))
+  (define base (range 'base "ruby run ~a base" 'base-limit))
+  (define mark (range 'annotation "ruby run ~a annotation" `(app ,#'unsafe-bytes-length annotation)))
+  (define spans
+    `(,#'base:let-values (((base-start base-end) ,base))
+      (,#'base:let-values (((annotation-start annotation-end) ,mark))
+       ,(page-unless valid "invalid ruby run range")
+       (app ,make base-start base-end annotation-start annotation-end))))
+  (define fields `(app (local closed!) ,(label "ruby run ~a") object (datum (base annotation))))
+  (define read
+    `(,#'base:let-values (((object) (app (local want-object) ,(label "ruby run ~a") run)))
+      ,(side-effect fields spans)))
+  `(,#'base:#%plain-lambda (value source first base-limit annotation)
+    ,(measured-list '(app (local want-array) (literal "ruby runs") value) 'run read 'index)))
+
+;;; The script side can only be supplied on a document script.
+(: annotated-construct (-> Node Node Any))
+(define (annotated-construct make payload)
+  (define script? (conjunction 'document? `(app ,#'base:eq? kind (literal script))))
+  (define keys `(,#'base:if ,script? (datum (kind range annotation position)) (datum (kind range annotation))))
+  (define fields `(app (local closed!) (literal "a construct") object ,keys))
+  (define side `(app ,#'base:hash-ref object (literal position) (,#'base:#%plain-lambda () (literal "superscript"))))
+  (define below `(app ,#'base:equal? side (literal "subscript")))
+  (define valid (disjunction `(app ,#'base:equal? side (literal "superscript")) below))
+  (define mark `(app (local validate-shaped-value) (literal "the construct annotation")
+                    ,(construct-field 'annotation "the construct")))
+  (side-effect fields
+    `(,#'base:let-values (((side) ,side))
+      ,(page-unless valid "invalid script position")
+      (app ,make kind start end (app ,payload ,mark ,below)))))
+
+(: ruby-construct (-> Node Node Any))
+(define (ruby-construct make payload)
+  (define fields '(app (local closed!) (literal "a construct") object (datum (kind range ruby_kind annotation runs))))
+  (define (field [key : Symbol]) (construct-field key "a ruby construct"))
+  (define kind `(app (local want-enum) (literal "ruby_kind") ,(field 'ruby_kind) (local ruby-kinds)))
+  (define mark `(app (local validate-shaped-value) (literal "the ruby annotation") ,(field 'annotation)))
+  (define runs `(app (local parse-ruby-runs) ,(field 'runs) source start end (app ,#'unsafe-struct-ref annotation (literal 0))))
+  (side-effect fields
+    `(,#'base:let-values (((ruby-kind) ,kind))
+      (,#'base:let-values (((annotation) ,mark))
+       (app ,make kind start end (app ,payload ruby-kind annotation ,runs))))))
+
+(: construct-input (-> (-> Symbol (Listof Symbol) Node) Any))
+(define (construct-input record)
+  (define make (record 'construct '(kind start end payload)))
+  (define (plain [keys : (Listof Symbol)] [payload : Any])
+    (list `(app (local closed!) (literal "a construct") object (datum (kind range ,@keys)))
+          `(app ,make kind start end ,payload)))
+  (define simple (plain '() `(app ,(record 'no-payload '()))))
+  (define dots
+    (plain '(mark) `(app ,(record 'mark-payload '(mark))
+                         (app (local want-scalar) (literal "mark") ,(construct-field 'mark "an emphasis-dots construct")))))
+  (define cells
+    (plain '(cells) `(app ,(record 'count-payload '(cells))
+                          (app (local want-count) (literal "cells") ,(construct-field 'cells "a jidori construct")))))
+  (define lines
+    (plain '(columns line_gap)
+           `(app ,(record 'furiwake-payload '(columns line-gap))
+              (app (local want-count) (literal "columns") ,(construct-field 'columns "a furiwake construct"))
+              (app (local want-non-negative) (literal "line_gap") ,(construct-field 'line_gap "a furiwake construct")))))
+  (define annotated (annotated-construct make (record 'annotation-payload '(annotation subscript?))))
+  (define ruby (ruby-construct make (record 'ruby-payload '(kind annotation runs))))
+  (define (test [key : Symbol]) `(app ,#'base:equal? tag (literal ,key)))
+  (define (either [key : Symbol] [rest : Any]) `(,#'base:if ,(test key) (literal #t) ,rest))
+  (define (arm [condition : Any] [actions : (Listof Any)] [rest : Any])
+    `(,#'base:if ,condition (,#'base:let-values () ,@actions) ,rest))
+  (define fallback `(,#'base:let-values () (app (local fail-input) (literal "a construct names the kind `~a`") kind)))
+  (define last-case (arm `(,#'base:begin ,(test 'ruby) (literal #t)) (list ruby) fallback))
+  (define dispatch
+    (arm (either 'tate-chu-yoko (either 'warichu (test 'formula))) simple
+        (arm (test 'emphasis-dots) dots
+         (arm (test 'jidori) cells
+          (arm (test 'furiwake) lines
+           (arm (either 'reference-mark (test 'script)) (list annotated) last-case))))))
+  (define kind `(app (local want-enum) (literal "a construct kind") ,(construct-field 'kind "a construct") (local construct-kinds)))
+  (define span `(app (local parse-range) (literal "a construct range") ,(construct-field 'range "a construct") limit))
+  `(,#'base:#%plain-lambda (value source document?)
+    (,#'base:let-values (((limit) (app ,#'unsafe-bytes-length source)))
+     (,#'base:let-values (((object) (app (local want-object) (literal "a construct") value)))
+      (,#'base:let-values (((kind) ,kind))
+       (,#'base:let-values (((start end) ,span))
+        (,#'base:let-values (((tag) kind)) ,dispatch)))))))
+
+(: construct-readers (-> Node Void))
+(define (construct-readers model)
+  (define (record [name : Symbol] [fields : (Listof Symbol)])
+    (define-values (_type constructor _test) (request-record model name #f fields model-path))
+    constructor)
+  (define (verify [name : Symbol] [pattern : Any])
+    (check model model-path (cdr (definition model name)) pattern))
+  (define-values (_descriptor _missing missing?) (request-record model 'missing #f '() model-path))
+  (verify 'field-or-fail
+          `(,#'base:#%plain-lambda (object name what)
+            (,#'base:let-values (((found) (app (local field) object name)))
+             ,(page-when `(app ,missing? found) '(app (local fail-input) (literal "~a does not state ~a") what name))
+             found)))
+  (verify 'want-scalar
+          `(,#'base:#%plain-lambda (what value)
+            (,#'base:let-values (((text) (app (local want-string) what value)))
+             ,(page-unless `(app ,#'unsafe-fx= (app ,#'unsafe-string-length text) (literal 1)) "~a is not one character" 'what)
+             (app ,#'base:string-ref text (literal 0)))))
+  (verify 'want-count
+          `(,#'base:#%plain-lambda (what value)
+            (,#'base:let-values (((number) (app (local want-integer) what value)))
+             ,(page-unless `(app ,#'base:<= (literal 1) number (literal 65535))
+                           "~a is ~a, outside [1, 65535]" 'what 'number)
+             ,(page-assertion #'base:exact-positive-integer? #f))))
+  (verify 'construct-kinds
+          '(datum (("ruby" . ruby) ("tate-chu-yoko" . tate-chu-yoko) ("warichu" . warichu)
+                   ("formula" . formula) ("emphasis-dots" . emphasis-dots) ("furiwake" . furiwake)
+                   ("jidori" . jidori) ("reference-mark" . reference-mark) ("script" . script))))
+  (verify 'ruby-kinds '(datum (("mono" . mono) ("group" . group) ("jukugo" . jukugo))))
+  (verify 'validate-shaped-value (annotation-input (record 'shaped-value '(source size frame clusters))))
+  (verify 'parse-ruby-runs (ruby-input (record 'ruby-run-input '(base-start base-end annotation-start annotation-end))))
+  (verify 'parse-construct (construct-input record)))
+
+;;; A present array is decoded in order and an absent array contributes no values.
+(: paragraph-array (-> Symbol String String Any Any))
+(define (paragraph-array key label reason body)
+  (define guess (gensym 'field))
+  (define sequence
+    `(,#'base:if (app (local present?) ,guess) (app (local want-array) (literal ,label) ,guess) (datum ())))
+  (block-field reason
+    `(,#'base:let-values (((,guess) (app (local field) body (literal ,key))))
+      ,(measured-list sequence 'one body))))
+
+(: construct-array (-> Any))
+(define (construct-array)
+  (define first `(app ,#'unsafe-struct-ref item (literal 1)))
+  (define last `(app ,#'unsafe-struct-ref item (literal 2)))
+  (define edges (conjunction `(app (local utf8-boundary?) source ,first) `(app (local utf8-boundary?) source ,last)))
+  (define valid (conjunction `(app ,#'base:< ,first ,last) edges))
+  (define reject-empty (page-when (conjunction 'line `(app ,#'base:not ,valid))
+                                  '(app (local fail-input) (literal "expected a nonempty UTF-8 range"))))
+  (paragraph-array 'constructs "constructs" "invalid constructs"
+    `(,#'base:let-values (((item) (app (local parse-construct) one source document?))) ,reject-empty item)))
+
 ;;; Both size dimensions have their own diagnostic before the common extent constructor.
 (: input-dimensions (-> Node Any))
 (define (input-dimensions extent)
@@ -1819,6 +2002,7 @@
   (document-reader model)
   (document-block-reader model)
   (cluster-reader model)
+  (construct-readers model)
   (parallel-area-reader model)
   (define-values (_grid make-grid _grid?)
     (request-record model 'page-grid #f

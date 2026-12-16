@@ -3213,7 +3213,7 @@ mod tests {
             ),
             (
                 "required \"cells\" smallPositive fields",
-                "required \"cells\" positive fields",
+                "required \"cells\" offset fields",
             ),
             (
                 "if document then [\"annotation\",\"position\"]",

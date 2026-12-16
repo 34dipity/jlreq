@@ -11085,4 +11085,198 @@ private theorem association_precedence :
       checkedRuby .spec [] false true [['a'],['b']] [['c']] [(0,1),(1,2)] [(0,1)] 2 1 (0,2) [((0,2),(0,1))] =
         some (rubyMessage 6) := by decide +kernel
 
+/-- Furiwake line counts and jidori cell counts are nonzero unsigned short integers. -/
+def constructCount (reader : SavedReader) : SavedCheck
+  | .number n => checkedMinimum reader n
+  | _ => false
+
+/-- Missing and malformed counts both fail before layout. -/
+theorem construct_count (reader : SavedReader) (value : JsonDatum) :
+    constructCount reader value = constructCount .spec value := by
+  cases value <;> simp only [constructCount,checked_minimum reader]
+
+/-- The largest unsigned short remains valid. -/
+private theorem construct_count_witness :
+    constructCount .ocaml (.number 65535) = constructCount .spec (.number 65535) :=
+  construct_count .ocaml _
+
+/-- OCaml consumes the complete UTF-8 spelling while the other readers see a sequence of scalars. -/
+def inputScalar (reader : SavedReader) : SavedCheck :=
+  match reader with
+  | .ocaml => ocamlMark
+  | _ => savedScalar
+
+/-- Emphasis and character tab alignment require one complete scalar. -/
+theorem input_scalar (reader : SavedReader) (value : JsonDatum) :
+    inputScalar reader value = savedScalar value := by
+  cases reader <;> simp only [inputScalar,same_scalar]
+
+/-- A variation selector contributes a second scalar. -/
+private theorem input_scalar_witness :
+    inputScalar .ocaml (.text ['月','︀']) = savedScalar (.text ['月','︀']) :=
+  input_scalar .ocaml _
+
+/-- The default position is used only for an absent field.
+The document-only key is rejected by the closed-object check on all other requests. -/
+def constructSide (reader : SavedReader) (document script : Bool) (position : Option JsonDatum) : Option Bool :=
+  let permitted := document && script
+  match reader with
+  | .rust | .spec => scriptPosition document script position
+  | .racket =>
+    if !permitted && position.isSome then none
+    else
+      let field := (position.map ruleString).getD (some "superscript")
+      if field == some "superscript" || field == some "subscript" then some (field == some "subscript") else none
+  | .ocaml | .haskell =>
+    match position with
+    | none => some false
+    | some value =>
+      if permitted then
+        match ruleString value with
+        | some "superscript" => some false
+        | some "subscript" => some true
+        | _ => none
+      else none
+
+/-- The selected side, including refusal of a present null, agrees under both request formats. -/
+theorem construct_side (reader : SavedReader) (document script : Bool) (position : Option JsonDatum) :
+    constructSide reader document script position = scriptPosition document script position := by
+  cases position with
+  | none => cases reader <;> simp [constructSide,scriptPosition]
+  | some value =>
+    cases reader <;> simp only [constructSide,scriptPosition,Option.isSome_some,Option.map_some,Option.getD_some]
+    all_goals cases value <;> simp [ruleString] <;> try grind
+    rename_i chars
+    generalize String.ofList chars = side
+    cases document <;> cases script <;> simp
+    by_cases above : side = "superscript"
+    · subst side
+      decide
+    by_cases below : side = "subscript"
+    · subst side
+      decide
+    split <;> simp_all
+
+/-- The document flag alone cannot add a position to a reference mark. -/
+private theorem construct_side_witness :
+    constructSide .racket true false (some (.text [])) = scriptPosition true false (some (.text [])) :=
+  construct_side .racket _ _ _
+
+/-- All ruby runs are relative to the two measured strings.
+The enclosing interval is checked before the payload is accepted. -/
+def rubyFields (reader : SavedReader) (source : List Char) (value : JsonDatum) : Bool :=
+  let base := noteInterval value
+  let annotation := noteField "annotation" value
+  closedInput ["kind","range","ruby_kind","annotation","runs"] value &&
+    savedChoice ["mono","group","jukugo"] (noteField "ruby_kind" value) &&
+    annotationFields reader annotation &&
+    rubyRunArray reader source (inputChars annotation) base.1 base.2 (noteField "runs" value)
+
+/-- Each annotation receives its own byte budget from the same finite input. -/
+theorem ruby_fields (reader : SavedReader) (source : List Char) (value : JsonDatum)
+    (body : (String.ofList source).utf8ByteSize ≤ 4194304) (valid : wireDomain value = true) :
+    rubyFields reader source value = rubyFields .spec source value := by
+  have domain := lookup_domain "annotation" value valid
+  simp only [rubyFields,annotation_fields reader _ domain,ruby_run_array reader _ _ _ _ _ body (input_budget _ domain)]
+
+/-- A missing reading is rejected even with valid bytes in the paragraph. -/
+private theorem ruby_fields_witness :
+    rubyFields .haskell ['月'] (.object []) = rubyFields .spec ['月'] (.object []) :=
+  ruby_fields .haskell _ _ (by decide +kernel) (by simp [wireDomain,boundedDatum,uniqueKeys,integerValues,keyCount])
+
+/-- The kind determines all admissible fields, the count units and the source of each annotation. -/
+def constructPayload (reader : SavedReader) (document : Bool) (source : List Char) (value : JsonDatum) :
+    Option String → Bool
+  | some "ruby" => rubyFields reader source value
+  | some "tate-chu-yoko" | some "warichu" | some "formula" => closedInput ["kind","range"] value
+  | some "emphasis-dots" =>
+    closedInput ["kind","range","mark"] value && inputScalar reader (noteField "mark" value)
+  | some "jidori" =>
+    closedInput ["kind","range","cells"] value && constructCount reader (noteField "cells" value)
+  | some "furiwake" =>
+    closedInput ["kind","range","columns","line_gap"] value &&
+    constructCount reader (noteField "columns" value) && savedMeasure reader .extent (noteField "line_gap" value)
+  | some "reference-mark" =>
+    closedInput ["kind","range","annotation"] value && annotationFields reader (noteField "annotation" value)
+  | some "script" =>
+    closedInput ["kind","range","annotation","position"] value &&
+    (constructSide reader document true (noteMember "position" value)).isSome &&
+    annotationFields reader (noteField "annotation" value)
+  | _ => false
+
+/-- The nine payloads are checked under the actual input format. -/
+theorem construct_payload (reader : SavedReader) (document : Bool) (source : List Char) (value : JsonDatum)
+    (kind : Option String) (body : (String.ofList source).utf8ByteSize ≤ 4194304)
+    (valid : wireDomain value = true) :
+    constructPayload reader document source value kind = constructPayload .spec document source value kind := by
+  have domain := lookup_domain "annotation" value valid
+  unfold constructPayload
+  split <;> simp only [ruby_fields reader _ _ body valid,input_scalar,construct_count reader,
+    same_measure reader,annotation_fields reader _ domain,construct_side]
+
+/-- An object without a construct kind does not become a reference mark. -/
+private theorem construct_payload_witness :
+    constructPayload .ocaml false ['月'] emptyAnnotation none =
+      constructPayload .spec false ['月'] emptyAnnotation none :=
+  construct_payload .ocaml _ _ _ _ (by decide +kernel) empty_annotation_domain
+
+/-- The same nonempty source slice guards all nine kinds, including those without a payload. -/
+def constructFields (reader : SavedReader) (document : Bool) (source : List Char) (value : JsonDatum) : Bool :=
+  rubySlice reader source 0 (String.ofList source).utf8ByteSize (noteField "range" value) &&
+    constructPayload reader document source value (ruleString (noteField "kind" value))
+
+/-- Slice rejection and payload rejection have the same field diagnostic. -/
+theorem construct_fields (reader : SavedReader) (document : Bool) (source : List Char) (value : JsonDatum)
+    (body : (String.ofList source).utf8ByteSize ≤ 4194304) (valid : wireDomain value = true) :
+    constructFields reader document source value = constructFields .spec document source value := by
+  unfold constructFields
+  rw [ruby_slice reader source _ _ _ body,construct_payload reader document _ _ _ body valid]
+
+/-- A valid document script with a nonempty base and an empty annotation. -/
+private def subscriptInput : JsonDatum :=
+  .object [("kind".toList,.text "script".toList),("range".toList,.array [.number 1,.number 4]),
+           ("annotation".toList,emptyAnnotation),("position".toList,.text "subscript".toList)]
+
+/-- The script and its nested measurements are in the decoded domain. -/
+private theorem subscript_domain : wireDomain subscriptInput = true := by
+  simp [subscriptInput,emptyAnnotation,wireDomain,boundedDatum,uniqueKeys,integerValues,keyCount] <;> decide +kernel
+
+/-- The base ends exactly at the end of the second scalar. -/
+private theorem construct_fields_witness :
+    constructFields .racket true ['a','月'] subscriptInput = constructFields .spec true ['a','月'] subscriptInput :=
+  construct_fields .racket _ _ _ (by decide +kernel) subscript_domain
+
+/-- A present field must be an array even when it contains no entries. -/
+def constructArray (reader : SavedReader) (document : Bool) (source : List Char) : SavedCheck
+  | .array items => items.all (constructFields reader document source)
+  | _ => false
+
+/-- Every element of an arbitrary finite array keeps its own measurement and source budgets. -/
+theorem construct_array (reader : SavedReader) (document : Bool) (source : List Char) (value : JsonDatum)
+    (body : (String.ofList source).utf8ByteSize ≤ 4194304) (valid : wireDomain value = true) :
+    constructArray reader document source value = constructArray .spec document source value := by
+  cases value <;> try rfl
+  rename_i items
+  apply Bool.eq_iff_iff.mpr
+  simp only [constructArray,List.all_eq_true]
+  constructor <;> intro pass item member
+  · rw [← construct_fields reader document source item body (item_domain _ _ valid member)]
+    exact pass item member
+  · rw [construct_fields reader document source item body (item_domain _ _ valid member)]
+    exact pass item member
+
+/-- A present null at the end makes the entire list invalid. -/
+private theorem construct_array_witness :
+    constructArray .haskell true ['a','月'] (.array [subscriptInput,.null]) =
+      constructArray .spec true ['a','月'] (.array [subscriptInput,.null]) :=
+  construct_array .haskell _ _ _ (by decide +kernel) (by
+    simp [subscriptInput,emptyAnnotation,wireDomain,boundedDatum,uniqueKeys,integerValues,keyCount] <;> decide +kernel)
+
+/-- The same object is a document script, a forbidden legacy extension, and an invalid middle-byte slice. -/
+private theorem script_input_examples :
+    constructFields .spec true ['a','月'] subscriptInput = true ∧
+    constructFields .spec false ['a','月'] subscriptInput = false ∧
+    constructFields .spec true ['月','a'] subscriptInput = false := by
+  decide +kernel
+
 end Jlreq.Wire

@@ -873,6 +873,206 @@ clusterReader group = do
       expectRead "cluster measurements" result (foldl (\f x -> baseTerm "<*>" [f,x]) start values)
     _ -> Left "unexpected cluster constructor"
 
+emptyListTerm :: ReadTerm
+emptyListTerm = Primitive (qualified (getName nilDataCon)) []
+
+-- | Applicative constructor fields retain the parser selected by each wire key.
+modelTerm :: String -> [ReadTerm] -> ReadTerm
+modelTerm name = Primitive ("Model." ++ name)
+
+modelChoices :: [(String,String)] -> ReadTerm
+modelChoices entries = protocolTerm "enum" [ReadList [ReadPair (Message key) (modelTerm name []) | (key,name) <- entries]]
+
+-- | Annotation decoding calls the same cluster reader and coverage check as a body paragraph.
+annotationReader :: HsGroup GhcRn -> Either String ()
+annotationReader group = do
+  (args,body) <- functionBodyNamed group "Protocol.shapedFields" 1
+  case args of
+    [value] -> do
+      let entry name parse = blockRequired name parse (variable value)
+          source = readMap (Primitive "Data.Text.Internal.pack" []) (entry "source" (recordedName "stringValue"))
+          fields = [entry "size" (recordedName "size"),entry "frame" (recordedName "frame"),
+                    entry "clusters" (protocolTerm "array" [recordedName "cluster"])]
+      expectRead "annotation fields" body (foldl (\f x -> baseTerm "<*>" [f,x]) (readMap (modelTerm "ShapedText" []) source) fields)
+    _ -> Left "missing annotation object"
+  (values,parse) <- functionBodyNamed group "Protocol.shaped" 1
+  case (values,readerStatements parse) of
+    ([value],[input,BodyStmt _ coverage _ _,LastStmt _ result _ _]) -> do
+      let keys = blockKeys ["source","size","frame","clusters"]
+      text <- pageBind input (baseTerm ">>=" [protocolTerm "object" [keys,variable value],recordedName "shapedFields"])
+      expectRead "annotation coverage" coverage (protocolTerm "validateCoverage" [text])
+      expectRead "checked annotation" result (readPure text)
+    _ -> Left "unexpected annotation validation"
+  (params,run) <- functionBodyNamed group "Protocol.rubyRun" 1
+  case (params,readerStatements run) of
+    ([value],[input,LastStmt _ result _ _]) -> do
+      fields <- pageBind input (protocolTerm "object" [blockKeys ["base","annotation"],variable value])
+      let spanField key = blockRequired key (recordedName "range") fields
+          make = readMap (modelTerm "RubyRun" []) (spanField "base")
+      expectRead "ruby ranges" result (baseTerm "<*>" [make,spanField "annotation"])
+    _ -> Left "missing ruby ranges"
+
+-- | Each alternative admits its own payload after the common kind and range.
+constructCases :: (ReadTerm,Name,ReadTerm,ReadTerm) -> [EnvelopeArm] -> Either String ()
+constructCases (document,checked,fields,bounds) alternatives = case alternatives of
+  [ruby,tate,warichu,formula,dots,furiwake,jidori,reference,script,(L _ (WildPat _),other)] -> do
+    let required key decoder = blockRequired key decoder fields
+        apply make args = foldl (\f x -> baseTerm "<*>" [f,x]) make args
+        first name = readMap (modelTerm name [bounds])
+        kind = modelChoices [("mono","Mono"),("group","Group"),("jukugo","Jukugo")]
+        reading = required "annotation" (recordedName "shaped")
+        runs = required "runs" (protocolTerm "array" [recordedName "rubyRun"])
+        count key = required key (recordedName "smallPositive")
+        side = modelChoices [("superscript","Superscript"),("subscript","Subscript")]
+        position = protocolTerm "defaulted" [Message "position",modelTerm "Superscript" [],side,fields]
+        keys = Branch document (blockKeys ["annotation","position"]) (blockKeys ["annotation"])
+    check ruby "ruby" ["ruby_kind","annotation","runs"] (apply (first "Ruby" (required "ruby_kind" kind)) [reading,runs])
+    check tate "tate-chu-yoko" [] (readPure (modelTerm "TateChuYoko" [bounds]))
+    check warichu "warichu" [] (readPure (modelTerm "Warichu" [bounds]))
+    check formula "formula" [] (readPure (modelTerm "Formula" [bounds]))
+    check dots "emphasis-dots" ["mark"] (first "EmphasisDots" (required "mark" (recordedName "scalarValue")))
+    check furiwake "furiwake" ["columns","line_gap"]
+      (apply (first "Furiwake" (count "columns")) [required "line_gap" (recordedName "nonNegative")])
+    check jidori "jidori" ["cells"] (first "Jidori" (count "cells"))
+    check reference "reference-mark" ["annotation"] (first "ReferenceMark" reading)
+    alternative script "script" (baseTerm "$" [Bound checked [keys],apply (first "Script" reading) [position]])
+    unguarded other >>= \result -> expectRead "unknown construct" result (blockFailure "Unknown construct kind.")
+  _ -> Left "expected all nine construct kinds"
+  where
+    check item key keys value = alternative item key (Bound checked [if null keys then emptyListTerm else blockKeys keys,value])
+    alternative :: EnvelopeArm -> String -> ReadTerm -> Either String ()
+    alternative (L _ (LitPat _ (HsString _ name)),rhs) key expected
+      | unpackFS name == key = unguarded rhs >>= \expr -> expectRead key expr expected
+    alternative _ key _ = Left ("missing construct " ++ key)
+
+-- | Follow the common object into the per-kind check, retaining the document flag.
+constructReader :: HsGroup GhcRn -> Either String ()
+constructReader group = do
+  annotationReader group
+  rubySource group
+  (args,body) <- functionBodyNamed group "Protocol.construct" 2
+  case (args,readerStatements body) of
+    ([document,value],[object,tag,local,spanField,LastStmt _ cases _ _]) -> do
+      let keys = blockKeys ["kind","range","ruby_kind","annotation","runs","mark","columns","line_gap","cells","position"]
+      fields <- pageBind object (protocolTerm "object" [keys,variable value])
+      kind <- pageBind tag (blockRequired "kind" (recordedName "stringValue") fields)
+      (checked,params,guardExpr) <- pageLocal local "checked"
+      case params of
+        [allowed,action] -> do
+          let prepend key xs = Primitive (qualified (getName consDataCon)) [Message key,xs]
+              accepted = prepend "kind" (prepend "range" (variable allowed))
+          expectRead "per-kind fields" guardExpr (baseTerm ">>" [protocolTerm "object" [accepted,variable value],variable action])
+        _ -> Left "missing local construct check"
+      bounds <- pageBind spanField (blockRequired "range" (recordedName "range") fields)
+      envelopeCase kind cases >>= constructCases (variable document,checked,fields,bounds)
+    _ -> Left "unexpected construct dispatch"
+
+-- | Read only positional fields of the resolved data constructor.
+modelPattern :: String -> LPat GhcRn -> Either String [LPat GhcRn]
+modelPattern tag (L _ (ParPat _ pat)) = modelPattern tag pat
+modelPattern tag (L _ ConPat {pat_con=ctor,pat_args=PrefixCon fields})
+  | qualified (unWithUserRdr (unLoc ctor)) == "Model." ++ tag = pure fields
+modelPattern tag _ = Left ("missing model pattern " ++ tag)
+
+rangePattern :: LPat GhcRn -> Either String (ReadTerm,ReadTerm)
+rangePattern pat = do
+  fields <- modelPattern "Range" pat
+  case fields of
+    [a,b] -> (,) <$> pageVariable a <*> pageVariable b
+    _ -> Left "expected two offsets"
+
+bytePositions :: ReadTerm -> ReadTerm
+bytePositions chars = Primitive "GHC.Internal.List.scanl"
+  [numberTerm "+" [],Decimal "0",baseTerm "map" [recordedName "utf8Width",chars]]
+
+-- | The reading has its own set of byte offsets, independent of the base string.
+rubyRanges :: (ReadTerm,ReadTerm,ReadTerm,ReadTerm,ReadTerm) -> LHsExpr GhcRn -> Either String ()
+rubyRanges (scalars,first,limit,annotation,runs) expression
+  | HsLet _ (HsValBinds _ (XValBindsLR (NValBinds groups []))) result <- stripExpression (unLoc expression)
+  , all ((== NonRecursive) . fst) groups
+  , let helpers = [v | (_,values) <- groups,L _ v <- values]
+  , length helpers == 4 = do
+      let get name = case [(unLoc key,unLoc args,rhs) | FunBind {fun_id=key,fun_matches=MG _ clauses} <- helpers,
+                            occurrence (unLoc key) == name,
+                            [L _ Match {m_pats=args,m_grhss=rhs}] <- [unLoc clauses]] of
+            [(key,args,rhs)] -> (,,) key args <$> unguarded rhs
+            _ -> Left ("missing ruby helper " ++ name)
+          constant name expected = do
+            (key,args,rhs) <- get name
+            unless (null args) (Left "unexpected ruby parameters")
+            expectRead name rhs expected
+            pure (variable key)
+          chars = Primitive "Data.Text.Show.unpack" [modelTerm "shapedSource" [annotation]]
+      offsets <- constant "offsets" (bytePositions chars)
+      reading <- constant "reading" (noteSet "fromList" [offsets])
+      (valid,params,test) <- get "valid"
+      (covered,arguments,rangeTest) <- get "covered"
+      case (params,arguments) of
+        ([edges,spanPat],[entry]) -> do
+          positions <- pageVariable edges
+          (a,b) <- rangePattern spanPat
+          let contains n = noteSet "member" [n,positions]
+          expectRead "ruby scalar ends" test (pageBoth (comparisonTerm "<" [a,b]) (pageBoth (contains a) (contains b)))
+          item <- pageVariable entry
+          let base = modelTerm "rubyBase" [item]
+              inner = comparisonTerm "<=" [first,modelTerm "rangeStart" [base]]
+              outer = comparisonTerm "<=" [modelTerm "rangeEnd" [base],limit]
+              ends = pageBoth (Bound valid [scalars,base]) (Bound valid [reading,modelTerm "rubyAnnotation" [item]])
+          expectRead "ruby range checks" rangeTest (pageBoth inner (pageBoth outer ends))
+          expectRead "all ruby runs" result (pageAll (variable covered) runs)
+        _ -> Left "unexpected ruby predicates"
+rubyRanges _ _ = Left "missing the four ruby range helpers"
+
+rubySource :: HsGroup GhcRn -> Either String ()
+rubySource group = do
+  (args,rhs) <- recordedEquation group "coveredRuns" 2 (readBoolean True)
+  case args of
+    [source,construct] -> do
+      boundaries <- pageVariable source
+      fields <- modelPattern "Ruby" construct
+      case fields of
+        [spanPat,L _ (WildPat _),value,items] -> do
+          (first,limit) <- rangePattern spanPat
+          annotation <- pageVariable value
+          runs <- pageVariable items
+          unguarded rhs >>= rubyRanges (boundaries,first,limit,annotation,runs)
+        _ -> Left "unexpected ruby binding"
+    _ -> Left "missing ruby source"
+
+-- | Every construct is nonempty, has scalar endpoints, and includes only valid run slices.
+constructPositions :: ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String ()
+constructPositions scalars item expression
+  | HsLet _ (HsValBinds _ (XValBindsLR (NValBinds [(NonRecursive,bindings)] []))) result <- stripExpression (unLoc expression)
+  , [L _ PatBind {pat_lhs=pat,pat_rhs=rhs}] <- bindings = do
+      (a,b) <- rangePattern pat
+      unguarded rhs >>= \select -> expectRead "construct span" select (modelTerm "constructRange" [item])
+      let member n = noteSet "member" [n,scalars]
+          runs = protocolTerm "coveredRuns" [scalars,item]
+          ordered = comparisonTerm "<" [a,b]
+      expectRead "construct and ruby ends" result (pageBoth ordered (pageBoth (member a) (pageBoth (member b) runs)))
+constructPositions _ _ _ = Left "missing construct range pattern"
+
+-- | The construct list uses the original input and the document flag supplied by its caller.
+constructInputs :: (Name,Name,Name) -> (ReadTerm,ReadTerm) -> [ParserStmt] -> Either String ()
+constructInputs (document,field,describe) (fields,source) (LetStmt _ local : _ : _ : values : BodyStmt _ guardExpr _ _ : _) = do
+  helpers <- parserBindings local
+  unless (length helpers == 5) (Left "unexpected paragraph settings")
+  (bytes,empty,offsets) <- parserHelper helpers "bytes"
+  (scalars,args,points) <- parserHelper helpers "scalars"
+  (covered,params,body) <- parserHelper helpers "covered"
+  case params of
+    [item] | null empty && null args -> do
+      expectRead "source positions" offsets (bytePositions source)
+      expectRead "source boundaries" points (noteSet "fromList" [variable bytes])
+      constructPositions (variable scalars) (variable item) body
+      let message = Message "invalid constructs"
+          parse = protocolTerm "array" [protocolTerm "construct" [variable document]]
+          optional = protocolTerm "defaulted" [Message "constructs",emptyListTerm,parse,fields]
+      items <- pageBind values (Bound field [message,optional])
+      expectRead "construct preflight" guardExpr (protocolTerm "ensure" [pageAll (variable covered) items,Bound describe [message]])
+    _ -> Left "missing construct validator"
+constructInputs _ _ _ = Left "missing construct input"
+
 -- | The standalone request uses the same decoder without enabling document-only constructs.
 standaloneReader :: HsGroup GhcRn -> Either String ()
 standaloneReader group = do
@@ -890,8 +1090,8 @@ measuredReader group = do
   standaloneReader group
   (args,body) <- functionBodyNamed group "Protocol.requestValue" 3
   case (args,readerStatements body) of
-    ([_,describe,value],local : object : text : size : width : depth : frame : clusters :
-        shaped : BodyStmt _ coverage _ _ : extent : _) -> do
+    ([document,describe,value],local : object : text : size : width : depth : frame : clusters :
+        shaped : BodyStmt _ coverage _ _ : extent : options) -> do
       (field,params,report) <- pageLocal local "field"
       case params of
         [reason] -> do
@@ -919,7 +1119,7 @@ measuredReader group = do
       expectRead "measurement coverage" coverage (Bound field
         [Message "invalid request clusters",protocolTerm "validateCoverage" [variable measured]])
       _ <- convert extent "invalid line_extent" "line_extent" positive fields
-      pure ()
+      constructInputs (document,field,describe) (fields,source) options
     _ -> Left "unexpected measurement order"
 
 -- | Follow the caller's line and payload into the checks on the single complete parse.
@@ -932,6 +1132,7 @@ jsonChecks mode group = do
   clusterCoverage group
   layoutBoundaries group
   clusterReader group
+  constructReader group
   measuredReader group
   stringGrammar group
   rulePredicates group

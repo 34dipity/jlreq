@@ -1328,6 +1328,10 @@ module Reader = struct
       | Variant of Path.t * string * form
       | Measured_call of string * form * form list
       | Open_model of form
+      | Open_construct of form
+      | Shaped_call of form * form * form
+      | Record_pattern of Path.t * (string * form) list
+      | Shared_patterns of string * form list
       | Field_failure of string
       | Comparison of form * form * bool option ref
       | Page_axes of string * string * bool option ref
@@ -1404,6 +1408,13 @@ module Reader = struct
       | Alias (inner,key),Tpat_alias (item,id,_,_,_) -> (key,id) :: bind ctx env inner item
       | Tuple items,Tpat_tuple fields when List.length items = List.length fields ->
           List.fold_left2 (bind ctx) env items (List.map unlabeled fields)
+      | Record_pattern (kind,entries),Tpat_record (fields,_) ->
+          result_type kind p.pat_type;
+          check (List.length fields = List.length entries);
+          List.fold_left (fun scope (name,value) ->
+            match List.filter (fun (_,label,_) -> label.lbl_name = name) fields with
+            | [_,label,item] -> result_type kind label.lbl_res; bind ctx scope value item
+            | _ -> refuse "reader record field differs") env entries
       | Patterns choices,_ -> bind_choices ctx env choices (leaves p)
       | Bytes chars,_ when alternatives p = chars -> env
       | Any,Tpat_any -> env
@@ -1419,6 +1430,18 @@ module Reader = struct
 
     let case_env ctx env head branch =
       match head with
+      | Shared_patterns (key,choices) ->
+          let items = leaves branch.c_lhs in
+          check (List.length items = List.length choices);
+          let bound expected item = match item.pat_desc with
+            | Tpat_value p ->
+                (match bind ctx env expected (p :> pattern) with
+                | (name,id) :: rest when name = key && rest == env -> id
+                | _ -> refuse "reader or-pattern binding differs")
+            | _ -> refuse "reader or-pattern expects a value" in
+          (match List.map2 bound choices items with
+          | id :: rest when List.for_all (Ident.same id) rest -> (key,id) :: env
+          | _ -> refuse "reader or-pattern identifiers differ")
       | Patterns choices ->
           let value p = match p.pat_desc with
             | Tpat_value item -> (item :> pattern)
@@ -1518,6 +1541,11 @@ module Reader = struct
           same env key callee;
           visit document flag;
           fields inputs (positional args)
+      | Shaped_call (label,value,extra),Texp_apply (callee,[(Nolabel,Arg kind);(Nolabel,Arg text);(Labelled "extra",Arg fields)]) ->
+          same env "shaped_text_of_json" callee;
+          visit label kind; visit value text; visit extra fields
+      | Open_construct body,Texp_struct_item ({str_desc=Tstr_open {open_expr={mod_desc=Tmod_ident (path,_);_};_};_},inner)
+        when resolved path ["Jlreq";"Construct"] -> visit body inner
       | Open_model body,Texp_struct_item ({str_desc=Tstr_open {open_expr={mod_desc=Tmod_ident (path,_);_};_};_},inner)
         when resolved path ["Jlreq";"Model"] -> visit body inner
       | Field_failure key,_ -> diagnostic (List.assoc "fail" env) "%s" [List.assoc key env] actual
@@ -2889,6 +2917,193 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let body = Unpack (Tuple [first;last],read "range_field" "range",output) in
       verify "cluster_of_json" (Closure ([value],keys >> body))
 
+    let model_path name = Path.Pdot (Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Model"),name)
+    let construct_path name = Path.Pdot (Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Construct"),name)
+    let payload_path name = Path.Pextra_ty (construct_path "kind",Path.Pcstr_ty name)
+
+    (** Each annotation is decoded in full before the ruby or script checks use it. *)
+    let annotation_reader ctx env definitions =
+      let verify = inspect ctx env definitions in
+      let other = Name "other" in
+      let kind key = Label_edge (construct_path "ruby_kind",key) in
+      verify "ruby_kind_of_string" (Function_cases [Text "mono",kind "Mono";Text "group",kind "Group";
+        Text "jukugo",kind "Jukugo";other,Syntax_error [other]]);
+      let what = Name "what" and text = Name "text" and scalar = Name "scalar" in
+      let one = Exposed (exported utf8 "single_scalar",[text]) in
+      let conversion = Cases (one,[case (some scalar) scalar;case none (Syntax_error [what])]) in
+      verify "one_scalar" (Closure ([what;text],conversion));
+      let value = Name "value" and extra = Name "extra" in
+      let keys = entries (List.map (fun key -> Text key) ["source";"size";"frame";"clusters"]) empty in
+      let closed = Local ("closed",[what;value;binary "@" keys extra]) in
+      let field name key = Local (name,[what;value;Text key]) in
+      let size = Local ("size_of_json",[what;field "required" "size"]) in
+      let frame = Local ("frame_of_string",[what;field "string_field" "frame"]) in
+      let clusters = Standard (["List";"map"],[Name "cluster_of_json";field "array_field" "clusters"]) in
+      let shape = Output (model_path "shaped_text",["source",field "string_field" "source";
+        "size",size;"frame",frame;"clusters",Standard (["Array";"of_list"],[clusters])]) in
+      let validate = Exposed (exported (page_module "Normalize") "check_measurements",[text]) in
+      let body = closed >> Let ("text",shape,validate >> text) in
+      let binding = named_binding definitions "shaped_text_of_json" in
+      match binding.vb_expr.exp_desc with
+      | Texp_function ([label;input;{fp_arg_label=Labelled "extra";fp_kind=Tparam_pat rest;_}],Tfunction_body actual) ->
+          let scope = parameters ctx env [what;value] [label;input] in
+          read ctx (bind ctx scope extra rest) body actual
+      | _ -> refuse "reader shaped text parameters differ"
+
+    let construct_field name key = Local (name,[Text "construct";Name "value";Text key])
+
+    let construct_payload name fields = Tag (name,[Output (payload_path name,fields)])
+
+    let construct_value kind =
+      Output (construct_path "t",["range",Local ("range",[unit]);"kind",kind])
+
+    let construct_annotation name = Shaped_call (Text name,construct_field "required" "annotation",empty)
+
+    let ruby_construct =
+      let run = Name "run" in
+      let range key = Local ("range_field",[Text "ruby run";run;Text key]) in
+      let output = Output (construct_path "ruby_run",["run_base",range "base";"run_annotation",range "annotation"]) in
+      let collect = Closure ([run],object_keys "ruby run" run ["base";"annotation"] >> output) in
+      let runs = Standard (["List";"map"],[collect;construct_field "array_field" "runs"]) in
+      let kind = Local ("ruby_kind_of_string",[construct_field "string_field" "ruby_kind"]) in
+      let ruby = construct_payload "Ruby" ["ruby_kind",kind;"annotation",construct_annotation "a ruby annotation";
+                                          "runs",Name "runs"] in
+      Let ("runs",runs,construct_value ruby)
+
+    (** The reference mark admits no position and the script defaults to the leading side. *)
+    let annotated_construct =
+      let kind = Name "kind" and keys = Name "keys" and side = Name "side" in
+      let position tag = Label_edge (construct_path "script_position",tag) in
+      let above = position "Superscript" in
+      let stated = Cases (member "string_value" [side],[case (some (Text "superscript")) above;
+         case (some (Text "subscript")) (position "Subscript");case Any (Failure_text "invalid script position")]) in
+      let selected = Cases (construct_field "object_field" "position",[case none above;case (some side) stated]) in
+      let annotation = "annotation",Name "annotation" in
+      let mark = construct_payload "Reference_mark" [annotation] in
+      let script = construct_payload "Script" [annotation;"position",Name "position"] in
+      let kind_name label = string_equal (Name "kind_name") (Text label) in
+      let pick = choose (kind_name "reference-mark") mark (Let ("position",selected,script)) in
+      let positioned = both (Name "document") (kind_name "script") in
+      let valid = choose (Name "positioned") (entries [Text "position"] keys) keys in
+      let closed = Local ("closed",[Text "construct";Name "value";valid]) in
+      let fields = entries [Text "kind";Text "range";Text "annotation"] empty in
+      Let ("positioned",positioned,Let ("keys",fields,closed >>
+           Let ("annotation",construct_annotation "a construct annotation",Let ("kind",pick,construct_value kind))))
+
+    (** Check the common outer range, the exact fields of all nine kinds and the payload constructor. *)
+    let construct_body =
+      let value = Name "value" and tag = Name "kind_name" and other = Name "other" in
+      let closed keys next = object_keys "construct" value ("kind" :: "range" :: keys) >> next in
+      let bare name = Tag (name,[]) in
+      let simple = Cases (tag,[case (Text "tate-chu-yoko") (bare "Tate_chu_yoko");case (Text "warichu") (bare "Warichu");
+          case Any (bare "Formula")]) in
+      let payload name fields = construct_value (construct_payload name fields) in
+      let dots = Local ("one_scalar",[Text "an emphasis mark";construct_field "string_field" "mark"]) in
+      let gap = Local ("non_negative",[Text "a furiwake's line gap";construct_field "required" "line_gap"]) in
+      let count = construct_field "integer_field" in
+      let choices = [
+        case (Text "ruby") (closed ["ruby_kind";"annotation";"runs"] ruby_construct);
+        case (Patterns [Text "tate-chu-yoko";Text "warichu";Text "formula"])
+          (closed [] (Let ("kind",simple,construct_value (Name "kind"))));
+        case (Text "emphasis-dots") (closed ["mark"] (payload "Emphasis_dots" ["mark",dots]));
+        case (Text "furiwake") (closed ["columns";"line_gap"] (payload "Furiwake" ["columns",count "columns";"line_gap",gap]));
+        case (Text "jidori") (closed ["cells"] (payload "Jidori" ["cells",count "cells"]));
+        case (Patterns [Text "reference-mark";Text "script"]) annotated_construct;
+        case other (Syntax_error [other])] in
+      Let ("kind_name",construct_field "string_field" "kind",
+        Helper (Nonrecursive,"range",construct_field "range_field" "range",Cases (tag,choices)))
+
+    (** The field decoder uses the paragraph bytes for a base and the annotation bytes for a reading. *)
+    let construct_ranges =
+      let source = Name "source" and first = Name "first" and last = Name "last" in
+      let edge text value = Exposed (exported utf8 "is_boundary",[text;value]) in
+      let edges text a b = both (edge text a) (edge text b) in
+      let disjoin = binary "||" and invert x = Standard (["not"],[x]) in
+      let bad = disjoin (binary ">=" first last) (invert (edges source first last)) in
+      let cells = Name "cells" and a = Name "a" and b = Name "b" and text = Name "text" in
+      let count = page_failure (disjoin (less cells (Number 1)) (binary ">" cells (Number 65535))) "invalid cell count" in
+      let slice = Closure ([text;Tuple [a;b]],both (less a b) (edges text a b)) in
+      let run key = Project (construct_path "ruby_run",key,Name "run") in
+      let reading = Project (model_path "shaped_text","source",Name "annotation") in
+      let valid = both (Local ("slice",[source;run "run_base"])) (Local ("slice",[reading;run "run_annotation"])) in
+      let outside = disjoin (less a first) (disjoin (binary ">" b last) (invert valid)) in
+      let intervals = Unpack (Tuple [a;b],run "run_base",page_failure outside "invalid ruby run range") in
+      let inspect = Standard (["List";"iter"],[Closure ([Name "run"],intervals);Name "runs"]) in
+      let pattern name fields = Tag (name,[Record_pattern (payload_path name,fields)]) in
+      let counted = Shared_patterns ("cells",[pattern "Jidori" ["cells",cells];pattern "Furiwake" ["columns",cells]]) in
+      let ruby = pattern "Ruby" ["runs",Name "runs";"annotation",Name "annotation"] in
+      let simple = Patterns [Tag ("Tate_chu_yoko",[]);Tag ("Warichu",[]);Tag ("Formula",[]);
+                            Tag ("Emphasis_dots",[Any]);Tag ("Reference_mark",[Any]);Tag ("Script",[Any])] in
+      let field name = Project (construct_path "t",name,Name "item") in
+      let validate = Cases (field "kind",[case counted count;case ruby (Let ("slice",slice,inspect));case simple unit]) in
+      let check = page_failure bad "invalid construct range" >> validate in
+      let item = Measured_call ("construct_of_json",Name "document",[Name "value"]) in
+      Open_construct (Let ("item",item,Unpack (Tuple [first;last],field "range",check)))
+
+    let paragraph_path name = Path.Pdot (Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Paragraph"),name)
+
+    (** Both collection helpers translate the first failing field before trying any later option. *)
+    let optional_inputs =
+      let key = Name "key" and body = Name "body" and source = Name "source" in
+      let request name key = Local (name,[Text "request";body;key]) in
+      let helper kind get =
+        let iter = Standard ([kind;"iter"],[Name "check";request get key]) in
+        Closure ([key;Name "check"],Local ("measured_field",[binary "^" (Text "invalid ") key;Closure ([unit],iter)])) in
+      let item name parser = Local ("items",[Text name;parser]) in
+      let entry = Name "entry" and offset = Name "offset" in
+      let projection reader owner label = Project (paragraph_path owner,label,Local (reader,[entry])) in
+      let disjoin = binary "||" and invert value = Standard (["not"],[value]) in
+      let inside = Exposed (exported utf8 "is_boundary",[source;offset]) in
+      let beyond = disjoin (binary ">=" offset (string_length source)) (invert inside) in
+      let invalid = disjoin (binary "<=" offset (Number 0)) beyond in
+      let breaks = Let ("offset",projection "break_of_json" "break_opportunity" "offset",
+                        page_failure invalid "expected an internal break") in
+      let constructs = Measured_call ("check_construct",Name "document",[source]) in
+      let stops = binary "<=" (projection "tab_stop_of_json" "tab_stop" "position") (Number 0) in
+      let value = Name "value" in
+      let setting name expression = Local ("setting",[Text name;Closure ([value],expression)]) in
+      let width = request "integer_field" (Text "line_extent") in
+      let indent = Let ("indent",Local ("non_negative",[Text "indent";value]),
+                        page_failure (binary ">=" (Name "indent") width) "invalid indent") in
+      let choices = entries (List.map (fun s -> Text s) ["start";"center";"end";"justify"]) empty in
+      let align = Set_call ("Expected","choice",[choices;value]) in
+      let count = Name "count" in
+      let bad = disjoin (less count (Number 1)) (binary ">" count (Number 65535)) in
+      let minimum = Let ("count",Local ("integer",[Text "widow";value]),page_failure bad "invalid minimum") in
+      let discard x = Standard (["ignore"],[x]) in
+      let mode = discard (Local ("writing_mode_of_string",[Text "request";Name "mode"])) in
+      let check = Local ("measured_field",[Text "invalid writing_mode";Closure ([unit],mode)]) in
+      let selected = Cases (member "string_value" [value],[case none (Failure_text "writing_mode must be a string");
+                                                           case (some (Name "mode")) check]) in
+      let direction = Standard (["Option";"iter"],[Closure ([value],selected);member "member" [Text "writing_mode";body]]) in
+      let actions = [item "breaks" (Closure ([entry],breaks));item "constructs" constructs;
+                     item "tab_stops" (Closure ([entry],page_failure stops "invalid position"));
+                     setting "first_line_indent" indent;setting "alignment" (reject_unless align "invalid alignment");
+                     setting "widow_minimum_clusters" minimum;direction] in
+      let finish = setting "style" (discard (Local ("style_of_json",[value]))) in
+      note_lets ["items",helper "List" "optional_array";"setting",helper "Option" "object_field"]
+        (List.fold_right ( >> ) actions finish)
+
+    let construct_reader ctx expected definitions =
+      let names = ["closed";"required";"fail";"non_negative";"object_field";"range_field";"array_field";
+                   "size_of_json";"frame_of_string";"cluster_of_json";"string_field";"integer_field";
+                   "ruby_kind_of_string";"one_scalar";"shaped_text_of_json";"construct_of_json";
+                   "check_construct";"measured_field";"optional_array";"break_of_json";"tab_stop_of_json";
+                   "integer";"writing_mode_of_string";"style_of_json"] in
+      let env = ("Expected",expected) :: bindings_for definitions names in
+      let ctx = { ctx with datum = construct_path "kind" } in
+      let verify name inputs body =
+        let binding = named_binding definitions name in
+        match binding.vb_expr.exp_desc with
+        | Texp_function ({fp_arg_label=Labelled "document";fp_kind=Tparam_pat document;_} :: args,Tfunction_body actual) ->
+            let scope = bind ctx env (Name "document") document in
+            read ctx (parameters ctx scope inputs args) body actual
+        | _ -> refuse "reader construct arguments differ" in
+      annotation_reader ctx env definitions;
+      verify "construct_of_json" [Name "value"] construct_body;
+      verify "check_construct" [Name "source";Name "value"] construct_ranges;
+      verify "optional_fields" [Name "source";Name "body"] optional_inputs
+
     (** Resolve the running offset, each projection and the complete source check. *)
     let cluster_coverage =
       let model = Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Model") in
@@ -2917,6 +3132,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         | Tstr_module {mb_id=Some id;_} when Ident.name id = "Expected" -> Some id
         | _ -> None) (implementation info).str_items in
       let expected = match modules with [id] -> id | _ -> refuse "reader Expected identity differs" in
+      construct_reader ctx expected definitions;
       let names = ["measured_field";"fail";"closed";"string_field";"required";"frame_of_string";
                    "array_field";"cluster_of_json";"optional_fields"] in
       let env = ("Expected",expected) :: bindings_for definitions names in

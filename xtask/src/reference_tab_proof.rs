@@ -3466,22 +3466,20 @@ mod tests {
             ("cells < 1 || cells > 65535", "cells < 1 || cells >= 65535"),
             (
                 "slice annotation.Model.source run.run_annotation",
-                "slice source run.run_annotation",
+                "slice (if true then source else annotation.Model.source) run.run_annotation",
             ),
             ("a < first || b > last", "a <= first || b > last"),
             (
                 "items \"constructs\" (check_construct ~document source)",
-                "items \"constructs\" (check_construct ~document:false source)",
+                "items \"constructs\" (check_construct ~document:(not document) source)",
             ),
         ] {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified construct inputs");
             assert!(
-                extract("json")
-                    .expect_err("unverified construct inputs")
-                    .to_string()
-                    .contains("Failure(\"reader:"),
-                "{after}"
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
             );
         }
         write::file(&file, source.as_bytes()).expect("restore input");
