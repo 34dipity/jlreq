@@ -2733,7 +2733,11 @@ fn wire_document_requires_a_zero_start_for_recorded_paragraph_limits() -> io::Re
     if plain.status.code() != Some(0) {
         return Err(io::Error::other(format!("ordinary paragraph: {plain:?}")));
     }
-    for code in ["compose.construct-limit", "compose.tab-stop-limit"] {
+    for code in [
+        "compose.construct-limit",
+        "compose.tab-stop-limit",
+        "compose.transition-limit",
+    ] {
         record["expected"] = json!({"refusal":{"code":code,"range":[0,3]}});
         let valid = record.to_string();
         record["expected"]["refusal"]["range"] = json!([0, 0]);
@@ -2766,6 +2770,7 @@ fn wire_document_checks_refusal_ranges_before_recomputing() {
         ("input.break-inside-construct", [1, 1], [1, 0]),
         ("compose.construct-limit", [0, 3], [1, 3]),
         ("compose.tab-stop-limit", [0, 0], [1, 1]),
+        ("compose.transition-limit", [0, 207], [1, 207]),
         ("layout.heading-does-not-fit", [0, 3], [1, 3]),
         ("layout.footnote-does-not-fit", [1, 2], [1, 1]),
         ("layout.sidenote-does-not-fit", [0, 2], [2, 1]),

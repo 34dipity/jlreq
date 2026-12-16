@@ -227,11 +227,11 @@ mod tests {
     }
 
     #[test]
-    fn committed_schemas_constrain_both_paragraph_limits() {
+    fn committed_schemas_constrain_each_paragraph_limit() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("document.schema.json");
         let source = std::fs::read_to_string(path).expect("published document schema");
         let guard = json!({
-            "if":{"properties":{"code":{"enum":["compose.construct-limit","compose.tab-stop-limit"]}}},
+            "if":{"properties":{"code":{"enum":["compose.construct-limit","compose.tab-stop-limit","compose.transition-limit"]}}},
             "then":{"properties":{"range":{"prefixItems":[{"const":0}]}}}
         });
         for raw in [PROTOCOL_SCHEMA, source.as_str()] {
@@ -240,7 +240,11 @@ mod tests {
             let codes = body["properties"]["code"]["enum"]
                 .as_array()
                 .expect("closed refusal codes");
-            for code in ["compose.construct-limit", "compose.tab-stop-limit"] {
+            for code in [
+                "compose.construct-limit",
+                "compose.tab-stop-limit",
+                "compose.transition-limit",
+            ] {
                 assert!(codes.contains(&json!(code)), "{code}");
             }
             assert!(

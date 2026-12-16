@@ -6265,6 +6265,17 @@ private theorem document_refusal_witness :
     savedDocumentRefusal .racket refusedTable = savedDocumentRefusal .spec refusedTable :=
   document_refusal refusedTable
 
+/-- Both protocols accept a zero start with an empty range or a 207-byte range. -/
+private theorem search_refusal_ranges :
+    let sample := fun (start stop : Int) =>
+      [("code".toList,JsonDatum.text "compose.transition-limit".toList),
+        ("range".toList,JsonDatum.array [.number start,.number stop])]
+    let valid := fun start stop => (savedRefusal .spec (.object (sample start stop)),
+      refusalDetail .spec (.object (("block_id".toList,.text "p".toList) :: sample start stop)))
+    valid 0 207 = (true,true) ∧ valid 0 0 = (true,true) ∧
+      valid 1 207 = (false,false) ∧ valid 0 (-1) = (false,false) := by
+  decide +kernel
+
 /-- Rust rejects a nonempty array after selecting continuous layout. -/
 def rustUnexpectedSpreads (empty : Bool) : Bool :=
   !empty

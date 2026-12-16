@@ -2534,11 +2534,15 @@ mod tests {
             .expect("prove the restored assertion");
     }
 
-    fn recorded_paragraph_changes() -> [(&'static str, &'static str); 16] {
+    fn recorded_paragraph_changes() -> [(&'static str, &'static str); 17] {
         [
             (
                 "(\"inline_extent\", isRight . nonNegative)",
                 "(\"inline_extent\", isRight . positive)",
+            ),
+            (
+                "(\"code\",oneOfNames [\"compose.transition-limit\",\"compose.construct-limit\"",
+                "(\"code\",oneOfNames [\"compose.search-limit\",\"compose.construct-limit\"",
             ),
             (
                 "limitOffsets = orderedOffsets (\\first _ -> first == 0)",
@@ -2600,11 +2604,15 @@ mod tests {
         ]
     }
 
-    fn recorded_refusal_changes() -> [(&'static str, &'static str); 13] {
+    fn recorded_refusal_changes() -> [(&'static str, &'static str); 14] {
         [
             (
                 "orderedOffsets (\\start _ -> start == 0)",
                 "orderedOffsets (\\start _ -> start /= 0)",
+            ),
+            (
+                "name `elem` [\"compose.transition-limit\",\"compose.construct-limit\"",
+                "name `elem` [\"compose.search-limit\",\"compose.construct-limit\"",
             ),
             (
                 "\"compose.construct-limit\",\"compose.tab-stop-limit\",\"layout.heading-does-not-fit\"",

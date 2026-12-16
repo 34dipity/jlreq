@@ -12432,6 +12432,14 @@ mod tests {
                 "crates/jlreq-conformance/src/validation.rs",
                 &[
                     (
+                        "    \"compose.transition-limit\",\n];",
+                        "    \"compose.search-limit\",\n];",
+                    ),
+                    (
+                        "| \"compose.transition-limit\"\n                    | \"layout.heading-does-not-fit\"",
+                        "| \"compose.search-limit\"\n                    | \"layout.heading-does-not-fit\"",
+                    ),
+                    (
                         "non_empty_string(body.remove(\"block_id\").as_ref()",
                         "string(body.remove(\"block_id\").as_ref()",
                     ),
@@ -12452,6 +12460,14 @@ mod tests {
             (
                 "proofs/lean/Jlreq/Wire.lean",
                 &[
+                    (
+                        "savedChoice [\"compose.transition-limit\",\"compose.construct-limit\"",
+                        "savedChoice [\"compose.search-limit\",\"compose.construct-limit\"",
+                    ),
+                    (
+                        "| \"compose.transition-limit\" | \"compose.construct-limit\"",
+                        "| \"compose.search-limit\" | \"compose.construct-limit\"",
+                    ),
                     (
                         "| .heading => !rustPartialHeading a",
                         "| .heading => !rustPartialHeading b",

@@ -2697,11 +2697,15 @@ mod tests {
         ]
     }
 
-    fn ocaml_paragraph_changes() -> [(&'static str, &'static str); 18] {
+    fn ocaml_paragraph_changes() -> [(&'static str, &'static str); 19] {
         [
             (
                 "(\"inline_extent\", length); (\"block_extent\", length)",
                 "(\"inline_extent\", positive); (\"block_extent\", length)",
+            ),
+            (
+                "\"compose.tab-stop-limit\"; \"compose.transition-limit\" ]",
+                "\"compose.tab-stop-limit\"; \"compose.search-limit\" ]",
             ),
             (
                 "offsets (fun first last -> first = 0L && last >= 0L)",
@@ -2859,11 +2863,15 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
-    fn ocaml_refusal_changes() -> [(&'static str, &'static str); 23] {
+    fn ocaml_refusal_changes() -> [(&'static str, &'static str); 24] {
         [
             (
                 "\"layout.heading-does-not-fit\" -> first = 0L && last >= 0L",
                 "\"layout.heading-does-not-fit\" -> first <> 0L && last >= 0L",
+            ),
+            (
+                "| \"compose.transition-limit\" | \"compose.construct-limit\"",
+                "| \"compose.search-limit\" | \"compose.construct-limit\"",
             ),
             (
                 "\"compose.construct-limit\" | \"compose.tab-stop-limit\" | \"layout.heading-does-not-fit\"",
@@ -6153,11 +6161,15 @@ mod tests {
         ]
     }
 
-    fn racket_paragraph_changes() -> [(&'static str, &'static str); 18] {
+    fn racket_paragraph_changes() -> [(&'static str, &'static str); 19] {
         [
             (
                 "(cons 'inline_extent recorded-length)",
                 "(cons 'inline_extent recorded-positive)",
+            ),
+            (
+                "\"compose.tab-stop-limit\" \"compose.transition-limit\"))",
+                "\"compose.tab-stop-limit\" \"compose.search-limit\"))",
             ),
             (
                 "([first : Integer] [_ : Integer]) (zero? first)",
@@ -6259,11 +6271,15 @@ mod tests {
         ]
     }
 
-    fn racket_refusal_changes() -> [(&'static str, &'static str); 13] {
+    fn racket_refusal_changes() -> [(&'static str, &'static str); 14] {
         [
             (
                 "\"layout.heading-does-not-fit\")) (zero? start)",
                 "\"layout.heading-does-not-fit\")) (not (zero? start))",
+            ),
+            (
+                "(or (equal? code \"compose.transition-limit\")",
+                "(or (equal? code \"compose.search-limit\")",
             ),
             (
                 "(equal? code \"compose.construct-limit\") (equal? code \"compose.tab-stop-limit\")",
