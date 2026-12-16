@@ -155,7 +155,7 @@ breakLegal st a b
   | ca == 8 && cb == 8 = (atomText a,atomText b) `notElem`
       [("—","—"),("…","…"),("‥","‥"),("〳","〵"),("〴","〵")]
   | ca == 24 && cb == 27 = setting st "kinsoku.grouped_numeral_before_western" == "breakable"
-  | ca == 27 && cb == 13 && (atomRole a == QuantitySymbol || european (atomText a)) = False
+  | ca == 27 && cb == 13 && quantityOrNumeral a = False
   | ca == cb && ca `elem` [21,22,23,30] = case sharedConstruct a b of
       Nothing -> True
       Just k -> canSplitConstruct [a,b] k (rangeEnd (atomRange a))
@@ -164,8 +164,6 @@ breakLegal st a b
     ca = atomClass a
     cb = atomClass b
     level = setting st "kinsoku.level"
-    european :: Text -> Bool
-    european t = Text.length t == 1 && Text.all (\c -> c >= '0' && c <= '9') (listedKey t)
     relaxed :: Atom -> Bool
     relaxed x
       | level == "very-strict" = False

@@ -99,7 +99,8 @@
 (: quantity-or-numeral? (-> paragraph item Boolean))
 (define (quantity-or-numeral? para one)
   (or (eq? (item-role one) 'quantity-symbol)
-      (european-numeral? (single-key para one))))
+      (and (= (item-end one) (add1 (item-start one)))
+           (european-numeral? (bytes-ref (paragraph-source para) (item-start one))))))
 
 (: indivisible-couple? (-> (Option Integer) (Option Integer) Boolean))
 (define (indivisible-couple? before after)
@@ -260,7 +261,7 @@
        (and (or (memv before-class '(17 18)) (memv after-class '(17 18))) #t)]
       [(and (= before-class 8) (= after-class 8)) (not (indivisible-couple? before-key after-key))]
       [(and (= before-class 27) (= after-class 13))
-       (not (or (eq? (item-role before) 'quantity-symbol) (european-numeral? before-key)))]
+       (not (quantity-or-numeral? para before))]
       [(and (= before-class 24) (= after-class 27))
        (answer-is? style "kinsoku.grouped_numeral_before_western" "breakable")]
       [(eq? cell 'blank) #t]
