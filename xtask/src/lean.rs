@@ -6088,6 +6088,72 @@ mod tests {
     }
 
     #[test]
+    fn line_search_keeps_the_first_node_required_intervals_and_previous_costs() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/pipeline/composition.rs",
+                &[
+                    (
+                        "self.search(ParagraphInput { paragraph, style }, trace, Widow::Allow)",
+                        "self.search(ParagraphInput { paragraph, style }, trace, paragraph.widow)",
+                    ),
+                    (
+                        "if natural_clusters >= usize::from(minimum)",
+                        "if natural_clusters > usize::from(minimum)",
+                    ),
+                    (
+                        "for end in 1..self.candidates.len()",
+                        "for end in 2..self.candidates.len()",
+                    ),
+                    (".nodes.first_mut() else {", ".nodes.last_mut() else {"),
+                    ("(mandatory_partition_start..end).rev()", "(0..end).rev()"),
+                    (
+                        "mandatory_partition_start = end;",
+                        "mandatory_partition_start = 0;",
+                    ),
+                    (
+                        "if start.cost == UNREACHED {",
+                        "if start.cost != UNREACHED {",
+                    ),
+                    (
+                        "cost_sum(start.cost, charges.edge_cost)",
+                        "cost_sum(NOTHING, charges.edge_cost)",
+                    ),
+                    (
+                        "search_candidate_precedes(total_cost, edge.start, *current)",
+                        "search_candidate_precedes(total_cost, edge.end, *current)",
+                    ),
+                    ("previous: edge.start,", "previous: edge.end,"),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/cost.rs",
+                &[
+                    (
+                        "component_sum(first.rest, second.rest)",
+                        "component_sum(first.overrun, second.rest)",
+                    ),
+                    ("4_611_686_018_427_387_903;", "4_611_686_018_427_387_902;"),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/search.rs",
+                &[(
+                    "(cost, start) < (current.cost, current.previous)",
+                    "(cost, start) > (current.cost, current.previous)",
+                )],
+            ),
+            (
+                "crates/jlreq-core/src/arith.rs",
+                &[(
+                    "first.saturating_add(second).min(ceiling)",
+                    "first.saturating_add(second).max(ceiling)",
+                )],
+            ),
+        ]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (
