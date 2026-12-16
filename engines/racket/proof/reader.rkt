@@ -113,20 +113,6 @@
        (define test (if heading? `(app ,#'base:zero? start) `(app ,#'base:null? spreads)))
        (visit actual (if reversed? `(app ,#'base:not ,test) test))
        (hash-set! limits (if heading? 'heading 'spread) (if reversed? 1 0))]
-      [(list 'document-arrays signature reader blocks notes pictures tables)
-       (match (nodes actual)
-         [(list* head bindings _ _)
-          (visit head #'base:letrec-values)
-          (match (nodes bindings)
-            [(list* declared items content attachments figures groups _)
-             (visit declared signature)
-             (visit items reader)
-             (visit content blocks)
-             (visit attachments notes)
-             (visit figures pictures)
-             (visit groups tables)]
-            [_ (reject 'document-arrays)])]
-         [_ (reject 'document-scope)])]
       ['match-location
        (match (nodes actual)
          [(list head label)
@@ -3280,8 +3266,121 @@
   (define step `(app ,#'base:cons (,#'base:let-values () ,page ,read) ,rows))
   `(app ,#'base:reverse ,(fold-items `(app items (literal ,key)) value (list rows) (list #'base:null) step #:list? #t)))
 
-(: document-arrays (-> Any))
-(define (document-arrays)
+;;; Resolve the two structure accessors used as predicates by ormap.
+;;; The block reader has already checked the field order and each generated accessor.
+(: block-predicates (-> Node (Values Node Node)))
+(define (block-predicates model)
+  (define groups
+    (for/list : (Listof (Listof Node)) ([form (in-list (cdr (nodes (last (nodes model)))))]
+                                         #:when (match (nodes form)
+                                                  [(list head names _)
+                                                   (and (builtin? head #'base:define-values)
+                                                        (pair? (nodes names))
+                                                        (eq? (syntax-e (car (nodes names))) 'struct:measured-block))]
+                                                  [_ #f]))
+      (nodes (cadr (nodes form)))))
+  (match groups
+    [(list (list _ _ _ _ _ heading note)) (values heading note)]
+    [_ (reject 'block-predicates)]))
+
+;;; Every body cluster contributes its first byte and the identifier of its own block.
+(: register-clusters (-> Any))
+(define (register-clusters)
+  (define cells `(app ,#'unsafe-struct-ref ,(note-member 'body-block 1) (literal 3)))
+  (define key `(app ,#'base:cons ,(note-member 'body-block 0) ,(note-member 'current-cluster 0)))
+  (define register `(app ,#'base:hash-set! anchors ,key (literal #t)))
+  (define none `(app ,#'base:values))
+  (define read `(,#'base:let-values () (,#'base:let-values () ,register) ,none))
+  (define effect `(,#'base:let-values ((() ,read)) ,none))
+  (define step
+    `(,#'base:let-values ()
+       (,#'base:let-values ((() ,effect))
+         (,#'base:if ,(loop-next #f) (app advance (app ,#'unsafe-fx+ (literal 1) position)) ,none))))
+  (define iteration
+    `(,#'base:let-values (((current-cluster) (app ,#'unsafe-vector-ref cells position)))
+       (,#'base:if ,loop-ready ,step ,none)))
+  (define loop
+    `(,#'base:#%plain-lambda (position)
+       (,#'base:if (app ,#'unsafe-fx< position size) ,iteration ,none)))
+  (define input
+    `(,#'base:let-values (((source) ,cells)) ,(sequence-guard 'check-vector 'source)
+       (app ,#'base:values source (app ,#'unsafe-vector-length source))))
+  `(,#'base:begin
+     (,#'base:let-values ()
+       (,#'base:let-values (((cells size) ,input))
+         (app ,#'base:void) (app (,#'base:letrec-values (((advance) ,loop)) advance) (literal 0))))
+     (app ,#'base:void)))
+
+;;; Reject a repeated identifier before recording it, across all four input lists.
+(: register-ids (-> Symbol Boolean Boolean Any))
+(define (register-ids sequence nested? bound?)
+  (define current (gensym 'object))
+  (define key (gensym 'key))
+  (define id (if nested? `(app ,#'unsafe-struct-ref ,(note-member current 0) (literal 0)) (note-member current 0)))
+  (define candidate (if bound? key id))
+  (define check-id
+    (page-when `(app ,#'base:hash-has-key? seen ,candidate)
+               '(app (local fail-input) (literal "duplicate block identifier"))))
+  (define register `(app ,#'base:hash-set! seen ,candidate (literal #t)))
+  (if bound?
+      (each-item sequence current `(,#'base:let-values (((,key) ,id)) ,check-id ,register))
+      (each-item sequence current check-id #:after (list register))))
+
+(: known-mark (-> Symbol Natural Natural Any Any))
+(define (known-mark item target offset reason)
+  (define pair `(app ,#'base:cons ,(note-member item target) ,(note-member item offset)))
+  `(,#'base:if (app ,#'base:hash-has-key? anchors ,pair) (app ,#'base:void)
+     (,#'base:let-values () (app (local fail-input) ,reason))))
+
+;;; The forward loop makes an endnote depend only on earlier ordinary paragraphs.
+(: register-marks (-> Any))
+(define (register-marks)
+  (define when-present
+    (disjunction 'ends
+      (disjunction `(app ,#'base:pair? notes)
+        (disjunction `(app ,#'base:pair? pictures) `(app ,#'base:pair? tables)))))
+  (define prior (known-mark 'ending 0 1 '(literal "an endnote must reference the start of an earlier body cluster")))
+  (define visit
+    `(,#'base:let-values (((ending) ,(note-member 'body-block 3)))
+       (,#'base:if ending (,#'base:let-values () ,prior)
+         ,(page-when `(app ,#'base:not ,(note-member 'body-block 2)) (register-clusters)))))
+  (page-when when-present (each-item 'blocks 'body-block visit)))
+
+;;; Check pictures, tables and notes against the completed index in that order.
+(: reference-steps (-> (Listof Any)))
+(define (reference-steps)
+  (define reason
+    `(,#'base:if ,(note-member 'current-note 4)
+       (,#'base:let-values () (literal "a parallel note must reference the start of a body cluster"))
+       (,#'base:if (app ,#'base:eq? mode (literal vertical-rl))
+         (,#'base:let-values () (literal "a sidenote must reference the start of a body cluster"))
+         (,#'base:let-values () (literal "a footnote must reference the start of a body cluster")))))
+  (define (visit [source : Symbol] [item : Symbol] [message : Any])
+    (each-item source item (known-mark item 1 2 message)))
+  (list (register-ids 'blocks #f #t) (register-ids 'notes #t #t)
+        (register-ids 'pictures #f #f) (register-ids 'tables #f #f)
+        (register-marks)
+        (visit 'pictures 'picture-mark '(literal "an illustration must reference the start of a body cluster"))
+        (visit 'tables 'table-mark '(literal "a table must reference the start of a body cluster"))
+        (visit 'notes 'current-note reason)))
+
+(: reference-locals (-> Node (Listof Any)))
+(define (reference-locals model)
+  (define-values (heading note) (block-predicates model))
+  (define (need-page [condition : Any] [reason : String])
+    (define check (page-when (conjunction `(app ,#'base:not grid) condition)
+                             `(app (local bad-field) line (literal ,reason))))
+    `(() (,#'base:begin ,check (app ,#'base:values))))
+  (list (need-page `(app ,#'base:ormap ,heading blocks) "a block heading needs a page grid")
+        `((ends) (app ,#'base:ormap ,note blocks))
+        (need-page 'ends "an endnote needs a page grid")
+        `(() (,#'base:begin (signature (:-internal seen (HashTable String Boolean))) (app ,#'base:values)))
+        `((seen) (app ,#'base:make-hash))
+        `(() (,#'base:begin (signature (:-internal anchors (HashTable (Pairof String Natural) Boolean))) (app ,#'base:values)))
+        `((anchors) (app ,#'base:make-hash))))
+
+(: document-arrays (-> Node Any))
+(define (document-arrays model)
   (define input
     `(,#'base:if (app ,#'base:eq? name (literal blocks))
        (app (local require-field) request name)
@@ -3296,17 +3395,26 @@
   (define note '(app (local parse-note) item grid line check-style))
   (define collect `(app ,#'base:cons (,#'base:let-values () ,note) accumulated))
   (define notes (fold-items '(app items (literal notes)) 'item '(accumulated) (list #'base:null) collect #:list? #t))
-  `(document-arrays
-    (() (,#'base:begin (signature (:-internal items (Symbol -> (Listof Json)))) (app ,#'base:values)))
-    ((items) ,items)
-    ((blocks) (app ,#'base:reverse ,parsed))
-    ((notes) (app ,#'base:reverse ,notes))
-    ((pictures) ,(paged-items 'illustrations 'parse-picture "an illustration requires a page" "invalid illustration"))
-    ((tables) ,(paged-items 'tables 'parse-table "a table requires a page" "invalid table"))))
+  (define-values (_type make-document _test)
+    (request-record model 'measured-document #f '(grid blocks notes pictures tables) model-path))
+  (define (validate [text : Any]) `(app check-tabs (app (local validate-paragraph) ,text)))
+  (define note-text `(app ,#'unsafe-struct-ref ,(note-member 'checked-note 0) (literal 1)))
+  `(,#'base:letrec-values
+    ((() (,#'base:begin (signature (:-internal items (Symbol -> (Listof Json)))) (app ,#'base:values)))
+      ((items) ,items)
+      ((blocks) (app ,#'base:reverse ,parsed))
+      ((notes) (app ,#'base:reverse ,notes))
+      ((pictures) ,(paged-items 'illustrations 'parse-picture "an illustration requires a page" "invalid illustration"))
+      ((tables) ,(paged-items 'tables 'parse-table "a table requires a page" "invalid table"))
+      ,@(reference-locals model))
+    ,@(reference-steps)
+    ,(each-item 'blocks 'checked-block (validate (note-member 'checked-block 1)))
+    ,(each-item 'notes 'checked-note (validate note-text))
+    (app ,make-document grid blocks notes pictures tables)))
 
 ;;; Retain the order of the closed-object check, mode lookup, exclusive presence test and width selection.
-(: document-fields (-> Any))
-(define (document-fields)
+(: document-fields (-> Node Any))
+(define (document-fields model)
   (define (field [reason : Any] [read : Any])
     `(app (local measured-field) line ,reason (,#'base:#%plain-lambda () ,read)))
   (define (present [key : Symbol]) `(app ,#'base:hash-has-key? request (literal ,key)))
@@ -3330,7 +3438,7 @@
   (define reading
     `(,#'base:let-values (((grid) ,page))
        (,#'base:let-values (((measure) (,#'base:if grid (app ,#'unsafe-struct-ref grid (literal 2)) ,extent)))
-         ,(document-arrays))))
+         ,(document-arrays model))))
   (side-effect known `(,#'base:let-values (((mode) ,direction)) ,(side-effect exclusive reading))))
 
 ;;; Expansion preserves a direct four-argument entry and three optional-argument adapters.
@@ -3342,7 +3450,7 @@
        (,#'base:let-values (((line) (,#'base:if (literal #f) (literal #f) number)))
         (,#'base:let-values (((check-style) (,#'base:if (literal #f) ,#'base:void style)))
          (,#'base:let-values (((check-tabs) (,#'base:if (literal #f) ,#'base:void tabs)))
-          (,#'base:let-values () ,(document-fields))))))))
+          (,#'base:let-values () ,(document-fields model))))))))
   (check model model-path (cdr (definition model 'parse-document))
          `(,#'base:let-values (((read) ,implementation))
            (,#'base:case-lambda

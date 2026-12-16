@@ -20,6 +20,7 @@ const MATH_TOKENS: &str = "proofs/lean/Jlreq/Wire/MathTokens.lean";
 const REPLIES: &str = "proofs/lean/Jlreq/Wire/Replies.lean";
 const NOTES: &str = "proofs/lean/Jlreq/Wire/Notes.lean";
 const ATTACHMENTS: &str = "proofs/lean/Jlreq/Wire/Attachments.lean";
+const REFERENCES: &str = "proofs/lean/Jlreq/Wire/References.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -106,6 +107,29 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn attachment_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("insert_keys", "check_anchors"),
+        ("distinct_keys", "check_anchors"),
+        ("document_distinct", "check_anchors"),
+        ("page_role_present", "read_document"),
+        ("role_issue", "read_document"),
+        ("reference_byte", "check_anchors"),
+        ("reference_entry", "check_anchors"),
+        ("reference_member", "check_anchors"),
+        ("extend_index", "check_anchors"),
+        ("scan_marks", "check_anchors"),
+        ("read_note_orientation", "note_input"),
+        ("note_orientations", "read_document"),
+        ("missing_target", "check_anchors"),
+        ("all_targets", "check_anchors"),
+        ("note_lookup", "check_anchors"),
+        ("object_lookup", "check_anchors"),
+        ("object_coverage", "check_anchors"),
+        ("skip_index", "check_anchors"),
+        ("reference_checks", "check_anchors"),
+        ("resolved_references", "check_anchors"),
+        ("reference_domain", "run_stream"),
+        ("reference_run", "run_stream"),
+        ("reference_pairs", "run_stream"),
         ("attachment_mark", "read_anchor"),
         ("weight_pair", "figure_input"),
         ("picture_weights", "figure_input"),
@@ -7980,6 +8004,220 @@ fn attachment_inputs(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, ATTACHMENTS, "Wire")?.check(ATTACHED_FIELDS)
 }
 
+const REFERENCE_RECORDS: &str = r"use std::collections::BTreeSet;
+
+pub(crate) struct DocumentInput<'a> {
+    pub(crate) labels: Option<LabelPlan<'a>>,
+    pub(crate) grid: Option<PageSettings>,
+    pub(crate) blocks: Vec<DocumentBlock<'a>>,
+    pub(crate) notes: Vec<NoteInput<'a>>,
+    pub(crate) figures: Vec<FigureInput<'a>>,
+    pub(crate) tables: Vec<TableInput<'a>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Heading {
+    Block(jlreq_core::BlockHeading),
+    Spanning(jlreq_core::SpanningHeading),
+    Inline(jlreq_core::InlineHeading),
+}
+
+pub(crate) struct DocumentBlock<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) paragraph: Value,
+    pub(crate) heading: Option<Heading>,
+    pub(crate) endnote: Option<EndnoteInput<'a>>,
+}
+
+type EndnoteInput<'a> = ((&'a str, usize), jlreq_core::Endnote);
+
+pub(crate) struct NoteInput<'a> {
+    pub(crate) side: bool,
+    pub(crate) parallel: bool,
+    pub(crate) id: &'a str,
+    pub(crate) target: &'a str,
+    pub(crate) byte: usize,
+    pub(crate) paragraph: Value,
+}
+
+pub(crate) type FigureInput<'a> = (AnchorInput<'a>, jlreq_core::Illustration, Option<WrapInput>);
+
+pub(crate) type WrapInput = (&'static str, jlreq_core::WrappedIllustration);";
+
+const REFERENCE_FIELDS: &str = r#"def registeredIds (blocks : List PreparedBlock) (assets : Attachments) : List String :=
+  blocks.map (·.id) ++ (assets.notes.map (·.block.id) ++
+    (assets.pictures.map (·.mark.id) ++ assets.tables.map (·.mark.id)))
+
+def insertKeys (seen : List String) : List String → Bool
+  | [] => true
+  | key :: rest => !seen.contains key && insertKeys (key :: seen) rest
+
+def distinctKeys : List String → Nat
+  | [] => 0
+  | key :: rest => if key ∈ rest then distinctKeys rest else distinctKeys rest + 1
+
+def documentDistinct (reader : SavedReader) (keys : List String) : Bool :=
+  match reader with
+  | .rust | .racket => insertKeys [] keys
+  | .haskell => decide (keys.length = distinctKeys keys)
+  | .ocaml => !decide (distinctKeys keys ≠ keys.length)
+  | .spec => decide keys.Nodup
+
+def requiresHeadingPage (role : RequestedRole) : Bool :=
+  match role with
+  | .heading .. | .shared .. => true
+  | _ => false
+
+def pageRolePresent (reader : SavedReader) (test : PreparedBlock → Bool) (blocks : List PreparedBlock) : Bool :=
+  match reader with
+  | .haskell => !(blocks.all fun block => !(test block))
+  | _ => blocks.any test
+
+def markedParagraph : PreparedBlock :=
+  ⟨"p",.body,.object [("clusters".toList,.array [
+    .object [("range".toList,.array [.number 0,.number 3])],
+    .object [("range".toList,.array [.number 3,.number 6])]])]⟩
+
+def markedEnding : PreparedBlock := ⟨"e",.endnote "p" 3 none 2 none,markedParagraph.text⟩
+
+def roleIssue (reader : SavedReader) (line : Nat) (frame : DocumentFrame) (blocks : List PreparedBlock) :
+    Option String :=
+  if (notePage frame).isSome then none
+  else if pageRolePresent reader (fun b => requiresHeadingPage b.role) blocks then
+    some (lineReason line "a block heading needs a page grid")
+  else if pageRolePresent reader PreparedBlock.endnote blocks then
+    some (lineReason line "an endnote needs a page grid")
+  else none
+
+def markedTitle : PreparedBlock := ⟨"h",.shared false none none false,markedParagraph.text⟩
+
+def referenceEntry (block : PreparedBlock) : ReferenceEntry :=
+  let spans := match noteField "clusters" block.text with
+    | .array cells => cells.map noteInterval
+    | _ => []
+  let target := match block.role with
+    | .endnote key offset .. => some (key,offset)
+    | _ => none
+  ((block.id,requiresHeadingPage block.role,spans),target)
+
+def referenceMember (reader : SavedReader) (marks : List (String × Nat)) (key : String × Nat) : Bool :=
+  match reader with
+  | .rust | .racket => marks.contains key
+  | .ocaml => ((marks.filter (fun mark => mark.1 == key.1)).map Prod.snd).contains key.2
+  | .haskell => marks.any fun mark => mark == key
+  | .spec => decide (key ∈ marks)
+
+def extendIndex (reader : SavedReader) (seen : List (String × Nat)) (entry : ReferenceEntry) :
+    List (String × Nat) :=
+  let prior := match reader with
+    | .ocaml =>
+      if entry.1.2.1 || entry.2.isSome then seen
+      else seen.filter (fun point => point.1 != entry.1.1)
+    | _ => seen
+  prior ++ markBlock entry
+
+def scanMarks (reader : SavedReader) (seen : List (String × Nat)) :
+    List ReferenceEntry → Option (List (String × Nat))
+  | [] => some seen
+  | item :: rest =>
+    if item.2.all (referenceMember reader seen) then scanMarks reader (extendIndex reader seen item) rest
+    else none
+
+def noteOrientation (frame : DocumentFrame) (note : PreparedNote) : Prop :=
+  ∀ side, note.mode = .inl side → frame.vertical = side
+
+def preparedSide : PreparedNote :=
+  ⟨⟨"n",.body,noteExampleText⟩,"p",0,.inl true,2,paragraphStyle .spec noteExampleText⟩
+
+def missingTarget (reader : SavedReader) (frame : DocumentFrame) (note : PreparedNote) : String :=
+  match note.mode with
+  | .inr _ => "a parallel note must reference the start of a body cluster"
+  | .inl flag =>
+    let side := match reader with
+      | .rust => flag
+      | _ => frame.vertical
+    if side then "a sidenote must reference the start of a body cluster"
+    else "a footnote must reference the start of a body cluster"
+
+def allTargets (reader : SavedReader) (marks targets : List (String × Nat)) : Bool :=
+  match reader with
+  | .haskell => targets.all (referenceMember reader marks)
+  | .spec => targets.all fun mark => decide (mark ∈ marks)
+  | _ => !(targets.any fun mark => !(referenceMember reader marks mark))
+
+def noteLookup (reader : SavedReader) (frame : DocumentFrame) (marks : List (String × Nat)) :
+    List PreparedNote → Option String
+  | [] => none
+  | note :: notes =>
+    if referenceMember reader marks (note.target,note.byte) then noteLookup reader frame marks notes
+    else some (missingTarget reader frame note)
+
+def markPair (mark : AttachmentMark) : String × Nat := (mark.target,mark.byte)
+
+def objectLookup (reader : SavedReader) (frame : DocumentFrame) (marks : List (String × Nat))
+    (assets : Attachments) : Option String :=
+  if !allTargets reader marks (assets.pictures.map fun p => markPair p.mark) then some figureTarget
+  else if !allTargets reader marks (assets.tables.map fun t => markPair t.mark) then some tableTarget
+  else noteLookup reader frame marks assets.notes
+
+def referencedContent : Attachments :=
+  ⟨[preparedSide],[⟨⟨"i","p",0⟩,9,12,(2,1),none⟩],[⟨⟨"t","p",0⟩,8,6,5,[9,7],some 0,true,true⟩]⟩
+
+def skipIndex (reader : SavedReader) (blocks : List PreparedBlock) (assets : Attachments) : Bool :=
+  let empty := assets.notes.isEmpty && assets.pictures.isEmpty && assets.tables.isEmpty
+  let ends := blocks.any PreparedBlock.endnote
+  match reader with
+  | .haskell | .spec => false
+  | .rust => empty && blocks.all (fun b => !b.endnote)
+  | .ocaml => !(ends || !empty)
+  | .racket => !(ends || !assets.notes.isEmpty || !assets.pictures.isEmpty || !assets.tables.isEmpty)
+
+def earlierReason : String := "an endnote must reference the start of an earlier body cluster"
+
+def references (reader : SavedReader) (line : Nat) (frame : DocumentFrame)
+    (blocks : List PreparedBlock) (assets : Attachments) : Option String := do
+  if let some reason := roleIssue reader line frame blocks then return reason
+  if !documentDistinct reader (registeredIds blocks assets) then return duplicateName
+  if skipIndex reader blocks assets then return ← none
+  match scanMarks reader [] (blocks.map referenceEntry) with
+  | none => some earlierReason
+  | some marks => objectLookup reader frame marks assets
+
+def bodyIndex (blocks : List PreparedBlock) : List (String × Nat) :=
+  (blocks.map referenceEntry).flatMap markBlock
+
+def resolvedReferences (line : Nat) (frame : DocumentFrame) (blocks : List PreparedBlock)
+    (assets : Attachments) : Prop :=
+  roleIssue .spec line frame blocks = none ∧
+  (registeredIds blocks assets).Nodup ∧
+  endnoteTargets [] (blocks.map referenceEntry) = true ∧
+  (assets.pictures.map fun p => markPair p.mark) ⊆ bodyIndex blocks ∧
+  (assets.tables.map fun t => markPair t.mark) ⊆ bodyIndex blocks ∧
+  (assets.notes.map fun n => (n.target,n.byte)) ⊆ bodyIndex blocks
+
+def referenceAnswer (reader : SavedReader) (next : AttachmentContent) : AttachmentContent :=
+  fun assets styles line id input =>
+    match input with
+    | .paragraph _ => next assets styles line id input
+    | .document _ frame blocks =>
+      match references reader line frame blocks assets with
+      | some reason => .inl reason
+      | none => next assets styles line id input
+
+def referenceRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (next : AttachmentContent) : List (List UInt8) → Transcript :=
+  attachmentRun reader rows width ideograph (referenceAnswer reader next)
+
+def referenceDomain (assets : Attachments) (line : Nat) (request : BlockRequest) : Prop :=
+  attachmentDomain assets request ∧ match request with
+  | .paragraph _ => True
+  | .document _ frame blocks => resolvedReferences line frame blocks assets"#;
+
+fn document_references(tree: &Tree, production: &str) -> Result<(), Error> {
+    primitives(production, REFERENCE_RECORDS)?;
+    Definitions::read(tree, REFERENCES, "Wire")?.check(REFERENCE_FIELDS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -8016,7 +8254,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     replies.check(REPLY_FIELDS)?;
     replies.check(WRITER_SHAPES)?;
     note_inputs(tree)?;
-    attachment_inputs(tree)
+    attachment_inputs(tree)?;
+    document_references(tree, production)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

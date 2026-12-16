@@ -1352,6 +1352,7 @@ module Reader = struct
       | Typed_pattern of Path.t * form
       | Shared_patterns of string * form list
       | Field_failure of string
+      | Missing_mark of string
       | Comparison of form * form * bool option ref
       | Page_axes of string * string * bool option ref
       | Label_edge of Path.t * string
@@ -1587,6 +1588,8 @@ module Reader = struct
       | Open_model body,Texp_struct_item ({str_desc=Tstr_open {open_expr={mod_desc=Tmod_ident (path,_);_};_};_},inner)
         when resolved path ["Jlreq";"Model"] -> visit body inner
       | Field_failure key,_ -> diagnostic (List.assoc "fail" env) "%s" [List.assoc key env] actual
+      | Missing_mark key,_ -> diagnostic (List.assoc "fail" env) "a %s must reference the start of a body cluster"
+          [List.assoc key env] actual
       | With_line (uid,item),Texp_try (body,[handler],[]) ->
           visit item body;
           let reason = exception_arg uid handler in
@@ -1975,8 +1978,9 @@ module Reader = struct
       verify "member_string" (Closure ([key;value],
         Standard (["Option";"bind"],[Local ("member",[key;value]);Name "string_value"])))
 
-    (** Match the two sets to the standard ordered set functor and their own key comparisons. *)
+    (** Resolve the ordered sets and the body index against the standard functors and key comparisons. *)
     let ordered_set items name =
+      let family = if name = "By_id" then "Map" else "Set" in
       let projected item = match item.mod_desc with
         | Tmod_constraint (inner,_,Tmodtype_implicit,_) -> inner.mod_desc
         | form -> form in
@@ -1984,11 +1988,12 @@ module Reader = struct
         | Tstr_module {mb_id=Some id;mb_expr={mod_desc=Tmod_apply (fn,element,_);_};_}
           when Ident.name id = name ->
             (match projected fn with
-             | Tmod_ident (path,_) when resolved path ["Stdlib";"Set";"Make"] -> Some (id,projected element)
+             | Tmod_ident (path,_) when resolved path ["Stdlib";family;"Make"] -> Some (id,projected element)
              | _ -> refuse "reader set functor differs")
         | _ -> None) items in
       match name,matches with
-      | "Keys",[id,Tmod_ident (path,_)] when resolved path ["Stdlib";"String"] -> id
+      | ("Keys" | "Block_ids" | "By_id"),[id,Tmod_ident (path,_)] when resolved path ["Stdlib";"String"] -> id
+      | "Source_offsets",[id,Tmod_ident (path,_)] when resolved path ["Stdlib";"Int64"] -> id
       | "Leaf_set",[id,Tmod_ident (path,_)] when resolved path ["Stdlib";"Int"] -> id
       | ("Marks" | "Pending"),[id,Tmod_structure {str_items=[{str_desc=Tstr_type (_,[_]);_};
           {str_desc=Tstr_value (Nonrecursive,[comparison]);_}];_}] ->
@@ -4063,6 +4068,97 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let keys = ["id";"anchor";"inline";"caption";"header";"rows";"gap";"repeat_header";"split_rule"] in
       anchored "table" keys "table_id" "reference" "mark_byte" body
 
+    (** Register cluster starts only for ordinary paragraphs, in the forward traversal of the body. *)
+    let earlier_marks info =
+      let key = Name "key" and role = Name "role" and text = Name "text" and acc = Name "acc" in
+      let first = Name "first" and cluster = Name "cluster" and note = Name "note" in
+      let range = Local ("range_field",[Text "cluster";cluster;Text "range"]) in
+      let seen = Name "seen" and heading = Patterns [Tag ("Heading",[Any]);Tag ("Shared",[Any])] in
+      let offset = Standard (["Int64";"of_int"],[first]) in
+      let insert = Unpack (Tuple [first;Any],range,Set_call ("Source_offsets","add",[offset;acc])) in
+      let clusters = Local ("array_field",[Text "text";text;Text "clusters"]) in
+      let fold fn source items = Standard (["List";"fold_left"],[fn;Set_member (source,"empty");items]) in
+      let offsets = Closure ([text],fold (Closure ([acc;cluster],insert)) "Source_offsets" clusters) in
+      let added = Set_call ("By_id","add",[key;Local ("firsts",[text]);acc]) in
+      let mark label = Project (type_path info "endnote",label,note) in
+      let lookup = Set_call ("By_id","find_opt",[mark "anchor_id";acc]) in
+      let target = Set_call ("Source_offsets","mem",[mark "anchor_byte";seen]) in
+      let failure = Failure_text "an endnote must reference the start of an earlier body cluster" in
+      let prior = Cases (lookup,[guard (some seen) target acc;case (Patterns [some Any;none]) failure]) in
+      let visit = Cases (role,[case none added;case (some heading) acc;case (some (Tag ("Endnote",[note]))) prior]) in
+      let step = Closure ([acc;Tuple [key;Tuple [role;Any;text]]],visit) in
+      offsets,fold step "By_id" (Name "blocks")
+
+    (** The same index serves illustrations, tables and notes, each with its own diagnostic. *)
+    let attachment_marks info =
+      let mode = Name "mode" and anchors = Name "anchors" and seen = Name "seen" in
+      let check field key byte failure =
+        let found = Set_call ("By_id","find_opt",[field key;anchors]) in
+        let at = Set_call ("Source_offsets","mem",[field byte;seen]) in
+        Cases (found,[guard (some seen) at unit;case (Patterns [some Any;none]) failure]) in
+      let visit item values rule = Standard (["List";"iter"],[Closure ([item],rule);values]) in
+      let field kind value label = Project (type_path info kind,label,value) in
+      let pic = Name "pic" and table = Name "item" and mark = Name "mark" in
+      let pictures = check (field "picture" pic) "paragraph_id" "offset"
+        (Failure_text "an illustration must reference the start of a body cluster") in
+      let tables = check (field "dividable" table) "reference" "mark_byte"
+        (Failure_text "a table must reference the start of a body cluster") in
+      let note = field "note_mark" mark in
+      let label = choose (note "parallel") (Text "parallel note")
+        (choose (string_equal mode (Text "vertical-rl")) (Text "sidenote") (Text "footnote")) in
+      let notes = check note "target" "byte" (Let ("name",label,Missing_mark "name")) in
+      visit pic (Name "pictures") pictures >> (visit table (Name "tables") tables >>
+        visit (Tuple [Any;mark;Any]) (Name "notes") notes)
+
+    (** Keep the traversal and the module identities of the two key sets and the body index. *)
+    let reference_reader ctx info definitions env =
+      let keys = ["is_heading";"is_endnote";"valid_marks";"range_field"] in
+      let resolved name = name,ordered_set (implementation info).str_items name in
+      let scope = List.map resolved ["Block_ids";"Source_offsets";"By_id"] @ bindings_for definitions keys @ env in
+      let context = {ctx with datum = type_path info "block_role"} in
+      let headings = Patterns [Tag ("Heading",[Any]);Tag ("Shared",[Any])] in
+      let others = Patterns [some (Tag ("Endnote",[Any]));none] in
+      inspect context scope definitions "is_heading" (Function_cases [some headings,truth;others,falsehood]);
+      let starts,indices = earlier_marks info in
+      let args = [Name "mode";Name "blocks";Name "notes";Name "pictures";Name "tables"] in
+      let body = Let ("firsts",starts,Let ("anchors",indices,attachment_marks info)) in
+      inspect context scope definitions "valid_marks" (Closure (args,body));
+      scope
+
+    let document_identifiers info =
+      let map field key = Standard (["List";"map"],[field;Name key]) in
+      let ids = map (Primitive ["fst"]) "paragraphs" and key = Name "key" in
+      let notes = map (Closure ([Tuple [key;Any;Any]],key)) "footnotes" in
+      let project kind field =
+        let item = Name "item" in Closure ([item],Project (type_path info kind,field,item)) in
+      let pictures = map (project "picture" "picture_id") "pictures" in
+      let tables = map (project "dividable" "table_id") "tables" in
+      let append = binary "@" in
+      append ids (append notes (append pictures tables))
+
+    (** Inspect the two page guards, then distinct names, then the conditional lookup. *)
+    let document_references ctx info scope tail =
+      let step local expected item = match item.exp_desc with
+        | Texp_sequence (test,rest) -> read ctx local expected test;rest
+        | _ -> refuse "missing reference check" in
+      let role = Name "role" and ends = Name "ends" and ids = Name "ids" in
+      let exists test = Standard (["List";"exists"],
+        [Closure ([Tuple [Any;Tuple [role;Any;Any]]],Local (test,[role]));Name "paragraphs"]) in
+      let needs test reason = when_ (both (Standard (["Option";"is_none"],[Name "plan"])) test) (Line_failure reason) in
+      let heading = needs (exists "is_heading") "line %d: a block heading needs a page grid" in
+      let first = step scope heading tail in
+      let local,after = document_bindings ctx scope ["ends",exists "is_endnote"] first in
+      let rest = step local (needs ends "line %d: an endnote needs a page grid") after in
+      let env,remaining = document_bindings ctx local ["ids",document_identifiers info] rest in
+      let size = Set_call ("Block_ids","cardinal",[Set_call ("Block_ids","of_list",[ids])]) in
+      let repeated = binary "<>" size (Standard (["List";"length"],[ids])) in
+      let prior = step env (when_ repeated (Failure_text "duplicate block identifier")) remaining in
+      let empty key = Standard (["List";"is_empty"],[Name key]) in
+      let no_marks = both (empty "footnotes") (both (empty "pictures") (empty "tables")) in
+      let required = binary "||" ends (Standard (["not"],[no_marks])) in
+      let args = [Name "mode";Name "paragraphs";Name "footnotes";Name "pictures";Name "tables"] in
+      step env (when_ required (Local ("valid_marks",args))) prior
+
     (** Resolve each binding before reading the next field, including both measure alternatives. *)
     let document_inputs ctx info definitions =
       let names = ["fail";"document_protocol";"document_response";"measured_fields";"closed";"required";"measured_field";
@@ -4076,6 +4172,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       note_reader ctx info definitions env;
       inspect ctx env definitions "read_picture" (picture_reader info);
       inspect ctx env definitions "read_table" (table_reader info);
+      let env = reference_reader ctx info definitions env in
       let pictures = paged_array "illustrations" "read_picture" "line %d: an illustration requires a page" "invalid illustration" in
       let tables = paged_array "tables" "read_table" "line %d: a table requires a page" "invalid table" in
       let number = Name "number" and body = Name "body" and mode = Name "mode" in
@@ -4104,9 +4201,10 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
               | Texp_let (Nonrecursive,[grid],rest) ->
                   read ctx prior (document_measure info) grid.vb_expr;
                   let found = bind ctx prior (Tuple [Name "measure";Name "grid";Name "plan"]) grid.vb_pat in
-                  ignore (List.fold_left assign (found,rest)
+                  let scope,checks = List.fold_left assign (found,rest)
                     ["blocks",blocks;"items",items;"paragraphs",paragraphs;"footnotes",note_array info;
-                     "pictures",pictures;"tables",tables])
+                     "pictures",pictures;"tables",tables] in
+                  ignore (document_references ctx info scope checks)
               | _ -> refuse "reader measure binding differs")
           | _ -> refuse "reader document guard differs")
       | _ -> refuse "reader document parameters differ"

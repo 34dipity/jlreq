@@ -533,13 +533,16 @@ documentInputs group = do
            protocolTerm "defaulted" [variable key,Primitive "GHC.Internal.Types.[]" [],array,document]])
         _ -> Left "unexpected document array parameters"
       blocks <- pageBind content (Bound field [Message "invalid blocks",required "blocks" array document])
-      _ <- pageBind paragraphs (Primitive "GHC.Internal.Data.Traversable.traverse"
+      prepared <- pageBind paragraphs (Primitive "GHC.Internal.Data.Traversable.traverse"
         [protocolTerm "measuredBlock" [variable explain,mode,measure],blocks])
       values <- pageBind noteValues (Bound arrayReader [Message "notes"])
-      _ <- pageBind notes (Primitive "GHC.Internal.Data.Traversable.traverse"
+      preparedNotes <- pageBind notes (Primitive "GHC.Internal.Data.Traversable.traverse"
         [protocolTerm "readFootnote" [variable explain,measure,plan],values])
       documentNote group
-      pagedInputs (arrayReader,field,explain,plan) attachments
+      (figures,rows,checks) <- pagedInputs (arrayReader,field,explain,plan) attachments
+      referenceRoles group
+      referenceFold group
+      referenceInputs (explain,mode,plan) (prepared,preparedNotes,figures,rows) checks
       pictureInput group
       tableInput group
     _ -> Left "unexpected document fields"
@@ -563,22 +566,149 @@ blockRequired key convert fields = protocolTerm "required" [Message key,convert,
 blockFailure :: String -> ReadTerm
 blockFailure reason = Primitive "GHC.Internal.Data.Either.Left" [Message reason]
 
+-- | Only a page title counts as a heading, while an endnote is checked separately.
+referenceRoles :: HsGroup GhcRn -> Either String ()
+referenceRoles group = do
+  (title,body) <- recordedEquation group "asTitle" 1 (Primitive "GHC.Internal.Maybe.Nothing" [])
+  case title of
+    [pat] -> do
+      field <- constructorField "Protocol.PageTitle" pat >>= pageVariable
+      result <- unguarded body
+      expectRead "page title" result (noteJust field)
+    _ -> Left "expected the page title argument"
+  (ending,rhs) <- recordedEquation group "isEndnote" 1 (readBoolean False)
+  case ending of
+    [pat] -> do
+      format <- constructorField "Protocol.Endnote" pat
+      case unLoc format of
+        WildPat _ -> do
+          result <- unguarded rhs
+          expectRead "endnote role" result (readBoolean True)
+        _ -> Left "endnote eligibility depends on its format"
+    _ -> Left "expected the endnote argument"
+
+-- | The fold over the input paragraphs tests endnotes before reading later clusters.
+referenceFold :: HsGroup GhcRn -> Either String ()
+referenceFold group = do
+  (args,body,local) <- localReader group "bodyMarks"
+  case (args,local) of
+    ([],HsValBinds _ (XValBindsLR (NValBinds [(NonRecursive,[L _ FunBind {fun_id=visit,fun_matches=MG _ matches}])] []))) -> do
+      expectRead "body mark traversal" body (Primitive "GHC.Internal.Control.Monad.foldM" [variable (unLoc visit),noteSet "empty" []])
+      case unLoc matches of
+        [paragraph,ending,title] -> do
+          (seen,key,role,input,result) <- markEquation paragraph
+          case unLoc role of
+            ConPat {pat_con=tag,pat_args=PrefixCon []} | qualified (unWithUserRdr (unLoc tag)) == "Protocol.BodyText" -> do
+              name <- pageVariable key
+              request <- pageVariable input
+              referenceClusters (seen,name,request) result
+            _ -> Left "missing body role"
+          referenceEndnote ending
+          (prior,unusedId,heading,unusedText,kept) <- markEquation title
+          titleField <- constructorField "Protocol.PageTitle" heading
+          unless (all markIgnored [unusedId,titleField,unusedText]) (Left "unexpected restriction on a heading")
+          expectRead "heading marks" kept (Primitive "GHC.Internal.Data.Either.Right" [prior])
+        _ -> Left "expected three distinct mark roles"
+    _ -> Left "missing mark fold"
+
+markIgnored :: LPat GhcRn -> Bool
+markIgnored (L _ (WildPat _)) = True
+markIgnored _ = False
+
+markEquation :: LMatch GhcRn (LHsExpr GhcRn)
+  -> Either String (ReadTerm,LPat GhcRn,LPat GhcRn,LPat GhcRn,LHsExpr GhcRn)
+markEquation (L _ Match {m_pats=patterns,m_grhss=rhs}) = case unLoc patterns of
+  [acc,L _ (TuplePat _ [key,role,request] Boxed)] -> do
+    seen <- pageVariable acc
+    body <- unguarded rhs
+    pure (seen,key,role,request,body)
+  _ -> Left "expected a mark set and one document block"
+
+referenceClusters :: (ReadTerm,ReadTerm,ReadTerm) -> LHsExpr GhcRn -> Either String ()
+referenceClusters (seen,key,request) expression
+  | Just (success,[folded]) <- applicationView (stripExpression (unLoc expression))
+  , qualified success == "GHC.Internal.Data.Either.Right"
+  , Just (reduce,[combine,previous,items]) <- applicationView (stripExpression (unLoc folded))
+  , HsDo _ ListComp statements <- stripExpression (unLoc items)
+  , [BindStmt _ pat source,LastStmt _ pair _ _] <- map unLoc (unLoc statements) = do
+      unless (qualified reduce == "GHC.Internal.Data.Foldable.foldr") (Left ("mark insert fold " ++ qualified reduce))
+      expectRead "mark insertion" combine (noteSet "insert" [])
+      expectRead "existing marks" previous seen
+      cell <- pageVariable pat
+      expectRead "measured body clusters" source (modelTerm "shapedClusters" [modelTerm "requestText" [request]])
+      expectRead "cluster mark" pair (ReadPair key (modelTerm "rangeStart" [modelTerm "clusterRange" [cell]]))
+referenceClusters _ _ = Left "unexpected mark insertion"
+
+referenceEndnote :: LMatch GhcRn (LHsExpr GhcRn) -> Either String ()
+referenceEndnote equation = do
+  (seen,unusedId,role,unusedText,body) <- markEquation equation
+  unless (all markIgnored [unusedId,unusedText]) (Left "unexpected restriction on an endnote")
+  format <- constructorField "Protocol.Endnote" role
+  case (unLoc format,readerStatements body) of
+    (ParPat _ (L _ ConPat {pat_con=tag,pat_args=PrefixCon [name,offset,cells,indent,gap]}),
+        [BodyStmt _ check _ _,LastStmt _ result _ _])
+      | qualified (unWithUserRdr (unLoc tag)) == "Protocol.EndFormat", all markIgnored [cells,indent,gap] -> do
+        target <- pageVariable name
+        at <- pageVariable offset
+        let found = noteSet "member" [ReadPair target at,seen]
+        expectRead "earlier endnote target" check (protocolTerm "ensure"
+          [found,Message "an endnote must reference the start of an earlier body cluster"])
+        expectRead "endnote marks" result (readPure seen)
+    _ -> Left "expected an endnote target and byte"
+
+-- | Validate all names before looking up pictures, tables and notes in that order.
+referenceInputs :: (Name,ReadTerm,ReadTerm) -> (ReadTerm,ReadTerm,ReadTerm,ReadTerm) -> [ParserStmt] -> Either String ()
+referenceInputs (explain,mode,plan) (blocks,notes,pictures,tables) steps = case steps of
+  BodyStmt _ titles _ _ : BodyStmt _ ends _ _ : names : BodyStmt _ unique _ _ : checked :
+      BodyStmt _ figures _ _ : BodyStmt _ rows _ _ : noteCheck : BodyStmt _ visits _ _ : _ -> do
+    let guardRole failure condition = envelopeGuard explain failure
+          (comparisonTerm "||" [notePresent plan,pageAll (BlockRole condition) blocks])
+        title = pageEq (protocolTerm "asTitle" [readParameter 0]) (Primitive "GHC.Internal.Maybe.Nothing" [])
+        ending = pageNot (protocolTerm "isEndnote" [readParameter 0])
+    expectRead "heading page" titles (guardRole "a block heading needs a page grid" title)
+    expectRead "endnote page" ends (guardRole "an endnote needs a page grid" ending)
+    (ids,arguments,list) <- pageLocal names "ids"
+    unless (null arguments) (Left "unexpected name parameters")
+    let keys select items = baseTerm "map" [recordedName select,items]
+    expectRead "all document identifiers" list (foldr (\a b -> baseTerm "++" [a,b])
+      (keys "tableId" tables) [BlockNames blocks,keys "noteKey" notes,keys "plateId" pictures])
+    let allDistinct = pageEq (pageLength (variable ids)) (noteSet "size" [noteSet "fromList" [variable ids]])
+    expectRead "unique identifiers" unique (protocolTerm "ensure" [allDistinct,Message "duplicate block identifier"])
+    marks <- pageBind checked (protocolTerm "bodyMarks" [blocks])
+    let lookupMark target byte item = noteSet "member" [ReadPair (protocolTerm target [item]) (protocolTerm byte [item]),marks]
+        valid target byte items failure = protocolTerm "ensure"
+          [pageAll (ReadLambda 1 (lookupMark target byte (readParameter 0))) items,Message failure]
+    expectRead "illustration mark" figures (valid "plateTarget" "plateOffset" pictures
+      "an illustration must reference the start of a body cluster")
+    expectRead "table mark" rows (valid "tableTarget" "tableByte" tables
+      "a table must reference the start of a body cluster")
+    (check,parameters,body) <- pageLocal noteCheck "checkMark"
+    case parameters of
+      [note] -> do
+        let message kind = Message ("a " ++ kind ++ " must reference the start of a body cluster")
+            reason = Branch (protocolTerm "noteParallel" [variable note]) (message "parallel note")
+              (Branch (pageEq mode (Message "vertical-rl")) (message "sidenote") (message "footnote"))
+        expectRead "note mark" body (protocolTerm "ensure" [lookupMark "noteTarget" "noteByte" (variable note),reason])
+        expectRead "ordered note marks" visits (Primitive "GHC.Internal.Data.Foldable.mapM_" [variable check,notes])
+      _ -> Left "expected one measured note"
+  _ -> Left "missing document references"
+
 -- | A malformed array takes priority over the page requirement on its first element.
-pagedInputs :: (Name,Name,Name,ReadTerm) -> [ParserStmt] -> Either String ()
+pagedInputs :: (Name,Name,Name,ReadTerm) -> [ParserStmt] -> Either String (ReadTerm,ReadTerm,[ParserStmt])
 pagedInputs (arrayReader,field,explain,plan) steps = case steps of
-  pictures : requirePicture : figures : tables : requireTable : rows : _ -> do
-    array ("illustrations","an illustration","readPicture","invalid illustration") pictures requirePicture figures
-    array ("tables","a table","readTable","invalid table") tables requireTable rows
+  pictures : requirePicture : figures : tables : requireTable : rows : checks -> do
+    drawings <- array ("illustrations","an illustration","readPicture","invalid illustration") pictures requirePicture figures
+    parsed <- array ("tables","a table","readTable","invalid table") tables requireTable rows
+    pure (drawings,parsed,checks)
   _ -> Left "missing attachment arrays"
   where
-    array :: (String,String,String,String) -> ParserStmt -> ParserStmt -> ParserStmt -> Either String ()
+    array :: (String,String,String,String) -> ParserStmt -> ParserStmt -> ParserStmt -> Either String ReadTerm
     array (name,label,readerName,failure) input (BodyStmt _ present _ _) output = do
       values <- pageBind input (Bound arrayReader [Message name])
       let ready = comparisonTerm "||" [pageNull values,notePresent plan]
           readItem = baseTerm "." [Bound field [Message failure],recordedName readerName]
       expectRead "attachment page" present (envelopeGuard explain (label ++ " requires a page") ready)
-      _ <- pageBind output (Primitive "GHC.Internal.Data.Traversable.traverse" [readItem,values])
-      pure ()
+      pageBind output (Primitive "GHC.Internal.Data.Traversable.traverse" [readItem,values])
     array _ _ _ _ = Left "missing attachment page guard"
 
 -- | The same nonempty target and its original byte identify both kinds of attachment.
@@ -4439,6 +4569,7 @@ data ReadTerm
   | ReadLambda Int ReadTerm | ReadParameter Int [ReadTerm] | StringItems ReadTerm
   | RecordTuple [ReadTerm] | Indices ReadTerm | RightOperand String ReadTerm
   | ReadPairLambda ReadTerm | PartLambda Int ReadTerm | IgnoreAccumulator ReadTerm | IntMaximum
+  | BlockRole ReadTerm | BlockNames ReadTerm
   deriving Eq
 
 readTerm :: LHsExpr GhcRn -> Either String ReadTerm
@@ -4465,6 +4596,11 @@ readWithin scope value
       OpApp _ lhs op rhs | Just callee <- expressionName op -> apply callee <$> traverse nested [lhs,rhs]
       HsIf _ cond yes no -> Branch <$> nested cond <*> nested yes <*> nested no
       HsDo _ ListComp statements
+        | [BindStmt _ (L _ (TuplePat _ [key,L _ (WildPat _),L _ (WildPat _)] Boxed)) items,LastStmt _ result _ _]
+            <- map unLoc (unLoc statements) -> do
+            name <- patternVariable key
+            unless (expressionName result == Just name) (Left "changed block identifier")
+            BlockNames <$> nested items
         | [BindStmt _ binding items,LastStmt _ result _ _] <- map unLoc (unLoc statements) -> do
             name <- constructorField "Protocol.StringValue" binding >>= patternVariable
             unless (expressionName result == Just name) (Left "changed rule name in comprehension")
@@ -4485,6 +4621,9 @@ readWithin scope value
                 left <- patternVariable a
                 right <- patternVariable b
                 ReadPairLambda <$> readWithin (left:right:scope) expression
+              [L _ (TuplePat _ [L _ (WildPat _),role,L _ (WildPat _)] Boxed)] -> do
+                name <- patternVariable role
+                BlockRole <$> readWithin (name:scope) expression
               [L _ (TuplePat _ fields Boxed)] -> do
                 (index,name) <- partSelector fields
                 PartLambda index <$> readWithin (name:scope) expression

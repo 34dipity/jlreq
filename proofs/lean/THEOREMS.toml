@@ -7845,6 +7845,282 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.insert_keys"
+module = "Jlreq.Wire.References"
+statement = "(seen keys : List String) : insertKeys seen keys = true ↔ keys.Nodup ∧ (keys.all fun k => decide (k ∉ seen)) = true"
+type = "∀ (seen keys : List.{0} String), Iff (@Eq.{1} Bool (Jlreq.Wire.insertKeys seen keys) Bool.true) (And (@List.Nodup.{0} String keys) (@Eq.{1} Bool (@List.all.{0} String keys fun (k : String) => @Decidable.decide (Not (@Membership.mem.{0, 0} String (List.{0} String) (@List.instMembership.{0} String) seen k)) (@instDecidableNot (@Membership.mem.{0, 0} String (List.{0} String) (@List.instMembership.{0} String) seen k) (@List.instDecidableMemOfLawfulBEq.{0} String (@instBEqOfDecidableEq.{0} String instDecidableEqString) instLawfulBEqString k seen))) Bool.true))"
+model = "Jlreq.Wire.insertKeys"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.insert_keys_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.distinct_keys"
+module = "Jlreq.Wire.References"
+statement = "(keys : List String) : distinctKeys keys ≤ keys.length ∧ (keys.length = distinctKeys keys ↔ keys.Nodup)"
+type = "∀ (keys : List.{0} String), And (@LE.le.{0} Nat instLENat (Jlreq.Wire.distinctKeys keys) (@List.length.{0} String keys)) (Iff (@Eq.{1} Nat (@List.length.{0} String keys) (Jlreq.Wire.distinctKeys keys)) (@List.Nodup.{0} String keys))"
+model = "Jlreq.Wire.distinctKeys"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.distinct_keys_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.document_distinct"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (keys : List String) : documentDistinct reader keys = documentDistinct .spec keys"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} String), @Eq.{1} Bool (Jlreq.Wire.documentDistinct reader keys) (Jlreq.Wire.documentDistinct Jlreq.Wire.SavedReader.spec keys)"
+model = "Jlreq.Wire.documentDistinct"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.document_distinct_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_role_present"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (test : PreparedBlock → Bool) (blocks : List PreparedBlock) : pageRolePresent reader test blocks = pageRolePresent .spec test blocks"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (test : Jlreq.Wire.PreparedBlock → Bool) (blocks : List.{0} Jlreq.Wire.PreparedBlock), @Eq.{1} Bool (Jlreq.Wire.pageRolePresent reader test blocks) (Jlreq.Wire.pageRolePresent Jlreq.Wire.SavedReader.spec test blocks)"
+model = "Jlreq.Wire.pageRolePresent"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_role_present_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.role_issue"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (line : Nat) (frame : DocumentFrame) (blocks : List PreparedBlock) : roleIssue reader line frame blocks = roleIssue .spec line frame blocks"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (line : Nat) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock), @Eq.{1} (Option.{0} String) (Jlreq.Wire.roleIssue reader line frame blocks) (Jlreq.Wire.roleIssue Jlreq.Wire.SavedReader.spec line frame blocks)"
+model = "Jlreq.Wire.roleIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.role_issue_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reference_byte"
+module = "Jlreq.Wire.References"
+statement = "(id target : String) (offset : Nat) (cells : Option Nat) (indent : Nat) (gap : Option Nat) (text : JsonDatum) : (referenceEntry ⟨id,.endnote target offset cells indent gap,text⟩).2 = some (target,offset)"
+type = "∀ (id target : String) (offset : Nat) (cells : Option.{0} Nat) (indent : Nat) (gap : Option.{0} Nat) (text : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} (Prod.{0, 0} String Nat)) (@Prod.snd.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)) (Jlreq.Wire.referenceEntry (Jlreq.Wire.PreparedBlock.mk id (Jlreq.Wire.RequestedRole.endnote target offset cells indent gap) text))) (@Option.some.{0} (Prod.{0, 0} String Nat) (@Prod.mk.{0, 0} String Nat target offset))"
+model = "Jlreq.Wire.referenceEntry"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reference_byte_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reference_entry"
+module = "Jlreq.Wire.References"
+statement = "(block : PreparedBlock) : markBlock (referenceEntry block) = match block.role with | .body => savedClusterStarts block.id block.text | _ => []"
+type = "∀ (block : Jlreq.Wire.PreparedBlock), @Eq.{1} (List.{0} (Prod.{0, 0} String Nat)) (Jlreq.Wire.markBlock (Jlreq.Wire.referenceEntry block)) (Jlreq.Wire.reference_entry.match_1.{1} (fun (x : Jlreq.Wire.RequestedRole) => List.{0} (Prod.{0, 0} String Nat)) (Jlreq.Wire.PreparedBlock.role block) (fun (_ : Unit) => Jlreq.Wire.savedClusterStarts (Jlreq.Wire.PreparedBlock.id block) (Jlreq.Wire.PreparedBlock.text block)) fun (x : Jlreq.Wire.RequestedRole) => @List.nil.{0} (Prod.{0, 0} String Nat))"
+model = "Jlreq.Wire.referenceEntry"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reference_entry_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reference_member"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (marks : List (String × Nat)) (key : String × Nat) : referenceMember reader marks key = decide (key ∈ marks)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (marks : List.{0} (Prod.{0, 0} String Nat)) (key : Prod.{0, 0} String Nat), @Eq.{1} Bool (Jlreq.Wire.referenceMember reader marks key) (@Decidable.decide (@Membership.mem.{0, 0} (Prod.{0, 0} String Nat) (List.{0} (Prod.{0, 0} String Nat)) (@List.instMembership.{0} (Prod.{0, 0} String Nat)) marks key) (@List.instDecidableMemOfLawfulBEq.{0} (Prod.{0, 0} String Nat) (@instBEqProd.{0, 0} String Nat (@instBEqOfDecidableEq.{0} String instDecidableEqString) (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat)) (@Prod.instLawfulBEq.{0, 0} String Nat (@instBEqOfDecidableEq.{0} String instDecidableEqString) (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) instLawfulBEqString Nat.instLawfulBEq) key marks))"
+model = "Jlreq.Wire.referenceMember"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reference_member_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.extend_index"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (seen : List (String × Nat)) (entry : ReferenceEntry) (fresh : ∀ p ∈ seen, p.1 ≠ entry.1.1) : extendIndex reader seen entry = seen ++ markBlock entry"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (seen : List.{0} (Prod.{0, 0} String Nat)) (entry : Jlreq.Wire.ReferenceEntry) (fresh : ∀ (p : Prod.{0, 0} String Nat), @Membership.mem.{0, 0} (Prod.{0, 0} String Nat) (List.{0} (Prod.{0, 0} String Nat)) (@List.instMembership.{0} (Prod.{0, 0} String Nat)) seen p → @Ne.{1} String (@Prod.fst.{0, 0} String Nat p) (@Prod.fst.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat))) (@Prod.fst.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)) entry))), @Eq.{1} (List.{0} (Prod.{0, 0} String Nat)) (Jlreq.Wire.extendIndex reader seen entry) (@HAppend.hAppend.{0, 0, 0} (List.{0} (Prod.{0, 0} String Nat)) (List.{0} (Prod.{0, 0} String Nat)) (List.{0} (Prod.{0, 0} String Nat)) (@instHAppendOfAppend.{0} (List.{0} (Prod.{0, 0} String Nat)) (@List.instAppend.{0} (Prod.{0, 0} String Nat))) seen (Jlreq.Wire.markBlock entry))"
+model = "Jlreq.Wire.extendIndex"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.extend_index_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.scan_marks"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (seen : List (String × Nat)) (entries : List ReferenceEntry) (unique : (entries.map (fun item => item.1.1)).Nodup) (fresh : ∀ item ∈ entries, ∀ point ∈ seen, point.1 ≠ item.1.1) : scanMarks reader seen entries = if endnoteTargets seen entries then some (seen ++ entries.flatMap markBlock) else none"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (seen : List.{0} (Prod.{0, 0} String Nat)) (entries : List.{0} Jlreq.Wire.ReferenceEntry) (unique : @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.ReferenceEntry String (fun (item : Jlreq.Wire.ReferenceEntry) => @Prod.fst.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat))) (@Prod.fst.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)) item)) entries)) (fresh : ∀ (item : Jlreq.Wire.ReferenceEntry), @Membership.mem.{0, 0} Jlreq.Wire.ReferenceEntry (List.{0} Jlreq.Wire.ReferenceEntry) (@List.instMembership.{0} Jlreq.Wire.ReferenceEntry) entries item → ∀ (point : Prod.{0, 0} String Nat), @Membership.mem.{0, 0} (Prod.{0, 0} String Nat) (List.{0} (Prod.{0, 0} String Nat)) (@List.instMembership.{0} (Prod.{0, 0} String Nat)) seen point → @Ne.{1} String (@Prod.fst.{0, 0} String Nat point) (@Prod.fst.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat))) (@Prod.fst.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)) item))), @Eq.{1} (Option.{0} (List.{0} (Prod.{0, 0} String Nat))) (Jlreq.Wire.scanMarks reader seen entries) (@ite.{1} (Option.{0} (List.{0} (Prod.{0, 0} String Nat))) (@Eq.{1} Bool (Jlreq.Wire.endnoteTargets seen entries) Bool.true) (instDecidableEqBool (Jlreq.Wire.endnoteTargets seen entries) Bool.true) (@Option.some.{0} (List.{0} (Prod.{0, 0} String Nat)) (@HAppend.hAppend.{0, 0, 0} (List.{0} (Prod.{0, 0} String Nat)) (List.{0} (Prod.{0, 0} String Nat)) (List.{0} (Prod.{0, 0} String Nat)) (@instHAppendOfAppend.{0} (List.{0} (Prod.{0, 0} String Nat)) (@List.instAppend.{0} (Prod.{0, 0} String Nat))) seen (@List.flatMap.{0, 0} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat))) (Prod.{0, 0} String Nat) Jlreq.Wire.markBlock entries))) (@Option.none.{0} (List.{0} (Prod.{0, 0} String Nat))))"
+model = "Jlreq.Wire.scanMarks"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.scan_marks_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.read_note_orientation"
+module = "Jlreq.Wire.References"
+statement = "(request : JsonDatum) (frame : DocumentFrame) (value : JsonDatum) (note : PreparedNote) (valid : readNote .spec request frame value = .ok note) : noteOrientation frame note"
+type = "∀ (request : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (value : Jlreq.Wire.JsonDatum) (note : Jlreq.Wire.PreparedNote) (valid : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.PreparedNote) (Jlreq.Wire.readNote Jlreq.Wire.SavedReader.spec request frame value) (@Except.ok.{0, 0} String Jlreq.Wire.PreparedNote note)), Jlreq.Wire.noteOrientation frame note"
+model = "Jlreq.Wire.readNote"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.read_note_orientation_witness"
+rust = "note_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_orientations"
+module = "Jlreq.Wire.References"
+statement = "(request : JsonDatum) (frame : DocumentFrame) (notes : List PreparedNote) (valid : measuredNotes .spec request frame = .ok notes) : ∀ note ∈ notes, noteOrientation frame note"
+type = "∀ (request : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (notes : List.{0} Jlreq.Wire.PreparedNote) (valid : @Eq.{1} (Except.{0, 0} String (List.{0} Jlreq.Wire.PreparedNote)) (Jlreq.Wire.measuredNotes Jlreq.Wire.SavedReader.spec request frame) (@Except.ok.{0, 0} String (List.{0} Jlreq.Wire.PreparedNote) notes)) (note : Jlreq.Wire.PreparedNote), @Membership.mem.{0, 0} Jlreq.Wire.PreparedNote (List.{0} Jlreq.Wire.PreparedNote) (@List.instMembership.{0} Jlreq.Wire.PreparedNote) notes note → Jlreq.Wire.noteOrientation frame note"
+model = "Jlreq.Wire.measuredNotes"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.note_orientations_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.missing_target"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (frame : DocumentFrame) (note : PreparedNote) (valid : noteOrientation frame note) : missingTarget reader frame note = missingTarget .spec frame note"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (frame : Jlreq.Wire.DocumentFrame) (note : Jlreq.Wire.PreparedNote) (valid : Jlreq.Wire.noteOrientation frame note), @Eq.{1} String (Jlreq.Wire.missingTarget reader frame note) (Jlreq.Wire.missingTarget Jlreq.Wire.SavedReader.spec frame note)"
+model = "Jlreq.Wire.missingTarget"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.missing_target_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.all_targets"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (marks targets : List (String × Nat)) : allTargets reader marks targets = true ↔ targets ⊆ marks"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (marks targets : List.{0} (Prod.{0, 0} String Nat)), Iff (@Eq.{1} Bool (Jlreq.Wire.allTargets reader marks targets) Bool.true) (@HasSubset.Subset.{0} (List.{0} (Prod.{0, 0} String Nat)) (@List.instHasSubset.{0} (Prod.{0, 0} String Nat)) targets marks)"
+model = "Jlreq.Wire.allTargets"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.all_targets_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_lookup"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (frame : DocumentFrame) (marks : List (String × Nat)) (notes : List PreparedNote) (valid : ∀ note ∈ notes, noteOrientation frame note) : noteLookup reader frame marks notes = noteLookup .spec frame marks notes ∧ (noteLookup reader frame marks notes = none ↔ notes.map (fun n => (n.target,n.byte)) ⊆ marks)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (frame : Jlreq.Wire.DocumentFrame) (marks : List.{0} (Prod.{0, 0} String Nat)) (notes : List.{0} Jlreq.Wire.PreparedNote) (valid : ∀ (note : Jlreq.Wire.PreparedNote), @Membership.mem.{0, 0} Jlreq.Wire.PreparedNote (List.{0} Jlreq.Wire.PreparedNote) (@List.instMembership.{0} Jlreq.Wire.PreparedNote) notes note → Jlreq.Wire.noteOrientation frame note), And (@Eq.{1} (Option.{0} String) (Jlreq.Wire.noteLookup reader frame marks notes) (Jlreq.Wire.noteLookup Jlreq.Wire.SavedReader.spec frame marks notes)) (Iff (@Eq.{1} (Option.{0} String) (Jlreq.Wire.noteLookup reader frame marks notes) (@Option.none.{0} String)) (@HasSubset.Subset.{0} (List.{0} (Prod.{0, 0} String Nat)) (@List.instHasSubset.{0} (Prod.{0, 0} String Nat)) (@List.map.{0, 0} Jlreq.Wire.PreparedNote (Prod.{0, 0} String Nat) (fun (n : Jlreq.Wire.PreparedNote) => @Prod.mk.{0, 0} String Nat (Jlreq.Wire.PreparedNote.target n) (Jlreq.Wire.PreparedNote.byte n)) notes) marks))"
+model = "Jlreq.Wire.noteLookup"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.note_lookup_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.object_lookup"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (frame : DocumentFrame) (marks : List (String × Nat)) (assets : Attachments) (valid : ∀ note ∈ assets.notes, noteOrientation frame note) : objectLookup reader frame marks assets = objectLookup .spec frame marks assets"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (frame : Jlreq.Wire.DocumentFrame) (marks : List.{0} (Prod.{0, 0} String Nat)) (assets : Jlreq.Wire.Attachments) (valid : ∀ (note : Jlreq.Wire.PreparedNote), @Membership.mem.{0, 0} Jlreq.Wire.PreparedNote (List.{0} Jlreq.Wire.PreparedNote) (@List.instMembership.{0} Jlreq.Wire.PreparedNote) (Jlreq.Wire.Attachments.notes assets) note → Jlreq.Wire.noteOrientation frame note), @Eq.{1} (Option.{0} String) (Jlreq.Wire.objectLookup reader frame marks assets) (Jlreq.Wire.objectLookup Jlreq.Wire.SavedReader.spec frame marks assets)"
+model = "Jlreq.Wire.objectLookup"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.object_lookup_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.object_coverage"
+module = "Jlreq.Wire.References"
+statement = "(frame : DocumentFrame) (marks : List (String × Nat)) (assets : Attachments) (valid : ∀ note ∈ assets.notes, noteOrientation frame note) : objectLookup .spec frame marks assets = none ↔ (assets.pictures.map fun p => markPair p.mark) ⊆ marks ∧ (assets.tables.map fun t => markPair t.mark) ⊆ marks ∧ (assets.notes.map fun n => (n.target,n.byte)) ⊆ marks"
+type = "∀ (frame : Jlreq.Wire.DocumentFrame) (marks : List.{0} (Prod.{0, 0} String Nat)) (assets : Jlreq.Wire.Attachments) (valid : ∀ (note : Jlreq.Wire.PreparedNote), @Membership.mem.{0, 0} Jlreq.Wire.PreparedNote (List.{0} Jlreq.Wire.PreparedNote) (@List.instMembership.{0} Jlreq.Wire.PreparedNote) (Jlreq.Wire.Attachments.notes assets) note → Jlreq.Wire.noteOrientation frame note), Iff (@Eq.{1} (Option.{0} String) (Jlreq.Wire.objectLookup Jlreq.Wire.SavedReader.spec frame marks assets) (@Option.none.{0} String)) (And (@HasSubset.Subset.{0} (List.{0} (Prod.{0, 0} String Nat)) (@List.instHasSubset.{0} (Prod.{0, 0} String Nat)) (@List.map.{0, 0} Jlreq.Wire.PreparedPicture (Prod.{0, 0} String Nat) (fun (p : Jlreq.Wire.PreparedPicture) => Jlreq.Wire.markPair (Jlreq.Wire.PreparedPicture.mark p)) (Jlreq.Wire.Attachments.pictures assets)) marks) (And (@HasSubset.Subset.{0} (List.{0} (Prod.{0, 0} String Nat)) (@List.instHasSubset.{0} (Prod.{0, 0} String Nat)) (@List.map.{0, 0} Jlreq.Wire.PreparedTable (Prod.{0, 0} String Nat) (fun (t : Jlreq.Wire.PreparedTable) => Jlreq.Wire.markPair (Jlreq.Wire.PreparedTable.mark t)) (Jlreq.Wire.Attachments.tables assets)) marks) (@HasSubset.Subset.{0} (List.{0} (Prod.{0, 0} String Nat)) (@List.instHasSubset.{0} (Prod.{0, 0} String Nat)) (@List.map.{0, 0} Jlreq.Wire.PreparedNote (Prod.{0, 0} String Nat) (fun (n : Jlreq.Wire.PreparedNote) => @Prod.mk.{0, 0} String Nat (Jlreq.Wire.PreparedNote.target n) (Jlreq.Wire.PreparedNote.byte n)) (Jlreq.Wire.Attachments.notes assets)) marks)))"
+model = "Jlreq.Wire.objectLookup"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.object_coverage_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.skip_index"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (assets : Attachments) (skipped : skipIndex reader blocks assets = true) : assets.notes = [] ∧ assets.pictures = [] ∧ assets.tables = [] ∧ blocks.any PreparedBlock.endnote = false"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (assets : Jlreq.Wire.Attachments) (skipped : @Eq.{1} Bool (Jlreq.Wire.skipIndex reader blocks assets) Bool.true), And (@Eq.{1} (List.{0} Jlreq.Wire.PreparedNote) (Jlreq.Wire.Attachments.notes assets) (@List.nil.{0} Jlreq.Wire.PreparedNote)) (And (@Eq.{1} (List.{0} Jlreq.Wire.PreparedPicture) (Jlreq.Wire.Attachments.pictures assets) (@List.nil.{0} Jlreq.Wire.PreparedPicture)) (And (@Eq.{1} (List.{0} Jlreq.Wire.PreparedTable) (Jlreq.Wire.Attachments.tables assets) (@List.nil.{0} Jlreq.Wire.PreparedTable)) (@Eq.{1} Bool (@List.any.{0} Jlreq.Wire.PreparedBlock blocks Jlreq.Wire.PreparedBlock.endnote) Bool.false)))"
+model = "Jlreq.Wire.skipIndex"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.skip_index_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reference_checks"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (line : Nat) (frame : DocumentFrame) (blocks : List PreparedBlock) (assets : Attachments) (valid : ∀ note ∈ assets.notes, noteOrientation frame note) : references reader line frame blocks assets = references .spec line frame blocks assets"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (line : Nat) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (assets : Jlreq.Wire.Attachments) (valid : ∀ (note : Jlreq.Wire.PreparedNote), @Membership.mem.{0, 0} Jlreq.Wire.PreparedNote (List.{0} Jlreq.Wire.PreparedNote) (@List.instMembership.{0} Jlreq.Wire.PreparedNote) (Jlreq.Wire.Attachments.notes assets) note → Jlreq.Wire.noteOrientation frame note), @Eq.{1} (Option.{0} String) (Jlreq.Wire.references reader line frame blocks assets) (Jlreq.Wire.references Jlreq.Wire.SavedReader.spec line frame blocks assets)"
+model = "Jlreq.Wire.references"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reference_checks_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.resolved_references"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (line : Nat) (frame : DocumentFrame) (blocks : List PreparedBlock) (assets : Attachments) (valid : ∀ note ∈ assets.notes, noteOrientation frame note) : references reader line frame blocks assets = none ↔ resolvedReferences line frame blocks assets"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (line : Nat) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (assets : Jlreq.Wire.Attachments) (valid : ∀ (note : Jlreq.Wire.PreparedNote), @Membership.mem.{0, 0} Jlreq.Wire.PreparedNote (List.{0} Jlreq.Wire.PreparedNote) (@List.instMembership.{0} Jlreq.Wire.PreparedNote) (Jlreq.Wire.Attachments.notes assets) note → Jlreq.Wire.noteOrientation frame note), Iff (@Eq.{1} (Option.{0} String) (Jlreq.Wire.references reader line frame blocks assets) (@Option.none.{0} String)) (Jlreq.Wire.resolvedReferences line frame blocks assets)"
+model = "Jlreq.Wire.references"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.resolved_references_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reference_domain"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (left right : AttachmentContent) (agree : ∀ assets line id request, referenceDomain assets line request → left assets (blockStyles .spec request) line id request = right assets (blockStyles .spec request) line id request) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : referenceRun reader rows width ideograph left chunks = referenceRun .spec rows width (fun _ => false) right parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (left right : Jlreq.Wire.AttachmentContent) (agree : ∀ (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (request : Jlreq.Wire.BlockRequest), Jlreq.Wire.referenceDomain assets line request → @Eq.{1} (Sum.{0, 0} String String) (left assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request) (right assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.referenceRun reader rows width ideograph left chunks) (Jlreq.Wire.referenceRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) right parts)"
+model = "Jlreq.Wire.referenceRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reference_domain_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reference_run"
+module = "Jlreq.Wire.References"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (next : AttachmentContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : referenceRun reader rows width ideograph next chunks = referenceRun .spec rows width (fun _ => false) next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (next : Jlreq.Wire.AttachmentContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.referenceRun reader rows width ideograph next chunks) (Jlreq.Wire.referenceRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) next parts)"
+model = "Jlreq.Wire.referenceRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reference_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reference_pairs"
+module = "Jlreq.Wire.References"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (next : AttachmentContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (referenceRun .rust rows width ideograph next r) (referenceRun .haskell rows width ideograph next h) (referenceRun .ocaml rows width ideograph next o) (referenceRun .racket rows width ideograph next k)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (next : Jlreq.Wire.AttachmentContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.referenceRun Jlreq.Wire.SavedReader.rust rows width ideograph next r) (Jlreq.Wire.referenceRun Jlreq.Wire.SavedReader.haskell rows width ideograph next h) (Jlreq.Wire.referenceRun Jlreq.Wire.SavedReader.ocaml rows width ideograph next o) (Jlreq.Wire.referenceRun Jlreq.Wire.SavedReader.racket rows width ideograph next k)"
+model = "Jlreq.Wire.referenceRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reference_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
