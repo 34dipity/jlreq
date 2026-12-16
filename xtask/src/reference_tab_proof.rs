@@ -4467,7 +4467,7 @@ mod tests {
             ),
             (
                 "paginated_response page grid paragraphs pictures footnotes tables",
-                "paginated_response page grid paragraphs pictures [] tables",
+                "paginated_response page grid paragraphs pictures (List.rev footnotes) tables",
             ),
             (
                 "| None | Some _ -> continuous [] [] paragraphs",
