@@ -1312,6 +1312,7 @@ module Reader = struct
       | Local of string * form list
       | Standard of string list * form list
       | Exposed of Uid.t * form list
+      | Profile_call of Uid.t * form * form
       | Primitive of string list
       | Closure of form list * form
       | Function_cases of (form * form) list
@@ -1508,6 +1509,10 @@ module Reader = struct
           fields items (positional args)
       | Standard (names,items),_ -> fields items (application ("Stdlib" :: names) actual)
       | Primitive names,Texp_ident (path,_,_) -> check (resolved path ("Stdlib" :: names))
+      | Profile_call (uid,profile,settings),Texp_apply (callee,[(Optional "profile",Arg name);(Nolabel,Arg inputs)])
+        when called uid callee ->
+          visit (Tag ("Some",[profile])) name;
+          visit settings inputs
       | Exposed (uid,items),Texp_apply (callee,args) when called uid callee ->
           fields items (positional args)
       | Fold_option (missing,present),Texp_apply ({exp_desc=Texp_ident (path,_,_);_},
@@ -3120,6 +3125,26 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       inspect { ctx with datum = paragraph_path "tab_alignment" } env definitions "tab_stop_of_json"
         (Closure ([value],keys >> options))
 
+    (** Both spellings select the same named profile and every other key supplies a string override. *)
+    let style_reader ctx env definitions =
+      let value = Name "value" and profile = Name "profile" and fields = Name "fields" in
+      let item = Name "item" and name = Name "name" and setting = Name "setting" and answer = Name "answer" in
+      let build overrides = Profile_call (exported (page_module "Style") "build",profile,overrides) in
+      let string input = member "string_value" [input] in
+      let select = Cases (string item,[
+        case (some profile) profile; case none (Failure_text "the style's profile is not a string")]) in
+      let lookup = Standard (["List";"assoc_opt"],[Text "profile";fields]) in
+      let base = Cases (lookup,[case none (Text "jlreq-2020");case (some item) select]) in
+      let override = Cases (string setting,[
+        case (some answer) (some (Pair (name,answer)));case none (Syntax_error [name])]) in
+      let read = Branch (string_equal name (Text "profile"),none,Some override) in
+      let entries = Standard (["List";"filter_map"],[Closure ([Tuple [name;setting]],read);fields]) in
+      let settings = note_lets ["profile",base;"overrides",entries] (build (Name "overrides")) in
+      let invalid = Failure_text "style is neither a profile name nor a set of settings" in
+      let object_ = Cases (member "object_value" [value],[case none invalid;case (some fields) settings]) in
+      let result = Cases (string value,[case (some profile) (build empty);case none object_]) in
+      inspect ctx env definitions "style_of_json" (Closure ([value],result))
+
     let construct_reader ctx expected definitions =
       let names = ["closed";"required";"fail";"non_negative";"object_field";"range_field";"array_field";
                    "size_of_json";"frame_of_string";"cluster_of_json";"string_field";"integer_field";
@@ -3138,6 +3163,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       annotation_reader ctx env definitions;
       break_reader ctx env definitions;
       tab_stop_reader ctx env definitions;
+      style_reader ctx env definitions;
       verify "construct_of_json" [Name "value"] construct_body;
       verify "check_construct" [Name "source";Name "value"] construct_ranges;
       verify "optional_fields" [Name "source";Name "body"] optional_inputs

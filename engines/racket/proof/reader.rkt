@@ -1842,6 +1842,139 @@
     `(,#'base:let-values (((stated-indent) (app (local field) body (literal first_line_indent))))
       (,#'base:let-values (((indent-value) ,read)) ,guard indent-value))))
 
+(define style-path "engines/racket/style.rkt")
+
+(: style-failure (-> String Any * Any))
+(define (style-failure message . arguments)
+  `(app (external ,model-path fail-input) (literal ,message) ,@arguments))
+
+(: style-test (-> Any String Any * Any))
+(define (style-test condition message . arguments)
+  `(,#'base:if ,condition (app ,#'base:void)
+     (,#'base:let-values () ,(apply style-failure message arguments))))
+
+;;; Read each exclusion from its question and compare both answers in the completed map.
+(: style-exclusions (-> Any))
+(define (style-exclusions)
+  (define question `(app ,#'unsafe-struct-ref question-row (literal 0)))
+  (define second `(app ,#'base:string=? (app ,#'base:hash-ref answers other-question) forbidden))
+  (define both (conjunction `(app ,#'base:string=? chosen when-answer) second))
+  (define conflict
+    (style-failure "`~a: ~a` excludes `~a: ~a`, and this style holds both"
+                   question 'when-answer 'other-question 'forbidden))
+  (define check-edge
+    `(,#'base:let-values (((when-answer) (app ,#'unsafe-struct-ref rule (literal 0))))
+      (,#'base:let-values (((other-question) (app ,#'unsafe-struct-ref rule (literal 1))))
+       (,#'base:let-values (((forbidden) (app ,#'unsafe-struct-ref rule (literal 2))))
+         ,(page-when both conflict)))))
+  (define edges `(app ,#'unsafe-struct-ref question-row (literal 3)))
+  (define check-row
+    `(,#'base:let-values (((chosen) (app ,#'base:hash-ref answers ,question)))
+       ,(each-item edges 'rule check-edge)))
+  `(,#'base:#%plain-lambda (answers)
+     ,(each-item '(local style-questions) 'question-row check-row)))
+
+;;; Look up each profile value before folding the supplied overrides into the immutable map.
+(: style-defaults (-> Any))
+(define (style-defaults)
+  (define question `(app ,#'unsafe-struct-ref row (literal 0)))
+  (define missing (style-test 'found "Style question `~a` has no answer for `~a`" question 'profile))
+  (define read
+    `(,#'base:let-values (((found) (app ,#'base:assoc profile (app ,#'unsafe-struct-ref row (literal 2)))))
+       ,missing (app ,#'base:values ,question (app ,#'unsafe-cdr found))))
+  (define insert
+    `(,#'base:let-values (((key initial) (,#'base:let-values () ,read)))
+       (app ,#'base:hash-set table key initial)))
+  (fold-items '(local style-questions) 'row '(table)
+              (list `(app ,#'base:make-immutable-hash ,#'base:null)) insert #:list? #t))
+
+(: style-answers (-> Any))
+(define (style-answers)
+  (define key `(app ,#'unsafe-car pair))
+  (define text (style-test `(app ,#'base:string? value)
+                           "the style answers `~a` with something that is not a string" key))
+  (define allowed `(app ,#'base:member value (app ,#'unsafe-struct-ref question (literal 1))))
+  (define permitted (style-test allowed "the style answers `~a` with `~a`, which the specification does not permit"
+                                key 'value))
+  (define update
+    `(,#'base:let-values (((question) (app (local question-named) ,key)))
+       (,#'base:let-values (((value) (app ,#'unsafe-cdr pair)))
+         ,text ,permitted (app ,#'base:hash-set prior ,key value))))
+  (fold-items 'settings 'pair '(prior) '(defaults) update #:list? #t))
+
+;;; Profile selection is separate from the hash traversal that supplies each override.
+(: style-settings (-> Any))
+(define (style-settings)
+  (define include
+    `(app ,#'base:cons (,#'base:let-values () (app ,#'base:cons (app ,#'base:symbol->string label) option)) acc))
+  (define insert
+    `(,#'base:if (app ,#'base:eq? label (literal profile))
+      (,#'base:if (,#'base:begin (literal #f) (literal #f)) acc acc)
+      (,#'base:let-values (((collected) (,#'base:let-values () ,include))) (app ,#'base:values collected))))
+  (define advance
+    `(,#'base:let-values (((updated) ,insert))
+      (,#'base:if ,(loop-next #f) (app loop updated (app ,#'base:hash-iterate-next fields pos)) updated)))
+  (define iteration
+    `(,#'base:let-values (((label option) (app ,#'base:hash-iterate-key+value fields pos)))
+      (,#'base:if ,loop-ready (,#'base:let-values () ,advance) acc)))
+  (define visit
+    `(,#'base:#%plain-lambda (acc pos)
+      (,#'base:let-values () (,#'base:if pos ,iteration acc))))
+  (define run
+    `(app (,#'base:letrec-values (((loop) ,visit)) loop) empty (app ,#'base:hash-iterate-first fields)))
+  `(app ,#'base:reverse
+    (,#'base:let-values (((empty) (,#'base:let-values (((seed) ,#'base:null)) seed)))
+      (,#'base:let-values (((fields) stated)) ,(sequence-guard 'check-in-hash 'fields) ,run))))
+
+(: style-profile (-> Any))
+(define (style-profile)
+  (define (known [name : Symbol])
+    (style-test `(app ,#'base:assoc ,name (local profile-columns)) "`~a` is not one of the Style profiles" name))
+  (define check-text (style-test `(app ,#'base:string? profile-name) "the style names a profile that is not a string"))
+  (define read
+    `(,#'base:if (app ,#'base:hash-has-key? stated (literal profile))
+      (,#'base:let-values (((profile-name) (app ,#'base:hash-ref stated (literal profile)))) ,check-text profile-name)
+      (local default-profile)))
+  (define object
+    `(,#'base:letrec-values
+       ((() (,#'base:begin (signature (:-internal named String)) (app ,#'base:values)))
+        ((named) ,read))
+       ,(known 'named) (app ,#'base:values named ,(style-settings))))
+  (define malformed (style-failure "style is neither a profile name nor an object"))
+  `(,#'base:if (app ,#'base:eq? stated (literal jlreq-default))
+    (,#'base:let-values () (app ,#'base:values (local default-profile) (datum ())))
+    (,#'base:if (app ,#'base:string? stated)
+      (,#'base:let-values () ,(known 'stated) (app ,#'base:values stated (datum ())))
+      (,#'base:if (,#'base:begin (app (external ,json-path json-object?) stated) (literal #t))
+        (,#'base:let-values () ,object)
+        (,#'base:let-values () ,malformed)))))
+
+(: resolved-style (-> Any))
+(define (resolved-style)
+  (define (declare [name : Symbol])
+    `(() (,#'base:begin (signature (:-internal ,name Style)) (app ,#'base:values))))
+  `(,#'base:#%plain-lambda (stated)
+    (,#'base:letrec-values
+     (((profile settings) ,(style-profile))
+      ,(declare 'defaults) ((defaults) ,(style-defaults))
+      ,(declare 'answers) ((answers) ,(style-answers)))
+     (app (local check-exclusions) answers) answers)))
+
+(: style-reader (-> Void))
+(define (style-reader)
+  (define style (expanded style-path))
+  (define (verify [name : Symbol] [body : Any])
+    (check style style-path (cdr (definition style name)) body))
+  (verify 'profile-columns
+          '(datum (("jlreq-2020" . "jlreq") ("jis-reading-2020" . "jis_reading")
+                   ("book-2020" . "book") ("magazine-2020" . "magazine") ("newspaper-2020" . "newspaper"))))
+  (verify 'default-profile '(literal "jlreq-2020"))
+  (define fetch `(app ,#'base:hash-ref (local question-index) name (literal #f)))
+  (define missing (style-failure "`~a` is not one of the Style questions" 'name))
+  (verify 'question-named `(,#'base:#%plain-lambda (name) ,(disjunction fetch missing)))
+  (verify 'check-exclusions (style-exclusions))
+  (verify 'resolve-style (resolved-style)))
+
 (: style-option (-> Any))
 (define (style-option)
   (define shape (disjunction `(app ,#'base:string? stated-style) `(app (external ,json-path json-object?) stated-style)))
@@ -2092,6 +2225,7 @@
   (cluster-reader model)
   (construct-readers model)
   (break-and-stop-readers model)
+  (style-reader)
   (parallel-area-reader model)
   (define-values (_grid make-grid _grid?)
     (request-record model 'page-grid #f

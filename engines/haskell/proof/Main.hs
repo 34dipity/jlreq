@@ -79,7 +79,9 @@ extract output readInput = do
         _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit","page-direction"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
           spacing <- selected summaries "Spacing" >>= parseModule >>= typecheckModule >>= renamed
-          liftIO (either (fail . ("reader: " ++)) putStrLn (spacingEnd spacing >> jsonChecks mode group))
+          questions <- liftIO (SourceBytes.readFile "spec/derived/questions.tsv")
+          liftIO (either (fail . ("reader: " ++)) putStrLn
+            (spacingEnd spacing >> styleVocabulary group questions >> styleExclusions group >> styleEquations group >> jsonChecks mode group))
         _ -> pure ()
     Nothing -> extractClassification modelGroup summaries
 
@@ -1054,6 +1056,117 @@ constructPositions scalars item expression
           ordered = comparisonTerm "<" [a,b]
       expectRead "construct and ruby ends" result (pageBoth ordered (pageBoth (member a) (pageBoth (member b) runs)))
 constructPositions _ _ _ = Left "missing construct range pattern"
+
+-- | Read the production vocabulary against the same rows used by the profile lookup.
+styleVocabulary :: HsGroup GhcRn -> SourceBytes.ByteString -> Either String ()
+styleVocabulary group table = do
+  (_,profiles) <- functionBodyNamed group "Protocol.profiles" 0
+  (_,options) <- functionBodyNamed group "Protocol.styleOptions" 0
+  let names = ["jlreq-2020","book-2020","magazine-2020","newspaper-2020","jis-reading-2020"]
+      rows = [map SourceBytes.unpack (SourceBytes.split '\t' row) | row <- SourceBytes.lines table,
+              Just (first,_) <- [SourceBytes.uncons row],first /= '#']
+      choices = [ReadPair (Message key) (blockKeys (words allowed)) |
+                 key:_:_:_:_:allowed:_ <- rows,key /= "question"]
+      profile = ReadPair (Message "profile") (recordedName "profiles")
+  unless (length choices == 23) (Left "unexpected style questions")
+  expectRead "style profiles" profiles (blockKeys names)
+  actual <- readTerm options
+  case actual of
+    ReadList items -> unless (length items == 24 && all (`elem` items) (profile:choices))
+      (Left "changed profile or answer vocabulary")
+    _ -> Left "expected style table"
+
+-- | Both exclusion edges must use the final override list.
+styleExclusions :: HsGroup GhcRn -> Either String ()
+styleExclusions group = do
+  (args,expression) <- functionBodyNamed group "Protocol.compatibleKinsoku" 1
+  case args of
+    [settings] -> do
+      let test op key value = comparisonTerm op
+            [Primitive "GHC.Internal.List.lookup" [Message key,variable settings],noteJust (Message value)]
+          other = test "/=" "kinsoku.level" "very-strict"
+          numeral = test "==" "kinsoku.grouped_numeral_before_western" "unbreakable"
+          relax = test "==" "kinsoku.relaxation_mechanism" "matrix"
+      expectRead "style exclusions" expression (comparisonTerm "||" [other,pageBoth numeral relax])
+    _ -> Left "missing style exclusions"
+
+-- | A named profile has no overrides.
+profileValue :: LPat GhcRn -> LHsExpr GhcRn -> Either String ()
+profileValue pat body = do
+  name <- constructorField "Protocol.StringValue" pat >>= patternVariable
+  case readerStatements body of
+    [BodyStmt _ guardExpr _ _,LastStmt _ result _ _] -> do
+      let known = Primitive "GHC.Internal.Data.Foldable.elem" [variable name,recordedName "profiles"]
+          fields = Primitive "Data.Map.Internal.empty" []
+      expectRead "known profile" guardExpr (protocolTerm "ensure" [known,Message "Unknown style profile."])
+      expectRead "named profile" result (readPure (modelTerm "Style"
+        [Primitive "Data.Text.Internal.pack" [variable name],fields]))
+    _ -> Left "unexpected profile guard"
+
+-- | Check each answer against the choices of its own question.
+overrideReader :: HsLocalBinds GhcRn -> Either String Name
+overrideReader (HsValBinds _ (XValBindsLR (NValBinds [(NonRecursive,[L _ FunBind {fun_id=local,fun_matches=MG _ matches}])] [])))
+  | [L _ Match {m_pats=L _ [L _ (TuplePat _ [key,input] Boxed)],m_grhss=rhs}] <- unLoc matches = do
+      question <- patternVariable key
+      chosen <- patternVariable input
+      body <- unguarded rhs
+      case readerStatements body of
+        [parse,BodyStmt _ guardExpr _ _,LastStmt _ result _ _] -> do
+          value <- pageBind parse (protocolTerm "stringValue" [variable chosen])
+          let allowed = Primitive "GHC.Internal.List.lookup" [variable question,recordedName "styleOptions"]
+              validate = Primitive "GHC.Internal.Data.Maybe.maybe" [readBoolean False,Primitive "GHC.Internal.Data.Foldable.elem" [value],allowed]
+          expectRead "permitted answer" guardExpr (protocolTerm "ensure" [validate,Message "Unknown style setting."])
+          expectRead "setting pair" result (readPure (ReadPair (variable question) value))
+          pure (unLoc local)
+        _ -> Left "unexpected setting guard"
+overrideReader _ = Left "missing style setting reader"
+
+-- | Only the profile field is removed from the map of checked overrides.
+styleMap :: ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String ()
+styleMap profile settings result
+  | Just (inject,[built]) <- applicationView (unLoc result), qualified inject == "GHC.Internal.Base.pure"
+  , Just (style,[stated,overrides]) <- applicationView (unLoc built), qualified style == "Model.Style"
+  , Just (make,[pairs]) <- applicationView (unLoc overrides)
+  , HsDo _ ListComp statements <- stripExpression (unLoc pairs)
+  , [BindStmt _ (L _ (TuplePat _ [left,right] Boxed)) items,BodyStmt _ condition _ _,LastStmt _ item _ _]
+      <- map unLoc (unLoc statements) = do
+      unless (qualified make == "Data.Map.Strict.Internal.fromList") (Left ("changed style map " ++ qualified make))
+      key <- patternVariable left
+      value <- patternVariable right
+      let pack text = Primitive "Data.Text.Internal.pack" [text]
+      expectRead "selected profile" stated (pack profile)
+      expectRead "supplied answers" items settings
+      expectRead "profile removal" condition (comparisonTerm "/=" [variable key,Message "profile"])
+      expectRead "override entry" item (ReadPair (pack (variable key)) (pack (variable value)))
+styleMap _ _ _ = Left "missing style map"
+
+styleObject :: Name -> Name -> LHsExpr GhcRn -> Either String ()
+styleObject input setting body = case readerStatements body of
+  [parse,decode,BodyStmt _ check _ _,select,LastStmt _ result _ _] -> do
+    let options = recordedName "styleOptions"
+        keys = baseTerm "map" [Primitive "GHC.Internal.Data.Tuple.fst" [],options]
+    fields <- pageBind parse (protocolTerm "object" [keys,variable input])
+    settings <- pageBind decode (Primitive "GHC.Internal.Data.Traversable.traverse" [variable setting,fields])
+    let compatible = protocolTerm "compatibleKinsoku" [settings]
+    expectRead "combined settings" check (protocolTerm "ensure" [compatible,Message "Incompatible kinsoku settings."])
+    (profile,args,value) <- pageLocal select "profile"
+    unless (null args) (Left "unexpected profile arguments")
+    let override = Primitive "GHC.Internal.List.lookup" [Message "profile",settings]
+    expectRead "default profile" value (Primitive "GHC.Internal.Data.Maybe.maybe"
+      [Message "jlreq-2020",baseTerm "id" [],override])
+    styleMap (variable profile) settings result
+  _ -> Left "unexpected style fields"
+
+styleEquations :: HsGroup GhcRn -> Either String ()
+styleEquations group =
+  case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == "Protocol.style"] of
+    [[L _ Match {m_pats=L _ [named],m_grhss=profile},
+      L _ Match {m_pats=L _ [object],m_grhss=options}]] -> do
+      unguarded profile >>= profileValue named
+      input <- patternVariable object
+      setting <- overrideReader (grhssLocalBinds options)
+      directResult options >>= styleObject input setting
+    _ -> Left "unexpected style equations"
 
 -- | Keep the input kind and byte offset in the same break record.
 breakReader :: HsGroup GhcRn -> Either String ()
@@ -3285,6 +3398,14 @@ readWithin scope value
               _ -> do
                 names <- traverse patternVariable (unLoc parameters)
                 ReadLambda (length names) <$> readWithin (names ++ scope) expression
+      XExpr ExpandedThingRn {xrn_orig=OrigExpr original,xrn_expanded=expanded}
+        | SectionL _ item operator <- original
+        , Just (test,[operand]) <- applicationView expanded
+        , expressionName operator == Just test, qualified test == "GHC.Internal.Data.Foldable.elem" -> do
+            before <- nested item
+            after <- nested operand
+            unless (before == after) (Left "expanded answer differs")
+            pure (Primitive (qualified test) [before])
       XExpr ExpandedThingRn {xrn_orig=OrigExpr original,xrn_expanded=expanded}
         | SectionR _ operator literal <- original
         , Just (section,[resolved,operand]) <- applicationView expanded

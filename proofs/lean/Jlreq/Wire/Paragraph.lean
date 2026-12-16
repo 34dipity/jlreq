@@ -457,4 +457,403 @@ private theorem compatible_examples :
     compatibleKinsoku (some "strict") none none = true := by
   decide +kernel
 
+/-- Questions in table order with their permitted strings and five profile answers. -/
+def styleRows : List (String × List String × List String) :=
+  [("kinsoku.level", ["very-loose", "loose", "strict", "very-strict"], ["strict", "strict", "strict", "loose", "very-loose"]),
+   ("adjustment.reduction_table", ["table-3", "table-4", "table-5"], ["table-3", "table-4", "table-5", "table-3", "table-3"]),
+   ("spacing.line_end_punctuation", ["half-em", "solid"], ["half-em", "solid", "half-em", "half-em", "half-em"]),
+   ("spacing.line_end_full_stop_comma", ["preferred", "jis"], ["preferred", "jis", "preferred", "preferred", "preferred"]),
+   ("spacing.line_head_opening_bracket", ["pattern-1", "pattern-2", "pattern-3"], ["pattern-1", "pattern-1", "pattern-3", "pattern-1", "pattern-1"]),
+   ("ruby.overhang_kana", ["kana", "jis", "any", "none"], ["kana", "jis", "kana", "kana", "kana"]),
+   ("ruby.overhang_indent", ["permitted", "prohibited"], ["permitted", "permitted", "permitted", "permitted", "permitted"]),
+   ("ruby.alignment", ["nakatsuki", "katatsuki"], ["nakatsuki", "nakatsuki", "nakatsuki", "nakatsuki", "nakatsuki"]),
+   ("ruby.group_distribution", ["jis", "flush"], ["jis", "jis", "jis", "jis", "jis"]),
+   ("ruby.jukugo_layout", ["group", "phonetic"], ["group", "group", "group", "group", "group"]),
+   ("kinsoku.iteration_mark_at_line_head", ["prohibited", "permitted", "replaced"], ["prohibited", "prohibited", "prohibited", "prohibited", "prohibited"]),
+   ("adjustment.hanging_punctuation", ["none", "hanging"], ["none", "none", "hanging", "none", "none"]),
+   ("kinsoku.grouped_numeral_before_western", ["breakable", "unbreakable"], ["breakable", "breakable", "breakable", "breakable", "breakable"]),
+   ("spacing.sentence_medial_dividing_mark", ["solid", "quarter-em"], ["solid", "solid", "solid", "solid", "solid"]),
+   ("adjustment.japanese_latin_expansion_ceiling", ["half-em", "third-em", "rigid"], ["half-em", "half-em", "half-em", "half-em", "half-em"]),
+   ("spacing.inseparable_kind", ["mark-family", "member"], ["mark-family", "mark-family", "mark-family", "mark-family", "mark-family"]),
+   ("adjustment.expansion_order", ["jis", "implementation"], ["jis", "jis", "jis", "jis", "jis"]),
+   ("adjustment.preference", ["least-adjustment", "even-texture"], ["least-adjustment", "least-adjustment", "least-adjustment", "least-adjustment", "least-adjustment"]),
+   ("adjustment.remainder", ["leading", "trailing"], ["leading", "leading", "leading", "leading", "leading"]),
+   ("classification.unlisted_code_point", ["by-frame", "ideographic"], ["by-frame", "by-frame", "by-frame", "by-frame", "by-frame"]),
+   ("classification.ambiguous_context", ["lowest-class", "highest-class"], ["lowest-class", "lowest-class", "lowest-class", "lowest-class", "lowest-class"]),
+   ("classification.grouped_numeral_qualification", ["by-width", "by-role"], ["by-width", "by-width", "by-width", "by-width", "by-width"]),
+   ("kinsoku.relaxation_mechanism", ["reclassify", "matrix"], ["reclassify", "reclassify", "reclassify", "reclassify", "reclassify"])]
+
+/-- The profile indices follow the order of the columns in the question table. -/
+def styleProfiles : List String :=
+  ["jlreq-2020","jis-reading-2020","book-2020","magazine-2020","newspaper-2020"]
+
+/-- Restrict a setting to the answer list of its own question. -/
+def styleChoices (key : String) : List String :=
+  if key == "profile" then styleProfiles
+  else ((styleRows.lookup key).map Prod.fst).getD []
+
+/-- An absent question has no permitted answers. -/
+def styleEntry (entry : List Char × JsonDatum) : Bool :=
+  savedChoice (styleChoices (String.ofList entry.1)) entry.2
+
+/-- Only a selected string supplies an explicit answer. -/
+def styleAnswer (fields : List (List Char × JsonDatum)) (key : String) : Option String :=
+  (memberValue key fields).bind ruleString
+
+/-- A selected override belongs to the row of the requested key. -/
+theorem style_answer (fields : List (List Char × JsonDatum)) (key answer : String)
+    (valid : fields.all styleEntry = true) (found : styleAnswer fields key = some answer) :
+    answer ∈ styleChoices key := by
+  unfold styleAnswer at found
+  induction fields with
+  | nil => simp [memberValue] at found
+  | cons entry rest ih =>
+    obtain ⟨label,value⟩ := entry
+    simp only [List.all_cons,Bool.and_eq_true] at valid
+    rw [memberValue] at found
+    split at found
+    · next same =>
+      subst label
+      cases value <;> simp [ruleString] at found
+      subst answer
+      simpa [styleEntry,savedChoice] using valid.1
+    · exact ih valid.2 found
+
+/-- An override for a later key cannot reuse the choices of the previous key. -/
+private theorem style_answer_witness :
+    "matrix" ∈ styleChoices "kinsoku.relaxation_mechanism" :=
+  style_answer [("profile".toList,.text "book-2020".toList),
+    ("kinsoku.relaxation_mechanism".toList,.text "matrix".toList)]
+    _ _ (by decide +kernel) (by rfl)
+
+/-- Each exclusion applies only to the permitted answers of the corresponding question. -/
+def kinsokuInputs (fields : List (List Char × JsonDatum)) : Prop :=
+  kinsokuDomain (styleAnswer fields "kinsoku.grouped_numeral_before_western")
+                (styleAnswer fields "kinsoku.relaxation_mechanism")
+
+/-- Closed fields establish both hypotheses of the exclusion calculation. -/
+theorem style_inputs (fields : List (List Char × JsonDatum)) (valid : fields.all styleEntry = true) :
+    kinsokuInputs fields := by
+  constructor
+  · cases found : styleAnswer fields "kinsoku.grouped_numeral_before_western" with
+    | none => exact .inl rfl
+    | some answer =>
+      have member := style_answer fields _ _ valid found
+      have choices : styleChoices "kinsoku.grouped_numeral_before_western" = ["breakable","unbreakable"] := by decide +kernel
+      right
+      simpa [choices] using member
+  · cases found : styleAnswer fields "kinsoku.relaxation_mechanism" with
+    | none => exact .inl rfl
+    | some answer =>
+      have member := style_answer fields _ _ valid found
+      have choices : styleChoices "kinsoku.relaxation_mechanism" = ["reclassify","matrix"] := by decide +kernel
+      right
+      simpa [choices] using member
+
+/-- The domain covers an omitted grouped numeral setting. -/
+private theorem style_inputs_witness :
+    kinsokuInputs [("kinsoku.relaxation_mechanism".toList,.text "matrix".toList)] :=
+  style_inputs _ (by decide +kernel)
+
+/-- Read a named answer from the profile column selected by the protocol. -/
+def profileAnswer (profile key : String) : Option String :=
+  (styleRows.lookup key).bind fun row => row.2[styleProfiles.idxOf profile]?
+
+/-- Defaults projected onto the only questions involved in an exclusion. -/
+def exclusionDefaults (profile : String) : Prop :=
+  profileAnswer profile "kinsoku.level" ≠ some "very-strict" ∧
+  profileAnswer profile "kinsoku.grouped_numeral_before_western" = some "breakable" ∧
+  profileAnswer profile "kinsoku.relaxation_mechanism" = some "reclassify"
+
+/-- Every published profile requires both overrides when switching to the strictest level. -/
+theorem exclusion_defaults (profile : String) (known : profile ∈ styleProfiles) :
+    exclusionDefaults profile := by
+  simp [styleProfiles] at known
+  rcases known with rfl | rfl | rfl | rfl | rfl <;> unfold exclusionDefaults <;> decide +kernel
+
+/-- The JIS reading uses a different column with the same exclusion defaults. -/
+private theorem exclusion_defaults_witness : exclusionDefaults "jis-reading-2020" :=
+  exclusion_defaults _ (by decide +kernel)
+
+/-- A fold uses the last assigned value, including an explicit value equal to the default. -/
+def foldAnswer (key : String) (initial : Option String) (fields : List (List Char × JsonDatum)) : Option String :=
+  fields.foldl (fun prior entry =>
+    if entry.1 = key.toList then ruleString entry.2 else prior) initial
+
+/-- Unrelated keys preserve the current assignment. -/
+private theorem fold_absent (key : String) (initial : Option String) (fields : List (List Char × JsonDatum))
+    (missing : key.toList ∉ fields.map Prod.fst) : foldAnswer key initial fields = initial := by
+  induction fields with
+  | nil => rfl
+  | cons pair rest ih =>
+    simp only [List.map_cons,List.mem_cons,not_or] at missing
+    unfold foldAnswer at *
+    rw [List.foldl_cons,ite_eq_right (Ne.symm missing.1)]
+    exact ih missing.2
+
+/-- Unique object keys make an assignment fold agree with the first matching field. -/
+theorem fold_answer (key : String) (initial : Option String) (fields : List (List Char × JsonDatum))
+    (distinct : (fields.map Prod.fst).Nodup) :
+    foldAnswer key initial fields =
+      match memberValue key fields with
+      | none => initial
+      | some value => ruleString value := by
+  induction fields with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨name,value⟩ := pair
+    simp only [List.map_cons,List.nodup_cons] at distinct
+    rw [memberValue]
+    unfold foldAnswer
+    rw [List.foldl_cons]
+    by_cases same : name = key.toList
+    · subst name
+      simpa only [foldAnswer,ite_true] using fold_absent key (ruleString value) rest distinct.1
+    · simpa only [foldAnswer,ite_eq_right same] using ih distinct.2
+
+/-- A leading override survives a different setting for the same profile. -/
+private theorem fold_answer_witness :
+    foldAnswer "kinsoku.level" (some "loose")
+      [("kinsoku.level".toList,.text "very-strict".toList),("profile".toList,.text "book-2020".toList)] =
+        some "very-strict" :=
+  fold_answer _ _ _ (by decide +kernel)
+
+/-- The effective value of one setting after a single profile selection. -/
+def applyAnswer (override initial : Option String) : Option String :=
+  match override with
+  | some value => some value
+  | none => initial
+
+/-- Validation rules out an explicit non-string being mistaken for a missing key. -/
+theorem style_override (fields : List (List Char × JsonDatum)) (key : String) (initial : Option String)
+    (valid : fields.all styleEntry = true) (distinct : (fields.map Prod.fst).Nodup) :
+    foldAnswer key initial fields = applyAnswer (styleAnswer fields key) initial := by
+  rw [fold_answer key _ _ distinct]
+  unfold styleAnswer
+  cases h : memberValue key fields with
+  | none => rfl
+  | some value =>
+    have present := (member_exact key fields value distinct).mp h
+    have ok := List.all_eq_true.mp valid _ present
+    cases value <;> first | rfl | simp [styleEntry,savedChoice] at ok
+
+/-- An explicit answer supersedes an incompatible default. -/
+private theorem style_override_witness :
+    foldAnswer "kinsoku.relaxation_mechanism" (some "reclassify")
+      [("kinsoku.relaxation_mechanism".toList,.text "matrix".toList)] = some "matrix" :=
+  style_override _ _ _ (by decide +kernel) (by decide +kernel)
+
+/-- An omitted profile selects the same default in both protocols. -/
+def selectedProfile (fields : List (List Char × JsonDatum)) : String :=
+  (styleAnswer fields "profile").getD "jlreq-2020"
+
+/-- A checked override list always has a profile column. -/
+theorem style_profile (fields : List (List Char × JsonDatum)) (valid : fields.all styleEntry = true) :
+    selectedProfile fields ∈ styleProfiles := by
+  unfold selectedProfile
+  cases h : styleAnswer fields "profile" with
+  | none => decide +kernel
+  | some answer => exact style_answer fields _ _ valid h
+
+/-- The first column is the implicit selection. -/
+private theorem style_profile_witness : selectedProfile [] ∈ styleProfiles :=
+  style_profile [] rfl
+
+/-- The exclusions are evaluated against a complete assignment. -/
+def resolvedConflict (answer : String → Option String) : Bool :=
+  (answer "kinsoku.level" == some "very-strict" &&
+    answer "kinsoku.grouped_numeral_before_western" == some "breakable") ||
+  (answer "kinsoku.level" == some "very-strict" &&
+    answer "kinsoku.relaxation_mechanism" == some "reclassify")
+
+/-- Some readers first install all defaults and then update them one by one. -/
+def resolvedAnswer (fields : List (List Char × JsonDatum)) (key : String) : Option String :=
+  foldAnswer key (profileAnswer (selectedProfile fields) key) fields
+
+/-- A profile below the strictest level cannot trigger either exclusion by itself. -/
+private theorem strict_answer (level initial : Option String) (other : initial ≠ some "very-strict") :
+    (applyAnswer level initial == some "very-strict") = (level == some "very-strict") := by
+  cases level <;> simp [applyAnswer,other]
+
+/-- An omitted answer and an explicit default have the same effect on an exclusion. -/
+private theorem default_answer (override : Option String) (initial : String) :
+    (applyAnswer override (some initial) == some initial) = (override.getD initial == initial) := by
+  cases override <;> simp [applyAnswer]
+
+/-- The specification projects the same answers without building an intermediate table. -/
+def overrideConflict (fields : List (List Char × JsonDatum)) : Bool :=
+  styleConflict (styleAnswer fields "kinsoku.level") (styleAnswer fields "kinsoku.grouped_numeral_before_western")
+    (styleAnswer fields "kinsoku.relaxation_mechanism")
+
+/-- Installing all defaults and checking both exclusions gives the direct override result. -/
+theorem resolved_exclusions (fields : List (List Char × JsonDatum))
+    (valid : fields.all styleEntry = true) (distinct : (fields.map Prod.fst).Nodup) :
+    resolvedConflict (resolvedAnswer fields) =
+      overrideConflict fields := by
+  obtain ⟨level,grouped,relax⟩ := exclusion_defaults _ (style_profile fields valid)
+  simp only [resolvedConflict,resolvedAnswer,style_override fields _ _ valid distinct,overrideConflict,styleConflict,
+    strict_answer _ _ level,grouped,relax,default_answer]
+
+/-- The book profile still excludes a missing relaxation override. -/
+private def conflictingAnswers : List (List Char × JsonDatum) :=
+  [("profile".toList,.text "book-2020".toList),("kinsoku.level".toList,.text "very-strict".toList),
+   ("kinsoku.grouped_numeral_before_western".toList,.text "unbreakable".toList)]
+
+/-- Resolve the explicit answers and the remaining profile default. -/
+private theorem resolved_exclusions_witness :
+    resolvedConflict (resolvedAnswer conflictingAnswers) =
+      styleConflict (some "very-strict") (some "unbreakable") none :=
+  resolved_exclusions conflictingAnswers (by decide +kernel) (by decide +kernel)
+
+/-- A profile string needs no explicit overrides. -/
+def styleName (reader : SavedReader) (name : String) : Bool :=
+  styleProfiles.contains name &&
+    match reader with
+    | .ocaml | .racket => !resolvedConflict (profileAnswer name)
+    | .rust | .haskell | .spec => true
+
+/-- Checking the default assignment adds no failure for a known profile. -/
+theorem style_name (reader : SavedReader) (name : String) :
+    styleName reader name = styleName .spec name := by
+  by_cases known : name ∈ styleProfiles
+  · obtain ⟨level,_,_⟩ := exclusion_defaults name known
+    cases reader <;> simp [styleName,resolvedConflict,level]
+  · simp [styleName,known]
+
+/-- A profile name without an object still selects the newspaper column. -/
+private theorem style_name_witness :
+    styleName .racket "newspaper-2020" = styleName .spec "newspaper-2020" :=
+  style_name _ _
+
+/-- Duplicate keys have already stopped the stream before a style can be checked. -/
+def styleObject (reader : SavedReader) (fields : List (List Char × JsonDatum)) : Bool :=
+  if (fields.map Prod.fst).Nodup ∧ fields.all styleEntry = true then
+    match reader with
+    | .rust | .haskell =>
+      compatibleKinsoku (styleAnswer fields "kinsoku.level")
+        (styleAnswer fields "kinsoku.grouped_numeral_before_western")
+        (styleAnswer fields "kinsoku.relaxation_mechanism")
+    | .ocaml | .racket => !resolvedConflict (resolvedAnswer fields)
+    | .spec => !overrideConflict fields
+  else false
+
+/-- Unknown keys and non-string answers fail before the resolved combination is observed. -/
+theorem style_object (reader : SavedReader) (fields : List (List Char × JsonDatum)) :
+    styleObject reader fields = styleObject .spec fields := by
+  unfold styleObject
+  split
+  · next conditions =>
+    obtain ⟨distinct,valid⟩ := conditions
+    have inputs := style_inputs fields valid
+    cases reader
+    · rfl
+    · exact style_exclusions _ _ _ inputs
+    · exact style_exclusions _ _ _ inputs
+    · rw [resolved_exclusions _ valid distinct]
+    · rw [resolved_exclusions _ valid distinct]
+  · rfl
+
+/-- Agreement includes a setting that is permitted alone but not in the selected combination. -/
+private theorem style_object_witness :
+    styleObject .ocaml conflictingAnswers = styleObject .spec conflictingAnswers :=
+  style_object _ _
+
+/-- Hash traversal and sorted keys yield the same style admission for every object. -/
+theorem style_order (reader : SavedReader) (fields reordered : List (List Char × JsonDatum))
+    (same : fields.Perm reordered) :
+    styleObject reader fields = styleObject .spec reordered := by
+  rw [style_object reader]
+  have order := (same.map Prod.fst).nodup_iff
+  by_cases distinct : (fields.map Prod.fst).Nodup
+  · have permuted := order.mp distinct
+    have lookup (key : String) : memberValue key fields = memberValue key reordered := by
+      apply Option.ext
+      intro value
+      rw [member_exact key fields value distinct,member_exact key reordered value permuted]
+      exact same.mem_iff
+    simp only [styleObject,distinct,permuted,overrideConflict,styleAnswer,lookup,same.all_eq]
+  · have duplicate := mt order.mpr distinct
+    simp [styleObject,distinct,duplicate]
+
+/-- Visiting the conflicting entries in reverse order still yields a failure. -/
+private theorem style_order_witness :
+    styleObject .racket conflictingAnswers = styleObject .spec conflictingAnswers.reverse :=
+  style_order _ _ _ (List.reverse_perm _).symm
+
+/-- The setting is either a profile name or an object of named answers. -/
+def readStyle (reader : SavedReader) : SavedCheck
+  | .text chars => styleName reader (String.ofList chars)
+  | .object fields => styleObject reader fields
+  | _ => false
+
+/-- The style predicate agrees for every decoded value. -/
+theorem read_style (reader : SavedReader) : readStyle reader = readStyle .spec := by
+  funext value
+  cases value <;> simp [readStyle,style_name reader,style_object reader]
+
+/-- The object and string cases are both covered by equality of the predicates. -/
+private theorem read_style_witness : readStyle .haskell = readStyle .spec :=
+  read_style .haskell
+
+/-- Each input stream now selects its native style validation before the remaining document operations. -/
+def styleRun (reader : SavedReader) (next : BlockContent) : List (List UInt8) → Transcript :=
+  optionRun reader (readStyle reader) next
+
+/-- Input partitioning has no effect on the checked style or the original paragraph passed to the next stage. -/
+theorem style_run (reader : SavedReader) (next : BlockContent)
+    (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) :
+    styleRun reader next chunks = styleRun .spec next parts := by
+  unfold styleRun
+  rw [read_style reader,option_run reader _ _ _ _ bytes]
+
+/-- The missing numeral override conflicts with the strictest level. -/
+private def badStyle : List UInt8 :=
+  "{\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"s\",\"request\":{\"source\":\"\",\"size\":{\"inline\":1,\"block\":1},\"frame\":\"full-em\",\"clusters\":[],\"line_extent\":8,\"style\":{\"kinsoku.level\":\"very-strict\",\"kinsoku.relaxation_mechanism\":\"matrix\"}}}\n".toUTF8.data.toList
+
+/-- One extra empty chunk before the record does not shift the reported line. -/
+private theorem style_run_witness :
+    styleRun .ocaml blockMarker [[],badStyle] = styleRun .spec blockMarker [badStyle] :=
+  style_run .ocaml _ _ _ (by simp)
+
+/-- Evaluate the actual serialized request with the error on the first physical line. -/
+private theorem bad_style_result :
+    styleRun .spec blockMarker [badStyle] = ([],diagnostic "line 1: invalid style",2) := by
+  decide +kernel
+
+/-- All six pairs agree before a common continuation, including preceding successful requests. -/
+theorem style_pairs (next : BlockContent) (r h o k : List (List UInt8))
+    (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) :
+    sixTranscripts (styleRun .rust next r) (styleRun .haskell next h)
+      (styleRun .ocaml next o) (styleRun .racket next k) := by
+  unfold styleRun
+  rw [read_style .rust,read_style .haskell,read_style .ocaml,read_style .racket]
+  exact option_pairs _ _ r h o k hsBytes mlBytes rkBytes
+
+/-- A valid empty body precedes the conflicting fields. -/
+private theorem style_pairs_witness :
+    sixTranscripts (styleRun .rust blockMarker [badStyle])
+      (styleRun .haskell blockMarker [[],badStyle])
+      (styleRun .ocaml blockMarker [badStyle,[]])
+      (styleRun .racket blockMarker [[],badStyle,[]]) :=
+  style_pairs blockMarker [badStyle] [[],badStyle] [badStyle,[]] [[],badStyle,[]] (by simp) (by simp) (by simp)
+
+/-- Failure before the first continuation gives unconditional agreement for every choice of later processing. -/
+theorem style_error_pairs (next : SavedReader → BlockContent) (r h o k : List (List UInt8))
+    (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten)
+    (early : (styleRun .spec blockMarker r).1 = []) :
+    sixTranscripts (styleRun .rust (next .rust) r) (styleRun .haskell (next .haskell) h)
+      (styleRun .ocaml (next .ocaml) o) (styleRun .racket (next .racket) k) := by
+  unfold styleRun
+  rw [read_style .rust,read_style .haskell,read_style .ocaml,read_style .racket]
+  exact option_error_pairs _ _ r h o k hsBytes mlBytes rkBytes early
+
+/-- The style diagnostic survives even a continuation that would refuse every document. -/
+private theorem style_error_pairs_witness :
+    sixTranscripts (styleRun .rust (fun _ id _ => .inl id) [badStyle])
+      (styleRun .haskell (fun _ id _ => .inl id) [[],badStyle])
+      (styleRun .ocaml (fun _ id _ => .inl id) [badStyle,[]])
+      (styleRun .racket (fun _ id _ => .inl id) [[],badStyle,[]]) :=
+  style_error_pairs (fun _ _ id _ => .inl id) [badStyle] [[],badStyle] [badStyle,[]] [[],badStyle,[]]
+    (by simp) (by simp) (by simp) (by rw [bad_style_result])
+
 end Jlreq.Wire

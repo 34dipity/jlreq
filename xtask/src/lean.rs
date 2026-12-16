@@ -214,6 +214,7 @@ impl Tree {
 fn read_by_the_gate(path: &str) -> bool {
     path.starts_with(PACKAGE)
         || path == clauses::SNAPSHOT
+        || path == wire::QUESTIONS
         || TOOLCHAINS.contains(&path)
         || FORMS
             .iter()
@@ -5089,56 +5090,38 @@ mod tests {
 
     #[test]
     fn style_choices_require_the_current_defaults_and_exclusions() {
-        let root = workspace_root().expect("workspace");
-        let mut tree = Tree::load(&root).expect("sources");
-        let mut errors = Vec::new();
-        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
-        assert!(errors.is_empty(), "{errors:?}");
-        super::wire::check(&tree, &list).expect("production settings");
-        let file = "spec/derived/questions.tsv";
-        let source = std::fs::read_to_string(root.join(file)).expect("published questions");
-        for (before, after) in [
-            (
-                "very-strict|kinsoku.grouped_numeral_before_western|breakable|50;",
-                "",
-            ),
-            (
-                "very-strict|kinsoku.relaxation_mechanism|reclassify|50",
-                "very-strict|kinsoku.relaxation_mechanism|matrix|50",
-            ),
-            (
-                "strict\tstrict\tstrict\tloose\tvery-loose\tvery-strict|",
-                "strict\tstrict\tvery-strict\tloose\tvery-loose\tvery-strict|",
-            ),
-            (
-                "breakable\tbreakable\tbreakable\tbreakable\tbreakable\t",
-                "breakable\tbreakable\tbreakable\tbreakable\tunbreakable\t",
-            ),
-            (
-                "reclassify\treclassify\treclassify\treclassify\treclassify\t",
-                "matrix\treclassify\treclassify\treclassify\treclassify\t",
-            ),
-            (
-                "\tnakatsuki katatsuki\t",
-                "\tnakatsuki katatsuki centered\t",
-            ),
-            ("\tpermitted prohibited\t", "\tpermitted prohibited away\t"),
-            (
-                "\tjlreq\tjis_reading\tbook\tmagazine\tnewspaper\t",
-                "\tnewspaper\tjis_reading\tbook\tmagazine\tjlreq\t",
-            ),
-        ] {
-            assert_eq!(source.matches(before).count(), 1, "{before}");
-            tree.texts
-                .insert(file.to_owned(), source.replace(before, after));
-            assert!(
-                super::wire::check(&tree, &list).is_err(),
-                "accepted a change to {before}"
-            );
-        }
-        tree.texts.insert(file.to_owned(), source);
-        super::wire::check(&tree, &list).expect("restored settings");
         wire_rejects(&[
+            (
+                "spec/derived/questions.tsv",
+                &[
+                    (
+                        "very-strict|kinsoku.grouped_numeral_before_western|breakable|50;",
+                        "",
+                    ),
+                    (
+                        "very-strict|kinsoku.relaxation_mechanism|reclassify|50",
+                        "very-strict|kinsoku.relaxation_mechanism|matrix|50",
+                    ),
+                    (
+                        "strict\tstrict\tstrict\tloose\tvery-loose\tvery-strict|",
+                        "strict\tstrict\tvery-strict\tloose\tvery-loose\tvery-strict|",
+                    ),
+                    (
+                        "breakable\tbreakable\tbreakable\tbreakable\tbreakable\t",
+                        "breakable\tbreakable\tbreakable\tbreakable\tunbreakable\t",
+                    ),
+                    (
+                        "reclassify\treclassify\treclassify\treclassify\treclassify\t",
+                        "matrix\treclassify\treclassify\treclassify\treclassify\t",
+                    ),
+                    ("nakatsuki katatsuki\t", "nakatsuki katatsuki centered\t"),
+                    ("\tpermitted prohibited\t", "\tpermitted prohibited away\t"),
+                    (
+                        "\tjlreq\tjis_reading\tbook\tmagazine\tnewspaper\t",
+                        "\tnewspaper\tjis_reading\tbook\tmagazine\tjlreq\t",
+                    ),
+                ],
+            ),
             (
                 "proofs/lean/Jlreq/Wire/Paragraph.lean",
                 &[

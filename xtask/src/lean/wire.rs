@@ -99,6 +99,20 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn measured_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("style_answer", "validate_style"),
+        ("style_inputs", "validate_style"),
+        ("exclusion_defaults", "validate_style"),
+        ("fold_answer", "validate_style"),
+        ("style_override", "validate_style"),
+        ("style_profile", "validate_style"),
+        ("resolved_exclusions", "compatible_kinsoku"),
+        ("style_name", "validate_style"),
+        ("style_object", "validate_style"),
+        ("style_order", "validate_style"),
+        ("read_style", "validate_style"),
+        ("style_run", "run_stream"),
+        ("style_pairs", "run_stream"),
+        ("style_error_pairs", "run_stream"),
         ("style_exclusions", "compatible_kinsoku"),
         ("block_domain", "read_document"),
         ("frame_preserves", "run_stream"),
@@ -2017,7 +2031,7 @@ fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     page_fields(model, production)?;
     document_fields(model, production)?;
     note_fields(model, production)?;
-    paragraph_options(tree)?;
+    paragraph_options(tree, production)?;
     setting_fields(model, production)?;
     script_placement(tree, model)?;
     let core = required(tree, "crates/jlreq-core/src/lib.rs")?;
@@ -4813,10 +4827,222 @@ def styleConflict (level numeral relaxation : Option String) : Bool :=
   (level == some "very-strict" && numeral.getD "breakable" == "breakable") ||
   (level == some "very-strict" && relaxation.getD "reclassify" == "reclassify")"#;
 
-fn paragraph_options(tree: &Tree) -> Result<(), Error> {
+pub(super) const QUESTIONS: &str = "spec/derived/questions.tsv";
+
+const QUESTION_COLUMNS: &str = concat!(
+    "question\tconstant\taddress\tpermission\tlocale\tpermits\trule\tanswer_rules\tstatements\tpreferred\t",
+    "jlreq\tjis_reading\tbook\tmagazine\tnewspaper\texcludes\tevidence",
+);
+
+const EXCLUSIONS: &str = concat!(
+    "very-strict|kinsoku.grouped_numeral_before_western|breakable|50;",
+    "very-strict|kinsoku.relaxation_mechanism|reclassify|50",
+);
+
+fn style_literal(value: &syn::Expr) -> Result<String, Error> {
+    if let syn::Expr::Lit(syn::ExprLit {
+        lit: syn::Lit::Str(text),
+        ..
+    }) = value
+    {
+        Ok(text.value())
+    } else {
+        Err(Error::Unsupported("style literal"))
+    }
+}
+
+fn style_array(value: &syn::Expr) -> Result<&syn::ExprArray, Error> {
+    if let syn::Expr::Reference(reference) = value
+        && let syn::Expr::Array(array) = reference.expr.as_ref()
+    {
+        Ok(array)
+    } else {
+        Err(Error::Unsupported("style array"))
+    }
+}
+
+fn style_pair(value: &syn::Expr) -> Result<(String, Vec<String>), Error> {
+    let syn::Expr::Tuple(pair) = value else {
+        return Err(Error::Unsupported("style choice pair"));
+    };
+    let mut items = pair.elems.iter();
+    let (Some(name), Some(values), None) = (items.next(), items.next(), items.next()) else {
+        return Err(Error::Unsupported("style choice arity"));
+    };
+    let choices = style_array(values)?
+        .elems
+        .iter()
+        .map(style_literal)
+        .collect::<Result<_, _>>()?;
+    Ok((style_literal(name)?, choices))
+}
+
+/// Match the actual validator table by key because the reader does a lookup for each override.
+fn style_choices(
+    production: &str,
+) -> Result<std::collections::BTreeMap<String, Vec<String>>, Error> {
+    let file = syntax::parse_file(production).map_err(|error| Error::Syntax(error.to_string()))?;
+    let table = file
+        .items
+        .iter()
+        .find_map(|item| {
+            let syn::Item::Const(item) = item else {
+                return None;
+            };
+            (item.ident == "STYLE_CHOICES").then_some(item.expr.as_ref())
+        })
+        .ok_or(Error::Unsupported("style choice table"))?;
+    let rows = &style_array(table)?.elems;
+    let choices: std::collections::BTreeMap<_, _> =
+        rows.iter().map(style_pair).collect::<Result<_, _>>()?;
+    if rows.len() != 23 || choices.len() != rows.len() {
+        return Err(Error::Unsupported("missing or duplicated style question"));
+    }
+    Ok(choices)
+}
+
+/// Derive the Lean list from the named columns and require all five defaults to be legal answers.
+fn profile_rows(tree: &Tree, paragraph: &Definitions, production: &str) -> Result<(), Error> {
+    let mut choices = style_choices(production)?;
+    let mut records = required(tree, QUESTIONS)?
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'));
+    if records.next() != Some(QUESTION_COLUMNS) {
+        return Err(Error::Unsupported("profile columns"));
+    }
+    let mut rows = Vec::new();
+    for record in records {
+        let columns: Vec<_> = record.split('\t').collect();
+        let [
+            key,
+            _,
+            _,
+            _,
+            _,
+            values,
+            _,
+            _,
+            _,
+            _,
+            standard,
+            jis,
+            book,
+            magazine,
+            newspaper,
+            excluded,
+            _,
+        ] = columns.as_slice()
+        else {
+            return Err(Error::Unsupported("style question columns"));
+        };
+        let allowed: Vec<_> = values.split(' ').collect();
+        let profiles = [standard, jis, book, magazine, newspaper];
+        let expected = if *key == "kinsoku.level" {
+            EXCLUSIONS
+        } else {
+            ""
+        };
+        let answers = choices
+            .remove(*key)
+            .ok_or(Error::Unsupported("unknown or repeated style key"))?;
+        if answers != allowed
+            || *excluded != expected
+            || !profiles.iter().all(|answer| allowed.contains(answer))
+        {
+            return Err(Error::Mismatch((*key).to_owned()));
+        }
+        rows.push(format!("({key:?}, {allowed:?}, {profiles:?})"));
+    }
+    if !choices.is_empty() {
+        return Err(Error::Unsupported("unread style question"));
+    }
+    paragraph.check(&format!(
+        "def styleRows : List (String × List String × List String) :=\n  [{}]",
+        rows.join(",\n   ")
+    ))
+}
+
+const STYLE_INPUT: &str = r#"def styleProfiles : List String :=
+  ["jlreq-2020","jis-reading-2020","book-2020","magazine-2020","newspaper-2020"]
+
+def styleChoices (key : String) : List String :=
+  if key == "profile" then styleProfiles
+  else ((styleRows.lookup key).map Prod.fst).getD []
+
+def styleEntry (entry : List Char × JsonDatum) : Bool :=
+  savedChoice (styleChoices (String.ofList entry.1)) entry.2
+
+def styleAnswer (fields : List (List Char × JsonDatum)) (key : String) : Option String :=
+  (memberValue key fields).bind ruleString
+
+def kinsokuInputs (fields : List (List Char × JsonDatum)) : Prop :=
+  kinsokuDomain (styleAnswer fields "kinsoku.grouped_numeral_before_western")
+                (styleAnswer fields "kinsoku.relaxation_mechanism")
+
+def profileAnswer (profile key : String) : Option String :=
+  (styleRows.lookup key).bind fun row => row.2[styleProfiles.idxOf profile]?
+
+def exclusionDefaults (profile : String) : Prop :=
+  profileAnswer profile "kinsoku.level" ≠ some "very-strict" ∧
+  profileAnswer profile "kinsoku.grouped_numeral_before_western" = some "breakable" ∧
+  profileAnswer profile "kinsoku.relaxation_mechanism" = some "reclassify"
+
+def foldAnswer (key : String) (initial : Option String) (fields : List (List Char × JsonDatum)) : Option String :=
+  fields.foldl (fun prior entry =>
+    if entry.1 = key.toList then ruleString entry.2 else prior) initial
+
+def applyAnswer (override initial : Option String) : Option String :=
+  match override with
+  | some value => some value
+  | none => initial
+
+def selectedProfile (fields : List (List Char × JsonDatum)) : String :=
+  (styleAnswer fields "profile").getD "jlreq-2020"
+
+def resolvedConflict (answer : String → Option String) : Bool :=
+  (answer "kinsoku.level" == some "very-strict" &&
+    answer "kinsoku.grouped_numeral_before_western" == some "breakable") ||
+  (answer "kinsoku.level" == some "very-strict" &&
+    answer "kinsoku.relaxation_mechanism" == some "reclassify")
+
+def resolvedAnswer (fields : List (List Char × JsonDatum)) (key : String) : Option String :=
+  foldAnswer key (profileAnswer (selectedProfile fields) key) fields
+
+def overrideConflict (fields : List (List Char × JsonDatum)) : Bool :=
+  styleConflict (styleAnswer fields "kinsoku.level") (styleAnswer fields "kinsoku.grouped_numeral_before_western")
+    (styleAnswer fields "kinsoku.relaxation_mechanism")
+
+def styleName (reader : SavedReader) (name : String) : Bool :=
+  styleProfiles.contains name &&
+    match reader with
+    | .ocaml | .racket => !resolvedConflict (profileAnswer name)
+    | .rust | .haskell | .spec => true
+
+def styleObject (reader : SavedReader) (fields : List (List Char × JsonDatum)) : Bool :=
+  if (fields.map Prod.fst).Nodup ∧ fields.all styleEntry = true then
+    match reader with
+    | .rust | .haskell =>
+      compatibleKinsoku (styleAnswer fields "kinsoku.level")
+        (styleAnswer fields "kinsoku.grouped_numeral_before_western")
+        (styleAnswer fields "kinsoku.relaxation_mechanism")
+    | .ocaml | .racket => !resolvedConflict (resolvedAnswer fields)
+    | .spec => !overrideConflict fields
+  else false
+
+def readStyle (reader : SavedReader) : SavedCheck
+  | .text chars => styleName reader (String.ofList chars)
+  | .object fields => styleObject reader fields
+  | _ => false
+
+def styleRun (reader : SavedReader) (next : BlockContent) : List (List UInt8) → Transcript :=
+  optionRun reader (readStyle reader) next"#;
+
+fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     let paragraph = Definitions::read(tree, PARAGRAPH, "Wire")?;
     paragraph.check(OPTION_FIELDS)?;
-    paragraph.check(KINSOKU_OVERRIDES)
+    paragraph.check(KINSOKU_OVERRIDES)?;
+    profile_rows(tree, &paragraph, production)?;
+    paragraph.check(STYLE_INPUT)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

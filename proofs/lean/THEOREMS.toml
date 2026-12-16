@@ -5817,6 +5817,174 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.style_answer"
+module = "Jlreq.Wire.Paragraph"
+statement = "(fields : List (List Char × JsonDatum)) (key answer : String) (valid : fields.all styleEntry = true) (found : styleAnswer fields key = some answer) : answer ∈ styleChoices key"
+type = "∀ (fields : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) (key answer : String) (valid : @Eq.{1} Bool (@List.all.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) fields Jlreq.Wire.styleEntry) Bool.true) (found : @Eq.{1} (Option.{0} String) (Jlreq.Wire.styleAnswer fields key) (@Option.some.{0} String answer)), @Membership.mem.{0, 0} String (List.{0} String) (@List.instMembership.{0} String) (Jlreq.Wire.styleChoices key) answer"
+model = "Jlreq.Wire.styleAnswer"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.style_answer_witness"
+rust = "validate_style"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.style_inputs"
+module = "Jlreq.Wire.Paragraph"
+statement = "(fields : List (List Char × JsonDatum)) (valid : fields.all styleEntry = true) : kinsokuInputs fields"
+type = "∀ (fields : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) (valid : @Eq.{1} Bool (@List.all.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) fields Jlreq.Wire.styleEntry) Bool.true), Jlreq.Wire.kinsokuInputs fields"
+model = "Jlreq.Wire.kinsokuInputs"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.style_inputs_witness"
+rust = "validate_style"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.exclusion_defaults"
+module = "Jlreq.Wire.Paragraph"
+statement = "(profile : String) (known : profile ∈ styleProfiles) : exclusionDefaults profile"
+type = "∀ (profile : String) (known : @Membership.mem.{0, 0} String (List.{0} String) (@List.instMembership.{0} String) Jlreq.Wire.styleProfiles profile), Jlreq.Wire.exclusionDefaults profile"
+model = "Jlreq.Wire.exclusionDefaults"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.exclusion_defaults_witness"
+rust = "validate_style"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.fold_answer"
+module = "Jlreq.Wire.Paragraph"
+statement = "(key : String) (initial : Option String) (fields : List (List Char × JsonDatum)) (distinct : (fields.map Prod.fst).Nodup) : foldAnswer key initial fields = match memberValue key fields with | none => initial | some value => ruleString value"
+type = "∀ (key : String) (initial : Option.{0} String) (fields : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) (distinct : @List.Nodup.{0} (List.{0} Char) (@List.map.{0, 0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) (List.{0} Char) (@Prod.fst.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) fields)), @Eq.{1} (Option.{0} String) (Jlreq.Wire.foldAnswer key initial fields) (Jlreq.Wire.fold_answer.match_1.{1} (fun (x : Option.{0} Jlreq.Wire.JsonDatum) => Option.{0} String) (Jlreq.Wire.memberValue key fields) (fun (_ : Unit) => initial) fun (value : Jlreq.Wire.JsonDatum) => Jlreq.Wire.ruleString value)"
+model = "Jlreq.Wire.foldAnswer"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.fold_answer_witness"
+rust = "validate_style"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.style_override"
+module = "Jlreq.Wire.Paragraph"
+statement = "(fields : List (List Char × JsonDatum)) (key : String) (initial : Option String) (valid : fields.all styleEntry = true) (distinct : (fields.map Prod.fst).Nodup) : foldAnswer key initial fields = applyAnswer (styleAnswer fields key) initial"
+type = "∀ (fields : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) (key : String) (initial : Option.{0} String) (valid : @Eq.{1} Bool (@List.all.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) fields Jlreq.Wire.styleEntry) Bool.true) (distinct : @List.Nodup.{0} (List.{0} Char) (@List.map.{0, 0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) (List.{0} Char) (@Prod.fst.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) fields)), @Eq.{1} (Option.{0} String) (Jlreq.Wire.foldAnswer key initial fields) (Jlreq.Wire.applyAnswer (Jlreq.Wire.styleAnswer fields key) initial)"
+model = "Jlreq.Wire.applyAnswer"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.style_override_witness"
+rust = "validate_style"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.style_profile"
+module = "Jlreq.Wire.Paragraph"
+statement = "(fields : List (List Char × JsonDatum)) (valid : fields.all styleEntry = true) : selectedProfile fields ∈ styleProfiles"
+type = "∀ (fields : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) (valid : @Eq.{1} Bool (@List.all.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) fields Jlreq.Wire.styleEntry) Bool.true), @Membership.mem.{0, 0} String (List.{0} String) (@List.instMembership.{0} String) Jlreq.Wire.styleProfiles (Jlreq.Wire.selectedProfile fields)"
+model = "Jlreq.Wire.selectedProfile"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.style_profile_witness"
+rust = "validate_style"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.resolved_exclusions"
+module = "Jlreq.Wire.Paragraph"
+statement = "(fields : List (List Char × JsonDatum)) (valid : fields.all styleEntry = true) (distinct : (fields.map Prod.fst).Nodup) : resolvedConflict (resolvedAnswer fields) = overrideConflict fields"
+type = "∀ (fields : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) (valid : @Eq.{1} Bool (@List.all.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) fields Jlreq.Wire.styleEntry) Bool.true) (distinct : @List.Nodup.{0} (List.{0} Char) (@List.map.{0, 0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) (List.{0} Char) (@Prod.fst.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) fields)), @Eq.{1} Bool (Jlreq.Wire.resolvedConflict (Jlreq.Wire.resolvedAnswer fields)) (Jlreq.Wire.overrideConflict fields)"
+model = "Jlreq.Wire.resolvedConflict"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.resolved_exclusions_witness"
+rust = "compatible_kinsoku"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.style_name"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (name : String) : styleName reader name = styleName .spec name"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (name : String), @Eq.{1} Bool (Jlreq.Wire.styleName reader name) (Jlreq.Wire.styleName Jlreq.Wire.SavedReader.spec name)"
+model = "Jlreq.Wire.styleName"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.style_name_witness"
+rust = "validate_style"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.style_object"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (fields : List (List Char × JsonDatum)) : styleObject reader fields = styleObject .spec fields"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (fields : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)), @Eq.{1} Bool (Jlreq.Wire.styleObject reader fields) (Jlreq.Wire.styleObject Jlreq.Wire.SavedReader.spec fields)"
+model = "Jlreq.Wire.styleObject"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.style_object_witness"
+rust = "validate_style"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.style_order"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (fields reordered : List (List Char × JsonDatum)) (same : fields.Perm reordered) : styleObject reader fields = styleObject .spec reordered"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (fields reordered : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) (same : @List.Perm.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) fields reordered), @Eq.{1} Bool (Jlreq.Wire.styleObject reader fields) (Jlreq.Wire.styleObject Jlreq.Wire.SavedReader.spec reordered)"
+model = "Jlreq.Wire.styleObject"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.style_order_witness"
+rust = "validate_style"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.read_style"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) : readStyle reader = readStyle .spec"
+type = "∀ (reader : Jlreq.Wire.SavedReader), @Eq.{1} Jlreq.Wire.SavedCheck (Jlreq.Wire.readStyle reader) (Jlreq.Wire.readStyle Jlreq.Wire.SavedReader.spec)"
+model = "Jlreq.Wire.readStyle"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.read_style_witness"
+rust = "validate_style"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.style_run"
+module = "Jlreq.Wire.Paragraph"
+statement = "(reader : SavedReader) (next : BlockContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : styleRun reader next chunks = styleRun .spec next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (next : Jlreq.Wire.BlockContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.styleRun reader next chunks) (Jlreq.Wire.styleRun Jlreq.Wire.SavedReader.spec next parts)"
+model = "Jlreq.Wire.styleRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.style_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.style_pairs"
+module = "Jlreq.Wire.Paragraph"
+statement = "(next : BlockContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (styleRun .rust next r) (styleRun .haskell next h) (styleRun .ocaml next o) (styleRun .racket next k)"
+type = "∀ (next : Jlreq.Wire.BlockContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.styleRun Jlreq.Wire.SavedReader.rust next r) (Jlreq.Wire.styleRun Jlreq.Wire.SavedReader.haskell next h) (Jlreq.Wire.styleRun Jlreq.Wire.SavedReader.ocaml next o) (Jlreq.Wire.styleRun Jlreq.Wire.SavedReader.racket next k)"
+model = "Jlreq.Wire.styleRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.style_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.style_error_pairs"
+module = "Jlreq.Wire.Paragraph"
+statement = "(next : SavedReader → BlockContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) (early : (styleRun .spec blockMarker r).1 = []) : sixTranscripts (styleRun .rust (next .rust) r) (styleRun .haskell (next .haskell) h) (styleRun .ocaml (next .ocaml) o) (styleRun .racket (next .racket) k)"
+type = "∀ (next : Jlreq.Wire.SavedReader → Jlreq.Wire.BlockContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)) (early : @Eq.{1} (List.{0} (List.{0} UInt8)) (@Prod.fst.{0, 0} (List.{0} (List.{0} UInt8)) (Prod.{0, 0} (List.{0} UInt8) Nat) (Jlreq.Wire.styleRun Jlreq.Wire.SavedReader.spec Jlreq.Wire.blockMarker r)) (@List.nil.{0} (List.{0} UInt8))), Jlreq.Wire.sixTranscripts (Jlreq.Wire.styleRun Jlreq.Wire.SavedReader.rust (next Jlreq.Wire.SavedReader.rust) r) (Jlreq.Wire.styleRun Jlreq.Wire.SavedReader.haskell (next Jlreq.Wire.SavedReader.haskell) h) (Jlreq.Wire.styleRun Jlreq.Wire.SavedReader.ocaml (next Jlreq.Wire.SavedReader.ocaml) o) (Jlreq.Wire.styleRun Jlreq.Wire.SavedReader.racket (next Jlreq.Wire.SavedReader.racket) k)"
+model = "Jlreq.Wire.styleRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.style_error_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
