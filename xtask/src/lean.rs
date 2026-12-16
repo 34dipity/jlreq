@@ -7848,6 +7848,67 @@ mod tests {
     }
 
     #[test]
+    fn recorded_responses_reach_all_four_streams_before_the_body_handler() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[
+                (
+                    "(savedParagraph reader, requestGeometry reader)",
+                    "(fun _ => true, requestGeometry reader)",
+                ),
+                (
+                    "(savedParagraph reader, requestGeometry reader)",
+                    "(savedParagraph reader, fun _ _ => true)",
+                ),
+                (
+                    "requestSpec (recordedChecks .spec) (fun _ _ _ _ => .inr \"accepted\")",
+                    "headerProbe",
+                ),
+                (
+                    "readStream (send (jsonResponse recordedProbe)) chunks",
+                    "readStream (send (jsonResponse recordedProbe)) []",
+                ),
+                (
+                    "rustWire (recordedChecks .rust,next)",
+                    "rustWire (recordedChecks .haskell,next)",
+                ),
+                (
+                    "rustWire (recordedChecks .rust,next)",
+                    "haskellWire (recordedChecks .rust,next)",
+                ),
+                (
+                    "haskellWire (recordedChecks .haskell,next)",
+                    "haskellWire (recordedChecks .ocaml,next)",
+                ),
+                (
+                    "haskellWire (recordedChecks .haskell,next)",
+                    "ocamlWire (recordedChecks .haskell,next)",
+                ),
+                (
+                    "ocamlWire (recordedChecks .ocaml,next)",
+                    "ocamlWire (recordedChecks .racket,next)",
+                ),
+                (
+                    "ocamlWire (recordedChecks .ocaml,next)",
+                    "racketWire (recordedChecks .ocaml,next)",
+                ),
+                (
+                    "racketWire (recordedChecks .racket,next)",
+                    "racketWire (recordedChecks .rust,next)",
+                ),
+                (
+                    "racketWire (recordedChecks .racket,next)",
+                    "rustWire (recordedChecks .racket,next)",
+                ),
+                (
+                    "| .spec => readStream (send (jsonResponse (requestSpec (recordedChecks .spec) next)))",
+                    "| .spec => recordedStream",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn vertical_page_axes_and_the_orphan_minimum_reach_the_request_proof() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("sources");
