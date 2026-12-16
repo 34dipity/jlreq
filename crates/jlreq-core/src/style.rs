@@ -675,7 +675,6 @@ impl GroupedNumeralQualification {
 }
 
 impl RelaxationMechanism {
-    #[cfg(jlreq_lean_vectors)]
     test_unit_variants!(pub(crate) const ALL = [Reclassify, Matrix]);
 
     const fn answer(self) -> &'static str {

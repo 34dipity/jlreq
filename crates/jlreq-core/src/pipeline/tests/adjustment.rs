@@ -863,7 +863,7 @@ fn permitted_line_heads_select_expansion_rows_and_columns() -> Result<(), Adjust
                 .build()?;
         Ok(boundary_expansion_site(&paragraph, style, 0))
     };
-    for method in [RelaxationMechanism::Reclassify, RelaxationMechanism::Matrix] {
+    for method in RelaxationMechanism::ALL {
         let base = Style::builder().relaxation_mechanism(method);
         let permitted = base
             .iteration_mark_at_line_head(IterationMarkAtLineHead::Permitted)
