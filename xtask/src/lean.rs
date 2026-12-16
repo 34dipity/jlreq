@@ -5161,6 +5161,71 @@ mod tests {
     }
 
     #[test]
+    fn every_style_profile_and_explicit_answer_reaches_its_typed_field() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/sample_engine/protocol.rs",
+                &[
+                    (
+                        "\"magazine-2020\" => Ok(Style::magazine_2020())",
+                        "\"magazine-2020\" => Ok(Style::book_2020())",
+                    ),
+                    ("if name == \"profile\"", "if name != \"profile\""),
+                    (
+                        "(*candidate == value).then_some",
+                        "(*candidate != value).then_some",
+                    ),
+                    (
+                        "Some(\"kinsoku\") => kinsoku_setting",
+                        "Some(\"kinsoku\") => ruby_setting",
+                    ),
+                    (
+                        "(\"strict\", KinsokuLevel::Strict)",
+                        "(\"strict\", KinsokuLevel::VeryStrict)",
+                    ),
+                    (
+                        "Ok(Style::builder())",
+                        "Ok(Style::book_2020().to_builder())",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/style.rs",
+                &[
+                    (
+                        "ruby_alignment: RubyAlignment::Nakatsuki",
+                        "ruby_alignment: RubyAlignment::Katatsuki",
+                    ),
+                    (
+                        "reduction_table: ReductionTable::Table5",
+                        "reduction_table: ReductionTable::Table3",
+                    ),
+                    (
+                        "self.style.ruby_alignment = value;",
+                        "self.style.ruby_alignment = RubyAlignment::Katatsuki;",
+                    ),
+                    (
+                        "(\"ruby.alignment\", self.ruby_alignment.answer())",
+                        "(\"ruby.alignment\", self.ruby_overhang_kana.answer())",
+                    ),
+                    (
+                        "Self::Nakatsuki => \"nakatsuki\"",
+                        "Self::Nakatsuki => \"katatsuki\"",
+                    ),
+                    (
+                        "StyleBuilder { style: self }",
+                        "StyleBuilder { style: Self::JLREQ_2020 }",
+                    ),
+                    (
+                        "self.style.relaxation_mechanism == RelaxationMechanism::Reclassify",
+                        "self.style.relaxation_mechanism != RelaxationMechanism::Reclassify",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

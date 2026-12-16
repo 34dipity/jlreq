@@ -2465,6 +2465,7 @@ mod tests {
                 "2",
                 "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Json.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Utf8.cmt",
+                "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Style.cmt",
                 "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt",
                 "engines/ocaml/bin/.jlreq_ocaml_engine.eobjs/byte/dune__exe__Jlreq_ocaml_engine.cmt",
             ],
@@ -3584,6 +3585,81 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
             let failure = extract("json").expect_err("unverified style values");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_settings_build_every_profile_apply_overrides_and_check_the_result() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-style-settings").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/lib/style.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(of_profile profile) overrides",
+                "(of_profile profile) (List.rev overrides)",
+            ),
+            ("\"book-2020\", \"book\"", "\"book-2020\", \"magazine\""),
+            (
+                "String.split_on_char ' ' text",
+                "String.split_on_char ';' text",
+            ),
+            (
+                "String.split_on_char separator text",
+                "String.split_on_char separator (String.trim text)",
+            ),
+            (
+                "owner_answer; other_question; other_answer }",
+                "owner_answer = other_answer; other_question; other_answer }",
+            ),
+            (
+                "let question_column = column \"question\"",
+                "let question_column = column \"permits\"",
+            ),
+            ("(profile, answer))", "(answer, profile))"),
+            (
+                "let permits = words (Tsv.field row permits_column)",
+                "let permits = words (String.trim (Tsv.field row permits_column))",
+            ),
+            ("if index >= count", "if index > count"),
+            (
+                "match List.assoc_opt profile question.profile_answers",
+                "match List.assoc_opt question.name question.profile_answers",
+            ),
+            (
+                "style.answers.(index_of name)",
+                "style.answers.(index_of (String.trim name))",
+            ),
+            (
+                "if not (List.mem value questions.(index).permits)",
+                "if List.mem value questions.(index).permits",
+            ),
+            ("answers.(index) <- value", "answers.(index) <- name"),
+            (
+                "&& String.equal (answer style exclusion.other_question)",
+                "|| String.equal (answer style exclusion.other_question)",
+            ),
+            (
+                "check style;\n  style",
+                "check (of_profile profile);\n  style",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified style settings");
             assert!(
                 failure.to_string().contains("Failure(\"reader:"),
                 "{after}: {failure}"
@@ -5488,6 +5564,85 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked style values");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_settings_read_the_columns_index_the_questions_and_lookup_answers() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-style-settings").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/style.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(values (question-name one) one)",
+                "(values \"kinsoku.level\" one)",
+            ),
+            (
+                "(not (string=? piece \"\"))",
+                "(not (string=? piece \" \"))",
+            ),
+            (
+                "(string-split text separator #:trim? #t)",
+                "(string-split text separator #:trim? #f)",
+            ),
+            (
+                "(tsv-column file \"question\")",
+                "(tsv-column file \"permits\")",
+            ),
+            (
+                "(tsv-field row name-column)",
+                "(tsv-field row permits-column)",
+            ),
+            (
+                "(tsv-field-of file row (cdr pair))",
+                "(tsv-field-of file row (car pair))",
+            ),
+            (
+                "(tsv-field row excludes-column) \";\"",
+                "(tsv-field row excludes-column) \"|\"",
+            ),
+            (
+                "(string-split rule \"|\" #:trim? #f)",
+                "(string-split rule \"|\" #:trim? #t)",
+            ),
+            (
+                "(exclusion when-answer other forbidden)]",
+                "(exclusion forbidden other when-answer)]",
+            ),
+            (
+                "(hash-ref style name (lambda",
+                "(hash-ref style \"kinsoku.level\" (lambda",
+            ),
+            (
+                "(string=? (answer style name) value)",
+                "(string=? (answer style name) name)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked style settings");
             assert!(
                 failure
                     .to_string()
