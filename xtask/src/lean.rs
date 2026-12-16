@@ -6189,6 +6189,64 @@ mod tests {
     }
 
     #[test]
+    fn note_capacity_reserves_the_ceiling_gap_and_selects_the_first_overflow() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                &[
+                    (
+                        "part.depth > grid.size().block()",
+                        "part.depth >= grid.size().block()",
+                    ),
+                    (
+                        "!part.model.fits_column(grid)",
+                        "part.model.fits_column(grid)",
+                    ),
+                    ("if note.note.side {", "if !note.note.side {"),
+                    (
+                        "\"range\":part.line.get(\"range\")?",
+                        "\"range\":part.line.get(\"position\")?",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/NoteOverflow.lean",
+                &[
+                    ("depth / 2 + depth % 2", "depth / 2"),
+                    (
+                        "let remaining ← subtractNote available (depthGap .rust depth)",
+                        "let remaining ← subtractNote available (depthGap .rust depth + 1)",
+                    ),
+                    (
+                        "if first then subtractNote remaining 2",
+                        "if first then subtractNote remaining 1",
+                    ),
+                    ("decide (cell ≤ measure) &&", "decide (cell < measure) &&"),
+                    ("(lines - 1) * (em + gap) + em", "lines * (em + gap) + em"),
+                    (
+                        "decide (row.1.inset ≥ size.2.2)",
+                        "decide (row.1.inset > size.2.2)",
+                    ),
+                    ("decide (depth > room)", "decide (depth ≥ room)"),
+                    (
+                        "if side then sideOverflow else footOverflow",
+                        "if side then footOverflow else sideOverflow",
+                    ),
+                    (
+                        "(row.1.block.id,code,row.2.range)",
+                        "(row.1.target,code,row.2.range)",
+                    ),
+                    ("match bandFailure with", "match marginFailure with"),
+                    (
+                        "next areas reports route points assets",
+                        "next areas reports.reverse route points assets",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn note_columns_require_a_positive_cell_and_room_for_the_first_separator() {
         wire_rejects(&[
             (

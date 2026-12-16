@@ -1453,6 +1453,45 @@ fn parallel_request(mode: &str, edge: &str, lines: i32) -> Value {
 }
 
 #[test]
+fn wire_document_counts_the_rounded_note_gap_and_checks_parallel_lines_first() {
+    for (mode, edge, kind, side_page) in [
+        ("horizontal-tb", "fore-edge", "footnote", 2),
+        ("vertical-rl", "head", "sidenote", 3),
+    ] {
+        let mut request = page_request(mode, [8, 3, 17, 1], [0, 0]);
+        request["page"]["parallel_area"] = json!({"edge":edge,"em":4,"characters_per_line":2});
+        let text = json!({
+            "source":"日本","size":{"inline":8,"block":8},"frame":"full-em",
+            "clusters":[{"range":[0,3],"advance":8},{"range":[3,6],"advance":8}]
+        });
+        request["blocks"] = json!([measured_block("z", &text), measured_block("a", &text)]);
+        request["notes"] = json!([
+            measured_note("margin", "a", 1, (kind, 6)),
+            measured_note("band", "a", 1, ("parallel", 4))
+        ]);
+        let mut answer = |margin: i32, band: i32| {
+            request["notes"][0]["text"]["size"]["block"] = json!(margin);
+            request["notes"][1]["text"]["size"]["block"] = json!(band);
+            checked_document_record("note-capacity", &request).expect("note capacity")["expected"]
+                .clone()
+        };
+        // A depth of 89 leaves exactly 45 units for the gap and two for the separator.
+        let exact = answer(89, 136);
+        let lines = exact["lines"].as_array().expect("placed rows");
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[2]["block_id"], "band");
+        assert_eq!(lines[2]["line"]["block_extent"], 136);
+        assert_eq!(lines[3]["block_id"], "margin");
+        assert_eq!(lines[3]["page"], side_page);
+        assert_eq!(lines[3]["line"]["block_extent"], 89);
+        let refusal = |id: &str, role: &str| json!({"refusal":{"block_id":id,"code":format!("layout.{role}-does-not-fit"),"range":[0,3]}});
+        assert_eq!(answer(90, 136), refusal("margin", kind));
+        assert_eq!(answer(89, 137), refusal("band", "line"));
+        assert_eq!(answer(90, 137), refusal("band", "line"));
+    }
+}
+
+#[test]
 fn wire_document_orders_note_lines_by_anchor_and_warnings_by_input() {
     for (mode, edge, kind) in [
         ("horizontal-tb", "fore-edge", "footnote"),
