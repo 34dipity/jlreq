@@ -3066,6 +3066,48 @@ fn wire_document_keeps_separate_measurements_of_an_appendix_pair() {
 }
 
 #[test]
+fn wire_document_restarts_tab_stops_at_mandatory_breaks_inside_groups() -> io::Result<()> {
+    let mut text = json!({
+        "source":"\tab\tc","frame":"proportional","size":{"inline":8,"block":8},
+        "clusters":[{"range":[0,1],"advance":8},{"range":[1,2],"advance":8},
+                    {"range":[2,3],"advance":8},{"range":[3,4],"advance":8},
+                    {"range":[4,5],"advance":8}],
+        "constructs":[{"kind":"furiwake","range":[1,3],"columns":2,"line_gap":0}],
+        "breaks":[{"kind":"allowed","offset":2}],
+        "tab_stops":[{"position":16,"alignment":"start"}]
+    });
+    check_input_error(
+        &text,
+        "insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line",
+    )?;
+    text["breaks"][0]["kind"] = json!("mandatory");
+    let accepted = paragraph_inputs(&text)?;
+    text["constructs"] = json!([{"kind":"tate-chu-yoko","range":[1,3]}]);
+    for (mut refused, success) in paragraph_inputs(&text)?.into_iter().zip(accepted) {
+        refused["request"]["writing_mode"] = json!("vertical-rl");
+        let input = format!("{refused}\n{success}\n");
+        let output = document_exchange("grouped-tab-stop", input.as_bytes())?;
+        assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+        assert!(output.stderr.is_empty());
+        let responses = utf8(&output.stdout)
+            .lines()
+            .map(parse_json)
+            .collect::<Result<Vec<_>, _>>()?;
+        let [first, second] = responses.as_slice() else {
+            return Err(io::Error::other("expected a refusal and a layout"));
+        };
+        let refusal = &first["response"]["refusal"];
+        assert_eq!(refusal["code"], "input.break-inside-construct");
+        assert_eq!(refusal["range"], json!([2, 2]));
+        assert_eq!(
+            second["response"]["lines"].as_array().map(Vec::len),
+            Some(2)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn wire_document_counts_both_measured_clusters_before_checking_furiwake_splits() -> io::Result<()> {
     let mut text = measured_pair();
     text["constructs"] = json!([{"kind":"furiwake","range":[0,4],"columns":2,"line_gap":0}]);
