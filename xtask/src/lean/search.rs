@@ -65,10 +65,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         DIFFERENCE,
     )?;
     primitives(required(tree, COMPOSER)?, WIDOW)?;
-    smt::core_module_link(required(tree, COMPOSER)?, "pagination")
-        .map_err(|error| Error::Syntax(error.to_string()))?;
-    primitives(required(tree, PAGINATION)?, GRAPH)?;
-    page_terms(tree)?;
+    check_page_search(tree)?;
     let search = required(tree, SEARCH)?;
     for comparison in ["<", ">"] {
         if primitives(search, &CANDIDATES.replace("COMPARE", comparison)).is_ok() {
@@ -495,6 +492,14 @@ impl Composer {
     }
 }
 ";
+
+/// Check the entry point, page plan validation and the search for reachable continuations.
+pub(super) fn check_page_search(tree: &Tree) -> Result<(), Error> {
+    smt::core_module_link(required(tree, COMPOSER)?, "pagination")
+        .map_err(|error| Error::Syntax(error.to_string()))?;
+    primitives(required(tree, PAGINATION)?, GRAPH)?;
+    page_terms(tree)
+}
 
 /// Project the comparison branches from the reachable page search.
 fn page_terms(tree: &Tree) -> Result<(), Error> {

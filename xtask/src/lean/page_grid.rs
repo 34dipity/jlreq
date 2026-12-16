@@ -69,11 +69,30 @@ fn page_modules(tree: &Tree) -> Result<(), Error> {
     Ok(())
 }
 
-/// The page plan and the protocol share the checks for illustrations and measured note lines.
+/// The wire reader reaches the same page search, heading lookups and reservations as the grid.
 pub(super) fn check_pagination(tree: &Tree) -> Result<(), Error> {
+    super::search::check_page_search(tree)?;
+    inline_terms(tree)?;
+    reservations(tree)
+}
+
+fn reservations(tree: &Tree) -> Result<(), Error> {
+    primitives(required(tree, GRID)?, GEOMETRY)?;
+    primitives(required(tree, CURSOR)?, HEADING)?;
+    primitives(required(tree, PLAN)?, HEADING_PLAN)?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/region/page_plan/endnote.rs")?,
+        ENDNOTE,
+    )?;
+    primitives(required(tree, TABLE)?, TABLE_FLOW)?;
+    primitives(required(tree, RESERVATIONS)?, RESERVE_NOTES)?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/region/page_plan/tables.rs")?,
+        TABLE_PLAN,
+    )?;
     primitives(required(tree, "crates/jlreq-core/src/model.rs")?, NOTE_SIZE)?;
     primitives(required(tree, FOOTNOTES)?, NOTES)?;
-    primitives(required(tree, AXIS)?, NOTE_UNITS)?;
+    primitives(required(tree, AXIS)?, PAGE_UNITS)?;
     primitives(required(tree, DOCUMENT)?, PAGE_RESPONSE)?;
     primitives(required(tree, DOCUMENT)?, NOTE_ROWS)?;
     primitives(required(tree, FIGURE)?, ILLUSTRATION)
@@ -84,22 +103,13 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         return Ok(());
     }
     page_modules(tree)?;
-    primitives(required(tree, GRID)?, GEOMETRY)?;
-    primitives(required(tree, CURSOR)?, HEADING)?;
-    primitives(required(tree, PLAN)?, HEADING_PLAN)?;
-    check_pagination(tree)?;
+    reservations(tree)?;
     primitives(required(tree, DOCUMENT)?, TABLE_ROW)?;
     primitives(required(tree, PLAN)?, LINE_PLAN)?;
     primitives(required(tree, PLAN)?, BREAK_COST)?;
     primitives(required(tree, PLAN)?, CLOSING)?;
-    primitives(
-        required(tree, "crates/jlreq-core/src/region/page_plan/endnote.rs")?,
-        ENDNOTE,
-    )?;
     primitives(required(tree, PLAN)?, BLANK_LINES)?;
-    primitives(required(tree, TABLE)?, TABLE_FLOW)?;
     primitives(required(tree, ELEMENTS)?, COLUMN)?;
-    primitives(required(tree, RESERVATIONS)?, RESERVE_NOTES)?;
     primitives(required(tree, WRAPPING)?, WRAP_SLOTS)?;
     primitives(
         required(tree, "crates/jlreq-core/src/region/page_plan/relative.rs")?,
@@ -118,10 +128,6 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         ROW_ORDER,
     )?;
     primitives(required(tree, "crates/jlreq/src/pages.rs")?, FRAGMENTS)?;
-    primitives(
-        required(tree, "crates/jlreq-core/src/region/page_plan/tables.rs")?,
-        TABLE_PLAN,
-    )?;
     primitives(required(tree, FACADE)?, SOURCE_INDEX)?;
     primitives(required(tree, "crates/jlreq/src/result.rs")?, CARET_INDEX)?;
     primitives(required(tree, "crates/jlreq/src/units.rs")?, METRIC)?;
@@ -5542,11 +5548,37 @@ impl PageGrid {
 }
 "#;
 
-const NOTE_UNITS: &str = r"
+const PAGE_UNITS: &str = r"
 impl<A: Axis> Extent<A> {
+    #[must_use]
+    pub const fn is_positive(self) -> bool {
+        self.units > 0
+    }
+
     #[must_use]
     pub const fn is_negative(self) -> bool {
         self.units < 0
+    }
+
+    pub(crate) fn covering_cells(self, cell: Self, gap: Self) -> Option<i32> {
+        if !self.is_positive() || !cell.is_positive() || gap.is_negative() {
+            return None;
+        }
+        let spacing = i64::from(gap.units);
+        let last = i64::from(self.units).checked_add(spacing)?.checked_sub(1)?;
+        let step = i64::from(cell.units).checked_add(spacing)?;
+        let Ok(cells) = i32::try_from(last.checked_div(step)?.checked_add(1)?) else {
+            return None;
+        };
+        Some(cells)
+    }
+
+    #[must_use]
+    pub const fn checked_sub(self, other: Self) -> Option<Self> {
+        match self.units.checked_sub(other.units) {
+            Some(units) => Some(Self::from_units(units)),
+            None => None,
+        }
     }
 
     #[must_use]
@@ -7655,6 +7687,16 @@ impl PagePlan {
 
 const HEADING: &str = r"
 impl PageCursor {
+    #[must_use]
+    pub const fn new(grid: PageGrid, mode: WritingMode) -> Self {
+        Self {
+            grid,
+            mode,
+            ordinal: 0,
+            slot: 0,
+        }
+    }
+
     pub(crate) const fn resume(grid: PageGrid, mode: WritingMode, at: PageSlot) -> Self {
         Self {
             grid,
@@ -8939,23 +8981,6 @@ impl PageGrid {
 
 const EXTENT: &str = r"
 impl<A: Axis> Extent<A> {
-    #[must_use]
-    pub const fn is_positive(self) -> bool {
-        self.units > 0
-    }
-
-    pub(crate) fn covering_cells(self, cell: Self, gap: Self) -> Option<i32> {
-        if !self.is_positive() || !cell.is_positive() || gap.is_negative() {
-            return None;
-        }
-        let spacing = i64::from(gap.units);
-        let last = i64::from(self.units).checked_add(spacing)?.checked_sub(1)?;
-        let step = i64::from(cell.units).checked_add(spacing)?;
-        let Ok(cells) = i32::try_from(last.checked_div(step)?.checked_add(1)?) else {
-            return None;
-        };
-        Some(cells)
-    }
     pub(crate) fn weighted(self, factor: i32) -> Option<WideExtent<A>> {
         i64::from(self.units)
             .checked_mul(i64::from(factor))
@@ -8986,14 +9011,6 @@ impl<A: Axis> Extent<A> {
     }
     pub(crate) fn checked_add(self, other: Self) -> Option<Self> {
         self.units.checked_add(other.units).map(Self::from_units)
-    }
-
-    #[must_use]
-    pub const fn checked_sub(self, other: Self) -> Option<Self> {
-        match self.units.checked_sub(other.units) {
-            Some(units) => Some(Self::from_units(units)),
-            None => None,
-        }
     }
 }
 
