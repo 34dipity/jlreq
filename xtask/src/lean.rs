@@ -4394,6 +4394,7 @@ mod tests {
             "proofs/lean/Jlreq/LineComposition.lean",
             "proofs/lean/Jlreq/Appendix.lean",
             "crates/jlreq-core/src/pipeline/adjustment.rs",
+            "crates/jlreq-core/src/pipeline/ruby.rs",
         ];
         let mut input = tree(
             files
@@ -4421,6 +4422,40 @@ mod tests {
             }
             input.texts.insert(file.to_owned(), original);
         }
+    }
+
+    #[test]
+    fn a_sentence_space_depends_on_the_mark_role_and_local_measure() {
+        line_rejects(&[
+            (
+                "crates/jlreq-core/src/pipeline/ruby.rs",
+                &[
+                    (
+                        "if class_of_cluster_with_style(paragraph, style, ordinal) != crate::spec::IDEOGRAPHIC_SPACE",
+                        "if class_of_cluster_with_style(paragraph, style, ordinal) == crate::spec::IDEOGRAPHIC_SPACE",
+                    ),
+                    (
+                        "mark.role() != Some(ClusterRole::SentenceTerminator)",
+                        "mark.role() == Some(ClusterRole::SentenceTerminator)",
+                    ),
+                    (
+                        "Some(total) if total <= WideExtent::from_extent(measure)",
+                        "Some(total) if total < WideExtent::from_extent(measure)",
+                    ),
+                    (
+                        "is_western_word_space(paragraph, ordinal) || is_sentence_final_one_em(paragraph, style, ordinal)",
+                        "is_western_word_space(paragraph, ordinal) && is_sentence_final_one_em(paragraph, style, ordinal)",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/LineComposition.lean",
+                &[(
+                    "(if occupied + em ≤ measure then em else 0, 0)",
+                    "(if occupied + em < measure then em else 0, 0)",
+                )],
+            ),
+        ]);
     }
 
     #[test]
