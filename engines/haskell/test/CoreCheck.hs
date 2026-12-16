@@ -96,8 +96,8 @@ tateChuYokoMetricChecks = do
       (lineInlineExtent line == 2000 && map placementInline (lineClusters line) == [0,0])
     other -> fail ("Unexpected annotated tate-chu-yoko layout: " ++ show other)
 
-postfixExpansionChecks :: IO ()
-postfixExpansionChecks = do
+postfixChecks :: IO ()
+postfixChecks = do
   let digits = [(Text.singleton digit,TextRole,2000) | digit <- ['0'..'9']]
       controls = [("A",TextRole,2250),("A",QuantitySymbol,2000),("１",TextRole,2250),("1x",TextRole,2250)]
   forM_ (digits ++ controls) $ \(prefix,role,expected) -> do
@@ -112,10 +112,16 @@ postfixExpansionChecks = do
     case layout input of
       Right (Layout [line,_] []) -> check ("Postfix expansion for " ++ show (prefix,role)) (lineInlineExtent line == expected)
       other -> fail ("Unexpected postfix layout " ++ show other)
+    let narrow = input { requestLineExtent = 1000, requestAlignment = Start
+                       , requestBreaks = [Break offset Allowed, Break end Mandatory] }
+        firstEnd = if expected == 2000 then end else offset
+    case layout narrow of
+      Right (Layout (line:_) _) -> check ("Postfix break for " ++ show (prefix,role)) (lineRange line == Range 0 firstEnd)
+      other -> fail ("Unexpected narrow layout " ++ show other)
 
 coreChecks :: IO ()
 coreChecks = do
-  postfixExpansionChecks
+  postfixChecks
   constructPriorityChecks
   tateChuYokoMetricChecks
   constructCostChecks

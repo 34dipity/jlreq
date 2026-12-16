@@ -922,6 +922,24 @@
                                     #:breaks (list (break* 1 "allowed"))))
                 '(((0 4) 0 2000 ((0 0 1000) (1 1000 1000)))))
 
+  (for ([prefix : String (in-list '("0" "9" "１" "９" "A" "1x"))])
+    (define offset (bytes-length (string->bytes/utf-8 prefix)))
+    (define end (+ offset 3))
+    (define cells
+      (list (cluster* 0 offset 1000 #:frame "proportional") (cluster* offset end 1000)))
+    (define numeral? (or (string=? prefix "0") (string=? prefix "9")))
+    (check-equal?
+     (ranges-of (request (string-append prefix "％") cells 1000
+                         #:alignment "start" #:breaks (list (break* offset "allowed"))))
+     (if numeral? (list (list 0 end)) (list (list 0 offset) (list offset end)))
+     (string-append "Postfix break for " prefix))
+    (define lines
+      (layout-of (request (string-append prefix "％末")
+                          (append cells (list (cluster* end (+ end 3) 1000))) 2250
+                          #:alignment "justify" #:breaks (list (break* end "mandatory")))))
+    (check-equal? (third (first lines)) (if numeral? 2000 2250)
+                  (string-append "Postfix expansion for " prefix)))
+
   (define sound-mark : (-> String Natural)
     (lambda ([level : String])
       (length (layout-of (request "日ー"
