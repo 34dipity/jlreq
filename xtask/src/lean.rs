@@ -6189,6 +6189,105 @@ mod tests {
     }
 
     #[test]
+    fn a_blocked_page_keeps_the_furthest_source_and_the_original_failure_range() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                &[
+                    (
+                        "Err(error) => return page_failure(input, &composer, &error)",
+                        "Err(error) => return page_failure(input, &jlreq_core::Composer::new(), &error)",
+                    ),
+                    (
+                        "let block = input.blocks.get(index).ok_or(\"missing paragraph\")?;",
+                        "let block = input.blocks.first().ok_or(\"missing paragraph\")?;",
+                    ),
+                    (
+                        "if block.heading.is_some() && *error == jlreq_core::PageError::NoPlacement",
+                        "if block.heading.is_none() && *error == jlreq_core::PageError::NoPlacement",
+                    ),
+                    (
+                        "        0..text.len(),\n    ))",
+                        "        1..text.len(),\n    ))",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/composition/pagination.rs",
+                &[
+                    (
+                        "unpaired.filter(|&i| i >= paragraphs.len())",
+                        "unpaired.filter(|&i| i < paragraphs.len())",
+                    ),
+                    (
+                        "let mut path = self.page_search(&mut work, unpaired)?",
+                        "let mut path = self.page_search(&mut work, None)?",
+                    ),
+                    (
+                        "let bought = self.page_search(&mut work, unpaired)?",
+                        "let bought = self.page_search(&mut work, None)?",
+                    ),
+                    (
+                        ".filter(|_| unpaired != Some(index))",
+                        ".filter(|_| unpaired == Some(index))",
+                    ),
+                    (
+                        "let last = graph.last_key_value();",
+                        "let last = graph.first_key_value();",
+                    ),
+                    (
+                        "self.unplaced = last.map(|(&(index, _), _)| index);",
+                        "self.unplaced = last.map(|(&(index, _), _)| 0);",
+                    ),
+                    (
+                        "Self::failed_table(item.failed_table, offset)",
+                        "Self::failed_table(item.failed_table, 0)",
+                    ),
+                    (
+                        "work.failed_table.max(Some((line.source_start, byte, id)))",
+                        "work.failed_table.min(Some((line.source_start, byte, id)))",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/PageFailure.lean",
+                &[
+                    ("(blocks.drop index).head?", "(blocks.drop (index+1)).head?"),
+                    ("blocks.toArray[index]?", "blocks.toArray[0]?"),
+                    (
+                        "if headingRole reader block.role then headingFailure",
+                        "if !headingRole reader block.role then headingFailure",
+                    ),
+                    (
+                        "(block.id,code,0,sourceEnd reader block.text)",
+                        "(block.id,code,1,sourceEnd reader block.text)",
+                    ),
+                    (
+                        "tableProblem reader table",
+                        "tableProblem reader {table with mark := {table.mark with id := block.id}}",
+                    ),
+                    (
+                        "| .rust => values.foldl max first",
+                        "| .rust => values.foldl min first",
+                    ),
+                    (
+                        ".inr (documentFailure reader id error.1 error.2)",
+                        ".inr (documentFailure reader id id error.2)",
+                    ),
+                    (
+                        "render job groups reports id",
+                        "render job groups.reverse reports id",
+                    ),
+                    (
+                        "(pageAnswer reader search render)",
+                        "(pageAnswer .spec search render)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_first_failed_table_retains_its_registration_and_excludes_the_page_search() {
         wire_rejects(&[
             (
