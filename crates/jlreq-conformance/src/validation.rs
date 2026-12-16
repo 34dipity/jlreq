@@ -2112,14 +2112,21 @@ fn validate_source_range(
     Ok((start, end))
 }
 
+fn invalid_ruby_slice(
+    text: &str,
+    (first, limit): (usize, usize),
+    (start, end): (usize, usize),
+) -> bool {
+    start < first || end > limit || !text.is_char_boundary(start) || !text.is_char_boundary(end)
+}
+
 fn validate_ruby_slice(
     value: &Value,
     text: &str,
-    (first, limit): (usize, usize),
+    bounds: (usize, usize),
 ) -> Result<(), ValidationError> {
-    let (start, end) = range(value, "ruby run range")?;
-    if start < first || end > limit || !text.is_char_boundary(start) || !text.is_char_boundary(end)
-    {
+    let endpoints = range(value, "ruby run range")?;
+    if invalid_ruby_slice(text, bounds, endpoints) {
         return Err("ruby runs must use UTF-8 slices of the base and annotation".into());
     }
     Ok(())
