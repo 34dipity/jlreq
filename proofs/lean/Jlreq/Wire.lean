@@ -7730,6 +7730,10 @@ def haskellVerticalPage : Bool :=
 def ocamlVerticalPage : Bool :=
   true
 
+/-- The Racket page reader uses the block extent as the width of vertical text. -/
+def racketVerticalPage : Bool :=
+  true
+
 /-- A mistyped mode and an unsupported string have separate diagnostics. -/
 def pageDirection (reader : SavedReader) (request : JsonDatum) : Except String Bool :=
   match ruleString (noteField "writing_mode" request) with
@@ -7739,7 +7743,8 @@ def pageDirection (reader : SavedReader) (request : JsonDatum) : Except String B
     | .rust => rustVerticalPage
     | .haskell => haskellVerticalPage
     | .ocaml => ocamlVerticalPage
-    | _ => true)
+    | .racket => racketVerticalPage
+    | .spec => true)
   | some _ => .error "invalid writing_mode"
 
 /-- The direction match agrees for every spelling and every nonstring value. -/

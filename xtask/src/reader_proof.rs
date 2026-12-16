@@ -60,6 +60,7 @@ pub(crate) enum Reader {
     RacketLeading,
     RacketSeparator,
     RacketColumn,
+    RacketPage,
     RustJson,
     Ocaml,
     OcamlLoop,
@@ -162,6 +163,12 @@ const OCAML_LINE: (&str, &str, &str) = (
     "line-width",
     "def ocamlInlineExtent : SavedMeasure :=\n",
     "private theorem same_width ",
+);
+
+const RACKET_PAGE: (&str, &str, &str) = (
+    "page-direction",
+    "def racketVerticalPage : Bool :=\n",
+    "private theorem page_direction ",
 );
 
 const RACKET_COLUMN: (&str, &str, &str) = (
@@ -397,6 +404,7 @@ impl Reader {
             Self::RacketLeading => RACKET_LEADING,
             Self::RacketSeparator => RACKET_SEPARATOR,
             Self::RacketColumn => RACKET_COLUMN,
+            Self::RacketPage => RACKET_PAGE,
             Self::HaskellWidth => HASKELL_WIDTH,
             Self::HaskellJson => HASKELL_JSON,
             Self::HaskellDelivery => (
@@ -482,6 +490,7 @@ impl Reader {
             | Self::RacketLabel
             | Self::RacketLeading
             | Self::RacketSeparator
+            | Self::RacketPage
             | Self::RacketColumn
             | Self::RacketLine
             | Self::RacketHeading
@@ -551,7 +560,7 @@ impl Reader {
             Self::HaskellSeparator | Self::RacketSeparator | Self::OcamlSeparator => {
                 separator_test(&values)
             },
-            Self::OcamlPage | Self::HaskellPage => page_test(&values),
+            Self::OcamlPage | Self::RacketPage | Self::HaskellPage => page_test(&values),
             Self::HaskellColumn | Self::RacketColumn | Self::OcamlColumn => column_test(&values),
             Self::OcamlSymbol => symbol_test(&values),
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values),
@@ -602,7 +611,7 @@ impl Reader {
 
     fn counterexample(self, report: &str) -> bool {
         match self {
-            Self::OcamlPage | Self::HaskellPage => {
+            Self::OcamlPage | Self::RacketPage | Self::HaskellPage => {
                 report.contains("is not definitionally equal") && report.contains("VerticalPage")
             },
             Self::HaskellColumn

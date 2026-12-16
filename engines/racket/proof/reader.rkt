@@ -71,6 +71,16 @@
       ['leading-rule
        (unless (or (quoted? actual #t) (quoted? actual #f)) (reject pattern))
        (hash-set! limits 'leading (if (quoted? actual #t) 0 1))]
+      [(list 'page-coordinate (? symbol? coordinate) vertical horizontal)
+       (match (nodes actual)
+         [(list head guard selected ordinary)
+          (visit head #'base:if)
+          (visit guard 'vertical?)
+          (visit ordinary horizontal)
+          (define reversed? (builtin? selected ordinary))
+          (visit selected (if reversed? horizontal vertical))
+          (hash-set! limits coordinate (if reversed? 1 0))]
+         [_ (reject coordinate)])]
       ['column-limit
        (match (nodes actual)
          [(list head op index count)
@@ -188,9 +198,9 @@
     [(list input) (alphabet input body)]
     [_ (reject 'whitespace?)]))
 
-(: formatting (-> Node Path-String Void))
-(define (formatting root path)
-  (check root path (cdr (definition root 'fail))
+(: formatting (->* (Node Path-String) (Symbol) Void))
+(define (formatting root path [name 'fail])
+  (check root path (cdr (definition root name))
          `(,#'base:#%plain-lambda (variadic template arguments)
             (app ,#'base:raise
                  (app ,#'kernel-failure (app ,#'kernel-apply ,#'base:format template arguments)
@@ -727,15 +737,22 @@
                (,#'base:let-values (((last) ,(absent 'next))) (app ,fields value))))))
 
 ;;; A list iteration with no accumulator must visit the tail after every effect.
-(: each-item (-> Any Symbol Any Any))
-(define (each-item sequence item body)
+(: each-item (->* (Any Symbol Any) (#:when Any) Any))
+(define (each-item sequence item body #:when [filter #f])
   (define items (gensym 'items))
   (define remaining (gensym 'remaining))
   (define rest (gensym 'rest))
   (define loop (gensym 'loop))
   (define none `(app ,#'base:values))
-  (define read `(,#'base:let-values () (,#'base:let-values () ,body) ,none))
-  (define checked `(,#'base:let-values ((() ,read)) ,none))
+  (define (consume [effect : Any])
+    (define read `(,#'base:let-values () (,#'base:let-values () ,effect) ,none))
+    `(,#'base:let-values ((() ,read)) ,none))
+  (define checked
+    (if filter
+        `(,#'base:if ,filter
+           ,(consume `(,#'base:begin (,#'base:let-values () ,(consume body)) (app ,#'base:void)))
+           ,none)
+        (consume body)))
   (define step
     `(,#'base:let-values ()
        (,#'base:let-values ((() ,checked))
@@ -947,14 +964,258 @@
 
 (define model-path "engines/racket/model.rkt")
 
+(define arithmetic-path "engines/racket/arith.rkt")
+
+(: page-unless (-> Any String Any * Any))
+(define (page-unless test message . args)
+  `(,#'base:if ,test (app ,#'base:void)
+     (,#'base:let-values () (app (local fail-input) (literal ,message) ,@args))))
+
+(: page-when (-> Any Any Any))
+(define (page-when test action)
+  `(,#'base:if ,test (,#'base:let-values () ,action) (app ,#'base:void)))
+
+;;; Typed Racket emits an assertion after the signed range check.
+(: page-assertion (-> Node Boolean Any))
+(define (page-assertion predicate known?)
+  (define test '(app pred val))
+  `(,#'base:let-values (((val) number))
+     (,#'base:let-values (((pred) ,predicate))
+       (,#'base:if ,(if known? `(,#'base:begin ,test (literal #t)) test)
+         val (app ,#'base:error (app ,#'base:format (literal "Assertion ~e failed on ~e") pred val))))))
+
+;;; Keep a missing member distinct from every JSON value, including null.
+(: page-members (-> Node Void))
+(define (page-members model)
+  (define-values (_type missing missing?) (request-record model 'missing #f '() model-path))
+  (define (verify [name : Symbol] [form : Any])
+    (check model model-path (cdr (definition model name)) form))
+  (verify 'absent `(app ,missing))
+  (verify 'field
+          `(,#'base:#%plain-lambda (object name)
+             (app ,#'base:hash-ref object name (,#'base:#%plain-lambda () (local absent)))))
+  (verify 'present? `(,#'base:#%plain-lambda (value) (app ,#'base:not (app ,missing? value))))
+  (verify 'require-field
+          `(,#'base:#%plain-lambda (body name)
+             (,#'base:let-values (((found) (app (local field) body name)))
+               ,(page-when `(app ,missing? found)
+                           '(app (local fail-input) (literal "the request does not state ~a") name))
+               found)))
+  (define member (page-unless `(app ,#'base:memq name known)
+                              "~a states `~a`, which protocol v1 does not carry" 'what 'name))
+  (verify 'closed!
+          `(,#'base:#%plain-lambda (what object known)
+             ,(each-item `(app ,#'base:hash-keys object) 'name member)))
+  (define (typed [name : Symbol] [predicate : Any] [message : String])
+    (verify name `(,#'base:#%plain-lambda (what value)
+                   ,(page-unless `(app ,predicate value) message 'what) value)))
+  (typed 'want-object `(external ,json-path json-object?) "~a is not a JSON object")
+  (typed 'want-array #'base:list? "~a is not a JSON array")
+  (typed 'want-string #'base:string? "~a is not a string")
+  (typed 'want-integer #'base:integer? "~a is not an integer")
+  (verify 'writing-modes '(datum (("horizontal-tb" . horizontal-tb) ("vertical-rl" . vertical-rl))))
+  (verify 'want-enum
+          `(,#'base:#%plain-lambda (what value permitted)
+             (,#'base:let-values (((text) (app (local want-string) what value)))
+               (,#'base:let-values (((found) (app ,#'base:assoc text permitted)))
+                 ,(page-unless 'found "~a is `~a`, which is not one of the values protocol v1 states" 'what 'text)
+                 (app ,#'unsafe-cdr found)))))
+  (verify 'identifier
+          `(,#'base:#%plain-lambda (body name)
+             (,#'base:let-values
+               (((value) (app (local want-string) (app ,#'base:symbol->string name)
+                              (app (local require-field) body name))))
+               ,(page-when `(app ,#'base:string=? value (literal "")) '(app (local fail-input) (literal "empty identifier")))
+               value)))
+  (verify 'measured-field
+          `(,#'base:#%plain-lambda (line reason read)
+             (,#'base:if line
+               ,(handled #'base:exn:fail? '(app (local fail-input) (literal "line ~a: ~a") line reason) '(app read))
+               (app read)))))
+
+;;; Verify the signed unit predicate and the stricter count, length and paragraph bounds.
+(: page-values (-> Node Void))
+(define (page-values model)
+  (define arithmetic (expanded arithmetic-path))
+  (define (verify [name : Symbol] [form : Any])
+    (check model model-path (cdr (definition model name)) form))
+  (check arithmetic arithmetic-path (cdr (definition arithmetic 'i32-min)) '(literal -2147483648))
+  (check arithmetic arithmetic-path (cdr (definition arithmetic 'i32-max)) '(literal 2147483647))
+  (check arithmetic arithmetic-path (cdr (definition arithmetic 'i32?))
+         `(,#'base:#%plain-lambda (value)
+            (app ,#'base:<= (local i32-min) value (local i32-max))))
+  (define (bounded [name : Symbol] [reader : Symbol] [guard : Any] [result : Any])
+    (verify name
+            `(,#'base:#%plain-lambda (what value)
+              (,#'base:let-values (((number) (app (local ,reader) what value))) ,guard ,result))))
+  (bounded 'want-i32 'want-integer
+           (page-unless `(app (external ,arithmetic-path i32?) number)
+                        "~a is ~a, outside the i32 range the schema states" 'what 'number)
+           'number)
+  (bounded 'want-non-negative 'want-i32
+           (page-when `(app ,#'base:negative? number)
+                      '(app (local fail-input) (literal "~a is ~a, and the schema states a non-negative number") what number))
+           (page-assertion #'base:exact-nonnegative-integer? #t))
+  (bounded 'want-positive 'want-i32
+           (page-unless `(app ,#'base:positive? number)
+                        "~a is ~a, and the schema states a positive number" 'what 'number)
+           (page-assertion #'base:exact-positive-integer? #t))
+  (bounded 'want-count 'want-integer
+           (page-unless `(app ,#'base:<= (literal 1) number (literal 65535))
+                        "~a is ~a, outside [1, 65535]" 'what 'number)
+           (page-assertion #'base:exact-positive-integer? #f))
+  (define cells `(app ,#'base:* cell count))
+  (define gaps `(app ,#'base:* (app ,#'base:sub1 count) gap))
+  (verify 'grid-span
+          `(,#'base:#%plain-lambda (cell count gap)
+             (,#'base:let-values (((result) (app ,#'base:+ ,cells ,gaps)))
+               ,(page-unless `(app (external ,arithmetic-path i32?) result) "page dimension exceeds i32")
+               result)))
+  (define-values (_size extent _extent?) (request-record model 'extent #f '(inline block) model-path))
+  (define (dimension [key : Symbol] [description : String])
+    `(app (local want-positive) (app ,#'base:format (literal ,description) what) ,key))
+  (define size
+    `(,#'base:let-values (((inline) (app (local field) object (literal inline))))
+       (,#'base:let-values (((block) (app (local field) object (literal block))))
+         ,(page-unless '(app (local present?) inline) "~a does not state inline" 'what)
+         ,(page-unless '(app (local present?) block) "~a does not state block" 'what)
+         (app ,extent ,(dimension 'inline "~a inline") ,(dimension 'block "~a block")))))
+  (verify 'parse-size
+          `(,#'base:#%plain-lambda (what value)
+             (,#'base:let-values (((object) (app (local want-object) what value)))
+               ,(side-effect '(app (local closed!) what object (datum (inline block))) size)))))
+
+;;; Read each scalar through its closed page object before the overflow and paragraph checks.
+(: page-reader (-> Node Any))
+(define (page-reader make-grid)
+  (define (measured [message : Any] [expression : Any])
+    `(app (local measured-field) line ,message (,#'base:#%plain-lambda () ,expression)))
+  (define page
+    `(,#'base:let-values (((page) (app (local want-object) (literal "page")
+                                       (app (local require-field) request (literal page)))))
+       (app (local closed!) (literal "page") page
+            (datum (em characters_per_line lines_per_column columns line_gap column_gap
+                    orphan_minimum_lines widow_minimum_lines labels)))
+       page))
+  (define (field [id : Symbol] [type : Symbol] [reader : Symbol])
+    (define key (gensym 'key))
+    (define label `(app ,#'base:symbol->string ,key))
+    (define reason `(app ,#'base:format (literal "invalid page ~a") ,key))
+    (define present `(app (local ,reader) ,label (app (local require-field) body ,key)))
+    (define minimum
+      `(,#'base:let-values (((value) (app (local field) body ,key)))
+         (,#'base:if (app (local present?) value) (app (local want-count) ,label value) (literal 1))))
+    (define call (measured reason (if (eq? id 'minimum) minimum present)))
+    `((() (,#'base:begin (signature (:-internal ,id (Symbol -> ,type))) (app ,#'base:values)))
+      ((,id) (,#'base:#%plain-lambda (,key) ,call))))
+  (define dimensions
+    `(,#'base:let-values (((measure) (app (local grid-span) em characters (literal 0))))
+       (app ,#'base:list measure
+            (app (local grid-span) measure columns column-gap)
+            (app (local grid-span) em lines line-gap))))
+  (define measure `(app ,#'unsafe-car dimensions))
+  (define rest `(app ,#'unsafe-cdr dimensions))
+  `(,#'base:#%plain-lambda (request mode line)
+     (,#'base:let-values (((body) ,(measured '(literal "invalid page") page)))
+       (,#'base:letrec-values
+        (,@(field 'count 'Positive-Integer 'want-positive)
+         ,@(field 'gap 'Natural 'want-non-negative)
+         ((em) (app count (literal em)))
+         ((characters) (app count (literal characters_per_line)))
+         ((lines) (app count (literal lines_per_column)))
+         ((columns) (app count (literal columns)))
+         ((line-gap) (app gap (literal line_gap)))
+         ((column-gap) (app gap (literal column_gap)))
+         ,@(field 'minimum 'Positive-Integer 'want-count)
+         ((dimensions) ,(measured '(literal "page dimension exceeds i32") dimensions))
+         ((vertical?) (app ,#'base:eq? mode (literal vertical-rl)))
+         ((inline) (app ,#'unsafe-car ,rest))
+         ((block) (app ,#'unsafe-car (app ,#'unsafe-cdr ,rest))))
+        (app ,make-grid (page-coordinate page-width block inline) (page-coordinate page-height inline block)
+             ,measure mode em lines columns
+             (app ,#'base:+ em line-gap)
+             (app ,#'base:+ ,measure column-gap)
+             (app minimum (literal orphan_minimum_lines))
+             (app minimum (literal widow_minimum_lines))
+             ,(measured '(literal "invalid page labels") '(app (local page-labels) body)))))))
+
+;;; Each exception key starts an empty set and visits all physical page numbers in order.
+(: label-exceptions (-> Any))
+(define (label-exceptions)
+  (define insert
+    `(,#'base:let-values (((physical) (app (local want-positive) (literal "physical page") item)))
+       ,(page-when `(app ,#'base:hash-has-key? seen physical)
+                   '(app (local fail-input) (literal "repeated page number")))
+       (app ,#'base:hash-set! seen physical (literal #t))))
+  (define numbers '(app (local want-array) (literal "page numbers") (app (local require-field) copy key)))
+  (define selection
+    `(,#'base:letrec-values
+      ((() (,#'base:begin (signature (:-internal seen (Mutable-HashTable Positive-Integer Boolean)))
+            (app ,#'base:values)))
+       ((seen) (app ,#'base:make-hash)))
+      ,(each-item numbers 'item insert)))
+  (each-item '(datum (omit_heads_on omit_numbers_on bottom_center_numbers_on)) 'key selection
+             #:when `(app ,#'base:hash-has-key? copy key)))
+
+;;; Only present settings are read, and an even running head requires an odd one.
+(: requested-labels (-> Any))
+(define (requested-labels)
+  (define (has [key : Symbol]) `(app ,#'base:hash-has-key? copy (literal ,key)))
+  (define (read [key : Symbol]) `(app (local require-field) copy (literal ,key)))
+  (define (validate [key : Symbol] [condition : Any] [message : String])
+    (page-when (conjunction (has key) `(app ,#'base:not ,condition))
+               `(app (local fail-input) (literal ,message))))
+  (define (choice [key : Symbol] [values : (Listof String)] [message : String])
+    (validate key `(app ,#'base:member ,(read key) (datum ,values)) message))
+  (define numbers-only
+    (conjunction `(app ,#'base:not ,(has 'even_head)) (has 'page_number)))
+  (define required (disjunction (has 'odd_head) numbers-only))
+  (define title
+    `(,#'base:let-values (((title) (app (local want-object) (literal "head") (app (local require-field) copy name))))
+       (app (local closed!) (literal "head") title (datum (text size)))
+       (app (local identifier) title (literal text))
+       (app (local parse-size) (literal "head") (app (local require-field) title (literal size)))))
+  (define edge
+    (page-unless
+     `(app ,#'base:member (app (local require-field) copy position)
+           (datum ("top-outer" "top-center" "bottom-outer" "bottom-center" "fore-edge")))
+     "invalid label edge"))
+  (define fields
+    '(odd_head even_head page_number head_position number_position gap inset pair_spacing number_clearance
+               omit_heads_on omit_numbers_on bottom_center_numbers_on))
+  (define copy '(app (local want-object) (literal "labels") (app (local require-field) page (literal labels))))
+  `(,#'base:#%plain-lambda (page)
+     (,#'base:if (app ,#'base:hash-has-key? page (literal labels))
+       (,#'base:let-values (((copy) ,copy))
+         (app (local closed!) (literal "labels") copy (datum ,fields))
+         ,(label-exceptions)
+         ,(each-item '(datum (head_position number_position)) 'position edge
+                     #:when `(app ,#'base:hash-has-key? copy position))
+         ,(page-when (has 'gap) `(app (local want-non-negative) (literal "gap") ,(read 'gap)))
+         ,(validate 'inset `(app ,#'base:boolean? ,(read 'inset)) "invalid label inset")
+         ,(choice 'pair_spacing '("double" "one-and-half") "invalid label spacing")
+         ,(choice 'number_clearance '("adjacent" "overlap") "invalid number clearance")
+         ,(page-unless required "missing running head")
+         ,(each-item '(datum (odd_head even_head)) 'name title
+                     #:when `(app ,#'base:hash-has-key? copy name))
+         ,(page-when (has 'page_number) `(app (local parse-size) (literal "page number") ,(read 'page_number)))
+         copy)
+       (literal #f))))
+
 ;;; Resolve each compact field access through the page structure that supplied the constructor.
-(: page-geometry (-> Node Void))
-(define (page-geometry root)
+(: page-geometry (-> Node Operands Void))
+(define (page-geometry root limits)
   (define model (expanded model-path))
-  (define-values (_grid _make-grid _grid?)
+  (formatting model model-path 'fail-input)
+  (page-members model)
+  (page-values model)
+  (define-values (_grid make-grid _grid?)
     (request-record model 'page-grid #f
                     '(width height measure mode em lines columns line-step column-step orphans widows labels)
                     model-path))
+  (check model model-path (cdr (definition model 'page-labels)) (requested-labels))
+  (check model model-path (cdr (definition model 'parse-page)) (page-reader make-grid) limits)
+  (unless (= (hash-ref limits 'page-width) (hash-ref limits 'page-height)) (reject 'page-axes))
   (check model model-path (cdr (definition model 'recorded-page))
          `(,#'base:#%plain-lambda (request)
             (,#'base:if (app ,#'base:hash-has-key? request (literal page))
@@ -1019,7 +1280,7 @@
 (define (result-refusal root limits)
   (define-values (_descriptor make-error bad?) (request-record root 'bad-record #'base:struct:exn:fail '()))
   (result-access root make-error)
-  (page-geometry root)
+  (page-geometry root limits)
   (result-objects root limits)
   (define-values (_part make-part _part?) (request-record root 'note-part #f '(id mark end at next side)))
   (check root protocol-path (cdr (definition root 'record-note)) (note-expression make-part) limits)
@@ -1676,13 +1937,17 @@
   (decode root)
   (match (vector->list (current-command-line-arguments))
     [(list "framing") (framing root)]
-    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width" "heading-start" "empty-spreads" "blank-label" "leading-rule" "first-separator" "column-limit")))
+    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width" "heading-start" "empty-spreads" "blank-label" "leading-rule" "first-separator" "column-limit" "page-direction")))
      (define limits : Operands (make-hasheq))
      (define json (expanded json-path))
+     (check json json-path (cdr (definition json 'json-object?))
+            `(,#'base:#%plain-lambda (value) (app ,#'base:hash? value)))
      (formatting json json-path)
      (define protocol (expanded protocol-path))
      (dispatch protocol)
      (envelope-reader protocol json limits)
+     (define axes (hash-ref limits 'page-width))
+     (unless (or (equal? mode "page-direction") (= axes 0)) (reject 'page-direction))
      (define column (hash-ref limits 'column))
      (unless (or (equal? mode "column-limit") (= column 0)) (reject 'column-limit))
      (define separator (hash-ref limits 'separator))
@@ -1724,6 +1989,7 @@
        [else
         (unless (and (= depth 127) (= first 1)) (reject 'json-order))
         (cond
+          [(equal? mode "page-direction") (printf "page-direction\t~a\n" axes)]
           [(equal? mode "column-limit") (printf "column-limit\t~a\n" column)]
           [(equal? mode "first-separator") (printf "first-separator\t~a\n" separator)]
           [(equal? mode "leading-rule") (printf "leading-rule\t~a\n" leading)]

@@ -2643,6 +2643,9 @@ def haskellVerticalPage : Bool :=
 def ocamlVerticalPage : Bool :=
   true
 
+def racketVerticalPage : Bool :=
+  true
+
 def pageDirection (reader : SavedReader) (request : JsonDatum) : Except String Bool :=
   match ruleString (noteField "writing_mode" request) with
   | none => .error "writing_mode must be a string"
@@ -2651,7 +2654,8 @@ def pageDirection (reader : SavedReader) (request : JsonDatum) : Except String B
     | .rust => rustVerticalPage
     | .haskell => haskellVerticalPage
     | .ocaml => ocamlVerticalPage
-    | _ => true)
+    | .racket => racketVerticalPage
+    | .spec => true)
   | some _ => .error "invalid writing_mode"
 
 def pageKeys : SavedCheck
