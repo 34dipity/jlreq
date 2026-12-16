@@ -319,6 +319,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "warichuSplit" => ("choose_warichu_split", "warichu_split.tsv"),
         "tabRestart" => ("compose", "tab_restart.tsv"),
         "laneReach" => ("outside_lanes", "none"),
+        "declaredSplits" => ("validate_construct_breaks", "none"),
         "nextTab" => ("select_tab_stop", "tab_positions.tsv"),
         "tcyEdge" => ("compose", "tcy_edges.tsv"),
         "sentenceEnd" => ("compose", "sentence_wrap.tsv"),
@@ -351,13 +352,18 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
             (name, "none")
         },
     };
+    let Some((namespace, _)) = theorem.rsplit_once('.') else {
+        return false;
+    };
+    let module = match theorem {
+        "Jlreq.Wire.declared_splits" => "Jlreq.Wire.Breaks",
+        _ => namespace,
+    };
     entries.iter().any(|entry| {
         entry.name == theorem
             && entry.spec == address
-            && theorem
-                .rsplit_once('.')
-                .is_some_and(|(module, _)| entry.module == module)
-            && entry.model == format!("{}.{model}", entry.module)
+            && entry.module == module
+            && entry.model == format!("{namespace}.{model}")
             && entry.vectors == vectors
             && entry.rust == rust
     })
@@ -806,6 +812,18 @@ fn replacement(en: &str, ja: &str) -> bool {
         && en.contains("Replace IDEOGRAPHIC ITERATION MARK \"々\" with the corresponding character")
         && ja.contains("行頭又は割注行頭")
         && ja.contains("元の漢字に変更")
+}
+
+fn furiwake_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "3.7.2",
+        "Jlreq.Wire.declared_splits",
+        "declaredSplits",
+        |en, ja| {
+            en.contains("When there are line break marks in the furiwake-gyou, the line is broken in the indicated places.")
+                && ja.contains("同一の振分け行とする文字列中に改行の指定がある場合は，その指定箇所で振分け行を分割する．")
+        },
+    );
 }
 
 fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
@@ -2235,6 +2253,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     line_rules(&mut require);
     mono_ruby(&mut require);
     composition(&mut require);
+    furiwake_rules(&mut require);
     table_edges(&mut require);
     dot_notes(&mut require);
     break_classes(&mut require);
