@@ -5445,6 +5445,78 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.ruby_advance"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (limit extent : Nat) (readingEdge : Nat → Bool) (cursor : Nat × Nat) (run : (Nat × Nat) × (Nat × Nat)) : rubyAdvance reader limit extent readingEdge cursor run = rubyAdvance .spec limit extent readingEdge cursor run"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (limit extent : Nat) (readingEdge : Nat → Bool) (cursor : Prod.{0, 0} Nat Nat) (run : Prod.{0, 0} (Prod.{0, 0} Nat Nat) (Prod.{0, 0} Nat Nat)), @Eq.{1} (Except.{0, 0} String (Prod.{0, 0} Nat Nat)) (Jlreq.Wire.rubyAdvance reader limit extent readingEdge cursor run) (Jlreq.Wire.rubyAdvance Jlreq.Wire.SavedReader.spec limit extent readingEdge cursor run)"
+model = "Jlreq.Wire.rubyAdvance"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ruby_advance_witness"
+rust = "parse_construct"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ruby_walk"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (limit extent : Nat) (readingEdge : Nat → Bool) (cursor : Nat × Nat) (runs : List ((Nat × Nat) × (Nat × Nat))) : runs.foldlM (rubyAdvance reader limit extent readingEdge) cursor = rubyWalk limit extent readingEdge cursor runs"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (limit extent : Nat) (readingEdge : Nat → Bool) (cursor : Prod.{0, 0} Nat Nat) (runs : List.{0} (Prod.{0, 0} (Prod.{0, 0} Nat Nat) (Prod.{0, 0} Nat Nat))), @Eq.{1} (Except.{0, 0} String (Prod.{0, 0} Nat Nat)) (@List.foldlM.{0, 0, 0} (Except.{0, 0} String) (@Except.instMonad.{0, 0} String) (Prod.{0, 0} Nat Nat) (Prod.{0, 0} (Prod.{0, 0} Nat Nat) (Prod.{0, 0} Nat Nat)) (Jlreq.Wire.rubyAdvance reader limit extent readingEdge) cursor runs) (Jlreq.Wire.rubyWalk limit extent readingEdge cursor runs)"
+model = "Jlreq.Wire.rubyWalk"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ruby_walk_witness"
+rust = "parse_construct"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ruby_associations"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (group : Bool) (first limit extent : Nat) (readingEdge : Nat → Bool) (runs : List ((Nat × Nat) × (Nat × Nat))) : rubyAssociations reader group first limit extent readingEdge runs = rubyAssociations .spec group first limit extent readingEdge runs"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (group : Bool) (first limit extent : Nat) (readingEdge : Nat → Bool) (runs : List.{0} (Prod.{0, 0} (Prod.{0, 0} Nat Nat) (Prod.{0, 0} Nat Nat))), @Eq.{1} (Option.{0} String) (Jlreq.Wire.rubyAssociations reader group first limit extent readingEdge runs) (Jlreq.Wire.rubyAssociations Jlreq.Wire.SavedReader.spec group first limit extent readingEdge runs)"
+model = "Jlreq.Wire.rubyAssociations"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ruby_associations_witness"
+rust = "parse_construct"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.mono_base"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (boundaries : List Nat) (spans : List (Nat × Nat)) (limit : Nat) (base : Nat × Nat) (covered : clusterCoverage boundaries limit 0 spans = true) : monoBase reader spans limit base = decide (base ∈ spans)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (boundaries : List.{0} Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (limit : Nat) (base : Prod.{0, 0} Nat Nat) (covered : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage boundaries limit (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) spans) Bool.true), @Eq.{1} Bool (Jlreq.Wire.monoBase reader spans limit base) (@Decidable.decide (@Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) spans base) (@List.instDecidableMemOfLawfulBEq.{0} (Prod.{0, 0} Nat Nat) (@instBEqProd.{0, 0} Nat Nat (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat)) (@Prod.instLawfulBEq.{0, 0} Nat Nat (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) Nat.instLawfulBEq Nat.instLawfulBEq) base spans))"
+model = "Jlreq.Wire.monoBase"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.mono_base_witness"
+rust = "cluster_span"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ruby_bases"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (mono : Bool) (baseEdge : Nat → Bool) (boundaries : List Nat) (spans : List (Nat × Nat)) (limit : Nat) (runs : List ((Nat × Nat) × (Nat × Nat))) (covered : clusterCoverage boundaries limit 0 spans = true) : runs.findSome? (rubyBaseError reader mono baseEdge spans limit) = runs.findSome? (rubyBaseError .spec mono baseEdge spans limit)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (mono : Bool) (baseEdge : Nat → Bool) (boundaries : List.{0} Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (limit : Nat) (runs : List.{0} (Prod.{0, 0} (Prod.{0, 0} Nat Nat) (Prod.{0, 0} Nat Nat))) (covered : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage boundaries limit (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) spans) Bool.true), @Eq.{1} (Option.{0} String) (@List.findSome?.{0, 0} (Prod.{0, 0} (Prod.{0, 0} Nat Nat) (Prod.{0, 0} Nat Nat)) String (Jlreq.Wire.rubyBaseError reader mono baseEdge spans limit) runs) (@List.findSome?.{0, 0} (Prod.{0, 0} (Prod.{0, 0} Nat Nat) (Prod.{0, 0} Nat Nat)) String (Jlreq.Wire.rubyBaseError Jlreq.Wire.SavedReader.spec mono baseEdge spans limit) runs)"
+model = "Jlreq.Wire.rubyBaseError"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ruby_bases_witness"
+rust = "validate_construct"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.checked_ruby"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (group mono : Bool) (source reading : List (List Char)) (body marks : List (Nat × Nat)) (size extent : Nat) (base : Nat × Nat) (runs : List ((Nat × Nat) × (Nat × Nat))) (bodyEdges markEdges : List Nat) (text : clusterCoverage bodyEdges size 0 body = true) (annotation : clusterCoverage markEdges extent 0 marks = true) (slices : body.length = source.length) (pieces : marks.length = reading.length) : checkedRuby reader keys group mono source reading body marks size extent base runs = checkedRuby .spec keys group mono source reading body marks size extent base runs"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (group mono : Bool) (source reading : List.{0} (List.{0} Char)) (body marks : List.{0} (Prod.{0, 0} Nat Nat)) (size extent : Nat) (base : Prod.{0, 0} Nat Nat) (runs : List.{0} (Prod.{0, 0} (Prod.{0, 0} Nat Nat) (Prod.{0, 0} Nat Nat))) (bodyEdges markEdges : List.{0} Nat) (text : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage bodyEdges size (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) body) Bool.true) (annotation : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage markEdges extent (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) marks) Bool.true) (slices : @Eq.{1} Nat (@List.length.{0} (Prod.{0, 0} Nat Nat) body) (@List.length.{0} (List.{0} Char) source)) (pieces : @Eq.{1} Nat (@List.length.{0} (Prod.{0, 0} Nat Nat) marks) (@List.length.{0} (List.{0} Char) reading)), @Eq.{1} (Option.{0} String) (Jlreq.Wire.checkedRuby reader keys group mono source reading body marks size extent base runs) (Jlreq.Wire.checkedRuby Jlreq.Wire.SavedReader.spec keys group mono source reading body marks size extent base runs)"
+model = "Jlreq.Wire.checkedRuby"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.checked_ruby_witness"
+rust = "parse_construct"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

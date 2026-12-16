@@ -111,20 +111,15 @@ let cluster_boundary (text : Model.shaped_text) (offset : int) : bool =
        | Some first, Some second -> Spec.is_pair first second
        | _ -> false)
 
-let check_cluster_boundary (text : Model.shaped_text) (what : string) (offset : int) : unit =
-  if not (cluster_boundary text offset) then
-    fail "%s is at byte %d, which is not a shaped-cluster boundary" what offset
-
 let check_break_between_clusters (text : Model.shaped_text) (offset : int) : unit =
   if not (cluster_boundary text offset) then
     fail "input.break-splits-cluster: break offsets must be shaped-cluster boundaries"
 
-let check_ruby_runs (text : Model.shaped_text) (ordinal : int) ~(first : int) ~(last : int)
-    (ruby_kind : Construct.ruby_kind) (annotation : Model.shaped_text)
-    (runs : Construct.ruby_run list) : unit =
-  if runs = [] then fail "construct %d is ruby and states no base-to-annotation run" ordinal;
+let check_ruby_runs ~(first : int) ~(last : int) (ruby_kind : Construct.ruby_kind)
+    (annotation : Model.shaped_text) (runs : Construct.ruby_run list) : unit =
+  if runs = [] then fail "input.ruby-without-runs: ruby must contain at least one base-to-annotation run";
   if ruby_kind = Construct.Group && List.length runs <> 1 then
-    fail "construct %d is group ruby and states %d runs" ordinal (List.length runs);
+    fail "input.group-ruby-run-count: group ruby has exactly one run";
   let reading = String.length annotation.Model.source in
   let base_cursor = ref first and mark_cursor = ref 0 in
   List.iter
@@ -132,36 +127,40 @@ let check_ruby_runs (text : Model.shaped_text) (ordinal : int) ~(first : int) ~(
       let base_first, base_last = run.Construct.run_base in
       let mark_first, mark_last = run.Construct.run_annotation in
       if base_first <> !base_cursor || base_last <= base_first || base_last > last then
-        fail "construct %d's runs do not partition its base characters in source order" ordinal;
-      if mark_first <> !mark_cursor || mark_last <= mark_first || mark_last > reading then
-        fail "construct %d's runs do not partition its annotation in source order" ordinal;
-      check_cluster_boundary text (Printf.sprintf "construct %d's base run start" ordinal)
-        base_first;
-      check_cluster_boundary text (Printf.sprintf "construct %d's base run end" ordinal) base_last;
-      check_cluster_boundary annotation
-        (Printf.sprintf "construct %d's annotation run start" ordinal)
-        mark_first;
-      check_cluster_boundary annotation
-        (Printf.sprintf "construct %d's annotation run end" ordinal)
-        mark_last;
+        fail "input.invalid-ruby-base-run: ruby base runs must partition the declared base in source order";
+      if mark_first <> !mark_cursor || mark_last <= mark_first || mark_last > reading
+         || not (cluster_boundary annotation mark_first && cluster_boundary annotation mark_last)
+      then fail "input.invalid-ruby-annotation-run: ruby annotation runs must partition the shaped annotation";
       base_cursor := base_last;
-      mark_cursor := mark_last;
-      if ruby_kind = Construct.Mono then begin
-        let covered = ref 0 in
-        Array.iter
-          (fun (cluster : Model.cluster) ->
-            if cluster.Model.first >= base_first && cluster.Model.last <= base_last then
-              incr covered)
-          text.Model.clusters;
-        if !covered <> 1 then
-          fail "construct %d is mono ruby and one of its runs covers %d base clusters" ordinal
-            !covered
-      end)
+      mark_cursor := mark_last)
     runs;
   if !base_cursor <> last || !mark_cursor <> reading then
-    fail "construct %d's runs leave part of its base or its annotation unread" ordinal
+    fail "input.incomplete-ruby-runs: ruby runs must cover both base and annotation completely"
+
+let check_annotation (construct : Construct.t) : unit =
+  match construct.Construct.kind with
+  | Construct.Ruby { annotation; ruby_kind; runs } ->
+    let first, last = construct.Construct.range in
+    Normalize.check annotation;
+    check_ruby_runs ~first ~last ruby_kind annotation runs
+  | Construct.Reference_mark { annotation } | Construct.Script { annotation; _ } ->
+    Normalize.check annotation
+  | Construct.Emphasis_dots _ | Construct.Tate_chu_yoko | Construct.Warichu
+  | Construct.Formula | Construct.Furiwake _ | Construct.Jidori _ -> ()
+
+let check_ruby_base (text : Model.shaped_text) (kind : Construct.ruby_kind)
+    (run : Construct.ruby_run) : unit =
+  let first, last = run.Construct.run_base in
+  if not (cluster_boundary text first && cluster_boundary text last) then
+    fail "input.ruby-run-splits-cluster: ruby base runs must end at shaped-cluster boundaries";
+  if kind = Construct.Mono
+     && not (Array.exists
+               (fun (cluster : Model.cluster) -> cluster.Model.first = first && cluster.Model.last = last)
+               text.Model.clusters)
+  then fail "input.mono-ruby-run-shape: each mono-ruby run must cover exactly one shaped base cluster"
 
 let check_constructs (text : Model.shaped_text) (constructs : Construct.t array) : unit =
+  Array.iter check_annotation constructs;
   let length = String.length text.Model.source in
   Array.iteri
     (fun ordinal (construct : Construct.t) ->
@@ -178,12 +177,9 @@ let check_constructs (text : Model.shaped_text) (constructs : Construct.t array)
         if line_gap < 0 then fail "construct %d has a line gap of %d" ordinal line_gap
       | Construct.Jidori { cells } ->
         if cells < 1 then fail "construct %d fits into %d cells" ordinal cells
-      | Construct.Ruby { annotation; ruby_kind; runs } ->
-        Normalize.check annotation;
-        check_ruby_runs text ordinal ~first ~last ruby_kind annotation runs
-      | Construct.Reference_mark { annotation } | Construct.Script { annotation; _ } ->
-        Normalize.check annotation
-      | Construct.Emphasis_dots _ | Construct.Tate_chu_yoko | Construct.Warichu
+      | Construct.Ruby { ruby_kind; runs; _ } -> List.iter (check_ruby_base text ruby_kind) runs
+      | Construct.Reference_mark _ | Construct.Script _ | Construct.Emphasis_dots _
+      | Construct.Tate_chu_yoko | Construct.Warichu
       | Construct.Formula ->
         ()))
     constructs;

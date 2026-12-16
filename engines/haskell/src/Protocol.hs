@@ -2183,10 +2183,30 @@ validateShaped text = do
       let piece = preparedSlice source (clusterRange one)
       ensure (clusterKeyAdmitted (fromMaybe (shapedFrame text) (clusterFrame one)) (toInteger (Text.length piece)) (Map.member piece listings)) "input.cluster-covers-multiple-keys: a non-proportional shaped cluster may cover only one Appendix A key"
 
+validateAnnotation :: Construct -> Either String ()
+validateAnnotation (Ruby (Range first limit) kind reading runs) = do
+  validateShaped reading
+  ensure (not (null runs)) "input.ruby-without-runs: ruby must contain at least one base-to-annotation run"
+  ensure (kind /= Group || length runs == 1) "input.group-ruby-run-count: group ruby has exactly one run"
+  finish <- foldM advance (first,0) runs
+  ensure (finish == (limit,extent)) "input.incomplete-ruby-runs: ruby runs must cover both base and annotation completely"
+  where
+    extent = sum (map utf8Width (Text.unpack (shapedSource reading)))
+    edges = boundaries reading
+    advance (baseCursor,markCursor) (RubyRun (Range a b) (Range c e)) = do
+      ensure (a == baseCursor && a < b && b <= limit) "input.invalid-ruby-base-run: ruby base runs must partition the declared base in source order"
+      ensure (c == markCursor && c < e && e <= extent && c `elem` edges && e `elem` edges)
+        "input.invalid-ruby-annotation-run: ruby annotation runs must partition the shaped annotation"
+      pure (b,e)
+validateAnnotation (Script _ mark _) = validateShaped mark
+validateAnnotation (ReferenceMark _ mark) = validateShaped mark
+validateAnnotation _ = pure ()
+
 validateRequest :: Request -> Either String ()
 validateRequest request = do
   validateShaped text
   ensure (requestFirstLineIndent request < requestLineExtent request) "First-line indent must be smaller than line extent."
+  mapM_ validateAnnotation (requestConstructs request)
   mapM_ validateConstruct (requestConstructs request)
   ensure (all uncrossed [(constructRange left, constructRange right) | left : rest <- tails (requestConstructs request), right <- rest])
     "input.crossing-constructs: inline construct ranges may nest or be disjoint, but may not cross"
@@ -2206,11 +2226,7 @@ validateRequest request = do
     tabOffsets = [rangeStart r | one <- shapedClusters text,let r=clusterRange one,preparedSlice source r == Text.singleton '\t',not (offLineAt request (rangeStart r))]
     mandatoryEdges = 0 : sort [breakOffset b | b <- requestBreaks request, breakKind b == Mandatory, breakOffset b > 0]
     mandatorySpans = zip mandatoryEdges (drop 1 mandatoryEdges ++ [sum (map utf8Width (Text.unpack (shapedSource text)))])
-    within allowed (Range start end) = ensure (start < end && start `elem` allowed && end `elem` allowed) "Range must have nonempty shaped-cluster coverage."
     uncrossed (Range a b, Range c d) = not ((a < c && c < b && b < d) || (c < a && a < d && d < b))
-    covers (Range start end) ranges = and (zipWith (\previous r -> previous == rangeStart r) (start : map rangeEnd ranges) ranges) && case reverse ranges of
-      [] -> start == end
-      lastRange : _ -> rangeEnd lastRange == end
     validateFuriwake (Furiwake r columns _) = do
       let inside o = rangeStart r < o && o < rangeEnd r
       ensure (columns <= 1 + length (filter inside edges)) "input.furiwake-empty-subline: every furiwake subline must contain at least one shaped cluster"
@@ -2220,18 +2236,14 @@ validateRequest request = do
       let r = constructRange value
       ensure (rangeStart r `elem` edges && rangeEnd r `elem` edges) "input.construct-splits-cluster: construct endpoints must be shaped-cluster boundaries"
       case value of
-        Ruby _ kind ruby runs -> do
-          validateShaped ruby
-          ensure (not (null runs)) "Ruby requires runs."
-          mapM_ (\run -> within (filter (\edge -> rangeStart r <= edge && edge <= rangeEnd r) edges) (rubyBase run) >> within (boundaries ruby) (rubyAnnotation run)) runs
-          ensure (covers r (map rubyBase runs) && covers (Range 0 (sum (map utf8Width (Text.unpack (shapedSource ruby))))) (map rubyAnnotation runs)) "Ruby runs must cover base and annotation in order."
-          case kind of
-            Group -> ensure (length runs == 1) "Group ruby requires one run."
-            Mono -> ensure (all (\run -> rubyBase run `elem` map clusterRange (shapedClusters text)) runs) "Mono ruby requires one base cluster per run."
-            Jukugo -> pure ()
-        Script _ mark _ -> validateShaped mark
-        ReferenceMark _ mark -> validateShaped mark
+        Ruby _ kind _ runs -> mapM_ (validateBase kind) runs
         _ -> pure ()
+    validateBase kind run = do
+      let base = rubyBase run
+      ensure (rangeStart base `elem` edges && rangeEnd base `elem` edges)
+        "input.ruby-run-splits-cluster: ruby base runs must end at shaped-cluster boundaries"
+      ensure (kind /= Mono || base `elem` map clusterRange (shapedClusters text))
+        "input.mono-ruby-run-shape: each mono-ruby run must cover exactly one shaped base cluster"
 
 encodeResponse :: String -> Response -> String
 encodeResponse identifier response = encodeEnvelope "jlreq.conformance/1" identifier (responseJson response)

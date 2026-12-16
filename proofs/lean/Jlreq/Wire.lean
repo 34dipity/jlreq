@@ -10828,4 +10828,261 @@ private theorem layout_edge_witness :
 private theorem measured_pair_edges :
     haskellLayoutEdges [(741,745)] [['˥'],['˩']] [2,4] = [0,4] := by decide +kernel
 
+/-- The renderer preserves the distinct diagnostics from ruby construction and base validation. -/
+def rubyMessage : Nat → String
+  | 0 => "input.ruby-without-runs: ruby must contain at least one base-to-annotation run"
+  | 1 => "input.group-ruby-run-count: group ruby has exactly one run"
+  | 2 => "input.invalid-ruby-base-run: ruby base runs must partition the declared base in source order"
+  | 3 => "input.invalid-ruby-annotation-run: ruby annotation runs must partition the shaped annotation"
+  | 4 => "input.incomplete-ruby-runs: ruby runs must cover both base and annotation completely"
+  | 5 => "input.ruby-run-splits-cluster: ruby base runs must end at shaped-cluster boundaries"
+  | _ => "input.mono-ruby-run-shape: each mono-ruby run must cover exactly one shaped base cluster"
+
+/-- A cursor records the next uncovered byte of each string. -/
+def rubyAdvance (reader : SavedReader) (limit extent : Nat) (readingEdge : Nat → Bool)
+    (cursor : Nat × Nat) (run : (Nat × Nat) × (Nat × Nat)) : Except String (Nat × Nat) :=
+  match reader with
+  | .rust | .ocaml =>
+    if run.1.1 ≠ cursor.1 ∨ run.1.2 > limit ∨ run.1.1 ≥ run.1.2 then .error (rubyMessage 2)
+    else if run.2.1 ≠ cursor.2 ∨ run.2.2 > extent ∨ run.2.1 ≥ run.2.2 ∨
+        !readingEdge run.2.1 ∨ !readingEdge run.2.2 then .error (rubyMessage 3)
+    else .ok (run.1.2,run.2.2)
+  | .haskell | .racket | .spec =>
+    if run.1.1 = cursor.1 ∧ run.1.1 < run.1.2 ∧ run.1.2 ≤ limit then
+      if run.2.1 = cursor.2 ∧ run.2.1 < run.2.2 ∧ run.2.2 ≤ extent ∧
+          readingEdge run.2.1 ∧ readingEdge run.2.2 then .ok (run.1.2,run.2.2)
+      else .error (rubyMessage 3)
+    else .error (rubyMessage 2)
+
+/-- Check both sides in order and advance only after both have succeeded. -/
+theorem ruby_advance (reader : SavedReader) (limit extent : Nat) (readingEdge : Nat → Bool)
+    (cursor : Nat × Nat) (run : (Nat × Nat) × (Nat × Nat)) :
+    rubyAdvance reader limit extent readingEdge cursor run = rubyAdvance .spec limit extent readingEdge cursor run := by
+  cases reader <;> try rfl
+  all_goals simp only [rubyAdvance,Bool.not_eq_true'] <;> grind
+
+/-- The first bad base takes precedence even when the annotation also has a gap. -/
+private theorem ruby_advance_witness :
+    rubyAdvance .rust 2 2 (fun _ => true) (0,0) ((1,2),(1,2)) =
+      rubyAdvance .spec 2 2 (fun _ => true) (0,0) ((1,2),(1,2)) :=
+  ruby_advance .rust _ _ _ _ _
+
+/-- The specification walks the remaining list from the current pair of cursors. -/
+def rubyWalk (limit extent : Nat) (readingEdge : Nat → Bool) :
+    Nat × Nat → List ((Nat × Nat) × (Nat × Nat)) → Except String (Nat × Nat)
+  | pos,[] => .ok pos
+  | pos,run :: rest =>
+    match rubyAdvance .spec limit extent readingEdge pos run with
+    | .error reason => .error reason
+    | .ok next => rubyWalk limit extent readingEdge next rest
+
+/-- A fold with early exit has the same first failure and final cursor as recursive consumption. -/
+theorem ruby_walk (reader : SavedReader) (limit extent : Nat) (readingEdge : Nat → Bool)
+    (cursor : Nat × Nat) (runs : List ((Nat × Nat) × (Nat × Nat))) :
+    runs.foldlM (rubyAdvance reader limit extent readingEdge) cursor =
+      rubyWalk limit extent readingEdge cursor runs := by
+  induction runs generalizing cursor with
+  | nil => rfl
+  | cons run rest ih =>
+    rw [List.foldlM_cons,rubyWalk,ruby_advance reader]
+    cases rubyAdvance .spec limit extent readingEdge cursor run with
+    | error => rfl
+    | ok next => exact ih next
+
+/-- A valid first run exposes the gap before the second annotation. -/
+private theorem ruby_walk_witness :
+    [((0,1),(0,1)),((1,2),(2,3))].foldlM (rubyAdvance .haskell 2 3 (fun _ => true)) (0,0) =
+      rubyWalk 2 3 (fun _ => true) (0,0) [((0,1),(0,1)),((1,2),(2,3))] :=
+  ruby_walk .haskell _ _ _ _ _
+
+/-- Complete coverage requires both independent cursors to have reached their own limit. -/
+def rubyAssociations (reader : SavedReader) (group : Bool) (first limit extent : Nat)
+    (readingEdge : Nat → Bool) (runs : List ((Nat × Nat) × (Nat × Nat))) : Option String :=
+  if runs.isEmpty then some (rubyMessage 0)
+  else if group && runs.length != 1 then some (rubyMessage 1)
+  else
+    let finish := match reader with
+      | .spec => rubyWalk limit extent readingEdge (first,0) runs
+      | other => runs.foldlM (rubyAdvance other limit extent readingEdge) (first,0)
+    match finish with
+    | .error reason => some reason
+    | .ok cursor => if cursor = (limit,extent) then none else some (rubyMessage 4)
+
+/-- Counts precede the first broken association, which in turn precedes the final endpoint checks. -/
+theorem ruby_associations (reader : SavedReader) (group : Bool) (first limit extent : Nat)
+    (readingEdge : Nat → Bool) (runs : List ((Nat × Nat) × (Nat × Nat))) :
+    rubyAssociations reader group first limit extent readingEdge runs =
+      rubyAssociations .spec group first limit extent readingEdge runs := by
+  cases reader <;> simp only [rubyAssociations,ruby_walk]
+
+/-- A nonzero start on the base leaves the reading cursor at zero. -/
+private theorem ruby_associations_witness :
+    rubyAssociations .ocaml true 1 3 4 (fun n => n == 0 || n == 4) [((1,3),(0,4))] =
+      rubyAssociations .spec true 1 3 4 (fun n => n == 0 || n == 4) [((1,3),(0,4))] :=
+  ruby_associations .ocaml _ _ _ _ _ _
+
+/-- Both count errors, both partitions, incomplete coverage and a valid association have witnesses. -/
+private theorem ruby_association_examples :
+    let check := rubyAssociations .spec true 0 2 2 (fun n => n == 0 || n == 2)
+    check [] = some (rubyMessage 0) ∧
+      check [((1,2),(1,2)),((0,1),(0,1))] = some (rubyMessage 1) ∧
+      check [((1,2),(1,2))] = some (rubyMessage 2) ∧
+      check [((0,1),(0,1))] = some (rubyMessage 3) ∧
+      check [((0,1),(0,2))] = some (rubyMessage 4) ∧
+      check [((0,2),(0,2))] = none := by decide +kernel
+
+/-- A partition is the list of consecutive pairs in its boundary sequence. -/
+private theorem edge_clusters (boundaries : List Nat) (limit cursor : Nat) (spans : List (Nat × Nat))
+    (accepted : clusterCoverage boundaries limit cursor spans = true) :
+    (cursor :: spans.map Prod.snd).zip (spans.map Prod.snd) = spans := by
+  induction spans generalizing cursor with
+  | nil => rfl
+  | cons span rest ih =>
+    obtain ⟨a,b⟩ := span
+    rw [clusterCoverage] at accepted
+    split at accepted
+    · contradiction
+    split at accepted
+    · contradiction
+    split at accepted
+    · contradiction
+    rename_i nonempty fits edges
+    simp at fits
+    have equal : a = cursor := by omega
+    simp only [List.map_cons,List.zip_cons_cons,ih _ accepted,equal]
+
+/-- On distinct offsets, two consecutive ordinals name exactly one pair of neighbors. -/
+private theorem ordinal_adjacent (edges : List Nat) (a b : Nat) (unique : edges.Nodup) :
+    (a,b) ∈ edges.zip edges.tail ↔ b ∈ edges ∧ edges.idxOf b = edges.idxOf a + 1 := by
+  induction edges with
+  | nil => simp
+  | cons x rest ih =>
+    have fresh := (List.nodup_cons.mp unique).1
+    specialize ih (List.nodup_cons.mp unique).2
+    cases rest with
+    | nil => simp [List.idxOf_cons] <;> grind
+    | cons y more =>
+      have skipped : (x,b) ∉ (y :: more).zip more := fun h => fresh (List.of_mem_zip h).1
+      have other : (a,x) ∉ (y :: more).zip more := fun h =>
+        fresh (List.mem_cons_of_mem _ (List.of_mem_zip h).2)
+      by_cases isLast : b = x
+      · subst b
+        have different : x ≠ y := fun h => fresh (List.mem_cons.mpr (Or.inl h))
+        simp [other,different]
+      by_cases isFirst : a = x
+      · subst a
+        simp only [List.tail_cons,List.zip_cons_cons,List.mem_cons,Prod.mk.injEq,skipped,
+          List.idxOf_cons_self,List.idxOf_cons,beq_iff_eq]
+        grind
+      simp only [List.tail_cons,List.zip_cons_cons,List.mem_cons,Prod.mk.injEq,isFirst,false_and,
+        false_or,isLast] at ih ⊢
+      rw [List.idxOf_cons (x := x) (y := b),List.idxOf_cons (x := x) (y := a)]
+      simp [Ne.symm isFirst,Ne.symm isLast]
+      exact ih
+
+/-- The Rust ordinal test and the direct cluster searches used for mono ruby. -/
+def monoBase (reader : SavedReader) (spans : List (Nat × Nat)) (limit : Nat) (base : Nat × Nat) : Bool :=
+  match reader with
+  | .rust =>
+    let edges := spans.map Prod.fst ++ [limit]
+    edges.contains base.1 && edges.contains base.2 && decide (edges.idxOf base.2 - edges.idxOf base.1 = 1)
+  | .ocaml | .racket => spans.any (fun span => span.1 == base.1 && span.2 == base.2)
+  | .haskell | .spec => spans.contains base
+
+/-- An ordinal difference of one requires an exact cluster, even across multi-byte characters. -/
+theorem mono_base (reader : SavedReader) (boundaries : List Nat) (spans : List (Nat × Nat)) (limit : Nat)
+    (base : Nat × Nat) (covered : clusterCoverage boundaries limit 0 spans = true) :
+    monoBase reader spans limit base = decide (base ∈ spans) := by
+  obtain ⟨a,b⟩ := base
+  cases reader
+  case rust =>
+    obtain ⟨edges,sorted⟩ := cluster_edges _ _ _ _ covered
+    have distinct : (0 :: spans.map Prod.snd).Nodup := sorted.imp (fun h => Nat.ne_of_lt h)
+    have steps := ordinal_adjacent _ a b distinct
+    have adjacent := edge_clusters _ _ _ _ covered
+    rw [List.tail_cons,adjacent] at steps
+    apply Bool.eq_iff_iff.mpr
+    simp only [monoBase,← edges,Bool.and_eq_true,List.contains_iff_mem,decide_eq_true_eq]
+    constructor
+    · rintro ⟨⟨_,present⟩,diff⟩
+      exact steps.mpr ⟨present,by omega⟩
+    · intro found
+      have h := steps.mp found
+      rw [← adjacent] at found
+      exact ⟨⟨(List.of_mem_zip found).1,h.1⟩,by omega⟩
+  all_goals simp [monoBase] <;> grind
+
+/-- One run covering both shaped clusters fails the mono check. -/
+private theorem mono_base_witness :
+    monoBase .rust [(0,2),(2,5)] 5 (0,5) = decide ((0,5) ∈ ([(0,2),(2,5)] : List (Nat × Nat))) :=
+  mono_base .rust [0,2,5] _ _ _ (by decide)
+
+/-- The paragraph builder checks each base in order, applying the mono rule only after the edge test. -/
+def rubyBaseError (reader : SavedReader) (mono : Bool) (baseEdge : Nat → Bool)
+    (spans : List (Nat × Nat)) (limit : Nat) (run : (Nat × Nat) × (Nat × Nat)) : Option String :=
+  if !(baseEdge run.1.1 && baseEdge run.1.2) then some (rubyMessage 5)
+  else if mono && !monoBase reader spans limit run.1 then some (rubyMessage 6)
+  else none
+
+/-- The complete run list reports the same first base error, including a later invalid cluster split. -/
+theorem ruby_bases (reader : SavedReader) (mono : Bool) (baseEdge : Nat → Bool)
+    (boundaries : List Nat) (spans : List (Nat × Nat)) (limit : Nat) (runs : List ((Nat × Nat) × (Nat × Nat)))
+    (covered : clusterCoverage boundaries limit 0 spans = true) :
+    runs.findSome? (rubyBaseError reader mono baseEdge spans limit) =
+      runs.findSome? (rubyBaseError .spec mono baseEdge spans limit) := by
+  have same : rubyBaseError reader mono baseEdge spans limit =
+      rubyBaseError .spec mono baseEdge spans limit := by
+    funext run
+    simp only [rubyBaseError,mono_base reader _ _ _ _ covered,mono_base .spec _ _ _ _ covered]
+  rw [same]
+
+/-- The first base is a single cluster, while the second base spans two. -/
+private theorem ruby_bases_witness :
+    [((0,1),(0,1)),((1,3),(1,2))].findSome? (rubyBaseError .rust true (fun _ => true) [(0,1),(1,2),(2,3)] 3) =
+      [((0,1),(0,1)),((1,3),(1,2))].findSome? (rubyBaseError .spec true (fun _ => true) [(0,1),(1,2),(2,3)] 3) :=
+  ruby_bases .rust _ _ [0,1,2,3] _ _ _ (by decide)
+
+/-- Compose the reader for one ruby association with its paragraph check.
+The caller has already checked the declared endpoints and the annotation's measured fields. -/
+def checkedRuby (reader : SavedReader) (keys : List (Nat × Nat)) (group mono : Bool)
+    (source reading : List (List Char)) (body marks : List (Nat × Nat)) (size extent : Nat)
+    (base : Nat × Nat) (runs : List ((Nat × Nat) × (Nat × Nat))) : Option String :=
+  let baseEdge := layoutEdge reader keys source body size
+  let markEdge := layoutEdge reader keys reading marks extent
+  match rubyAssociations reader group base.1 base.2 extent markEdge runs with
+  | some reason => some reason
+  | none =>
+    if !(baseEdge base.1 && baseEdge base.2) then some "input.construct-splits-cluster: construct endpoints must be shaped-cluster boundaries"
+    else runs.findSome? (rubyBaseError reader mono baseEdge body size)
+
+/-- Both ordered partitions suffice to carry through the pair restrictions and the mono test. -/
+theorem checked_ruby (reader : SavedReader) (keys : List (Nat × Nat)) (group mono : Bool)
+    (source reading : List (List Char)) (body marks : List (Nat × Nat)) (size extent : Nat)
+    (base : Nat × Nat) (runs : List ((Nat × Nat) × (Nat × Nat))) (bodyEdges markEdges : List Nat)
+    (text : clusterCoverage bodyEdges size 0 body = true) (annotation : clusterCoverage markEdges extent 0 marks = true)
+    (slices : body.length = source.length) (pieces : marks.length = reading.length) :
+    checkedRuby reader keys group mono source reading body marks size extent base runs =
+      checkedRuby .spec keys group mono source reading body marks size extent base runs := by
+  have starts : layoutEdge reader keys source body size = layoutEdge .spec keys source body size :=
+    funext (fun byte => layout_edge reader keys source _ _ _ byte text slices)
+  have ends : layoutEdge reader keys reading marks extent = layoutEdge .spec keys reading marks extent :=
+    funext (fun byte => layout_edge reader keys reading _ _ _ byte annotation pieces)
+  simp only [checkedRuby,starts,ends,ruby_associations reader,ruby_bases reader _ _ _ _ _ _ text]
+
+/-- Separate measurements of one key allow the association to cover the full pair. -/
+private theorem checked_ruby_witness :
+    checkedRuby .haskell [(741,745)] true false [['˥'],['˩']] [['a']] [(0,2),(2,4)] [(0,1)] 4 1
+      (0,4) [((0,4),(0,1))] =
+    checkedRuby .spec [(741,745)] true false [['˥'],['˩']] [['a']] [(0,2),(2,4)] [(0,1)] 4 1
+      (0,4) [((0,4),(0,1))] :=
+  checked_ruby .haskell _ _ _ _ _ _ _ _ _ _ _ [0,2,4] [0,1] (by decide) (by decide) rfl rfl
+
+/-- Every association is checked before testing the first base for a split shaped cluster. -/
+private theorem association_precedence :
+    let check := checkedRuby .spec [] false true [['a','b']] [['c'],['d']] [(0,2)] [(0,1),(1,2)] 2 2 (0,2)
+    check [((0,1),(0,1)),((1,2),(0,2))] = some (rubyMessage 3) ∧
+      check [((0,1),(0,1)),((1,2),(1,2))] = some (rubyMessage 5) ∧
+      checkedRuby .spec [] false true [['a'],['b']] [['c']] [(0,1),(1,2)] [(0,1)] 2 1 (0,2) [((0,2),(0,1))] =
+        some (rubyMessage 6) := by decide +kernel
+
 end Jlreq.Wire

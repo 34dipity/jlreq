@@ -96,8 +96,14 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
     ]
 }
 
-const fn request_bindings() -> &'static [(&'static str, &'static str)] {
+const fn measured_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("ruby_advance", "parse_construct"),
+        ("ruby_walk", "parse_construct"),
+        ("ruby_associations", "parse_construct"),
+        ("mono_base", "cluster_span"),
+        ("ruby_bases", "validate_construct"),
+        ("checked_ruby", "parse_construct"),
         ("cluster_edges", "cluster_boundary"),
         ("pair_neighbors", "splits_appendix_pair"),
         ("pair_flag", "splits_appendix_pair"),
@@ -119,6 +125,11 @@ const fn request_bindings() -> &'static [(&'static str, &'static str)] {
         ("measured_pairs", "run_stream"),
         ("measured_independence", "run_stream"),
         ("measured_error_pairs", "run_stream"),
+    ]
+}
+
+const fn request_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
         ("string_length", "parse_json"),
         ("bounded_json", "parse_json"),
         ("field_domain", "request_header"),
@@ -279,6 +290,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .iter()
         .chain(reader_bindings())
         .chain(saved_response_bindings())
+        .chain(measured_bindings())
         .chain(request_bindings())
     {
         let name = format!("Jlreq.Wire.{suffix}");
@@ -3599,6 +3611,19 @@ const EDGE_CHECK: &str = r"impl ShapedText {
                 .is_ok();
         shaped_boundary && !splits_appendix_pair(&self.source, at)
     }
+
+    pub(crate) fn cluster_ordinal(&self, at: usize) -> Option<usize> {
+        if at == self.source.len() {
+            return Some(self.clusters.len());
+        }
+        match self
+            .clusters
+            .binary_search_by_key(&at, |cluster| cluster.range().start)
+        {
+            Ok(ordinal) => Some(ordinal),
+            Err(_) => None,
+        }
+    }
 }
 
 fn splits_appendix_pair(source: &str, at: usize) -> bool {
@@ -3640,7 +3665,305 @@ def layoutEdge (reader : SavedReader) (keys : List (Nat × Nat)) (pieces : List 
   | .rust => (atByte == 0 || atByte == limit || starts.contains atByte) && !paired
   | .spec => (0 :: ends).contains atByte && !paired";
 
+const RUBY_ASSOCIATIONS: &str = r#"impl RubyRun {
+    #[must_use]
+    pub const fn new(base: Range<usize>, annotation: Range<usize>) -> Self {
+        Self { base, annotation }
+    }
+
+    #[must_use]
+    pub fn base(&self) -> Range<usize> {
+        self.base.clone()
+    }
+
+    #[must_use]
+    pub fn annotation(&self) -> Range<usize> {
+        self.annotation.clone()
+    }
+}
+
+impl Ruby {
+    pub fn new<I>(
+        kind: RubyKind,
+        base: Range<usize>,
+        annotation: ShapedText,
+        runs: I,
+    ) -> Result<Self, InputError>
+    where
+        I: IntoIterator<Item = RubyRun>,
+    {
+        if base.start >= base.end {
+            return Err(InputError::new(
+                InputErrorCode::EmptyConstruct,
+                Some(base),
+                "ruby must cover a non-empty base range",
+            ));
+        }
+        let runs: Vec<_> = runs.into_iter().collect();
+        if runs.is_empty() {
+            return Err(InputError::new(
+                InputErrorCode::RubyWithoutRuns,
+                Some(base),
+                "ruby must contain at least one base-to-annotation run",
+            ));
+        }
+        if kind == RubyKind::Group && runs.len() != 1 {
+            return Err(InputError::new(
+                InputErrorCode::GroupRubyRunCount,
+                Some(base),
+                "group ruby has exactly one run",
+            ));
+        }
+
+        let mut base_cursor = base.start;
+        let mut annotation_cursor = 0;
+        for run in &runs {
+            if run.base.start != base_cursor
+                || run.base.end > base.end
+                || run.base.start >= run.base.end
+            {
+                return Err(InputError::new(
+                    InputErrorCode::InvalidRubyBaseRun,
+                    Some(run.base.clone()),
+                    "ruby base runs must partition the declared base in source order",
+                ));
+            }
+            if run.annotation.start != annotation_cursor
+                || run.annotation.end > annotation.source().len()
+                || run.annotation.start >= run.annotation.end
+                || !annotation.cluster_boundary(run.annotation.start)
+                || !annotation.cluster_boundary(run.annotation.end)
+            {
+                return Err(InputError::new(
+                    InputErrorCode::InvalidRubyAnnotationRun,
+                    Some(run.annotation.clone()),
+                    "ruby annotation runs must partition the shaped annotation",
+                ));
+            }
+            base_cursor = run.base.end;
+            annotation_cursor = run.annotation.end;
+        }
+        if base_cursor != base.end || annotation_cursor != annotation.source().len() {
+            return Err(InputError::new(
+                InputErrorCode::IncompleteRubyRuns,
+                Some(base),
+                "ruby runs must cover both base and annotation completely",
+            ));
+        }
+        Ok(Self {
+            kind,
+            base,
+            annotation,
+            runs,
+        })
+    }
+
+    #[must_use]
+    pub const fn kind(&self) -> RubyKind {
+        self.kind
+    }
+
+    #[must_use]
+    pub fn base(&self) -> Range<usize> {
+        self.base.clone()
+    }
+
+    #[must_use]
+    pub const fn annotation(&self) -> &ShapedText {
+        &self.annotation
+    }
+
+    #[must_use]
+    pub fn runs(&self) -> &[RubyRun] {
+        &self.runs
+    }
+}
+
+impl Construct {
+    #[must_use]
+    pub const fn ruby(ruby: Ruby) -> Self {
+        Self {
+            kind: ConstructKind::Ruby(ruby),
+        }
+    }
+
+    #[must_use]
+    pub fn range(&self) -> Range<usize> {
+        match &self.kind {
+            ConstructKind::Ruby(ruby) => ruby.base(),
+            ConstructKind::TateChuYoko(range)
+            | ConstructKind::Warichu(range)
+            | ConstructKind::Formula(range)
+            | ConstructKind::Emphasis { range, .. }
+            | ConstructKind::Furiwake { range, .. }
+            | ConstructKind::Jidori { range, .. }
+            | ConstructKind::ReferenceMark { range, .. }
+            | ConstructKind::Script { range, .. } => range.clone(),
+        }
+    }
+
+    pub(crate) const fn structure(&self) -> &ConstructKind {
+        &self.kind
+    }
+}"#;
+
+const INPUT_MESSAGES: &str = r#"impl InputErrorCode {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::EmptyConstruct => "input.empty-construct",
+            Self::GroupRubyRunCount => "input.group-ruby-run-count",
+            Self::IncompleteRubyRuns => "input.incomplete-ruby-runs",
+            Self::InvalidRubyAnnotationRun => "input.invalid-ruby-annotation-run",
+            Self::InvalidRubyBaseRun => "input.invalid-ruby-base-run",
+            Self::RubyWithoutRuns => "input.ruby-without-runs",
+            Self::InvalidSize => "input.invalid-size",
+            Self::ClusterCoversMultipleKeys => "input.cluster-covers-multiple-keys",
+            Self::ClusterOutOfRange => "input.cluster-out-of-range",
+            Self::InvalidUtf8Boundary => "input.invalid-utf8-boundary",
+            Self::NegativeAdvance => "input.negative-advance",
+            Self::OverlappingClusters => "input.overlapping-clusters",
+            Self::UncoveredText => "input.uncovered-text",
+            Self::BreakInsideConstruct => "input.break-inside-construct",
+            Self::BreakSplitsCluster => "input.break-splits-cluster",
+            Self::ConstructOutOfRange => "input.construct-out-of-range",
+            Self::ConstructSplitsCluster => "input.construct-splits-cluster",
+            Self::CrossingConstructs => "input.crossing-constructs",
+            Self::DuplicateBreak => "input.duplicate-break",
+            Self::DuplicateTabStop => "input.duplicate-tab-stop",
+            Self::FuriwakeEmptySubline => "input.furiwake-empty-subline",
+            Self::FuriwakeSplitCount => "input.furiwake-split-count",
+            Self::InsufficientTabStops => "input.insufficient-tab-stops",
+            Self::InvalidFuriwakeColumns => "input.invalid-furiwake-columns",
+            Self::InvalidFuriwakeLineGap => "input.invalid-furiwake-line-gap",
+            Self::InvalidIndent => "input.invalid-indent",
+            Self::InvalidJidoriCells => "input.invalid-jidori-cells",
+            Self::InvalidLineExtent => "input.invalid-line-extent",
+            Self::InvalidTabStop => "input.invalid-tab-stop",
+            Self::MonoRubyRunShape => "input.mono-ruby-run-shape",
+            Self::RubyRunSplitsCluster => "input.ruby-run-splits-cluster",
+            Self::TabStopOutsideLine => "input.tab-stop-outside-line",
+            Self::InvalidRegionCount => "input.invalid-region-count",
+            Self::InvalidRegionExtent => "input.invalid-region-extent",
+            Self::InvalidRegionGap => "input.invalid-region-gap",
+        }
+    }
+}
+
+impl core::fmt::Display for InputErrorCode {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl InputError {
+    pub(crate) const fn new(
+        code: InputErrorCode,
+        range: Option<Range<usize>>,
+        message: &'static str,
+    ) -> Self {
+        Self {
+            code,
+            range,
+            message,
+        }
+    }
+
+    #[must_use]
+    pub const fn code(&self) -> InputErrorCode {
+        self.code
+    }
+
+    #[must_use]
+    pub fn range(&self) -> Option<Range<usize>> {
+        self.range.clone()
+    }
+
+    #[must_use]
+    pub const fn message(&self) -> &'static str {
+        self.message
+    }
+}"#;
+
+const RUBY_CHECKS: &str = r#"def rubyMessage : Nat → String
+  | 0 => "input.ruby-without-runs: ruby must contain at least one base-to-annotation run"
+  | 1 => "input.group-ruby-run-count: group ruby has exactly one run"
+  | 2 => "input.invalid-ruby-base-run: ruby base runs must partition the declared base in source order"
+  | 3 => "input.invalid-ruby-annotation-run: ruby annotation runs must partition the shaped annotation"
+  | 4 => "input.incomplete-ruby-runs: ruby runs must cover both base and annotation completely"
+  | 5 => "input.ruby-run-splits-cluster: ruby base runs must end at shaped-cluster boundaries"
+  | _ => "input.mono-ruby-run-shape: each mono-ruby run must cover exactly one shaped base cluster"
+
+def rubyAdvance (reader : SavedReader) (limit extent : Nat) (readingEdge : Nat → Bool)
+    (cursor : Nat × Nat) (run : (Nat × Nat) × (Nat × Nat)) : Except String (Nat × Nat) :=
+  match reader with
+  | .rust | .ocaml =>
+    if run.1.1 ≠ cursor.1 ∨ run.1.2 > limit ∨ run.1.1 ≥ run.1.2 then .error (rubyMessage 2)
+    else if run.2.1 ≠ cursor.2 ∨ run.2.2 > extent ∨ run.2.1 ≥ run.2.2 ∨
+        !readingEdge run.2.1 ∨ !readingEdge run.2.2 then .error (rubyMessage 3)
+    else .ok (run.1.2,run.2.2)
+  | .haskell | .racket | .spec =>
+    if run.1.1 = cursor.1 ∧ run.1.1 < run.1.2 ∧ run.1.2 ≤ limit then
+      if run.2.1 = cursor.2 ∧ run.2.1 < run.2.2 ∧ run.2.2 ≤ extent ∧
+          readingEdge run.2.1 ∧ readingEdge run.2.2 then .ok (run.1.2,run.2.2)
+      else .error (rubyMessage 3)
+    else .error (rubyMessage 2)
+
+def rubyWalk (limit extent : Nat) (readingEdge : Nat → Bool) :
+    Nat × Nat → List ((Nat × Nat) × (Nat × Nat)) → Except String (Nat × Nat)
+  | pos,[] => .ok pos
+  | pos,run :: rest =>
+    match rubyAdvance .spec limit extent readingEdge pos run with
+    | .error reason => .error reason
+    | .ok next => rubyWalk limit extent readingEdge next rest
+
+def rubyAssociations (reader : SavedReader) (group : Bool) (first limit extent : Nat)
+    (readingEdge : Nat → Bool) (runs : List ((Nat × Nat) × (Nat × Nat))) : Option String :=
+  if runs.isEmpty then some (rubyMessage 0)
+  else if group && runs.length != 1 then some (rubyMessage 1)
+  else
+    let finish := match reader with
+      | .spec => rubyWalk limit extent readingEdge (first,0) runs
+      | other => runs.foldlM (rubyAdvance other limit extent readingEdge) (first,0)
+    match finish with
+    | .error reason => some reason
+    | .ok cursor => if cursor = (limit,extent) then none else some (rubyMessage 4)
+
+def monoBase (reader : SavedReader) (spans : List (Nat × Nat)) (limit : Nat) (base : Nat × Nat) : Bool :=
+  match reader with
+  | .rust =>
+    let edges := spans.map Prod.fst ++ [limit]
+    edges.contains base.1 && edges.contains base.2 && decide (edges.idxOf base.2 - edges.idxOf base.1 = 1)
+  | .ocaml | .racket => spans.any (fun span => span.1 == base.1 && span.2 == base.2)
+  | .haskell | .spec => spans.contains base
+
+def rubyBaseError (reader : SavedReader) (mono : Bool) (baseEdge : Nat → Bool)
+    (spans : List (Nat × Nat)) (limit : Nat) (run : (Nat × Nat) × (Nat × Nat)) : Option String :=
+  if !(baseEdge run.1.1 && baseEdge run.1.2) then some (rubyMessage 5)
+  else if mono && !monoBase reader spans limit run.1 then some (rubyMessage 6)
+  else none
+
+def checkedRuby (reader : SavedReader) (keys : List (Nat × Nat)) (group mono : Bool)
+    (source reading : List (List Char)) (body marks : List (Nat × Nat)) (size extent : Nat)
+    (base : Nat × Nat) (runs : List ((Nat × Nat) × (Nat × Nat))) : Option String :=
+  let baseEdge := layoutEdge reader keys source body size
+  let markEdge := layoutEdge reader keys reading marks extent
+  match rubyAssociations reader group base.1 base.2 extent markEdge runs with
+  | some reason => some reason
+  | none =>
+    if !(baseEdge base.1 && baseEdge base.2) then some "input.construct-splits-cluster: construct endpoints must be shaped-cluster boundaries"
+    else runs.findSome? (rubyBaseError reader mono baseEdge body size)"#;
+
 fn paragraph(tree: &Tree, model: &Definitions) -> Result<(), Error> {
+    primitives(
+        required(tree, "crates/jlreq-core/src/construct.rs")?,
+        RUBY_ASSOCIATIONS,
+    )?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/model.rs")?,
+        INPUT_MESSAGES,
+    )?;
+    model.check(RUBY_CHECKS)?;
     primitives(
         required(tree, "crates/jlreq-core/src/normalize.rs")?,
         EDGE_CHECK,
@@ -3682,7 +4005,14 @@ def paragraphDecision (constructs breaks splits generated : Bool) (measure : Nat
   else if !stopsLeft positions.length positions.length items then .error 6
   else .ok refusal";
 
-const BUILDER: &str = r#"impl ParagraphBuilder {
+const BUILDER: &str = r#"fn cluster_span(text: &ShapedText, range: &core::ops::Range<usize>) -> Option<(usize, usize)> {
+    Some((
+        text.cluster_ordinal(range.start)?,
+        text.cluster_ordinal(range.end)?,
+    ))
+}
+
+impl ParagraphBuilder {
     pub fn build(mut self) -> Result<Paragraph, InputError> {
         if !self.line_extent.is_positive() {
             return Err(InputError::new(
@@ -4055,7 +4385,11 @@ const fn mirrored_attachment_block(paragraph: &Paragraph, line: &Line) -> BlockO
     }
 }";
 
-const SCRIPT_INPUT: &str = r#"/// Read a request into the paragraph and style it states, or say why it is answered with no layout.
+const SCRIPT_INPUT: &str = r#"fn render_input_error(error: &jlreq_core::InputError) -> String {
+    format!("{}: {}", error.code(), error.message())
+}
+
+/// Read a request into the paragraph and style it states, or say why it is answered with no layout.
 ///
 /// The paragraph is built last, after the style is read, so a request whose style is invalid is invalid whatever else it states, and the builder's own refusal of a break inside a construct comes after every other check it makes.
 pub(crate) fn parse_request(value: &Value) -> Result<(Paragraph, Style), Unanswered> {
