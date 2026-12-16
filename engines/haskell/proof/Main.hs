@@ -802,6 +802,164 @@ tableDispatch refuse [(blocked,bad),(done,ok)] | emptyListPattern done = do
     _ -> Left "unexpected table tail"
 tableDispatch _ _ = Left "missing table refusal alternatives"
 
+-- | The map key is the input ordinal.
+-- The first two fields of the stored value supply the source and role at that index.
+pageSourceMap :: HsGroup GhcRn -> HsLocalBinds GhcRn -> ReadTerm -> Either String ReadTerm
+pageSourceMap group local paragraphs = do
+  prepare <- searchName local "prepare"
+  (patterns,rhs) <- searchLocal group prepare
+  prepared <- unguarded rhs
+  case (patterns,stripExpression (unLoc prepared)) of
+    ([L _ (TuplePat _ [_,title,request] Boxed)],HsLet _ _ record) -> do
+      fields <- tupleExpressions record
+      case fields of
+        [first,second,_,_,_,_,_] -> do
+          input <- pageVariable request
+          role <- pageVariable title
+          expectRead "prepared page source" first input
+          expectRead "prepared page role" second role
+        _ -> Left "unexpected prepared page fields"
+    _ -> Left "missing page source preparation"
+  (source,args,body) <- documentHelper local "sources"
+  unless (null args) (Left "unexpected page source arguments")
+  let inputs = Primitive "GHC.Internal.Base.map" [variable prepare,paragraphs]
+      indexed = Primitive "GHC.Internal.List.zip" [Indices (Decimal "0"),inputs]
+  expectRead "page source map" body (Primitive "Data.Map.Strict.Internal.fromList" [indexed])
+  pure (variable source)
+
+-- | Only the immediate successor can provide the text for a shared heading.
+followingBody :: ReadTerm -> ReadTerm -> HsLocalBinds GhcRn -> Either String ReadTerm
+followingBody sources index local = do
+  (paired,args,body) <- documentHelper local "paired"
+  unless (null args) (Left "unexpected heading pair arguments")
+  arms <- envelopeCase (Primitive "Data.Map.Internal.lookup" [pagePlus index (Decimal "1"),sources]) body
+  case arms of
+    [(entry,yes),(L _ WildPat {},no)] -> do
+      pair <- constructorField "GHC.Internal.Maybe.Just" entry
+      case unLoc pair of
+        TuplePat _ [req,L _ ConPat {pat_con=role,pat_args=PrefixCon []},
+          L _ WildPat {},L _ WildPat {},L _ WildPat {},L _ WildPat {},L _ WildPat {}] Boxed
+          | qualified (unWithUserRdr (unLoc role)) == "Protocol.BodyText" -> do
+              input <- pageVariable req
+              let end = Primitive "Spacing.sourceEnd" [input]
+              ok <- unguarded yes
+              expectRead "nonempty following paragraph" ok (comparisonTerm ">" [end,Decimal "0"])
+              missing <- unguarded no
+              expectRead "missing following paragraph" missing (readBoolean False)
+              pure (variable paired)
+        _ -> Left "missing ordinary body pattern"
+    _ -> Left "unexpected heading pair cases"
+
+-- | The rejection must precede both advancing at the end and considering any line break.
+headingEdges :: HsGroup GhcRn -> HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> Either String Name
+headingEdges group local title paired = do
+  edges <- searchName local "edges"
+  (params,body) <- searchLocal group edges
+  let shared = protocolTerm "sharesLine" [protocolTerm "asTitle" [title]]
+  case (params,grhssLocalBinds body,NonEmpty.toList (grhssGRHSs body)) of
+    ([],EmptyLocalBinds _,[L _ (GRHS _ [L _ (BodyStmt _ test _ _)] stop),
+                           L _ (GRHS _ [_] _),L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] _)])
+      | refers "GHC.Internal.Base.otherwise" fallback -> do
+          expectRead "shared heading barrier" test (pageBoth shared (pageNot paired))
+          expectRead "blocked page edges" stop emptyListTerm
+          pure edges
+    _ -> Left "unexpected heading guards"
+
+-- | The queue, path map and last failure consumed by the recursive call must all come from the guarded edges.
+headingFold :: (Name,Name) -> ReadTerm -> Name -> HsLocalBinds GhcRn -> LHsExpr GhcRn -> Either String ()
+headingFold (retain,visit) initial edges local next = case local of
+  HsValBinds _ (XValBindsLR (NValBinds groups []))
+    | [(fields,value)] <- [(triple,rhs) | (NonRecursive,binds) <- groups,
+        L _ PatBind {pat_lhs=L _ (TuplePat _ triple Boxed),pat_rhs=rhs} <- binds,length triple == 3] -> do
+        foldEdges <- unguarded value
+        expectRead "page edge fold" foldEdges
+          (Primitive "GHC.Internal.Data.Foldable.foldl" [variable retain,initial,variable edges])
+        values <- traverse pageVariable fields
+        expectRead "page search continuation" next (Bound visit values)
+  _ -> Left "missing page edge fold"
+
+-- | Select the same paragraph that supplied the heading and use the cost of the pending state.
+headingPaths :: HsGroup GhcRn -> (Name,Name) -> (ReadTerm,ReadTerm,ReadTerm)
+  -> (ReadTerm,ReadTerm,ReadTerm) -> LHsExpr GhcRn -> Either String ()
+headingPaths group loop (sources,index,title) (initial,price,paths) choice =
+  case stripExpression (unLoc choice) of
+    HsCase _ current (MG _ arms)
+      | HsDo _ ListComp statements <- stripExpression (unLoc current)
+      , [BindStmt _ (L _ (TuplePat _ [cost,steps] Boxed)) entries,
+         BodyStmt _ test _ _,LastStmt _ pathValue _ _] <- map unLoc (unLoc statements)
+      , [L _ Match {m_pats=empty},L _ Match {m_pats=nonempty,m_grhss=rhs}] <- unLoc arms
+      , [none] <- unLoc empty, emptyListPattern none, [headPat] <- unLoc nonempty -> do
+          _ <- consPattern headPat
+          expectRead "paths at current position" entries paths
+          charge <- pageVariable cost
+          expectRead "pending cost" test (pageEq price charge)
+          path <- pageVariable steps
+          expectRead "selected page path" pathValue path
+          extend <- unguarded rhs
+          case stripExpression (unLoc extend) of
+            HsLet _ local next -> do
+              paired <- followingBody sources index local
+              edges <- headingEdges group local title paired
+              headingFold loop initial edges local next
+            _ -> Left "missing page edge declarations"
+    _ -> Left "unexpected page path selection"
+
+-- | Carry the index from the queue into both map lookups.
+headingVisit :: HsGroup GhcRn -> ReadTerm -> (Name,Name) -> LMatch GhcRn (LHsExpr GhcRn) -> Either String ()
+headingVisit group sources loop (L _ Match {m_pats=params,m_grhss=rhs}) = do
+  body <- unguarded rhs
+  case (unLoc params,readerStatements body) of
+    ([pending,paths,failures],[LetStmt _ _,BindStmt _ entry pop,LetStmt _ local,LastStmt _ select _ _])
+      | TuplePat _ [L _ (TuplePat _ [score,L _ (AsPat _ point (L _ (TuplePat _ [source,_] Boxed))),state] Boxed),tailPat] Boxed
+          <- unLoc entry
+      , Just (choose,[_,success,remove]) <- applicationView (unLoc pop)
+      , qualified choose == "GHC.Internal.Data.Maybe.maybe"
+      , refers "GHC.Internal.Data.Either.Right" success -> do
+          queue <- pageVariable pending
+          expectRead "first pending page state" remove (Primitive "Data.Set.Internal.minView" [queue])
+          index <- pageVariable source
+          price <- pageVariable score
+          initial <- Triple <$> pageVariable tailPat <*> pageVariable paths <*> pageVariable failures
+          (allPaths,args,lookupPaths) <- documentHelper local "allPaths"
+          unless (null args) (Left "unexpected path lookup parameters")
+          key <- ReadPair (variable (unLoc point)) <$> pageVariable state
+          table <- pageVariable paths
+          expectRead "current path lookup" lookupPaths
+            (Primitive "Data.Map.Internal.findWithDefault" [emptyListTerm,key,table])
+          alternatives <- envelopeCase (Primitive "Data.Map.Internal.lookup" [index,sources]) select
+          case alternatives of
+            [_,(found,choice)] -> do
+              item <- constructorField "GHC.Internal.Maybe.Just" found
+              case unLoc item of
+                TuplePat _ [_,heading,_,_,_,_,_] Boxed -> do
+                  title <- pageVariable heading
+                  unguarded choice >>= headingPaths group loop (sources,index,title) (initial,price,variable allPaths)
+                _ -> Left "missing page role"
+            _ -> Left "unexpected current page alternatives"
+    _ -> Left "unexpected page visit"
+
+-- | Check the reachable visit loop and the exact constructor that shares its line.
+headingPairs :: HsGroup GhcRn -> Either String ()
+headingPairs group = do
+  (role,answer) <- recordedEquation group "sharesLine" 1 (readBoolean False)
+  case role of
+    [item] -> do
+      shared <- constructorField "GHC.Internal.Maybe.Just" item >>= constructorField "Protocol.Shared"
+      case unLoc shared of
+        WildPat {} -> unguarded answer >>= \value -> expectRead "shared heading role" value (readBoolean True)
+        _ -> Left "unexpected shared heading fields"
+    _ -> Left "missing shared heading role"
+  (args,body,local) <- localReader group "pageSearch"
+  (visit,clauses) <- pageLoop local "visit"
+  retain <- searchName local "retain"
+  case (args,readerStatements body,clauses) of
+    ([_,paragraphs,_,_,_,_],[BindStmt _ _ call,LetStmt _ _,LastStmt {}],[clause])
+      | Just (first,[_,_,initial]) <- applicationView (unLoc call),first == visit
+      , refers "GHC.Internal.Maybe.Nothing" initial -> do
+          sources <- pageSourceMap group local (variable paragraphs)
+          headingVisit group sources (retain,visit) clause
+    _ -> Left "missing initial page visit"
+
 -- | Select the original paragraph at the source index returned by the page search.
 failedPageBlock :: Name -> ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String ()
 failedPageBlock refuse paragraphs index lookupBlock = do
@@ -1083,6 +1241,7 @@ pictureFailure local pictures invalid = do
 documentInputs :: HsGroup GhcRn -> Either String ()
 documentInputs group = do
   picturePriority group
+  headingPairs group
   (args,helperName,steps,body) <- case [unLoc ms | (name,MG _ ms) <- functions group, qualified name == "Protocol.documentResponse"] of
     [[L _ Match {m_pats=patterns,m_grhss=rhs}]]
       | HsValBinds _ (XValBindsLR (NValBinds [(Recursive, [L _ FunBind {fun_id=helper,fun_matches=MG _ clauses}])] [])) <- grhssLocalBinds rhs

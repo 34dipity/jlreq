@@ -4,6 +4,7 @@
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
 
 (require (only-in '#%kernel [exn:fail kernel-failure] [apply kernel-apply])
+         (only-in racket/vector vector-member)
          (only-in racket/match/runtime match:error syntax-srclocs)
          (only-in racket/unsafe/undefined unsafe-undefined)
          racket/match racket/list (only-in '#%paramz break-enabled-key parameterization-key extend-parameterization) (prefix-in base: racket/base)
@@ -3192,6 +3193,165 @@
 (define page-refused? '(external "engines/racket/refusal.rkt" refusal?))
 (define page-composition "engines/racket/compose.rkt")
 
+;;; Exclude quoted data and type declarations when looking for the use of a lexical binding.
+(: page-forms (-> Node (Listof Node)))
+(define (page-forms expression)
+  (match (syntax->list expression)
+    [(cons head rest)
+     (if (or (builtin? head #'base:quote) (builtin? head #'base:quote-syntax))
+         '()
+         (cons expression (append-map page-forms (cons head rest))))]
+    [_ '()]))
+
+;;; A spelling selects a single declaration.
+;;; All uses below compare the binding of its identifier.
+(: page-binding (-> (Listof Node) Symbol (Pairof Node Node)))
+(define (page-binding forms label)
+  (define found
+    (for*/list : Definitions ([form (in-list forms)]
+                               [group (in-list (match (nodes form)
+                                                [(list* head groups _)
+                                                 (if (or (builtin? head #'base:let-values)
+                                                         (builtin? head #'base:letrec-values))
+                                                     (nodes groups) (ann '() (Listof Node)))]
+                                                [_ (ann '() (Listof Node))]))]
+                               #:when (match (nodes group)
+                                        [(list ids _) (and (pair? (nodes ids))
+                                                           (eq? label (syntax-e (car (nodes ids)))))]
+                                        [_ #f]))
+      (cons (car (nodes (car (nodes group)))) (last (nodes group)))))
+  (match found
+    [(list (cons id rhs))
+     (unless (and (identifier? id) (eq? (identifier-binding id) 'lexical)) (reject label))
+     (cons id rhs)]
+    [_ (reject label)]))
+
+(: page-calls (-> (Listof Node) Node (Listof Node)))
+(define (page-calls forms target)
+  (for/list : (Listof Node) ([form (in-list forms)]
+                             #:when (match (nodes form)
+                                      [(list* app proc _) (and (application? app) (builtin? proc target))]
+                                      [_ #f]))
+    form))
+
+;;; The first search and the retry must receive the original ordered vector.
+(: page-search-entry (-> Node Node Void))
+(define (page-search-entry root search)
+  (define-values (_ args body) (function-parts root 'compose-pages))
+  (match* (args (nodes body))
+    [((list paragraphs grid notes) (list head bindings dispatch))
+     (unless (builtin? head #'base:let-values) (reject 'page-inputs))
+     (define-values (sources input) (one-binding bindings))
+     (check root page-composition input `(app ,#'base:list->vector ,paragraphs))
+     (define forms (page-forms dispatch))
+     (define natural (page-binding forms 'natural))
+     (define retry (page-binding forms 'retry))
+     (define bought (page-binding forms 'bought))
+     (define initial `(app ,#'base:make-vector (app ,#'unsafe-vector-length ,sources) (literal #f)))
+     (check root page-composition (cdr natural) `(app ,search ,sources ,grid ,notes ,initial))
+     (define attempt `(app ,search ,sources ,grid ,notes ,(car retry)))
+     (check root page-composition (cdr bought)
+            (conjunction `(app ,#'vector-member (literal #t) ,(car retry)) attempt))
+     (unless (= (length (page-calls forms search)) 2) (reject 'page-search))
+     (match (nodes (last (nodes dispatch)))
+       [(list choice guard failed _)
+        (unless (builtin? choice #'base:if) (reject 'page-outcome))
+        (check root page-composition guard `(app ,#'base:not (app ,#'base:vector? ,(car natural))))
+        (check root page-composition failed (car natural))]
+       [_ (reject 'page-outcome)])]
+    [(_ _) (reject 'page-inputs)]))
+
+;;; The endnote flag is separate from the optional heading.
+;;; The next block must have neither role and at least one measured item.
+(: page-pair-test (-> Node Node Node Any))
+(define (page-pair-test title sources source)
+  (define inline `(app (external ,model-path inline-title?) ,title))
+  (define index `(app ,#'base:add1 ,source))
+  (define bound `(app ,#'base:< ,index (app ,#'unsafe-vector-length ,sources)))
+  (define content `(app ,#'base:positive? (app ,#'unsafe-vector-length ,(note-member 'next 2))))
+  (define body (conjunction `(app ,#'base:not ,(note-member 'next 5))
+                            (conjunction `(app ,#'base:not ,(note-member 'next 6)) content)))
+  (disjunction `(app ,#'base:not ,inline)
+               (conjunction bound
+                 `(,#'base:let-values (((next) (app ,#'base:vector-ref ,sources ,index))) ,body))))
+
+;;; Only the inline arm may select inline-strip, and rejection must feed the same result guard.
+(: page-inline-arm (-> Node Node (Listof Node) Void))
+(define (page-inline-arm root grid forms)
+  (define (id [label : Symbol]) (car (page-binding forms label)))
+  (define opened (page-binding forms 'opened))
+  (define found (page-binding forms 'found))
+  (match (nodes (cdr opened))
+    [(list first note _ remaining)
+     (unless (and (builtin? first #'base:if) (builtin? note (id 'note))) (reject 'note-arm))
+     (match (nodes remaining)
+       [(list choice guard body _)
+        (unless (builtin? choice #'base:if) (reject 'inline-arm))
+        (check root page-composition guard `(app (external ,model-path inline-title?) ,(id 'title)))
+        (define place
+          `(app (local inline-strip) ,grid ,(id 'title) ,(id 'para) ,(id 'target) ,(id 'span)
+                (app ,#'base:car ,(id 'single)) ,(id 'final?)))
+        (check root page-composition body
+               `(,#'base:let-values () ,(conjunction (id 'paired?) place)))]
+       [_ (reject 'inline-arm)])]
+    [_ (reject 'note-arm)])
+  (match (nodes (cdr found))
+    [(list choice guard _ absent)
+     (unless (and (builtin? choice #'base:if) (builtin? guard (car opened)) (quoted? absent #f))
+       (reject 'page-opening))]
+    [_ (reject 'page-opening)])
+  (unless (= (length (page-calls forms (car (definition root 'inline-strip)))) 1) (reject 'inline-strip)))
+
+;;; The input to the loop is the state from the pending queue.
+;;; Read the title, the note and the paragraph through the same page-source binding.
+(: page-pair-advance (-> Node Node Node Node Void))
+(define (page-pair-advance root sources grid advance)
+  (match (nodes advance)
+    [(list head args body)
+     (unless (and (builtin? head #'base:#%plain-lambda) (= 2 (length (nodes args)))) (reject 'advance!))
+     (define state (car (nodes args)))
+     (define forms (page-forms body))
+     (define (value [key : Symbol] [expected : Any])
+       (define entry (page-binding forms key))
+       (check root page-composition (cdr entry) expected)
+       (car entry))
+     (define source (value 'source `(app ,#'unsafe-struct-ref ,state (literal 0))))
+     (define context (value 'context `(app ,#'base:vector-ref ,sources ,source)))
+     (define (field [key : Symbol] [index : Natural])
+       (value key `(app ,#'unsafe-struct-ref ,context (literal ,index))))
+     (define title (field 'title 5))
+     (define items (field 'items 2))
+     (void (field 'para 0) (field 'note 6))
+     (void (value 'count `(app ,#'unsafe-vector-length ,items)))
+     (void (value 'paired? (page-pair-test title sources source)))
+     (define attempt (page-binding forms 'attempt!))
+     (unless (= 3 (length (page-calls forms (car attempt)))) (reject 'attempt!))
+     (page-inline-arm root grid forms)]
+    [_ (reject 'advance!)]))
+
+(: page-heading-pairs (-> Void))
+(define (page-heading-pairs)
+  (define root (expanded page-composition))
+  (define-values (_source _build _test)
+    (request-record root 'page-source #f
+                    '(para style items pictures tables heading note kinds permitted held trims contradictions)
+                    page-composition))
+  (define-values (_state _new _state?)
+    (request-record root 'page-state #f
+                    '(source start column slot total active pending taken advance keep? room split? trail booked columns sides)
+                    page-composition))
+  (define-values (search args body) (function-parts root 'page-search))
+  (page-search-entry root search)
+  (match args
+    [(list sources grid _ _)
+     (define forms (page-forms body))
+     (define advance (page-binding forms 'advance!))
+     (match (page-calls forms (car advance))
+       [(list call) (check root page-composition call `(app ,(car advance) state path))]
+       [_ (reject 'advance!)])
+     (page-pair-advance root sources grid (cdr advance))]
+    [_ (reject 'page-search)]))
+
 (: failed-paragraph (-> Symbol Any Any))
 (define (failed-paragraph value key)
   `(,#'base:let-values ()
@@ -4018,6 +4178,7 @@
   (math-reader)
   (style-reader)
   (parallel-area-reader model)
+  (page-heading-pairs)
   (define-values (_grid make-grid _grid?)
     (request-record model 'page-grid #f
                     '(width height measure mode em lines columns line-step column-step orphans widows band labels)

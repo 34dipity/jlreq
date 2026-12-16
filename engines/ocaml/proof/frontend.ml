@@ -1970,7 +1970,7 @@ module Reader = struct
 
     (** Resolve the ordered sets and the body index against the standard functors and key comparisons. *)
     let ordered_set items name =
-      let family = if name = "By_id" then "Map" else "Set" in
+      let family = if name = "By_id" || name = "States" then "Map" else "Set" in
       let projected item = match item.mod_desc with
         | Tmod_constraint (inner,_,Tmodtype_implicit,_) -> inner.mod_desc
         | form -> form in
@@ -1985,7 +1985,7 @@ module Reader = struct
       | ("Keys" | "Block_ids" | "By_id"),[id,Tmod_ident (path,_)] when resolved path ["Stdlib";"String"] -> id
       | "Source_offsets",[id,Tmod_ident (path,_)] when resolved path ["Stdlib";"Int64"] -> id
       | "Leaf_set",[id,Tmod_ident (path,_)] when resolved path ["Stdlib";"Int"] -> id
-      | ("Marks" | "Pending"),[id,Tmod_structure {str_items=[{str_desc=Tstr_type (_,[_]);_};
+      | ("Marks" | "Pending" | "Agenda" | "States"),[id,Tmod_structure {str_items=[{str_desc=Tstr_type (_,[_]);_};
           {str_desc=Tstr_value (Nonrecursive,[comparison]);_}];_}] ->
           check (Ident.name (variable comparison.vb_pat) = "compare");
           (match comparison.vb_expr.exp_desc with
@@ -4430,6 +4430,102 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           read ctx (branch step proceed) (note_lets bindings recur) proceed.c_rhs
       | _ -> refuse "reader note registration differs"
 
+    (** Look only along the executed sequence of let bindings.
+        A definition in an unused closure cannot substitute for the actual search. *)
+    let rec search_binding flag name expression =
+      match expression.exp_desc with
+      | Texp_let (mode,[({vb_pat={pat_desc=Tpat_var (id,_,_);_};_} as item)],rest)
+        when Ident.name id = name -> check (mode = flag); item,rest
+      | Texp_let (Nonrecursive,_,rest) | Texp_sequence (_,rest) -> search_binding flag name rest
+      | _ -> refuse ("missing page search binding " ^ name)
+
+    (** A shared heading cannot release any line before the next block passes all three tests. *)
+    let heading_extension ctx env expression =
+      let source = Name "source" and role = Name "role" and body = Name "body" in
+      let next = plus source (Number 1) in
+      let successor = Standard (["Array";"get"],[Name "inputs";next]) in
+      let text = Project (paragraph_path "t","text",body) in
+      let length = string_length (Project (model_path "shaped_text","source",text)) in
+      let ordinary = Standard (["Option";"is_none"],[role]) in
+      let available = both ordinary (binary ">" length (Number 0)) in
+      let paired = both (less next (Name "count"))
+        (Unpack (Tuple [Any;role;body;Any;Any],successor,available)) in
+      let denied = both (Local ("shared",[Name "heading"])) (Standard (["not"],[Name "paired"])) in
+      match expression.exp_desc with
+      | Texp_function ([_],Tfunction_body {exp_desc=Texp_let (Nonrecursive,[_],rest);_}) ->
+          let scope,branch = document_bindings ctx env ["paired",paired] rest in
+          (match branch.exp_desc with
+          | Texp_ifthenelse (test,stop,Some {exp_desc=Texp_ifthenelse _;_}) ->
+              read ctx scope denied test;
+              read ctx scope unit stop
+          | _ -> refuse "reader shared heading branch differs")
+      | _ -> refuse "reader page extension differs"
+
+    (** Follow the selected source and price through the cache into the extension call. *)
+    let heading_visit ctx env expression =
+      let price = Name "price" and source = Name "source" and heading = Name "heading" in
+      let point = Alias (Tuple [source;Name "index"],"at") in
+      let entry = Alias (Tuple [price;point;Name "here"],"key") in
+      let retained = Closure ([Tuple [Name "cost";Any]],eq (Name "cost") price) in
+      let paths = Standard (["List";"find_opt"],[retained;Name "paths"]) in
+      let call = Standard (["Option";"iter"],[Name "extend";paths]) in
+      let current = Standard (["Array";"get"],[Name "inputs";source]) in
+      match expression.exp_desc with
+      | Texp_match (lookup,[empty_;selected],[],Total) ->
+          let agenda = Standard (["!"],[Name "agenda"]) in
+          read ctx env (Set_call ("Agenda","min_elt_opt",[agenda])) lookup;
+          check (Option.is_none empty_.c_guard && Option.is_none selected.c_guard);
+          ignore (case_env ctx env none empty_);
+          let scope = case_env ctx env (some entry) selected in
+          (match selected.c_rhs.exp_desc with
+          | Texp_sequence (pop,{exp_desc=Texp_ifthenelse (done_,_,Some
+              {exp_desc=Texp_let (Nonrecursive,[saved],{exp_desc=Texp_let (Nonrecursive,[input],more);_});_});_}) ->
+              let remove = Set_call ("Agenda","remove",[Name "key";agenda]) in
+              read ctx scope (binary ":=" (Name "agenda") remove) pop;
+              read ctx scope (eq source (Name "count")) done_;
+              let cache = Standard (["!"],[Name "cache"]) in
+              read ctx scope (Set_call ("States","find",[Pair (Name "at",Name "here");cache])) saved.vb_expr;
+              read ctx scope current input.vb_expr;
+              let fields = Tuple [Name "label";heading;Name "paragraph";Name "style";Name "pictures"] in
+              let inside = bind ctx (("paths",variable saved.vb_pat)::scope) fields input.vb_pat in
+              let extend,tail = search_binding Nonrecursive "extend" more in
+              heading_extension ctx inside extend.vb_expr;
+              read ctx (("extend",variable extend.vb_pat)::inside) (call >> Local ("visit",[unit])) tail
+          | _ -> refuse "reader page source differs")
+      | _ -> refuse "reader page choice differs"
+
+    (** Both lookup indices count entries in the original paragraph array. *)
+    let heading_search ctx info definitions =
+      let args,body = function_parts (named_binding definitions "page_search") in
+      check (List.length args = 4);
+      let env = List.combine ["grid";"inputs";"registrations";"tables"] args @ bindings_for definitions ["shared"] in
+      let source,rest = search_binding Nonrecursive "sources" body in
+      let request = Name "paragraph" in
+      let prepare = Exposed (exported (page_module "Pipeline") "prepare_candidates",[request]) in
+      let candidates = Closure ([Tuple [Any;Any;request;Any;Any]],prepare) in
+      read ctx env (Standard (["Array";"map"],[candidates;Name "inputs"])) source.vb_expr;
+      let size = Standard (["Array";"length"],[Name "sources"]) in
+      let scope,after = document_bindings ctx (("sources",variable source.vb_pat)::env) ["count",size] rest in
+      let search,tail = search_binding Nonrecursive "search" after in
+      let _,result = search_binding Nonrecursive "satisfied" tail in
+      let initial = Standard (["Array";"make"],[Name "count";falsehood]) in
+      (match application ["Stdlib";"Result";"map"] result with
+      | [_;call] -> read ctx (("search",variable search.vb_pat)::scope) (Local ("search",[initial])) call
+      | _ -> refuse "reader initial page search differs");
+      let args,loop = function_parts search in
+      check (List.length args = 1);
+      let agenda,more = search_binding Nonrecursive "agenda" loop in
+      let cache,helpers = search_binding Nonrecursive "cache" more in
+      let visit,start = search_binding Recursive "visit" helpers in
+      let sets = ordered_set (implementation info).str_items in
+      let local = ["Agenda",sets "Agenda";"States",sets "States";"agenda",variable agenda.vb_pat;
+                   "cache",variable cache.vb_pat;"visit",variable visit.vb_pat] @ scope in
+      read ctx local (Local ("visit",[unit])) start;
+      match visit.vb_expr.exp_desc with
+      | Texp_function (params,Tfunction_body dispatch) ->
+          heading_visit ctx (parameters ctx local [unit] params) dispatch
+      | _ -> refuse "reader page visit differs"
+
     (** A blocked table retains its identifier.
         A blocked paragraph retains its role and original byte length. *)
     let page_search_result ctx env expression =
@@ -4578,6 +4674,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       block_validation ctx env definitions;
       note_capacity ctx info env definitions;
       picture_priority ctx info env definitions;
+      heading_search ctx info definitions;
       let pictures = paged_array "illustrations" "read_picture" "line %d: an illustration requires a page" "invalid illustration" in
       let tables = paged_array "tables" "read_table" "line %d: a table requires a page" "invalid table" in
       let number = Name "number" and body = Name "body" and mode = Name "mode" in
