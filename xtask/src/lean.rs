@@ -7062,6 +7062,98 @@ mod tests {
     }
 
     #[test]
+    fn parallel_note_paragraphs_follow_their_body_clusters_through_layout_and_replay() {
+        let document = "crates/jlreq/src/document.rs";
+        let records = "crates/jlreq/src/replay.rs";
+        let engine = "crates/jlreq/src/engine/layout.rs";
+        let rows = "crates/jlreq/src/engine/layout/footnotes.rs";
+        let note = "crates/jlreq/src/engine/layout/footnotes/parallel.rs";
+        grid_rejects(&[
+            (
+                document,
+                "role: BlockRole::Parallel(anchor)",
+                "role: BlockRole::Footnote(anchor)",
+            ),
+            (
+                document,
+                ".or_else(|| self.parallel_note())",
+                ".or_else(|| self.footnote())",
+            ),
+            (
+                records,
+                "Parallel => \"parallel-of\"",
+                "Parallel => \"sidenote-of\"",
+            ),
+            (
+                records,
+                "BlockField::Parallel, anchor.block_id()",
+                "BlockField::Parallel, block.id()",
+            ),
+            (
+                records,
+                "Ok(BlockRole::Parallel(",
+                "Ok(BlockRole::Footnote(",
+            ),
+            (engine, "placed.parallel(", "placed.skip_parallel("),
+            (
+                engine,
+                "block.and_then(crate::DocumentBlock::parallel_note)",
+                "block.and_then(crate::DocumentBlock::sidenote)",
+            ),
+            (
+                engine,
+                "parallel_notes: self.parallel_notes",
+                "parallel_notes: self.endnotes",
+            ),
+            (rows, "Source::Parallel(id) =>", "Source::Endnote(id) =>"),
+            (rows, "&mut state.parallel_notes", "&mut state.footnotes"),
+            (note, "if area.uses_spread()", "if !area.uses_spread()"),
+            (
+                note,
+                "grid.place_parallel_notes(&lines)?",
+                "grid.place_vertical_parallel_notes_by_spread(&lines)?",
+            ),
+            (note, "area.note_gap()", "area.line_gap()"),
+            (
+                note,
+                ".sort_by_key(|entry| entry.0)",
+                ".sort_by_key(|entry| entry.1)",
+            ),
+            (note, "range.end <= byte", "range.end < byte"),
+            (
+                note,
+                "grid.parallel_target(mark)",
+                "grid.parallel_target(earlier)",
+            ),
+            (
+                note,
+                "note.font_size = cell;",
+                "note.font_size = options.font_size;",
+            ),
+            (
+                note,
+                "note.first_line_indent = 0;",
+                "note.first_line_indent = 1;",
+            ),
+            (
+                MODEL,
+                "start ≤ byte ∧ byte < stop",
+                "start ≤ byte ∧ byte ≤ stop",
+            ),
+            (
+                MODEL,
+                "if first then (some offset, between)",
+                "if first then (some offset, lineGap)",
+            ),
+            (
+                MODEL,
+                "if perSpread then paired else single",
+                "if perSpread then single else paired",
+            ),
+        ]);
+    }
+
+    #[test]
     fn saved_parallel_areas_retain_units_edges_and_spread_selection() {
         let area = "crates/jlreq-core/src/region/grid/parallel/area.rs";
         let page = "crates/jlreq/src/pages/parallel.rs";

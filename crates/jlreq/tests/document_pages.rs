@@ -167,6 +167,233 @@ fn parallel_area_replay_requires_a_complete_compatible_page_grid() {
     }
 }
 
+fn parallel_pages(
+    edge: jlreq::ParallelNoteEdge,
+    count: i32,
+    lines: i32,
+) -> Result<LayoutOptions, FixtureError> {
+    let area = jlreq::ParallelNoteArea::try_new(edge, 10.0, count)?;
+    let page = PageFormat::try_new(16.0, 2, lines, 1)?.with_parallel_area(area)?;
+    Ok(LayoutOptions::for_pages(page))
+}
+
+#[test]
+fn parallel_notes_use_the_reference_line_even_when_the_body_follows_the_note()
+-> Result<(), FixtureError> {
+    use jlreq::ParallelNoteEdge::{Foot, ForeEdge, Head, Right};
+    let fonts = fonts()?;
+    let mark = jlreq::Anchor::new("target", 3);
+    let mut doc = DocumentBuilder::new("注\n甲乙");
+    doc.parallel_note("note", 0..3, mark.clone())?
+        .paragraph("target", 4..10)?
+        .mandatory_break(7)?;
+    let doc = doc.build()?;
+    ensure_eq!(
+        doc.blocks()
+            .first()
+            .and_then(jlreq::DocumentBlock::parallel_note),
+        Some(&mark)
+    );
+    for (edge, origin) in [
+        (Head, (1408, 0)),
+        (Foot, (1408, 4096)),
+        (Right, (4096, 1024)),
+        (ForeEdge, (4096, 1024)),
+    ] {
+        let options = parallel_pages(edge, 2, 3)?;
+        let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
+        let [note] = layout.parallel_notes() else {
+            return Err(FixtureError::Mismatch("one parallel note".into()));
+        };
+        ensure_eq!(
+            (note.page(), note.lines(), note.separator()),
+            (1, 2..3, None)
+        );
+        ensure!(
+            layout.footnotes().is_empty()
+                && layout.sidenotes().is_empty()
+                && layout.endnotes().is_empty()
+        );
+        let line = layout
+            .lines()
+            .get(2)
+            .ok_or_else(|| FixtureError::Mismatch("missing note line".into()))?;
+        ensure_eq!(line.range(), 0..3);
+        ensure_eq!(line.bounds().as_26_6(), (origin.0, origin.1, 640, 640));
+        ensure_eq!(
+            layout.block_for_line(2).map(jlreq::DocumentBlock::id),
+            Some("note")
+        );
+        ensure_eq!(
+            layout
+                .lines_in_source_order()
+                .map(jlreq::TextLine::index)
+                .collect::<Vec<_>>(),
+            [2, 0, 1]
+        );
+        let report = jlreq::verify::inspect(&layout);
+        ensure!(report.is_sound(), "{report}");
+        let saved = jlreq::replay::write(&doc, &options, &fonts);
+        ensure!(saved.contains("parallel-of=\"target\" offset=3"));
+        let bundle = jlreq::replay::read(&saved)?;
+        ensure_eq!(bundle.document(), &doc);
+        ensure_eq!(bundle.replay(&fonts)?, layout);
+    }
+    Ok(())
+}
+
+#[test]
+fn parallel_notes_can_extend_the_book_and_keep_selection_on_the_facing_page()
+-> Result<(), FixtureError> {
+    use jlreq::Affinity::{Downstream, Upstream};
+    let fonts = fonts()?;
+    let options = parallel_pages(jlreq::ParallelNoteEdge::ForeEdge, 1, 2)?;
+    let mut doc = DocumentBuilder::new("甲乙丙丁\n本");
+    doc.parallel_note("long", 0..12, jlreq::Anchor::new("p", 0))?
+        .paragraph("p", 13..16)?;
+    let doc = doc.build()?;
+    let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
+    let [first, carried] = layout.parallel_notes() else {
+        return Err(FixtureError::Mismatch(
+            "two fragments of one parallel note".into(),
+        ));
+    };
+    ensure_eq!(layout.pages().len(), 2);
+    ensure_eq!(
+        (first.page(), first.lines(), first.next()),
+        (1, 1..3, Some(1))
+    );
+    ensure_eq!(
+        (carried.page(), carried.lines(), carried.previous()),
+        (2, 3..5, Some(0))
+    );
+    ensure_eq!((first.previous(), carried.next()), (None, None));
+    let cells = layout
+        .lines()
+        .iter()
+        .map(|l| l.bounds().as_26_6())
+        .collect::<Vec<_>>();
+    ensure_eq!(
+        cells,
+        [
+            (0, 0, 1024, 1024),
+            (4096, 0, 640, 640),
+            (4096, 960, 640, 640),
+            (0, 0, 640, 640),
+            (0, 960, 640, 640),
+        ]
+    );
+    ensure_eq!(layout.caret_page(6, Downstream), Some(1));
+    ensure_eq!(layout.caret_page(6, Upstream), Some(2));
+    ensure_eq!(layout.selection_rects_on_page(1, 0..12).len(), 2);
+    ensure_eq!(layout.selection_rects_on_page(2, 0..12).len(), 2);
+    let hit = layout
+        .hit_test_on_page(2, Point::try_new(1.0, 5.0)?)
+        .ok_or_else(|| FixtureError::Mismatch("first carried line".into()))?;
+    ensure_eq!(hit.byte_offset(), 6);
+    let saved = jlreq::replay::write(&doc, &options, &fonts);
+    ensure_eq!(jlreq::replay::read(&saved)?.replay(&fonts)?, layout);
+    let report = jlreq::verify::inspect(&layout);
+    ensure!(report.is_sound(), "{report}");
+    Ok(())
+}
+
+#[test]
+fn parallel_notes_follow_reference_order_and_keep_distinct_gaps() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let mut doc = DocumentBuilder::new("後\n先頭\n甲乙");
+    doc.parallel_note("late", 0..3, jlreq::Anchor::new("body", 3))?
+        .parallel_note("early", 4..10, jlreq::Anchor::new("body", 0))?
+        .paragraph("body", 11..17)?;
+    let doc = doc.build()?;
+    let area = jlreq::ParallelNoteArea::try_new(jlreq::ParallelNoteEdge::Right, 10.0, 1)?
+        .with_gaps(2.0, Some(4.0))?;
+    let options =
+        LayoutOptions::for_pages(PageFormat::try_new(16.0, 2, 3, 1)?.with_parallel_area(area)?);
+    let layout = jlreq::layout_document(&doc, &fonts, options)?;
+    let rows = layout
+        .lines()
+        .iter()
+        .map(|line| (line.range(), line.bounds().as_26_6().1))
+        .collect::<Vec<_>>();
+    ensure_eq!(rows, [(11..17, 0), (4..7, 0), (7..10, 768), (0..3, 1664)]);
+    let fragments = layout
+        .parallel_notes()
+        .iter()
+        .map(jlreq::NoteFragment::lines)
+        .collect::<Vec<_>>();
+    ensure_eq!(fragments, [1..3, 3..4]);
+    Ok(())
+}
+
+#[test]
+fn parallel_notes_use_the_other_leaf_only_when_the_request_allows_it() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let mut doc = DocumentBuilder::new("一\n二\n三\n甲乙");
+    doc.paragraph("p", 8..11)?
+        .parallel_note("note", 12..18, jlreq::Anchor::new("p", 0))?;
+    let doc = doc.build()?;
+    let area = jlreq::ParallelNoteArea::try_new(jlreq::ParallelNoteEdge::Head, 10.0, 1)?;
+    for (selected, pages) in [(area, [3, 4]), (area.by_spread()?, [2, 3])] {
+        let grid = PageFormat::try_new(16.0, 2, 1, 1)?.with_parallel_area(selected)?;
+        let options = LayoutOptions::for_pages(grid);
+        let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
+        ensure_eq!(
+            layout
+                .parallel_notes()
+                .iter()
+                .map(jlreq::NoteFragment::page)
+                .collect::<Vec<_>>(),
+            pages
+        );
+        let saved = jlreq::replay::write(&doc, &options, &fonts);
+        ensure_eq!(jlreq::replay::read(&saved)?.replay(&fonts)?, layout);
+    }
+    Ok(())
+}
+
+#[test]
+fn parallel_notes_require_a_body_cluster_and_an_area_and_a_single_role() -> Result<(), FixtureError>
+{
+    let fonts = fonts()?;
+    for (id, offset) in [("n", 0), ("p", 1), ("p", 3), ("p", 6), ("missing", 0)] {
+        let mut invalid = DocumentBuilder::new("注\nか\u{3099}");
+        invalid
+            .parallel_note("n", 0..3, jlreq::Anchor::new(id, offset))?
+            .paragraph("p", 4..10)?;
+        ensure!(matches!(invalid.build(), Err(e) if e.code() == "document.invalid-anchor"));
+    }
+    let mut valid = DocumentBuilder::new("注\n本");
+    valid
+        .parallel_note("n", 0..3, jlreq::Anchor::new("p", 0))?
+        .paragraph("p", 4..7)?;
+    let doc = valid.build()?;
+    let plain = LayoutOptions::for_pages(PageFormat::try_new(16.0, 2, 4, 1)?);
+    let continuous = LayoutOptions::try_new(32.0, 16.0)?;
+    ensure!(
+        matches!(jlreq::layout_document(&doc, &fonts, continuous),Err(e) if e.code()=="document.requires-pages")
+    );
+    ensure!(
+        matches!(jlreq::layout_document(&doc, &fonts, plain),Err(e) if e.code()=="document.missing-parallel-area")
+    );
+    let saved = jlreq::replay::write(
+        &doc,
+        &parallel_pages(jlreq::ParallelNoteEdge::Head, 1, 2)?,
+        &fonts,
+    );
+    for extra in [
+        "sidenote-of=\"p\"",
+        "footnote-of=\"p\"",
+        "endnote-of=\"p\"",
+        "first-line-characters=1",
+        "line-span=1",
+    ] {
+        let bad = saved.replace("parallel-of=\"p\"", &format!("parallel-of=\"p\" {extra}"));
+        ensure!(jlreq::replay::read(&bad).is_err());
+    }
+    Ok(())
+}
+
 #[test]
 fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureError> {
     let grid = PageFormat::try_new(8.0, 19, 40, 2)?.with_gaps(4.0, 16.0)?;
