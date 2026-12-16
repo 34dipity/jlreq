@@ -4264,6 +4264,62 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_continuous_layout_reverses_each_group_and_the_accumulated_rows() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-continuous-document").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(\"lines\",Array (reverse rows)),(\"spreads\",Array [])",
+                "(\"lines\",Array rows),(\"spreads\",Array [])",
+            ),
+            (
+                "(\"spreads\",Array []),(\"diagnostics\",Array (reverse notes))",
+                "(\"spreads\",Array []),(\"diagnostics\",Array notes)",
+            ),
+            (
+                "(\"block_id\",StringValue key),\n                            (\"code\",StringValue \"input.break-inside-construct\")",
+                "(\"block_id\",StringValue (reverse key)),\n                            (\"code\",StringValue \"input.break-inside-construct\")",
+            ),
+            (
+                "(\"line\",lineJson one)] | one <- ls]",
+                "(\"line\",lineJson one)] | one <- reverse ls]",
+            ),
+            (
+                "(\"diagnostic\",diagnosticJson one)] | one <- ds]",
+                "(\"diagnostic\",diagnosticJson one)] | one <- reverse ds]",
+            ),
+            (
+                "(reverse placed ++ rows) (reverse reported ++ notes)",
+                "(rows ++ reverse placed) (reverse reported ++ notes)",
+            ),
+            (
+                "(reverse reported ++ notes) rest",
+                "(reverse reported ++ notes) (reverse rest)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified continuous document responses");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");

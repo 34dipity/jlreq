@@ -4489,6 +4489,61 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_continuous_layout_preserves_names_refusal_offsets_and_order() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-continuous-document").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(\"block_id\", Json.String id); (key, item)",
+                "(\"block_id\", Json.String (String.trim id)); (key, item)",
+            ),
+            (
+                "(\"diagnostics\", Json.Array (List.rev notes));\n                    (\"lines\", Json.Array (List.rev lines))",
+                "(\"diagnostics\", Json.Array (List.rev notes));\n                    (\"lines\", Json.Array lines)",
+            ),
+            (
+                "(\"range\", json_of_range (offset, offset)) ]) ]\n    | (id,",
+                "(\"range\", json_of_range (offset, offset + 1)) ]) ]\n    | (id,",
+            ),
+            (
+                "tag id \"line\" (json_of_line one)",
+                "tag id \"diagnostic\" (json_of_line one)",
+            ),
+            (
+                "tag id \"diagnostic\" (json_of_diagnostic note)",
+                "tag id \"line\" (json_of_diagnostic note)",
+            ),
+            (
+                "notes layout.Layout.diagnostics in\n      continuous rows reports rest",
+                "notes (List.rev layout.Layout.diagnostics) in\n      continuous rows reports rest",
+            ),
+            (
+                "      continuous rows reports rest",
+                "      continuous reports rows rest",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified continuous document responses");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -7373,6 +7428,65 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked document validation and routing");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_continuous_layout_tags_every_row_and_discards_the_prefix_on_refusal() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-continuous-document").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "'diagnostics (reverse notes) 'lines (reverse rows) 'spreads '()",
+                "'diagnostics (reverse notes) 'lines rows 'spreads '()",
+            ),
+            (
+                "'range (list at at)))]\n         [else\n          (loop",
+                "'range (list at (add1 at))))]\n         [else\n          (loop",
+            ),
+            (
+                "(loop (cdr remaining)\n                (for/fold ([acc : (Listof Json) rows])",
+                "(loop (reverse (cdr remaining))\n                (for/fold ([acc : (Listof Json) rows])",
+            ),
+            (
+                "(cons (hasheq 'block_id id 'line (line->json one)) acc)",
+                "(cons (hasheq 'block_id id 'diagnostic (line->json one)) acc)",
+            ),
+            (
+                "(cons (hasheq 'block_id id 'diagnostic (diagnostic->json note)) acc)",
+                "(cons (hasheq 'block_id id 'line (diagnostic->json note)) acc)",
+            ),
+            (
+                "[acc : (Listof Json) notes]) ([note (in-list (cdr result))]",
+                "[acc : (Listof Json) rows]) ([note (in-list (cdr result))]",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked continuous document responses");
             assert!(
                 failure
                     .to_string()

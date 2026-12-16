@@ -5972,6 +5972,43 @@ mod tests {
     }
 
     #[test]
+    fn continuous_layout_keeps_each_block_and_discards_earlier_rows_on_refusal() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            &[
+                (
+                    "for block in input.blocks {",
+                    "for block in input.blocks.into_iter().rev() {",
+                ),
+                (
+                    "\"code\":code, \"range\":[range.start,range.end]",
+                    "\"code\":code, \"range\":[range.start,0]",
+                ),
+                (
+                    ".map(|line| json!({\"block_id\": id, \"line\": line}))",
+                    ".map(|line| json!({\"block_id\": \"\", \"line\": line}))",
+                ),
+                (
+                    ".map(|note| json!({\"block_id\": id, \"diagnostic\": note}))",
+                    ".map(|note| json!({\"block_id\": id, \"line\": note}))",
+                ),
+                (
+                    "let spreads = spreads_json(&[])?;",
+                    "let spreads = Vec::<Value>::new();",
+                ),
+                (
+                    "Ok(json!({\"grid\": grid, \"lines\": rows, \"spreads\": spreads, \"diagnostics\": diagnostics}))",
+                    "Ok(json!({\"grid\": grid, \"lines\": diagnostics, \"spreads\": spreads, \"diagnostics\": rows}))",
+                ),
+                (
+                    "    Ok(spreads)\n}",
+                    "    spreads.push(Value::Null);\n    Ok(spreads)\n}",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (
