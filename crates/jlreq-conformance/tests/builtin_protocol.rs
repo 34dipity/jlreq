@@ -3174,6 +3174,71 @@ fn wire_document_checks_both_ruby_run_ranges_before_later_settings() -> io::Resu
 }
 
 #[test]
+fn wire_document_checks_style_exclusions_after_profile_overrides() -> io::Result<()> {
+    let grouped = "kinsoku.grouped_numeral_before_western";
+    let relax = "kinsoku.relaxation_mechanism";
+    let mut text = ruby_text();
+    for style in [
+        json!({"kinsoku.level":"very-strict"}),
+        json!({"kinsoku.level":"very-strict", grouped:"unbreakable"}),
+        json!({"kinsoku.level":"very-strict", relax:"matrix"}),
+        json!({"kinsoku.level":"very-strict", grouped:"breakable", relax:"matrix"}),
+        json!({"kinsoku.level":"very-strict", grouped:"unbreakable", relax:"reclassify"}),
+    ] {
+        text["style"] = style;
+        for message in paragraph_inputs(&text)? {
+            check_record_failure("excluded-settings", &message.to_string(), "invalid style")?;
+        }
+    }
+    for profile in [
+        "jlreq-2020",
+        "book-2020",
+        "magazine-2020",
+        "jis-reading-2020",
+        "newspaper-2020",
+    ] {
+        text["style"] = json!({"profile":profile,"kinsoku.level":"very-strict",grouped:"unbreakable",relax:"matrix"});
+        for message in paragraph_inputs(&text)? {
+            let output =
+                document_exchange("compatible-settings", format!("{message}\n").as_bytes())?;
+            assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+            assert!(output.stderr.is_empty());
+            let response = parse_json(&utf8(&output.stdout))?;
+            assert!(response["response"]["lines"][0].is_object());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn wire_document_checks_style_exclusions_in_field_order() -> io::Result<()> {
+    let mut text = ruby_text();
+    text["style"] = json!({"profile":"book-2020","kinsoku.level":"very-strict"});
+    text["breaks"] = json!([{"kind":"mandatory","offset":1},{"kind":"allowed","offset":1}]);
+    for message in paragraph_inputs(&text)? {
+        check_record_failure(
+            "style-before-duplicate",
+            &message.to_string(),
+            "invalid style",
+        )?;
+    }
+    text["first_line_indent"] = json!(32);
+    for message in paragraph_inputs(&text)? {
+        check_record_failure(
+            "indent-before-style",
+            &message.to_string(),
+            "invalid first_line_indent",
+        )?;
+    }
+    let mut body = page_request("vertical-rl", [8, 4, 8, 1], [4, 0]);
+    let mut note = footnote("n", "missing", 1);
+    note["text"]["style"] = text["style"].clone();
+    body["blocks"] = json!([one_cell("body")]);
+    body["notes"] = json!([note]);
+    check_document_failure("style-before-reference", &body, "invalid style")
+}
+
+#[test]
 fn wire_document_checks_paragraph_settings_before_builder_constraints() -> io::Result<()> {
     for (fields, reason) in invalid_paragraph_settings() {
         let mut request = json!({
