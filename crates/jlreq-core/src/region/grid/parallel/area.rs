@@ -9,6 +9,8 @@
 use crate::axis::{BlockExtent, InlineExtent};
 use crate::model::{InputError, InputErrorCode, Size, WritingMode};
 
+mod placement;
+
 #[cfg(kani)]
 mod kani_laws;
 

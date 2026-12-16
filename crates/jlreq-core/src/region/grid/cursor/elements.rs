@@ -418,8 +418,7 @@ impl PageCursor {
         let mut position = self.on_line(start, depth)?;
         let side = grid.line_extent.checked_sub(item.size().inline())?;
         let inline = grid
-            .line_extent
-            .grid_origin(position.column(), grid.columns, grid.column_gap)?
+            .column_origin(position.column(), position.is_left())?
             .advanced_by(side.checked_sub(side.half_rounded_up())?);
         position.origin = match self.mode {
             WritingMode::HorizontalTb => PagePoint::horizontal(inline, start),

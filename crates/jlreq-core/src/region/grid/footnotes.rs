@@ -177,9 +177,7 @@ impl Text<'_> {
         let end = self.fill(start)?;
         let grid = self.grid;
         let mut position = grid.position(WritingMode::HorizontalTb, ordinal, 0)?;
-        let inline =
-            grid.line_extent
-                .grid_origin(position.column, grid.columns, grid.column_gap)?;
+        let inline = grid.column_origin(position.column, position.left)?;
         let mut top = BlockOffset::zero();
         for index in start.body..end.body {
             if index != start.body {
@@ -229,9 +227,7 @@ impl PageGrid {
         shift: BlockExtent,
     ) -> Option<Vec<FootnotePlacement>> {
         let mut position = self.position(WritingMode::VerticalRl, ordinal, 0)?;
-        let inline =
-            self.line_extent
-                .grid_origin(position.column, self.columns, self.column_gap)?;
+        let inline = self.column_origin(position.column, position.left)?;
         let mut rows = Vec::with_capacity(lines.len());
         let mut left = BlockOffset::zero().advanced_by(shift);
         for (index, note) in lines.iter().enumerate().rev() {
@@ -260,9 +256,7 @@ impl PageGrid {
     ) -> Option<Vec<FootnotePlacement>> {
         let mut rows = Vec::with_capacity(notes.len());
         let position = self.position(WritingMode::HorizontalTb, ordinal, 0)?;
-        let inline =
-            self.line_extent
-                .grid_origin(position.column, self.columns, self.column_gap)?;
+        let inline = self.column_origin(position.column, position.left)?;
         let text = Text {
             grid: self,
             body: &[],

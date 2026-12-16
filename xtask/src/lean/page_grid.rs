@@ -19,6 +19,7 @@ const ELEMENTS: &str = "crates/jlreq-core/src/region/grid/cursor/elements.rs";
 const TABLE: &str = "crates/jlreq-core/src/region/grid/cursor/table.rs";
 const NOTE_LINES: &str = "crates/jlreq-core/src/region/grid/parallel.rs";
 const NOTE_AREA: &str = "crates/jlreq-core/src/region/grid/parallel/area.rs";
+const NOTE_PLACEMENT: &str = "crates/jlreq-core/src/region/grid/parallel/area/placement.rs";
 const MARGINS: &str = "crates/jlreq-core/src/region/grid/labels.rs";
 const FIGURE: &str = "crates/jlreq-core/src/region/grid/illustration.rs";
 const FOOTNOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
@@ -57,6 +58,7 @@ fn page_modules(tree: &Tree) -> Result<(), Error> {
         (GRID, "labels"),
         (GRID, "parallel"),
         (NOTE_LINES, "area"),
+        (NOTE_AREA, "placement"),
         (GRID, "spanning"),
     ] {
         smt::core_module_link(required(tree, file)?, module)
@@ -119,12 +121,116 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         SCALE,
     )?;
     parallel_area(tree)?;
+    parallel_positions(tree)?;
     parallel_notes(tree)?;
     interlinear_marks(tree)?;
     spanning_column(tree)?;
     folded_prefix(tree)?;
     page_coordinates(tree, edge)
 }
+
+fn parallel_positions(tree: &Tree) -> Result<(), Error> {
+    let source = required(tree, NOTE_PLACEMENT)?;
+    for left in ["left", "!left"] {
+        if primitives(source, &BAND_POINTS.replace("LEFT", left)).is_ok() {
+            let model = POSITION_TERMS.replace("LEFT", left);
+            return definitions(tree, MODEL, "PageGrid", &model);
+        }
+    }
+    Err(Error::Unsupported("parallel note edges"))
+}
+
+const BAND_POINTS: &str = r"use super::{ParallelNoteArea, ParallelNoteEdge};
+use crate::axis::{BlockExtent, BlockOffset, InlineOffset, PagePoint};
+use crate::region::grid::{PageGrid, PagePosition};
+
+impl ParallelNoteArea {
+    pub(in crate::region::grid) const fn leading(self, left: bool) -> bool {
+        match self.edge {
+            ParallelNoteEdge::Head => true,
+            ParallelNoteEdge::Foot | ParallelNoteEdge::Right => false,
+            ParallelNoteEdge::ForeEdge => LEFT,
+        }
+    }
+}
+
+impl PageGrid {
+    fn parallel_edge(
+        self,
+        vertical: bool,
+        start: BlockOffset,
+        depth: BlockExtent,
+    ) -> Option<BlockOffset> {
+        let far = BlockOffset::zero().advanced_by(self.size.block());
+        if start < BlockOffset::zero() || start >= far || !depth.is_positive() {
+            return None;
+        }
+        let rest = start.extent_to(far).checked_sub(depth)?;
+        if rest.is_negative() {
+            return None;
+        }
+        Some(if vertical {
+            BlockOffset::zero().advanced_by(rest)
+        } else {
+            start
+        })
+    }
+
+    #[must_use]
+    pub fn parallel_target(self, position: PagePosition) -> Option<BlockOffset> {
+        let area = self.parallel?;
+        let (_, across) = PagePoint::margin_offsets(position.origin.coordinates(), area.vertical());
+        self.parallel_edge(area.vertical(), across.narrow(), position.line_depth)
+    }
+
+    #[must_use]
+    pub fn parallel_position(
+        self,
+        page: usize,
+        offset: BlockOffset,
+        depth: BlockExtent,
+    ) -> Option<PagePosition> {
+        if page == 0 {
+            return None;
+        }
+        let area = self.parallel?;
+        let left = Self::left_page(area.writing_mode(), page);
+        let inline = if area.leading(left) {
+            InlineOffset::zero()
+        } else {
+            let before = self.size.inline().checked_sub(area.line_extent())?;
+            InlineOffset::zero().advanced_by(before)
+        };
+        let block = self.parallel_edge(area.vertical(), offset, depth)?;
+        let origin = if area.vertical() {
+            PagePoint::vertical(block, inline)
+        } else {
+            PagePoint::horizontal(inline, block)
+        };
+        Some(PagePosition {
+            page,
+            column: self.columns.checked_sub(1)?,
+            left,
+            origin,
+            interlinear: BlockExtent::zero(),
+            line_depth: depth,
+        })
+    }
+}";
+
+const POSITION_TERMS: &str = r"def parallelFrame (limit body depth band : Nat) : Option (Nat × Nat) :=
+  if body + band ≤ limit then some (body + band,depth) else none
+
+def parallelBefore (head fore left : Bool) : Bool :=
+  head || (fore && LEFT)
+
+def parallelBands (before : Bool) (body gap measure : Nat) : Nat × Nat :=
+  if before then (gap + measure, 0) else (0, body + gap + measure - measure)
+
+def parallelEdge (vertical : Bool) (limit start depth : Nat) : Option Nat :=
+  if start < limit ∧ 0 < depth ∧ depth ≤ limit - start then
+    some (if vertical then limit - start - depth else start)
+  else none";
 
 fn parallel_area(tree: &Tree) -> Result<(), Error> {
     let source = required(tree, NOTE_AREA)?;
@@ -153,6 +259,8 @@ def parallelReservation (limit body cell measure : Nat) (clearance : Option Nat)
 
 const NOTE_BAND: &str = r#"use crate::axis::{BlockExtent, InlineExtent};
 use crate::model::{InputError, InputErrorCode, Size, WritingMode};
+
+mod placement;
 
 #[cfg(kani)]
 mod kani_laws;
@@ -4067,9 +4175,7 @@ impl PageCursor {
         };
         let mut position = self.on_line(start, depth)?;
         let side = grid.line_extent.checked_sub(item.size().inline())?;
-        let inline = grid
-            .line_extent
-            .grid_origin(position.column(), grid.columns, grid.column_gap)?
+        let inline = grid.column_origin(position.column(), position.is_left())?
             .advanced_by(side.checked_sub(side.half_rounded_up())?);
         position.origin = match self.mode {
             WritingMode::HorizontalTb => PagePoint::horizontal(inline, start),
@@ -4369,6 +4475,48 @@ impl Band {
             placement,
         })
     }
+    fn offset(&self, grid: PageGrid, size: Size) -> Option<BlockExtent> {
+        let depth = size.block();
+        match self.placement {
+            IllustrationPosition::ColumnFoot => grid.size.block().checked_sub(depth),
+            IllustrationPosition::NextColumn => Some(BlockExtent::zero()),
+            IllustrationPosition::AfterReference => {
+                let cell = block_extent(grid.em);
+                let Ok(n) = i32::try_from(self.end.checked_sub(self.first)?) else {
+                    return None;
+                };
+                let extra = cell.grid_span(n, grid.line_gap)?.checked_sub(depth)?;
+                let (_, slot) = grid.slot_address(self.first)?;
+                let start = cell.grid_origin(slot, grid.lines, grid.line_gap)?;
+                let centered = start.advanced_by(extra.checked_sub(extra.half_rounded_up())?);
+                Some(BlockOffset::zero().extent_to(centered))
+            },
+        }
+    }
+
+    fn position(&self, grid: PageGrid, mode: WritingMode, size: Size) -> Option<PagePosition> {
+        let mut position = grid.slot_position(mode, self.first)?;
+        let inset = grid.line_extent.checked_sub(size.inline())?;
+        let half = inset.checked_sub(inset.half_rounded_up())?;
+        let inline = grid
+            .column_origin(position.column, position.left)?
+            .advanced_by(half);
+        let block = self.offset(grid, size)?;
+        position.origin = match mode {
+            WritingMode::HorizontalTb => {
+                PagePoint::horizontal(inline, BlockOffset::zero().advanced_by(block))
+            },
+            WritingMode::VerticalRl => {
+                let reverse = grid
+                    .size
+                    .block()
+                    .checked_sub(block)?
+                    .checked_sub(size.block())?;
+                PagePoint::vertical(BlockOffset::zero().advanced_by(reverse), inline)
+            },
+        };
+        Some(position)
+    }
 }
 
 impl PageGrid {
@@ -4413,8 +4561,7 @@ impl PageGrid {
     ) -> Option<Vec<FootnotePlacement>> {
         let mut position = self.position(WritingMode::VerticalRl, ordinal, 0)?;
         let inline =
-            self.line_extent
-                .grid_origin(position.column, self.columns, self.column_gap)?;
+            self.column_origin(position.column, position.left)?;
         let mut rows = Vec::with_capacity(lines.len());
         let mut left = BlockOffset::zero().advanced_by(shift);
         for (index, note) in lines.iter().enumerate().rev() {
@@ -4433,6 +4580,22 @@ impl PageGrid {
             });
         }
         rows.reverse();
+        Some(rows)
+    }
+    pub(in crate::region) fn bottom_notes(
+        self,
+        ordinal: usize,
+        notes: &[FootnoteLine],
+    ) -> Option<Vec<FootnotePlacement>> {
+        let mut rows = Vec::with_capacity(notes.len());
+        let position = self.position(WritingMode::HorizontalTb, ordinal, 0)?;
+        let inline = self.column_origin(position.column, position.left)?;
+        let text = Text {
+            grid: self,
+            body: &[],
+            notes,
+        };
+        text.set_notes((position, inline), 0..notes.len(), &mut rows)?;
         Some(rows)
     }
 }
@@ -4500,6 +4663,55 @@ impl Text<'_> {
             }
         }
         (at != start).then_some(at)
+    }
+    fn column(
+        &self,
+        ordinal: usize,
+        start: Progress,
+        rows: &mut Vec<FootnotePlacement>,
+    ) -> Option<Progress> {
+        let end = self.fill(start)?;
+        let grid = self.grid;
+        let mut position = grid.position(WritingMode::HorizontalTb, ordinal, 0)?;
+        let inline = grid.column_origin(position.column, position.left)?;
+        let mut top = BlockOffset::zero();
+        for index in start.body..end.body {
+            if index != start.body {
+                top = top.advanced_by(grid.line_gap);
+            }
+            position.origin = PagePoint::horizontal(inline, top);
+            rows.push(FootnotePlacement::Body { index, position });
+            top = top.advanced_by(self.body_size(self.body.get(index)?));
+        }
+        self.set_notes((position, inline), start.notes..end.notes, rows)?;
+        Some(end)
+    }
+
+    fn set_notes(
+        &self,
+        (mut position, inline): (PagePosition, InlineOffset),
+        indices: core::ops::Range<usize>,
+        rows: &mut Vec<FootnotePlacement>,
+    ) -> Option<()> {
+        let first = indices.start;
+        let mut bottom = BlockOffset::zero().advanced_by(self.grid.size.block());
+        let from = rows.len();
+        for index in indices.rev() {
+            let note = self.notes.get(index)?;
+            let (_, inset) = self.grid.footnote_measure(note.cell)?;
+            bottom = bottom.retreated_by(note.depth);
+            position.origin = PagePoint::horizontal(inline.advanced_by(inset), bottom);
+            bottom = bottom.retreated_by(note.depth.half_rounded_up());
+            let rule = (index == first)
+                .then(|| PagePoint::horizontal(inline, bottom.retreated_by(block_extent(2))));
+            rows.push(FootnotePlacement::Note {
+                index,
+                position,
+                rule,
+            });
+        }
+        rows.get_mut(from..)?.reverse();
+        Some(())
     }
 }
 ";
@@ -6382,9 +6594,7 @@ impl PageCursor {
     ) -> Option<PagePosition> {
         let mut position = self.grid.position(self.mode, self.ordinal, self.slot)?;
         let inline = self
-            .grid
-            .line_extent
-            .grid_origin(position.column, self.grid.columns, self.grid.column_gap)?
+            .grid.column_origin(position.column, position.left)?
             .advanced_by(indent);
         position.line_depth = size;
         position.origin = match self.mode {
@@ -7687,8 +7897,7 @@ impl PageGrid {
         let (inset, depth) = bounds;
         let mut position = self.position(mode, at.ordinal, at.used)?;
         let inline = self
-            .line_extent
-            .grid_origin(position.column, self.columns, self.column_gap)?
+            .column_origin(position.column, position.left)?
             .advanced_by(inset);
         let start = block_extent(self.em).grid_origin(at.used, self.lines, self.line_gap)?;
         position.line_depth = depth;
@@ -7712,11 +7921,8 @@ impl PageGrid {
         let Ok(column) = i32::try_from(ordinal.checked_rem(count)?) else {
             return None;
         };
-        let left = match mode {
-            WritingMode::HorizontalTb => page % 2 == 0,
-            WritingMode::VerticalRl => page % 2 == 1,
-        };
-        let origin = self.line_origin(mode, column, line)?;
+        let left = Self::left_page(mode, page);
+        let origin = self.body_origin(mode, (column, left), line)?;
         Some(PagePosition {
             page,
             column,
@@ -7726,6 +7932,7 @@ impl PageGrid {
             line_depth: block_extent(self.em),
         })
     }
+
     #[must_use]
     pub fn sidenote_column(self, ordinal: usize) -> Option<usize> {
         let Ok(count) = usize::try_from(self.columns) else {
@@ -7735,10 +7942,12 @@ impl PageGrid {
         let odd = index.checked_add(index % 2)?;
         odd.checked_mul(count)?.checked_add(count.checked_sub(1)?)
     }
+
     #[must_use]
     pub fn footnote_measure(self, cell: InlineExtent) -> Option<(InlineExtent, InlineExtent)> {
         self.line_extent.whole_cells(cell)
     }
+
     pub fn new(em: i32, characters: i32, lines: i32, columns: i32) -> Result<Self, InputError> {
         let cell = Size::square(em)?;
         let line_extent = cell
@@ -7761,6 +7970,7 @@ impl PageGrid {
             column_gap: InlineExtent::zero(),
             line_extent,
             size: Size::new(inline, block)?,
+            parallel: None,
         })
     }
 
@@ -7777,7 +7987,7 @@ impl PageGrid {
             .block()
             .grid_span(self.lines, line_gap)
             .ok_or_else(invalid_grid)?;
-        let size = Size::new(inline, block)?;
+        let size = Size::new(self.combined(inline).ok_or_else(invalid_grid)?, block)?;
         Ok(Self {
             line_gap,
             column_gap,
@@ -7785,11 +7995,95 @@ impl PageGrid {
             ..self
         })
     }
+
+    fn combined(self, body: InlineExtent) -> Option<InlineExtent> {
+        match self.parallel {
+            None => Some(body),
+            Some(area) => body.checked_add(area.reservation(self.em)?),
+        }
+    }
+
+    pub fn with_parallel_area(mut self, area: ParallelNoteArea) -> Result<Self, InputError> {
+        self.parallel = Some(area);
+        self.with_gaps(self.line_gap, self.column_gap)
+    }
+
+    #[must_use]
+    pub const fn parallel_area(self) -> Option<ParallelNoteArea> {
+        self.parallel
+    }
+
+    #[must_use]
+    pub const fn em(self) -> i32 {
+        self.em
+    }
+
+    #[must_use]
+    pub const fn characters_per_line(self) -> i32 {
+        self.characters
+    }
+
+    #[must_use]
+    pub const fn lines_per_column(self) -> i32 {
+        self.lines
+    }
+
+    #[must_use]
+    pub const fn columns(self) -> i32 {
+        self.columns
+    }
+
+    #[must_use]
+    pub const fn line_gap(self) -> BlockExtent {
+        self.line_gap
+    }
+
+    #[must_use]
+    pub const fn column_gap(self) -> InlineExtent {
+        self.column_gap
+    }
+
+    #[must_use]
+    pub const fn line_extent(self) -> InlineExtent {
+        self.line_extent
+    }
+
+    #[must_use]
+    pub const fn size(self) -> Size {
+        self.size
+    }
+
     #[must_use]
     pub fn line_origin(self, mode: WritingMode, column: i32, line: i32) -> Option<PagePoint> {
-        let inline = self
+        self.body_origin(mode, (column, Self::left_page(mode, 1)), line)
+    }
+
+    const fn left_page(mode: WritingMode, page: usize) -> bool {
+        match mode {
+            WritingMode::HorizontalTb => page % 2 == 0,
+            WritingMode::VerticalRl => page % 2 == 1,
+        }
+    }
+
+    fn column_origin(self, column: i32, left: bool) -> Option<InlineOffset> {
+        let start = self
             .line_extent
             .grid_origin(column, self.columns, self.column_gap)?;
+        match self.parallel {
+            Some(area) if area.leading(left) => Some(start.advanced_by(area.reservation(self.em)?)),
+            _ => Some(start),
+        }
+    }
+
+    fn body_origin(self, mode: WritingMode, address: (i32, bool), line: i32) -> Option<PagePoint> {
+        if self
+            .parallel
+            .is_some_and(|area| area.writing_mode() != mode)
+        {
+            return None;
+        }
+        let (column, left) = address;
+        let inline = self.column_origin(column, left)?;
         let cell = block_extent(self.em);
         match mode {
             WritingMode::HorizontalTb => {
@@ -7803,6 +8097,7 @@ impl PageGrid {
             },
         }
     }
+
     #[must_use]
     pub const fn dimensions(self, mode: WritingMode) -> (i32, i32) {
         Self::physical_size(mode, self.size)

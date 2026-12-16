@@ -3189,6 +3189,78 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.parallel_frame"
+module = "Jlreq.PageGrid"
+statement = "(limit body depth band wide high : Nat) : parallelFrame limit body depth band = some (wide,high) ↔ wide = body + band ∧ high = depth ∧ wide ≤ limit"
+type = "∀ (limit body depth band wide high : Nat), Iff (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.parallelFrame limit body depth band) (@Option.some.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat wide high))) (And (@Eq.{1} Nat wide (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) body band)) (And (@Eq.{1} Nat high depth) (@LE.le.{0} Nat instLENat wide limit)))"
+model = "Jlreq.PageGrid.parallelFrame"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_frame_witness"
+rust = "combined"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_before"
+module = "Jlreq.PageGrid"
+statement = "(page : Nat) : parallelBefore true false (spreadSide true page).2 = true ∧ parallelBefore false false (spreadSide true page).2 = false ∧ parallelBefore false false (spreadSide false page).2 = false ∧ (parallelBefore false true (spreadSide false page).2 = true ↔ page % 2 = 0)"
+type = "∀ (page : Nat), And (@Eq.{1} Bool (Jlreq.PageGrid.parallelBefore Bool.true Bool.false (@Prod.snd.{0, 0} Nat Bool (Jlreq.PageGrid.spreadSide Bool.true page))) Bool.true) (And (@Eq.{1} Bool (Jlreq.PageGrid.parallelBefore Bool.false Bool.false (@Prod.snd.{0, 0} Nat Bool (Jlreq.PageGrid.spreadSide Bool.true page))) Bool.false) (And (@Eq.{1} Bool (Jlreq.PageGrid.parallelBefore Bool.false Bool.false (@Prod.snd.{0, 0} Nat Bool (Jlreq.PageGrid.spreadSide Bool.false page))) Bool.false) (Iff (@Eq.{1} Bool (Jlreq.PageGrid.parallelBefore Bool.false Bool.true (@Prod.snd.{0, 0} Nat Bool (Jlreq.PageGrid.spreadSide Bool.false page))) Bool.true) (@Eq.{1} Nat (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) page (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))))))"
+model = "Jlreq.PageGrid.parallelBefore"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_before_witness"
+rust = "leading"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_bands"
+module = "Jlreq.PageGrid"
+statement = "(before : Bool) (body gap measure text note : Nat) (placed : parallelBands before body gap measure = (text,note)) : (if before then note + measure + gap = text ∧ note = 0 else text + body + gap = note ∧ text = 0) ∧ max (text + body) (note + measure) = body + gap + measure"
+type = "∀ (before : Bool) (body gap measure text note : Nat) (placed : @Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.parallelBands before body gap measure) (@Prod.mk.{0, 0} Nat Nat text note)), And (@ite.{1} Prop (@Eq.{1} Bool before Bool.true) (instDecidableEqBool before Bool.true) (And (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) note measure) gap) text) (@Eq.{1} Nat note (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))) (And (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) text body) gap) note) (@Eq.{1} Nat text (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))))) (@Eq.{1} Nat (@Max.max.{0} Nat Nat.instMax (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) text body) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) note measure)) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) body gap) measure))"
+model = "Jlreq.PageGrid.parallelBands"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_bands_witness"
+rust = "column_origin"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_edge"
+module = "Jlreq.PageGrid"
+statement = "(vertical : Bool) (limit start depth point : Nat) (placed : parallelEdge vertical limit start depth = some point) : point + depth ≤ limit ∧ 0 < depth ∧ parallelEdge vertical limit point depth = some start"
+type = "∀ (vertical : Bool) (limit start depth point : Nat) (placed : @Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.parallelEdge vertical limit start depth) (@Option.some.{0} Nat point)), And (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) point depth) limit) (And (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) depth) (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.parallelEdge vertical limit point depth) (@Option.some.{0} Nat start)))"
+model = "Jlreq.PageGrid.parallelEdge"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_edge_witness"
+rust = "parallel_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_outside"
+module = "Jlreq.PageGrid"
+statement = "(vertical : Bool) (limit start depth : Nat) : parallelEdge vertical limit start depth = none ↔ depth = 0 ∨ limit < start + depth"
+type = "∀ (vertical : Bool) (limit start depth : Nat), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.parallelEdge vertical limit start depth) (@Option.none.{0} Nat)) (Or (@Eq.{1} Nat depth (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@LT.lt.{0} Nat instLTNat limit (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) start depth)))"
+model = "Jlreq.PageGrid.parallelEdge"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_outside_witness"
+rust = "parallel_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_alignment"
+module = "Jlreq.PageGrid"
+statement = "(vertical : Bool) (limit offset body note mark row : Nat) (reference : parallelEdge vertical limit mark body = some offset) (placed : parallelEdge vertical limit offset note = some row) : if vertical then mark + body = row + note else mark = row"
+type = "∀ (vertical : Bool) (limit offset body note mark row : Nat) (reference : @Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.parallelEdge vertical limit mark body) (@Option.some.{0} Nat offset)) (placed : @Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.parallelEdge vertical limit offset note) (@Option.some.{0} Nat row)), @ite.{1} Prop (@Eq.{1} Bool vertical Bool.true) (instDecidableEqBool vertical Bool.true) (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) mark body) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) row note)) (@Eq.{1} Nat mark row)"
+model = "Jlreq.PageGrid.parallelEdge"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_alignment_witness"
+rust = "parallel_target"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.PageGrid.sidenote_column"
 module = "Jlreq.PageGrid"
 statement = "(limit cols mark dest : Nat) (h : 0 < cols) : sideColumn limit cols mark = some dest ↔ dest ≤ limit ∧ dest % cols = cols - 1 ∧ (dest / cols) % 2 = 0 ∧ mark / cols ≤ dest / cols ∧ dest / cols ≤ mark / cols + 1"

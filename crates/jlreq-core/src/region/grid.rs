@@ -6,7 +6,7 @@
 //!
 //! [JLReq §2.4.1](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#procedure_for_defining_the_kihonhanmen) establishes the grid before placing it within the trim.
 
-use crate::axis::{BlockExtent, BlockOffset, InlineExtent, PagePoint, block_extent};
+use crate::axis::{BlockExtent, BlockOffset, InlineExtent, InlineOffset, PagePoint, block_extent};
 use crate::model::{InputError, InputErrorCode, Size, WritingMode};
 
 mod cursor;
@@ -51,6 +51,7 @@ pub struct PageGrid {
     column_gap: InlineExtent,
     line_extent: InlineExtent,
     size: Size,
+    parallel: Option<ParallelNoteArea>,
 }
 
 /// One line slot in document order, with its physical position on the page.
@@ -128,8 +129,7 @@ impl PageGrid {
         let (inset, depth) = bounds;
         let mut position = self.position(mode, at.ordinal, at.used)?;
         let inline = self
-            .line_extent
-            .grid_origin(position.column, self.columns, self.column_gap)?
+            .column_origin(position.column, position.left)?
             .advanced_by(inset);
         let start = block_extent(self.em).grid_origin(at.used, self.lines, self.line_gap)?;
         position.line_depth = depth;
@@ -158,11 +158,8 @@ impl PageGrid {
         let Ok(column) = i32::try_from(ordinal.checked_rem(count)?) else {
             return None;
         };
-        let left = match mode {
-            WritingMode::HorizontalTb => page % 2 == 0,
-            WritingMode::VerticalRl => page % 2 == 1,
-        };
-        let origin = self.line_origin(mode, column, line)?;
+        let left = Self::left_page(mode, page);
+        let origin = self.body_origin(mode, (column, left), line)?;
         Some(PagePosition {
             page,
             column,
@@ -224,6 +221,7 @@ impl PageGrid {
             column_gap: InlineExtent::zero(),
             line_extent,
             size: Size::new(inline, block)?,
+            parallel: None,
         })
     }
 
@@ -245,13 +243,38 @@ impl PageGrid {
             .block()
             .grid_span(self.lines, line_gap)
             .ok_or_else(invalid_grid)?;
-        let size = Size::new(inline, block)?;
+        let size = Size::new(self.combined(inline).ok_or_else(invalid_grid)?, block)?;
         Ok(Self {
             line_gap,
             column_gap,
             size,
             ..self
         })
+    }
+
+    fn combined(self, body: InlineExtent) -> Option<InlineExtent> {
+        match self.parallel {
+            None => Some(body),
+            Some(area) => body.checked_add(area.reservation(self.em)?),
+        }
+    }
+
+    /// Reserve a parallel note area beside the body or replace a previous area.
+    ///
+    /// Body columns retain their measure and share their block extent with the notes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an input error if the notes are too large or the combined extent overflows.
+    pub fn with_parallel_area(mut self, area: ParallelNoteArea) -> Result<Self, InputError> {
+        self.parallel = Some(area);
+        self.with_gaps(self.line_gap, self.column_gap)
+    }
+
+    /// The reserved area, including the note size and the chosen edge.
+    #[must_use]
+    pub const fn parallel_area(self) -> Option<ParallelNoteArea> {
+        self.parallel
     }
 
     /// Side of a square character cell.
@@ -296,21 +319,49 @@ impl PageGrid {
         self.line_extent
     }
 
-    /// Logical extents of all columns together.
+    /// Logical extents of all columns and any parallel note area.
     #[must_use]
     pub const fn size(self) -> Size {
         self.size
     }
 
-    /// Top left of the first cell, relative to the top left of the grid.
+    /// Top left of the first cell on the opening page, relative to the grid.
+    ///
+    /// Use [`Self::position`] for either page when notes follow the fore-edge.
     ///
     /// Column and line indices start at zero and follow reading order.
     /// Returns `None` for a position outside the grid.
     #[must_use]
     pub fn line_origin(self, mode: WritingMode, column: i32, line: i32) -> Option<PagePoint> {
-        let inline = self
+        self.body_origin(mode, (column, Self::left_page(mode, 1)), line)
+    }
+
+    const fn left_page(mode: WritingMode, page: usize) -> bool {
+        match mode {
+            WritingMode::HorizontalTb => page % 2 == 0,
+            WritingMode::VerticalRl => page % 2 == 1,
+        }
+    }
+
+    fn column_origin(self, column: i32, left: bool) -> Option<InlineOffset> {
+        let start = self
             .line_extent
             .grid_origin(column, self.columns, self.column_gap)?;
+        match self.parallel {
+            Some(area) if area.leading(left) => Some(start.advanced_by(area.reservation(self.em)?)),
+            _ => Some(start),
+        }
+    }
+
+    fn body_origin(self, mode: WritingMode, address: (i32, bool), line: i32) -> Option<PagePoint> {
+        if self
+            .parallel
+            .is_some_and(|area| area.writing_mode() != mode)
+        {
+            return None;
+        }
+        let (column, left) = address;
+        let inline = self.column_origin(column, left)?;
         let cell = block_extent(self.em);
         match mode {
             WritingMode::HorizontalTb => {

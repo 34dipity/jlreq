@@ -27,14 +27,14 @@ names = 1
 
 [[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
-item = "PageGrid::line_origin"
+item = "PageGrid::body_origin"
 kind = "mapping"
 rule = "2.3.1"
 names = 2
 
 [[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
-item = "PageGrid::position"
+item = "PageGrid::left_page"
 kind = "mapping"
 rule = "2.3.1"
 names = 2

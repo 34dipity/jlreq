@@ -210,9 +210,14 @@ fn figure_75(en: &str, ja: &str) -> bool {
         }) && en.contains("do not carry over the one em space") && ja.contains("天付きとする")
 }
 
-fn parallel_method(model: &str) -> Option<&'static str> {
+fn parallel_method(theorem: &str, model: &str) -> Option<&'static str> {
     Some(match model {
         "parallelMeasure" | "parallelGap" => "new",
+        "parallelFrame" => "combined",
+        "parallelBefore" => "leading",
+        "parallelBands" => "column_origin",
+        "parallelEdge" if theorem == "Jlreq.PageGrid.parallel_alignment" => "parallel_target",
+        "parallelEdge" => "parallel_edge",
         "parallelSpacing" => "with_gaps",
         "parallelReservation" => "reservation",
         "parallelCount" | "parallelShifts" => "fill_page",
@@ -295,7 +300,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "headingFits" => "fits",
         "dimensions" => "dimensions",
         "span" | "checkedSpan" => "grid_span",
-        _ => return parallel_method(model),
+        _ => return parallel_method(theorem, model),
     })
 }
 
@@ -1531,7 +1536,37 @@ fn parallel_area_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn parallel_position_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.parallel_frame", "parallelFrame"),
+        ("Jlreq.PageGrid.parallel_before", "parallelBefore"),
+        ("Jlreq.PageGrid.parallel_bands", "parallelBands"),
+        ("Jlreq.PageGrid.parallel_edge", "parallelEdge"),
+        ("Jlreq.PageGrid.parallel_outside", "parallelEdge"),
+        ("Jlreq.PageGrid.parallel_alignment", "parallelEdge"),
+    ] {
+        require("4.2.7", name, model, |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "the same as the size of the main text",
+                        "本文部分の行送り方向のサイズとそろえる",
+                    ),
+                    ("the right edge of the target word", "該当項目の文字の右端"),
+                    ("the right edge of the parallel-note", "並列注全体の最右端"),
+                    ("the upper edge of the target word", "該当項目の文字の上端"),
+                    ("the upper edge of the parallel-note", "並列注全体の最上端"),
+                ],
+            )
+        });
+    }
+}
+
 fn parallel_note_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    parallel_area_rules(&mut require);
+    parallel_position_rules(&mut require);
     for (name, model) in [
         ("Jlreq.PageGrid.parallel_leaves", "parallelLeaves"),
         ("Jlreq.PageGrid.parallel_limit_reached", "parallelLeaves"),
@@ -2181,7 +2216,6 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     dividable_table_rules(&mut require);
     endnote_rules(&mut require);
     sidenote_rules(&mut require);
-    parallel_area_rules(&mut require);
     parallel_note_rules(&mut require);
     footnote_rules(&mut require);
     heading_rules(&mut require);

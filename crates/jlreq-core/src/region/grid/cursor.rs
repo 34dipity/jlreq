@@ -337,8 +337,7 @@ impl PageCursor {
         let mut position = self.grid.position(self.mode, self.ordinal, self.slot)?;
         let inline = self
             .grid
-            .line_extent
-            .grid_origin(position.column, self.grid.columns, self.grid.column_gap)?
+            .column_origin(position.column, position.left)?
             .advanced_by(indent);
         position.line_depth = size;
         position.origin = match self.mode {

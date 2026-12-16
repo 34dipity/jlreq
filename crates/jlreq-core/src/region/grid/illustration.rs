@@ -229,8 +229,7 @@ impl Band {
         let inset = grid.line_extent.checked_sub(size.inline())?;
         let half = inset.checked_sub(inset.half_rounded_up())?;
         let inline = grid
-            .line_extent
-            .grid_origin(position.column, grid.columns, grid.column_gap)?
+            .column_origin(position.column, position.left)?
             .advanced_by(half);
         let block = self.offset(grid, size)?;
         position.origin = match mode {

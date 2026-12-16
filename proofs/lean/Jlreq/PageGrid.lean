@@ -2938,4 +2938,103 @@ private theorem parallel_clearance_witness :
       7 < 9 ∧ 7 = 7 + 0 ∧ 7 ≤ 9 :=
   parallel_clearance 9 9 7 7 0 7
 
+/-- Adding an inline reservation keeps the full block extent.
+The combined width must fit in one coordinate. -/
+def parallelFrame (limit body depth band : Nat) : Option (Nat × Nat) :=
+  if body + band ≤ limit then some (body + band,depth) else none
+
+/-- The note line count never rounds the block extent of the page. -/
+theorem parallel_frame (limit body depth band wide high : Nat) :
+    parallelFrame limit body depth band = some (wide,high) ↔
+      wide = body + band ∧ high = depth ∧ wide ≤ limit := by
+  unfold parallelFrame
+  split <;> simp <;> omega
+
+/-- Three five-unit lines with two three-unit gaps would exceed the body depth by one. -/
+private theorem parallel_frame_witness :
+    parallelFrame 95 64 20 31 = some (95,20) ↔ 95 = 64 + 31 ∧ 20 = 20 ∧ 95 ≤ 95 :=
+  parallel_frame 95 64 20 31 95 20
+
+/-- A headnote precedes the body.
+A horizontal note on the fore-edge precedes the body only on a left page. -/
+def parallelBefore (head fore left : Bool) : Bool :=
+  head || (fore && left)
+
+/-- The fixed right edge stays after the body even on the verso. -/
+theorem parallel_before (page : Nat) :
+    parallelBefore true false (spreadSide true page).2 = true ∧
+    parallelBefore false false (spreadSide true page).2 = false ∧
+    parallelBefore false false (spreadSide false page).2 = false ∧
+    (parallelBefore false true (spreadSide false page).2 = true ↔ page % 2 = 0) := by
+  simp [parallelBefore,spreadSide]
+
+/-- Page two distinguishes the two horizontal choices. -/
+private theorem parallel_before_witness :
+    parallelBefore true false (spreadSide true 2).2 = true ∧
+    parallelBefore false false (spreadSide true 2).2 = false ∧
+    parallelBefore false false (spreadSide false 2).2 = false ∧
+    (parallelBefore false true (spreadSide false 2).2 = true ↔ 2 % 2 = 0) :=
+  parallel_before 2
+
+/-- Inline origins of the body and the parallel note band. -/
+def parallelBands (before : Bool) (body gap measure : Nat) : Nat × Nat :=
+  if before then (gap + measure, 0) else (0, body + gap + measure - measure)
+
+/-- The specified clearance separates the areas and the outside edge uses all the space. -/
+theorem parallel_bands (before : Bool) (body gap measure text note : Nat)
+    (placed : parallelBands before body gap measure = (text,note)) :
+    (if before then note + measure + gap = text ∧ note = 0
+      else text + body + gap = note ∧ text = 0) ∧
+    max (text + body) (note + measure) = body + gap + measure := by
+  cases before <;> simp [parallelBands] at placed ⊢ <;> omega
+
+/-- A headnote moves every column by thirty-one units. -/
+private theorem parallel_bands_witness :
+    (if true then 0 + 15 + 16 = 31 ∧ 0 = 0 else 31 + 64 + 16 = 0 ∧ 31 = 0) ∧
+    max (31 + 64) (0 + 15) = 64 + 16 + 15 :=
+  parallel_bands true 64 16 15 31 0 (by decide)
+
+/-- Convert a block start into a physical coordinate or recover it from that coordinate. -/
+def parallelEdge (vertical : Bool) (limit start depth : Nat) : Option Nat :=
+  if start < limit ∧ 0 < depth ∧ depth ≤ limit - start then
+    some (if vertical then limit - start - depth else start)
+  else none
+
+/-- A placed line fits the common band and the reference can be read back. -/
+theorem parallel_edge (vertical : Bool) (limit start depth point : Nat)
+    (placed : parallelEdge vertical limit start depth = some point) :
+    point + depth ≤ limit ∧ 0 < depth ∧ parallelEdge vertical limit point depth = some start := by
+  cases vertical <;> simp only [parallelEdge] at placed ⊢ <;>
+    split at placed <;> simp at placed <;> split <;> simp <;> omega
+
+/-- A five-unit vertical note at the left edge starts twelve units plus three from the right. -/
+private theorem parallel_edge_witness :
+    0 + 5 ≤ 20 ∧ 0 < 5 ∧ parallelEdge true 20 0 5 = some 15 :=
+  parallel_edge true 20 15 5 0 (by decide)
+
+/-- A line that exceeds the block extent by even one unit cannot be placed. -/
+theorem parallel_outside (vertical : Bool) (limit start depth : Nat) :
+    parallelEdge vertical limit start depth = none ↔ depth = 0 ∨ limit < start + depth := by
+  unfold parallelEdge
+  split <;> simp <;> omega
+
+/-- No partial cell fits at the end of the band. -/
+private theorem parallel_outside_witness :
+    parallelEdge false 20 16 5 = none ↔ 5 = 0 ∨ 20 < 16 + 5 :=
+  parallel_outside false 20 16 5
+
+/-- Equal logical starts align right edges in vertical text and top edges in horizontal text. -/
+theorem parallel_alignment (vertical : Bool) (limit offset body note mark row : Nat)
+    (reference : parallelEdge vertical limit mark body = some offset)
+    (placed : parallelEdge vertical limit offset note = some row) :
+    if vertical then mark + body = row + note else mark = row := by
+  cases vertical <;> simp only [parallelEdge] at reference placed <;>
+    split at reference <;> simp at reference <;>
+    split at placed <;> simp at placed <;> simp <;> omega
+
+/-- The narrower note aligns with the right edge of its eight-unit reference. -/
+private theorem parallel_alignment_witness :
+    (if true then 12 + 8 = 15 + 5 else 12 = 15) :=
+  parallel_alignment true 20 0 8 5 12 15 (by decide) (by decide)
+
 end Jlreq.PageGrid
