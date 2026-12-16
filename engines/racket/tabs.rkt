@@ -63,8 +63,9 @@
         (lambda ([left : tab-stop] [right : tab-stop])
           (< (tab-stop-position left) (tab-stop-position right)))))
 
-(: validate-tabs (-> paragraph (Vectorof item) Void))
-(define (validate-tabs para items)
+(: validate-tabs (-> paragraph Void))
+(define (validate-tabs para)
+  (define clusters (paragraph-clusters para))
   (define measure (paragraph-line-extent para))
   (define ordered (stops-in-order para))
   (for ([stop (in-list ordered)])
@@ -83,17 +84,17 @@
       (brk-offset one)))
   (let count ([index : Natural 0] [signs : Natural 0])
     (cond
-      [(>= index (vector-length items))
+      [(>= index (vector-length clusters))
        (unless (<= signs stops)
          (fail-input "input.insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line"))]
       [else
-       (define one (vector-ref items index))
-       (define cut? (and (memv (item-start one) mandatory) #t))
+       (define one (vector-ref clusters index))
+       (define cut? (and (memv (cluster-start one) mandatory) #t))
        (when cut?
          (unless (<= signs stops)
            (fail-input "input.insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line")))
        (count (add1 index)
-              (+ (if cut? 0 signs) (if (line-tab-sign? para one) 1 0)))])))
+              (+ (if cut? 0 signs) (if (line-tab-cluster? para one) 1 0)))])))
 
 (: tab-target (-> tab-stop (Listof tab-span) Integer))
 (define (tab-target stop widths)

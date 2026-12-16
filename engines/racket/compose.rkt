@@ -1616,7 +1616,7 @@
   (define style (resolve-style (paragraph-style para)))
   (define items
     (normalize-frames para (with-ruby para style (items-of para style))))
-  (validate-tabs para items)
+  (validate-tabs para)
   (refuse-construct-breaks para)
   (define count (vector-length items))
   (cond
@@ -2747,8 +2747,7 @@
 (define (check-page-tabs para)
   (when (or (pair? (paragraph-tab-stops para))
             (for/or : Boolean ([byte (in-bytes (paragraph-source para))]) (= byte 9)))
-    (define style (resolve-style (paragraph-style para)))
-    (validate-tabs para (normalize-frames para (with-ruby para style (items-of para style))))))
+    (validate-tabs para)))
 
 (: prepare-page-source (-> measured-block (Listof picture) (Listof measured-table) page-source))
 (define (prepare-page-source block pictures tables)
@@ -2761,7 +2760,7 @@
   (parameterize ([current-trims trims] [current-contradictions contradictions])
     (define style (resolve-style (paragraph-style para)))
     (define items (normalize-frames para (with-ruby para style (items-of para style))))
-    (validate-tabs para items)
+    (validate-tabs para)
     (refuse-construct-breaks para)
     (define own (filter (lambda ([p : picture]) (string=? (measured-block-id block) (picture-target p))) pictures))
     (define ordered (sort own (lambda ([a : picture] [b : picture]) (< (picture-offset a) (picture-offset b)))))
