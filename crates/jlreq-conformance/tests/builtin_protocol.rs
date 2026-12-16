@@ -3003,6 +3003,130 @@ fn paragraph_inputs(text: &Value) -> io::Result<[Value; 2]> {
     Ok([legacy, document_message("p", "request", &document)])
 }
 
+fn measured_stops(count: usize) -> Value {
+    Value::Array(
+        (1..=count)
+            .map(|position| json!({"alignment":"start","position":position}))
+            .collect(),
+    )
+}
+
+fn measured_formulas(count: usize, end: usize) -> Value {
+    Value::Array(vec![json!({"kind":"formula","range":[0,end]}); count])
+}
+
+fn check_paragraph_limit(text: &Value, code: &str, end: usize) -> io::Result<()> {
+    let [mut single, _] = paragraph_inputs(text)?;
+    *single
+        .pointer_mut("/request/line_extent")
+        .ok_or_else(|| io::Error::other("missing line measure"))? = json!(8192);
+    let blocks = json!([one_cell("before"), measured_block("p", text)]);
+    let body = json!({"writing_mode":"horizontal-tb","line_extent":8192,"blocks":blocks});
+    let flow = document_message("p", "request", &body);
+    let mut page = page_request("horizontal-tb", [8, 1024, 4, 1], [4, 0]);
+    *page
+        .get_mut("blocks")
+        .ok_or_else(|| io::Error::other("missing page blocks"))? = blocks;
+    let paginated = document_message("page", "request", &page);
+    let rest = json!({"writing_mode":"horizontal-tb","blocks":[],"line_extent":32});
+    let following = document_message("after", "request", &rest);
+    let input = format!("{single}\n{flow}\n{paginated}\n{following}\n");
+    let output = document_exchange("paragraph-limit", input.as_bytes())?;
+    let first = json!({
+        "protocol":"jlreq.conformance/1","spec":single.get("spec"),"id":"ok",
+        "response":{"refusal":{"code":code,"range":[0,end]}}
+    });
+    let refused = json!({"refusal":{"code":code,"range":[0,end],"block_id":"p"}});
+    let continuous = document_message("p", "response", &refused);
+    let paged = document_message("page", "response", &refused);
+    let empty = json!({"grid":null,"diagnostics":[],"spreads":[],"lines":[]});
+    let after = document_message("after", "response", &empty);
+    if output.status.code() != Some(0)
+        || !output.stderr.is_empty()
+        || utf8(&output.stdout) != format!("{first}\n{continuous}\n{paged}\n{after}\n")
+    {
+        return Err(io::Error::other(format!("expected {code}, got {output:?}")));
+    }
+    let mut check = conformance();
+    check.arg("validate");
+    let validated = output_with_stdin(check, "paragraph-limit", &output.stdout)?;
+    if !validated.status.success() {
+        return Err(io::Error::other(utf8(&validated.stderr).into_owned()));
+    }
+    Ok(())
+}
+
+#[test]
+fn wire_document_accepts_the_last_construct_and_tab_stop() {
+    let mut request =
+        json!({"writing_mode":"horizontal-tb","blocks":[one_cell("p")],"line_extent":8192});
+    let expected = document_body("before-limits", &request).expect("one character");
+    assert_eq!(expected["lines"][0]["line"]["range"], json!([0, 3]));
+    request["blocks"][0]["text"]["constructs"] = measured_formulas(4096, 3);
+    request["blocks"][0]["text"]["tab_stops"] = measured_stops(4096);
+    assert_eq!(
+        document_body("at-limits", &request).expect("inclusive limits"),
+        expected
+    );
+}
+
+#[test]
+fn wire_document_refuses_excess_tab_stops_even_in_an_empty_paragraph() {
+    let mut block = one_cell("p");
+    block["text"]["tab_stops"] = measured_stops(4097);
+    check_paragraph_limit(&block["text"], "compose.tab-stop-limit", 3).expect("paragraph refusal");
+    block["text"]["source"] = json!("");
+    block["text"]["clusters"] = json!([]);
+    check_paragraph_limit(&block["text"], "compose.tab-stop-limit", 0).expect("paragraph refusal");
+}
+
+#[test]
+fn wire_document_refuses_excess_constructs_before_excess_tab_stops() {
+    let mut block = one_cell("p");
+    block["text"]["constructs"] = measured_formulas(4097, 3);
+    check_paragraph_limit(&block["text"], "compose.construct-limit", 3).expect("paragraph refusal");
+    block["text"]["tab_stops"] = measured_stops(4097);
+    check_paragraph_limit(&block["text"], "compose.construct-limit", 3).expect("paragraph refusal");
+}
+
+#[test]
+fn wire_document_checks_note_limits_after_body_and_illustration_refusals() {
+    let mut request = page_request("horizontal-tb", [8, 1024, 4, 1], [4, 0]);
+    request["blocks"] = json!([one_cell("p")]);
+    request["notes"] = json!([footnote("n", "p", 1)]);
+    request["notes"][0]["text"]["tab_stops"] = measured_stops(4097);
+    assert_eq!(
+        document_body("note-limit", &request).expect("oversize note"),
+        json!({"refusal":{"code":"compose.tab-stop-limit","block_id":"n","range":[0,3]}})
+    );
+    let mut block = wrap_paragraph(2);
+    block["text"]["constructs"] = measured_formulas(4097, 6);
+    request["blocks"] = json!([block]);
+    assert_eq!(
+        document_body("body-limit", &request).expect("body priority"),
+        json!({"refusal":{"code":"compose.construct-limit","block_id":"p","range":[0,6]}})
+    );
+    request["blocks"][0]["text"]["breaks"][0]["kind"] = json!("mandatory");
+    assert_eq!(
+        document_body("refused-break", &request).expect("refused break"),
+        json!({"refusal":{"code":"input.break-inside-construct","block_id":"p","range":[3,3]}})
+    );
+    request["illustrations"] = json!([{"id":"fig","anchor":{"block_id":"p","offset":0},
+                                       "size":{"inline":8193,"block":8}}]);
+    assert_eq!(
+        document_body("figure-first", &request).expect("illustration priority"),
+        json!({"refusal":{"code":"layout.illustration-does-not-fit","block_id":"fig","range":[0,0]}})
+    );
+    request["notes"][0]["anchor"]["block_id"] = json!("absent");
+    let invalid = document_message("bad", "request", &request);
+    check_diagnostic(
+        "invalid-mark",
+        &invalid.to_string(),
+        "a footnote must reference the start of a body cluster",
+    )
+    .expect("invalid reference before refusal");
+}
+
 fn measured_pair() -> Value {
     json!({
         "source":"\u{02e5}\u{02e9}", "size":{"inline":8,"block":8}, "frame":"proportional",
