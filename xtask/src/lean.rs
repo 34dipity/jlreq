@@ -6189,6 +6189,68 @@ mod tests {
     }
 
     #[test]
+    fn note_registration_keeps_the_input_order_and_stops_at_the_first_refusal() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                &[
+                    (
+                        "for mark in &input.notes {",
+                        "for mark in input.notes.iter().rev() {",
+                    ),
+                    (
+                        "let text = &mark.paragraph;",
+                        "let text = &input.notes[0].paragraph;",
+                    ),
+                    ("let id = mark.id;", "let id = mark.target;"),
+                    (
+                        "if lines.len() != layout.lines().len()",
+                        "if lines.len() == layout.lines().len()",
+                    ),
+                    (
+                        ".map(|report| json!({\"block_id\":id,\"diagnostic\":report}))",
+                        ".map(|report| json!({\"block_id\":mark.target,\"diagnostic\":report}))",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/NoteAdmission.lean",
+                &[
+                    ("points.drop blocks.length", "points.take blocks.length"),
+                    ("assets.notes.zip", "assets.notes.reverse.zip"),
+                    (
+                        "paragraphFailure reader job.1.block.text job.2",
+                        "paragraphFailure reader job.1.block.text none",
+                    ),
+                    (".inl (job.1.block.id,issue)", ".inl (job.1.target,issue)"),
+                    (
+                        "let output ← compose job.1.block.text",
+                        "let output ← compose blankNote",
+                    ),
+                    ("(job.1,output) :: prior", "(job.1,output) :: []"),
+                    (".ok (.inr prior.reverse)", ".ok (.inr prior)"),
+                    (
+                        "(paragraphRows reader output).1.length != output.lines.length",
+                        "(paragraphRows reader output).1.length == output.lines.length",
+                    ),
+                    (
+                        "storeItems reader placed.1.block.id \"diagnostic\"",
+                        "storeItems reader placed.1.target \"diagnostic\"",
+                    ),
+                    (
+                        ".haskell => groups.reverse.flatten",
+                        ".haskell => groups.flatten",
+                    ),
+                    (
+                        "(noteReports reader notes)",
+                        "(noteReports reader notes.reverse)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn page_preparation_reports_limits_before_heading_size_and_keeps_the_first_block() {
         wire_rejects(&[
             (
