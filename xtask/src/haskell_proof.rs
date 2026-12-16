@@ -2534,8 +2534,16 @@ mod tests {
             .expect("prove the restored assertion");
     }
 
-    fn recorded_paragraph_changes() -> [(&'static str, &'static str); 14] {
+    fn recorded_paragraph_changes() -> [(&'static str, &'static str); 16] {
         [
+            (
+                "limitOffsets = orderedOffsets (\\first _ -> first == 0)",
+                "limitOffsets = orderedOffsets (\\first _ -> first /= 0)",
+            ),
+            (
+                "\"compose.tab-stop-limit\"]), (\"range\",limitOffsets)",
+                "\"compose.tab-limit\"]), (\"range\",limitOffsets)",
+            ),
             (
                 "(\"inline_extent\", isRight . nonNegative)",
                 "(\"inline_extent\", isRight . positive)",
@@ -2592,8 +2600,12 @@ mod tests {
         ]
     }
 
-    fn recorded_refusal_changes() -> [(&'static str, &'static str); 12] {
+    fn recorded_refusal_changes() -> [(&'static str, &'static str); 13] {
         [
+            (
+                "\"compose.construct-limit\",\"compose.tab-stop-limit\",\"layout.heading-does-not-fit\"",
+                "\"compose.tab-stop-limit\",\"layout.heading-does-not-fit\"",
+            ),
             (
                 "orderedOffsets (\\start _ -> start == 0)",
                 "orderedOffsets (\\start _ -> start /= 0)",
@@ -2615,8 +2627,8 @@ mod tests {
                 "\"input.break-inside-construct\") -> orderedOffsets (<)",
             ),
             (
-                "\"layout.heading-does-not-fit\") -> orderedOffsets",
-                "\"layout.title-does-not-fit\") -> orderedOffsets",
+                "\"layout.heading-does-not-fit\"] -> orderedOffsets",
+                "\"layout.title-does-not-fit\"] -> orderedOffsets",
             ),
             (
                 "\"layout.line-does-not-fit\"] -> orderedOffsets (<)",

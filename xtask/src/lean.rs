@@ -4703,8 +4703,16 @@ mod tests {
                 ("if rules.is_empty() {", "if false {"),
                 ("if start > end {", "if start >= end {"),
                 (
-                    "&[\"input.break-inside-construct\"]",
-                    "&[\"input.bad-revision\"]",
+                    "\"input.break-inside-construct\",\n    \"compose.construct-limit\",",
+                    "\"input.break-inside-construct\",",
+                ),
+                (
+                    "code != \"input.break-inside-construct\" && start != 0",
+                    "code == \"input.break-inside-construct\" && start != 0",
+                ),
+                (
+                    "code != \"input.break-inside-construct\" && start != 0",
+                    "code != \"input.break-inside-construct\" && start == 0",
                 ),
                 ("if start != end {", "if start == end {"),
                 ("if start >= end {", "if start > end {"),
@@ -11282,6 +11290,18 @@ mod tests {
                     (
                         "| .heading => !rustPartialHeading a",
                         "| .heading => !rustPartialHeading b",
+                    ),
+                    (
+                        "| .whole => !decide (a > b) && !decide (a ≠ 0)",
+                        "| .whole => !decide (a > b) && !decide (a = 0)",
+                    ),
+                    (
+                        "(\"range\",savedRange reader .whole)",
+                        "(\"range\",savedRange reader .refusal)",
+                    ),
+                    (
+                        "\"compose.construct-limit\" | \"compose.tab-stop-limit\" | \"layout.heading-does-not-fit\" => .heading",
+                        "\"compose.tab-stop-limit\" | \"layout.heading-does-not-fit\" => .heading",
                     ),
                     (
                         "| .object => a == 0 && b == 0",
