@@ -3365,6 +3365,74 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_cluster_coverage_uses_the_next_start_and_the_utf8_boundary() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-cluster-coverage").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "cluster.first <> expected || cluster.last <= expected",
+                "cluster.first < expected || cluster.last <= expected",
+            ),
+            (
+                "not (Utf8.is_boundary source cluster.last)",
+                "not (Utf8.is_boundary source cluster.first)",
+            ),
+            (
+                "List.fold_left next 0 (array_field",
+                "List.fold_left next 1 (array_field",
+            ),
+            (
+                "if last <> String.length source then fail \"incomplete coverage\"",
+                "if last > String.length source then fail \"incomplete coverage\"",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            assert!(
+                extract("json")
+                    .expect_err("unverified cluster coverage")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        let file = project.join("engines/ocaml/lib/utf8.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        for (before, after) in [
+            (
+                "byte < 0x80 || byte >= 0xC0",
+                "byte <= 0x80 || byte >= 0xC0",
+            ),
+            (
+                "offset > String.length text then false",
+                "offset >= String.length text then false",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            assert!(
+                extract("json")
+                    .expect_err("unverified cluster coverage")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_documents_pass_the_selected_measure_through_the_block_readers() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-document-measure").expect("fixture");
@@ -4948,6 +5016,61 @@ mod tests {
                 "(fail-input \"line ~a: ~a\" line \"unknown\"))])\n        (read))",
             ),
         ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_cluster_coverage_uses_the_last_byte_and_checks_each_utf8_prefix() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-cluster-coverage").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/model.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(< offset last) (utf8-boundary? source last)",
+                "(<= offset last) (utf8-boundary? source last)",
+            ),
+            (
+                "(subbytes source 0 offset))\n    #t",
+                "(subbytes source 0 offset))\n    #f",
+            ),
+            (
+                "(unless (= end limit) (fail-input \"incomplete source coverage\"))",
+                "(unless (<= end limit) (fail-input \"incomplete source coverage\"))",
+            ),
+            (
+                "(= offset (cluster-start item))",
+                "(<= offset (cluster-start item))",
+            ),
+            (
+                "(utf8-boundary? source last)",
+                "(utf8-boundary? source offset)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked cluster coverage");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
     }
 
     #[test]

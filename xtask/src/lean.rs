@@ -4906,6 +4906,54 @@ mod tests {
     }
 
     #[test]
+    fn measured_cluster_spans_retain_the_byte_limit_and_both_scalar_boundaries() {
+        wire_rejects(&[
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "if code < 128 then 1 else if code < 2048 then 2",
+                        "if code < 128 then 1 else if code ≤ 2048 then 2",
+                    ),
+                    (
+                        "decide (byte < 128 ∨ byte ≥ 192)",
+                        "decide (byte ≤ 128 ∨ byte ≥ 192)",
+                    ),
+                    (
+                        "(source.toByteArray.extract 0 offset).validateUTF8",
+                        "(source.toByteArray.extract 1 offset).validateUTF8",
+                    ),
+                    (
+                        "spans.map (fun pair => pair.2 - pair.1)",
+                        "spans.map (fun pair => pair.2 - pair.2)",
+                    ),
+                    (
+                        "previous == pair.1 && pair.1 < pair.2 &&",
+                        "previous ≤ pair.1 && pair.1 < pair.2 &&",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "if start != expected_start || end > source.len() {",
+                        "if start < expected_start || end > source.len() {",
+                    ),
+                    (
+                        "if !source.is_char_boundary(start) || !source.is_char_boundary(end) {\n            return Err(\"cluster range",
+                        "if !source.is_char_boundary(start) && !source.is_char_boundary(end) {\n            return Err(\"cluster range",
+                    ),
+                    (
+                        "if expected_start != source.len() {",
+                        "if expected_start > source.len() {",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn block_readers_preserve_heading_options_endnote_anchors_and_inherited_measures() {
         wire_rejects(&[
             (

@@ -3128,6 +3128,53 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_cluster_coverage_uses_scalar_ends_and_the_complete_byte_count() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-cluster-coverage").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "previous == rangeStart r && rangeStart r < rangeEnd r",
+                "previous <= rangeStart r && rangeStart r < rangeEnd r",
+            ),
+            (
+                "Set.member (rangeEnd r) scalarEnds",
+                "Set.member (rangeStart r) scalarEnds",
+            ),
+            ("ord c < 0x800 = 2", "ord c <= 0x800 = 2"),
+            (
+                "rangeEnd r - rangeStart r) ranges) == sum",
+                "rangeEnd r - rangeStart r) ranges) <= sum",
+            ),
+            (
+                "ends = 0 : map rangeEnd ranges",
+                "ends = 1 : map rangeEnd ranges",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            assert!(
+                extract("json")
+                    .expect_err("unverified cluster coverage")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_documents_pass_the_selected_measure_through_the_block_readers() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-document-measure").expect("fixture");
