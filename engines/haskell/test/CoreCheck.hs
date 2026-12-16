@@ -96,8 +96,26 @@ tateChuYokoMetricChecks = do
       (lineInlineExtent line == 2000 && map placementInline (lineClusters line) == [0,0])
     other -> fail ("Unexpected annotated tate-chu-yoko layout: " ++ show other)
 
+postfixExpansionChecks :: IO ()
+postfixExpansionChecks = do
+  let digits = [(Text.singleton digit,TextRole,2000) | digit <- ['0'..'9']]
+      controls = [("A",TextRole,2250),("A",QuantitySymbol,2000),("１",TextRole,2250),("1x",TextRole,2250)]
+  forM_ (digits ++ controls) $ \(prefix,role,expected) -> do
+    let offset = Bytes.length (Encoding.encodeUtf8 prefix)
+        end = offset + 3
+        shape = ShapedText (prefix <> "％末") (Size 1000 1000) FullEm
+          [ Cluster (Range 0 offset) 1000 Nothing (Just Proportional) role
+          , Cluster (Range offset end) 1000 Nothing Nothing TextRole
+          , Cluster (Range end (end+3)) 1000 Nothing Nothing TextRole
+          ]
+        input = Request shape 2250 [Break end Mandatory] [] [] 0 Justify Nothing HorizontalTb (Style "jlreq-2020" Map.empty)
+    case layout input of
+      Right (Layout [line,_] []) -> check ("Postfix expansion for " ++ show (prefix,role)) (lineInlineExtent line == expected)
+      other -> fail ("Unexpected postfix layout " ++ show other)
+
 coreChecks :: IO ()
 coreChecks = do
+  postfixExpansionChecks
   constructPriorityChecks
   tateChuYokoMetricChecks
   constructCostChecks
