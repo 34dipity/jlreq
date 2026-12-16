@@ -102,6 +102,23 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn paragraph_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("stop_issue", "validate_tab_stops"),
+        ("stacked_lane", "stacks_text_off_the_line"),
+        ("in_lane_prefix", "outside_lanes"),
+        ("lane_mask", "line_tab_mask"),
+        ("tab_character", "line_tab_mask"),
+        ("input_tab", "line_tab_mask"),
+        ("mandatory_points", "validate_breaks"),
+        ("iterated_tabs", "validate_tabs"),
+        ("terminal_supply", "validate_tabs"),
+        ("start_counts", "validate_tabs"),
+        ("reached_supply", "validate_tabs"),
+        ("interval_counts", "validate_tabs"),
+        ("tab_supply", "validate_tabs"),
+        ("tab_issue", "validate_tabs"),
+        ("builder_issue", "parse_request"),
+        ("builder_run", "run_stream"),
+        ("builder_pairs", "run_stream"),
         ("nesting_accepted", "validate_construct_nesting"),
         ("distinct_offsets", "validate_breaks"),
         ("offset_domain", "validate_break"),
@@ -4129,6 +4146,7 @@ fn paragraph(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     model.check(LAYOUT_EDGES)?;
     let source = required(tree, "crates/jlreq-core/src/paragraph.rs")?;
     primitives(source, BREAK_INPUT)?;
+    primitives(source, TAB_INPUT)?;
     for (end, test) in [(">=", "≥"), (">", ">")] {
         if primitives(source, &BUILDER.replace("TERMINAL", end)).is_ok() {
             return model.check(&STOPS.replace("TERMINAL", test));
@@ -4163,6 +4181,53 @@ def paragraphDecision (constructs breaks splits generated : Bool) (measure : Nat
   else if !distinct then .error 5
   else if !stopsLeft positions.length positions.length items then .error 6
   else .ok refusal";
+
+const TAB_INPUT: &str = r#"impl TabStop {
+    pub const fn new(position: InlineExtent, alignment: TabAlignment) -> Result<Self, InputError> {
+        if !position.is_positive() {
+            return Err(InputError::new(
+                InputErrorCode::InvalidTabStop,
+                None,
+                "tab stops must have positive positions",
+            ));
+        }
+        Ok(Self {
+            position,
+            alignment,
+        })
+    }
+
+    #[must_use]
+    pub const fn position(self) -> InlineExtent {
+        self.position
+    }
+
+    pub(crate) const fn position_units(self) -> i32 {
+        self.position.units()
+    }
+
+    #[must_use]
+    pub const fn alignment(self) -> TabAlignment {
+        self.alignment
+    }
+}
+
+impl ParagraphBuilder {
+    #[must_use]
+    pub fn tab_stops<I>(mut self, stops: I) -> Self
+    where
+        I: IntoIterator<Item = TabStop>,
+    {
+        self.tab_stops.extend(stops);
+        self
+    }
+
+    #[must_use]
+    pub const fn writing_mode(mut self, writing_mode: WritingMode) -> Self {
+        self.writing_mode = writing_mode;
+        self
+    }
+}"#;
 
 const BREAK_INPUT: &str = r"impl Break {
     #[must_use]
@@ -6340,6 +6405,143 @@ def breakRun (reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledCon
     List (List UInt8) → Transcript :=
   assignedRun reader (checkedBreaks reader keys next)"#;
 
+const TAB_SHAPES: &str = r#"def stopIssue (reader : SavedReader) (measure : Nat) (positions : List Nat) : Option String :=
+  let ordered := sortedOffsets positions
+  let inside := match reader with
+    | .rust => stopsInterior measure ordered
+    | .ocaml | .racket => ordered.all fun n => decide (n < measure)
+    | _ => positions.all fun n => decide (n < measure)
+  let unique := match reader with
+    | .spec => decide positions.Nodup
+    | _ => differentNeighbors ordered
+  if !inside then some "input.tab-stop-outside-line: tab stops must be inside the line extent"
+  else if !unique then some "input.duplicate-tab-stop: tab stop positions must be unique"
+  else none
+
+def stackedLane (reader : SavedReader) (vertical : Bool) (kind : Option String) : Bool :=
+  match reader with
+  | .rust | .ocaml | .haskell =>
+    match kind with
+    | some "tate-chu-yoko" => vertical
+    | some "warichu" | some "furiwake" => true
+    | _ => false
+  | _ => (kind == some "warichu" || kind == some "furiwake") || (kind == some "tate-chu-yoko" && vertical)
+
+def tabLaneEnd (lanes : List (Nat × Nat)) (ordinal : Nat) : Nat :=
+  LineComposition.laneReach 0 (lanes.map fun lane => if lane.1 = ordinal then lane.2 else 0)
+
+def inLanePrefix (lanes : List (Nat × Nat)) (ordinal : Nat) : Bool :=
+  let ends := (List.range (ordinal + 1)).map (tabLaneEnd lanes)
+  decide (ordinal < LineComposition.laneReach 0 ends)
+
+def laneMask (reader : SavedReader) (spans : List (Nat × Nat)) (limit : Nat)
+    (lanes : List (Nat × Nat)) (span : Nat × Nat) : Bool :=
+  match reader with
+  | .rust =>
+    let rank := measuredOrdinal spans limit
+    inLanePrefix (lanes.map fun lane => (rank lane.1,rank lane.2)) (rank span.1)
+  | .haskell => lanes.any (fun lane => decide (lane.1 ≤ span.1 ∧ span.1 < lane.2))
+  | _ => lanes.any (fun lane => fullyInside lane.1 lane.2 span)
+
+def tabCharacter (reader : SavedReader) (piece : List Char) : Bool :=
+  match reader with
+  | .racket => piece.length == 1 && piece.head? == some '\t'
+  | _ => piece == ['\t']
+
+def tabLanes (reader : SavedReader) (value : JsonDatum) : List (Nat × Nat) :=
+  let vertical := ruleString (noteField "writing_mode" value) == some "vertical-rl"
+  ((constructItems value).filter fun item =>
+    stackedLane reader vertical (ruleString (noteField "kind" item))).map noteInterval
+
+def inputTab (reader : SavedReader) (value : JsonDatum) (span : Nat × Nat) : Bool :=
+  let source := inputChars value
+  let stacked := laneMask reader (inputSpans value) (String.ofList source).utf8ByteSize (tabLanes reader value) span
+  tabCharacter reader (clusterPiece source span) && !stacked
+
+def mandatoryPoints (value : JsonDatum) : List Nat :=
+  ((inputItems value "breaks").filter fun item =>
+    ruleString (noteField "kind" item) == some "mandatory").map (noteNumber "offset")
+
+def cutsFit (points : List Nat) (spans : List (Nat × Nat)) : Prop :=
+  points.Pairwise (· < ·) ∧ points ⊆ spans.map Prod.snd
+
+def nextCut (endByte : Nat) (points : List Nat) : Bool × List Nat :=
+  match points with
+  | [] => (false,[])
+  | p :: rest => if p == endByte then (true,rest) else (false,points)
+
+def tabEvents (sign : Nat × Nat → Bool) (points : List Nat) (spans : List (Nat × Nat)) : List (Bool × Bool) :=
+  spans.map fun span => (sign span,points.contains span.2)
+
+def iteratedTabs (sign : Nat × Nat → Bool) : List Nat → List (Nat × Nat) → List (Bool × Bool)
+  | _, [] => []
+  | points, span :: tail =>
+    let hit := nextCut span.2 points
+    (sign span,hit.1) :: iteratedTabs sign hit.2 tail
+
+def startCounts (sign : Nat × Nat → Bool) (points : List Nat) (capacity : Nat) :
+    Nat → List (Nat × Nat) → Bool
+  | n, [] => decide (n ≤ capacity)
+  | n, span :: rest =>
+    let cut := points.contains span.1
+    (!cut || decide (n ≤ capacity)) &&
+      startCounts sign points capacity ((if cut then 0 else n) + (sign span).toNat) rest
+
+def reachedSupply (sign : Nat × Nat → Bool) (capacity : Nat) :
+    Nat → List Nat → List (Nat × Nat) → Bool
+  | _, _, [] => true
+  | used, points, span :: rest =>
+    let left := points.dropWhile fun p => decide (p ≤ span.1)
+    let count := if points.head?.any (fun p => decide (p ≤ span.1)) then 0 else used
+    if sign span then
+      if count + 1 > capacity then false else reachedSupply sign capacity (count + 1) left rest
+    else reachedSupply sign capacity count left rest
+
+def signStarts (sign : Nat × Nat → Bool) (spans : List (Nat × Nat)) : List Nat :=
+  (spans.filter sign).map Prod.fst
+
+def signsWithin (starts : List Nat) (interval : Nat × Nat) : Nat :=
+  (starts.filter (fun x => decide (interval.1 ≤ x ∧ x < interval.2))).length
+
+def intervalCounts (cursor limit : Nat) (points starts : List Nat) : List Nat :=
+  ((cursor :: points).zip (points ++ [limit])).map (signsWithin starts)
+
+def tabSupply (reader : SavedReader) (sign : Nat × Nat → Bool) (capacity limit : Nat)
+    (declared : List Nat) (spans : List (Nat × Nat)) : Bool :=
+  let cuts := sortedOffsets declared
+  let completed := cuts ++ [limit]
+  let fits := fun n => decide (n ≤ capacity)
+  match reader with
+  | .spec => (signCounts 0 (tabEvents sign cuts spans)).all fits
+  | .rust => stopsLeft capacity capacity (iteratedTabs sign completed spans)
+  | .haskell => (intervalCounts 0 limit cuts (signStarts sign spans)).all fits
+  | .ocaml => reachedSupply sign capacity 0 completed spans
+  | .racket => startCounts sign declared capacity 0 spans
+
+def tabIssue (reader : SavedReader) (value : JsonDatum) : Option String :=
+  let positions := (inputItems value "tab_stops").map (noteNumber "position")
+  let limit := (String.ofList (inputChars value)).utf8ByteSize
+  (stopIssue reader (noteNumber "line_extent" value) positions).orElse fun _ =>
+    if tabSupply reader (inputTab reader value) positions.length limit (mandatoryPoints value) (inputSpans value) then
+      none
+    else some "input.insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line"
+
+def builderIssue (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) : Option String :=
+  (breakIssue reader keys value).orElse fun _ => tabIssue reader value
+
+def checkedBuilder (reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledContent) : StyledContent :=
+  fun settings line id request =>
+    match request with
+    | .document .. => next settings line id request
+    | .paragraph value =>
+      match builderIssue reader keys value with
+      | some reason => .inl reason
+      | none => next settings line id request
+
+def builderRun (reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledContent) :
+    List (List UInt8) → Transcript :=
+  assignedRun reader (checkedBuilder reader keys next)"#;
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     primitives(
         required(
@@ -6364,7 +6566,9 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     paragraph.check(STYLE_VALUES)?;
     paragraph.check(CLUSTER_KEYS)?;
     paragraph.check(CONSTRUCT_ISSUES)?;
-    Definitions::read(tree, BREAKS, "Wire")?.check(FURIWAKE_CHECKS)
+    let breaks = Definitions::read(tree, BREAKS, "Wire")?;
+    breaks.check(FURIWAKE_CHECKS)?;
+    breaks.check(TAB_SHAPES)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

@@ -85,7 +85,7 @@ extract output readInput = do
           questions <- liftIO (SourceBytes.readFile "spec/derived/questions.tsv")
           liftIO (either (fail . ("reader: " ++)) putStrLn
             (spacingEnd spacing >> profileSource spec questions >> profileSetting spec >> styleVocabulary group questions >>
-             styleExclusions group >> styleEquations group >> jsonChecks mode group))
+             styleExclusions group >> styleEquations group >> modelTabChecks modelGroup >> jsonChecks mode group))
         _ -> pure ()
     Nothing -> extractClassification modelGroup summaries
 
@@ -535,9 +535,12 @@ documentInputs group = do
       pure ()
     _ -> Left "unexpected document fields"
 
--- | Recognize a single protocol equation and retain its local equations with their lexical scope.
 localReader :: HsGroup GhcRn -> String -> Either String ([Name],LHsExpr GhcRn,HsLocalBinds GhcRn)
-localReader group key = case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == "Protocol." ++ key] of
+localReader group key = scopedEquation group ("Protocol." ++ key)
+
+-- | Recognize a single equation and retain its local equations with their lexical scope.
+scopedEquation :: HsGroup GhcRn -> String -> Either String ([Name],LHsExpr GhcRn,HsLocalBinds GhcRn)
+scopedEquation group key = case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == key] of
   [[L _ Match {m_pats=parameters,m_grhss=rhs}]] ->
     (,,) <$> traverse patternVariable (unLoc parameters) <*> directResult rhs <*> pure (grhssLocalBinds rhs)
   _ -> Left ("expected a single equation for " ++ key)
@@ -1001,10 +1004,118 @@ furiwakeChecks local text offsets = do
         _ -> Left "unexpected subline range or count"
     _ -> Left "missing subline checks"
 
+-- | A tab inside a stacked lane consumes no stop on the parent line.
+modelTabChecks :: HsGroup GhcRn -> Either String ()
+modelTabChecks group = do
+  categories <- classifier group
+  let rule name = case name of
+        "Warichu" -> "true"
+        "Furiwake" -> "true"
+        "TateChuYoko" -> "vertical"
+        _ -> "false"
+  unless (sort categories == sort [key ++ "\t" ++ rule key | key <- constructors])
+    (Left "unexpected off-line construct classification")
+  (args,body,local) <- scopedEquation group "Model.offLineAt"
+  (holds,params,test) <- documentHelper local "holds"
+  case (args,params,stripExpression (unLoc test)) of
+    ([request,offset],[item],HsLet _ bindings predicate) -> do
+      expectRead "off-line search" body (Primitive "GHC.Internal.Data.Foldable.any"
+        [variable holds,modelTerm "requestConstructs" [variable request]])
+      (range,empty,projection) <- documentHelper bindings "range"
+      unless (null empty) (Left "unexpected range parameters")
+      expectRead "off-line range" projection (modelTerm "constructRange" [variable item])
+      let edge name = modelTerm name [variable range]
+          stacked = modelTerm "offLineConstruct" [modelTerm "requestWritingMode" [variable request],variable item]
+      expectRead "off-line membership" predicate (pageBoth (comparisonTerm "<=" [edge "rangeStart",variable offset])
+        (pageBoth (comparisonTerm "<" [variable offset,edge "rangeEnd"]) stacked))
+    _ -> Left "unexpected off-line membership"
+
+-- | Bind the count of unique positions to the checked adjacent-pair recursion.
+positionChecks :: HsGroup GhcRn -> Either String ()
+positionChecks group = do
+  steps <- adjacent group
+  order <- distinct group
+  unless (steps == ["adjacentEmpty\ttrue","adjacentSingleton\ttrue",
+    "adjacentStep\t(decide (first ≠ second) && productionAdjacent (second :: rest))"] &&
+    order == ["distinctPositions\tsorted"]) (Left "unexpected tab position uniqueness test")
+
+-- | The selected offsets belong to whole clusters on the parent line.
+tabOffsets :: ReadTerm -> ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String ()
+tabOffsets request text source expression = case stripExpression (unLoc expression) of
+  HsDo _ ListComp steps
+    | [BindStmt _ item clusters,assign,BodyStmt _ sign _ _,BodyStmt _ visible _ _,LastStmt _ result _ _]
+        <- map unLoc (unLoc steps) -> do
+        entry <- pageVariable item
+        expectRead "tab measurements" clusters (modelTerm "shapedClusters" [text])
+        (range,args,project) <- pageLocal assign "r"
+        unless (null args) (Left "unexpected tab range parameters")
+        expectRead "tab cluster range" project (modelTerm "clusterRange" [entry])
+        let first = modelTerm "rangeStart" [variable range]
+            piece = Primitive "Normalize.preparedSlice" [source,variable range]
+        expectRead "tab sign" sign (pageEq piece (Primitive "Data.Text.Show.singleton" [ReadChar '\t']))
+        expectRead "tab visibility" visible (pageNot (modelTerm "offLineAt" [request,first]))
+        expectRead "tab offset" result first
+  _ -> Left "unexpected tab offset selection"
+
+-- | Ignore the initial sentinel and sort only the mandatory offsets.
+tabEdges :: ReadTerm -> LHsExpr GhcRn -> Either String ()
+tabEdges breaks expression = case stripExpression (unLoc expression) of
+  OpApp _ start append rest
+    | expressionName append == Just (getName consDataCon)
+    , Just (order,[entries]) <- applicationView (unLoc rest)
+    , qualified order == "GHC.Internal.Data.OldList.sort"
+    , HsDo _ ListComp steps <- stripExpression (unLoc entries)
+    , [BindStmt _ point source,BodyStmt _ test _ _,BodyStmt _ positive _ _,LastStmt _ offset _ _]
+        <- map unLoc (unLoc steps) -> do
+        entry <- pageVariable point
+        let value = modelTerm "breakOffset" [entry]
+        expectRead "first tab edge" start (Decimal "0")
+        expectRead "break list" source breaks
+        expectRead "mandatory condition" test (pageEq (modelTerm "breakKind" [entry]) (modelTerm "Mandatory" []))
+        expectRead "positive break" positive (comparisonTerm ">" [value,Decimal "0"])
+        expectRead "mandatory offset" offset value
+  _ -> Left "unexpected mandatory edges"
+
+-- | Check positions before the per-span count, including a last span ending at the source length.
+tabChecks :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> [ParserStmt] -> Either String ()
+tabChecks local request text steps = case steps of
+  [BodyStmt _ valid _ _,BodyStmt _ unique _ _,LastStmt _ enough _ _] -> do
+    let field name = modelTerm name [request]
+        input = modelTerm "shapedSource" [text]
+        binding name = do
+          (key,args,value) <- documentHelper local name
+          unless (null args) (Left ("unexpected parameters of " ++ name))
+          pure (variable key,value)
+    (positions,project) <- binding "positions"
+    expectRead "tab positions" project (baseTerm "map" [modelTerm "tabPosition" [],field "requestTabStops"])
+    let interior = RightOperand "GHC.Internal.Classes.<" (field "requestLineExtent")
+    expectRead "interior stops" valid (protocolTerm "ensure" [pageAll interior positions,
+      Message "input.tab-stop-outside-line: tab stops must be inside the line extent"])
+    expectRead "distinct stops" unique (protocolTerm "ensure" [protocolTerm "distinctPositions" [positions],
+      Message "input.duplicate-tab-stop: tab stop positions must be unique"])
+    (source,prepare) <- binding "source"
+    expectRead "tab text" prepare (Primitive "Normalize.prepareSource" [input])
+    (offsets,chosen) <- binding "tabOffsets"
+    tabOffsets request text source chosen
+    (edges,cuts) <- binding "mandatoryEdges"
+    tabEdges (field "requestBreaks") cuts
+    (intervals,paired) <- binding "mandatorySpans"
+    let chars = Primitive "Data.Text.Show.unpack" [input]
+        total = Primitive "GHC.Internal.Data.Foldable.sum" [baseTerm "map" [recordedName "utf8Width",chars]]
+        ends = baseTerm "++" [Primitive "GHC.Internal.List.drop" [Decimal "1",edges],ReadList [total]]
+    expectRead "mandatory spans" paired (Primitive "GHC.Internal.List.zip" [edges,ends])
+    let included = ReadLambda 1 (pageBoth (comparisonTerm "<=" [readParameter 1,readParameter 0])
+          (comparisonTerm "<" [readParameter 0,readParameter 2]))
+        count = pageLength (Primitive "GHC.Internal.List.filter" [included,offsets])
+        fits = ReadPairLambda (comparisonTerm "<=" [count,pageLength positions])
+    expectRead "available tab stops" enough (protocolTerm "ensure" [pageAll fits intervals,
+      Message "input.insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line"])
+  _ -> Left "unexpected tab validation order"
+
 -- | Preserve the order of nesting, boundary, duplicate and subline diagnostics.
 breakChecks :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> ReadTerm -> [ParserStmt] -> Either String ()
 breakChecks local request text edges steps = case steps of
-  BodyStmt _ nested _ _:BodyStmt _ valid _ _:BodyStmt _ unique _ _:BodyStmt _ split _ _:_ -> do
+  BodyStmt _ nested _ _:BodyStmt _ valid _ _:BodyStmt _ unique _ _:BodyStmt _ split _ _:remaining -> do
     let items = modelTerm "requestConstructs" [request]
         breaks = modelTerm "requestBreaks" [request]
         points = baseTerm "map" [modelTerm "breakOffset" [],breaks]
@@ -1021,6 +1132,7 @@ breakChecks local request text edges steps = case steps of
       Message "input.duplicate-break: each byte offset may carry only one break kind"])
     furiwake <- furiwakeChecks local text offsets
     expectRead "subline pass" split (Primitive "GHC.Internal.Data.Foldable.mapM_" [variable furiwake,items])
+    tabChecks local request text remaining
   _ -> Left "unexpected break validation order"
 
 -- | All annotations must be accepted before validation of the first base begins.
@@ -1738,6 +1850,7 @@ jsonChecks mode group = do
   clusterCoverage group
   clusterAdmission group
   constructChecks group
+  positionChecks group
   layoutBoundaries group
   clusterReader group
   constructReader group
@@ -3807,7 +3920,7 @@ readWithin scope value
                   Primitive "Protocol.Boolean" [b] | b == readBoolean True || b == readBoolean False ->
                     pure (ReadSection before)
                   _ -> Left "expected a section over a Boolean field"
-              Just op | qualified op `elem` ["GHC.Internal.Classes.>=","GHC.Internal.Classes./=","GHC.Internal.Data.Foldable.notElem"] -> do
+              Just op | qualified op `elem` ["GHC.Internal.Classes.>=","GHC.Internal.Classes.<","GHC.Internal.Classes./=","GHC.Internal.Data.Foldable.notElem"] -> do
                 before <- nested literal
                 after <- nested operand
                 unless (before == after) (Left "expanded block predicate differs")

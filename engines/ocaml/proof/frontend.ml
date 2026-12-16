@@ -3496,6 +3496,56 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       verify "check_furiwake_splits" (Closure ([text;breaks;items],
         Standard (["Array";"iter"],[Closure ([item],body);items])))
 
+    (** Select whole tab clusters outside a stacked construct in the paragraph writing mode. *)
+    let line_tabs verify =
+      let text = Name "text" and items = Name "constructs" and mode = Name "writing_mode" in
+      let index = Name "ordinal" and cluster = Name "cluster" and item = Name "construct" in
+      let source = Project (model_path "shaped_text","clusters",text) in
+      let count = Standard (["Array";"length"],[source]) in
+      let outside = binary "||" (less index (Number 0)) (binary ">=" index count) in
+      let vertical = eq mode (Label_edge (model_path "writing_mode","Vertical_rl")) in
+      let stacked = Cases (construct_part "kind",[
+        case (Patterns [Tag ("Warichu",[]);Tag ("Furiwake",[Any])]) truth;
+        case (Tag ("Tate_chu_yoko",[])) vertical;
+        case (Patterns [Tag ("Ruby",[Any]);Tag ("Formula",[]);Tag ("Emphasis_dots",[Any]);
+          Tag ("Jidori",[Any]);Tag ("Reference_mark",[Any]);Tag ("Script",[Any])]) falsehood]) in
+      let first = Name "first" and last = Name "last" in
+      let edge key = Project (model_path "cluster",key,cluster) in
+      let inside = both (binary "<=" first (edge "first")) (binary "<=" (edge "last") last) in
+      let covered = Unpack (Tuple [first;last],construct_part "range",both (Name "stacked") inside) in
+      let holds = Closure ([item],Let ("stacked",stacked,covered)) in
+      let available = Standard (["not"],[Standard (["Array";"exists"],[holds;items])]) in
+      let piece = Exposed (exported (page_module "Model") "cluster_piece",[text;cluster]) in
+      let sign = both (string_equal piece (Text "\t")) available in
+      let detect = Let ("cluster",Standard (["Array";"get"],[source;index]),sign) in
+      verify "line_tab_in" (Closure ([text;items;mode;index],choose outside falsehood detect))
+
+    (** Consume the sorted mandatory prefix before counting the cluster at the new offset. *)
+    let tab_supply info verify =
+      let text = Name "text" and breaks = Name "breaks" and items = Name "constructs" in
+      let mode = Name "writing_mode" and stops = Name "tab_stops" and point = Name "opportunity" in
+      let edge key = Project (type_path info "break_opportunity",key,point) in
+      let mandatory = eq (edge "kind") (Label_edge (type_path info "break_kind","Mandatory")) in
+      let select = Closure ([point],choose mandatory (some (edge "offset")) none) in
+      let offsets = Standard (["List";"filter_map"],[select;breaks]) in
+      let supply = Standard (["List";"length"],[stops]) in
+      let cuts = Name "boundaries" and signs = Name "signs" and offset = Name "offset" and rest = Name "rest" in
+      let cluster = Name "cluster" and index = Name "ordinal" and reach = Local ("reach",[unit]) in
+      let start = Project (model_path "cluster","first",cluster) in
+      let reset = binary ":=" signs (Number 0) >> (binary ":=" cuts rest >> reach) in
+      let scan = Cases (Standard (["!"],[cuts]),[
+        guard (Tag ("::",[offset;rest])) (binary "<=" offset start) reset;case Any unit]) in
+      let over = page_failure (binary ">" (Standard (["!"],[signs])) (Name "supply"))
+        "input.insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line" in
+      let sign = Local ("line_tab_in",[text;items;mode;index]) in
+      let count = when_ sign (Standard (["incr"],[signs]) >> over) in
+      let visit = Closure ([index;cluster],Helper (Recursive,"reach",scan,reach >> count)) in
+      let source = Project (model_path "shaped_text","clusters",text) in
+      let loop = Standard (["Array";"iteri"],[visit;source]) in
+      let init x = Standard (["ref"],[x]) in
+      let body = Let ("supply",supply,Let ("boundaries",init offsets,Let ("signs",init (Number 0),loop))) in
+      verify "check_tab_stop_supply" (Closure ([text;breaks;items;mode;stops],body))
+
     (** Only the completed list can supply tabs or cause an in-band refusal. *)
     let paragraph_result info =
       let text = Name "text" and items = Name "constructs" and breaks = Name "completed" in
@@ -3574,7 +3624,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let definitions = native_bindings info in
       let names = ["check_boundary";"cluster_boundary";"check_ruby_runs";"check_annotation";"check_ruby_base";
         "check_constructs";"check_break_between_clusters";"check_unique";"check_furiwake_splits";
-        "check_tab_stop_supply";"least_refused_break"] in
+        "line_tab_in";"check_tab_stop_supply";"least_refused_break"] in
       let env = ("fail",diagnostic_helper info definitions) :: bindings_for definitions names in
       let verify = inspect {ctx with datum = construct_path "kind"} env definitions in
       association_boundaries verify;
@@ -3582,6 +3632,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       annotation_checks verify;
       shape_checks verify;
       break_checks info verify;
+      line_tabs verify;
+      tab_supply info verify;
       paragraph_build info (inspect {ctx with datum = type_path info "widow"} env definitions)
 
     let style_values ctx =

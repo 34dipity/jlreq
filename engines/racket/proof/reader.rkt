@@ -564,9 +564,9 @@
 
 ;;; Each seed, incoming state, intermediate result and recursive argument has a distinct binding.
 (: fold-items (->* (Any Symbol (Listof Symbol) (Listof Any) Any)
-                   (#:index (Option Symbol) #:when Any #:list? Boolean #:unless Any #:before (Listof Any)) Any))
+                   (#:index (Option Symbol) #:when Any #:list? Boolean #:any? Boolean #:unless Any #:before (Listof Any)) Any))
 (define (fold-items sequence item state seeds body #:index [index #f] #:when [filter #f] #:list? [collect? #f]
-                    #:unless [skip #f] #:before [before '()])
+                    #:any? [any? #f] #:unless [skip #f] #:before [before '()])
   (: fresh (-> Symbol Symbol))
   (define (fresh name) (gensym name))
   (define items (fresh 'items))
@@ -592,11 +592,16 @@
           [else step]))
   (define recur `(app ,loop ,@next ,rest ,@(if index (list `(app ,#'base:+ ,pos (literal 1))) '())))
   (define ready (if index `(,#'base:begin ,(conjunction loop-ready '(literal #t)) (literal #t)) loop-ready))
+  (define continue
+    (if any?
+        (let ([pending `(app ,#'base:not (app (,#'base:#%plain-lambda ,(fresh 'ignored) ,(car next)) ,item))])
+          (conjunction (conjunction loop-ready pending) `(app ,#'base:not (literal #f))))
+        (loop-next (and index #t))))
   (define advance
     `(,#'base:if ,ready
        (,#'base:let-values ()
         (,#'base:let-values (((,@next) ,values-step))
-          (,#'base:if ,(loop-next (and index #t)) ,recur ,finish)))
+          (,#'base:if ,continue ,recur ,finish)))
        ,stop))
   (define iteration
     `(,#'base:let-values (((,item) (app ,#'unsafe-car ,remaining)))
@@ -2131,6 +2136,120 @@
   (paragraph-array 'constructs "constructs" "invalid constructs" 'one
     `(,#'base:let-values (((item) (app (local parse-construct) one source document?))) ,reject-empty item)))
 
+;;; A tab consumes one stop only when its entire measurement lies outside every stacked lane.
+(: visible-tab (-> Any))
+(define (visible-tab)
+  (define kind (note-member 'each 0))
+  (define parallel
+    (conjunction `(app ,#'base:memq ,kind (datum (warichu furiwake))) '(literal #t)))
+  (define upright
+    (conjunction `(app ,#'base:eq? ,kind (literal tate-chu-yoko))
+                 `(app ,#'base:eq? ,(note-member 'para 11) (literal vertical-rl))))
+  (define inside
+    (conjunction `(app ,#'base:>= start ,(note-member 'each 1))
+                 `(app ,#'base:<= end ,(note-member 'each 2))))
+  (define holds
+    `(,#'base:let-values ()
+       (,#'base:let-values (((stacked) ,(disjunction parallel upright))) ,(conjunction 'stacked inside))))
+  (define stacked
+    (fold-items (note-member 'para 6) 'each '(found) '((literal #f)) holds #:list? #t #:any? #t))
+  `(,#'base:#%plain-lambda (para start end)
+     ,(conjunction '(app (local tab-range?) para start end) `(app ,#'base:not ,stacked))))
+
+(: sorted-stops (-> Any))
+(define (sorted-stops)
+  (define lists (path->string (collection-file-path "list.rkt" "racket" "private")))
+  (define proc `(external ,lists ,(string->unreadable-symbol "sort7.1")))
+  (define known `(app ,#'base:variable-reference-constant? (,#'base:#%variable-reference ,proc)))
+  (define earlier
+    `(,#'base:#%plain-lambda (left right) (app ,#'base:< ,(note-member 'left 0) ,(note-member 'right 0))))
+  `(,#'base:#%plain-lambda (para)
+     (,#'base:let-values (((stops) ,(note-member 'para 7)))
+       (,#'base:let-values (((before) ,earlier))
+         (,#'base:if ,known (app (external ,lists ,(string->unreadable-symbol "sort.1")) (literal #f) (literal #f) stops before)
+                            (app ,proc stops before))))))
+
+(: tab-count (-> Any))
+(define (tab-count)
+  (define failure
+    `(app (external ,model-path fail-input)
+       (literal "input.insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line")))
+  (define enough
+    `(,#'base:if (app ,#'base:<= signs stops) (app ,#'base:void) (,#'base:let-values () ,failure)))
+  (define (select [size : Node] [read : Node])
+    `(,#'base:if (app ,#'unsafe-fx< i (app ,size vector))
+      (app ,read vector i) (app ,#'base:vector-ref vector i)))
+  (define entry
+    `(,#'base:let-values (((i) index) ((vector) clusters))
+       (,#'base:if (app ,#'base:impersonator? vector)
+         ,(select #'unsafe-vector-length #'unsafe-vector-ref)
+         ,(select #'unsafe-vector*-length #'unsafe-vector*-ref))))
+  (define cut (conjunction `(app ,#'base:memv ,(note-member 'cluster 0) mandatory) '(literal #t)))
+  (define more
+    `(app ,#'base:+ (,#'base:if cut (literal 0) signs)
+                    (,#'base:if (app (local line-tab-cluster?) para cluster) (literal 1) (literal 0))))
+  (define step
+    `(,#'base:let-values (((cluster) ,entry))
+       (,#'base:let-values (((cut) ,cut))
+         ,(page-when 'cut enough)
+         (app count (app ,#'unsafe-fx+ index (literal 1)) ,more))))
+  (define loop
+    `(,#'base:#%plain-lambda (index signs)
+       (,#'base:if (app ,#'base:>= index (app ,#'unsafe-vector-length clusters))
+         (,#'base:let-values () ,enough) (,#'base:let-values () ,step))))
+  `(app (,#'base:letrec-values (((count) ,loop)) count) (literal 0) (literal 0)))
+
+(: tab-validation (-> Any))
+(define (tab-validation)
+  (define (effect [value : Any] [tail : Any])
+    `(,#'base:let-values ((() (,#'base:begin ,value (app ,#'base:values)))) ,tail))
+  (define interior
+    `(,#'base:if (app ,#'base:< ,(note-member 'stop 0) measure) (app ,#'base:void)
+       (,#'base:let-values ()
+         (app (external ,model-path fail-input) (literal "input.tab-stop-outside-line: tab stops must be inside the line extent")))))
+  (define duplicate
+    `(app (external ,model-path fail-input) (literal "input.duplicate-tab-stop: tab stop positions must be unique")))
+  (define visit
+    `(,#'base:let-values (((position) (app ,#'unsafe-struct-ref (app ,#'unsafe-car rest) (literal 0))))
+       ,(page-when `(app ,#'base:equal? previous position) duplicate)
+       (app validate (app ,#'unsafe-cdr rest) position)))
+  (define walk
+    `(,#'base:#%plain-lambda (rest previous)
+       (,#'base:if (app ,#'base:null? rest) (app ,#'base:void) (,#'base:let-values () ,visit))))
+  (define distinct `(app (,#'base:letrec-values (((validate) ,walk)) validate) ordered (literal #f)))
+  (define keep `(app ,#'base:eq? ,(note-member 'point 1) (literal mandatory)))
+  (define prepend `(app ,#'base:cons (,#'base:let-values () ,(note-member 'point 0)) cuts))
+  (define cuts
+    (fold-items (note-member 'para 5) 'point '(cuts) (list #'base:null) prepend #:when keep))
+  (define typed `(() (,#'base:begin (signature (:-internal mandatory (Listof Natural))) (app ,#'base:values))))
+  (define supply
+    `(,#'base:let-values (((stops) (app ,#'base:length ,(note-member 'para 7))))
+       (,#'base:letrec-values (,typed ((mandatory) (app ,#'base:reverse ,cuts))) ,(tab-count))))
+  `(,#'base:#%plain-lambda (para)
+     (,#'base:let-values (((clusters) ,(note-member 'para 3)))
+       (,#'base:let-values (((measure) ,(note-member 'para 4)))
+         (,#'base:let-values (((ordered) (app (local stops-in-order) para)))
+           ,(effect (each-item 'ordered 'stop interior) (effect distinct supply)))))))
+
+(: tab-reader (-> Void))
+(define (tab-reader)
+  (define path "engines/racket/tabs.rkt")
+  (define root (expanded path))
+  (define (verify [name : Symbol] [pattern : Any])
+    (check root path (cdr (definition root name)) pattern))
+  (verify 'tab-character '(literal #\tab))
+  (define length-one `(app ,#'unsafe-fx= (app ,#'unsafe-string-length text) (literal 1)))
+  (define sign `(app ,#'base:char=? (app ,#'base:string-ref text (literal 0)) (local tab-character)))
+  (define slice `(app (external ,model-path source-slice) ,(note-member 'para 0) start end))
+  (verify 'tab-range?
+    `(,#'base:#%plain-lambda (para start end)
+       (,#'base:let-values (((text) ,slice)) ,(conjunction length-one sign))))
+  (verify 'line-tab-range? (visible-tab))
+  (verify 'line-tab-cluster?
+    `(,#'base:#%plain-lambda (para one) (app (local line-tab-range?) para ,(note-member 'one 0) ,(note-member 'one 1))))
+  (verify 'stops-in-order (sorted-stops))
+  (verify 'validate-tabs (tab-validation)))
+
 ;;; Recover both field decoders before checking the array walks.
 (: break-and-stop-readers (-> Node Void))
 (define (break-and-stop-readers model)
@@ -2686,6 +2805,7 @@
   (cluster-reader model)
   (construct-readers model)
   (break-and-stop-readers model)
+  (tab-reader)
   (style-reader)
   (parallel-area-reader model)
   (define-values (_grid make-grid _grid?)

@@ -2,12 +2,14 @@
 --
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 
+import Jlreq.LineComposition
 import Jlreq.Wire.Paragraph
 
 /-!
-# Construct nesting and break declarations
+# Construct nesting, break declarations and tab supply
 
 The builder checks the supplied breaks before adding its terminal and tab opportunities.
+Mandatory spans count line tabs on the original measurements, including breaks inside grouped text.
 -/
 
 namespace Jlreq.Wire
@@ -740,5 +742,893 @@ private theorem missing_split_diagnostic :
       breakIssue .spec [(741,745)] twoTones =
         some "input.furiwake-split-count: furiwake needs exactly one declared split between adjacent sublines" := by
   decide +kernel
+
+/-- A stop must be strictly before the line end, even when an earlier stop repeats. -/
+def stopIssue (reader : SavedReader) (measure : Nat) (positions : List Nat) : Option String :=
+  let ordered := sortedOffsets positions
+  let inside := match reader with
+    | .rust => stopsInterior measure ordered
+    | .ocaml | .racket => ordered.all fun n => decide (n < measure)
+    | _ => positions.all fun n => decide (n < measure)
+  let unique := match reader with
+    | .spec => decide positions.Nodup
+    | _ => differentNeighbors ordered
+  if !inside then some "input.tab-stop-outside-line: tab stops must be inside the line extent"
+  else if !unique then some "input.duplicate-tab-stop: tab stop positions must be unique"
+  else none
+
+/-- Sorting preserves the interior test and places any equal positions together. -/
+theorem stop_issue (reader : SavedReader) (measure : Nat) (positions : List Nat) :
+    stopIssue reader measure positions = stopIssue .spec measure positions := by
+  have perm : (sortedOffsets positions).Perm positions := List.mergeSort_perm _ _
+  have inside : (sortedOffsets positions).all (fun n => decide (n < measure)) =
+      positions.all (fun n => decide (n < measure)) := perm.all_eq
+  have unique : differentNeighbors (sortedOffsets positions) = decide positions.Nodup := by
+    apply Bool.eq_iff_iff.mpr
+    rw [sorted_unique _ (ordered_offsets _),perm.nodup_iff,decide_eq_true_eq]
+  cases reader <;> simp only [stopIssue,stop_bounds,inside,unique]
+
+/-- The duplicate in the unsorted input cannot obscure the terminal stop. -/
+private theorem stop_issue_witness :
+    stopIssue .racket 16 [8,16,8] = stopIssue .spec 16 [8,16,8] :=
+  stop_issue ..
+
+/-- Only vertical tate-chu-yoko shares the stacked disposition of warichu and furiwake. -/
+def stackedLane (reader : SavedReader) (vertical : Bool) (kind : Option String) : Bool :=
+  match reader with
+  | .rust | .ocaml | .haskell =>
+    match kind with
+    | some "tate-chu-yoko" => vertical
+    | some "warichu" | some "furiwake" => true
+    | _ => false
+  | _ => (kind == some "warichu" || kind == some "furiwake") || (kind == some "tate-chu-yoko" && vertical)
+
+/-- The construct branches and the writing-mode test select the same lanes. -/
+theorem stacked_lane (reader : SavedReader) (vertical : Bool) (kind : Option String) :
+    stackedLane reader vertical kind = stackedLane .spec vertical kind := by
+  cases reader <;> simp only [stackedLane] <;> split <;> simp_all
+
+/-- A horizontal instance still participates in the ordinary line. -/
+private theorem stacked_lane_witness :
+    stackedLane .haskell false (some "tate-chu-yoko") = stackedLane .spec false (some "tate-chu-yoko") :=
+  stacked_lane ..
+
+/-- Ranking measured boundaries preserves their byte order. -/
+private theorem rank_order (edges : List Nat) (a b : Nat) (sorted : edges.Pairwise (· < ·))
+    (ha : a ∈ edges) (hb : b ∈ edges) : edges.idxOf a ≤ edges.idxOf b ↔ a ≤ b := by
+  have ma := List.idxOf_lt_length_iff.mpr ha
+  have mb := List.idxOf_lt_length_iff.mpr hb
+  have order := List.pairwise_iff_getElem.mp sorted
+  have lt (h : edges.idxOf a < edges.idxOf b) : a < b := by
+    simpa only [List.getElem_idxOf] using order _ _ ma mb h
+  have gt (h : edges.idxOf b < edges.idxOf a) : b < a := by
+    simpa only [List.getElem_idxOf] using order _ _ mb ma h
+  have eq (h : edges.idxOf a = edges.idxOf b) : a = b := by
+    have h' := List.getElem_idxOf ma
+    simp only [h,List.getElem_idxOf] at h'
+    exact h'.symm
+  omega
+
+/-- Each ordinal stores the maximum exclusive end among lanes starting there. -/
+def tabLaneEnd (lanes : List (Nat × Nat)) (ordinal : Nat) : Nat :=
+  LineComposition.laneReach 0 (lanes.map fun lane => if lane.1 = ordinal then lane.2 else 0)
+
+/-- Rust reads the prefix of the start-indexed array up to and including the sign. -/
+def inLanePrefix (lanes : List (Nat × Nat)) (ordinal : Nat) : Bool :=
+  let ends := (List.range (ordinal + 1)).map (tabLaneEnd lanes)
+  decide (ordinal < LineComposition.laneReach 0 ends)
+
+/-- The two nested maximum scans are equivalent to testing membership in one half-open lane. -/
+theorem in_lane_prefix (lanes : List (Nat × Nat)) (ordinal : Nat) :
+    inLanePrefix lanes ordinal =
+      lanes.any (fun lane => decide (lane.1 ≤ ordinal ∧ ordinal < lane.2)) := by
+  apply Bool.eq_iff_iff.mpr
+  have complement (p q : Prop) (h : ¬p ↔ ¬q) : p ↔ q := by grind
+  apply complement
+  simp only [inLanePrefix,decide_eq_true_eq,Nat.not_lt,LineComposition.exposed_sign,Nat.zero_le,true_and,
+    List.all_eq_true,List.mem_map,forall_exists_index,and_imp,forall_apply_eq_imp_iff₂,tabLaneEnd,
+    List.any_eq_true,not_exists,List.mem_range,Nat.lt_succ_iff]
+  constructor
+  · intro h lane pair
+    have stop := h lane.1 pair.2.1 lane pair.1
+    simp at stop
+    omega
+  · intro h n le lane mem
+    by_cases start : lane.1 = n
+    · simp only [start,ite_true]
+      exact Nat.le_of_not_gt fun big => h lane ⟨mem,by omega,big⟩
+    · simp [start]
+
+/-- Several lanes can start together and the longer one still contains the sign. -/
+private theorem in_lane_prefix_witness :
+    inLanePrefix [(0,3),(0,1),(1,2)] 2 =
+      [(0,3),(0,1),(1,2)].any (fun lane => decide (lane.1 ≤ 2 ∧ 2 < lane.2)) :=
+  in_lane_prefix _ _
+
+/-- The two predicates need only agree on rows in the actual list. -/
+private theorem any_members {α : Type} {rows : List α} {left right : α → Bool}
+    (same : ∀ row ∈ rows, left row = right row) : rows.any left = rows.any right := by
+  apply Bool.eq_iff_iff.mpr
+  rw [List.any_eq_true,List.any_eq_true]
+  exact exists_congr fun entry => and_congr_right fun h => by rw [same entry h]
+
+/-- Compare the ordinal scan, the start-only test, and whole-cluster containment. -/
+def laneMask (reader : SavedReader) (spans : List (Nat × Nat)) (limit : Nat)
+    (lanes : List (Nat × Nat)) (span : Nat × Nat) : Bool :=
+  match reader with
+  | .rust =>
+    let rank := measuredOrdinal spans limit
+    inLanePrefix (lanes.map fun lane => (rank lane.1,rank lane.2)) (rank span.1)
+  | .haskell => lanes.any (fun lane => decide (lane.1 ≤ span.1 ∧ span.1 < lane.2))
+  | _ => lanes.any (fun lane => fullyInside lane.1 lane.2 span)
+
+/-- Aligned lanes cannot end inside the measured cluster that starts at the tested byte. -/
+theorem lane_mask (reader : SavedReader) (boundaries : List Nat) (limit : Nat)
+    (spans lanes : List (Nat × Nat)) (span : Nat × Nat)
+    (covered : clusterCoverage boundaries limit 0 spans = true) (present : span ∈ spans)
+    (aligned : ∀ lane ∈ lanes, lane.1 ∈ 0 :: spans.map Prod.snd ∧ lane.2 ∈ 0 :: spans.map Prod.snd) :
+    laneMask reader spans limit lanes span = laneMask .spec spans limit lanes span := by
+  let edges := 0 :: spans.map Prod.snd
+  obtain ⟨order,sorted⟩ := cluster_edges _ _ _ _ covered
+  have start : span.1 ∈ edges := by
+    unfold edges
+    rw [order]
+    exact List.mem_append_left _ (List.mem_map_of_mem present)
+  have test (lane : Nat × Nat) (member : lane ∈ lanes) :
+      span.1 < lane.2 ↔ span.2 ≤ lane.2 := by
+    have valid := (aligned lane member).2
+    have split := separated_edge _ _ _ _ covered lane.2 (by simpa using valid) span present
+    omega
+  cases reader with
+  | rust =>
+    simp only [laneMask,in_lane_prefix,List.any_map]
+    apply any_members
+    intro lane mem
+    obtain ⟨first,last⟩ := aligned lane mem
+    have left := rank_order _ _ _ sorted first start
+    have right := rank_order _ _ _ sorted last start
+    have stop := test lane mem
+    simp only [Function.comp_apply,measured_ordinal _ _ _ covered lane.1 first,
+      measured_ordinal _ _ _ covered lane.2 last,measured_ordinal _ _ _ covered span.1 start,fullyInside]
+    apply Bool.eq_iff_iff.mpr
+    simp only [decide_eq_true_eq]
+    omega
+  | haskell =>
+    simp only [laneMask]
+    apply any_members
+    intro lane mem
+    simp only [fullyInside,test lane mem]
+  | _ => rfl
+
+/-- The second cluster is still inside a two-cluster lane. -/
+private theorem lane_mask_witness :
+    laneMask .rust [(0,2),(2,4)] 4 [(0,4)] (2,4) = laneMask .spec [(0,2),(2,4)] 4 [(0,4)] (2,4) :=
+  lane_mask .rust [0,2,4] 4 _ _ _ (by decide) (by decide) (by simp)
+
+/-- The entire decoded measurement must equal a single horizontal tab. -/
+def tabCharacter (reader : SavedReader) (piece : List Char) : Bool :=
+  match reader with
+  | .racket => piece.length == 1 && piece.head? == some '\t'
+  | _ => piece == ['\t']
+
+/-- A cluster containing an additional character does not consume a stop. -/
+theorem tab_character (reader : SavedReader) (piece : List Char) :
+    tabCharacter reader piece = tabCharacter .spec piece := by
+  cases reader <;> try rfl
+  cases piece with
+  | nil => rfl
+  | cons c rest =>
+    cases rest <;> simp [tabCharacter]
+
+/-- A leading tab is insufficient. -/
+private theorem tab_character_witness :
+    tabCharacter .racket ['\t','a'] = tabCharacter .spec ['\t','a'] :=
+  tab_character ..
+
+/-- Reuse the caller's writing mode and the declared lane boundaries. -/
+def tabLanes (reader : SavedReader) (value : JsonDatum) : List (Nat × Nat) :=
+  let vertical := ruleString (noteField "writing_mode" value) == some "vertical-rl"
+  ((constructItems value).filter fun item =>
+    stackedLane reader vertical (ruleString (noteField "kind" item))).map noteInterval
+
+/-- All four readers project the same measured tab outside stacked text. -/
+def inputTab (reader : SavedReader) (value : JsonDatum) (span : Nat × Nat) : Bool :=
+  let source := inputChars value
+  let stacked := laneMask reader (inputSpans value) (String.ofList source).utf8ByteSize (tabLanes reader value) span
+  tabCharacter reader (clusterPiece source span) && !stacked
+
+/-- Both endpoints of every selected lane came through the construct checks. -/
+theorem input_tab (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) (span : Nat × Nat)
+    (ok : measuredSlices value = true) (checked : constructIssue .spec keys value = none)
+    (member : span ∈ inputSpans value) :
+    inputTab reader value span = inputTab .spec value span := by
+  have lanes : tabLanes reader value = tabLanes .spec value := by simp only [tabLanes,stacked_lane reader]
+  let edges := 0 :: (inputSpans value).map Prod.snd
+  have physical (k : Nat) (h : textEdge .spec keys value k = true) : k ∈ edges :=
+    List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp h).1
+  have aligned : ∀ lane ∈ tabLanes .spec value, lane.1 ∈ edges ∧ lane.2 ∈ edges := by
+    intro lane kept
+    obtain ⟨item,present,rfl⟩ := List.mem_map.mp kept
+    have ends := aligned_items keys value checked item (List.mem_filter.mp present).1
+    simp only [baseIssue] at ends
+    split at ends
+    · contradiction
+    · rename_i valid
+      simp at valid
+      exact ⟨physical _ valid.1,physical _ valid.2⟩
+  have same := lane_mask reader (haskellEdges (inputChars value)) _ _ _ span
+    (input_spans _ ok).1 member aligned
+  simp only [inputTab,lanes,same,tab_character reader]
+
+/-- Two signs straddle a mandatory break inside a two-column furiwake. -/
+private def groupedTabs : JsonDatum :=
+  let piece (n : Int) := JsonDatum.object [("range".toList,.array [.number n,.number (n + 1)]),
+    ("advance".toList,.number 8)]
+  let block := JsonDatum.object [("kind".toList,.text "furiwake".toList),
+    ("range".toList,.array [.number 1,.number 3]),("columns".toList,.number 2),("line_gap".toList,.number 0)]
+  .object [("source".toList,.text ['\t','a','b','\t','c']),("frame".toList,.text "proportional".toList),
+    ("size".toList,.object [("inline".toList,.number 8),("block".toList,.number 8)]),
+    ("clusters".toList,.array [piece 0,piece 1,piece 2,piece 3,piece 4]),
+    ("line_extent".toList,.number 32),("constructs".toList,.array [block]),
+    ("breaks".toList,.array [.object [("kind".toList,.text "mandatory".toList),("offset".toList,.number 2)]]),
+    ("tab_stops".toList,.array [.object [("position".toList,.number 16),("alignment".toList,.text "start".toList)]])]
+
+/-- The sign immediately after the grouped text is on the parent line. -/
+private theorem input_tab_witness :
+    inputTab .rust groupedTabs (3,4) = inputTab .spec groupedTabs (3,4) :=
+  input_tab .rust [] _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel)
+
+/-- Retain only mandatory offsets from the original declaration order. -/
+def mandatoryPoints (value : JsonDatum) : List Nat :=
+  ((inputItems value "breaks").filter fun item =>
+    ruleString (noteField "kind" item) == some "mandatory").map (noteNumber "offset")
+
+/-- The sorted sequence has no repeated points and every point ends a measured cluster. -/
+def cutsFit (points : List Nat) (spans : List (Nat × Nat)) : Prop :=
+  points.Pairwise (· < ·) ∧ points ⊆ spans.map Prod.snd
+
+/-- Both the sorted and completed break sequences derive from the validated declarations. -/
+theorem mandatory_points (keys : List (Nat × Nat)) (value : JsonDatum)
+    (fields : offsetDomain value = true) (ok : offsetIssue .spec keys value = none) :
+    cutsFit (sortedOffsets (mandatoryPoints value)) (inputSpans value) ∧
+      (mandatoryPoints value).all (fun p => decide (p < (String.ofList (inputChars value)).utf8ByteSize)) = true := by
+  let all := statedOffsets value
+  have inside (p : Nat) (mem : p ∈ all) : p ≠ 0 ∧ p < (String.ofList (inputChars value)).utf8ByteSize := by
+    obtain ⟨item,rest,rfl⟩ := List.mem_map.mp mem
+    have checked := List.all_eq_true.mp fields item rest
+    refine ⟨break_positive _ _ checked,?_⟩
+    have h := (Bool.and_eq_true_iff.mp checked).2
+    unfold noteNumber noteField at *
+    cases eq : noteMember "offset" item with
+    | none => rw [eq] at h; contradiction
+    | some entry =>
+      rw [eq] at h
+      cases entry <;> try contradiction
+      simp only [Option.getD_some,breakOffset,Bool.and_eq_true,decide_eq_true_eq] at h
+      simp only [readOrdinal,ite_eq_left (Int.le_of_lt h.1.2.1),Option.getD_some]
+      exact h.1.2.2
+  have positive : all.filter (fun n => n != 0) = all :=
+    List.filter_eq_self.mpr fun n h => bne_iff_ne.mpr (inside n h).1
+  have sub : (mandatoryPoints value).Sublist all := List.filter_sublist.map _
+  have perm : (sortedOffsets (mandatoryPoints value)).Perm (mandatoryPoints value) :=
+    List.mergeSort_perm _ _
+  refine ⟨?_,List.all_eq_true.mpr fun p h => decide_eq_true (inside p (sub.subset h)).2⟩
+  simp only [offsetIssue,distinctOffsets,← show all = statedOffsets value from rfl,positive] at ok
+  split at ok
+  · contradiction
+  · rename_i tested
+    split at ok
+    · contradiction
+    · rename_i unique
+      simp at unique tested
+      have noDup := perm.nodup_iff.mpr (List.Nodup.sublist sub unique)
+      refine ⟨((ordered_offsets _).and noDup).imp (fun h => Nat.lt_of_le_of_ne h.1 h.2),?_⟩
+      intro p hp
+      have member := sub.subset (perm.mem_iff.mp hp)
+      have edge : p ∈ 0 :: (inputSpans value).map Prod.snd :=
+        List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (tested p member)).1
+      exact (List.mem_cons.mp edge).resolve_left (inside p member).1
+
+/-- The internal mandatory edge survives the filter and the sort. -/
+private theorem mandatory_points_witness :
+    cutsFit (sortedOffsets (mandatoryPoints groupedTabs)) (inputSpans groupedTabs) ∧
+    (mandatoryPoints groupedTabs).all (fun p => decide (p < (String.ofList (inputChars groupedTabs)).utf8ByteSize)) = true :=
+  mandatory_points [] groupedTabs (by decide +kernel) (by decide +kernel)
+
+
+/-- The ordered iterator advances only at the next stated offset. -/
+def nextCut (endByte : Nat) (points : List Nat) : Bool × List Nat :=
+  match points with
+  | [] => (false,[])
+  | p :: rest => if p == endByte then (true,rest) else (false,points)
+
+/-- The head test removes a cut at the present edge and preserves membership at every later edge. -/
+private theorem cut_progress (points : List Nat) (b : Nat) (tail : List (Nat × Nat))
+    (ordered : (b :: tail.map Prod.snd).Pairwise (· < ·))
+    (sorted : points.Pairwise (· < ·)) (sub : points ⊆ b :: tail.map Prod.snd) :
+    (nextCut b points).1 = points.contains b ∧ cutsFit (nextCut b points).2 tail ∧
+      ∀ x ∈ tail.map Prod.snd, (nextCut b points).2.contains x = points.contains x := by
+  have after := (List.pairwise_cons.mp ordered).1
+  cases points with
+  | nil => simp [nextCut,cutsFit]
+  | cons p rest =>
+    obtain ⟨ahead,later⟩ := List.pairwise_cons.mp sorted
+    have start := List.mem_cons.mp (sub (show p ∈ p :: rest by simp))
+    have le : b ≤ p := by grind
+    have tailSub : rest ⊆ tail.map Prod.snd := by
+      intro x h
+      have big := ahead _ h
+      exact (List.mem_cons.mp (sub (List.mem_cons_of_mem _ h))).resolve_left (by omega)
+    by_cases equal : p = b
+    · subst p
+      simp only [nextCut,beq_self_eq_true,ite_true,List.contains_cons,Bool.true_or,true_and]
+      refine ⟨⟨later,tailSub⟩,?_⟩
+      intro x h
+      have := after _ h
+      simp [show x ≠ b by omega]
+    · have larger := start.resolve_left equal
+      have absent : b ∉ rest := fun h => by have := ahead _ h; omega
+      have missing : (p :: rest).contains b = false := by simp [Ne.symm equal,absent]
+      simp only [nextCut,beq_iff_eq,equal,ite_false,missing,true_and,implies_true,
+        and_true]
+      exact ⟨List.pairwise_cons.mpr ⟨ahead,later⟩,List.cons_subset.mpr ⟨larger,tailSub⟩⟩
+
+/-- Every line sign is counted before testing the break at its exclusive end. -/
+def tabEvents (sign : Nat × Nat → Bool) (points : List Nat) (spans : List (Nat × Nat)) : List (Bool × Bool) :=
+  spans.map fun span => (sign span,points.contains span.2)
+
+/-- Passing a mandatory point advances the Rust iterator exactly once. -/
+def iteratedTabs (sign : Nat × Nat → Bool) : List Nat → List (Nat × Nat) → List (Bool × Bool)
+  | _, [] => []
+  | points, span :: tail =>
+    let hit := nextCut span.2 points
+    (sign span,hit.1) :: iteratedTabs sign hit.2 tail
+
+/-- Only exclusive ends in the measured sequence affect the event stream. -/
+private theorem tab_events_at (sign : Nat × Nat → Bool) (left right : List Nat) (spans : List (Nat × Nat))
+    (same : ∀ x ∈ spans.map Prod.snd, left.contains x = right.contains x) :
+    tabEvents sign left spans = tabEvents sign right spans := by
+  apply List.map_congr_left
+  intro span mem
+  rw [same _ (List.mem_map_of_mem mem)]
+
+/-- The iterator never skips a cut or assigns it to another measurement. -/
+theorem iterated_tabs (sign : Nat × Nat → Bool) (points : List Nat) (spans : List (Nat × Nat))
+    (ordered : (spans.map Prod.snd).Pairwise (· < ·)) (valid : cutsFit points spans) :
+    iteratedTabs sign points spans = tabEvents sign points spans := by
+  induction spans generalizing points with
+  | nil => rfl
+  | cons span tail ih =>
+    obtain ⟨hit,remaining,same⟩ := cut_progress _ span.2 tail ordered valid.1 valid.2
+    have later := ih _ (List.pairwise_cons.mp ordered).2 remaining
+    rw [iteratedTabs,hit,later,tab_events_at _ _ _ _ same]
+    rfl
+
+/-- A sign at the end of a span consumes a stop before the reset. -/
+private theorem iterated_tabs_witness :
+    iteratedTabs (fun _ => true) [1,2] [(0,1),(1,2)] = tabEvents (fun _ => true) [1,2] [(0,1),(1,2)] :=
+  iterated_tabs _ _ _ (by decide) (by simp [cutsFit])
+
+/-- Unpack the first nonempty measurement and its remaining coverage obligation. -/
+private theorem first_piece {bounds : List Nat} {limit cursor a b : Nat} {tail : List (Nat × Nat)}
+    (ok : clusterCoverage bounds limit cursor ((a,b) :: tail) = true) :
+    a = cursor ∧ a < b ∧ b ≤ limit ∧ clusterCoverage bounds limit b tail = true := by
+  rw [clusterCoverage] at ok
+  split at ok
+  · contradiction
+  split at ok
+  · contradiction
+  split at ok
+  · contradiction
+  rename_i _ fit _
+  simp at fit
+  exact ⟨fit.1,by omega,fit.2,ok⟩
+
+/-- A reset at the terminal edge cannot alter any subsequent consumption. -/
+private theorem final_cut (sign : Nat × Nat → Bool) (points : List Nat) (capacity left : Nat)
+    (bounds : List Nat) (limit cursor : Nat) (spans : List (Nat × Nat))
+    (ok : clusterCoverage bounds limit cursor spans = true) :
+    stopsLeft capacity left (tabEvents sign (points ++ [limit]) spans) =
+      stopsLeft capacity left (tabEvents sign points spans) := by
+  induction spans generalizing left cursor with
+  | nil => rfl
+  | cons span tail ih =>
+    obtain ⟨a,b⟩ := span
+    have rest := (first_piece ok).2.2.2
+    cases tail with
+    | nil => simp [tabEvents,stopsLeft]
+    | cons piece later =>
+      obtain ⟨c,d⟩ := piece
+      obtain ⟨eq,lt,le,_⟩ := first_piece rest
+      have cut : (points ++ [limit]).contains b = points.contains b := by
+        simp [show b ≠ limit by omega]
+      have step (n : Nat) := ih n b rest
+      unfold tabEvents at step ⊢
+      simp only [List.map_cons,stopsLeft,cut]
+      split
+      · rfl
+      · exact step _
+
+/-- The synthetic terminal cut replenishes no stop that a later measurement could use. -/
+theorem terminal_supply (sign : Nat × Nat → Bool) (capacity : Nat) (points : List Nat)
+    (bounds : List Nat) (limit : Nat) (spans : List (Nat × Nat))
+    (ok : clusterCoverage bounds limit 0 spans = true) (valid : cutsFit points spans)
+    (internal : ∀ p ∈ points, p < limit) :
+    stopsLeft capacity capacity (iteratedTabs sign (points ++ [limit]) spans) =
+      (signCounts 0 (tabEvents sign points spans)).all (fun n => decide (n ≤ capacity)) := by
+  cases spans with
+  | nil => rfl
+  | cons head rest =>
+    obtain ⟨a,b⟩ := head
+    obtain ⟨eq,lt,_,_⟩ := first_piece ok
+    obtain ⟨ends,sorted⟩ := cluster_edges _ _ _ _ ok
+    have last : limit ∈ 0 :: (((a,b) :: rest).map Prod.snd) := by rw [ends]; simp
+    have positive := (cluster_partition _ _ _ _ ok).2
+    have bLimit := List.all_eq_true.mp positive (a,b) (by simp)
+    simp only [decide_eq_true_eq] at bLimit
+    have present := (List.mem_cons.mp last).resolve_left (by omega)
+    have extended : cutsFit (points ++ [limit]) ((a,b) :: rest) := by
+      refine ⟨List.pairwise_append.mpr ⟨valid.1,by simp,?_⟩,?_⟩
+      · simpa using internal
+      · intro n mem
+        rcases List.mem_append.mp mem with h|h
+        · exact valid.2 h
+        · simpa [List.mem_singleton.mp h] using present
+    rw [iterated_tabs _ _ _ (List.pairwise_cons.mp sorted).2 extended,
+      final_cut _ _ _ _ _ _ _ _ ok]
+    exact span_supply capacity 0 _ (Nat.zero_le _)
+
+/-- One stop suffices when the first sign ends the first mandatory span. -/
+private theorem terminal_supply_witness :
+    stopsLeft 1 1 (iteratedTabs (fun _ => true) [1,2] [(0,1),(1,2)]) =
+      (signCounts 0 (tabEvents (fun _ => true) [1] [(0,1),(1,2)])).all (fun n => decide (n ≤ 1)) :=
+  terminal_supply _ 1 [1] [0,1,2] 2 _ (by decide) (by simp [cutsFit]) (by simp)
+
+/-- Racket checks the preceding count at a cluster start before counting the new sign. -/
+def startCounts (sign : Nat × Nat → Bool) (points : List Nat) (capacity : Nat) :
+    Nat → List (Nat × Nat) → Bool
+  | n, [] => decide (n ≤ capacity)
+  | n, span :: rest =>
+    let cut := points.contains span.1
+    (!cut || decide (n ≤ capacity)) &&
+      startCounts sign points capacity ((if cut then 0 else n) + (sign span).toNat) rest
+
+/-- Carry the incoming count through the first start test, including a possible reset. -/
+private theorem start_counts_from (sign : Nat × Nat → Bool) (points : List Nat) (capacity used : Nat)
+    (bounds : List Nat) (limit cursor : Nat) (spans : List (Nat × Nat))
+    (ok : clusterCoverage bounds limit cursor spans = true) :
+    startCounts sign points capacity used spans =
+      ((!points.contains cursor || decide (used ≤ capacity)) &&
+        (signCounts (if points.contains cursor then 0 else used) (tabEvents sign points spans)).all
+          (fun n => decide (n ≤ capacity))) := by
+  cases spans with
+  | nil =>
+    cases points.contains cursor <;> simp [startCounts,signCounts,tabEvents]
+  | cons span rest =>
+    obtain ⟨a,b⟩ := span
+    obtain ⟨rfl,_,_,tail⟩ := first_piece ok
+    rw [startCounts,start_counts_from sign points capacity _ bounds limit b rest tail]
+    simp only [tabEvents,List.map_cons,signCounts]
+    cases points.contains b <;> simp
+
+/-- The preceding exclusive end is precisely the next cluster start. -/
+theorem start_counts (sign : Nat × Nat → Bool) (points : List Nat) (capacity : Nat)
+    (bounds : List Nat) (limit : Nat) (spans : List (Nat × Nat))
+    (ok : clusterCoverage bounds limit 0 spans = true) :
+    startCounts sign points capacity 0 spans =
+      (signCounts 0 (tabEvents sign (sortedOffsets points) spans)).all (fun n => decide (n ≤ capacity)) := by
+  have perm : (sortedOffsets points).Perm points := List.mergeSort_perm _ _
+  rw [start_counts_from _ _ _ _ _ _ _ _ ok,tab_events_at sign _ points spans (fun _ _ => perm.contains_eq)]
+  simp
+
+/-- The reset between non-tab clusters matters even when they share one furiwake. -/
+private theorem start_counts_witness :
+    startCounts (inputTab .spec groupedTabs) [2] 1 0 (inputSpans groupedTabs) =
+      (signCounts 0 (tabEvents (inputTab .spec groupedTabs) (sortedOffsets [2]) (inputSpans groupedTabs))).all
+        (fun n => decide (n ≤ 1)) :=
+  start_counts _ _ _ (haskellEdges (inputChars groupedTabs)) _ _ (input_spans groupedTabs (by decide +kernel)).1
+
+/-- OCaml drops all offsets reached at this cluster, then fails as soon as a sign exceeds the supply. -/
+def reachedSupply (sign : Nat × Nat → Bool) (capacity : Nat) :
+    Nat → List Nat → List (Nat × Nat) → Bool
+  | _, _, [] => true
+  | used, points, span :: rest =>
+    let left := points.dropWhile fun p => decide (p ≤ span.1)
+    let count := if points.head?.any (fun p => decide (p ≤ span.1)) then 0 else used
+    if sign span then
+      if count + 1 > capacity then false else reachedSupply sign capacity (count + 1) left rest
+    else reachedSupply sign capacity count left rest
+
+/-- A count above capacity stays invalid until the span closes. -/
+private theorem count_overflow (capacity used : Nat) (events : List (Bool × Bool)) (big : capacity < used) :
+    (signCounts used events).all (fun n => decide (n ≤ capacity)) = false := by
+  induction events generalizing used with
+  | nil => simp [signCounts,Nat.not_le.mpr big]
+  | cons pair tail ih =>
+    obtain ⟨s,c⟩ := pair
+    have larger : capacity < used + s.toNat := by omega
+    cases c <;> simp [signCounts,ih _ larger,Nat.not_le.mpr larger]
+
+/-- Distinct ordered cuts leave at most one point to consume at the current start. -/
+private theorem reached_once (cursor : Nat) (points : List Nat)
+    (ahead : ∀ x ∈ points, cursor ≤ x) (ordered : points.Pairwise (· < ·)) :
+    (points.head?.any (fun p => decide (p ≤ cursor)),points.dropWhile fun p => decide (p ≤ cursor)) =
+      nextCut cursor points := by
+  cases points with
+  | nil => rfl
+  | cons p rest =>
+    have le := ahead p (by simp)
+    by_cases same : p = cursor
+    · subst p
+      have left : rest.dropWhile (fun p => decide (p ≤ cursor)) = rest := by
+        cases rest with
+        | nil => rfl
+        | cons q more =>
+          have gt := (List.pairwise_cons.mp ordered).1 q (by simp)
+          simp [Nat.not_le.mpr gt]
+      simp only [List.head?_cons,Option.any_some,decide_eq_true (Nat.le_refl _),List.dropWhile_cons,
+        ite_true,left,nextCut,beq_self_eq_true]
+    · have gt : cursor < p := by omega
+      simp [nextCut,same,Nat.not_le.mpr gt]
+
+/-- The eager scan and the deferred scan agree when the preceding count still fits. -/
+private theorem reached_from (sign : Nat × Nat → Bool) (capacity used : Nat) (points : List Nat)
+    (bounds : List Nat) (limit cursor : Nat) (spans : List (Nat × Nat))
+    (ok : clusterCoverage bounds limit cursor spans = true) (fits : used ≤ capacity)
+    (ordered : points.Pairwise (· < ·)) (sub : points ⊆ cursor :: spans.map Prod.snd) :
+    reachedSupply sign capacity used points spans = startCounts sign points capacity used spans := by
+  induction spans generalizing points used cursor with
+  | nil => simp [reachedSupply,startCounts,fits]
+  | cons span tail ih =>
+    obtain ⟨a,b⟩ := span
+    obtain ⟨rfl,_,_,rest⟩ := first_piece ok
+    have order := (cluster_edges _ _ _ _ ok).2
+    have ahead (x : Nat) (mem : x ∈ points) : a ≤ x := by
+      rcases List.mem_cons.mp (sub mem) with h|h
+      · exact Nat.le_of_eq h.symm
+      · exact Nat.le_of_lt ((List.pairwise_cons.mp order).1 x h)
+    obtain ⟨hit,valid,same⟩ := cut_progress _ a ((a,b) :: tail) order ordered sub
+    have reach := reached_once _ _ ahead ordered
+    have first := (congrArg Prod.fst reach).trans hit
+    have left := congrArg Prod.snd reach
+    dsimp only at first left
+    let remaining := (nextCut a points).2
+    have next (n : Nat) : (if n > capacity then false else reachedSupply sign capacity n remaining tail) =
+        startCounts sign points capacity n tail := by
+      split
+      · rename_i big
+        rw [start_counts_from _ _ _ _ _ _ _ _ rest]
+        cases points.contains b <;> simp [Nat.not_le.mpr big,count_overflow _ _ _ big]
+      · rename_i room
+        rw [ih n remaining b rest (Nat.le_of_not_gt room) valid.1 valid.2,
+          start_counts_from sign remaining capacity n bounds limit b _ rest,
+          start_counts_from sign points capacity n bounds limit b _ rest]
+        have endHit : remaining.contains b = points.contains b := same b (by simp)
+        rw [endHit,tab_events_at sign remaining points tail (fun x h => same x (List.mem_cons_of_mem _ h))]
+    have bound : (if points.contains a then 0 else used) ≤ capacity := by split <;> omega
+    simp only [reachedSupply,startCounts,first,left,decide_eq_true fits,Bool.or_true,Bool.true_and]
+    cases sign (a,b) with
+    | false =>
+      have equal := next (if points.contains a then 0 else used)
+      rw [ite_eq_right (Nat.not_lt.mpr bound)] at equal
+      exact equal
+    | true => exact next _
+
+/-- Eager failure on the first excess sign gives the same decision as the last count on that line. -/
+theorem reached_supply (sign : Nat × Nat → Bool) (capacity : Nat) (points : List Nat)
+    (bounds : List Nat) (limit : Nat) (spans : List (Nat × Nat))
+    (ok : clusterCoverage bounds limit 0 spans = true) (valid : cutsFit points spans)
+    (internal : ∀ p ∈ points, p < limit) :
+    reachedSupply sign capacity 0 (points ++ [limit]) spans =
+      (signCounts 0 (tabEvents sign points spans)).all (fun n => decide (n ≤ capacity)) := by
+  have sub : points ++ [limit] ⊆ 0 :: spans.map Prod.snd := by
+    intro n mem
+    rcases List.mem_append.mp mem with h|h
+    · exact List.mem_cons_of_mem _ (valid.2 h)
+    · rw [(cluster_edges _ _ _ _ ok).1,List.mem_singleton.mp h]
+      simp
+  have ordered : (points ++ [limit]).Pairwise (· < ·) :=
+    List.pairwise_append.mpr ⟨valid.1,by simp,by simpa using internal⟩
+  rw [reached_from _ _ _ _ _ _ _ _ ok (Nat.zero_le _) ordered sub,
+    start_counts_from _ _ _ _ _ _ _ _ ok]
+  simp only [Nat.zero_le,decide_true,Bool.or_true,Bool.true_and,ite_self]
+  have count (events : List (Bool × Bool)) := span_supply capacity 0 events (Nat.zero_le _)
+  rw [← count,← count,final_cut _ _ _ _ _ _ _ _ ok]
+
+/-- The extra sign on the last span gives a negative answer. -/
+private theorem reached_supply_witness :
+    reachedSupply (fun _ => true) 1 0 [2] [(0,1),(1,2)] =
+      (signCounts 0 (tabEvents (fun _ => true) [] [(0,1),(1,2)])).all (fun n => decide (n ≤ 1)) :=
+  reached_supply _ 1 [] [0,1,2] 2 _ (by decide) (by simp [cutsFit]) (by simp)
+
+/-- The Haskell comprehension keeps the starting bytes of the selected measurements. -/
+def signStarts (sign : Nat × Nat → Bool) (spans : List (Nat × Nat)) : List Nat :=
+  (spans.filter sign).map Prod.fst
+
+/-- Assign a sign at a mandatory offset to the interval that begins there. -/
+def signsWithin (starts : List Nat) (interval : Nat × Nat) : Nat :=
+  (starts.filter (fun x => decide (interval.1 ≤ x ∧ x < interval.2))).length
+
+/-- Include the last interval even when the source has no tab signs. -/
+def intervalCounts (cursor limit : Nat) (points starts : List Nat) : List Nat :=
+  ((cursor :: points).zip (points ++ [limit])).map (signsWithin starts)
+
+/-- A selected measurement prepends exactly its start byte. -/
+private theorem sign_head (sign : Nat × Nat → Bool) (a b : Nat) (tail : List (Nat × Nat)) :
+    signStarts sign ((a,b) :: tail) =
+      if sign (a,b) then a :: signStarts sign tail else signStarts sign tail := by
+  cases h : sign (a,b) <;> simp [signStarts,h]
+
+/-- Removing the first cluster advances the lower bound by its full measured width. -/
+private theorem sign_window (sign : Nat × Nat → Bool) (a b c : Nat) (tail : List (Nat × Nat))
+    (lt : a < b) (le : b ≤ c) (ahead : ∀ x ∈ signStarts sign tail, b ≤ x) :
+    signsWithin (signStarts sign ((a,b) :: tail)) (a,c) =
+      (sign (a,b)).toNat + signsWithin (signStarts sign tail) (b,c) := by
+  have restrict : signsWithin (signStarts sign tail) (a,c) = signsWithin (signStarts sign tail) (b,c) := by
+    unfold signsWithin
+    congr 1
+    apply List.filter_congr
+    intro x h
+    have := ahead x h
+    simp [this,show a ≤ x by omega]
+  rw [sign_head,← restrict]
+  cases sign (a,b) <;> simp [signsWithin,show a < c by omega,Nat.add_comm]
+
+/-- The current cluster cannot contribute to any later interval. -/
+private theorem sign_future (sign : Nat × Nat → Bool) (a b c limit : Nat) (tail : List (Nat × Nat))
+    (points : List Nat) (lt : a < c) (later : ∀ x ∈ points, c < x) :
+    intervalCounts c limit points (signStarts sign ((a,b) :: tail)) =
+      intervalCounts c limit points (signStarts sign tail) := by
+  unfold intervalCounts
+  apply List.map_congr_left
+  rintro ⟨x,y⟩ h
+  have after : a < x := by
+    rcases List.mem_cons.mp (List.of_mem_zip h).1 with eq|present
+    · omega
+    · exact Nat.lt_trans lt (later _ present)
+  rw [sign_head]
+  cases sign (a,b) <;> simp [signsWithin,Nat.not_le.mpr after]
+
+/-- The first declared point ends one span and begins the next. -/
+private theorem intervals_step (a b limit : Nat) (ps xs : List Nat) :
+    intervalCounts a limit (b :: ps) xs = signsWithin xs (a,b) :: intervalCounts b limit ps xs := by
+  simp [intervalCounts]
+
+/-- The single interval extends to the source end in the absence of cuts. -/
+private theorem intervals_empty (a limit : Nat) (xs : List Nat) :
+    intervalCounts a limit [] xs = [signsWithin xs (a,limit)] := by
+  simp [intervalCounts]
+
+/-- Adding zero to the first count preserves the list, including an empty list. -/
+private theorem unchanged_head (xs : List Nat) : xs.modifyHead (fun x => x) = xs :=
+  congrFun List.modifyHead_id xs
+
+/-- The accumulated count contributes only to the interval in progress. -/
+private theorem interval_progress (sign : Nat × Nat → Bool) (used cursor limit : Nat) (points : List Nat)
+    (bounds : List Nat) (spans : List (Nat × Nat)) (ok : clusterCoverage bounds limit cursor spans = true)
+    (valid : cutsFit points spans) :
+    (intervalCounts cursor limit points (signStarts sign spans)).modifyHead (used + ·) =
+      signCounts used (tabEvents sign points spans) := by
+  induction spans generalizing points cursor used with
+  | nil =>
+    have empty : points = [] := List.eq_nil_of_subset_nil valid.2
+    simp [empty,intervals_empty,signStarts,signsWithin,tabEvents,signCounts]
+  | cons span tail ih =>
+    obtain ⟨a,b⟩ := span
+    obtain ⟨rfl,lt,last,rest⟩ := first_piece ok
+    have ahead (x : Nat) (h : x ∈ signStarts sign tail) : b ≤ x := by
+      obtain ⟨entry,selected,rfl⟩ := List.mem_map.mp h
+      have le := List.all_eq_true.mp (cluster_partition _ _ _ _ rest).2 entry (List.mem_filter.mp selected).1
+      exact (of_decide_eq_true le).1
+    have ordered := (List.pairwise_cons.mp (cluster_edges _ _ _ _ ok).2).2
+    obtain ⟨hit,remaining,same⟩ := cut_progress _ b tail ordered valid.1 valid.2
+    have later (n : Nat) := ih n b _ rest remaining
+    rw [tab_events_at _ _ _ _ same] at later
+    change _ = signCounts used ((sign (a,b),points.contains b) :: tabEvents sign points tail)
+    rw [signCounts,← hit]
+    cases points with
+    | nil =>
+      have next := later (used + (sign (a,b)).toNat)
+      simp only [nextCut,intervals_empty,ite_false,Bool.false_eq_true,List.modifyHead_cons,
+        sign_window sign a b limit tail lt last ahead,Nat.add_assoc] at next ⊢
+      exact next
+    | cons p ps =>
+      have position := (List.cons_subset.mp valid.2).1
+      have le : b ≤ p := by
+        rcases List.mem_cons.mp position with eq|h
+        · omega
+        · exact Nat.le_of_lt ((List.pairwise_cons.mp ordered).1 _ h)
+      have remainingSigns := sign_future sign a b p limit tail ps (by omega) (List.pairwise_cons.mp valid.1).1
+      rw [intervals_step,List.modifyHead_cons,sign_window sign a b p tail lt le ahead,remainingSigns]
+      by_cases sameEdge : p = b
+      · subst p
+        have next := later 0
+        have zero : signsWithin (signStarts sign tail) (b,b) = 0 := by
+          simp [signsWithin, List.filter_eq_nil_iff]
+        simp only [nextCut,beq_self_eq_true,ite_true,Nat.zero_add,unchanged_head,zero,Nat.add_zero] at next ⊢
+        rw [← next]
+      · have next := later (used + (sign (a,b)).toNat)
+        simp only [nextCut,beq_iff_eq,sameEdge,ite_false,Bool.false_eq_true] at next ⊢
+        rw [← next,intervals_step,List.modifyHead_cons,Nat.add_assoc]
+
+/-- Counting tab positions in adjacent half-open intervals gives exactly the sequence of line totals. -/
+theorem interval_counts (sign : Nat × Nat → Bool) (limit : Nat) (points bounds : List Nat)
+    (spans : List (Nat × Nat)) (ok : clusterCoverage bounds limit 0 spans = true) (valid : cutsFit points spans) :
+    intervalCounts 0 limit points (signStarts sign spans) = signCounts 0 (tabEvents sign points spans) := by
+  simpa only [Nat.zero_add,unchanged_head] using interval_progress sign 0 0 limit points bounds spans ok valid
+
+/-- The adjacent signs belong to different intervals. -/
+private theorem interval_counts_witness :
+    intervalCounts 0 2 [1] (signStarts (fun _ => true) [(0,1),(1,2)]) =
+      signCounts 0 (tabEvents (fun _ => true) [1] [(0,1),(1,2)]) :=
+  interval_counts _ 2 [1] [0,1,2] _ (by decide) (by simp [cutsFit])
+
+/-- The four independent supply algorithms applied to a single sequence of measured clusters. -/
+def tabSupply (reader : SavedReader) (sign : Nat × Nat → Bool) (capacity limit : Nat)
+    (declared : List Nat) (spans : List (Nat × Nat)) : Bool :=
+  let cuts := sortedOffsets declared
+  let completed := cuts ++ [limit]
+  let fits := fun n => decide (n ≤ capacity)
+  match reader with
+  | .spec => (signCounts 0 (tabEvents sign cuts spans)).all fits
+  | .rust => stopsLeft capacity capacity (iteratedTabs sign completed spans)
+  | .haskell => (intervalCounts 0 limit cuts (signStarts sign spans)).all fits
+  | .ocaml => reachedSupply sign capacity 0 completed spans
+  | .racket => startCounts sign declared capacity 0 spans
+
+/-- The four scans reuse the same number of stops at each mandatory break. -/
+theorem tab_supply (reader : SavedReader) (sign : Nat × Nat → Bool) (capacity limit : Nat)
+    (declared bounds : List Nat) (spans : List (Nat × Nat))
+    (ok : clusterCoverage bounds limit 0 spans = true) (valid : cutsFit (sortedOffsets declared) spans)
+    (internal : ∀ p ∈ declared, p < limit) :
+    tabSupply reader sign capacity limit declared spans = tabSupply .spec sign capacity limit declared spans := by
+  have perm : (sortedOffsets declared).Perm declared := List.mergeSort_perm _ _
+  have inside (p : Nat) (h : p ∈ sortedOffsets declared) : p < limit := internal p (perm.mem_iff.mp h)
+  cases reader with
+  | spec => rfl
+  | rust => exact terminal_supply _ _ _ _ _ _ ok valid inside
+  | haskell => simp only [tabSupply,interval_counts sign limit _ _ spans ok valid]
+  | ocaml => exact reached_supply _ _ _ _ _ _ ok valid inside
+  | racket => exact start_counts _ _ _ _ _ _ ok
+
+/-- The declarations may be out of order. -/
+private theorem tab_supply_witness :
+    tabSupply .ocaml (fun _ => true) 1 3 [2,1] [(0,1),(1,2),(2,3)] =
+      tabSupply .spec (fun _ => true) 1 3 [2,1] [(0,1),(1,2),(2,3)] :=
+  tab_supply _ _ _ _ _ [0,1,2,3] _ (by decide) (by simp [cutsFit,sortedOffsets,List.mergeSort]) (by simp)
+
+/-- Position validation precedes the first mandatory interval with insufficient stops. -/
+def tabIssue (reader : SavedReader) (value : JsonDatum) : Option String :=
+  let positions := (inputItems value "tab_stops").map (noteNumber "position")
+  let limit := (String.ofList (inputChars value)).utf8ByteSize
+  (stopIssue reader (noteNumber "line_extent" value) positions).orElse fun _ =>
+    if tabSupply reader (inputTab reader value) positions.length limit (mandatoryPoints value) (inputSpans value) then
+      none
+    else some "input.insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line"
+
+/-- The masks and the mandatory counts agree on every span examined by the builder. -/
+theorem tab_issue (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum)
+    (ok : measuredSlices value = true) (fields : offsetDomain value = true)
+    (shapes : constructIssue .spec keys value = none) (breaks : offsetIssue .spec keys value = none) :
+    tabIssue reader value = tabIssue .spec value := by
+  obtain ⟨valid,internal⟩ := mandatory_points keys value fields breaks
+  have supply := tab_supply reader (inputTab reader value)
+    (((inputItems value "tab_stops").map (noteNumber "position")).length) _
+    _ (haskellEdges (inputChars value)) _ (input_spans value ok).1 valid
+    (fun p h => of_decide_eq_true (List.all_eq_true.mp internal p h))
+  have events (cuts : List Nat) :
+      tabEvents (inputTab reader value) cuts (inputSpans value) =
+      tabEvents (inputTab .spec value) cuts (inputSpans value) := by
+    apply List.map_congr_left
+    intro span mem
+    rw [input_tab reader keys _ _ ok shapes mem]
+  simp only [tabIssue,stop_issue reader,supply]
+  simp only [tabSupply,events]
+  rfl
+
+/-- A mandatory break inside furiwake separates the two signs despite the grouped layout item. -/
+private theorem tab_issue_witness :
+    tabIssue .racket groupedTabs = tabIssue .spec groupedTabs :=
+  tab_issue .racket [] _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+
+/-- Reject malformed measurements, declarations and stops in builder order. -/
+def builderIssue (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) : Option String :=
+  (breakIssue reader keys value).orElse fun _ => tabIssue reader value
+
+/-- Tab constraints are reached only after every construct and break check. -/
+theorem builder_issue (reader : SavedReader) (keys : List (Nat × Nat)) (document : Bool) (value : JsonDatum)
+    (valid : constructDomain document value = true) (offsets : offsetDomain value = true) :
+    builderIssue reader keys value = builderIssue .spec keys value := by
+  simp only [builderIssue,break_issue reader keys document value valid offsets]
+  cases prior : breakIssue .spec keys value with
+  | some => rfl
+  | none =>
+    simp only [breakIssue] at prior
+    cases shapes : constructIssue .spec keys value with
+    | some => rw [shapes] at prior; contradiction
+    | none =>
+      rw [shapes] at prior
+      simp only [Option.orElse_none] at prior
+      split at prior
+      · contradiction
+      · cases declared : offsetIssue .spec keys value with
+        | some => rw [declared] at prior; contradiction
+        | none => exact tab_issue reader _ _ (Bool.and_eq_true_iff.mp valid).1 offsets shapes declared
+
+/-- Both signs have one stop available on their own mandatory span. -/
+private theorem builder_issue_witness :
+    builderIssue .haskell [] groupedTabs = builderIssue .spec [] groupedTabs :=
+  builder_issue .haskell _ false _ (by decide +kernel) (by decide +kernel)
+
+/-- The declared break creates two nonempty spans and neither needs a second stop. -/
+private theorem grouped_tab_counts :
+    mandatoryPoints groupedTabs = [2] ∧
+    signCounts 0 (tabEvents (inputTab .spec groupedTabs) [2] (inputSpans groupedTabs)) = [1,1] ∧
+    builderIssue .spec [] groupedTabs = none := by
+  decide +kernel
+
+/-- A terminal stop takes precedence over a duplicate and scalar equality excludes a multi-character sign. -/
+private theorem tab_boundary_examples :
+    stopIssue .spec 16 [8,16,8] = some "input.tab-stop-outside-line: tab stops must be inside the line extent" ∧
+    stackedLane .spec false (some "tate-chu-yoko") = false ∧ stackedLane .spec true (some "tate-chu-yoko") = true ∧
+    inLanePrefix [(0,3),(0,1),(1,2)] 2 = true ∧ inLanePrefix [(0,3),(0,1),(1,2)] 3 = false ∧
+    tabCharacter .spec ['\t','a'] = false := by
+  decide
+
+/-- A valid standalone paragraph can reach the first in-band layout refusal. -/
+def checkedBuilder (reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledContent) : StyledContent :=
+  fun settings line id request =>
+    match request with
+    | .document .. => next settings line id request
+    | .paragraph value =>
+      match builderIssue reader keys value with
+      | some reason => .inl reason
+      | none => next settings line id request
+
+/-- Extend the standalone prefix through the mandatory tab counts. -/
+def builderRun (reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledContent) :
+    List (List UInt8) → Transcript :=
+  assignedRun reader (checkedBuilder reader keys next)
+
+/-- Arbitrary chunking preserves the first error and the prefix through paragraph validation. -/
+theorem builder_run (reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledContent)
+    (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) :
+    builderRun reader keys next chunks = builderRun .spec keys next parts := by
+  apply assigned_domain reader _ _ _ chunks parts bytes
+  intro n id request ok
+  cases request with
+  | document => rfl
+  | paragraph value =>
+    obtain ⟨source,_,fields⟩ := ok
+    simp only [checkedBuilder,builder_issue reader keys false value (construct_domain _ _ _ _ fields)
+      (offset_domain _ _ _ _ fields)]
+
+/-- One stop serves both tabs in separate mandatory spans. -/
+private def tabReset : List UInt8 :=
+  "{\"protocol\":\"jlreq.conformance/1\",\"id\":\"p\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"source\":\"\\tab\\tc\",\"frame\":\"proportional\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,1],\"advance\":8},{\"range\":[1,2],\"advance\":8},{\"range\":[2,3],\"advance\":8},{\"range\":[3,4],\"advance\":8},{\"range\":[4,5],\"advance\":8}],\"constructs\":[{\"kind\":\"furiwake\",\"range\":[1,3],\"columns\":2,\"line_gap\":0}],\"tab_stops\":[{\"position\":16,\"alignment\":\"start\"}],\"breaks\":[{\"kind\":\"mandatory\",\"offset\":2}],\"line_extent\":32,\"writing_mode\":\"horizontal-tb\"}}\n".toUTF8.data.toList
+
+/-- The successful tab reset reaches the layout continuation. -/
+private theorem builder_run_witness :
+    builderRun .haskell [] (fun _ => blockMarker) [tabReset,[]] =
+      builderRun .spec [] (fun _ => blockMarker) [tabReset] :=
+  builder_run .haskell _ _ _ _ (by simp)
+
+/-- All six pairs agree through the last paragraph input constraint. -/
+theorem builder_pairs (keys : List (Nat × Nat)) (next : StyledContent) (r h o k : List (List UInt8))
+    (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) :
+    sixTranscripts (builderRun .rust keys next r) (builderRun .haskell keys next h)
+      (builderRun .ocaml keys next o) (builderRun .racket keys next k) := by
+  rw [builder_run .rust _ _ r r rfl,builder_run .haskell _ _ h r hsBytes.symm,
+    builder_run .ocaml _ _ o r mlBytes.symm,builder_run .racket _ _ k r rkBytes.symm]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- Empty chunks around the two-span input preserve the result. -/
+private theorem builder_pairs_witness :
+    sixTranscripts (builderRun .rust [] (fun _ => blockMarker) [tabReset])
+      (builderRun .haskell [] (fun _ => blockMarker) [[],tabReset])
+      (builderRun .ocaml [] (fun _ => blockMarker) [tabReset,[]])
+      (builderRun .racket [] (fun _ => blockMarker) [[],tabReset,[]]) :=
+  builder_pairs [] (fun _ => blockMarker) [tabReset] [[],tabReset] [tabReset,[]] [[],tabReset,[]]
+    (by simp) (by simp) (by simp)
 
 end Jlreq.Wire

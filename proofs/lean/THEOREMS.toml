@@ -6465,6 +6465,210 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.stop_issue"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (measure : Nat) (positions : List Nat) : stopIssue reader measure positions = stopIssue .spec measure positions"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (measure : Nat) (positions : List.{0} Nat), @Eq.{1} (Option.{0} String) (Jlreq.Wire.stopIssue reader measure positions) (Jlreq.Wire.stopIssue Jlreq.Wire.SavedReader.spec measure positions)"
+model = "Jlreq.Wire.stopIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.stop_issue_witness"
+rust = "validate_tab_stops"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.stacked_lane"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (vertical : Bool) (kind : Option String) : stackedLane reader vertical kind = stackedLane .spec vertical kind"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (vertical : Bool) (kind : Option.{0} String), @Eq.{1} Bool (Jlreq.Wire.stackedLane reader vertical kind) (Jlreq.Wire.stackedLane Jlreq.Wire.SavedReader.spec vertical kind)"
+model = "Jlreq.Wire.stackedLane"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.stacked_lane_witness"
+rust = "stacks_text_off_the_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.in_lane_prefix"
+module = "Jlreq.Wire.Breaks"
+statement = "(lanes : List (Nat × Nat)) (ordinal : Nat) : inLanePrefix lanes ordinal = lanes.any (fun lane => decide (lane.1 ≤ ordinal ∧ ordinal < lane.2))"
+type = "∀ (lanes : List.{0} (Prod.{0, 0} Nat Nat)) (ordinal : Nat), @Eq.{1} Bool (Jlreq.Wire.inLanePrefix lanes ordinal) (@List.any.{0} (Prod.{0, 0} Nat Nat) lanes fun (lane : Prod.{0, 0} Nat Nat) => @Decidable.decide (And (@LE.le.{0} Nat instLENat (@Prod.fst.{0, 0} Nat Nat lane) ordinal) (@LT.lt.{0} Nat instLTNat ordinal (@Prod.snd.{0, 0} Nat Nat lane))) (@instDecidableAnd (@LE.le.{0} Nat instLENat (@Prod.fst.{0, 0} Nat Nat lane) ordinal) (@LT.lt.{0} Nat instLTNat ordinal (@Prod.snd.{0, 0} Nat Nat lane)) (Nat.decLe (@Prod.fst.{0, 0} Nat Nat lane) ordinal) (Nat.decLt ordinal (@Prod.snd.{0, 0} Nat Nat lane))))"
+model = "Jlreq.Wire.inLanePrefix"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.in_lane_prefix_witness"
+rust = "outside_lanes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.lane_mask"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (boundaries : List Nat) (limit : Nat) (spans lanes : List (Nat × Nat)) (span : Nat × Nat) (covered : clusterCoverage boundaries limit 0 spans = true) (present : span ∈ spans) (aligned : ∀ lane ∈ lanes, lane.1 ∈ 0 :: spans.map Prod.snd ∧ lane.2 ∈ 0 :: spans.map Prod.snd) : laneMask reader spans limit lanes span = laneMask .spec spans limit lanes span"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (boundaries : List.{0} Nat) (limit : Nat) (spans lanes : List.{0} (Prod.{0, 0} Nat Nat)) (span : Prod.{0, 0} Nat Nat) (covered : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage boundaries limit (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) spans) Bool.true) (present : @Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) spans span) (aligned : ∀ (lane : Prod.{0, 0} Nat Nat), @Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) lanes lane → And (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@List.map.{0, 0} (Prod.{0, 0} Nat Nat) Nat (@Prod.snd.{0, 0} Nat Nat) spans)) (@Prod.fst.{0, 0} Nat Nat lane)) (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@List.map.{0, 0} (Prod.{0, 0} Nat Nat) Nat (@Prod.snd.{0, 0} Nat Nat) spans)) (@Prod.snd.{0, 0} Nat Nat lane))), @Eq.{1} Bool (Jlreq.Wire.laneMask reader spans limit lanes span) (Jlreq.Wire.laneMask Jlreq.Wire.SavedReader.spec spans limit lanes span)"
+model = "Jlreq.Wire.laneMask"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.lane_mask_witness"
+rust = "line_tab_mask"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.tab_character"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (piece : List Char) : tabCharacter reader piece = tabCharacter .spec piece"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (piece : List.{0} Char), @Eq.{1} Bool (Jlreq.Wire.tabCharacter reader piece) (Jlreq.Wire.tabCharacter Jlreq.Wire.SavedReader.spec piece)"
+model = "Jlreq.Wire.tabCharacter"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.tab_character_witness"
+rust = "line_tab_mask"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.input_tab"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) (span : Nat × Nat) (ok : measuredSlices value = true) (checked : constructIssue .spec keys value = none) (member : span ∈ inputSpans value) : inputTab reader value span = inputTab .spec value span"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (value : Jlreq.Wire.JsonDatum) (span : Prod.{0, 0} Nat Nat) (ok : @Eq.{1} Bool (Jlreq.Wire.measuredSlices value) Bool.true) (checked : @Eq.{1} (Option.{0} String) (Jlreq.Wire.constructIssue Jlreq.Wire.SavedReader.spec keys value) (@Option.none.{0} String)) (member : @Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.Wire.inputSpans value) span), @Eq.{1} Bool (Jlreq.Wire.inputTab reader value span) (Jlreq.Wire.inputTab Jlreq.Wire.SavedReader.spec value span)"
+model = "Jlreq.Wire.inputTab"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.input_tab_witness"
+rust = "line_tab_mask"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.mandatory_points"
+module = "Jlreq.Wire.Breaks"
+statement = "(keys : List (Nat × Nat)) (value : JsonDatum) (fields : offsetDomain value = true) (ok : offsetIssue .spec keys value = none) : cutsFit (sortedOffsets (mandatoryPoints value)) (inputSpans value) ∧ (mandatoryPoints value).all (fun p => decide (p < (String.ofList (inputChars value)).utf8ByteSize)) = true"
+type = "∀ (keys : List.{0} (Prod.{0, 0} Nat Nat)) (value : Jlreq.Wire.JsonDatum) (fields : @Eq.{1} Bool (Jlreq.Wire.offsetDomain value) Bool.true) (ok : @Eq.{1} (Option.{0} String) (Jlreq.Wire.offsetIssue Jlreq.Wire.SavedReader.spec keys value) (@Option.none.{0} String)), And (Jlreq.Wire.cutsFit (Jlreq.Wire.sortedOffsets (Jlreq.Wire.mandatoryPoints value)) (Jlreq.Wire.inputSpans value)) (@Eq.{1} Bool (@List.all.{0} Nat (Jlreq.Wire.mandatoryPoints value) fun (p : Nat) => @Decidable.decide (@LT.lt.{0} Nat instLTNat p (String.utf8ByteSize (String.ofList (Jlreq.Wire.inputChars value)))) (Nat.decLt p (String.utf8ByteSize (String.ofList (Jlreq.Wire.inputChars value))))) Bool.true)"
+model = "Jlreq.Wire.mandatoryPoints"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.mandatory_points_witness"
+rust = "validate_breaks"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.iterated_tabs"
+module = "Jlreq.Wire.Breaks"
+statement = "(sign : Nat × Nat → Bool) (points : List Nat) (spans : List (Nat × Nat)) (ordered : (spans.map Prod.snd).Pairwise (· < ·)) (valid : cutsFit points spans) : iteratedTabs sign points spans = tabEvents sign points spans"
+type = "∀ (sign : Prod.{0, 0} Nat Nat → Bool) (points : List.{0} Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (ordered : @List.Pairwise.{0} Nat (fun (x1 x2 : Nat) => @LT.lt.{0} Nat instLTNat x1 x2) (@List.map.{0, 0} (Prod.{0, 0} Nat Nat) Nat (@Prod.snd.{0, 0} Nat Nat) spans)) (valid : Jlreq.Wire.cutsFit points spans), @Eq.{1} (List.{0} (Prod.{0, 0} Bool Bool)) (Jlreq.Wire.iteratedTabs sign points spans) (Jlreq.Wire.tabEvents sign points spans)"
+model = "Jlreq.Wire.iteratedTabs"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.iterated_tabs_witness"
+rust = "validate_tabs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.terminal_supply"
+module = "Jlreq.Wire.Breaks"
+statement = "(sign : Nat × Nat → Bool) (capacity : Nat) (points : List Nat) (bounds : List Nat) (limit : Nat) (spans : List (Nat × Nat)) (ok : clusterCoverage bounds limit 0 spans = true) (valid : cutsFit points spans) (internal : ∀ p ∈ points, p < limit) : stopsLeft capacity capacity (iteratedTabs sign (points ++ [limit]) spans) = (signCounts 0 (tabEvents sign points spans)).all (fun n => decide (n ≤ capacity))"
+type = "∀ (sign : Prod.{0, 0} Nat Nat → Bool) (capacity : Nat) (points bounds : List.{0} Nat) (limit : Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (ok : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage bounds limit (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) spans) Bool.true) (valid : Jlreq.Wire.cutsFit points spans) (internal : ∀ (p : Nat), @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) points p → @LT.lt.{0} Nat instLTNat p limit), @Eq.{1} Bool (Jlreq.Wire.stopsLeft capacity capacity (Jlreq.Wire.iteratedTabs sign (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) points (@List.cons.{0} Nat limit (@List.nil.{0} Nat))) spans)) (@List.all.{0} Nat (Jlreq.Wire.signCounts (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (Jlreq.Wire.tabEvents sign points spans)) fun (n : Nat) => @Decidable.decide (@LE.le.{0} Nat instLENat n capacity) (Nat.decLe n capacity))"
+model = "Jlreq.Wire.iteratedTabs"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.terminal_supply_witness"
+rust = "validate_tabs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.start_counts"
+module = "Jlreq.Wire.Breaks"
+statement = "(sign : Nat × Nat → Bool) (points : List Nat) (capacity : Nat) (bounds : List Nat) (limit : Nat) (spans : List (Nat × Nat)) (ok : clusterCoverage bounds limit 0 spans = true) : startCounts sign points capacity 0 spans = (signCounts 0 (tabEvents sign (sortedOffsets points) spans)).all (fun n => decide (n ≤ capacity))"
+type = "∀ (sign : Prod.{0, 0} Nat Nat → Bool) (points : List.{0} Nat) (capacity : Nat) (bounds : List.{0} Nat) (limit : Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (ok : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage bounds limit (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) spans) Bool.true), @Eq.{1} Bool (Jlreq.Wire.startCounts sign points capacity (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) spans) (@List.all.{0} Nat (Jlreq.Wire.signCounts (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (Jlreq.Wire.tabEvents sign (Jlreq.Wire.sortedOffsets points) spans)) fun (n : Nat) => @Decidable.decide (@LE.le.{0} Nat instLENat n capacity) (Nat.decLe n capacity))"
+model = "Jlreq.Wire.startCounts"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.start_counts_witness"
+rust = "validate_tabs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reached_supply"
+module = "Jlreq.Wire.Breaks"
+statement = "(sign : Nat × Nat → Bool) (capacity : Nat) (points : List Nat) (bounds : List Nat) (limit : Nat) (spans : List (Nat × Nat)) (ok : clusterCoverage bounds limit 0 spans = true) (valid : cutsFit points spans) (internal : ∀ p ∈ points, p < limit) : reachedSupply sign capacity 0 (points ++ [limit]) spans = (signCounts 0 (tabEvents sign points spans)).all (fun n => decide (n ≤ capacity))"
+type = "∀ (sign : Prod.{0, 0} Nat Nat → Bool) (capacity : Nat) (points bounds : List.{0} Nat) (limit : Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (ok : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage bounds limit (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) spans) Bool.true) (valid : Jlreq.Wire.cutsFit points spans) (internal : ∀ (p : Nat), @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) points p → @LT.lt.{0} Nat instLTNat p limit), @Eq.{1} Bool (Jlreq.Wire.reachedSupply sign capacity (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) points (@List.cons.{0} Nat limit (@List.nil.{0} Nat))) spans) (@List.all.{0} Nat (Jlreq.Wire.signCounts (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (Jlreq.Wire.tabEvents sign points spans)) fun (n : Nat) => @Decidable.decide (@LE.le.{0} Nat instLENat n capacity) (Nat.decLe n capacity))"
+model = "Jlreq.Wire.reachedSupply"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reached_supply_witness"
+rust = "validate_tabs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.interval_counts"
+module = "Jlreq.Wire.Breaks"
+statement = "(sign : Nat × Nat → Bool) (limit : Nat) (points bounds : List Nat) (spans : List (Nat × Nat)) (ok : clusterCoverage bounds limit 0 spans = true) (valid : cutsFit points spans) : intervalCounts 0 limit points (signStarts sign spans) = signCounts 0 (tabEvents sign points spans)"
+type = "∀ (sign : Prod.{0, 0} Nat Nat → Bool) (limit : Nat) (points bounds : List.{0} Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (ok : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage bounds limit (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) spans) Bool.true) (valid : Jlreq.Wire.cutsFit points spans), @Eq.{1} (List.{0} Nat) (Jlreq.Wire.intervalCounts (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) limit points (Jlreq.Wire.signStarts sign spans)) (Jlreq.Wire.signCounts (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (Jlreq.Wire.tabEvents sign points spans))"
+model = "Jlreq.Wire.intervalCounts"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.interval_counts_witness"
+rust = "validate_tabs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.tab_supply"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (sign : Nat × Nat → Bool) (capacity limit : Nat) (declared bounds : List Nat) (spans : List (Nat × Nat)) (ok : clusterCoverage bounds limit 0 spans = true) (valid : cutsFit (sortedOffsets declared) spans) (internal : ∀ p ∈ declared, p < limit) : tabSupply reader sign capacity limit declared spans = tabSupply .spec sign capacity limit declared spans"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (sign : Prod.{0, 0} Nat Nat → Bool) (capacity limit : Nat) (declared bounds : List.{0} Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (ok : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage bounds limit (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) spans) Bool.true) (valid : Jlreq.Wire.cutsFit (Jlreq.Wire.sortedOffsets declared) spans) (internal : ∀ (p : Nat), @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) declared p → @LT.lt.{0} Nat instLTNat p limit), @Eq.{1} Bool (Jlreq.Wire.tabSupply reader sign capacity limit declared spans) (Jlreq.Wire.tabSupply Jlreq.Wire.SavedReader.spec sign capacity limit declared spans)"
+model = "Jlreq.Wire.tabSupply"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.tab_supply_witness"
+rust = "validate_tabs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.tab_issue"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) (ok : measuredSlices value = true) (fields : offsetDomain value = true) (shapes : constructIssue .spec keys value = none) (breaks : offsetIssue .spec keys value = none) : tabIssue reader value = tabIssue .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (value : Jlreq.Wire.JsonDatum) (ok : @Eq.{1} Bool (Jlreq.Wire.measuredSlices value) Bool.true) (fields : @Eq.{1} Bool (Jlreq.Wire.offsetDomain value) Bool.true) (shapes : @Eq.{1} (Option.{0} String) (Jlreq.Wire.constructIssue Jlreq.Wire.SavedReader.spec keys value) (@Option.none.{0} String)) (breaks : @Eq.{1} (Option.{0} String) (Jlreq.Wire.offsetIssue Jlreq.Wire.SavedReader.spec keys value) (@Option.none.{0} String)), @Eq.{1} (Option.{0} String) (Jlreq.Wire.tabIssue reader value) (Jlreq.Wire.tabIssue Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.tabIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.tab_issue_witness"
+rust = "validate_tabs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.builder_issue"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (document : Bool) (value : JsonDatum) (valid : constructDomain document value = true) (offsets : offsetDomain value = true) : builderIssue reader keys value = builderIssue .spec keys value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (document : Bool) (value : Jlreq.Wire.JsonDatum) (valid : @Eq.{1} Bool (Jlreq.Wire.constructDomain document value) Bool.true) (offsets : @Eq.{1} Bool (Jlreq.Wire.offsetDomain value) Bool.true), @Eq.{1} (Option.{0} String) (Jlreq.Wire.builderIssue reader keys value) (Jlreq.Wire.builderIssue Jlreq.Wire.SavedReader.spec keys value)"
+model = "Jlreq.Wire.builderIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.builder_issue_witness"
+rust = "parse_request"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.builder_run"
+module = "Jlreq.Wire.Breaks"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : builderRun reader keys next chunks = builderRun .spec keys next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (next : Jlreq.Wire.StyledContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.builderRun reader keys next chunks) (Jlreq.Wire.builderRun Jlreq.Wire.SavedReader.spec keys next parts)"
+model = "Jlreq.Wire.builderRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.builder_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.builder_pairs"
+module = "Jlreq.Wire.Breaks"
+statement = "(keys : List (Nat × Nat)) (next : StyledContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (builderRun .rust keys next r) (builderRun .haskell keys next h) (builderRun .ocaml keys next o) (builderRun .racket keys next k)"
+type = "∀ (keys : List.{0} (Prod.{0, 0} Nat Nat)) (next : Jlreq.Wire.StyledContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.builderRun Jlreq.Wire.SavedReader.rust keys next r) (Jlreq.Wire.builderRun Jlreq.Wire.SavedReader.haskell keys next h) (Jlreq.Wire.builderRun Jlreq.Wire.SavedReader.ocaml keys next o) (Jlreq.Wire.builderRun Jlreq.Wire.SavedReader.racket keys next k)"
+model = "Jlreq.Wire.builderRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.builder_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
