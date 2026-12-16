@@ -2234,6 +2234,25 @@ mod tests {
     }
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
+        (
+            "4.2.7",
+            0,
+            "the same as the size of the main text",
+            "independent of the size of the main text",
+        ),
+        (
+            "4.2.7",
+            1,
+            "本文部分の行送り方向のサイズとそろえる",
+            "並列注の行数で決める",
+        ),
+        (
+            "4.2.7",
+            0,
+            "the right edge of the target word",
+            "the left edge of the target word",
+        ),
+        ("4.2.7", 1, "並列注全体の最上端", "並列注全体の最下端"),
         ("4.2.7", 0, "one or two levels smaller", "the same size"),
         (
             "4.2.7",

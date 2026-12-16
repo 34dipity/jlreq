@@ -7062,6 +7062,86 @@ mod tests {
     }
 
     #[test]
+    fn parallel_note_positions_share_the_block_extent_and_keep_the_reference_edge() {
+        let band = "crates/jlreq-core/src/region/grid/parallel/area/placement.rs";
+        grid_rejects(&[
+            (
+                band,
+                "ParallelNoteEdge::ForeEdge => left",
+                "ParallelNoteEdge::ForeEdge => !left",
+            ),
+            (
+                band,
+                "start.extent_to(far).checked_sub(depth)?",
+                "start.extent_to(far).checked_add(depth)?",
+            ),
+            (
+                band,
+                "self.size.inline().checked_sub(area.line_extent())?",
+                "self.size.inline().checked_sub(self.line_extent)?",
+            ),
+            (
+                band,
+                "self.parallel_edge(area.vertical(), offset, depth)?",
+                "self.parallel_edge(false, offset, depth)?",
+            ),
+            (band, "if page == 0", "if page == 1"),
+            (
+                band,
+                "self.parallel_edge(area.vertical(), across.narrow(), position.line_depth)",
+                "self.parallel_edge(area.vertical(), across.narrow(), BlockExtent::zero())",
+            ),
+            (
+                GRID,
+                "body.checked_add(area.reservation(self.em)?)",
+                "body.checked_sub(area.reservation(self.em)?)",
+            ),
+            (GRID, "area.leading(left)", "area.leading(!left)"),
+            (
+                GRID,
+                "area.writing_mode() != mode",
+                "area.writing_mode() == mode",
+            ),
+            (
+                GRID,
+                "self.body_origin(mode, (column, left), line)?",
+                "self.body_origin(mode, (column, !left), line)?",
+            ),
+            (
+                NOTES,
+                "grid.column_origin(position.column, position.left)?",
+                "grid.column_origin(position.column, !position.left)?",
+            ),
+            (
+                CURSOR,
+                ".column_origin(position.column, position.left)?",
+                ".column_origin(position.column, !position.left)?",
+            ),
+            (
+                FIGURE,
+                ".column_origin(position.column, position.left)?",
+                ".column_origin(position.column, !position.left)?",
+            ),
+            (
+                ELEMENTS,
+                ".column_origin(position.column(), position.is_left())?",
+                ".column_origin(position.column(), !position.is_left())?",
+            ),
+            (MODEL, "head || (fore && left)", "head || (fore && !left)"),
+            (
+                MODEL,
+                "limit - start - depth else start",
+                "limit - start else start",
+            ),
+            (
+                MODEL,
+                "if before then (gap + measure, 0)",
+                "if before then (gap, 0)",
+            ),
+        ]);
+    }
+
+    #[test]
     fn parallel_note_areas_preserve_the_measure_clearance_and_writing_mode() {
         let area = "crates/jlreq-core/src/region/grid/parallel/area.rs";
         grid_rejects(&[
