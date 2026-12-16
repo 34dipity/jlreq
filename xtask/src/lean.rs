@@ -5344,6 +5344,48 @@ mod tests {
     }
 
     #[test]
+    fn break_constructors_preserve_declared_offsets_and_kinds_in_the_builder() {
+        wire_rejects(&[(
+            "crates/jlreq-core/src/paragraph.rs",
+            &[
+                ("kind: BreakKind::Allowed,", "kind: BreakKind::Mandatory,"),
+                (
+                    "kind: BreakKind::Mandatory,",
+                    "kind: BreakKind::Discretionary,",
+                ),
+                (
+                    "kind: BreakKind::Discretionary,",
+                    "kind: BreakKind::Allowed,",
+                ),
+                (
+                    "fn offset(self) -> usize {\n        self.offset",
+                    "fn offset(self) -> usize {\n        0",
+                ),
+                (
+                    "matches!(self.kind, BreakKind::Mandatory)",
+                    "matches!(self.kind, BreakKind::Allowed)",
+                ),
+                (
+                    "matches!(self.kind, BreakKind::Discretionary)",
+                    "matches!(self.kind, BreakKind::Mandatory)",
+                ),
+                (
+                    "self.breaks.extend(breaks);",
+                    "self.breaks.extend(breaks.into_iter().skip(1));",
+                ),
+                (
+                    "self.constructs.extend(constructs);",
+                    "self.constructs.extend(constructs.into_iter().skip(1));",
+                ),
+                (
+                    "breaks: Vec::new(),\n            automatic_breaks: Vec::new(),",
+                    "breaks: Vec::from([Break::allowed(1)]),\n            automatic_breaks: Vec::new(),",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

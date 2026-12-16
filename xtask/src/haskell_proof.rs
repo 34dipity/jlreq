@@ -3572,6 +3572,73 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_break_checks_distinguish_measured_ends_from_permitted_offsets() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-furiwake-validation").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            ("all uncrossed [", "any uncrossed ["),
+            ("a < c && c < b && b < d", "a < c && c <= b && b < d"),
+            ("c < a && a < d && d < b", "c < a && a < d && d <= b"),
+            (
+                "left : rest <- tails (requestConstructs request)",
+                "left : rest <- tails (drop 1 (requestConstructs request))",
+            ),
+            (
+                "all (`elem` edges) offsets",
+                "all (`elem` edges) (drop 1 offsets)",
+            ),
+            (
+                "offsets = filter (/= 0) (map breakOffset (requestBreaks request))",
+                "offsets = filter (/= 1) (map breakOffset (requestBreaks request))",
+            ),
+            (
+                "length offsets == Set.size (Set.fromList offsets)",
+                "length offsets >= Set.size (Set.fromList offsets)",
+            ),
+            (
+                "mapM_ validateFuriwake (requestConstructs request)",
+                "mapM_ validateFuriwake (drop 1 (requestConstructs request))",
+            ),
+            (
+                "rangeStart r < o && o < rangeEnd r",
+                "rangeStart r < o && o <= rangeEnd r",
+            ),
+            (
+                "ends = map (rangeEnd . clusterRange) (shapedClusters text)\n      ensure (columns",
+                "ends = map (rangeStart . clusterRange) (shapedClusters text)\n      ensure (columns",
+            ),
+            (
+                "columns <= 1 + length (filter inside ends)",
+                "columns < 1 + length (filter inside ends)",
+            ),
+            (
+                "length (filter inside offsets) == columns - 1",
+                "length (filter inside offsets) /= columns - 1",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified furiwake validation");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");

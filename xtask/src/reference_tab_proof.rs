@@ -3810,6 +3810,71 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_break_checks_count_original_splits_after_nesting_and_uniqueness() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-furiwake-validation").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/lib/paragraph.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "if not (cluster_boundary text offset)",
+                "if cluster_boundary text offset",
+            ),
+            (
+                "check_break_between_clusters text opportunity.offset)",
+                "check_break_between_clusters text length)",
+            ),
+            (
+                "if position first = position second",
+                "if position first <> position second",
+            ),
+            (
+                "check_unique position message rest",
+                "check_unique position message []",
+            ),
+            (
+                "compare left.offset right.offset",
+                "compare right.offset left.offset",
+            ),
+            (
+                "opportunity.offset > 0) breaks",
+                "opportunity.offset > 1) breaks",
+            ),
+            (
+                "check_furiwake_splits text sorted constructs;",
+                "check_furiwake_splits text breaks constructs;",
+            ),
+            (
+                "first <= cluster.Model.first && cluster.Model.last <= last then count + 1 else count",
+                "first < cluster.Model.first && cluster.Model.last <= last then count + 1 else count",
+            ),
+            ("if columns > clusters", "if columns >= clusters"),
+            (
+                "first < point.offset && point.offset < last",
+                "first <= point.offset && point.offset < last",
+            ),
+            ("if stated <> columns - 1", "if stated = columns - 1"),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified furiwake validation");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -5931,6 +5996,82 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked ruby association");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_break_checks_require_valid_edges_and_count_each_measured_cluster() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-furiwake-validation").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/model.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(construct-start one) (construct-start other) (construct-end one) (construct-end other)",
+                "(construct-start other) (construct-start one) (construct-end one) (construct-end other)",
+            ),
+            (
+                "hash-ref boundaries (brk-offset one) #f",
+                "hash-ref boundaries (brk-offset one) #t",
+            ),
+            (
+                "#:unless (zero? (brk-offset one))",
+                "#:when (zero? (brk-offset one))",
+            ),
+            (
+                "hash-set seen (brk-offset one) #t",
+                "hash-set seen (brk-offset one) #f",
+            ),
+            (
+                "(hash-ref seen (brk-offset one) #f)",
+                "(hash-ref seen (brk-offset one) #t)",
+            ),
+            (
+                "#:when (eq? (construct-kind one) 'furiwake)",
+                "#:unless (eq? (construct-kind one) 'furiwake)",
+            ),
+            (
+                "(< (construct-start one) (brk-offset each) (construct-end one))",
+                "(<= (construct-start one) (brk-offset each) (construct-end one))",
+            ),
+            (
+                "(>= (cluster-start held) (construct-start one))",
+                "(> (cluster-start held) (construct-start one))",
+            ),
+            (
+                "(<= (cluster-end held) (construct-end one))",
+                "(< (cluster-end held) (construct-end one))",
+            ),
+            ("(when (> columns clusters)", "(when (>= columns clusters)"),
+            (
+                "(unless (= splits (sub1 columns))",
+                "(unless (= splits (add1 columns))",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked furiwake validation");
             assert!(
                 failure
                     .to_string()
