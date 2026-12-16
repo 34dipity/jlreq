@@ -2388,6 +2388,29 @@ fn ordinary_boundary_space_after(paragraph: &Paragraph, ordinal: usize) -> i32 {
     })
 }
 
+/// Appendix C.2 note 9 applies to the space before the sign.
+pub(super) const fn percent_class(
+    style: &Style,
+    before: u8,
+    after: u8,
+    character: Option<char>,
+) -> u8 {
+    use crate::style::KinsokuLevel;
+
+    if before == 24
+        && after == 13
+        && matches!(character, Some('%' | '％'))
+        && matches!(
+            style.kinsoku_level(),
+            KinsokuLevel::Loose | KinsokuLevel::VeryLoose
+        )
+    {
+        19
+    } else {
+        after
+    }
+}
+
 pub(super) fn ordinary_boundary_space_after_with_style(
     paragraph: &Paragraph,
     style: &Style,
@@ -2417,6 +2440,7 @@ pub(super) fn ordinary_boundary_space_after_with_style(
         .unwrap_or_else(|| paragraph.text.size());
     let before = class_of_cluster_with_style(paragraph, style, ordinal);
     let after = class_of_cluster_with_style(paragraph, style, following_ordinal);
+    let after = percent_class(style, before, after, following_character);
     if before == 4
         && current.role() == Some(ClusterRole::SentenceTerminator)
         && shares_inline_layout_context(paragraph, ordinal, following_ordinal)

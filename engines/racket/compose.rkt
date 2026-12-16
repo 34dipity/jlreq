@@ -57,6 +57,11 @@
 (define-type Items (Vectorof item))
 (define-type IntVector (Vectorof Integer))
 (define-type ContributionVector (Vectorof (Listof contribution)))
+
+(: pair-contributions (->* (paragraph Style item item) (Boolean) (Listof contribution)))
+(define (pair-contributions para style before after [literal? #f])
+  (boundary-contributions before (spacing-after para style (item-class before) after)
+                          (paragraph-writing-mode para) style literal?))
 (define-type BreakRange (Pairof Natural Natural))
 (define-type BreakRanges (Listof BreakRange))
 (define-type BreakMap (HashTable Natural BreakKind))
@@ -438,10 +443,8 @@
                    own
                    (chk+ own
                          (total-of
-                          (boundary-contributions (vector-ref held at)
-                                                  (vector-ref held (car (cdr rest)))
-                                                  (paragraph-writing-mode para)
-                                                  style))))
+                          (pair-contributions para style (vector-ref held at)
+                                              (vector-ref held (car (cdr rest)))))))
                (walk (cdr rest)))])))
   (define steps : (Listof (Listof Integer))
     (for/list : (Listof (Listof Integer)) ([row : (Listof Natural) (in-list rows)])
@@ -638,8 +641,7 @@
   (define inner : IntVector
     (for/vector : IntVector ([rank : Natural (in-range count)])
       (if (< (add1 rank) count)
-          (total-of (boundary-contributions (interior rank) (interior (add1 rank))
-                                            (paragraph-writing-mode para) style))
+          (total-of (pair-contributions para style (interior rank) (interior (add1 rank))))
           0)))
   (define running : IntVector
     (list->vector
@@ -820,21 +822,16 @@
         [(after-head-space? items first count index) '()]
         [(inside-one-block? index) '()]
         [else
-         (boundary-contributions (trailing-edge (vector-ref items (+ first (sub1 index))))
-                                 (vector-ref items (+ first index))
-                                 writing-mode
-                                 style)])))
+         (pair-contributions para style (trailing-edge (vector-ref items (+ first (sub1 index))))
+                             (vector-ref items (+ first index)))])))
   (define raw-gap-terms : ContributionVector
     (for/vector : ContributionVector ([index : Natural (in-range (add1 count))])
       (cond
         [(or (= index 0) (= index count)) (vector-ref gap-terms index)]
         [(inside-one-block? index) '()]
         [else
-         (boundary-contributions (trailing-edge (vector-ref items (+ first (sub1 index))))
-                                 (vector-ref items (+ first index))
-                                 writing-mode
-                                 style
-                                 #t)])))
+         (pair-contributions para style (trailing-edge (vector-ref items (+ first (sub1 index))))
+                             (vector-ref items (+ first index)) #t)])))
   (define gaps : IntVector
     (vector-map (lambda ([terms : (Listof contribution)]) (total-of terms)) gap-terms))
   (define fixed : IntVector
@@ -1214,7 +1211,9 @@
             (item-class (trailing-edge (vector-ref items last)))
             (item-class (trailing-edge (vector-ref items (+ first (sub1 index)))))))
       (define after-class
-        (if (= index count) line-edge (item-class (vector-ref items (+ first index)))))
+        (if (= index count)
+            line-edge
+            (item-class (spacing-after para style before-class (vector-ref items (+ first index))))))
       (define sites
         (gap-openings table items first index terms before-class after-class
                       (vector-ref gaps index)))
@@ -1365,7 +1364,7 @@
       (define after (vector-ref items (+ first index)))
       (define em (boundary-em (vector-ref raw-gap-terms index) before after))
       (define before-class (expansion-class para style before))
-      (define after-class (expansion-class para style after))
+      (define after-class (expansion-class para style (spacing-after para style before-class after)))
       (define found (expansion-of before-class after-class em))
       (define ceiling
         (table-five-withholds-expansion
@@ -1880,8 +1879,7 @@
     [else
      (define neighbor (vector-ref items (sub1 index)))
      (character-hang (item-class neighbor) (item-script para neighbor) 'before style em
-                     (hang-space (boundary-contributions neighbor (vector-ref items index)
-                                                         (paragraph-writing-mode para) style)
+                     (hang-space (pair-contributions para style neighbor (vector-ref items index))
                                  'before)
                      (item-advance neighbor))]))
 
@@ -1892,8 +1890,7 @@
     [else
      (define neighbor (vector-ref items (add1 index)))
      (character-hang (item-class neighbor) (item-script para neighbor) 'after style em
-                     (hang-space (boundary-contributions (vector-ref items index) neighbor
-                                                         (paragraph-writing-mode para) style)
+                     (hang-space (pair-contributions para style (vector-ref items index) neighbor)
                                  'after)
                      (item-advance neighbor))]))
 
@@ -3321,7 +3318,5 @@
     [(after-head-space? items first count (add1 offset)) 0]
     [(same-part? (vector-ref items (+ first offset)) (vector-ref items (+ first offset 1))) 0]
     [else
-     (total-of (boundary-contributions (trailing-edge (vector-ref items (+ first offset)))
-                                       (vector-ref items (+ first offset 1))
-                                       writing-mode
-                                       style))]))
+     (total-of (pair-contributions para style (trailing-edge (vector-ref items (+ first offset)))
+                                   (vector-ref items (+ first offset 1))))]))

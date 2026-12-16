@@ -24,6 +24,11 @@ def expansionClass (level : Level) (policy : Iteration) (c key : Nat) (hiragana 
   else if c = 11 then (if hiragana then 15 else 16)
   else c
 
+/-- The sign changes class only at the gap following a grouped numeral. -/
+def percentClass (level : Level) (before after key : Nat) : Nat :=
+  if before = 24 ∧ after = 13 ∧ (level = .veryLoose ∨ level = .loose) ∧
+      (key = 0x25 ∨ key = 0xFF05) then 19 else after
+
 /-- The expansion rule at a boundary eligible for Table 6.
 Word spaces and the interior of a single complex have separate rules.
 Each key is the original scalar, or zero for a cluster without a single scalar.
@@ -31,7 +36,7 @@ The caller supplies the two script tests for cl-11. -/
 def occurrenceExpansion (level : Level) (policy : Iteration) (family quantity western : Bool)
     (before after x y : Nat) (leftHira rightHira : Bool) : Adjustment :=
   let a := expansionClass level policy before x leftHira
-  let b := expansionClass level policy after y rightHira
+  let b := percentClass level a (expansionClass level policy after y rightHira) y
   if a = 8 ∧ b = 8 ∧ markKind family x y then .blank
   else if a = 27 ∧ b = 13 ∧ (quantity = true ∨ 0x30 ≤ x ∧ x < 0x3A) then .blank
   else if a = 27 ∧ b = 27 ∧ western then .residual
@@ -47,7 +52,7 @@ theorem iteration_expansion (level : Level) (policy : Iteration) (key : Nat) :
       (if level ≠ .veryStrict ∧ key = 0x3005 ∧ (level = .veryLoose ∨ policy ≠ .prohibited)
        then .move 0 2 3 false else .residual) := by
   by_cases same : key = 0x3005 <;> cases level <;> cases policy <;>
-    simp [occurrenceExpansion, expansionClass, same, show expansion 19 8 = .move 0 2 3 false by decide,
+    simp [occurrenceExpansion, expansionClass, percentClass, same, show expansion 19 8 = .move 0 2 3 false by decide,
       show expansion 9 8 = .residual by decide]
 
 /-- The newspaper list permits the mark even under the default iteration answer. -/
@@ -107,7 +112,7 @@ theorem mark_expansion (level : Level) (policy : Iteration) (family : Bool) (x y
       (if (x ≠ 0 ∧ x = y) ∨ (family ∧ x ∈ [0x3033, 0x3034, 0x3035] ∧ y ∈ [0x3033, 0x3034, 0x3035])
        then .blank else .move 0 2 3 false) := by
   cases level <;>
-    simp [occurrenceExpansion, expansionClass, markKind,
+    simp [occurrenceExpansion, expansionClass, percentClass, markKind,
       show expansion 8 8 = .move 0 2 3 false by decide] <;> grind
 
 /-- The upper and lower halves have different keys and a common family. -/
@@ -123,7 +128,7 @@ theorem postfix_expansion (level : Level) (policy : Iteration) (quantity : Bool)
     occurrenceExpansion level policy false quantity false 27 13 x y false false =
       (if quantity = false ∧ (x < 0x30 ∨ 0x39 < x) then .move 0 2 3 false else .blank) := by
   cases level <;> cases quantity <;>
-    simp [occurrenceExpansion, expansionClass,
+    simp [occurrenceExpansion, expansionClass, percentClass,
       show expansion 27 13 = .move 0 2 3 false by decide] <;> grind
 
 /-- ASCII zero excludes the opportunity even without a quantity role. -/

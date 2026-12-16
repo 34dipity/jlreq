@@ -48,6 +48,7 @@
          european-numeral?
          quantity-or-numeral?
          expansion-class
+         spacing-after
          reclassified
          inseparable-kind
          single-key)
@@ -243,6 +244,13 @@
 (define (in-formula? one)
   (let ([found (item-structure one)])
     (formula-context? found)))
+
+(: spacing-after (-> paragraph Style Integer item item))
+(define (spacing-after para style before-class after)
+  (if (and (= before-class 24) (= (item-class after) 13)
+           (<= (kinsoku-level style) 2) (eqv? (single-key para after) percent-sign))
+      (struct-copy item after [class 19])
+      after))
 
 (: expansion-class (-> paragraph Style item Integer))
 (define (expansion-class para style one)

@@ -434,10 +434,14 @@ const EXPANSION_MODEL: &str = r"def expansionClass (level : Level) (policy : Ite
   else if c = 11 then (if hiragana then 15 else 16)
   else c
 
+def percentClass (level : Level) (before after key : Nat) : Nat :=
+  if before = 24 ∧ after = 13 ∧ (level = .veryLoose ∨ level = .loose) ∧
+      (key = 0x25 ∨ key = 0xFF05) then 19 else after
+
 def occurrenceExpansion (level : Level) (policy : Iteration) (family quantity western : Bool)
     (before after x y : Nat) (leftHira rightHira : Bool) : Adjustment :=
   let a := expansionClass level policy before x leftHira
-  let b := expansionClass level policy after y rightHira
+  let b := percentClass level a (expansionClass level policy after y rightHira) y
   if a = 8 ∧ b = 8 ∧ markKind family x y then .blank
   else if a = 27 ∧ b = 13 ∧ (quantity = true ∨ 0x30 ≤ x ∧ x < 0x3A) then .blank
   else if a = 27 ∧ b = 27 ∧ western then .residual
@@ -506,6 +510,7 @@ pub(super) fn boundary_expansion_site(
         class_of_cluster_with_style(paragraph, style, after),
         after_character,
     );
+    let after_class = percent_class(style, before_class, after_class, after_character);
     if before_class == 8
         && after_class == 8
         && cl_08_same_kind(style, before_character, after_character)

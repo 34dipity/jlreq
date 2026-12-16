@@ -49,6 +49,12 @@ sameComplex a b = case sharedConstruct a b of
   Just (Jidori {}) -> True
   _ -> False
 
+trailingClass :: Style -> Int -> (Atom -> Int) -> Atom -> Int
+trailingClass st before classifyAfter b
+  | before == 24 && atomClass b == 13 && listedKey (atomText b) == "%" &&
+    setting st "kinsoku.level" `elem` ["loose","very-loose"] = 19
+  | otherwise = classifyAfter b
+
 naturalGap :: Request -> Atom -> Maybe Atom -> Unit
 naturalGap req a next
   | lineTabAtom req a || maybe False (lineTabAtom req) next = 0
@@ -65,7 +71,7 @@ naturalGap req a next
   where
     st = requestStyle req
     ca = atomClass a
-    cb = maybe 31 atomClass next
+    cb = maybe 31 (trailingClass st ca atomClass) next
     ea = sizeInline (atomSize a)
     eb = maybe ea (sizeInline . atomSize) next
     tableEm x
@@ -105,7 +111,7 @@ spacing req a next
   where
     st = requestStyle req
     ca = atomClass a
-    cb = maybe 31 atomClass next
+    cb = maybe 31 (trailingClass st ca atomClass) next
     em = if "af" `Text.isInfixOf` spaceToken && not ("be" `Text.isInfixOf` spaceToken) then maybe beforeEm (sizeInline . atomSize) next else beforeEm
     beforeEm = sizeInline (atomSize a)
     spaceToken = cell 1 ca cb
@@ -127,7 +133,7 @@ spacing req a next
       [_,f] -> parts em (fraction f)
       _ -> natural
     left = expansionClass st a
-    right = maybe 31 (expansionClass st) next
+    right = maybe 31 (trailingClass st ca (expansionClass st)) next
     expansionToken = cell 6 left right
     blocked = cb == 31 || maybe False (\b -> ca == 8 && cb == 8 && sameKind st a b || ca == 27 && cb == 13 && quantityOrNumeral a) next
     expansion

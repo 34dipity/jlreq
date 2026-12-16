@@ -29,8 +29,8 @@ use super::placement::{break_is_legal, cl_08_same_kind, clamp_i32, line_unit_nex
 use super::ruby::{
     boundary_space_after_with_style, boundary_touches_tab, class_of_cluster,
     class_of_cluster_with_style, contextual_punctuation_is_solid, half_rounded_up,
-    is_western_word_space, placed_boundary_space_after_with_style, ruby_boundary_separation_after,
-    sets_nothing_at_a_line_head,
+    is_western_word_space, percent_class, placed_boundary_space_after_with_style,
+    ruby_boundary_separation_after, sets_nothing_at_a_line_head,
 };
 use super::search::{
     cluster_index_at_or_after, formula_cluster_range, furiwake_cluster_range,
@@ -119,6 +119,7 @@ pub(super) fn boundary_expansion_site(
         class_of_cluster_with_style(paragraph, style, after),
         after_character,
     );
+    let after_class = percent_class(style, before_class, after_class, after_character);
     if before_class == 8
         && after_class == 8
         && cl_08_same_kind(style, before_character, after_character)
@@ -1208,13 +1209,10 @@ pub(super) fn append_table_reduction_sites(
 ) {
     let ParagraphInput { paragraph, style } = input;
     let clusters = paragraph.text.clusters();
-    let Some(before_cluster) = clusters.get(ordinal) else {
+    let Some([before_cluster, after_cluster, ..]) = clusters.get(ordinal..) else {
         return;
     };
     let Some(next) = ordinal.checked_add(1) else {
-        return;
-    };
-    let Some(after_cluster) = clusters.get(next) else {
         return;
     };
     let before = class_of_cluster_with_style(paragraph, style, ordinal);
@@ -1227,6 +1225,7 @@ pub(super) fn append_table_reduction_sites(
         .unwrap_or_else(|| paragraph.text.size());
     let before_character = single_cluster_character(paragraph, before_cluster);
     let after_character = single_cluster_character(paragraph, after_cluster);
+    let after = percent_class(style, before, after, after_character);
     let before_solid = before_character.is_some_and(|character| {
         contextual_punctuation_is_solid(paragraph, before_cluster, character)
     });

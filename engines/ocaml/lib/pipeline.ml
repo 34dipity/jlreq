@@ -596,6 +596,14 @@ let tate_chu_yoko_boundary_components (paragraph : Paragraph.t) (style : Style.t
       else Some (0, 0)
     | _ -> None)
 
+let percent_class (style : Style.t) ~before ~after scalar =
+  match (before, after, scalar) with
+  | 24, 13, Some code
+    when (code = percent_sign || code = fullwidth_percent_sign)
+         && List.mem (Style.kinsoku_level style) [ "loose"; "very-loose" ] ->
+    Spec.ideograph
+  | _ -> after
+
 (** Table 1's space at the boundary after [ordinal], with the answers §3.1.6 leaves open applied.
 
     Two of those answers are not in the matrix at all.
@@ -608,6 +616,7 @@ let ordinary_boundary_space_after (paragraph : Paragraph.t) (style : Style.t) (o
   | Some current, Some following ->
     let before = class_of_cluster paragraph style ordinal in
     let after = class_of_cluster paragraph style (ordinal + 1) in
+    let after = percent_class style ~before ~after (single_scalar paragraph following) in
     let current_size = size_of paragraph current in
     let following_size = size_of paragraph following in
     if
@@ -1049,6 +1058,7 @@ let append_table_reduction_sites (paragraph : Paragraph.t) (style : Style.t) (or
   | Some before_cluster, Some after_cluster -> (
     let before = class_of_cluster paragraph style ordinal in
     let after = class_of_cluster paragraph style (ordinal + 1) in
+    let after = percent_class style ~before ~after (single_scalar paragraph after_cluster) in
     let before_size = size_of paragraph before_cluster in
     let after_size = size_of paragraph after_cluster in
     let components =
@@ -1398,6 +1408,7 @@ let append_table_expansion_site (paragraph : Paragraph.t) (style : Style.t) (ord
     let after_scalar = single_scalar paragraph after_cluster in
     let before = expansion_class style (class_of_cluster paragraph style ordinal) before_scalar in
     let after = expansion_class style (class_of_cluster paragraph style (ordinal + 1)) after_scalar in
+    let after = percent_class style ~before ~after after_scalar in
     if expansion_is_withdrawn style ~before ~after ~before_cluster ~before_scalar ~after_scalar
     then ()
     else
