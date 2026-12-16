@@ -626,9 +626,150 @@ noteLookup paragraphs sorted (name,[],expression) = case stripExpression (unLoc 
   _ -> Left "missing note lookup"
 noteLookup _ _ _ = Left "unexpected note lookup arguments"
 
+-- | Use the depth of the last baseline plus one em, with the separator only on the first line.
+noteCapacity :: HsGroup GhcRn -> Either String ()
+noteCapacity group = do
+  (args,room) <- functionBodyNamed group "Protocol.columnDepth" 1
+  case args of
+    [grid] -> do
+      let field key = protocolTerm key [variable grid]
+          gaps = numberTerm "-" [field "columnLines",Decimal "1"]
+      expectRead "column depth" room (pagePlus (numberTerm "*" [gaps,field "lineStep"]) (field "pageEm"))
+    _ -> Left "missing column grid"
+  (params,body) <- functionBodyNamed group "Protocol.noteDepth" 2
+  case (params,stripExpression (unLoc body)) of
+    ([leading,line],HsLet _ local total) -> do
+      defs <- parserBindings local
+      (name,fields,measure) <- parserHelper defs "depth"
+      unless (null fields && length defs == 1) (Left "unexpected line depth arguments")
+      expectRead "note line depth" measure (modelTerm "lineBlockExtent" [variable line])
+      let depth = variable name
+          gap = Primitive "GHC.Internal.Real.div" [pagePlus depth (Decimal "1"),Decimal "2"]
+          rule = Branch (variable leading) (Decimal "2") (Decimal "0")
+      expectRead "note depth with its gap and rule" total (pagePlus (pagePlus depth gap) rule)
+    _ -> Left "missing note depth"
+
+-- | Bind the target and the three fields of the note row at the same occurrence.
+noteRowPattern :: LPat GhcRn -> Either String [LPat GhcRn]
+noteRowPattern (L _ (TuplePat _ [source,L _ ConPat {pat_con=ctor,pat_args=PrefixCon fields}] Boxed))
+  | qualified (unWithUserRdr (unLoc ctor)) == "Protocol.Row" = pure (source:fields)
+noteRowPattern _ = Left "expected a paragraph paired with a note row"
+
+-- | Both area filters use the parallel flag on the row under examination.
+noteParallelTest :: LPat GhcRn -> Either String ReadTerm
+noteParallelTest pat = do
+  fields <- noteRowPattern pat
+  case fields of
+    [L _ WildPat {},L _ WildPat {},L _ WildPat {},item] -> do
+      note <- pageVariable item
+      pure (protocolTerm "noteParallel" [note])
+    _ -> Left "unexpected note area pattern"
+
+ordinaryTest :: HsLocalBinds GhcRn -> Either String ReadTerm
+ordinaryTest (HsValBinds _ (XValBindsLR (NValBinds groups []))) = case
+    [(unLoc name,unLoc matches) | (NonRecursive,values) <- groups,
+      L _ FunBind {fun_id=name,fun_matches=MG _ matches} <- values, occurrence (unLoc name) == "ordinary"] of
+  [(name,[L _ Match {m_pats=params,m_grhss=rhs}])] | [row] <- unLoc params -> do
+    test <- noteParallelTest row
+    expression <- unguarded rhs
+    expectRead "ordinary note" expression (pageNot test)
+    pure (variable name)
+  _ -> Left "missing ordinary note filter"
+ordinaryTest _ = Left "unexpected note filter bindings"
+
+-- | Keep the input sequence and check every guard, including its order.
+noteComprehension :: HsLocalBinds GhcRn -> String -> ReadTerm ->
+  (LPat GhcRn -> Either String ([ReadTerm],ReadTerm)) -> Either String ReadTerm
+noteComprehension local wanted items check = do
+  (name,args,body) <- documentHelper local wanted
+  case (args,stripExpression (unLoc body)) of
+    ([],HsDo _ ListComp statements)
+      | BindStmt _ pat input:rest <- map unLoc (unLoc statements)
+      , LastStmt _ out _ _:guards <- reverse rest -> do
+        expectRead (wanted ++ " input") input items
+        (tests,output) <- check pat
+        found <- traverse readGuard (reverse guards)
+        unless (found == tests) (Left ("unexpected guards for " ++ wanted))
+        expectRead (wanted ++ " output") out output
+        pure (variable name)
+    _ -> Left ("missing note comprehension for " ++ wanted)
+  where
+    readGuard (BodyStmt _ test _ _) = readTerm test
+    readGuard _ = Left "unexpected note statement"
+
+-- | The body receives nonempty ordinary groups, and the band receives complete parallel rows.
+noteAreas :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> Either String (ReadTerm,ReadTerm)
+noteAreas local sorted ordered = do
+  ordinary <- ordinaryTest local
+  (name,args,kept) <- documentHelper local "released"
+  unless (null args) (Left "unexpected note group arguments")
+  let nonempty = baseTerm "." [comparisonTerm "not" [],Primitive "GHC.Internal.Data.Foldable.null" []]
+      groups = Primitive "Data.Map.Strict.Internal.map" [Primitive "GHC.Internal.List.filter" [ordinary],sorted]
+  expectRead "nonempty ordinary groups" kept (Primitive "Data.Map.Internal.filter" [nonempty,groups])
+  band <- noteComprehension local "band" ordered $ \pat -> case unLoc pat of
+    AsPat _ allRows row -> do
+      test <- noteParallelTest row
+      pure ([test],variable (unLoc allRows))
+    _ -> Left "missing parallel note row"
+  pure (variable name,band)
+
+-- | Parallel lines take priority, followed by oversize margin notes and heading targets.
+noteFailures :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> ReadTerm -> ReadTerm -> Either String ReadTerm
+noteFailures local grid titles ordered band = do
+  let exceeds depth = comparisonTerm ">" [depth,protocolTerm "columnDepth" [grid]]
+  deep <- noteComprehension local "deep" band $ \pat -> do
+    fields <- noteRowPattern pat
+    case fields of
+      [L _ WildPat {},keyPat,linePat,L _ WildPat {}] -> do
+        key <- pageVariable keyPat
+        line <- pageVariable linePat
+        pure ([exceeds (modelTerm "lineBlockExtent" [line])],Triple key line (Message "layout.line-does-not-fit"))
+      _ -> Left "unexpected parallel note fields"
+  (name,args,choice) <- documentHelper local "code"
+  unless (null args) (Left "unexpected note refusal arguments")
+  expectRead "note refusal by direction" choice (Branch (protocolTerm "verticalPage" [grid])
+    (Message "layout.sidenote-does-not-fit") (Message "layout.footnote-does-not-fit"))
+  overflow <- noteComprehension local "overflow" ordered $ \pat -> do
+    fields <- noteRowPattern pat
+    case fields of
+      [L _ WildPat {},keyPat,linePat,item] -> do
+        key <- pageVariable keyPat
+        line <- pageVariable linePat
+        note <- pageVariable item
+        let ordinary = pageNot (protocolTerm "noteParallel" [note])
+            inset = comparisonTerm ">=" [protocolTerm "noteIndent" [note],protocolTerm "pageMeasure" [grid]]
+            depth = exceeds (protocolTerm "noteDepth" [readBoolean True,line])
+        pure ([ordinary,comparisonTerm "||" [inset,depth]],Triple key line (variable name))
+      _ -> Left "unexpected ordinary note fields"
+  title <- noteComprehension local "onTitle" ordered $ \pat -> do
+    fields <- noteRowPattern pat
+    case fields of
+      [target,keyPat,linePat,L _ WildPat {}] -> do
+        source <- pageVariable target
+        key <- pageVariable keyPat
+        line <- pageVariable linePat
+        pure ([noteSet "member" [source,titles]],Triple key line (variable name))
+      _ -> Left "unexpected note reference fields"
+  pure (baseTerm "++" [deep,baseTerm "++" [overflow,title]])
+
+-- | The first failure carries its own identifier, diagnostic and original line interval.
+noteDispatch :: Name -> [EnvelopeArm] -> Either String (LHsExpr GhcRn)
+noteDispatch refuse [(blocked,bad),(done,ok)] | emptyListPattern done = do
+  (first,rest) <- consPattern blocked
+  case (unLoc first,unLoc rest) of
+    (TuplePat _ [keyPat,linePat,codePat] Boxed,WildPat {}) -> do
+      key <- pageVariable keyPat
+      line <- pageVariable linePat
+      code <- pageVariable codePat
+      reply <- unguarded bad
+      expectRead "first failed note" reply (Bound refuse [key,code,modelTerm "lineRange" [line]])
+      unguarded ok
+    _ -> Left "missing first note failure"
+noteDispatch _ _ = Left "unexpected note failure alternatives"
+
 -- | The end of the loop restores reports only after both admission checks have passed.
-noteGroups :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String ()
-noteGroups local paragraphs requestedTables blocks reports body = case stripExpression (unLoc body) of
+noteGroups :: HsLocalBinds GhcRn -> ReadTerm -> Name -> ReadTerm -> ReadTerm -> ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String ()
+noteGroups local grid refuse paragraphs requestedTables blocks reports body = case stripExpression (unLoc body) of
   HsLet _ bindings dispatch -> do
     (finish,_,_) <- documentHelper local "finish"
     (choose,_,_) <- documentHelper local "chosen"
@@ -637,35 +778,29 @@ noteGroups local paragraphs requestedTables blocks reports body = case stripExpr
     unless (null args) (Left "unexpected note ordering arguments")
     let joined = Primitive "Data.Map.Strict.Internal.fromListWith" [baseTerm "++" [],blocks]
         stable = Primitive "GHC.Internal.Data.OldList.sortOn" [Primitive "GHC.Internal.Data.Tuple.fst" []]
-        binding name = do
-          (found,params,_) <- documentHelper bindings name
-          unless (null params) (Left ("unexpected note arguments in " ++ name))
-          pure (variable found)
     expectRead "stable note ordering" order (Primitive "Data.Map.Strict.Internal.map" [stable,joined])
-    _ <- documentHelper bindings "ordered" >>= noteLookup paragraphs (variable sorted)
-    band <- binding "band"
-    released <- binding "released"
-    deep <- binding "deep"
-    overflow <- binding "overflow"
-    title <- binding "onTitle"
+    ordered <- documentHelper bindings "ordered" >>= noteLookup paragraphs (variable sorted)
+    (released,band) <- noteAreas bindings (variable sorted) ordered
+    (titleName,_,_) <- documentHelper local "titles"
+    failures <- noteFailures bindings grid (variable titleName) ordered band
+    tables <- envelopeCase failures dispatch >>= noteDispatch refuse
     let clearer arms = case arms of
           [_,(pattern_,ok)] | emptyListPattern pattern_ -> unguarded ok
           _ -> Left "missing successful page admission"
-    tables <- envelopeCase (baseTerm "++" [deep,baseTerm "++" [overflow,title]]) dispatch >>= clearer
     ok <- envelopeCase (Primitive "GHC.Internal.List.filter" [variable invalid,requestedTables]) tables >>= clearer
     let restored = Primitive "GHC.Internal.Data.Foldable.concat" [Primitive "GHC.Internal.List.reverse" [reports]]
     expectRead "notes delivered to pagination" ok (Bound finish [band,restored,Bound choose [released]])
   _ -> Left "missing registered note groups"
 
 -- | The next note is taken from the same list that supplied the current key and paragraph.
-pageNoteLoop :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> Name -> Name -> Name -> [LMatch GhcRn (LHsExpr GhcRn)] -> Either String ()
-pageNoteLoop localPage paragraphs tables compose refuse recur [L _ Match {m_pats=inputs,m_grhss=step},
+pageNoteLoop :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> ReadTerm -> Name -> Name -> Name -> [LMatch GhcRn (LHsExpr GhcRn)] -> Either String ()
+pageNoteLoop localPage grid paragraphs tables compose refuse recur [L _ Match {m_pats=inputs,m_grhss=step},
     L _ Match {m_pats=end,m_grhss=base}]
   | [blocks,reports,notes] <- unLoc inputs
   , [groupsPat,priorPat,done] <- unLoc end, emptyListPattern done = do
       grouped <- pageVariable groupsPat
       earlier <- pageVariable priorPat
-      unguarded base >>= noteGroups localPage paragraphs tables grouped earlier
+      unguarded base >>= noteGroups localPage grid refuse paragraphs tables grouped earlier
       (first,tailPat) <- consPattern notes
       note <- pageVariable first
       rest <- pageVariable tailPat
@@ -699,7 +834,7 @@ pageNoteLoop localPage paragraphs tables compose refuse recur [L _ Match {m_pats
                 _ -> Left "missing note rows"
             _ -> Left "unexpected note result"
         _ -> Left "missing note identifier"
-pageNoteLoop _ _ _ _ _ _ _ = Left "unexpected note registration loop"
+pageNoteLoop _ _ _ _ _ _ _ _ = Left "unexpected note registration loop"
 
 -- | The body runs from left to right and starts the note loop only after the last successful heading.
 pageAdmission :: HsLocalBinds GhcRn -> Name -> Name -> Name -> Name -> Name -> Either String Name
@@ -707,7 +842,7 @@ pageAdmission local compose grid blocks notes tables = do
   (validate,checks) <- pageLoop local "validate"
   (register,registration) <- pageLoop local "register"
   (refuse,_,_) <- documentHelper local "refused"
-  pageNoteLoop local (variable blocks) (variable tables) compose refuse register registration
+  pageNoteLoop local (variable grid) (variable blocks) (variable tables) compose refuse register registration
   case checks of
     [L _ Match {m_pats=inputs,m_grhss=step},L _ Match {m_pats=end,m_grhss=base}]
       | [more] <- unLoc inputs, [done] <- unLoc end, emptyListPattern done -> do
@@ -731,6 +866,7 @@ picturePriority group = do
   case (args,stripExpression (unLoc body)) of
     ([compose,grid,_,blocks,pictures,notes,tables],HsLet _ local result) -> do
         headingColumns group
+        noteCapacity group
         next <- pageAdmission local compose grid blocks notes tables
         let field key = protocolTerm key [variable grid]
             minus = numberTerm "-" [field "columnLines",Decimal "1"]
