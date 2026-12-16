@@ -4385,6 +4385,58 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_pagination_checks_illustrations_before_composing_blocks() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-illustration-refusals").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "sizeInline (plateSize pic) > pageMeasure grid",
+                "sizeInline (plateSize pic) >= pageMeasure grid",
+            ),
+            (
+                "sizeBlock (plateSize pic) > (columnLines grid - 1)*lineStep grid + pageEm grid",
+                "sizeBlock (plateSize pic) > columnLines grid*lineStep grid + pageEm grid",
+            ),
+            (
+                "wrapSpec pic) && Set.member (plateTarget pic) titles",
+                "wrapSpec pic) && Set.member (plateId pic) titles",
+            ),
+            (
+                "failed = case filter invalid figures of",
+                "failed = case filter invalid (reverse figures) of",
+            ),
+            (
+                "p:_ -> refused (plateId p) \"layout.illustration-does-not-fit\" (Range 0 0)",
+                "p:_ -> refused (plateTarget p) \"layout.illustration-does-not-fit\" (Range 0 0)",
+            ),
+            (
+                "in if any invalid figures then failed else validate paragraphs",
+                "in if any invalid figures then validate paragraphs else failed",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified illustration refusal order");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");

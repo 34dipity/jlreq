@@ -6054,6 +6054,40 @@ mod tests {
     }
 
     #[test]
+    fn pagination_checks_the_first_oversize_illustration_before_paragraph_refusals() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/footnotes.rs",
+            &[
+                (
+                    "figures.iter().find_map(|(anchor, item, _)|",
+                    "figures.iter().rev().find_map(|(anchor, item, _)|",
+                ),
+                (
+                    "item.position(grid, grid.size().block())",
+                    "item.position(grid, BlockExtent::zero())",
+                ),
+                (
+                    ".is_none()\n            .then_some(anchor.id)",
+                    ".is_some()\n            .then_some(anchor.id)",
+                ),
+                (".then_some(anchor.id)", ".then_some(anchor.target)"),
+                (
+                    "    if let Some(id) = first_oversize_illustration(grid, &input.figures) {\n        return Ok(refusal(id, \"layout.illustration-does-not-fit\", 0..0));\n    }",
+                    "",
+                ),
+                (
+                    "return Ok(refusal(id, \"layout.illustration-does-not-fit\", 0..0));",
+                    "return Ok(refusal(id, \"layout.illustration-does-not-fit\", 0..1));",
+                ),
+                (
+                    "json!({\"refusal\":{\"block_id\":id,\"code\":code,\"range\":[range.start,range.end]}})",
+                    "json!({\"refusal\":{\"block_id\":code,\"code\":id,\"range\":[range.start,range.end]}})",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

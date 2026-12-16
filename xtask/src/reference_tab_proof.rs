@@ -4600,6 +4600,57 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_pagination_rejects_the_first_oversize_illustration_before_blocks() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-illustration-refusals").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "pic.dimensions.Model.inline > grid.measure ||",
+                "pic.dimensions.Model.inline >= grid.measure ||",
+            ),
+            (
+                "pic.dimensions.Model.block > (grid.capacity - 1) * grid.line_step + grid.em",
+                "pic.dimensions.Model.block > grid.capacity * grid.line_step + grid.em",
+            ),
+            (
+                "By_id.mem pic.paragraph_id headings)) pictures in",
+                "By_id.mem pic.paragraph_id headings)) (List.rev pictures) in",
+            ),
+            (
+                "match invalid, paragraphs with",
+                "match invalid, List.rev paragraphs with",
+            ),
+            (
+                "| Some pic,_ -> refuse pic.picture_id \"layout.illustration-does-not-fit\" (0,0)",
+                "| Some pic,_ -> refuse pic.picture_id \"layout.illustration-does-not-fit\" (0,1)",
+            ),
+            (
+                "if Option.is_some group then By_id.add key () acc else acc) By_id.empty paragraphs",
+                "if Option.is_none group then By_id.add key () acc else acc) By_id.empty paragraphs",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified illustration refusal order");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -7610,6 +7661,65 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked paragraph output");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_pagination_keeps_illustration_bounds_and_refusal_priority() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-illustration-refusals").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(> (extent-inline (picture-size pic)) width)",
+                "(>= (extent-inline (picture-size pic)) width)",
+            ),
+            (
+                "(> (extent-block (picture-size pic)) depth)",
+                "(>= (extent-block (picture-size pic)) depth)",
+            ),
+            (
+                "(hash-has-key? titles (picture-target pic))))) pictures))",
+                "(hash-has-key? titles (picture-target pic))))) (reverse pictures)))",
+            ),
+            (
+                "(and (not invalid) (pair? blocks))",
+                "(and (not invalid) (null? blocks))",
+            ),
+            (
+                "'code \"layout.illustration-does-not-fit\" 'range (list 0 0)",
+                "'code \"layout.illustration-does-not-fit\" 'range (list 0 1)",
+            ),
+            (
+                "(or invalid (and (pair? pictures) (car pictures))",
+                "(or (and (pair? pictures) (car pictures)) invalid",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked illustration refusal order");
             assert!(
                 failure
                     .to_string()
