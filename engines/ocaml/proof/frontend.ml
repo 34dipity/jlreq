@@ -1343,6 +1343,7 @@ module Reader = struct
       | Page_axes of string * string * bool option ref
       | Label_edge of Path.t * string
       | Default_value of form * form
+      | Piped of form * form
       | Stable_sort of form * form
       | Field_title of form * form
       | Indexed_title of string * form
@@ -1518,6 +1519,9 @@ module Reader = struct
       | Get key,Texp_field (base,_,label) -> field ctx env key base label
       | Set (key,item),Texp_setfield (base,_,label,value) -> field ctx env key base label; visit item value
       | Local (key,items),Texp_apply (callee,args) -> same env key callee; fields items (positional args)
+      | Piped (input,fn),Texp_apply (partial,[Nolabel,Arg values]) ->
+          visit fn partial;
+          visit input values
       | Stable_sort (before,input),Texp_apply (partial,[Nolabel,Arg values]) ->
           visit (Standard (["List";"stable_sort"],[before])) partial;
           visit input values
@@ -4439,6 +4443,132 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       | Texp_let (Nonrecursive,_,rest) | Texp_sequence (_,rest) -> search_binding flag name rest
       | _ -> refuse ("missing page search binding " ^ name)
 
+    (** Form a stable list at each target and pair its members with zero-based ranks. *)
+    let table_groups info =
+      let field item key = Project (type_path info "dividable",key,item) in
+      let item = Name "item" and acc = Name "acc" and group = Name "group" in
+      let prepend = Closure ([Name "old"],some (Tag ("::",[item;Default_value (Name "old",empty)]))) in
+      let update = Set_call ("By_id","update",[field item "reference";prepend;acc]) in
+      let reversed = Standard (["List";"rev"],[Name "tables"]) in
+      let insert = Closure ([acc;item],update) in
+      let records = Standard (["List";"fold_left"],[insert;Set_member ("By_id","empty");reversed]) in
+      let a = Name "a" and b = Name "b" in
+      let compare = Standard (["Int64";"compare"],[field a "mark_byte";field b "mark_byte"]) in
+      let sorted = Standard (["List";"stable_sort"],[Closure ([a;b],compare);group]) in
+      let rank = Closure ([Name "index";item],Pair (Name "index",item)) in
+      let numbered = Piped (sorted,Standard (["List";"mapi"],[rank])) in
+      Piped (records,Set_call ("By_id","map",[Closure ([group],numbered)]))
+
+    (** Only the first failed insertion on the line can invoke the callback. *)
+    let table_insertion info =
+      let current = Name "current" and rank = Name "rank" and item = Name "item" in
+      let field key = Project (type_path info "dividable",key,item) in
+      let edge key = Project (type_path info "page_cut",key,Name "cut") in
+      let byte = Standard (["Int64";"to_int"],[field "mark_byte"]) in
+      let offset = Name "offset" in
+      let outside = binary "||" (less offset (edge "slice_start")) (binary ">=" offset (edge "slice_end")) in
+      let fragment = Local ("fragment",[item;Name "here";Number 0;field "data_rows"]) in
+      let failed = Local ("blocked",[rank;field "table_id"]) >> none in
+      let placed = case (Alias (some Any,"placed")) (Name "placed") in
+      let attempt = Closure ([Name "here"],Cases (fragment,[case none failed;placed])) in
+      let insert = Standard (["Option";"bind"],[current;attempt]) in
+      Closure ([current;Tuple [rank;item]],Let ("offset",byte,choose outside current insert))
+
+    (** Resolve the callback and the line cut from the arguments of the actual fold. *)
+    let table_release ctx info definitions =
+      let release = named_binding definitions "release_tables" in
+      let original = Alias (Tuple [Name "state";Name "cut";Name "cost"],"original") in
+      let args = [Name "grid";Name "columns";Name "tables";Name "blocked";original] in
+      match release.vb_expr.exp_desc with
+      | Texp_function (params,Tfunction_body body) ->
+          let env = parameters ctx [] args params in
+          let _,after_link = search_binding Recursive "link" body in
+          let _,after_consume = search_binding Recursive "consume" after_link in
+          let fragment,rest = search_binding Recursive "fragment" after_consume in
+          let scope = ("fragment",variable fragment.vb_pat)::env in
+          let local,result = document_bindings ctx scope ["insert",table_insertion info] rest in
+          (match result.exp_desc with
+          | Texp_match (fold,[rejected;_;_],[],Total) ->
+              read_case ctx local (case none none) rejected;
+              (match application ["Stdlib";"List";"fold_left"] fold with
+              | [insert;{exp_desc=Texp_construct (_,tag,[_]);_};tables] ->
+                  constructor ctx "Some" tag;
+                  read ctx local (Name "insert") insert;
+                  read ctx local (Name "tables") tables
+              | _ -> refuse "reader table fold differs")
+          | _ -> refuse "reader table release differs")
+      | _ -> refuse "reader table parameters differ"
+
+    (** At exhaustion the identifier must belong to the exact position of the last cache key. *)
+    let table_diagnostic ctx env expression =
+      let read_ref key = Standard (["!"],[Name key]) in
+      let source = Name "source" and start = Name "start" and key = Name "key" in
+      let fields = Tuple [Tuple [Tuple [source;start];Any];Any] in
+      let last = Set_call ("States","max_binding",[read_ref "cache"]) in
+      let i = Name "i" and j = Name "j" in
+      let same = both (eq source i) (eq start j) in
+      let hit = guard (some (Tuple [i;j;Any;key])) same (some key) in
+      let selected = Cases (read_ref "failure",[hit;case Any none]) in
+      let problem = Tag ("Error",[Pair (source,Name "table")]) in
+      let result = {ctx with datum=Path.Pdot (Path.Pident (Ident.create_persistent "Stdlib"),"result")} in
+      read result env (Unpack (fields,last,Let ("table",selected,problem))) expression
+
+    (** Follow the option callback that releases tables for a candidate line. *)
+    let table_attempt ctx env expression =
+      let opened,rest = search_binding Nonrecursive "opened" expression in
+      let found,tail = search_binding Nonrecursive "found" rest in
+      (match tail.exp_desc with
+      | Texp_match (scrutinee,[absent;_],[],Total) ->
+          check (references (variable found.vb_pat) scrutinee);
+          read_case ctx env (case none unit) absent
+      | _ -> refuse "reader page placement result differs");
+      match application ["Stdlib";"Option";"bind"] found.vb_expr with
+      | [line;{exp_desc=Texp_function ([_],Tfunction_body body);_}] ->
+          check (references (variable opened.vb_pat) line);
+          let _,branch = search_binding Nonrecursive "waiting" body in
+          (match branch.exp_desc with
+          | Texp_ifthenelse (_,skip,Some insert) ->
+              read ctx env none skip;
+              let stamped,output = search_binding Nonrecursive "stamped" insert in
+              (match output.exp_desc with
+              | Texp_apply (map,[Nolabel,Arg release]) ->
+                  ignore (application ["Stdlib";"Option";"map"] map);
+                  (match release.exp_desc with
+                  | Texp_apply (callee,args) ->
+                      same env "release_tables" callee;
+                      (match positional args with
+                      | [page;columns;tables;notify;{exp_desc=Texp_tuple [None,_;None,cut;None,_];_}] ->
+                          read ctx env (Name "grid") page;
+                          read ctx env (Name "columns") columns;
+                          read ctx env (Name "tabular") tables;
+                          read ctx env (Local ("blocked",[Name "source";Name "index"])) notify;
+                          check (references (variable stamped.vb_pat) cut)
+                      | _ -> refuse "reader table release arguments differ")
+                  | _ -> refuse "reader table release call differs")
+              | _ -> refuse "reader table release result differs")
+          | _ -> refuse "reader table attempt guard differs")
+      | _ -> refuse "reader table attempt differs"
+
+    (** Inspect the first call of the recursive loop and the placement that it executes. *)
+    let table_offer ctx env expression =
+      let offer,initial = search_binding Recursive "offer" expression in
+      let scope = ("offer",variable offer.vb_pat)::env in
+      read ctx scope (Local ("offer",[plus (Name "index") (Number 1)])) initial;
+      let args,body = function_parts offer in
+      check (List.length args = 1);
+      match body.exp_desc with
+      | Texp_let (Nonrecursive,_,{exp_desc=Texp_let (Nonrecursive,_,
+          {exp_desc=Texp_sequence ({exp_desc=Texp_ifthenelse (_,run,None);_},_);_});_}) ->
+          let attempt,tail = search_binding Nonrecursive "attempt" run in
+          (match tail.exp_desc with
+          | Texp_sequence ({exp_desc=Texp_apply (fn,[Nolabel,Arg _]);_},_) ->
+              check (references (variable attempt.vb_pat) fn)
+          | _ -> refuse "reader page attempt differs");
+          let params,body = function_parts attempt in
+          check (List.length params = 1);
+          table_attempt ctx env body
+      | _ -> refuse "reader page offer differs"
+
     (** A shared heading cannot release any line before the next block passes all three tests. *)
     let heading_extension ctx env expression =
       let source = Name "source" and role = Name "role" and body = Name "body" in
@@ -4452,12 +4582,18 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         (Unpack (Tuple [Any;role;body;Any;Any],successor,available)) in
       let denied = both (Local ("shared",[Name "heading"])) (Standard (["not"],[Name "paired"])) in
       match expression.exp_desc with
-      | Texp_function ([_],Tfunction_body {exp_desc=Texp_let (Nonrecursive,[_],rest);_}) ->
-          let scope,branch = document_bindings ctx env ["paired",paired] rest in
+      | Texp_function ([_],Tfunction_body {exp_desc=Texp_let (Nonrecursive,[state],rest);_}) ->
+          let fields = List.map (fun label -> Name label)
+            ["column";"slot";"total";"bands";"limits";"prior";"keep";"room";"split"] in
+          let parts = Tuple [Tuple fields;Name "trail";Name "booked";Name "columns";Name "queued"] in
+          read ctx env (Name "here") state.vb_expr;
+          let inside = bind ctx env parts state.vb_pat in
+          let scope,branch = document_bindings ctx inside ["paired",paired] rest in
           (match branch.exp_desc with
-          | Texp_ifthenelse (test,stop,Some {exp_desc=Texp_ifthenelse _;_}) ->
+          | Texp_ifthenelse (test,stop,Some {exp_desc=Texp_ifthenelse (_,_,Some extend);_}) ->
               read ctx scope denied test;
-              read ctx scope unit stop
+              read ctx scope unit stop;
+              table_offer ctx scope extend
           | _ -> refuse "reader shared heading branch differs")
       | _ -> refuse "reader page extension differs"
 
@@ -4476,6 +4612,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           read ctx env (Set_call ("Agenda","min_elt_opt",[agenda])) lookup;
           check (Option.is_none empty_.c_guard && Option.is_none selected.c_guard);
           ignore (case_env ctx env none empty_);
+          table_diagnostic ctx env empty_.c_rhs;
           let scope = case_env ctx env (some entry) selected in
           (match selected.c_rhs.exp_desc with
           | Texp_sequence (pop,{exp_desc=Texp_ifthenelse (done_,_,Some
@@ -4488,8 +4625,11 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
               read ctx scope current input.vb_expr;
               let fields = Tuple [Name "label";heading;Name "paragraph";Name "style";Name "pictures"] in
               let inside = bind ctx (("paths",variable saved.vb_pat)::scope) fields input.vb_pat in
-              let extend,tail = search_binding Nonrecursive "extend" more in
-              heading_extension ctx inside extend.vb_expr;
+              let tabular,after = search_binding Nonrecursive "tabular" more in
+              let grouped = Set_call ("By_id","find_opt",[Name "label";Name "records"]) in
+              read ctx inside (Default_value (grouped,empty)) tabular.vb_expr;
+              let extend,tail = search_binding Nonrecursive "extend" after in
+              heading_extension ctx (("tabular",variable tabular.vb_pat)::inside) extend.vb_expr;
               read ctx (("extend",variable extend.vb_pat)::inside) (call >> Local ("visit",[unit])) tail
           | _ -> refuse "reader page source differs")
       | _ -> refuse "reader page choice differs"
@@ -4498,8 +4638,12 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     let heading_search ctx info definitions =
       let args,body = function_parts (named_binding definitions "page_search") in
       check (List.length args = 4);
-      let env = List.combine ["grid";"inputs";"registrations";"tables"] args @ bindings_for definitions ["shared"] in
-      let source,rest = search_binding Nonrecursive "sources" body in
+      let sets = ordered_set (implementation info).str_items in
+      let env = ("By_id",sets "By_id")::List.combine ["grid";"inputs";"registrations";"tables"] args @
+        bindings_for definitions ["shared";"release_tables"] in
+      table_release ctx info definitions;
+      let env,after_records = document_bindings ctx env ["records",table_groups info] body in
+      let source,rest = search_binding Nonrecursive "sources" after_records in
       let request = Name "paragraph" in
       let prepare = Exposed (exported (page_module "Pipeline") "prepare_candidates",[request]) in
       let candidates = Closure ([Tuple [Any;Any;request;Any;Any]],prepare) in
@@ -4515,11 +4659,16 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let args,loop = function_parts search in
       check (List.length args = 1);
       let agenda,more = search_binding Nonrecursive "agenda" loop in
-      let cache,helpers = search_binding Nonrecursive "cache" more in
+      let env,record = document_bindings ctx scope ["failure",Standard (["ref"],[none])] more in
+      let failure = Name "failure" in
+      let fields = [Name "source";Name "index";Name "rank";Name "key"] in
+      let latest = binary "max" (Standard (["!"],[failure])) (some (Tuple fields)) in
+      let blocked = Closure (fields,binary ":=" failure latest) in
+      let env,after_blocked = document_bindings ctx env ["blocked",blocked] record in
+      let cache,helpers = search_binding Nonrecursive "cache" after_blocked in
       let visit,start = search_binding Recursive "visit" helpers in
-      let sets = ordered_set (implementation info).str_items in
       let local = ["Agenda",sets "Agenda";"States",sets "States";"agenda",variable agenda.vb_pat;
-                   "cache",variable cache.vb_pat;"visit",variable visit.vb_pat] @ scope in
+                   "cache",variable cache.vb_pat;"visit",variable visit.vb_pat] @ env in
       read ctx local (Local ("visit",[unit])) start;
       match visit.vb_expr.exp_desc with
       | Texp_function (params,Tfunction_body dispatch) ->

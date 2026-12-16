@@ -3302,10 +3302,158 @@
     [_ (reject 'page-opening)])
   (unless (= (length (page-calls forms (car (definition root 'inline-strip)))) 1) (reject 'inline-strip)))
 
+;;; The hash fold compares both components of the line address.
+;;; The order in which the hash exposes its keys cannot affect the maximum.
+(: page-last-position (-> Node Any))
+(define (page-last-position cache)
+  (define later
+    (disjunction `(app ,#'base:> block index)
+                 (conjunction `(app ,#'base:= block index) `(app ,#'base:> first at))))
+  (define same `(app ,#'base:values index at))
+  (define update
+    `(,#'base:let-values ()
+       (,#'base:let-values (((block) ,(note-member 'state 0)))
+         (,#'base:let-values (((first) ,(note-member 'state 1)))
+           (,#'base:if ,later (app ,#'base:values block first) ,same)))))
+  (define result
+    `(,#'base:let-values (((next-block next-start) ,update)) (app ,#'base:values next-block next-start)))
+  (define recur `(app walk source start (app ,#'base:hash-iterate-next table i)))
+  (define step
+    `(,#'base:let-values ()
+       (,#'base:let-values (((source start) ,result))
+         (,#'base:if ,(loop-next #f) ,recur (app ,#'base:values source start)))))
+  (define next
+    `(,#'base:let-values (((state) (app ,#'base:hash-iterate-key table i)))
+       (,#'base:if ,loop-ready ,step ,same)))
+  (define visit
+    `(,#'base:#%plain-lambda (index at i) (,#'base:let-values () (,#'base:if i ,next ,same))))
+  `(,#'base:let-values (((origin) (,#'base:let-values (((a) (literal 0))) a)))
+     (,#'base:let-values (((seed-start) (,#'base:let-values (((b) (literal 0))) b)))
+       (,#'base:let-values (((table) ,cache)) ,(sequence-guard 'check-in-hash-keys 'table)
+         (app (,#'base:letrec-values (((walk) ,visit)) walk) origin seed-start (app ,#'base:hash-iterate-first table))))))
+
+;;; A failed table displaces the paragraph only at the maximum reachable address.
+(: page-table-diagnostic (-> Node Node Node (Listof Node) Void))
+(define (page-table-diagnostic root sources failed forms)
+  (define cache (car (page-binding forms 'cache)))
+  (define visit (page-binding forms 'visit))
+  (define top (car (page-binding (page-forms (cdr visit)) 'top)))
+  (define tables `(app ,#'unsafe-struct-ref (app ,#'base:vector-ref ,sources paragraph) (literal 4)))
+  (define key `(app ,#'base:list paragraph offset ,(note-member 'item 0)))
+  (define known `(,#'base:#%plain-lambda (item) (app ,#'base:hash-has-key? ,failed ,key)))
+  (define latest `(app ,#'base:findf ,known (app ,#'base:reverse registered)))
+  (define exhausted
+    `(,#'base:let-values ()
+       (,#'base:let-values (((paragraph offset) ,(page-last-position cache)))
+         (,#'base:let-values (((registered) ,tables)) ,(disjunction latest 'paragraph)))))
+  (match (nodes (last (nodes (last (nodes (cdr visit))))))
+    [(list choice test result _)
+     (unless (builtin? choice #'base:if) (reject 'page-exhaustion))
+     (check root page-composition test `(app ,#'base:not ,top))
+     (check root page-composition result exhausted)]
+    [_ (reject 'page-exhaustion)]))
+
+;;; Both the release fold and the booking test use the half-open interval of the line.
+(: page-marked-tables (-> Node Node Any))
+(define (page-marked-tables from to)
+  (define at (note-member 'table 2))
+  `(,#'base:#%plain-lambda (table)
+     ,(conjunction `(app ,#'base:<= ,from ,at) `(app ,#'base:< ,at ,to))))
+
+;;; The loop begins with the marked tables and returns the current head when it cannot move.
+(: page-table-release (-> Node Void))
+(define (page-table-release root)
+  (define-values (_release args body) (function-parts root 'release-tables))
+  (define forms (page-forms body))
+  (define marked (page-binding forms 'marked))
+  (match args
+    [(list _ _ tables from to _)
+     (check root page-composition (cdr marked) `(app ,#'base:filter ,(page-marked-tables from to) ,tables))]
+    [_ (reject 'release-tables)])
+  (define place (page-binding forms 'place))
+  (define (initial? [form : Node])
+    (match (nodes form)
+      [(list app proc _ _ _ _ _ _ _ _)
+       (and (application? app)
+            (match (syntax->list proc)
+              [(list head _ call) (and (builtin? head #'base:letrec-values) (builtin? call (car place)))]
+              [_ #f]))]
+      [_ #f]))
+  (match (filter initial? forms)
+    [(list call)
+     (match (nodes call)
+       [(list _ _ input first rows _ _ _ _ _)
+        (check root page-composition input (car marked))
+        (check root page-composition first '(literal 0))
+        (check root page-composition rows '(literal ()))]
+       [_ (reject 'table-release-arguments)])]
+    [_ (reject 'table-release-input)])
+  (match (nodes (cadr (nodes (cdr place))))
+    [(list pending first rows ordinal slot room _ parts)
+     (define state (car (page-binding forms 'state)))
+     (define item (page-binding forms 'item))
+     (check root page-composition (cdr item) `(app ,#'unsafe-car ,pending))
+     (define retry (disjunction room `(app ,#'base:positive? ,slot)))
+     (define move (car (page-binding forms 'move)))
+     (define next `(app (local after-reserved) ,state ,ordinal ,slot ,room))
+     (define again
+       `(,#'base:let-values (((dest) ,next))
+          (app ,(car place) ,pending ,first ,rows dest (app (local span-floor) ,state dest)
+               (literal #f) (app ,move ,slot dest) ,parts)))
+     (define (failure? [form : Node])
+       (match (nodes form)
+         [(list head _ _ answer) (and (builtin? head #'base:if) (builtin? answer (car item)))]
+         [_ #f]))
+     (match (filter failure? forms)
+       [(list branch) (check root page-composition branch `(,#'base:if ,retry ,again ,(car item)))]
+       [_ (reject 'table-release-failure)])]
+    [_ (reject 'table-release-loop)]))
+
+;;; A table failure records the source, starting item and identifier of the attempted line.
+(: page-table-attempt (-> Node Node Node Node Node Node Node (Listof Node) Void))
+(define (page-table-attempt root grid failed source context first items forms)
+  (define from (page-binding forms 'from))
+  (define to (page-binding forms 'to))
+  (define last-index (car (page-binding forms 'last)))
+  (check root page-composition (cdr from)
+         `(app ,#'unsafe-struct-ref (app ,#'base:vector-ref ,items ,first) (literal 1)))
+  (check root page-composition (cdr to)
+         `(app ,#'unsafe-struct-ref (app ,#'base:vector-ref ,items ,last-index) (literal 2)))
+  (define found (page-binding forms 'found))
+  (define body (page-forms (cdr found)))
+  (define tables (page-binding body 'tables))
+  (define tab? (page-binding body 'tab?))
+  (define drawn (car (page-binding body 'drawn)))
+  (define closed (car (page-binding forms 'closed)))
+  (check root page-composition (cdr tables) `(app ,#'unsafe-struct-ref ,context (literal 4)))
+  (check root page-composition (cdr tab?)
+         `(app ,#'base:ormap ,(page-marked-tables (car from) (car to)) ,(car tables)))
+  (define use `(,#'base:if ,(car tab?) (app (local enter-booking) ,grid ,drawn) ,drawn))
+  (match (page-calls body (car (definition root 'release-tables)))
+    [(list call)
+     (check root page-composition call
+            `(app (local release-tables) ,closed ,grid ,(car tables) ,(car from) ,(car to) ,use))]
+    [_ (reject 'table-release)])
+  (define key `(app ,#'base:list ,source ,first (app ,#'unsafe-struct-ref ,(car found) (literal 0))))
+  (define write `(app ,#'base:hash-set! ,failed ,key (literal #t)))
+  (define (registration? [form : Node])
+    (match (nodes form)
+      [(list head guard _ _)
+       (and (builtin? head #'base:if)
+            (match (syntax->list guard)
+              [(list app test arg) (and (application? app) (builtin? arg (car found))
+                                        (imported? test model-path 'measured-table? page-composition))]
+              [_ #f]))]
+      [_ #f]))
+  (match (filter registration? forms)
+    [(list result)
+     (check root page-composition result (page-when `(app (external ,model-path measured-table?) ,(car found)) write))]
+    [_ (reject 'table-registration)]))
+
 ;;; The input to the loop is the state from the pending queue.
 ;;; Read the title, the note and the paragraph through the same page-source binding.
-(: page-pair-advance (-> Node Node Node Node Void))
-(define (page-pair-advance root sources grid advance)
+(: page-pair-advance (-> Node Node Node Node Node Void))
+(define (page-pair-advance root sources grid failed advance)
   (match (nodes advance)
     [(list head args body)
      (unless (and (builtin? head #'base:#%plain-lambda) (= 2 (length (nodes args)))) (reject 'advance!))
@@ -3326,6 +3474,8 @@
      (void (value 'paired? (page-pair-test title sources source)))
      (define attempt (page-binding forms 'attempt!))
      (unless (= 3 (length (page-calls forms (car attempt)))) (reject 'attempt!))
+     (define first (value 'first `(app ,#'unsafe-struct-ref ,state (literal 1))))
+     (page-table-attempt root grid failed source context first items forms)
      (page-inline-arm root grid forms)]
     [_ (reject 'advance!)]))
 
@@ -3349,7 +3499,11 @@
      (match (page-calls forms (car advance))
        [(list call) (check root page-composition call `(app ,(car advance) state path))]
        [_ (reject 'advance!)])
-     (page-pair-advance root sources grid (cdr advance))]
+     (define failed (page-binding forms 'failed))
+     (check root page-composition (cdr failed) `(app ,#'base:make-hash))
+     (page-table-release root)
+     (page-table-diagnostic root sources (car failed) forms)
+     (page-pair-advance root sources grid (car failed) (cdr advance))]
     [_ (reject 'page-search)]))
 
 (: failed-paragraph (-> Symbol Any Any))

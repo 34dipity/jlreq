@@ -802,18 +802,217 @@ tableDispatch refuse [(blocked,bad),(done,ok)] | emptyListPattern done = do
     _ -> Left "unexpected table tail"
 tableDispatch _ _ = Left "missing table refusal alternatives"
 
+-- | Reverse before prepending and sort the groups by their byte offsets.
+-- Equal offsets therefore preserve the registration order.
+tableGroups :: HsLocalBinds GhcRn -> ReadTerm -> Either String ReadTerm
+tableGroups local tables = do
+  (records,args,body) <- documentHelper local "records"
+  case applicationView (unLoc body) of
+    Just (sortGroups,[order,groups])
+      | null args, qualified sortGroups == "Data.Map.Strict.Internal.map"
+      , Just (collect,[prepend,items]) <- applicationView (unLoc groups)
+      , qualified collect == "Data.Map.Strict.Internal.fromListWith"
+      , HsDo _ ListComp statements <- stripExpression (unLoc items)
+      , [BindStmt _ pat input,LastStmt _ pair _ _] <- map unLoc (unLoc statements) -> do
+          item <- pageVariable pat
+          expectRead "stable table ordering" order (Primitive "GHC.Internal.Data.OldList.sortOn" [protocolTerm "tableByte" []])
+          expectRead "table insertion" prepend (baseTerm "++" [])
+          expectRead "table registration order" input (Primitive "GHC.Internal.List.reverse" [tables])
+          expectRead "table group" pair (ReadPair (protocolTerm "tableTarget" [item]) (ReadList [item]))
+          pure (variable records)
+    _ -> Left "unexpected table ordering"
+
+-- | Each rejected fragment carries the rank and identifier of its own table.
+tableInsert :: HsGroup GhcRn -> HsLocalBinds GhcRn -> Either String ReadTerm
+tableInsert group local = do
+  insert <- searchName local "insert"
+  (fragment,_) <- pageLoop local "fragment"
+  (args,rhs) <- searchLocal group insert
+  case args of
+    [state,L _ (TuplePat _ [rank,object] Boxed)] -> do
+      here <- pageVariable state
+      order <- pageVariable rank
+      item <- pageVariable object
+      let failure = Primitive "GHC.Internal.Data.Either.Left" [ReadPair order (protocolTerm "tableId" [item])]
+          attempt = Bound fragment [here,item,Decimal "0",protocolTerm "tableRows" [item]]
+      expression <- unguarded rhs
+      expectRead "failed table fragment" expression
+        (Primitive "GHC.Internal.Data.Maybe.maybe" [failure,Primitive "GHC.Internal.Data.Either.Right" [],attempt])
+      pure (variable insert)
+    _ -> Left "unexpected table insertion"
+
+-- | Bind both endpoints to the cut that enters the release operation.
+tableMarks :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> Either String ReadTerm
+tableMarks local@(HsValBinds _ (XValBindsLR (NValBinds groups []))) tables cut = case
+    [(fields,rhs) | (NonRecursive,values) <- groups,
+      L _ PatBind {pat_lhs=L _ ConPat {pat_con=ctor,pat_args=PrefixCon fields},pat_rhs=rhs} <- values,
+      qualified (unWithUserRdr (unLoc ctor)) == "Protocol.PageCut"] of
+  [([start,stop,_,_,_,_,_,_,_],rhs)] -> do
+    unguarded rhs >>= \value -> expectRead "released table cut" value cut
+    begin <- pageVariable start
+    end <- pageVariable stop
+    noteComprehension local "marked" tables $ \pat -> do
+      item <- pageVariable pat
+      let offset = protocolTerm "tableByte" [item]
+      pure ([comparisonTerm "<=" [begin,offset],comparisonTerm "<" [offset,end]],item)
+  _ -> Left "missing released table cut"
+tableMarks _ _ _ = Left "unexpected table release bindings"
+
+-- | Check the fold that can fail, including the zero origin of its local ranks.
+tableRelease :: HsGroup GhcRn -> Either String ()
+tableRelease group = case [unLoc ms | (name,MG _ ms) <- functions group, qualified name == "Protocol.releaseTables"] of
+  [[L _ Match {m_pats=params,m_grhss=rhs}]]
+    | [_,_,items,L _ (AsPat _ input (L _ (TuplePat _ [_,position,_] Boxed)))] <- unLoc params -> do
+        body <- unguarded rhs
+        case stripExpression (unLoc body) of
+          HsLet _ local choice
+            | HsIf _ test empty run <- stripExpression (unLoc choice)
+            , [BindStmt _ _ apply,LastStmt {}] <- readerStatements run
+            , Just (foldItems,[step,_,entries]) <- applicationView (unLoc apply)
+            , qualified foldItems == "GHC.Internal.Control.Monad.foldM" -> do
+                tables <- pageVariable items
+                cut <- pageVariable position
+                marked <- tableMarks local tables cut
+                insert <- tableInsert group local
+                expectRead "empty table range" test (pageNull marked)
+                expectRead "empty table release" empty (Primitive "GHC.Internal.Data.Either.Right"
+                  [ReadPair (variable (unLoc input)) (Primitive "Data.Map.Internal.empty" [])])
+                expectRead "table fold" step insert
+                expectRead "table ranks" entries (Primitive "GHC.Internal.List.zip" [Indices (Decimal "0"),marked])
+          _ -> Left "missing table release fold"
+  _ -> Left "missing table release"
+
+-- | A visit may preserve the previous failure or advance to a later one.
+tableRetention :: HsGroup GhcRn -> Name -> Either String ()
+tableRetention group retain = case
+    [unLoc ms | FunBind {fun_id=name,fun_matches=MG _ ms} <- renamedBindings group, unLoc name == retain] of
+  [[L _ Match {m_pats=bad,m_grhss=rejected},L _ Match {m_pats=ok,m_grhss=passed}]]
+    | [L _ (TuplePat _ [pending,cache,prior] Boxed),problem] <- unLoc bad
+    , [L _ (TuplePat _ [_,_,kept] Boxed),success] <- unLoc ok -> do
+        queue <- pageVariable pending
+        paths <- pageVariable cache
+        before <- pageVariable prior
+        value <- constructorField "GHC.Internal.Data.Either.Left" problem >>= pageVariable
+        _ <- constructorField "GHC.Internal.Data.Either.Right" success
+        unguarded rejected >>= \entry -> expectRead "last table failure" entry
+          (Triple queue paths (comparisonTerm "max" [before,noteJust value]))
+        answer <- unguarded passed
+        case stripExpression (unLoc answer) of
+          HsLet _ _ result -> do
+            fields <- tupleExpressions result
+            case fields of
+              [_,_,same] -> pageVariable kept >>= expectRead "earlier table failures" same
+              _ -> Left "missing previous table failure"
+          _ -> Left "missing successful table edge"
+  _ -> Left "missing failure retention"
+
+-- | Report a key only if its paragraph and start equal the maximum position in the path map.
+tableDiagnostic :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String ()
+tableDiagnostic local paths failures fallback = do
+  (lastSource,args,position) <- documentHelper local "lastSource"
+  (selectionName,params,selection) <- documentHelper local "failed"
+  (blocked,fields,result) <- documentHelper local "blocked"
+  unless (null (args ++ params ++ fields)) (Left "unexpected table diagnostic arguments")
+  let first = Primitive "GHC.Internal.Data.Tuple.fst" []
+      zero = ReadPair (Decimal "0") (Decimal "0")
+      current = variable lastSource
+  expectRead "last page position" position (Primitive "GHC.Internal.Data.Maybe.maybe"
+    [zero,baseTerm "." [first,first],Primitive "Data.Map.Internal.lookupMax" [paths]])
+  arms <- envelopeCase failures selection
+  case arms of
+    [(present,yes),(L _ WildPat {},no)] -> do
+      entry <- constructorField "GHC.Internal.Maybe.Just" present
+      case unLoc entry of
+        TuplePat _ [source,L _ WildPat {},identifier] Boxed -> do
+          start <- pageVariable source
+          key <- pageVariable identifier
+          recordedGuard "current table failure" yes (pageEq start current) (noteJust key)
+          unguarded no >>= \value -> expectRead "no failed table" value (Primitive "GHC.Internal.Maybe.Nothing" [])
+        _ -> Left "missing failed table identifier"
+    _ -> Left "unexpected table failure selection"
+  expectRead "failure location" result (ReadPair (Primitive "GHC.Internal.Data.Tuple.fst" [current]) (variable selectionName))
+  expectRead "exhausted page queue" fallback (Primitive "GHC.Internal.Data.Either.Left" [variable blocked])
+
+-- | Carry the paragraph and the line start through the failure branch of each attempted edge.
+tableAdvance :: HsGroup GhcRn -> ReadTerm -> ReadTerm -> HsLocalBinds GhcRn -> Either String Name
+tableAdvance group index start local = do
+  advance <- searchName local "advance"
+  case [unLoc ms | FunBind {fun_id=name,fun_matches=MG _ ms} <- renamedBindings group, unLoc name == advance] of
+    [[L _ Match {m_pats=params,m_grhss=rhs},L _ Match {m_pats=next}]]
+      | [problem] <- unLoc params, [ok] <- unLoc next -> do
+          result <- constructorField "GHC.Internal.Data.Either.Left" problem
+          _ <- constructorField "GHC.Internal.Data.Either.Right" ok
+          case unLoc result of
+            TuplePat _ [rank,identifier] Boxed -> do
+              order <- pageVariable rank
+              key <- pageVariable identifier
+              value <- unguarded rhs
+              expectRead "failed edge address" value
+                (Primitive "GHC.Internal.Data.Either.Left" [Triple (ReadPair index start) order key])
+              pure advance
+            _ -> Left "missing failed table rank"
+    _ -> Left "missing failed page edge"
+
+-- | The attempt must propagate the failure from the registered tables of this paragraph.
+tableAttempt :: ReadTerm -> ReadTerm -> HsLocalBinds GhcRn -> Either String Name
+tableAttempt grid tables local = do
+  (place,params,body) <- documentHelper local "place"
+  case (params,readerStatements body) of
+    ([_],[LetStmt {},BindStmt {},LetStmt _ bindings,BodyStmt {},BodyStmt {},LastStmt _ attempt _ _])
+      | OpApp _ wrap operator step <- stripExpression (unLoc attempt)
+      , refers "GHC.Internal.Base.pure" wrap, refers "GHC.Internal.Base.$" operator
+      , [BindStmt _ _ release,LetStmt {},LastStmt {}] <- readerStatements step
+      , Just (call,[pageGrid,_,registered,inputs]) <- applicationView (unLoc release)
+      , qualified call == "Protocol.releaseTables" -> do
+          (stamped,fields,_) <- documentHelper bindings "stamped"
+          unless (null fields) (Left "unexpected table stamp parameters")
+          expectRead "table page grid" pageGrid grid
+          expectRead "tables at this line" registered tables
+          values <- tupleExpressions inputs
+          case values of
+            [_,cut,_] -> expectRead "table fragment input" cut (variable stamped)
+            _ -> Left "unexpected table placement fields"
+          pure place
+    _ -> Left "missing table placement"
+
+-- | Each result that reaches the edge fold must come from a placement attempt.
+tableTransitions :: HsGroup GhcRn -> ReadTerm -> Name -> Either String ()
+tableTransitions group grid transitions = do
+  (args,rhs) <- searchLocal group transitions
+  body <- unguarded rhs
+  case (args,stripExpression (unLoc body)) of
+    ([source,_,_,_,_,_,items,offset,_,_,_],HsLet _ local edges)
+      | HsDo _ ListComp statements <- stripExpression (unLoc edges)
+      , [BindStmt _ first attempts,BindStmt _ some results,LastStmt _ out _ _] <- map unLoc (unLoc statements) -> do
+          index <- pageVariable source
+          start <- pageVariable offset
+          tables <- pageVariable items
+          advance <- tableAdvance group index start local
+          place <- tableAttempt grid tables local
+          candidates <- searchName local "attempts"
+          expectRead "page placement attempts" attempts (variable candidates)
+          state <- pageVariable first
+          expectRead "page placement call" results (ReadList [Bound place [state]])
+          result <- constructorField "GHC.Internal.Maybe.Just" some >>= pageVariable
+          expectRead "page placement result" out (Bound advance [result])
+    _ -> Left "missing page placement transitions"
+
 -- | The map key is the input ordinal.
 -- The first two fields of the stored value supply the source and role at that index.
-pageSourceMap :: HsGroup GhcRn -> HsLocalBinds GhcRn -> ReadTerm -> Either String ReadTerm
-pageSourceMap group local paragraphs = do
+pageSourceMap :: HsGroup GhcRn -> HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> Either String ReadTerm
+pageSourceMap group local paragraphs tables = do
+  records <- tableGroups local tables
   prepare <- searchName local "prepare"
   (patterns,rhs) <- searchLocal group prepare
   prepared <- unguarded rhs
   case (patterns,stripExpression (unLoc prepared)) of
-    ([L _ (TuplePat _ [_,title,request] Boxed)],HsLet _ _ record) -> do
+    ([L _ (TuplePat _ [source,title,request] Boxed)],HsLet _ _ record) -> do
       fields <- tupleExpressions record
       case fields of
-        [first,second,_,_,_,_,_] -> do
+        [first,second,_,_,_,_,registered] -> do
+          key <- pageVariable source
+          expectRead "tables of current paragraph" registered
+            (Primitive "Data.Map.Internal.findWithDefault" [emptyListTerm,key,records])
           input <- pageVariable request
           role <- pageVariable title
           expectRead "prepared page source" first input
@@ -851,15 +1050,26 @@ followingBody sources index local = do
     _ -> Left "unexpected heading pair cases"
 
 -- | The rejection must precede both advancing at the end and considering any line break.
-headingEdges :: HsGroup GhcRn -> HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> Either String Name
-headingEdges group local title paired = do
+headingEdges :: HsGroup GhcRn -> HsLocalBinds GhcRn -> ReadTerm -> ReadTerm ->
+  (Name,ReadTerm,ReadTerm,ReadTerm) -> Either String Name
+headingEdges group local title paired (transitions,index,start,tables) = do
   edges <- searchName local "edges"
   (params,body) <- searchLocal group edges
   let shared = protocolTerm "sharesLine" [protocolTerm "asTitle" [title]]
   case (params,grhssLocalBinds body,NonEmpty.toList (grhssGRHSs body)) of
     ([],EmptyLocalBinds _,[L _ (GRHS _ [L _ (BodyStmt _ test _ _)] stop),
-                           L _ (GRHS _ [_] _),L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] _)])
-      | refers "GHC.Internal.Base.otherwise" fallback -> do
+                           L _ (GRHS _ [_] _),L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] rest)])
+      | refers "GHC.Internal.Base.otherwise" fallback
+      , Just (collect,[extension,items]) <- applicationView (unLoc rest)
+      , qualified collect == "GHC.Internal.Data.Foldable.concatMap"
+      , Just (call,[paragraph,_,role,_,_,_,registered,offset,_,_]) <- applicationView (unLoc extension)
+      , call == transitions -> do
+          options <- searchName local "options"
+          expectRead "page transition candidates" items (variable options)
+          expectRead "page transition paragraph" paragraph index
+          expectRead "page transition title" role title
+          expectRead "page transition tables" registered tables
+          expectRead "page transition start" offset start
           expectRead "shared heading barrier" test (pageBoth shared (pageNot paired))
           expectRead "blocked page edges" stop emptyListTerm
           pure edges
@@ -879,9 +1089,9 @@ headingFold (retain,visit) initial edges local next = case local of
   _ -> Left "missing page edge fold"
 
 -- | Select the same paragraph that supplied the heading and use the cost of the pending state.
-headingPaths :: HsGroup GhcRn -> (Name,Name) -> (ReadTerm,ReadTerm,ReadTerm)
+headingPaths :: HsGroup GhcRn -> (Name,Name) -> (Name,ReadTerm,ReadTerm) -> (ReadTerm,ReadTerm,ReadTerm)
   -> (ReadTerm,ReadTerm,ReadTerm) -> LHsExpr GhcRn -> Either String ()
-headingPaths group loop (sources,index,title) (initial,price,paths) choice =
+headingPaths group loop (transitions,start,tables) (sources,index,title) (initial,price,paths) choice =
   case stripExpression (unLoc choice) of
     HsCase _ current (MG _ arms)
       | HsDo _ ListComp statements <- stripExpression (unLoc current)
@@ -899,20 +1109,20 @@ headingPaths group loop (sources,index,title) (initial,price,paths) choice =
           case stripExpression (unLoc extend) of
             HsLet _ local next -> do
               paired <- followingBody sources index local
-              edges <- headingEdges group local title paired
+              edges <- headingEdges group local title paired (transitions,index,start,tables)
               headingFold loop initial edges local next
             _ -> Left "missing page edge declarations"
     _ -> Left "unexpected page path selection"
 
 -- | Carry the index from the queue into both map lookups.
-headingVisit :: HsGroup GhcRn -> ReadTerm -> (Name,Name) -> LMatch GhcRn (LHsExpr GhcRn) -> Either String ()
-headingVisit group sources loop (L _ Match {m_pats=params,m_grhss=rhs}) = do
+headingVisit :: HsGroup GhcRn -> ReadTerm -> Name -> (Name,Name) -> LMatch GhcRn (LHsExpr GhcRn) -> Either String ()
+headingVisit group sources transitions loop (L _ Match {m_pats=params,m_grhss=rhs}) = do
   body <- unguarded rhs
   case (unLoc params,readerStatements body) of
-    ([pending,paths,failures],[LetStmt _ _,BindStmt _ entry pop,LetStmt _ local,LastStmt _ select _ _])
-      | TuplePat _ [L _ (TuplePat _ [score,L _ (AsPat _ point (L _ (TuplePat _ [source,_] Boxed))),state] Boxed),tailPat] Boxed
+    ([pending,paths,failures],[LetStmt _ diagnostic,BindStmt _ entry pop,LetStmt _ local,LastStmt _ select _ _])
+      | TuplePat _ [L _ (TuplePat _ [score,L _ (AsPat _ point (L _ (TuplePat _ [source,offset] Boxed))),state] Boxed),tailPat] Boxed
           <- unLoc entry
-      , Just (choose,[_,success,remove]) <- applicationView (unLoc pop)
+      , Just (choose,[rejected,success,remove]) <- applicationView (unLoc pop)
       , qualified choose == "GHC.Internal.Data.Maybe.maybe"
       , refers "GHC.Internal.Data.Either.Right" success -> do
           queue <- pageVariable pending
@@ -924,6 +1134,9 @@ headingVisit group sources loop (L _ Match {m_pats=params,m_grhss=rhs}) = do
           unless (null args) (Left "unexpected path lookup parameters")
           key <- ReadPair (variable (unLoc point)) <$> pageVariable state
           table <- pageVariable paths
+          prior <- pageVariable failures
+          tableDiagnostic diagnostic table prior rejected
+          start <- pageVariable offset
           expectRead "current path lookup" lookupPaths
             (Primitive "Data.Map.Internal.findWithDefault" [emptyListTerm,key,table])
           alternatives <- envelopeCase (Primitive "Data.Map.Internal.lookup" [index,sources]) select
@@ -931,9 +1144,10 @@ headingVisit group sources loop (L _ Match {m_pats=params,m_grhss=rhs}) = do
             [_,(found,choice)] -> do
               item <- constructorField "GHC.Internal.Maybe.Just" found
               case unLoc item of
-                TuplePat _ [_,heading,_,_,_,_,_] Boxed -> do
+                TuplePat _ [_,heading,_,_,_,_,registered] Boxed -> do
                   title <- pageVariable heading
-                  unguarded choice >>= headingPaths group loop (sources,index,title) (initial,price,variable allPaths)
+                  tables <- pageVariable registered
+                  unguarded choice >>= headingPaths group loop (transitions,start,tables) (sources,index,title) (initial,price,variable allPaths)
                 _ -> Left "missing page role"
             _ -> Left "unexpected current page alternatives"
     _ -> Left "unexpected page visit"
@@ -953,11 +1167,15 @@ headingPairs group = do
   (visit,clauses) <- pageLoop local "visit"
   retain <- searchName local "retain"
   case (args,readerStatements body,clauses) of
-    ([_,paragraphs,_,_,_,_],[BindStmt _ _ call,LetStmt _ _,LastStmt {}],[clause])
+    ([grid,paragraphs,_,_,tables,_],[BindStmt _ _ call,LetStmt _ _,LastStmt {}],[clause])
       | Just (first,[_,_,initial]) <- applicationView (unLoc call),first == visit
       , refers "GHC.Internal.Maybe.Nothing" initial -> do
-          sources <- pageSourceMap group local (variable paragraphs)
-          headingVisit group sources (retain,visit) clause
+          sources <- pageSourceMap group local (variable paragraphs) (variable tables)
+          transitions <- searchName local "transitions"
+          tableRelease group
+          tableRetention group retain
+          tableTransitions group (variable grid) transitions
+          headingVisit group sources transitions (retain,visit) clause
     _ -> Left "missing initial page visit"
 
 -- | Select the original paragraph at the source index returned by the page search.
