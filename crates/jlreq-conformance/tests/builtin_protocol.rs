@@ -3101,12 +3101,13 @@ fn wire_document_checks_note_limits_after_body_and_illustration_refusals() {
     );
     let mut block = wrap_paragraph(2);
     block["text"]["constructs"] = measured_formulas(4097, 6);
+    block["text"]["breaks"] = json!([]);
     request["blocks"] = json!([block]);
     assert_eq!(
         document_body("body-limit", &request).expect("body priority"),
         json!({"refusal":{"code":"compose.construct-limit","block_id":"p","range":[0,6]}})
     );
-    request["blocks"][0]["text"]["breaks"][0]["kind"] = json!("mandatory");
+    request["blocks"][0]["text"]["breaks"] = json!([{"offset":3,"kind":"mandatory"}]);
     assert_eq!(
         document_body("refused-break", &request).expect("refused break"),
         json!({"refusal":{"code":"input.break-inside-construct","block_id":"p","range":[3,3]}})
