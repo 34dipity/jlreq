@@ -5587,7 +5587,7 @@ private theorem saved_fields_witness :
       countedRecord [("x",fun _ => true)] (.object [("x".toList,.null)]) :=
   saved_fields .rust [("x",fun _ => true)] (.object [("x".toList,.null)]) (by decide)
 
-/-- A nonempty run, a repeated mark at one offset, or a refusal that may be empty. -/
+/-- The recorded field determines which ranges to accept. -/
 inductive SavedRange where
   /-- A line, cluster, annotation or diagnostic that covers text. -/
   | run
@@ -5595,6 +5595,8 @@ inductive SavedRange where
   | point
   /-- A refusal that preserves endpoint order. -/
   | refusal
+  /-- A paragraph limit covers the whole source, which may be empty. -/
+  | whole
 
 /-- Compare the two offsets in a recorded range. -/
 def savedOrder (kind : SavedRange) (a b : Int) : Bool :=
@@ -5602,6 +5604,7 @@ def savedOrder (kind : SavedRange) (a b : Int) : Bool :=
   | .run => decide (a < b)
   | .point => decide (a = b)
   | .refusal => decide (a ≤ b)
+  | .whole => decide (a = 0 ∧ 0 ≤ b)
 
 /-- Compare decoded offsets, which already lie in the signed protocol domain.
 Rust checks both conversions to the platform index type before rejecting the wrong order. -/
@@ -5613,6 +5616,7 @@ def savedBounds (reader : SavedReader) (kind : SavedRange) (a b : Int) : Bool :=
     | .run => !decide (a ≥ b)
     | .point => !decide (a ≠ b)
     | .refusal => !decide (a > b)
+    | .whole => !decide (a > b) && !decide (a ≠ 0)
   | .haskell => decide (0 ≤ a) && decide (a ≤ b) && savedOrder kind a b
   | .ocaml => decide (a ≥ 0) && savedOrder kind a b
   | .racket | .spec => decide (0 ≤ a) && decide (0 ≤ b) && savedOrder kind a b
@@ -5651,7 +5655,7 @@ def savedMeasure (reader : SavedReader) (kind : SavedMeasure) : SavedCheck
     | _ => decide (measureMinimum kind ≤ z) && decide (z ≤ 2147483647)
   | _ => false
 
-/-- All three relations imply a nonnegative second offset when the first is nonnegative. -/
+/-- All four relations imply a nonnegative second offset when the first is nonnegative. -/
 theorem saved_offsets (reader : SavedReader) (kind : SavedRange) (value : JsonDatum) :
     savedRange reader kind value = true ↔
       ∃ a b : Int, value = .array [.number a, .number b] ∧
@@ -5964,10 +5968,12 @@ def savedDiagnostic (reader : SavedReader) : SavedCheck :=
   savedRecord reader [("code",hasRuleText),("severity",savedChoice ["info","warning","error"]),
     ("range",fun value => savedNull value || savedRange reader .run value),("jlreq",hasRuleText)]
 
-/-- The first protocol has just one recorded refusal code. -/
-def savedRefusal (reader : SavedReader) : SavedCheck :=
+/-- A refused break names an offset and a composition limit covers the paragraph. -/
+def savedRefusal (reader : SavedReader) (value : JsonDatum) : Bool :=
   savedRecord reader [("code",savedChoice ["input.break-inside-construct"]),
-    ("range",savedRange reader .refusal)]
+    ("range",savedRange reader .refusal)] value ||
+  savedRecord reader [("code",savedChoice ["compose.construct-limit","compose.tab-stop-limit"]),
+    ("range",savedRange reader .whole)] value
 
 /-- A refusal occupies the whole reply object. -/
 def refusedRecord (reader : SavedReader) : SavedCheck :=
@@ -6003,10 +6009,9 @@ private theorem same_diagnostic (reader : SavedReader) :
 
 /-- A refusal passes the same order check for all four readers. -/
 private theorem same_refusal (reader : SavedReader) : savedRefusal reader = savedRefusal .spec := by
-  unfold savedRefusal
-  rw [same_range reader]
   funext value
-  exact saved_fields _ _ _ (by decide)
+  simp only [savedRefusal,same_range reader]
+  congr 1 <;> exact saved_fields _ _ _ (by decide)
 
 /-- A refusal object contains just the code and the range inside a single field. -/
 private theorem same_refused_record (reader : SavedReader) :
@@ -6081,7 +6086,7 @@ private theorem saved_paragraph_witness :
 inductive RefusalClass where
   /-- A break inside a construct may refer to a single byte offset. -/
   | construct
-  /-- A refused heading starts at the beginning of its block. -/
+  /-- A heading or paragraph limit starts at the beginning of its block. -/
   | heading
   /-- A line or a note spans at least one byte. -/
   | passage
@@ -6090,12 +6095,12 @@ inductive RefusalClass where
   /-- Missing and unrecognized codes never describe a refusal. -/
   | unknown
 
-/-- The protocol admits one input refusal and seven layout refusals. -/
+/-- The document protocol also admits both paragraph limits. -/
 def refusalClass : Option JsonDatum → RefusalClass
   | some (.text chars) =>
     match String.ofList chars with
     | "input.break-inside-construct" => .construct
-    | "layout.heading-does-not-fit" => .heading
+    | "compose.construct-limit" | "compose.tab-stop-limit" | "layout.heading-does-not-fit" => .heading
     | "layout.footnote-does-not-fit" | "layout.sidenote-does-not-fit"
     | "layout.line-does-not-fit" => .passage
     | "layout.illustration-does-not-fit" | "layout.table-does-not-fit"

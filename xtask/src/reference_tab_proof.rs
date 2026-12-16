@@ -2664,16 +2664,16 @@ mod tests {
     fn ocaml_paragraph_changes() -> [(&'static str, &'static str); 18] {
         [
             (
+                "(\"inline_extent\", length); (\"block_extent\", length)",
+                "(\"inline_extent\", positive); (\"block_extent\", length)",
+            ),
+            (
                 "offsets (fun first last -> first = 0L && last >= 0L)",
                 "offsets (fun first last -> first <> 0L && last >= 0L)",
             ),
             (
                 "\"compose.construct-limit\"; \"compose.tab-stop-limit\"",
                 "\"compose.construct-limit\"; \"compose.tab-limit\"",
-            ),
-            (
-                "(\"inline_extent\", length); (\"block_extent\", length)",
-                "(\"inline_extent\", positive); (\"block_extent\", length)",
             ),
             (
                 "List.length fields = List.length values",
@@ -2826,12 +2826,12 @@ mod tests {
     fn ocaml_refusal_changes() -> [(&'static str, &'static str); 23] {
         [
             (
-                "\"compose.construct-limit\" | \"compose.tab-stop-limit\" | \"layout.heading-does-not-fit\"",
-                "\"compose.construct-limit\" | \"layout.heading-does-not-fit\"",
+                "\"layout.heading-does-not-fit\" -> first = 0L && last >= 0L",
+                "\"layout.heading-does-not-fit\" -> first <> 0L && last >= 0L",
             ),
             (
-                "-> first = 0L && last >= 0L",
-                "-> first <> 0L && last >= 0L",
+                "\"compose.construct-limit\" | \"compose.tab-stop-limit\" | \"layout.heading-does-not-fit\"",
+                "\"compose.construct-limit\" | \"layout.heading-does-not-fit\"",
             ),
             (
                 "match Json.member \"refusal\" value with",
@@ -5707,16 +5707,16 @@ mod tests {
     fn racket_paragraph_changes() -> [(&'static str, &'static str); 18] {
         [
             (
+                "(cons 'inline_extent recorded-length)",
+                "(cons 'inline_extent recorded-positive)",
+            ),
+            (
                 "([first : Integer] [_ : Integer]) (zero? first)",
                 "([first : Integer] [_ : Integer]) (positive? first)",
             ),
             (
                 "recorded-choice \"compose.construct-limit\" \"compose.tab-stop-limit\"",
                 "recorded-choice \"compose.construct-limit\" \"compose.tab-limit\"",
-            ),
-            (
-                "(cons 'inline_extent recorded-length)",
-                "(cons 'inline_extent recorded-positive)",
             ),
             (
                 "(= (hash-count value) (length checks))",
@@ -5813,12 +5813,12 @@ mod tests {
     fn racket_refusal_changes() -> [(&'static str, &'static str); 13] {
         [
             (
-                "(equal? code \"compose.construct-limit\") (equal? code \"compose.tab-stop-limit\")",
-                "(equal? code \"compose.tab-stop-limit\")",
-            ),
-            (
                 "\"layout.heading-does-not-fit\")) (zero? start)",
                 "\"layout.heading-does-not-fit\")) (not (zero? start))",
+            ),
+            (
+                "(equal? code \"compose.construct-limit\") (equal? code \"compose.tab-stop-limit\")",
+                "(equal? code \"compose.tab-stop-limit\")",
             ),
             (
                 "[(hash-has-key? (result-object value) 'refusal)",

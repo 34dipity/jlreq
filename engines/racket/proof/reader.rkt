@@ -465,8 +465,15 @@
     (result-fields (result-field 'code (result-choice "input.break-inside-construct"))
                    (result-field 'range `(app (local recorded-range) ,#'base:<=))))
   (define refused (result-fields (result-field 'refusal reason)))
+  (define whole `(,#'base:#%plain-lambda (first last) (app ,#'base:zero? first)))
+  (define limit
+    (result-fields (result-field 'code (result-choice "compose.construct-limit" "compose.tab-stop-limit"))
+                   (result-field 'range `(app (local recorded-range) ,whole))))
+  (define excess (result-fields (result-field 'refusal limit)))
   (verify 'suite-response?
-          `(,#'base:#%plain-lambda (value) ,(disjunction `(app ,accepted value) `(app ,refused value)))))
+          `(,#'base:#%plain-lambda (value)
+             ,(disjunction `(app ,accepted value)
+                           (disjunction `(app ,refused value) `(app ,excess value))))))
 
 ;;; Check the projected values before matching the integer operations on a refusal.
 (: result-access (-> Node Node Void))
@@ -518,7 +525,7 @@
                (,#'base:if ,bounds (app ,#'base:void) ,missing)
                (app ,#'base:values ,start ,end)))))
 
-;;; The two disjunctions use separate bindings for every expanded alternative.
+;;; The disjunctions use separate bindings for every expanded alternative.
 (: refusal-codes (-> Any))
 (define (refusal-codes)
   (define (reason [code : String]) `(app ,#'base:equal? code (literal ,code)))
@@ -527,6 +534,8 @@
     `(,#'base:let-values (((,first) ,(reason a)))
        (,#'base:if ,first ,first
         (,#'base:let-values (((,second) ,(reason b))) (,#'base:if ,second ,second ,(reason c))))))
+  (define whole
+    (choices 'construct-limit 'tab-limit "compose.construct-limit" "compose.tab-stop-limit" "layout.heading-does-not-fit"))
   (define passage
     (choices 'footnote 'sidenote "layout.footnote-does-not-fit" "layout.sidenote-does-not-fit" "layout.line-does-not-fit"))
   (define object
@@ -534,7 +543,7 @@
   (define test
     `(,#'base:if ,(reason "input.break-inside-construct")
        (,#'base:let-values () (app ,#'base:<= start end))
-       (,#'base:if ,(reason "layout.heading-does-not-fit")
+       (,#'base:if ,whole
         (,#'base:let-values () heading-start)
         (,#'base:if ,passage
          (,#'base:let-values () (app ,#'base:< start end))

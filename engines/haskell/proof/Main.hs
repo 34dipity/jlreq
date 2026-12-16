@@ -4387,19 +4387,16 @@ documentResult group = do
         _ -> Left "unexpected refusal checks"
     _ -> Left "missing refusal object"
   pure (heading,empty,operator)
-
--- | Read the string patterns, both membership guards and the rejection of unknown codes.
+-- | Read the code, each membership guard and the rejection of unknown codes.
 refusalRanges :: [EnvelopeArm] -> Either String String
-refusalRanges [(first,construct),(second,heading),(named,other),(L _ (WildPat _),fallback)] = do
+refusalRanges [(first,construct),(named,other),(L _ (WildPat _),fallback)] = do
   literal first "input.break-inside-construct"
-  literal second "layout.heading-does-not-fit"
   ordered <- unguarded construct
   expectRead "construct range" ordered (recordedOrder "<=")
   name <- code named >>= patternVariable
-  refusalGroups name other
   failure <- unguarded fallback
   expectRead "unknown refusal" failure (baseTerm "const" [readBoolean False])
-  unguarded heading >>= headingRange
+  refusalGroups name other
   where
     code item = constructorField "GHC.Internal.Maybe.Just" item >>= constructorField "Protocol.StringValue"
     literal item expected = do
@@ -4409,14 +4406,17 @@ refusalRanges [(first,construct),(second,heading),(named,other),(L _ (WildPat _)
         _ -> Left ("missing refusal code " ++ expected)
 refusalRanges _ = Left "unexpected refusal code alternatives"
 
-refusalGroups :: Name -> GRHSs GhcRn (LHsExpr GhcRn) -> Either String ()
+refusalGroups :: Name -> GRHSs GhcRn (LHsExpr GhcRn) -> Either String String
 refusalGroups name GRHSs {grhssGRHSs=guards,grhssLocalBinds=EmptyLocalBinds _} =
   case NonEmpty.toList guards of
-    [L _ (GRHS _ [L _ (BodyStmt _ passage _ _)] nonempty),
+    [L _ (GRHS _ [L _ (BodyStmt _ whole _ _)] heading),
+     L _ (GRHS _ [L _ (BodyStmt _ passage _ _)] nonempty),
      L _ (GRHS _ [L _ (BodyStmt _ object _ _)] empty)] -> do
       let member codes = Primitive "GHC.Internal.Data.Foldable.elem" [variable name,ReadList (map Message codes)]
           zero = protocolTerm "Number" [Decimal "0"]
           pair = protocolTerm "Array" [ReadList [zero,zero]]
+      expectRead "whole paragraph codes" whole (member
+        ["compose.construct-limit","compose.tab-stop-limit","layout.heading-does-not-fit"])
       expectRead "passage codes" passage (member
         ["layout.footnote-does-not-fit","layout.sidenote-does-not-fit","layout.line-does-not-fit"])
       expectRead "passage range" nonempty (recordedOrder "<")
@@ -4431,6 +4431,7 @@ refusalGroups name GRHSs {grhssGRHSs=guards,grhssLocalBinds=EmptyLocalBinds _} =
               expectRead "object range" literal pair
               expectRead "expanded object range" operand pair
         _ -> Left "unexpected object range comparison"
+      headingRange heading
     _ -> Left "missing refusal guards"
 refusalGroups _ _ = Left "unexpected local refusal helpers"
 
@@ -4470,6 +4471,9 @@ recordedParagraph group = do
   expectRead "recorded diagnostic" diagnostic (recordedObject
     [("code",recordedName "hasText"),("jlreq",recordedName "hasText"),
      ("severity",recordedChoice ["info","warning","error"]),("range",range)] [])
+  (_,limit) <- functionBodyNamed group "Protocol.limitOffsets" 0
+  op <- headingRange limit
+  unless (op == "0") (Left "unexpected paragraph limit comparison")
   (args,response) <- functionBodyNamed group "Protocol.suiteResponse" 1
   case args of
     [value] -> do
@@ -4478,7 +4482,11 @@ recordedParagraph group = do
           refusal = recordedObject
             [("code",recordedChoice ["input.break-inside-construct"]),("range",recordedOrder "<=")] []
           rejected = recordedObject [("refusal",refusal)] [variable value]
-      expectRead "recorded response" response (comparisonTerm "||" [success,rejected])
+          limited = recordedObject
+            [("code",recordedChoice ["compose.construct-limit","compose.tab-stop-limit"]),
+             ("range",recordedName "limitOffsets")] []
+          excess = recordedObject [("refusal",limited)] [variable value]
+      expectRead "recorded response" response (comparisonTerm "||" [success,comparisonTerm "||" [rejected,excess]])
     _ -> Left "missing recorded response"
   (_,line) <- functionBodyNamed group "Protocol.suiteLine" 0
   actual <- readTerm line

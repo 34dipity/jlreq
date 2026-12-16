@@ -79,7 +79,7 @@ theorem recorded_point (reader : SavedReader) (point : Nat) :
     apply Bool.or_eq_true_iff.mpr
     right
     have bounds : savedBounds .spec .refusal point point = true := by simp [savedBounds,savedOrder]
-    change (true && ((true && (true && (savedBounds .spec .refusal point point && true))) && true)) = true
+    change (true && (((true && (true && (savedBounds .spec .refusal point point && true))) || false) && true)) = true
     rw [bounds]
     rfl
   obtain ⟨rust,hs,ml,rk⟩ := saved_paragraph (pointReply .spec point)

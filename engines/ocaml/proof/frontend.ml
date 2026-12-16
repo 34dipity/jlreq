@@ -2121,9 +2121,14 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         ["code",label;"severity",permitted ["info";"warning";"error"];
          "range",Closure ([field],optional);"jlreq",label] []);
       let reason = closed ["code",permitted ["input.break-inside-construct"];"range",offsets "<="] [] in
+      let first = Name "first" and last = Name "last" and zero = Wide 0L in
+      let whole = Closure ([first;last],both (eq first zero) (binary ">=" last zero)) in
+      let limit = closed ["code",permitted ["compose.construct-limit";"compose.tab-stop-limit"];
+                          "range",Local ("offsets",[whole])] [] in
       let accepted = closed ["lines",items "line";"diagnostics",items "diagnostic"] [value] in
-      verify "paragraph" (Closure ([value],Let ("refusal",reason,
-        binary "||" (closed ["refusal",refusal] [value]) accepted)));
+      let failed name = closed ["refusal",name] [value] in
+      verify "paragraph" (Closure ([value],Let ("refusal",reason,Let ("limited",limit,
+        binary "||" (failed refusal) (binary "||" (failed (Name "limited")) accepted)))));
       match !lower with Some positive -> positive | None -> refuse "missing line width"
 
     (** Follow the recursive list consumer down the suffix it actually receives. *)
@@ -2491,7 +2496,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let heading = both (Comparison (first,zero,compare_start)) (binary ">=" last zero) in
       let limits = Cases (Local ("name",[item;Text "code"]),
         [case (Text "input.break-inside-construct") (binary "<=" first last);
-         case (Text "layout.heading-does-not-fit") heading;
+         case (set ["compose.construct-limit";"compose.tab-stop-limit";"layout.heading-does-not-fit"]) heading;
          case passage (less first last);
          case object_code (both (eq first zero) (eq last zero));
          case Any falsehood]) in

@@ -2537,16 +2537,16 @@ mod tests {
     fn recorded_paragraph_changes() -> [(&'static str, &'static str); 16] {
         [
             (
+                "(\"inline_extent\", isRight . nonNegative)",
+                "(\"inline_extent\", isRight . positive)",
+            ),
+            (
                 "limitOffsets = orderedOffsets (\\first _ -> first == 0)",
                 "limitOffsets = orderedOffsets (\\first _ -> first /= 0)",
             ),
             (
                 "\"compose.tab-stop-limit\"]), (\"range\",limitOffsets)",
                 "\"compose.tab-limit\"]), (\"range\",limitOffsets)",
-            ),
-            (
-                "(\"inline_extent\", isRight . nonNegative)",
-                "(\"inline_extent\", isRight . positive)",
             ),
             (
                 "length fields == length checks",
@@ -2603,12 +2603,12 @@ mod tests {
     fn recorded_refusal_changes() -> [(&'static str, &'static str); 13] {
         [
             (
-                "\"compose.construct-limit\",\"compose.tab-stop-limit\",\"layout.heading-does-not-fit\"",
-                "\"compose.tab-stop-limit\",\"layout.heading-does-not-fit\"",
-            ),
-            (
                 "orderedOffsets (\\start _ -> start == 0)",
                 "orderedOffsets (\\start _ -> start /= 0)",
+            ),
+            (
+                "\"compose.construct-limit\",\"compose.tab-stop-limit\",\"layout.heading-does-not-fit\"",
+                "\"compose.tab-stop-limit\",\"layout.heading-does-not-fit\"",
             ),
             (
                 "Just _ -> exactFields [(\"refusal\", recordedRefusal)] value",

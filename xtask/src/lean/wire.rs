@@ -11312,7 +11312,7 @@ const DOCUMENT_REFUSAL: &str = r#"def refusalClass : Option JsonDatum → Refusa
   | some (.text chars) =>
     match String.ofList chars with
     | "input.break-inside-construct" => .construct
-    | "layout.heading-does-not-fit" => .heading
+    | "compose.construct-limit" | "compose.tab-stop-limit" | "layout.heading-does-not-fit" => .heading
     | "layout.footnote-does-not-fit" | "layout.sidenote-does-not-fit"
     | "layout.line-does-not-fit" => .passage
     | "layout.illustration-does-not-fit" | "layout.table-does-not-fit"
@@ -11426,11 +11426,18 @@ const DOCUMENT_RESPONSE: &str = r#"pub(crate) fn validate_document_response(valu
             range(required(&body, "range")?, "footnote range")?;
             return Ok(());
         }
-        if body.get("code").and_then(Value::as_str) == Some("layout.heading-does-not-fit") {
-            only_fields(&body, &["code", "range"], "heading refusal")?;
-            let (start, _) = offset_pair(required(&body, "range")?, "heading range")?;
+        if matches!(
+            body.get("code").and_then(Value::as_str),
+            Some(
+                "compose.construct-limit"
+                    | "compose.tab-stop-limit"
+                    | "layout.heading-does-not-fit"
+            )
+        ) {
+            only_fields(&body, &["code", "range"], "paragraph refusal")?;
+            let (start, _) = offset_pair(required(&body, "range")?, "paragraph range")?;
             if start HEADING 0 {
-                return Err("partial heading refusal".into());
+                return Err("partial paragraph refusal".into());
             }
             return Ok(());
         }
@@ -11592,6 +11599,7 @@ def savedOrder (kind : SavedRange) (a b : Int) : Bool :=
   | .run => decide (a < b)
   | .point => decide (a = b)
   | .refusal => decide (a ≤ b)
+  | .whole => decide (a = 0 ∧ 0 ≤ b)
 
 def savedBounds (reader : SavedReader) (kind : SavedRange) (a b : Int) : Bool :=
   match reader with
@@ -11601,6 +11609,7 @@ def savedBounds (reader : SavedReader) (kind : SavedRange) (a b : Int) : Bool :=
     | .run => !decide (a ≥ b)
     | .point => !decide (a ≠ b)
     | .refusal => !decide (a > b)
+    | .whole => !decide (a > b) && !decide (a ≠ 0)
   | .haskell => decide (0 ≤ a) && decide (a ≤ b) && savedOrder kind a b
   | .ocaml => decide (a ≥ 0) && savedOrder kind a b
   | .racket | .spec => decide (0 ≤ a) && decide (0 ≤ b) && savedOrder kind a b
@@ -11738,9 +11747,11 @@ def savedDiagnostic (reader : SavedReader) : SavedCheck :=
   savedRecord reader [("code",hasRuleText),("severity",savedChoice ["info","warning","error"]),
     ("range",fun value => savedNull value || savedRange reader .run value),("jlreq",hasRuleText)]
 
-def savedRefusal (reader : SavedReader) : SavedCheck :=
+def savedRefusal (reader : SavedReader) (value : JsonDatum) : Bool :=
   savedRecord reader [("code",savedChoice ["input.break-inside-construct"]),
-    ("range",savedRange reader .refusal)]
+    ("range",savedRange reader .refusal)] value ||
+  savedRecord reader [("code",savedChoice ["compose.construct-limit","compose.tab-stop-limit"]),
+    ("range",savedRange reader .whole)] value
 
 def refusedRecord (reader : SavedReader) : SavedCheck :=
   savedRecord reader [("refusal",savedRefusal reader)]
@@ -11828,8 +11839,12 @@ pub(crate) enum RuleError<'a> {
     InvalidName,
     Repeated(&'a str),
 }
-/// The codes a `refusal` response may carry: the refusals a published reading makes the answer to a request, which `docs/decisions/construct-break-refusal.md` is the one of.
-const REFUSAL_CODES: &[&str] = &["input.break-inside-construct"];
+/// Paragraph refusal codes shared by the two protocol versions.
+const REFUSAL_CODES: &[&str] = &[
+    "input.break-inside-construct",
+    "compose.construct-limit",
+    "compose.tab-stop-limit",
+];
 pub(crate) fn unique_rules<'a>(
     rules: impl Iterator<Item = Option<&'a str>>,
     mut insert: impl FnMut(&'a str) -> bool,
@@ -11867,10 +11882,13 @@ pub(crate) fn validate_response(value: &Value) -> Result<(), ValidationError> {
         only_fields(response, &["refusal"], "refusal response")?;
         let refusal = object(body, "refusal")?;
         only_fields(refusal, &["code", "range"], "refusal")?;
-        enum_string(refusal.get("code"), "refusal code", REFUSAL_CODES)?;
+        let code = enum_string(refusal.get("code"), "refusal code", REFUSAL_CODES)?;
         let (start, end) = offset_pair(required(refusal, "range")?, "refusal range")?;
         if start > end {
             return Err("refusal range must be ordered".into());
+        }
+        if code != "input.break-inside-construct" && start != 0 {
+            return Err("partial paragraph refusal".into());
         }
         return Ok(());
     }
