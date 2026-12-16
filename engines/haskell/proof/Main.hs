@@ -504,15 +504,168 @@ documentMeasure (explain,field) (document,mode)
     measureArm _ _ = Left "unexpected page and line extent patterns"
 documentMeasure _ _ _ = Left "missing document measure"
 
+-- | Only a block heading can select several columns.
+-- The explicit start is zero-based and the final legal start is inclusive.
+headingColumns :: HsGroup GhcRn -> Either String ()
+headingColumns group = do
+  (args,rhs) <- recordedEquation group "spanning" 1 (Primitive "GHC.Internal.Maybe.Nothing" [])
+  case args of
+    [arg] -> do
+      wrapped <- constructorField "GHC.Internal.Maybe.Just" arg
+      fields <- headingFields "Heading" wrapped
+      case fields of
+        [L _ WildPat {},L _ WildPat {},L _ WildPat {},spanPat] -> do
+          across <- pageVariable spanPat
+          body <- unguarded rhs
+          expectRead "heading span" body across
+        _ -> Left "unexpected fields of a spanning heading"
+    _ -> Left "expected a heading role"
+  (params,body) <- functionBodyNamed group "Protocol.fitsColumns" 2
+  case params of
+    [grid,title] -> do
+      alternatives <- envelopeCase (protocolTerm "spanning" [variable title]) body
+      case alternatives of
+        [(item,limited),(L _ ConPat {pat_con=ctor,pat_args=PrefixCon []},unlimited)]
+          | qualified (unWithUserRdr (unLoc ctor)) == "GHC.Internal.Maybe.Nothing" -> do
+            normal <- unguarded unlimited
+            expectRead "ordinary heading" normal (readBoolean True)
+            fields <- constructorField "GHC.Internal.Maybe.Just" item >>= headingFields "ColumnSpan"
+            values <- traverse pageVariable fields
+            case values of
+              [count,start] -> do
+                let first = Primitive "GHC.Internal.Data.Maybe.fromMaybe" [Decimal "0",start]
+                    fits = comparisonTerm "<=" [pagePlus first count,protocolTerm "pageColumns" [variable grid]]
+                test <- unguarded limited
+                expectRead "last heading column" test fits
+              _ -> Left "unexpected span fields"
+        _ -> Left "expected a span or an ordinary heading"
+    _ -> Left "expected a grid and a heading"
+  where
+    headingFields :: String -> LPat GhcRn -> Either String [LPat GhcRn]
+    headingFields tag (L _ (ParPat _ nested)) = headingFields tag nested
+    headingFields tag (L _ ConPat {pat_con=ctor,pat_args=PrefixCon fields})
+      | qualified (unWithUserRdr (unLoc ctor)) == "Protocol." ++ tag = pure fields
+    headingFields _ _ = Left "unexpected heading constructor"
+
+-- | Both body and note composition propagate engine failures and the original refusal interval.
+pageComposition :: Name -> Name -> ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String [EnvelopeArm]
+pageComposition compose refuse key request expression = do
+  arms <- envelopeCase (Bound compose [request]) expression
+  case arms of
+    (failure,bad):(refusal,stop):rest -> do
+      message <- constructorField "GHC.Internal.Data.Either.Left" failure >>=
+        constructorField "Model.EngineError" >>= pageVariable
+      errorBody <- unguarded bad
+      expectRead "page composition error" errorBody (Primitive "GHC.Internal.Data.Either.Left"
+        [Primitive "Data.Text.Show.unpack" [message]])
+      fields <- constructorField "GHC.Internal.Data.Either.Right" refusal >>= modelPattern "Refusal"
+      values <- traverse pageVariable fields
+      case values of
+        [code,range] -> do
+          reply <- unguarded stop
+          expectRead "page paragraph refusal" reply (Bound refuse [key,code,range])
+          pure rest
+        _ -> Left "unexpected page refusal fields"
+    _ -> Left "missing page refusal"
+
+-- | Resolve recursive helpers in the same let as the dispatch.
+pageLoop :: HsLocalBinds GhcRn -> String -> Either String (Name,[LMatch GhcRn (LHsExpr GhcRn)])
+pageLoop (HsValBinds _ (XValBindsLR (NValBinds groups []))) wanted = case
+    [(unLoc name,unLoc matches) | (Recursive,values) <- groups,
+      L _ FunBind {fun_id=name,fun_matches=MG _ matches} <- values, occurrence (unLoc name) == wanted] of
+  [loop] -> pure loop
+  _ -> Left ("missing page loop " ++ wanted)
+pageLoop _ _ = Left "unexpected page loop bindings"
+
+-- | A heading error must cover the complete source and precede the next body block.
+pageHeading :: Name -> Name -> Name -> (ReadTerm,ReadTerm,ReadTerm,ReadTerm) -> [EnvelopeArm] -> Either String ()
+pageHeading grid refuse recur (key,role,request,rest) [(rejected,bad),(admitted,ok)] = do
+  mapM_ layout [rejected,admitted]
+  let title = protocolTerm "asTitle" [role]
+      end = Primitive "Spacing.sourceEnd" [request]
+      outside = pageNot (protocolTerm "fitsColumns" [variable grid,title])
+      invalid = pageBoth (notePresent title) (comparisonTerm "||" [pageEq end (Decimal "0"),outside])
+      failure = Bound refuse [key,Message "layout.heading-does-not-fit",modelTerm "Range" [Decimal "0",end]]
+  recordedGuard "page heading" bad invalid failure
+  next <- unguarded ok
+  expectRead "next body block" next (Bound recur [rest])
+  where
+    layout pat = do
+      result <- constructorField "GHC.Internal.Data.Either.Right" pat
+      case unLoc result of
+        ConPat {pat_con=ctor,pat_args=RecCon (HsRecFields _ [] Nothing)}
+          | qualified (unWithUserRdr (unLoc ctor)) == "Model.Layout" -> pure ()
+        _ -> Left "expected a successful paragraph"
+pageHeading _ _ _ _ _ = Left "unexpected heading alternatives"
+
+-- | The next note is taken from the same list that supplied the current key and paragraph.
+pageNoteLoop :: Name -> Name -> Name -> [LMatch GhcRn (LHsExpr GhcRn)] -> Either String ()
+pageNoteLoop compose refuse recur [L _ Match {m_pats=inputs,m_grhss=step},L _ Match {m_pats=end}]
+  | [blocks,reports,notes] <- unLoc inputs
+  , [_,_,done] <- unLoc end, emptyListPattern done = do
+      (first,tailPat) <- consPattern notes
+      note <- pageVariable first
+      rest <- pageVariable tailPat
+      items <- pageVariable blocks
+      prior <- pageVariable reports
+      body <- unguarded step
+      case stripExpression (unLoc body) of
+        HsLet _ local result -> do
+          helpers <- parserBindings local
+          (key,params,identity) <- parserHelper helpers "key"
+          unless (null params && length helpers == 1) (Left "unexpected note key bindings")
+          expectRead "note identifier" identity (protocolTerm "noteKey" [note])
+          success <- pageComposition compose refuse (variable key) (protocolTerm "noteRequest" [note]) result
+          case success of
+            [(placed,output)] -> do
+              fields <- constructorField "GHC.Internal.Data.Either.Right" placed >>= modelPattern "Layout"
+              unless (length fields == 2) (Left "unexpected note layout")
+              answer <- unguarded output
+              case stripExpression (unLoc answer) of
+                HsLet _ nested next -> do
+                  groups <- parserBindings nested
+                  (rows,rowArgs,_) <- parserHelper groups "rows"
+                  (tags,tagArgs,_) <- parserHelper groups "tagged"
+                  unless (null rowArgs && null tagArgs && length groups == 2) (Left "unexpected note bindings")
+                  let entry = ReadPair (protocolTerm "noteTarget" [note]) (variable rows)
+                      cons a b = Primitive (qualified (getName consDataCon)) [a,b]
+                  expectRead "next note" next (Bound recur [cons entry items,cons (variable tags) prior,rest])
+                _ -> Left "missing note rows"
+            _ -> Left "unexpected note result"
+        _ -> Left "missing note identifier"
+pageNoteLoop _ _ _ _ = Left "unexpected note registration loop"
+
+-- | The body runs from left to right and starts the note loop only after the last successful heading.
+pageAdmission :: HsLocalBinds GhcRn -> Name -> Name -> Name -> Either String Name
+pageAdmission local compose grid notes = do
+  (validate,checks) <- pageLoop local "validate"
+  (register,registration) <- pageLoop local "register"
+  (refuse,_,_) <- documentHelper local "refused"
+  pageNoteLoop compose refuse register registration
+  case checks of
+    [L _ Match {m_pats=inputs,m_grhss=step},L _ Match {m_pats=end,m_grhss=base}]
+      | [more] <- unLoc inputs, [done] <- unLoc end, emptyListPattern done -> do
+          start <- unguarded base
+          expectRead "first note" start (Bound register [emptyListTerm,emptyListTerm,variable notes])
+          (headPat,tailPat) <- consPattern more
+          case unLoc headPat of
+            TuplePat _ [key,role,request] Boxed -> do
+              args@(blockId,_,input,_) <- (,,,) <$> pageVariable key <*> pageVariable role <*>
+                pageVariable request <*> pageVariable tailPat
+              unguarded step >>= pageComposition compose refuse blockId input >>=
+                pageHeading grid refuse validate args
+              pure validate
+            _ -> Left "expected a paragraph with its own heading and identifier"
+    _ -> Left "unexpected body admission loop"
+
 -- | The first unsuitable picture is selected before the recursive paragraph check.
 picturePriority :: HsGroup GhcRn -> Either String ()
 picturePriority group = do
   (args,body) <- functionBodyNamed group "Protocol.paginatedResponse" 7
   case (args,stripExpression (unLoc body)) of
-    ([_,grid,_,blocks,pictures,_,_],HsLet _ local result)
-      | HsValBinds _ (XValBindsLR (NValBinds groups [])) <- local
-      , [next] <- [unLoc name | (Recursive,values) <- groups,L _ FunBind {fun_id=name} <- values,
-                    occurrence (unLoc name) == "validate"] -> do
+    ([compose,grid,_,blocks,pictures,notes,_],HsLet _ local result) -> do
+        headingColumns group
+        next <- pageAdmission local compose grid notes
         let field key = protocolTerm key [variable grid]
             minus = numberTerm "-" [field "columnLines",Decimal "1"]
             capacity = pagePlus (numberTerm "*" [minus,field "lineStep"]) (field "pageEm")

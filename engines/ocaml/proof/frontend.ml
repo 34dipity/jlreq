@@ -1343,6 +1343,7 @@ module Reader = struct
       | Page_axes of string * string * bool option ref
       | Label_edge of Path.t * string
       | Default_value of form * form
+      | Stable_sort of form * form
       | Field_title of form * form
       | Indexed_title of string * form
       | Named_closure of (Asttypes.arg_label * form) list * form
@@ -1517,6 +1518,9 @@ module Reader = struct
       | Get key,Texp_field (base,_,label) -> field ctx env key base label
       | Set (key,item),Texp_setfield (base,_,label,value) -> field ctx env key base label; visit item value
       | Local (key,items),Texp_apply (callee,args) -> same env key callee; fields items (positional args)
+      | Stable_sort (before,input),Texp_apply (partial,[Nolabel,Arg values]) ->
+          visit (Standard (["List";"stable_sort"],[before])) partial;
+          visit input values
       | Standard (["Hashtbl";"create"],items),Texp_apply ({exp_desc=Texp_ident (path,_,_);_},
           (Optional "random",Arg random) :: args) when resolved path ["Stdlib";"Hashtbl";"create"] ->
           visit (Tag ("None",[])) random;
@@ -4288,8 +4292,110 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           read ctx local (Let ("response",Cases (plan,[paged;single]),output)) dispatch
       | _ -> refuse "reader layout helpers differ"
 
+    (** The optional start and the span are checked against the grid before placing the heading. *)
+    let heading_bounds ctx info definitions env =
+      let scope = bindings_for definitions ["spanning";"shared";"fits_columns"] @ env in
+      let role = {ctx with datum=type_path info "block_role"} in
+      let title value = Tag ("Heading",[value]) and inline = Tag ("Shared",[Any]) in
+      let other = Tag ("Endnote",[Any]) in
+      let absent cases = Patterns [some (Patterns cases);none] in
+      let group = Name "group" in
+      let span = Project (type_path info "block_heading","across",group) in
+      let verify = inspect role scope definitions in
+      verify "spanning" (Function_cases [some (title group),span;absent [inline;other],none]);
+      verify "shared" (Function_cases [some inline,truth;absent [title Any;other],falsehood]);
+      let grid = Name "grid" and heading = Name "heading" in
+      let width = Name "breadth" and start = Name "requested" in
+      let fields = Record_pattern (type_path info "column_span",["breadth",width;"requested",start]) in
+      let columns = Project (type_path info "page_grid","columns",grid) in
+      let fits = binary "<=" (plus width (Default_value (start,Number 0))) columns in
+      let limit = Cases (Local ("spanning",[heading]),[case none truth;case (some fields) fits]) in
+      verify "fits_columns" (Closure ([grid;heading],limit));
+      scope
+
+    let admission_error = Tag ("Error",[Local ("refuse",[Name "key";Name "code";Name "range"])])
+    let rejected_input = Tag ("Error",[Tuple [Name "code";Name "range"]])
+
+    (** An earlier paragraph error wins even if the same heading would not fit. *)
+    let page_preparation info =
+      let key = Name "key" and heading = Name "heading" and acc = Name "acc" in
+      let para = Name "paragraph" and style = Name "style" and length = Name "length" in
+      let block role result tail = Tag ("::",[Tuple [key;Tuple [role;Any;result]];tail]) in
+      let field name = Project (paragraph_path "t",name,para) in
+      let alignment label = Label_edge (paragraph_path "alignment",label) in
+      let shared = both (Local ("shared",[heading])) (eq (field "alignment") (alignment "Justify")) in
+      let start = Update (paragraph_path "t",para,"alignment",alignment "Start") in
+      let pictures = Default_value (Set_call ("By_id","find_opt",[key;Name "plates"]),empty) in
+      let offset item = Project (type_path info "picture","offset",Name item) in
+      let earlier = Closure ([Name "a";Name "b"],binary "compare" (offset "a") (offset "b")) in
+      let ordered = Stable_sort (earlier,pictures) in
+      let size = string_length (Project (model_path "shaped_text","source",field "text")) in
+      let fits = Local ("fits_columns",[Name "grid";heading]) in
+      let invalid = binary "||" (eq length (Number 0)) (Standard (["not"],[fits])) in
+      let failure = Local ("refuse",[key;Text "layout.heading-does-not-fit";Pair (Number 0,length)]) in
+      let next = Tuple [key;heading;para;style;Name "ordered"] in
+      let recur = Local ("prepare",[Tag ("::",[next;acc]);Name "rest"]) in
+      let check = choose (both (Local ("is_heading",[heading])) invalid) (Tag ("Error",[failure])) recur in
+      let step = note_lets ["paragraph",choose shared start para;"ordered",ordered;"length",size] check in
+      let array = Standard (["Array";"of_list"],[Standard (["List";"rev"],[acc])]) in
+      Parameter_cases ([acc],[empty,Tag ("Ok",[array]);block Any rejected_input Any,admission_error;
+        block heading (Tag ("Ok",[Tuple [para;style]])) (Name "rest"),step])
+
+    (** A note uses its own identifier and paragraph result.
+        Only successful notes can add lines or diagnostics. *)
+    let note_registration ctx json info env expression =
+      let key = Name "key" and mark = Name "mark" and input = Name "input" in
+      let note role result tail = Tag ("::",[Tuple [key;role;result];tail]) in
+      let layout = Path.Pdot (Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Layout"),"t") in
+      let result field = Project (layout,field,Name "result") in
+      let address field = Project (type_path info "note_mark",field,mark) in
+      let pos = Standard (["Int64";"to_int"],[address "byte"]) and item = Name "item" in
+      let line = Output (type_path info "marked_line",["key",key;"mark",mark;"item",item;"surplus",Number 0]) in
+      let tagged = Standard (["List";"map"],[Closure ([item],Pair (pos,line));result "lines"]) in
+      let prior = Default_value (Name "old",empty) in
+      let append = Closure ([Name "old"],some (binary "@" prior (Name "tagged"))) in
+      let updated = Set_call ("By_id","update",[address "target";append;Name "entries"]) in
+      let block = Pair (Text "block_id",Variant (json,"String",key)) in
+      let diagnostic = Pair (Text "diagnostic",Local ("json_of_diagnostic",[Name "d"])) in
+      let report = Variant (json,"Object",entries [block;diagnostic] empty) in
+      let keep = Closure ([Name "kept";Name "d"],Tag ("::",[report;Name "kept"])) in
+      let collect = Standard (["List";"fold_left"],[keep;Name "reports";result "diagnostics"]) in
+      let recur = Local ("register",[Name "entries";Name "reports";Name "tail"]) in
+      let bindings = ["result",Local ("compose_paragraph",[input]);"tagged",tagged;"entries",updated;"reports",collect] in
+      let step = note mark (Tag ("Ok",[input])) (Name "tail") in
+      match expression.exp_desc with
+      | Texp_function (params,Tfunction_cases {cases=[done_;stop;proceed];partial=Total;_}) ->
+          let scope = parameters ctx env [Name "entries";Name "reports"] params in
+          let branch expected arm =
+            check (Option.is_none arm.c_guard);
+            bind ctx scope expected arm.c_lhs in
+          ignore (branch empty done_);
+          read ctx (branch (note Any rejected_input Any) stop) admission_error stop.c_rhs;
+          read ctx (branch step proceed) (note_lets bindings recur) proceed.c_rhs
+      | _ -> refuse "reader note registration differs"
+
+    (** A refusal bypasses both table admission and pagination. *)
+    let admission_calls ctx env expression =
+      let success scope key arm =
+        check (Option.is_none arm.c_guard);
+        case_env ctx scope (Tag ("Ok",[key])) arm in
+      let rejected scope name = read_case ctx scope (case (Tag ("Error",[Name name])) (Name name)) in
+      match expression.exp_desc with
+      | Texp_match (source,[bad;ok],[],Total) ->
+          read ctx env (Local ("prepare",[empty;Name "paragraphs"])) source;
+          rejected env "error" bad;
+          let scope = success env (Name "sources") ok in
+          (match ok.c_rhs.exp_desc with
+           | Texp_match (call,[failure;ready],[],Total) ->
+               read ctx scope (Local ("register",[Set_member ("By_id","empty");empty;Name "footnotes"])) call;
+               rejected scope "refusal" failure;
+               ignore (success scope (Tuple [Name "registrations";Name "band";Name "note_reports"]) ready)
+           | _ -> refuse "reader note admission differs")
+      | _ -> refuse "reader page preparation differs"
+
     (** The illustration check must select the first unsuitable item before the block loop starts. *)
     let picture_priority ctx info env definitions =
+      let env = heading_bounds ctx info definitions env in
       let labels = ["grid";"geometry";"paragraphs";"pictures";"footnotes";"tables"] in
       let inputs,body = function_parts (named_binding definitions "paginated_response") in
       check (List.length inputs = List.length labels);
@@ -4321,16 +4427,18 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let predicate = Closure ([item],binary "||" (Local ("oversized",[item])) exclude) in
       let invalid = Standard (["List";"find_opt"],[predicate;pictures]) in
       let assign (env,expr) field = document_bindings ctx env [field] expr in
-      let helper count name (env,expr) = match expr.exp_desc with
+      let result = {ctx with datum=Path.Pdot (Path.Pident (Ident.create_persistent "Stdlib"),"result")} in
+      let helper name verify (env,expr) = match expr.exp_desc with
         | Texp_let (Recursive,[fn],rest) ->
-            (match fn.vb_expr.exp_desc with
-             | Texp_function (parameters,Tfunction_cases {partial=Total;_}) when List.length parameters = count ->
-                 (name,variable fn.vb_pat) :: env,rest
-             | _ -> refuse "reader page helper differs")
+            let local = (name,variable fn.vb_pat) :: env in
+            verify local fn.vb_expr;
+            local,rest
         | _ -> refuse "reader page binding differs" in
       let prefix = List.fold_left assign (scope,body) ["refuse",answer;"oversized",large;"plates",plates] in
-      let middle = assign (helper 1 "prepare" prefix) ("headings",titles) in
-      let env,dispatch = assign (helper 2 "register" middle) ("invalid",invalid) in
+      let prepare local = read result local (page_preparation info) in
+      let register = note_registration result ctx.datum info in
+      let middle = assign (helper "prepare" prepare prefix) ("headings",titles) in
+      let env,dispatch = assign (helper "register" register middle) ("invalid",invalid) in
       let reject = Local ("refuse",[pic "picture_id";Text "layout.illustration-does-not-fit";Pair (Number 0,Number 0)]) in
       let missing = Cases (pictures,[case (Tag ("::",[item;Any])) reject;case empty (Failure_text "missing illustration")]) in
       match dispatch.exp_desc with
@@ -4338,9 +4446,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           read ctx env (Pair (Name "invalid",paragraphs)) guard;
           check (Option.is_none proceed.c_guard);
           let ready = case_env ctx env (Tuple [none;Tag ("::",[Any;Any])]) proceed in
-          (match proceed.c_rhs.exp_desc with
-           | Texp_match (source,[_;_],[],Total) -> read ctx ready (Local ("prepare",[empty;paragraphs])) source
-           | _ -> refuse "reader page preparation differs");
+          admission_calls result ready proceed.c_rhs;
           read_case ctx env (case (Tuple [some item;Any]) reject) overflow;
           read_case ctx env (case (Tuple [none;Any]) missing) absent
       | _ -> refuse "reader illustration refusal differs"

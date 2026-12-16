@@ -223,6 +223,12 @@
 ;;; Match the generated descriptor, parent and selectors before using a constructor in a request.
 (: request-record (->* (Node Symbol (Option Node) (Listof Symbol)) (Path-String) (Values Node Node Node)))
 (define (request-record root name parent fields [path protocol-path])
+  (define-values (descriptor build predicate _) (record-fields root name parent fields path))
+  (values descriptor build predicate))
+
+;;; Keep the resolved accessor bindings when a procedure receives a selector as an argument.
+(: record-fields (-> Node Symbol (Option Node) (Listof Symbol) Path-String (Values Node Node Node (Listof Node))))
+(define (record-fields root name parent fields path)
   (define (tag [suffix : String]) (string->symbol (string-append (symbol->string name) suffix)))
   (define descriptor (string->symbol (format "struct:~a" name)))
   (define groups
@@ -255,7 +261,7 @@
                      (equal? (map (lambda ([s : Node]) (syntax-e s)) selectors)
                              (map (lambda ([f : Symbol]) (tag (format "-~a" f))) fields)))
           (reject name))
-        (values descriptor-id constructor predicate)]
+        (values descriptor-id constructor predicate selectors)]
        [_ (reject name)])]
     [_ (reject name)]))
 
@@ -3176,6 +3182,293 @@
               ((copy) (,#'base:if grid ,(field 'grid 12) (literal #f))))
              (,#'base:if ,label (app (local label-pages) grid copy result) result))))))
 
+;;; Resolve the common document error object before either loop advances.
+(: page-error (-> Any Any Any Any Any))
+(define (page-error key code start end)
+  `(app ,#'base:hasheq (literal refusal)
+     (app ,#'base:hasheq (literal block_id) ,key (literal code) ,code
+          (literal range) (app ,#'base:list ,start ,end))))
+
+(define page-refused? '(external "engines/racket/refusal.rkt" refusal?))
+(define page-composition "engines/racket/compose.rkt")
+
+(: failed-paragraph (-> Symbol Any Any))
+(define (failed-paragraph value key)
+  `(,#'base:let-values ()
+     (,#'base:let-values (((refusal-start) ,(note-member value 3)))
+       ,(page-error key (note-member value 2) 'refusal-start (note-member value 4)))))
+
+(: page-source-size (-> Symbol Any))
+(define (page-source-size block)
+  `(app ,#'unsafe-bytes-length (app ,#'unsafe-struct-ref ,(note-member block 1) (literal 0))))
+
+;;; Preserve the original block list for error identifiers and zip reports with the same successful results.
+(: placed-pages (-> Node Node Any))
+(define (placed-pages plan? data)
+  (define code
+    `(,#'base:if ,(note-member 'bad-block 2) (literal "layout.heading-does-not-fit") (literal "layout.line-does-not-fit")))
+  (define failure
+    `(,#'base:let-values ()
+       (,#'base:let-values (((bad-block) (app ,#'base:vector-ref (app ,#'base:list->vector blocks) results)))
+         (,#'base:let-values (((end) ,(page-source-size 'bad-block)))
+           ,(page-error (note-member 'bad-block 0) code '(literal 0) 'end)))))
+  (define success
+    `(,#'base:let-values ()
+       (,#'base:let-values (((rows) (app (local page-notes) grid results (app assemble results) ,(note-member 'plan 1))))
+         (,#'base:let-values (((reports) (app ,#'kernel-apply ,#'base:append (app ,#'base:map reported blocks results))))
+           (app ,#'base:hasheq (literal grid) geometry (literal lines) (app ,#'base:map ,data rows)
+                (literal spreads) (app (local document-spreads) grid rows)
+                (literal diagnostics) (app ,#'base:append reports ,(note-member 'plan 2)))))))
+  (define pages
+    `(app (external ,page-composition compose-pages) (app ,#'base:reverse inputs) grid ,(note-member 'plan 0)))
+  (define place
+    `(,#'base:let-values ()
+       (,#'base:let-values (((results) ,pages))
+         (,#'base:if (app ,#'base:list? results) ,success
+           (,#'base:if (app (external ,model-path measured-table?) results)
+             (,#'base:let-values () (app refuse-table results)) ,failure)))))
+  `(,#'base:let-values ()
+     (,#'base:let-values (((plan) (app (local prepare-notes) doc grid)))
+       (,#'base:if (app ,#'base:not (app ,plan? plan))
+         (,#'base:let-values () plan)
+         (,#'base:let-values (((bad-table) (app ,#'base:findf invalid-table? tables)))
+           (,#'base:if bad-table (app refuse-table bad-table) ,place))))))
+
+;;; The typed expander folds the truth test on the column count after the outer presence test.
+(: page-admission (-> Node Any))
+(define (page-admission root)
+  (define-values (_type _build plan?) (request-record root 'note-plan #f '(margin band reports)))
+  (define-values (_row _new _test fields) (record-fields root 'page-row #f '(ordinal data) protocol-path))
+  (define count (note-member 'title 3))
+  (define start (disjunction (note-member 'title 4) '(literal 0)))
+  (define width
+    `(,#'base:let-values (((span) ,count))
+       (,#'base:if (,#'base:begin span (literal #t)) span (literal 0))))
+  (define exceeds `(app ,#'base:> (app ,#'base:+ ,start ,width) ,(note-member 'grid 6)))
+  (define outside
+    (conjunction `(app (external ,model-path block-heading?) title) (conjunction count exceeds)))
+  (define item
+    (handled-by page-refused? 'raised 'raised `(app (external ,page-composition prepare-page-source) entry pictures tables)))
+  (define refusal (failed-paragraph 'item (note-member 'entry 0)))
+  (define invalid (conjunction 'title (disjunction 'outside? `(app ,#'unsafe-fx= size (literal 0)))))
+  (define heading (page-error (note-member 'entry 0) '(literal "layout.heading-does-not-fit") '(literal 0) 'size))
+  (define next `(app prepare (app ,#'unsafe-cdr rest) (app ,#'base:cons item inputs)))
+  (define answer
+    `(,#'base:if (app ,page-refused? item) ,refusal
+       (,#'base:if ,invalid (,#'base:let-values () ,heading) (,#'base:let-values () ,next))))
+  (define check-one
+    `(,#'base:let-values ()
+       (,#'base:let-values (((entry) (app ,#'unsafe-car rest)))
+         (,#'base:let-values (((title) ,(note-member 'entry 2)))
+           (,#'base:let-values (((size) ,(page-source-size 'entry)))
+             (,#'base:let-values (((outside?) ,outside))
+               (,#'base:let-values (((item) ,item)) ,answer)))))))
+  `(,#'base:#%plain-lambda (rest inputs)
+     (,#'base:if (app ,#'base:pair? rest) ,check-one ,(placed-pages plan? (cadr fields)))))
+
+;;; The two vectors retain the order of the body, including a slot for every block without notes.
+(: note-vector (-> Boolean Any Any))
+(define (note-vector margin? make-item)
+  (define capacity (gensym 'capacity))
+  (define data (gensym 'data))
+  (define used (gensym 'used))
+  (define value (gensym 'value))
+  (define more (gensym 'more))
+  (define larger (gensym 'larger))
+  (define loop (gensym 'loop))
+  (define available `(app ,#'unsafe-fxmax (literal 4) (app ,#'unsafe-fx* (literal 2) ,capacity)))
+  (define grow
+    `(,#'base:let-values ()
+       (,#'base:let-values (((,more) ,available))
+         (,#'base:let-values (((,larger) (app ,#'base:make-vector ,more ,value)))
+           (app ,#'base:vector-copy! ,larger (literal 0) ,data)
+           (,#'base:set! ,capacity ,more) (,#'base:set! ,data ,larger)))))
+  (define insert `(,#'base:let-values () (app ,#'unsafe-vector-set! ,data ,used ,value)))
+  (define put
+    `(,#'base:let-values (((,value) (,#'base:let-values () ,make-item)))
+       (,#'base:if (app ,#'unsafe-fx= ,used ,capacity) ,grow ,insert)
+       (,#'base:set! ,used (app ,#'unsafe-fx+ ,used (literal 1)))))
+  (define none `(app ,#'base:values))
+  (define action `(,#'base:let-values () (,#'base:let-values () ,put) ,none))
+  (define step `(,#'base:let-values ((() ,action)) ,none))
+  (define next (if margin? `(app ,#'unsafe-fx+ (literal 1) pos) 'rest))
+  (define advance
+    `(,#'base:let-values ()
+       (,#'base:let-values ((() ,step)) (,#'base:if ,(loop-next #f) (app ,loop ,next) ,none))))
+  (define iteration `(,#'base:if ,loop-ready ,advance ,none))
+  (define by-block
+    `(,#'base:#%plain-lambda (remaining)
+       (,#'base:if (app ,#'base:pair? remaining)
+         (,#'base:let-values (((entry) (app ,#'unsafe-car remaining)))
+           (,#'base:let-values (((rest) (app ,#'unsafe-cdr remaining))) ,iteration)) ,none)))
+  (define by-slot
+    `(,#'base:#%plain-lambda (pos)
+       (,#'base:if (app ,#'unsafe-fx< pos length)
+         (,#'base:let-values (((group) (app ,#'unsafe-vector-ref vector pos))) ,iteration) ,none)))
+  (define walk (if margin? by-slot by-block))
+  (define call `(app (,#'base:letrec-values (((,loop) ,walk)) ,loop) ,(if margin? '(literal 0) 'blocks-list)))
+  (define input
+    (if margin?
+        `(,#'base:let-values (((vector length) ,(note-sequence 'raw))) (app ,#'base:void) ,call)
+        `(,#'base:let-values (((blocks-list) blocks)) ,(sequence-guard 'check-list 'blocks-list) ,call)))
+  (define fill `(,#'base:begin (,#'base:let-values () ,input) (app ,#'base:void)))
+  (define first (gensym 'first))
+  (define original (gensym 'original))
+  (define result (gensym 'result))
+  (define (select [size : Node] [read : Node])
+    `(,#'base:if (app ,#'unsafe-fx< ,first (app ,size ,original))
+       (app ,read ,original ,first) (app ,#'base:vector-ref ,original ,first)))
+  (define initial
+    `(,#'base:let-values (((,first) (literal 0)) ((,original) ,data))
+       (,#'base:if (app ,#'base:impersonator? ,original)
+         ,(select #'unsafe-vector-length #'unsafe-vector-ref)
+         ,(select #'unsafe-vector*-length #'unsafe-vector*-ref))))
+  (define (typed [name : Symbol])
+    `(() (,#'base:begin (signature (:-internal ,name (Vectorof (Listof marked-line)))) (app ,#'base:values))))
+  (define trim
+    `(,#'base:let-values ()
+       (,#'base:letrec-values (,(typed 'new-vs) ((,result) (app ,#'base:make-vector ,used ,initial)))
+         (app ,#'base:vector-copy! ,result (literal 1) ,data (literal 1) ,used) ,result)))
+  `(,#'base:let-values ()
+     (,#'base:let-values (((,capacity) (literal 0)))
+       (,#'base:letrec-values (,(typed 'vs) ((,data) (app ,#'base:vector)) ((,used) (literal 0)))
+         ,fill
+         (,#'base:if (app ,#'base:= ,used (app ,#'unsafe-vector-length ,data)) (,#'base:let-values () ,data) ,trim)))))
+
+(: note-sequence (-> Symbol Any))
+(define (note-sequence raw)
+  `(,#'base:let-values (((,raw) entries)) ,(sequence-guard 'check-vector raw)
+     (app ,#'base:values ,raw (app ,#'unsafe-vector-length ,raw))))
+
+;;; Check the last possible error in the order in which note lines become visible.
+(: note-at-heading (-> Any))
+(define (note-at-heading)
+  (define present (conjunction `(app ,#'base:pair? attached) `(app ,#'unsafe-car attached)))
+  (define found (disjunction 'prior-error (conjunction (note-member 'source-block 2) present)))
+  (define step
+    `(,#'base:let-values (((bad) (,#'base:let-values () ,found))) (app ,#'base:values bad)))
+  (define recur `(app scan next-error tail (app ,#'unsafe-fx+ (literal 1) index)))
+  (define ready `(,#'base:begin ,(conjunction loop-ready '(literal #t)) (literal #t)))
+  (define advance
+    `(,#'base:let-values ()
+       (,#'base:let-values (((next-error) ,step)) (,#'base:if ,(loop-next #t) ,recur next-error))))
+  (define iteration
+    `(,#'base:let-values (((source-block) (app ,#'unsafe-car list-arg)))
+       (,#'base:let-values (((tail) (app ,#'unsafe-cdr list-arg)))
+         (,#'base:let-values (((attached) (app ,#'unsafe-vector-ref slots index)))
+           (,#'base:if ,ready ,advance prior-error)))))
+  (define more (conjunction `(app ,#'base:pair? list-arg) `(app ,#'unsafe-fx< index count)))
+  (define loop
+    `(,#'base:#%plain-lambda (prior-error list-arg index)
+       (,#'base:let-values () (,#'base:if ,more ,iteration prior-error))))
+  `(,#'base:let-values (((initial) (,#'base:let-values (((seed) (literal #f))) seed)))
+     (,#'base:let-values (((all) blocks))
+       (,#'base:let-values (((slots count) ,(note-sequence 'source)))
+         ,(sequence-guard 'check-list 'all) (app ,#'base:void)
+         (app (,#'base:letrec-values (((scan) ,loop)) scan) initial all (literal 0))))))
+
+;;; The stable comparison uses the byte of each marked line, not the start of its own note.
+(: ordered-notes (-> Any))
+(define (ordered-notes)
+  (define lists (path->string (collection-file-path "list.rkt" "racket" "private")))
+  (define proc `(external ,lists ,(string->unreadable-symbol "sort7.1")))
+  (define known `(app ,#'base:variable-reference-constant? (,#'base:#%variable-reference ,proc)))
+  (define lookup `(app ,#'base:hash-ref by-source ,(note-member 'entry 0) (,#'base:#%plain-lambda () (literal ()))))
+  `(,#'base:let-values (((rows) ,lookup))
+     (,#'base:let-values (((items) (app ,#'base:reverse rows)))
+       (,#'base:let-values (((before) earlier?))
+         (,#'base:if ,known (app (external ,lists ,(string->unreadable-symbol "sort.1")) (literal #f) (literal #f) items before)
+                            (app ,proc items before))))))
+
+(: note-cap (-> Any))
+(define (note-cap)
+  `(,#'base:if side? ,(note-member 'grid 0) ,(note-member 'grid 1)))
+
+(: note-depth (-> Symbol Any))
+(define (note-depth row)
+  `(app ,#'unsafe-struct-ref ,(note-member row 1) (literal 5)))
+
+;;; The first parallel overflow takes precedence over a blocked margin note at the same source.
+(: note-summary (-> Node Any))
+(define (note-summary build)
+  (define (flatten [name : Symbol]) `(app ,#'kernel-apply ,#'base:append (app ,#'base:vector->list ,name)))
+  (define in-band `(,#'base:#%plain-lambda (row) (app ,#'unsafe-struct-ref (app mark row) (literal 4))))
+  (define ordinary `(,#'base:#%plain-lambda (ordinary) (app ,#'base:not (app in-band? ordinary))))
+  (define too-deep `(,#'base:#%plain-lambda (parallel) (app ,#'base:> ,(note-depth 'parallel) cap)))
+  (define blocked (disjunction `(app ,#'base:findf outside? ,(flatten 'margin)) (note-at-heading)))
+  (define problem (disjunction `(app ,#'base:findf ,too-deep band) blocked))
+  (define retain `(app ,#'base:filter ,ordinary group))
+  (define fields
+    `(((entries) ,(note-vector #f (ordered-notes)))
+      (() (,#'base:begin (signature (:-internal in-band? (marked-line -> Boolean))) (app ,#'base:values)))
+      ((in-band?) ,in-band)
+      ((band) (app ,#'base:filter in-band? ,(flatten 'entries)))
+      ((margin) ,(note-vector #t retain))
+      ((cap) ,(note-cap))
+      ((problem) ,problem)))
+  (define code
+    `(,#'base:if (app in-band? problem)
+       (,#'base:let-values () (literal "layout.line-does-not-fit"))
+       (,#'base:if side? (,#'base:let-values () (literal "layout.sidenote-does-not-fit"))
+                         (,#'base:let-values () (literal "layout.footnote-does-not-fit")))))
+  (define failure (page-error (note-member 'problem 0) 'code (note-member 'line 0) (note-member 'line 1)))
+  `(,#'base:let-values ()
+     (,#'base:let-values (((blocks) ,(note-member 'doc 1)))
+       (,#'base:letrec-values ,fields
+         (,#'base:if problem
+           (,#'base:let-values ()
+             (,#'base:let-values (((line) ,(note-member 'problem 1)))
+               (,#'base:let-values (((code) ,code)) ,failure)))
+           (,#'base:let-values () (app ,build margin band (app ,#'base:reverse reports))))))))
+
+;;; Register every accepted note once and propagate its original refusal before testing page capacity.
+(: page-note-loop (-> Node Void))
+(define (page-note-loop root)
+  (define-values (_type build _test) (request-record root 'note-plan #f '(margin band reports)))
+  (define (field [row : Symbol] [i : Natural])
+    `(app ,#'unsafe-struct-ref (app mark ,row) (literal ,i)))
+  (define compare `(app ,#'base:< ,(field 'left 2) ,(field 'right 2)))
+  (define wide `(app ,#'base:>= ,(field 'side 3) ,(note-member 'grid 2)))
+  (define depth `(app ,#'base:+ ,(note-depth 'side) (app (local note-gap) side) (literal 2)))
+  (define outside (disjunction wide `(app ,#'base:> ,depth ,(note-cap))))
+  (define fields
+    `((() (,#'base:begin (signature (:-internal by-source (HashTable String (Listof marked-line)))) (app ,#'base:values)))
+      ((by-source) (app ,#'base:make-hash))
+      ((side?) (app ,#'base:eq? ,(note-member 'grid 3) (literal vertical-rl)))
+      ((mark) (external ,page-composition marked-line-note))
+      (() (,#'base:begin (signature (:-internal earlier? (marked-line marked-line -> Boolean))) (app ,#'base:values)))
+      ((earlier?) (,#'base:#%plain-lambda (left right) ,compare))
+      (() (,#'base:begin (signature (:-internal outside? (marked-line -> Boolean))) (app ,#'base:values)))
+      ((outside?) (,#'base:#%plain-lambda (side) ,outside))))
+  (define lookup `(app ,#'base:hash-ref by-source target (,#'base:#%plain-lambda () (literal ()))))
+  (define marked `(app (external ,page-composition ,(string->unreadable-symbol "marked-line23.1")) key one note (literal 0)))
+  (define lines
+    (fold-items `(app ,#'unsafe-car answer) 'one '(kept) '(prior) `(app ,#'base:cons ,marked kept) #:list? #t))
+  (define diagnostic
+    `(app ,#'base:hasheq (literal block_id) key (literal diagnostic) (app (local diagnostic->json) report)))
+  (define messages
+    (fold-items `(app ,#'unsafe-cdr answer) 'report '(acc) '(reports) `(app ,#'base:cons ,diagnostic acc) #:list? #t))
+  (define step
+    `(,#'base:let-values ()
+       (,#'base:let-values (((target) ,(note-member 'note 1)))
+         (,#'base:let-values (((prior) ,lookup))
+           (app ,#'base:hash-set! by-source target ,lines)
+           (app register (app ,#'unsafe-cdr notes) ,messages)))))
+  (define present
+    `(,#'base:let-values ()
+       (,#'base:let-values (((note) (app ,#'unsafe-car notes)))
+         (,#'base:let-values (((block) ,(note-member 'note 0)))
+           (,#'base:let-values (((key) ,(note-member 'block 0)))
+             (,#'base:let-values (((answer) (app (local compose-paragraph) ,(note-member 'block 1))))
+               (,#'base:if (app ,page-refused? answer) ,(failed-paragraph 'answer 'key) ,step)))))))
+  (define loop
+    `(,#'base:#%plain-lambda (notes reports)
+       (,#'base:if (app ,#'base:null? notes) ,(note-summary build) ,present)))
+  (check root protocol-path (cdr (definition root 'prepare-notes))
+    `(,#'base:#%plain-lambda (doc grid)
+       (,#'base:letrec-values ,fields
+         (app (,#'base:letrec-values (((register) ,loop)) register) ,(note-member 'doc 2) (literal ()))))))
+
 ;;; Only the page continuation can evaluate the deferred helpers.
 ;;; The figure pass reads the original array before the first paragraph can be prepared.
 (: illustration-priority (-> Node Void))
@@ -3198,7 +3491,7 @@
   (define prepare
     `(,#'base:let-values ()
        (,#'base:letrec-values ,continuation
-         (app (,#'base:letrec-values (((prepare) (page-closure 2))) prepare) blocks (literal ())))))
+         (app (,#'base:letrec-values (((prepare) ,(page-admission root))) prepare) blocks (literal ())))))
   (define fallback (conjunction `(app ,#'base:pair? pictures) `(app ,#'unsafe-car pictures)))
   (define first
     (disjunction 'invalid (disjunction fallback '(app (local fail) (literal "missing illustration")))))
@@ -3244,6 +3537,7 @@
   (reply-fields root)
   (paragraph-output root)
   (illustration-priority root)
+  (page-note-loop root)
   (define resolve
     `(,#'base:#%plain-lambda (style) (app ,#'base:void (app (external "engines/racket/style.rkt" resolve-style) style))))
   (define read
