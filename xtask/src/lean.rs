@@ -6189,6 +6189,64 @@ mod tests {
     }
 
     #[test]
+    fn note_columns_require_a_positive_cell_and_room_for_the_first_separator() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/region/grid/footnotes.rs",
+                &[
+                    (
+                        "self.cell <= grid.line_extent",
+                        "self.cell < grid.line_extent",
+                    ),
+                    (
+                        "self.take(grid.size.block(), true)",
+                        "self.take(grid.size.block(), false)",
+                    ),
+                    (
+                        "if !cell.is_positive() || !depth.is_positive()",
+                        "if !cell.is_positive() && !depth.is_positive()",
+                    ),
+                    (
+                        "available.checked_sub(self.depth.half_rounded_up())",
+                        "available.checked_sub(self.depth)",
+                    ),
+                    (
+                        "remaining.checked_sub(block_extent(2))",
+                        "remaining.checked_sub(block_extent(1))",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/axis.rs",
+                &[
+                    ("self.units < 0\n    }", "self.units <= 0\n    }"),
+                    (
+                        "Self::from_units(half.saturating_add(remainder))",
+                        "Self::from_units(half.saturating_sub(remainder))",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/model.rs",
+                &[
+                    (
+                        "pub const fn block(self) -> BlockExtent {\n        self.block",
+                        "pub const fn block(self) -> BlockExtent {\n        BlockExtent::from_units(1)",
+                    ),
+                    (
+                        "!inline.is_positive() || !block.is_positive()",
+                        "!inline.is_positive() && !block.is_positive()",
+                    ),
+                    (
+                        "BlockExtent::from_units(size),",
+                        "BlockExtent::from_units(1),",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn note_rows_keep_body_order_byte_order_and_ties_in_both_areas() {
         wire_rejects(&[
             (
