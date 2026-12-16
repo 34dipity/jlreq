@@ -11,6 +11,10 @@ use crate::axis::{BlockExtent, BlockOffset};
 use crate::model::{InputError, InputErrorCode};
 use alloc::vec::Vec;
 
+mod area;
+
+pub use area::{ParallelNoteArea, ParallelNoteEdge};
+
 #[cfg(kani)]
 mod kani_laws;
 

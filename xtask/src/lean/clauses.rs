@@ -210,6 +210,23 @@ fn figure_75(en: &str, ja: &str) -> bool {
         }) && en.contains("do not carry over the one em space") && ja.contains("天付きとする")
 }
 
+fn parallel_method(model: &str) -> Option<&'static str> {
+    Some(match model {
+        "parallelMeasure" | "parallelGap" => "new",
+        "parallelSpacing" => "with_gaps",
+        "parallelReservation" => "reservation",
+        "parallelCount" | "parallelShifts" => "fill_page",
+        "parallelTarget" => "goal",
+        "parallelStart" => "align",
+        "parallelLeaves" => "spread_pages",
+        "parallelCut" => "spread_cut",
+        "parallelLeafTarget" => "on_leaf",
+        "parallelRequired" => "required_prefix",
+        "parallelSplit" => "spread",
+        _ => return None,
+    })
+}
+
 fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
     Some(match model {
         "pairInset" => "separate",
@@ -253,14 +270,6 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "admitNote" => "note_room",
         "bodyLimit" => "bottom",
         "notePrefix" => "fill",
-        "parallelCount" | "parallelShifts" => "fill_page",
-        "parallelTarget" => "goal",
-        "parallelStart" => "align",
-        "parallelLeaves" => "spread_pages",
-        "parallelCut" => "spread_cut",
-        "parallelLeafTarget" => "on_leaf",
-        "parallelRequired" => "required_prefix",
-        "parallelSplit" => "spread",
         "sideBand" if theorem == "Jlreq.PageGrid.sidenote_progress" => "finish_sidenotes",
         "sideBand" => "release_sidenotes",
         "sideOverflow" => "side_overflow",
@@ -286,7 +295,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "headingFits" => "fits",
         "dimensions" => "dimensions",
         "span" | "checkedSpan" => "grid_span",
-        _ => return None,
+        _ => return parallel_method(model),
     })
 }
 
@@ -1488,6 +1497,40 @@ fn section_sidenote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn parallel_area_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.parallel_measure", "parallelMeasure"),
+        ("Jlreq.PageGrid.parallel_gap", "parallelGap"),
+        ("Jlreq.PageGrid.parallel_spacing", "parallelSpacing"),
+        ("Jlreq.PageGrid.parallel_default", "parallelReservation"),
+        ("Jlreq.PageGrid.parallel_clearance", "parallelReservation"),
+    ] {
+        require("4.2.7", name, model, |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    ("one or two levels smaller", "1段階又は2段階小さくする"),
+                    (
+                        "an integer based multiple of the character size of notes",
+                        "注の文字サイズの整数倍にする",
+                    ),
+                    ("basically a half em", "文字サイズの二分が基準である"),
+                    ("one third em", "文字サイズの三分くらい"),
+                    (
+                        "around double the em character size of the main text",
+                        "基本版面の本文部分の文字サイズの2倍くらい",
+                    ),
+                    (
+                        "the line gap within the parallel-note itself",
+                        "指定がないときは並列注の行間の大きさ",
+                    ),
+                ],
+            )
+        });
+    }
+}
+
 fn parallel_note_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for (name, model) in [
         ("Jlreq.PageGrid.parallel_leaves", "parallelLeaves"),
@@ -2138,6 +2181,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     dividable_table_rules(&mut require);
     endnote_rules(&mut require);
     sidenote_rules(&mut require);
+    parallel_area_rules(&mut require);
     parallel_note_rules(&mut require);
     footnote_rules(&mut require);
     heading_rules(&mut require);

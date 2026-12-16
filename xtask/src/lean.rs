@@ -7092,11 +7092,8 @@ mod tests {
                 "ParallelNoteEdge::Head | ParallelNoteEdge::Foot",
                 "ParallelNoteEdge::Head | ParallelNoteEdge::ForeEdge",
             ),
-            (
-                area,
-                "self.writing_mode() != WritingMode::VerticalRl",
-                "self.writing_mode() == WritingMode::VerticalRl",
-            ),
+            (area, "if !self.vertical() {", "if self.vertical() {"),
+            (area, "if self.vertical() {", "if !self.vertical() {"),
             (
                 MODEL,
                 "if cell < body ∧ total ≤ limit",

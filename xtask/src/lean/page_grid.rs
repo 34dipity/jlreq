@@ -17,6 +17,8 @@ const REGION: &str = "crates/jlreq-core/src/region.rs";
 const CURSOR: &str = "crates/jlreq-core/src/region/grid/cursor.rs";
 const ELEMENTS: &str = "crates/jlreq-core/src/region/grid/cursor/elements.rs";
 const TABLE: &str = "crates/jlreq-core/src/region/grid/cursor/table.rs";
+const NOTE_LINES: &str = "crates/jlreq-core/src/region/grid/parallel.rs";
+const NOTE_AREA: &str = "crates/jlreq-core/src/region/grid/parallel/area.rs";
 const MARGINS: &str = "crates/jlreq-core/src/region/grid/labels.rs";
 const FIGURE: &str = "crates/jlreq-core/src/region/grid/illustration.rs";
 const FOOTNOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
@@ -54,6 +56,7 @@ fn page_modules(tree: &Tree) -> Result<(), Error> {
         (GRID, "illustration"),
         (GRID, "labels"),
         (GRID, "parallel"),
+        (NOTE_LINES, "area"),
         (GRID, "spanning"),
     ] {
         smt::core_module_link(required(tree, file)?, module)
@@ -115,6 +118,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         required(tree, "crates/jlreq/src/engine/preparation.rs")?,
         SCALE,
     )?;
+    parallel_area(tree)?;
     parallel_notes(tree)?;
     interlinear_marks(tree)?;
     spanning_column(tree)?;
@@ -122,8 +126,185 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     page_coordinates(tree, edge)
 }
 
+fn parallel_area(tree: &Tree) -> Result<(), Error> {
+    let source = required(tree, NOTE_AREA)?;
+    for (guard, test) in [(">=", "<"), (">", "≤")] {
+        if primitives(source, &NOTE_BAND.replace("GUARD", guard)).is_ok() {
+            let model = BAND_TERMS.replace("GUARD", test);
+            return definitions(tree, MODEL, "PageGrid", &model);
+        }
+    }
+    Err(Error::Unsupported("parallel note dimensions"))
+}
+
+const BAND_TERMS: &str = r"def parallelMeasure (limit cell characters : Nat) : Option Nat :=
+  if 0 < cell ∧ 0 < characters ∧ cell * characters ≤ limit then some (cell * characters)
+  else none
+
+def parallelGap (noteCell : Nat) : Nat :=
+  (noteCell + 1) / 2
+
+def parallelSpacing (line : Nat) (between : Option Nat) : Nat :=
+  between.getD line
+
+def parallelReservation (limit body cell measure : Nat) (clearance : Option Nat) : Option Nat :=
+  let total := measure + clearance.getD (body + body)
+  if cell GUARD body ∧ total ≤ limit then some total else none";
+
+const NOTE_BAND: &str = r#"use crate::axis::{BlockExtent, InlineExtent};
+use crate::model::{InputError, InputErrorCode, Size, WritingMode};
+
+#[cfg(kani)]
+mod kani_laws;
+
+const fn invalid_area() -> InputError {
+    InputError::new(
+        InputErrorCode::InvalidSize,
+        None,
+        "parallel notes need positive cells and counts, nonnegative gaps and a compatible edge",
+    )
+}
+
+/// Edge of the text area occupied by parallel notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ParallelNoteEdge {
+    /// Above the vertical text.
+    Head,
+    /// Below the vertical text.
+    Foot,
+    /// To the right of the horizontal text on both pages.
+    Right,
+    /// Beside the horizontal text, away from the binding.
+    ForeEdge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ParallelNoteArea {
+    edge: ParallelNoteEdge,
+    cell: i32,
+    line_extent: InlineExtent,
+    line_gap: BlockExtent,
+    note_gap: BlockExtent,
+    clearance: Option<InlineExtent>,
+    spread: bool,
+}
+
+impl ParallelNoteArea {
+    pub fn new(edge: ParallelNoteEdge, cell: i32, characters: i32) -> Result<Self, InputError> {
+        let size = Size::square(cell)?;
+        let line_extent = size
+            .inline()
+            .grid_span(characters, InlineExtent::zero())
+            .ok_or_else(invalid_area)?;
+        let line_gap = size.block().half_rounded_up();
+        Ok(Self {
+            edge,
+            cell,
+            line_extent,
+            line_gap,
+            note_gap: line_gap,
+            clearance: None,
+            spread: false,
+        })
+    }
+
+    pub fn with_gaps(
+        self,
+        line_gap: BlockExtent,
+        note_gap: Option<BlockExtent>,
+    ) -> Result<Self, InputError> {
+        let note_gap = note_gap.unwrap_or(line_gap);
+        if line_gap.is_negative() || note_gap.is_negative() {
+            return Err(invalid_area());
+        }
+        Ok(Self {
+            line_gap,
+            note_gap,
+            ..self
+        })
+    }
+
+    pub const fn with_clearance(mut self, clearance: InlineExtent) -> Result<Self, InputError> {
+        if clearance.is_negative() {
+            return Err(invalid_area());
+        }
+        self.clearance = Some(clearance);
+        Ok(self)
+    }
+
+    pub const fn by_spread(mut self) -> Result<Self, InputError> {
+        if !self.vertical() {
+            return Err(invalid_area());
+        }
+        self.spread = true;
+        Ok(self)
+    }
+
+    #[must_use]
+    pub const fn edge(self) -> ParallelNoteEdge {
+        self.edge
+    }
+
+    #[must_use]
+    pub const fn writing_mode(self) -> WritingMode {
+        if self.vertical() {
+            WritingMode::VerticalRl
+        } else {
+            WritingMode::HorizontalTb
+        }
+    }
+
+    const fn vertical(self) -> bool {
+        matches!(
+            self.edge,
+            ParallelNoteEdge::Head | ParallelNoteEdge::Foot
+        )
+    }
+
+    #[must_use]
+    pub const fn uses_spread(self) -> bool {
+        self.spread
+    }
+
+    #[must_use]
+    pub const fn cell(self) -> i32 {
+        self.cell
+    }
+
+    #[must_use]
+    pub const fn line_extent(self) -> InlineExtent {
+        self.line_extent
+    }
+
+    #[must_use]
+    pub const fn line_gap(self) -> BlockExtent {
+        self.line_gap
+    }
+
+    #[must_use]
+    pub const fn note_gap(self) -> BlockExtent {
+        self.note_gap
+    }
+
+    #[must_use]
+    pub fn reservation(self, body: i32) -> Option<InlineExtent> {
+        if self.cell GUARD body {
+            return None;
+        }
+        let gap = match self.clearance {
+            Some(gap) => gap,
+            None => {
+                let body = crate::axis::inline_extent(body);
+                body.checked_add(body)?
+            },
+        };
+        self.line_extent.checked_add(gap)
+    }
+}"#;
+
 fn parallel_notes(tree: &Tree) -> Result<(), Error> {
-    let source = required(tree, "crates/jlreq-core/src/region/grid/parallel.rs")?;
+    let source = required(tree, NOTE_LINES)?;
     for (guard, same) in [("==", "="), ("!=", "≠")] {
         let grammar = PARALLEL_LINES.replace("SAME_PAGE", guard);
         for lower in ["max", "min"] {
@@ -212,6 +393,10 @@ const PARALLEL_LINES: &str = r#"use super::PageGrid;
 use crate::axis::{BlockExtent, BlockOffset};
 use crate::model::{InputError, InputErrorCode};
 use alloc::vec::Vec;
+
+mod area;
+
+pub use area::{ParallelNoteArea, ParallelNoteEdge};
 
 #[cfg(kani)]
 mod kani_laws;

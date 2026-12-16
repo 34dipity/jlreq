@@ -3129,6 +3129,66 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.parallel_measure"
+module = "Jlreq.PageGrid"
+statement = "(limit cell characters width : Nat) : parallelMeasure limit cell characters = some width ↔ 0 < cell ∧ 0 < characters ∧ width = cell * characters ∧ width ≤ limit"
+type = "∀ (limit cell characters width : Nat), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.parallelMeasure limit cell characters) (@Option.some.{0} Nat width)) (And (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) cell) (And (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) characters) (And (@Eq.{1} Nat width (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) cell characters)) (@LE.le.{0} Nat instLENat width limit))))"
+model = "Jlreq.PageGrid.parallelMeasure"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_measure_witness"
+rust = "new"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_gap"
+module = "Jlreq.PageGrid"
+statement = "(cell candidate : Nat) : cell ≤ 2 * parallelGap cell ∧ (cell ≤ 2 * candidate ↔ parallelGap cell ≤ candidate)"
+type = "∀ (cell candidate : Nat), And (@LE.le.{0} Nat instLENat cell (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (Jlreq.PageGrid.parallelGap cell))) (Iff (@LE.le.{0} Nat instLENat cell (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) candidate)) (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.parallelGap cell) candidate))"
+model = "Jlreq.PageGrid.parallelGap"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_gap_witness"
+rust = "new"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_spacing"
+module = "Jlreq.PageGrid"
+statement = "(line gap : Nat) : parallelSpacing line none = line ∧ parallelSpacing line (some gap) = gap"
+type = "∀ (line gap : Nat), And (@Eq.{1} Nat (Jlreq.PageGrid.parallelSpacing line (@Option.none.{0} Nat)) line) (@Eq.{1} Nat (Jlreq.PageGrid.parallelSpacing line (@Option.some.{0} Nat gap)) gap)"
+model = "Jlreq.PageGrid.parallelSpacing"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_spacing_witness"
+rust = "with_gaps"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_default"
+module = "Jlreq.PageGrid"
+statement = "(limit body cell measure width : Nat) : parallelReservation limit body cell measure none = some width ↔ cell < body ∧ width = measure + 2 * body ∧ width ≤ limit"
+type = "∀ (limit body cell measure width : Nat), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.parallelReservation limit body cell measure (@Option.none.{0} Nat)) (@Option.some.{0} Nat width)) (And (@LT.lt.{0} Nat instLTNat cell body) (And (@Eq.{1} Nat width (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) measure (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) body))) (@LE.le.{0} Nat instLENat width limit)))"
+model = "Jlreq.PageGrid.parallelReservation"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_default_witness"
+rust = "reservation"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_clearance"
+module = "Jlreq.PageGrid"
+statement = "(limit body cell measure gap width : Nat) : parallelReservation limit body cell measure (some gap) = some width ↔ cell < body ∧ width = measure + gap ∧ width ≤ limit"
+type = "∀ (limit body cell measure gap width : Nat), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.parallelReservation limit body cell measure (@Option.some.{0} Nat gap)) (@Option.some.{0} Nat width)) (And (@LT.lt.{0} Nat instLTNat cell body) (And (@Eq.{1} Nat width (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) measure gap)) (@LE.le.{0} Nat instLENat width limit)))"
+model = "Jlreq.PageGrid.parallelReservation"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_clearance_witness"
+rust = "reservation"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.PageGrid.sidenote_column"
 module = "Jlreq.PageGrid"
 statement = "(limit cols mark dest : Nat) (h : 0 < cols) : sideColumn limit cols mark = some dest ↔ dest ≤ limit ∧ dest % cols = cols - 1 ∧ (dest / cols) % 2 = 0 ∧ mark / cols ≤ dest / cols ∧ dest / cols ≤ mark / cols + 1"

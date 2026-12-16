@@ -180,6 +180,13 @@ rule = "4.4.6"
 names = 2
 
 [[site]]
+file = "crates/jlreq-core/src/region/grid/parallel/area.rs"
+item = "ParallelNoteArea::writing_mode"
+kind = "mapping"
+rule = "4.2.7"
+names = 2
+
+[[site]]
 file = "crates/jlreq-core/src/region/grid/labels.rs"
 item = "PageGrid::label_positions"
 kind = "mapping"

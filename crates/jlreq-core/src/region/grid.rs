@@ -23,7 +23,7 @@ pub use cursor::{
 pub use footnotes::{FootnoteLine, FootnotePlacement};
 pub use illustration::{IllustratedRow, Illustration, IllustrationPosition};
 pub use labels::{LabelPosition, PageLabelPositions, PageLabels};
-pub use parallel::ParallelNoteLine;
+pub use parallel::{ParallelNoteArea, ParallelNoteEdge, ParallelNoteLine};
 pub use spanning::SpanningHeading;
 
 #[cfg(kani)]

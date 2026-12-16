@@ -2859,4 +2859,83 @@ private theorem parallel_spread_witness :
        cut - 0 + (0 - cut) ≤ 1 - 0 + (0 - 1)) :=
   parallel_spread 10 0 1 [(3,6),(1,5)] (by decide) (by decide) (by decide)
 
+/-- Count whole cells with no letter spacing or trailing gap. -/
+def parallelMeasure (limit cell characters : Nat) : Option Nat :=
+  if 0 < cell ∧ 0 < characters ∧ cell * characters ≤ limit then some (cell * characters)
+  else none
+
+/-- Short lines and long lines use the same integral measure. -/
+theorem parallel_measure (limit cell characters width : Nat) :
+    parallelMeasure limit cell characters = some width ↔
+      0 < cell ∧ 0 < characters ∧ width = cell * characters ∧ width ≤ limit := by
+  unfold parallelMeasure
+  split <;> simp <;> omega
+
+/-- Twenty-five cells remain possible beyond the usual range. -/
+private theorem parallel_measure_witness :
+    parallelMeasure 200 8 25 = some 200 ↔
+      0 < 8 ∧ 0 < 25 ∧ 200 = 8 * 25 ∧ 200 ≤ 200 :=
+  parallel_measure 200 8 25 200
+
+/-- Round an odd half cell up to the next coordinate. -/
+def parallelGap (noteCell : Nat) : Nat :=
+  (noteCell + 1) / 2
+
+/-- The default gap is the smallest whole unit count that covers half a cell. -/
+theorem parallel_gap (cell candidate : Nat) :
+    cell ≤ 2 * parallelGap cell ∧
+    (cell ≤ 2 * candidate ↔ parallelGap cell ≤ candidate) := by
+  unfold parallelGap
+  omega
+
+/-- Three units cannot cover half of a seven-unit cell. -/
+private theorem parallel_gap_witness :
+    7 ≤ 2 * parallelGap 7 ∧ (7 ≤ 2 * 3 ↔ parallelGap 7 ≤ 3) :=
+  parallel_gap 7 3
+
+/-- An explicit space between notes replaces the current line gap. -/
+def parallelSpacing (line : Nat) (between : Option Nat) : Nat :=
+  between.getD line
+
+/-- A change of line gap affects the fallback even for dense notes. -/
+theorem parallel_spacing (line gap : Nat) :
+    parallelSpacing line none = line ∧ parallelSpacing line (some gap) = gap := by
+  exact ⟨rfl,rfl⟩
+
+/-- A two-unit line gap and a five-unit space between notes. -/
+private theorem parallel_spacing_witness :
+    parallelSpacing 2 none = 2 ∧ parallelSpacing 2 (some 5) = 5 :=
+  parallel_spacing 2 5
+
+/-- The clearance uses body ems unless the caller supplies the distance. -/
+def parallelReservation (limit body cell measure : Nat) (clearance : Option Nat) : Option Nat :=
+  let total := measure + clearance.getD (body + body)
+  if cell < body ∧ total ≤ limit then some total else none
+
+/-- A band with the recommended clearance consumes two body ems beyond its measure. -/
+theorem parallel_default (limit body cell measure width : Nat) :
+    parallelReservation limit body cell measure none = some width ↔
+      cell < body ∧ width = measure + 2 * body ∧ width ≤ limit := by
+  simp only [parallelReservation,Option.getD]
+  split <;> simp <;> omega
+
+/-- Fifteen seven-unit cells and two nine-unit body cells. -/
+private theorem parallel_default_witness :
+    parallelReservation 123 9 7 105 none = some 123 ↔
+      7 < 9 ∧ 123 = 105 + 2 * 9 ∧ 123 ≤ 123 :=
+  parallel_default 123 9 7 105 123
+
+/-- Explicit clearance does not require twice the body cell to fit. -/
+theorem parallel_clearance (limit body cell measure gap width : Nat) :
+    parallelReservation limit body cell measure (some gap) = some width ↔
+      cell < body ∧ width = measure + gap ∧ width ≤ limit := by
+  simp only [parallelReservation,Option.getD]
+  split <;> simp <;> omega
+
+/-- A one-cell area can use a zero clearance. -/
+private theorem parallel_clearance_witness :
+    parallelReservation 9 9 7 7 (some 0) = some 7 ↔
+      7 < 9 ∧ 7 = 7 + 0 ∧ 7 ≤ 9 :=
+  parallel_clearance 9 9 7 7 0 7
+
 end Jlreq.PageGrid
