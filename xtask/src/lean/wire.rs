@@ -35,6 +35,7 @@ const TABLE_ADMISSION: &str = "proofs/lean/Jlreq/Wire/TableAdmission.lean";
 const PAGE_FAILURE: &str = "proofs/lean/Jlreq/Wire/PageFailure.lean";
 const HEADING_PAIR: &str = "proofs/lean/Jlreq/Wire/HeadingPair.lean";
 const TABLE_FAILURE: &str = "proofs/lean/Jlreq/Wire/TableFailure.lean";
+const LINE_ADDRESSES: &str = "proofs/lean/Jlreq/Wire/LineAddresses.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -176,6 +177,33 @@ const fn note_bindings() -> &'static [(&'static str, &'static str)] {
         ("registration_calls", "run_stream"),
         ("registration_run", "run_stream"),
         ("registration_pairs", "run_stream"),
+    ]
+}
+
+const fn line_addresses_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("candidate_bytes", "prepare_candidates"),
+        ("reachable_bytes", "prepare_candidates"),
+        ("address_bytes", "prepare_candidates"),
+        ("reachable_lookup", "page_search"),
+        ("candidate_item", "prepare_indexes"),
+        ("item_bytes", "prepare_indexes"),
+        ("visible_byte", "prepare_candidates"),
+        ("position_index", "candidate_line"),
+        ("line_byte", "candidate_line"),
+        ("line_index", "candidate_line"),
+        ("line_address", "page_search"),
+        ("line_visits", "page_search"),
+        ("reached_bytes", "page_failure"),
+        ("reached_indices", "page_failure"),
+        ("line_attempt", "attach_tables"),
+        ("byte_history", "page_failure"),
+        ("indexed_failures", "failed_table"),
+        ("attempt_index", "attach_tables"),
+        ("index_history", "page_search"),
+        ("history_fits", "prepare_candidates"),
+        ("native_history", "page_search"),
+        ("indexed_stop", "page_failure"),
     ]
 }
 
@@ -843,6 +871,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(attachment_bindings())
         .chain(layout_bindings())
         .chain(note_bindings())
+        .chain(line_addresses_bindings())
         .chain(table_failure_bindings())
         .chain(heading_pair_bindings())
         .chain(page_result_bindings())
@@ -10593,6 +10622,135 @@ fn table_failure(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, TABLE_FAILURE, "Wire")?.check(TABLE_FAILURE_CHECKS)
 }
 
+const LINE_ADDRESSES_CHECKS: &str = r"def candidateBytes (stated : List Nat) (inside : Nat → Bool) : List Nat :=
+  0 :: (stated.filter fun offset => !inside offset)
+
+def ocamlBytes (input : AddressInput) : List Nat :=
+  0 :: sortedOffsets ((input.written.filter fun offset => !input.inside offset) ++ input.tabs)
+
+def reachableBytes (stop : Nat) (candidates : List Nat) : List Nat :=
+  if stop = 0 then [0] else candidates
+
+def itemBytes (items : List (Nat × Nat)) (stop : Nat) : List Nat :=
+  (items.map Prod.fst) ++ [stop]
+
+def addressBytes (reader : SavedReader) (input : AddressInput) : List Nat :=
+  match reader with
+  | .rust => reachableBytes input.stop (candidateBytes (sortedOffsets (input.written ++ input.tabs)) input.inside)
+  | .ocaml => reachableBytes input.stop (ocamlBytes input)
+  | .racket => itemBytes input.items input.stop
+  | .haskell | .spec => List.range (input.stop + 1)
+
+def addressInputValid (input : AddressInput) : Prop :=
+  let all := input.written ++ input.tabs
+  all.Nodup ∧ input.stop ∈ input.written ∧ input.inside input.stop = false ∧
+    (∀ offset ∈ input.tabs, input.inside offset = false) ∧
+    (∀ offset ∈ all, offset = 0 → input.stop = 0) ∧
+    (∀ offset ∈ all, input.inside offset = false → offset ∈ 0 :: input.items.map Prod.snd) ∧
+    clusterCoverage input.boundaries input.stop 0 input.items = true
+
+def addressExample : AddressInput :=
+  ⟨12,[3,6,12],[9],fun k => k == 3,[0,3,6,8,9,12],[(0,6),(6,8),(8,9),(9,12)]⟩
+
+def orderedBytes (points : List Nat) : Prop :=
+  points[0]? = some 0 ∧ points.Pairwise (· < ·)
+
+def lineByte (points : LinePoints) (paragraph index : Nat) : Nat :=
+  (points paragraph)[index]?.getD 0
+
+def lineAddress (points : LinePoints) (point : PageAddress) : PageAddress :=
+  (point.1,lineByte points point.1 point.2)
+
+def positionIndex (points : LinePoints) (point : PageAddress) : PageAddress :=
+  (point.1,(points point.1).idxOf point.2)
+
+def inParagraph (points : LinePoints) (point : PageAddress) : Prop :=
+  point.2 < (points point.1).length
+
+def lineVisits (points : LinePoints) (visits : List PageAddress) : List PageAddress :=
+  visits.map (lineAddress points)
+
+def lineAttempt (points : LinePoints) (paragraph : Nat) (attempt : TableAttempt) : TableAttempt :=
+  ⟨(lineByte points paragraph attempt.start),lineByte points paragraph attempt.finish,attempt.entry⟩
+
+def byteHistory {job : PageJob} (history : IndexedHistory job) : TableHistory job.blocks job.assets.tables :=
+  ⟨lineVisits history.points history.visits,by
+    intro point member
+    rw [line_visits _ history.ordered] at member
+    obtain ⟨position,visited,rfl⟩ := List.mem_map.mp member
+    exact (history.bounded position visited).1,
+    fun i => (history.attempts i).map (lineAttempt history.points i),by
+    intro paragraph attempt used
+    obtain ⟨item,present,rfl⟩ := List.mem_map.mp used
+    obtain ⟨reached,_,released⟩ := history.valid _ item present
+    rw [line_visits _ history.ordered]
+    exact ⟨List.mem_map_of_mem (f := lineAddress history.points) reached,released⟩⟩
+
+def indexedStops : IndexedHistory failureJob :=
+  ⟨fun _ => [0,3,6],by intro; unfold orderedBytes; decide,[],by simp [failureJob,inParagraph],
+    fun i => if i = 0 then [⟨0,2,tiedAttempts[0].entry⟩,⟨0,1,tiedAttempts[1].entry⟩] else [],by
+      intro paragraph attempt present
+      split at present
+      · rename_i eq
+        subst paragraph
+        simp only [List.mem_cons,List.not_mem_nil,or_false] at present
+        rcases present with rfl | rfl
+        · exact ⟨List.mem_cons_self,by unfold inParagraph; decide,List.mem_filter.mpr ⟨List.getElem_mem _,rfl⟩⟩
+        · exact ⟨List.mem_cons_self,by unfold inParagraph; decide,List.mem_filter.mpr ⟨List.getElem_mem _,rfl⟩⟩
+      · contradiction⟩
+
+def historyFits (points : LinePoints) {job : PageJob} (log : TableHistory job.blocks job.assets.tables) : Prop :=
+  (∀ p ∈ (0,0) :: log.visits, p.2 ∈ points p.1) ∧
+    (∀ i, ∀ item ∈ log.attempts i, item.finish ∈ points i)
+
+def attemptIndex (points : LinePoints) (paragraph : Nat) (item : TableAttempt) : TableAttempt :=
+  ⟨(points paragraph).idxOf item.start,(points paragraph).idxOf item.finish,item.entry⟩
+
+def indexHistory (job : PageJob) (points : LinePoints) (ordered : ∀ p, orderedBytes (points p))
+    (history : TableHistory job.blocks job.assets.tables)
+    (fits : historyFits (job := job) points history) : IndexedHistory job :=
+  match history with
+  | ⟨visits,bounded,attempts,valid⟩ =>
+    ⟨points,ordered,visits.map (positionIndex points),by
+      intro p present
+      have list : (0,0) :: visits.map (positionIndex points) =
+          ((0,0) :: visits).map (positionIndex points) := by rw [List.map_cons,origin_index _ ordered]
+      rw [list] at present
+      obtain ⟨a,used,rfl⟩ := List.mem_map.mp present
+      exact ⟨bounded a used,(position_index points a (fits.1 _ used)).1⟩,
+      fun i => (attempts i).map (attemptIndex points i),by
+        intro i attempt member
+        obtain ⟨a,used,rfl⟩ := List.mem_map.mp member
+        obtain ⟨visited,released⟩ := valid _ _ used
+        have start : a.start ∈ points i := fits.1 _ visited
+        have finish : a.finish ∈ points i := fits.2 _ _ used
+        refine ⟨?_,List.idxOf_lt_length_of_mem finish,?_⟩
+        · have seen := List.mem_map_of_mem (f := positionIndex points) visited
+          rw [List.map_cons,origin_index _ ordered] at seen
+          exact seen
+        · rw [attempt_index _ _ _ start finish]
+          exact released⟩
+
+def paragraphPoints (reader : SavedReader) (inputs : Nat → AddressInput) : LinePoints :=
+  fun i => addressBytes reader (inputs i)
+
+def tiedInput : AddressInput :=
+  ⟨6,[6,3],[],fun _ => false,[0,3,6],[(0,3),(3,6)]⟩
+
+def nativeHistory (reader : SavedReader) (inputs : Nat → AddressInput)
+    (valid : ∀ i, addressInputValid (inputs i)) (job : PageJob)
+    (history : TableHistory job.blocks job.assets.tables)
+    (available : historyFits (job := job) (paragraphPoints .rust inputs) history) : IndexedHistory job :=
+  indexHistory job (paragraphPoints reader inputs) (fun i => address_bytes reader _ (valid i)) history
+    (history_fits reader inputs valid job history available)
+
+def lastVisit (reader : SavedReader) {job : PageJob} (history : IndexedHistory job) : PageAddress :=
+  lineAddress history.points (reachedPage reader history.visits)";
+
+fn line_addresses(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, LINE_ADDRESSES, "Wire")?.check(LINE_ADDRESSES_CHECKS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -10644,7 +10802,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     table_admission(tree)?;
     page_failure(tree)?;
     heading_pair(tree)?;
-    table_failure(tree)
+    table_failure(tree)?;
+    line_addresses(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

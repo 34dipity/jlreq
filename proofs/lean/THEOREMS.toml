@@ -11277,6 +11277,270 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.candidate_bytes"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(input : AddressInput) (valid : addressInputValid input) : candidateBytes (sortedOffsets (input.written ++ input.tabs)) input.inside = ocamlBytes input"
+type = "∀ (input : Jlreq.Wire.AddressInput) (valid : Jlreq.Wire.addressInputValid input), @Eq.{1} (List.{0} Nat) (Jlreq.Wire.candidateBytes (Jlreq.Wire.sortedOffsets (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) (Jlreq.Wire.AddressInput.written input) (Jlreq.Wire.AddressInput.tabs input))) (Jlreq.Wire.AddressInput.inside input)) (Jlreq.Wire.ocamlBytes input)"
+model = "Jlreq.Wire.candidateBytes"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.candidate_bytes_witness"
+rust = "prepare_candidates"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reachable_bytes"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(input : AddressInput) (valid : addressInputValid input) : addressBytes .rust input = addressBytes .ocaml input"
+type = "∀ (input : Jlreq.Wire.AddressInput) (valid : Jlreq.Wire.addressInputValid input), @Eq.{1} (List.{0} Nat) (Jlreq.Wire.addressBytes Jlreq.Wire.SavedReader.rust input) (Jlreq.Wire.addressBytes Jlreq.Wire.SavedReader.ocaml input)"
+model = "Jlreq.Wire.addressBytes"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reachable_bytes_witness"
+rust = "prepare_candidates"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.address_bytes"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(reader : SavedReader) (input : AddressInput) (valid : addressInputValid input) : orderedBytes (addressBytes reader input)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (input : Jlreq.Wire.AddressInput) (valid : Jlreq.Wire.addressInputValid input), Jlreq.Wire.orderedBytes (Jlreq.Wire.addressBytes reader input)"
+model = "Jlreq.Wire.addressBytes"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.address_bytes_witness"
+rust = "prepare_candidates"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reachable_lookup"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(stop index : Nat) (keys : List Nat) (ordered : keys[0]? = some 0) (used : index < (reachableBytes stop keys).length) : (reachableBytes stop keys)[index]? = keys[index]?"
+type = "∀ (stop index : Nat) (keys : List.{0} Nat) (ordered : @Eq.{1} (Option.{0} Nat) (@GetElem?.getElem?.{0, 0, 0} (List.{0} Nat) Nat Nat (fun (as : List.{0} Nat) (i : Nat) => @LT.lt.{0} Nat instLTNat i (@List.length.{0} Nat as)) (@List.instGetElem?NatLtLength.{0} Nat) keys (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@Option.some.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))) (used : @LT.lt.{0} Nat instLTNat index (@List.length.{0} Nat (Jlreq.Wire.reachableBytes stop keys))), @Eq.{1} (Option.{0} Nat) (@GetElem?.getElem?.{0, 0, 0} (List.{0} Nat) Nat Nat (fun (as : List.{0} Nat) (i : Nat) => @LT.lt.{0} Nat instLTNat i (@List.length.{0} Nat as)) (@List.instGetElem?NatLtLength.{0} Nat) (Jlreq.Wire.reachableBytes stop keys) index) (@GetElem?.getElem?.{0, 0, 0} (List.{0} Nat) Nat Nat (fun (as : List.{0} Nat) (i : Nat) => @LT.lt.{0} Nat instLTNat i (@List.length.{0} Nat as)) (@List.instGetElem?NatLtLength.{0} Nat) keys index)"
+model = "Jlreq.Wire.reachableBytes"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reachable_lookup_witness"
+rust = "page_search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.candidate_item"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(input : AddressInput) (valid : addressInputValid input) (byte : Nat) (present : byte ∈ addressBytes .rust input) : byte ∈ 0 :: input.items.map Prod.snd"
+type = "∀ (input : Jlreq.Wire.AddressInput) (valid : Jlreq.Wire.addressInputValid input) (byte : Nat) (present : @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (Jlreq.Wire.addressBytes Jlreq.Wire.SavedReader.rust input) byte), @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@List.map.{0, 0} (Prod.{0, 0} Nat Nat) Nat (@Prod.snd.{0, 0} Nat Nat) (Jlreq.Wire.AddressInput.items input))) byte"
+model = "Jlreq.Wire.addressBytes"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.candidate_item_witness"
+rust = "prepare_indexes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.item_bytes"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(input : AddressInput) (valid : addressInputValid input) (byte : Nat) (present : byte ∈ addressBytes .rust input) : (addressBytes .racket input)[measuredOrdinal input.items input.stop byte]? = some byte"
+type = "∀ (input : Jlreq.Wire.AddressInput) (valid : Jlreq.Wire.addressInputValid input) (byte : Nat) (present : @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (Jlreq.Wire.addressBytes Jlreq.Wire.SavedReader.rust input) byte), @Eq.{1} (Option.{0} Nat) (@GetElem?.getElem?.{0, 0, 0} (List.{0} Nat) Nat Nat (fun (as : List.{0} Nat) (i : Nat) => @LT.lt.{0} Nat instLTNat i (@List.length.{0} Nat as)) (@List.instGetElem?NatLtLength.{0} Nat) (Jlreq.Wire.addressBytes Jlreq.Wire.SavedReader.racket input) (Jlreq.Wire.measuredOrdinal (Jlreq.Wire.AddressInput.items input) (Jlreq.Wire.AddressInput.stop input) byte)) (@Option.some.{0} Nat byte)"
+model = "Jlreq.Wire.addressBytes"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.item_bytes_witness"
+rust = "prepare_indexes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.visible_byte"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(reader : SavedReader) (input : AddressInput) (valid : addressInputValid input) (byte : Nat) (present : byte ∈ addressBytes .rust input) : byte ∈ addressBytes reader input"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (input : Jlreq.Wire.AddressInput) (valid : Jlreq.Wire.addressInputValid input) (byte : Nat) (present : @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (Jlreq.Wire.addressBytes Jlreq.Wire.SavedReader.rust input) byte), @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (Jlreq.Wire.addressBytes reader input) byte"
+model = "Jlreq.Wire.addressBytes"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.visible_byte_witness"
+rust = "prepare_candidates"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.position_index"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(points : LinePoints) (point : PageAddress) (present : point.2 ∈ points point.1) : inParagraph points (positionIndex points point) ∧ lineAddress points (positionIndex points point) = point"
+type = "∀ (points : Jlreq.Wire.LinePoints) (point : Jlreq.Wire.PageAddress) (present : @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (points (@Prod.fst.{0, 0} Nat Nat point)) (@Prod.snd.{0, 0} Nat Nat point)), And (Jlreq.Wire.inParagraph points (Jlreq.Wire.positionIndex points point)) (@Eq.{1} Jlreq.Wire.PageAddress (Jlreq.Wire.lineAddress points (Jlreq.Wire.positionIndex points point)) point)"
+model = "Jlreq.Wire.positionIndex"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.position_index_witness"
+rust = "candidate_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_byte"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(points : LinePoints) (paragraph i j : Nat) (ordered : orderedBytes (points paragraph)) (hi : i < (points paragraph).length) (hj : j < (points paragraph).length) : lineByte points paragraph i < lineByte points paragraph j ↔ i < j"
+type = "∀ (points : Jlreq.Wire.LinePoints) (paragraph i j : Nat) (ordered : Jlreq.Wire.orderedBytes (points paragraph)) (hi : @LT.lt.{0} Nat instLTNat i (@List.length.{0} Nat (points paragraph))) (hj : @LT.lt.{0} Nat instLTNat j (@List.length.{0} Nat (points paragraph))), Iff (@LT.lt.{0} Nat instLTNat (Jlreq.Wire.lineByte points paragraph i) (Jlreq.Wire.lineByte points paragraph j)) (@LT.lt.{0} Nat instLTNat i j)"
+model = "Jlreq.Wire.lineByte"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_byte_witness"
+rust = "candidate_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_index"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(points : LinePoints) (point : PageAddress) (ordered : orderedBytes (points point.1)) (used : inParagraph points point) : positionIndex points (lineAddress points point) = point"
+type = "∀ (points : Jlreq.Wire.LinePoints) (point : Jlreq.Wire.PageAddress) (ordered : Jlreq.Wire.orderedBytes (points (@Prod.fst.{0, 0} Nat Nat point))) (used : Jlreq.Wire.inParagraph points point), @Eq.{1} Jlreq.Wire.PageAddress (Jlreq.Wire.positionIndex points (Jlreq.Wire.lineAddress points point)) point"
+model = "Jlreq.Wire.positionIndex"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_index_witness"
+rust = "candidate_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_address"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(points : LinePoints) (ordered : ∀ p, orderedBytes (points p)) (a b : PageAddress) (left : inParagraph points a) (right : inParagraph points b) : reachedBy (lineAddress points a) (lineAddress points b) ↔ reachedBy a b"
+type = "∀ (points : Jlreq.Wire.LinePoints) (ordered : ∀ (p : Nat), Jlreq.Wire.orderedBytes (points p)) (a b : Jlreq.Wire.PageAddress) (left : Jlreq.Wire.inParagraph points a) (right : Jlreq.Wire.inParagraph points b), Iff (Jlreq.Wire.reachedBy (Jlreq.Wire.lineAddress points a) (Jlreq.Wire.lineAddress points b)) (Jlreq.Wire.reachedBy a b)"
+model = "Jlreq.Wire.lineAddress"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_address_witness"
+rust = "page_search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_visits"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(points : LinePoints) (ordered : ∀ p, orderedBytes (points p)) (visits : List PageAddress) : (0,0) :: lineVisits points visits = ((0,0) :: visits).map (lineAddress points)"
+type = "∀ (points : Jlreq.Wire.LinePoints) (ordered : ∀ (p : Nat), Jlreq.Wire.orderedBytes (points p)) (visits : List.{0} Jlreq.Wire.PageAddress), @Eq.{1} (List.{0} (Prod.{0, 0} Nat Nat)) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (Jlreq.Wire.lineVisits points visits)) (@List.map.{0, 0} Jlreq.Wire.PageAddress Jlreq.Wire.PageAddress (Jlreq.Wire.lineAddress points) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) visits))"
+model = "Jlreq.Wire.lineVisits"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_visits_witness"
+rust = "page_search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reached_bytes"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(reader : SavedReader) (points : LinePoints) (ordered : ∀ p, orderedBytes (points p)) (visits : List PageAddress) (valid : ∀ p ∈ (0,0) :: visits, inParagraph points p) : lineAddress points (reachedPage reader visits) = reachedPage .spec (lineVisits points visits)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (points : Jlreq.Wire.LinePoints) (ordered : ∀ (p : Nat), Jlreq.Wire.orderedBytes (points p)) (visits : List.{0} Jlreq.Wire.PageAddress) (valid : ∀ (p : Prod.{0, 0} Nat Nat), @Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) visits) p → Jlreq.Wire.inParagraph points p), @Eq.{1} Jlreq.Wire.PageAddress (Jlreq.Wire.lineAddress points (Jlreq.Wire.reachedPage reader visits)) (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (Jlreq.Wire.lineVisits points visits))"
+model = "Jlreq.Wire.lineAddress"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reached_bytes_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reached_indices"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(reader : SavedReader) (points : LinePoints) (ordered : ∀ p, orderedBytes (points p)) (visits : List PageAddress) (valid : ∀ p ∈ visits, p.2 ∈ points p.1) : lineAddress points (reachedPage reader (visits.map (positionIndex points))) = reachedPage .spec visits"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (points : Jlreq.Wire.LinePoints) (ordered : ∀ (p : Nat), Jlreq.Wire.orderedBytes (points p)) (visits : List.{0} Jlreq.Wire.PageAddress) (valid : ∀ (p : Jlreq.Wire.PageAddress), @Membership.mem.{0, 0} Jlreq.Wire.PageAddress (List.{0} Jlreq.Wire.PageAddress) (@List.instMembership.{0} Jlreq.Wire.PageAddress) visits p → @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (points (@Prod.fst.{0, 0} Nat Nat p)) (@Prod.snd.{0, 0} Nat Nat p)), @Eq.{1} Jlreq.Wire.PageAddress (Jlreq.Wire.lineAddress points (Jlreq.Wire.reachedPage reader (@List.map.{0, 0} Jlreq.Wire.PageAddress Jlreq.Wire.PageAddress (Jlreq.Wire.positionIndex points) visits))) (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec visits)"
+model = "Jlreq.Wire.positionIndex"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reached_indices_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_attempt"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(points : LinePoints) (paragraph : Nat) (ordered : orderedBytes (points paragraph)) (attempt : TableAttempt) (index : Nat) (first : attempt.start < (points paragraph).length) (last : index < (points paragraph).length) : (lineAttempt points paragraph attempt).start = lineByte points paragraph index ↔ attempt.start = index"
+type = "∀ (points : Jlreq.Wire.LinePoints) (paragraph : Nat) (ordered : Jlreq.Wire.orderedBytes (points paragraph)) (attempt : Jlreq.Wire.TableAttempt) (index : Nat) (first : @LT.lt.{0} Nat instLTNat (Jlreq.Wire.TableAttempt.start attempt) (@List.length.{0} Nat (points paragraph))) (last : @LT.lt.{0} Nat instLTNat index (@List.length.{0} Nat (points paragraph))), Iff (@Eq.{1} Nat (Jlreq.Wire.TableAttempt.start (Jlreq.Wire.lineAttempt points paragraph attempt)) (Jlreq.Wire.lineByte points paragraph index)) (@Eq.{1} Nat (Jlreq.Wire.TableAttempt.start attempt) index)"
+model = "Jlreq.Wire.lineAttempt"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_attempt_witness"
+rust = "attach_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.byte_history"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(reader : SavedReader) (job : PageJob) (history : IndexedHistory job) : lineAddress history.points (reachedPage reader history.visits) = reachedPage .spec (byteHistory history).visits"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (history : Jlreq.Wire.IndexedHistory job), @Eq.{1} Jlreq.Wire.PageAddress (Jlreq.Wire.lineAddress (@Jlreq.Wire.IndexedHistory.points job history) (Jlreq.Wire.reachedPage reader (@Jlreq.Wire.IndexedHistory.visits job history))) (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (@Jlreq.Wire.TableHistory.visits (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)) (@Jlreq.Wire.byteHistory job history)))"
+model = "Jlreq.Wire.byteHistory"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.byte_history_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.indexed_failures"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(job : PageJob) (history : IndexedHistory job) (point : PageAddress) (used : point ∈ (0,0) :: history.visits) (entry : TableEntry) : (∃ a ∈ (byteHistory history).attempts point.1, a.start = (lineAddress history.points point).2 ∧ a.entry = entry) ↔ (∃ a ∈ history.attempts point.1, a.start = point.2 ∧ a.entry = entry)"
+type = "∀ (job : Jlreq.Wire.PageJob) (history : Jlreq.Wire.IndexedHistory job) (point : Jlreq.Wire.PageAddress) (used : @Membership.mem.{0, 0} Jlreq.Wire.PageAddress (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@Jlreq.Wire.IndexedHistory.visits job history)) point) (entry : Jlreq.Wire.TableEntry), Iff (@Exists.{1} Jlreq.Wire.TableAttempt fun (a : Jlreq.Wire.TableAttempt) => And (@Membership.mem.{0, 0} Jlreq.Wire.TableAttempt (List.{0} Jlreq.Wire.TableAttempt) (@List.instMembership.{0} Jlreq.Wire.TableAttempt) (@Jlreq.Wire.TableHistory.attempts (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)) (@Jlreq.Wire.byteHistory job history) (@Prod.fst.{0, 0} Nat Nat point)) a) (And (@Eq.{1} Nat (Jlreq.Wire.TableAttempt.start a) (@Prod.snd.{0, 0} Nat Nat (Jlreq.Wire.lineAddress (@Jlreq.Wire.IndexedHistory.points job history) point))) (@Eq.{1} Jlreq.Wire.TableEntry (Jlreq.Wire.TableAttempt.entry a) entry))) (@Exists.{1} Jlreq.Wire.TableAttempt fun (a : Jlreq.Wire.TableAttempt) => And (@Membership.mem.{0, 0} Jlreq.Wire.TableAttempt (List.{0} Jlreq.Wire.TableAttempt) (@List.instMembership.{0} Jlreq.Wire.TableAttempt) (@Jlreq.Wire.IndexedHistory.attempts job history (@Prod.fst.{0, 0} Nat Nat point)) a) (And (@Eq.{1} Nat (Jlreq.Wire.TableAttempt.start a) (@Prod.snd.{0, 0} Nat Nat point)) (@Eq.{1} Jlreq.Wire.TableEntry (Jlreq.Wire.TableAttempt.entry a) entry)))"
+model = "Jlreq.Wire.byteHistory"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.indexed_failures_witness"
+rust = "failed_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.attempt_index"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(points : LinePoints) (paragraph : Nat) (item : TableAttempt) (start : item.start ∈ points paragraph) (finish : item.finish ∈ points paragraph) : lineAttempt points paragraph (attemptIndex points paragraph item) = item"
+type = "∀ (points : Jlreq.Wire.LinePoints) (paragraph : Nat) (item : Jlreq.Wire.TableAttempt) (start : @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (points paragraph) (Jlreq.Wire.TableAttempt.start item)) (finish : @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (points paragraph) (Jlreq.Wire.TableAttempt.finish item)), @Eq.{1} Jlreq.Wire.TableAttempt (Jlreq.Wire.lineAttempt points paragraph (Jlreq.Wire.attemptIndex points paragraph item)) item"
+model = "Jlreq.Wire.attemptIndex"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.attempt_index_witness"
+rust = "attach_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.index_history"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(job : PageJob) (points : LinePoints) (ordered : ∀ p, orderedBytes (points p)) (history : TableHistory job.blocks job.assets.tables) (fits : historyFits (job := job) points history) : byteHistory (indexHistory job points ordered history fits) = history"
+type = "∀ (job : Jlreq.Wire.PageJob) (points : Jlreq.Wire.LinePoints) (ordered : ∀ (p : Nat), Jlreq.Wire.orderedBytes (points p)) (history : Jlreq.Wire.TableHistory (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (fits : @Jlreq.Wire.historyFits points job history), @Eq.{1} (Jlreq.Wire.TableHistory (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (@Jlreq.Wire.byteHistory job (Jlreq.Wire.indexHistory job points ordered history fits)) history"
+model = "Jlreq.Wire.indexHistory"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.index_history_witness"
+rust = "page_search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.history_fits"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(reader : SavedReader) (inputs : Nat → AddressInput) (valid : ∀ i, addressInputValid (inputs i)) (job : PageJob) (history : TableHistory job.blocks job.assets.tables) (available : historyFits (job := job) (paragraphPoints .rust inputs) history) : historyFits (job := job) (paragraphPoints reader inputs) history"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (inputs : Nat → Jlreq.Wire.AddressInput) (valid : ∀ (i : Nat), Jlreq.Wire.addressInputValid (inputs i)) (job : Jlreq.Wire.PageJob) (history : Jlreq.Wire.TableHistory (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (available : @Jlreq.Wire.historyFits (Jlreq.Wire.paragraphPoints Jlreq.Wire.SavedReader.rust inputs) job history), @Jlreq.Wire.historyFits (Jlreq.Wire.paragraphPoints reader inputs) job history"
+model = "Jlreq.Wire.historyFits"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.history_fits_witness"
+rust = "prepare_candidates"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.native_history"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(reader : SavedReader) (inputs : Nat → AddressInput) (valid : ∀ i, addressInputValid (inputs i)) (job : PageJob) (history : TableHistory job.blocks job.assets.tables) (available : historyFits (job := job) (paragraphPoints .rust inputs) history) : byteHistory (nativeHistory reader inputs valid job history available) = history"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (inputs : Nat → Jlreq.Wire.AddressInput) (valid : ∀ (i : Nat), Jlreq.Wire.addressInputValid (inputs i)) (job : Jlreq.Wire.PageJob) (history : Jlreq.Wire.TableHistory (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (available : @Jlreq.Wire.historyFits (Jlreq.Wire.paragraphPoints Jlreq.Wire.SavedReader.rust inputs) job history), @Eq.{1} (Jlreq.Wire.TableHistory (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (@Jlreq.Wire.byteHistory job (Jlreq.Wire.nativeHistory reader inputs valid job history available)) history"
+model = "Jlreq.Wire.nativeHistory"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.native_history_witness"
+rust = "page_search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.indexed_stop"
+module = "Jlreq.Wire.LineAddresses"
+statement = "(reader : SavedReader) (inputs : Nat → AddressInput) (valid : ∀ i, addressInputValid (inputs i)) (job : PageJob) (history : TableHistory job.blocks job.assets.tables) (available : historyFits (job := job) (paragraphPoints .rust inputs) history) (unique : (job.assets.tables.map (·.mark.id)).Nodup) : lastVisit reader (nativeHistory reader inputs valid job history available) = reachedPage .spec history.visits ∧ ((recordedStop reader (byteHistory (nativeHistory reader inputs valid job history available))).failure (lastVisit reader (nativeHistory reader inputs valid job history available))).map Fin.val = failedAtLine .spec (job.blocks.map (·.id)) job.assets.tables (reachedPage .spec history.visits) (history.attempts (reachedPage .spec history.visits).1)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (inputs : Nat → Jlreq.Wire.AddressInput) (valid : ∀ (i : Nat), Jlreq.Wire.addressInputValid (inputs i)) (job : Jlreq.Wire.PageJob) (history : Jlreq.Wire.TableHistory (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (available : @Jlreq.Wire.historyFits (Jlreq.Wire.paragraphPoints Jlreq.Wire.SavedReader.rust inputs) job history) (unique : @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.PreparedTable String (fun (x : Jlreq.Wire.PreparedTable) => Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedTable.mark x)) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)))), And (@Eq.{1} Jlreq.Wire.PageAddress (@Jlreq.Wire.lastVisit reader job (Jlreq.Wire.nativeHistory reader inputs valid job history available)) (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (@Jlreq.Wire.TableHistory.visits (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)) history))) (@Eq.{1} (Option.{0} Nat) (@Option.map.{0, 0} (Fin (@List.length.{0} Jlreq.Wire.PreparedTable (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)))) Nat (@Fin.val (@List.length.{0} Jlreq.Wire.PreparedTable (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)))) (@Jlreq.Wire.PageBlockage.failure (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)) (@Jlreq.Wire.recordedStop reader (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)) (@Jlreq.Wire.byteHistory job (Jlreq.Wire.nativeHistory reader inputs valid job history available))) (@Jlreq.Wire.lastVisit reader job (Jlreq.Wire.nativeHistory reader inputs valid job history available)))) (Jlreq.Wire.failedAtLine Jlreq.Wire.SavedReader.spec (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) (Jlreq.Wire.PageJob.blocks job)) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)) (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (@Jlreq.Wire.TableHistory.visits (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)) history)) (@Jlreq.Wire.TableHistory.attempts (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)) history (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (@Jlreq.Wire.TableHistory.visits (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)) history))))))"
+model = "Jlreq.Wire.nativeHistory"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.indexed_stop_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

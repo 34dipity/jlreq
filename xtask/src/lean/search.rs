@@ -164,6 +164,65 @@ impl Composer {
         self.place(paragraph, style, trace)
     }
 
+    pub(super) fn prepare_candidates(&mut self, paragraph: &Paragraph) {
+        self.candidates.clear();
+        self.candidates.push(Candidate {
+            offset: 0,
+            mandatory: true,
+            discretionary: false,
+        });
+        self.candidates.extend(
+            paragraph
+                .breaks
+                .iter()
+                .filter(|opportunity| !is_internal_furiwake_offset(paragraph, opportunity.offset()))
+                .map(|opportunity| Candidate {
+                    offset: opportunity.offset(),
+                    mandatory: opportunity.is_mandatory(),
+                    discretionary: opportunity.is_discretionary(),
+                }),
+        );
+    }
+
+    pub(super) fn prepare_indexes(&mut self, paragraph: &Paragraph, style: &Style) {
+        self.prepared.candidate_ordinals.extend(
+            self.candidates
+                .iter()
+                .map(|candidate| cluster_index_at_or_after(paragraph, candidate.offset)),
+        );
+        self.prepared
+            .legal_candidates
+            .extend(self.candidates.iter().map(|candidate| {
+                candidate.mandatory || break_is_legal(paragraph, style, candidate.offset)
+            }));
+
+        self.prepared.regular = paragraph.constructs.is_empty()
+            && !paragraph
+                .line_tabs
+                .iter()
+                .copied()
+                .any(core::convert::identity);
+        self.prepared.fast_measure = !paragraph
+            .line_tabs
+            .iter()
+            .copied()
+            .any(core::convert::identity)
+            && paragraph.constructs.iter().all(|construct| {
+                matches!(
+                    construct.structure(),
+                    ConstructKind::TateChuYoko(_)
+                        | ConstructKind::Emphasis { .. }
+                        | ConstructKind::ReferenceMark { .. }
+                        | ConstructKind::Script { .. }
+                        | ConstructKind::Formula(_)
+                )
+            });
+        if !self.prepared.fast_measure {
+            return;
+        }
+        self.prepare_measurement_indexes(paragraph, style);
+    }
+
     fn search(
         &mut self,
         input: ParagraphInput<'_>,
