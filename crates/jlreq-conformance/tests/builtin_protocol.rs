@@ -1453,6 +1453,66 @@ fn parallel_request(mode: &str, edge: &str, lines: i32) -> Value {
 }
 
 #[test]
+fn wire_document_orders_note_lines_by_anchor_and_warnings_by_input() {
+    for (mode, edge, kind) in [
+        ("horizontal-tb", "fore-edge", "footnote"),
+        ("vertical-rl", "head", "sidenote"),
+    ] {
+        let mut request = page_request(mode, [8, 3, 14, 1], [2, 0]);
+        request["page"]["parallel_area"] = json!({"edge":edge,"em":4,"characters_per_line":2});
+        let text = json!({
+            "source":"日本","size":{"inline":8,"block":8},"frame":"full-em",
+            "clusters":[{"range":[0,3],"advance":8},{"range":[3,6],"advance":8}]
+        });
+        request["blocks"] = json!([measured_block("z", &text), measured_block("a", &text)]);
+        let margin = (kind, 6);
+        let band = ("parallel", 4);
+        let mut notes = [
+            measured_note("late", "a", 1, margin),
+            measured_note("side", "z", 1, margin),
+            measured_note("parallel", "a", 1, band),
+            measured_note("earlier", "z", 2, margin),
+            measured_note("near", "z", 1, band),
+            measured_note("same", "z", 1, margin),
+            measured_note("again", "z", 1, band),
+        ];
+        notes[1]["anchor"]["offset"] = json!(3);
+        notes[2]["anchor"]["offset"] = json!(3);
+        for note in &mut notes {
+            note["text"]["size"]["block"] = json!(4);
+            for cluster in note["text"]["clusters"].as_array_mut().expect("clusters") {
+                cluster["advance"] = json!(36);
+            }
+        }
+        request["notes"] = json!(notes);
+        let record = checked_document_record("note-order", &request).expect("registered notes");
+        let ids = |key: &str| {
+            record["expected"][key]
+                .as_array()
+                .expect("items")
+                .iter()
+                .map(|line| line["block_id"].as_str().expect("block identifier"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids("lines"),
+            [
+                "z", "a", "earlier", "earlier", "same", "side", "late", "near", "again", "parallel"
+            ]
+        );
+        assert_eq!(
+            ids("diagnostics"),
+            [
+                "late", "side", "parallel", "earlier", "earlier", "near", "same", "again"
+            ]
+        );
+        let lines = &record["expected"]["lines"];
+        assert_eq!(lines[2]["line"]["range"], json!([0, 3]));
+        assert_eq!(lines[3]["line"]["range"], json!([3, 6]));
+    }
+}
+
+#[test]
 fn wire_document_carries_parallel_notes_in_stable_reference_order() {
     for (edge, left) in [("fore-edge", 0), ("right", 32)] {
         let mut request = parallel_request("horizontal-tb", edge, 2);

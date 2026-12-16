@@ -6189,6 +6189,78 @@ mod tests {
     }
 
     #[test]
+    fn note_rows_keep_body_order_byte_order_and_ties_in_both_areas() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                &[
+                    ("if mark.parallel {", "if !mark.parallel {"),
+                    (".get(mark.target)", ".get(mark.id)"),
+                    (
+                        "self.notes.sort_by_key(|f| (f.anchor, f.note.byte));",
+                        "self.notes.sort_unstable_by_key(|f| (f.anchor, f.note.byte));",
+                    ),
+                    (
+                        "self.parallel.sort_by_key(|f| (f.anchor, f.note.byte));",
+                        "self.parallel.sort_by_key(|f| (f.note.byte, f.anchor));",
+                    ),
+                    (
+                        "layout.lines().iter().zip(lines.iter_mut())",
+                        "layout.lines().iter().rev().zip(lines.iter_mut())",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/NoteOrder.lean",
+                &[
+                    (
+                        "(ids.idxOf row.1.target,row.1.byte)",
+                        "(row.1.byte,ids.idxOf row.1.target)",
+                    ),
+                    (
+                        "pair.2.lines.map (fun line => (pair.1,line))",
+                        "pair.2.lines.reverse.map (fun line => (pair.1,line))",
+                    ),
+                    (
+                        "notes.reverse.foldl (fun acc pair => chosen pair ++ acc) []",
+                        "notes.foldl (fun acc pair => chosen pair ++ acc) []",
+                    ),
+                    (
+                        "notes.foldl (fun acc pair => acc ++ chosen pair) []",
+                        "notes.foldl (fun acc pair => chosen pair ++ acc) []",
+                    ),
+                    (
+                        "(chosen pair).foldl (fun kept line => line :: kept) acc",
+                        "(chosen pair).foldl (fun kept line => kept ++ [line]) acc",
+                    ),
+                    ("row.1.byte ≤ other.1.byte", "row.1.byte < other.1.byte"),
+                    (
+                        "!(decide (other.1.byte < row.1.byte))",
+                        "!(decide (other.1.byte ≤ row.1.byte))",
+                    ),
+                    (
+                        "ids.map (fun key => orderedGroup reader key notes)",
+                        "ids.reverse.map (fun key => orderedGroup reader key notes)",
+                    ),
+                    (
+                        "(all.filter bandLine).mergeSort",
+                        "(all.filter marginLine).mergeSort",
+                    ),
+                    ("ordered.partition bandLine", "ordered.partition marginLine"),
+                    (
+                        "groups.map (fun group => group.filter marginLine)",
+                        "groups.map (fun group => group.filter bandLine)",
+                    ),
+                    (
+                        "next ordered reports route points assets",
+                        "next ordered reports.reverse route points assets",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn note_registration_keeps_the_input_order_and_stops_at_the_first_refusal() {
         wire_rejects(&[
             (
