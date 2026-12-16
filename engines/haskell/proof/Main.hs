@@ -513,7 +513,7 @@ documentInputs group = do
     _ -> Left "missing document response"
   case (args,readerStatements body) of
     ([_,line,input],LetStmt _ local : members : direction : BodyStmt _ validate _ _ :
-        selection : items : content : paragraphs : noteValues : notes : _) -> do
+        selection : items : content : paragraphs : noteValues : notes : attachments) -> do
       (explain,field) <- documentMessages line local
       let keys = ReadList (map Message ["page","line_extent","writing_mode","blocks","notes","illustrations","tables"])
           modes = ReadList (map Message ["horizontal-tb","vertical-rl"])
@@ -539,6 +539,9 @@ documentInputs group = do
       _ <- pageBind notes (Primitive "GHC.Internal.Data.Traversable.traverse"
         [protocolTerm "readFootnote" [variable explain,measure,plan],values])
       documentNote group
+      pagedInputs (arrayReader,field,explain,plan) attachments
+      pictureInput group
+      tableInput group
     _ -> Left "unexpected document fields"
 
 localReader :: HsGroup GhcRn -> String -> Either String ([Name],LHsExpr GhcRn,HsLocalBinds GhcRn)
@@ -559,6 +562,115 @@ blockRequired key convert fields = protocolTerm "required" [Message key,convert,
 
 blockFailure :: String -> ReadTerm
 blockFailure reason = Primitive "GHC.Internal.Data.Either.Left" [Message reason]
+
+-- | A malformed array takes priority over the page requirement on its first element.
+pagedInputs :: (Name,Name,Name,ReadTerm) -> [ParserStmt] -> Either String ()
+pagedInputs (arrayReader,field,explain,plan) steps = case steps of
+  pictures : requirePicture : figures : tables : requireTable : rows : _ -> do
+    array ("illustrations","an illustration","readPicture","invalid illustration") pictures requirePicture figures
+    array ("tables","a table","readTable","invalid table") tables requireTable rows
+  _ -> Left "missing attachment arrays"
+  where
+    array :: (String,String,String,String) -> ParserStmt -> ParserStmt -> ParserStmt -> Either String ()
+    array (name,label,readerName,failure) input (BodyStmt _ present _ _) output = do
+      values <- pageBind input (Bound arrayReader [Message name])
+      let ready = comparisonTerm "||" [pageNull values,notePresent plan]
+          readItem = baseTerm "." [Bound field [Message failure],recordedName readerName]
+      expectRead "attachment page" present (envelopeGuard explain (label ++ " requires a page") ready)
+      _ <- pageBind output (Primitive "GHC.Internal.Data.Traversable.traverse" [readItem,values])
+      pure ()
+    array _ _ _ _ = Left "missing attachment page guard"
+
+-- | The same nonempty target and its original byte identify both kinds of attachment.
+attachmentInput :: HsGroup GhcRn -> (String,String,[String]) ->
+  Either String ((ReadTerm,ReadTerm,ReadTerm,ReadTerm),[ParserStmt])
+attachmentInput group (readerName,label,keys) = do
+  (args,body) <- functionBodyNamed group ("Protocol." ++ readerName) 1
+  case (args,readerStatements body) of
+    ([value],object : name : BodyStmt _ valid _ _ : anchor : target : BodyStmt _ present _ _ : offset : rest) -> do
+      fields <- pageBind object (protocolTerm "object" [blockKeys keys,variable value])
+      key <- pageBind name (blockRequired "id" (recordedName "stringValue") fields)
+      expectRead "attachment id" valid (protocolTerm "ensure" [pageNot (pageNull key),Message (label ++ " id must be non-empty")])
+      mark <- pageBind anchor (blockRequired "anchor" (protocolTerm "object" [blockKeys ["block_id","offset"]]) fields)
+      reference <- pageBind target (blockRequired "block_id" (recordedName "stringValue") mark)
+      expectRead "attachment target" present (protocolTerm "ensure" [pageNot (pageNull reference),Message "Missing target."])
+      index <- pageBind offset (blockRequired "offset" (recordedName "offset") mark)
+      pure ((fields,key,reference,index),rest)
+    _ -> Left "missing attachment identity or mark"
+
+-- | The caption and header are indivisible, while individual row depths remain ordered.
+tableInput :: HsGroup GhcRn -> Either String ()
+tableInput group = do
+  let keys = ["id","anchor","inline","caption","header","rows","gap","repeat_header","split_rule"]
+  ((fields,key,target,index),steps) <- attachmentInput group ("readTable","table",keys)
+  case steps of
+    [size,caption,header,rows,BodyStmt _ present _ _,space,repeatAt,rule,LastStmt _ result _ _] -> do
+      let positive = recordedName "positive"
+          depths = protocolTerm "array" [positive]
+          total list = Primitive "GHC.Internal.Data.Foldable.sum" [list]
+          option name fallback convert = protocolTerm "defaulted" [Message name,fallback,convert,fields]
+          linesOf name = option name (Primitive "GHC.Internal.Types.[]" []) depths
+          flag name a b = option name (readBoolean False) (protocolTerm "enum"
+            [ReadList [ReadPair (Message a) (readBoolean False),ReadPair (Message b) (readBoolean True)]])
+      width <- pageBind size (blockRequired "inline" positive fields)
+      titles <- pageBind caption (linesOf "caption")
+      labels <- pageBind header (linesOf "header")
+      dataRows <- pageBind rows (blockRequired "rows" depths fields)
+      expectRead "table rows" present (protocolTerm "ensure" [pageNot (pageNull dataRows),Message "a table needs a data row"])
+      gap <- pageBind space (protocolTerm "optional" [Message "gap",recordedName "nonNegative",fields])
+      every <- pageBind repeatAt (flag "repeat_header" "page" "every")
+      both <- pageBind rule (flag "split_rule" "continuation" "both")
+      expectRead "table" result (readPure (protocolTerm "Dividable"
+        [key,target,index,width,total titles,total labels,dataRows,gap,every,both]))
+    _ -> Left "unexpected table settings"
+
+-- | The wrapping edge, optional distance and minimum whole characters come from the nested object.
+pictureWrap :: ReadTerm -> ParserStmt -> Either String ReadTerm
+pictureWrap fields (BindStmt _ pat body)
+  | Just (optional,[name,readerExpr,outer]) <- applicationView (stripExpression (unLoc body))
+  , qualified optional == "Protocol.optional"
+  , HsLam _ LamSingle (MG _ choices) <- stripExpression (unLoc readerExpr)
+  , [L _ Match {m_pats=params,m_grhss=rhs}] <- unLoc choices
+  , [value] <- unLoc params = do
+      expectRead "wrap key" name (Message "wrap")
+      expectRead "wrap fields" outer fields
+      input <- pageVariable value
+      steps <- readerStatements <$> unguarded rhs
+      case steps of
+        [object,position,BodyStmt _ choice _ _,gap,least,LastStmt _ result _ _] -> do
+          opts <- pageBind object (protocolTerm "object" [blockKeys ["side","gap","minimum_cells"],input])
+          side <- pageBind position (blockRequired "side" (recordedName "stringValue") opts)
+          let known = Primitive "GHC.Internal.Data.Foldable.elem" [side,blockKeys ["inline-start","inline-end"]]
+          expectRead "wrap edge" choice (protocolTerm "ensure" [known,Message "invalid illustration side"])
+          spacing <- pageBind gap (protocolTerm "optional" [Message "gap",recordedName "nonNegative",opts])
+          cells <- pageBind least (protocolTerm "defaulted" [Message "minimum_cells",Decimal "9",recordedName "positive",opts])
+          expectRead "wrap settings" result (readPure (Triple side spacing cells))
+          pageVariable pat
+        _ -> Left "missing wrap settings"
+pictureWrap _ _ = Left "missing optional wrap reader"
+
+-- | Figure placement uses the supplied positive pair or the two-to-one default.
+pictureInput :: HsGroup GhcRn -> Either String ()
+pictureInput group = do
+  let keys = ["id","anchor","size","weight","wrap"]
+  ((fields,key,target,index),steps) <- attachmentInput group ("readPicture","illustration",keys)
+  case steps of
+    [size,ratio,setting,LastStmt _ result _ _] -> do
+      dimensions <- pageBind size (blockRequired "size" (recordedName "size") fields)
+      let defaults = ReadList [Decimal "2",Decimal "1"]
+      weights <- pageBind ratio (protocolTerm "defaulted"
+        [Message "weight",defaults,protocolTerm "array" [recordedName "positive"],fields])
+      wrap <- pictureWrap fields setting
+      choices <- envelopeCase weights result
+      case choices of
+        [(L _ (ListPat _ [first,second]),pair),(L _ (WildPat _),other)] -> do
+          inside <- pageVariable first
+          outside <- pageVariable second
+          unguarded pair >>= \value -> expectRead "illustration" value
+            (readPure (protocolTerm "Picture" [key,target,index,dimensions,inside,outside,wrap]))
+          unguarded other >>= \value -> expectRead "weight count" value (blockFailure "expected two illustration weights")
+        _ -> Left "unexpected illustration weights"
+    _ -> Left "missing illustration settings"
 
 -- | A field error covers the closed note and its mark, up to the inline dimension.
 noteInputs :: (ReadTerm,ReadTerm) -> LHsExpr GhcRn -> Either String ()

@@ -3985,16 +3985,99 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
                                "side",string_equal mode (Text "vertical-rl")],settings) in
       inspect ctx env definitions "read_note" (Closure ([number;mode;measure;area;input],context))
 
+    (** Check the page on the first element of each array and retain the field-specific diagnostic. *)
+    let paged_array name reader required invalid =
+      let item = Name "item" in
+      let missing = when_ (Standard (["Option";"is_none"],[Name "plan"])) (Line_failure required) in
+      let read = Local ("field",[Text invalid;Closure ([unit],Local (reader,[item]))]) in
+      Standard (["List";"map"],[Closure ([item],missing >> read);Local ("items",[Text name])])
+
+    (** Resolve every mark against the same closed object, preserving its original byte. *)
+    let anchored kind fields id target offset rest =
+      let input = Name "value" and anchor = Name "anchor" in
+      let string obj value key = Local ("string_field",[Text obj;value;Text key]) in
+      let present key message = page_failure (string_equal (Name key) (Text "")) message in
+      let known = object_keys kind input fields in
+      let valid = present id (kind ^ " id must be non-empty") in
+      let mark = Local ("required",[Text kind;input;Text "anchor"]) in
+      let closed = object_keys "anchor" anchor ["block_id";"offset"] in
+      let byte = Let (offset,Local ("anchor_offset",[anchor]),rest) in
+      let pointed = Let (target,string "anchor" anchor "block_id",present target "empty identifier" >> byte) in
+      Closure ([input],known >> Let (id,string kind input "id",valid >> Let ("anchor",mark,closed >> pointed)))
+
+    let attachment_gap kind value = Standard (["Option";"map"],[Local ("non_negative",[Text "gap"]);
+                                  Local ("object_field",[Text kind;value;Text "gap"])])
+
+    (** Keep both axes and weights positive before checking the optional side and clearance. *)
+    let picture_reader info =
+      let input = Name "value" and size = Name "dimensions" and pair = Name "pair" in
+      let field key = Local ("object_field",[Text "illustration";input;Text key]) in
+      let dimensions = Local ("size_of_json",[Text "illustration";Local ("required",[Text "illustration";input;Text "size"])]) in
+      let weight = Cases (field "weight",[case none (Pair (Number 2,Number 1));
+        case (some pair) (Local ("range_of_json",[Text "weight";pair]))]) in
+      let component key = Project (model_path "size",key,size) in
+      let small a b = binary "<=" (binary "min" a b) (Number 0) in
+      let invalid = binary "||" (small (component "inline") (component "block")) (small (Name "inside") (Name "outside")) in
+      let check_size = page_failure invalid "nonpositive illustration size or weight" in
+      let opts = Name "opts" and side = Name "side" and least = Name "least" in
+      let keys = object_keys "wrap" opts ["side";"gap";"minimum_cells"] in
+      let edge = Local ("string_field",[Text "wrap";opts;Text "side"]) in
+      let known = Standard (["List";"mem"],[side;entries [Text "inline-start";Text "inline-end"] empty]) in
+      let check_edge = page_failure (Standard (["not"],[known])) "invalid illustration side" in
+      let minimum = Text "minimum_cells" in
+      let specified = Local ("object_field",[Text "wrap";opts;minimum]) in
+      let count = Default_value (Standard (["Option";"map"],[Local ("integer",[minimum]);specified]),Number 9) in
+      let positive = page_failure (binary "<=" least (Number 0)) "minimum_cells must be positive" in
+      let settings = note_lets ["spacing",attachment_gap "wrap" opts;"least",count]
+                       (positive >> Tuple [side;Name "spacing";least]) in
+      let wrap = Closure ([opts],keys >> Let ("side",edge,check_edge >> settings)) in
+      let fields = ["picture_id";"paragraph_id";"offset";"dimensions";"inside";"outside";"wrap"] in
+      let record = Output (type_path info "picture",List.map (fun name -> name,Name name) fields) in
+      let placed = Let ("wrap",Standard (["Option";"map"],[wrap;field "wrap"]),record) in
+      let body = Let ("dimensions",dimensions,Unpack (Tuple [Name "inside";Name "outside"],weight,check_size >> placed)) in
+      anchored "illustration" ["id";"anchor";"size";"weight";"wrap"] "picture_id" "paragraph_id" "offset" body
+
+    (** Reduce caption and header depths separately and preserve the order of every data row. *)
+    let table_reader info =
+      let input = Name "value" and item = Name "item" and n = Name "n" and depth = Name "depth" in
+      let positive = Closure ([item],Let ("n",Local ("integer",[Text "table extent";item]),
+                         page_failure (binary "<=" n (Number 0)) "table extent must be positive" >> n)) in
+      let width = Local ("positive",[Local ("required",[Text "table";input;Text "inline"])]) in
+      let array key = Local ("optional_array",[Text "table";input;key]) in
+      let step = Closure ([depth;item],plus depth (Local ("positive",[item]))) in
+      let group = Closure ([Name "name"],Standard (["List";"fold_left"],[step;Number 0;array (Name "name")])) in
+      let total name = name,Local ("group",[Text name]) in
+      let rows = Standard (["List";"map"],[Name "positive";array (Text "rows")]) in
+      let valid = page_failure (Standard (["List";"is_empty"],[Name "data_rows"])) "a table needs a data row" in
+      let key = Name "key" and normal = Name "normal" and extra = Name "extra" and selected = Name "selected" in
+      let get = choose (member "has" [key;input]) (Local ("string_field",[Text "table";input;key])) normal in
+      let other = choose (string_equal selected extra) truth (Failure_text "invalid table choice") in
+      let choice = Closure ([key;normal;extra],Let ("selected",get,choose (string_equal selected normal) falsehood other)) in
+      let pick name a b = Local ("choice",[Text name;Text a;Text b]) in
+      let fields = ["table_id";"reference";"mark_byte";"width";"caption";"header";"data_rows";"space";"every";"both"] in
+      let record = Output (type_path info "dividable",List.map (fun name -> name,Name name) fields) in
+      let settings = note_lets ["space",attachment_gap "table" input;"choice",choice;
+                                "every",pick "repeat_header" "page" "every";"both",pick "split_rule" "continuation" "both"] record in
+      let groups = Together ([total "caption";total "header"],Let ("data_rows",rows,valid >> settings)) in
+      let body = note_lets ["positive",positive;"width",width;"group",group] groups in
+      let keys = ["id";"anchor";"inline";"caption";"header";"rows";"gap";"repeat_header";"split_rule"] in
+      anchored "table" keys "table_id" "reference" "mark_byte" body
+
     (** Resolve each binding before reading the next field, including both measure alternatives. *)
     let document_inputs ctx info definitions =
       let names = ["fail";"document_protocol";"document_response";"measured_fields";"closed";"required";"measured_field";
                    "document_field";"string_field";"writing_mode_of_string";"integer_field";"page_geometry";
-                   "array_field";"optional_array";"document_block";"anchor_offset";"read_note"] in
+                   "array_field";"optional_array";"document_block";"anchor_offset";"read_note";"read_picture";"read_table";
+                   "object_field";"size_of_json";"range_of_json";"integer";"non_negative"] in
       let env = bindings_for definitions names in
       document_dispatch ctx info definitions env;
       document_types ctx info definitions env;
       block_reader ctx info definitions;
       note_reader ctx info definitions env;
+      inspect ctx env definitions "read_picture" (picture_reader info);
+      inspect ctx env definitions "read_table" (table_reader info);
+      let pictures = paged_array "illustrations" "read_picture" "line %d: an illustration requires a page" "invalid illustration" in
+      let tables = paged_array "tables" "read_table" "line %d: a table requires a page" "invalid table" in
       let number = Name "number" and body = Name "body" and mode = Name "mode" in
       let reason = Name "reason" and action = Name "read" and key = Name "key" in
       let field = Closure ([reason;action],Local ("document_field",[number;reason;action])) in
@@ -4022,7 +4105,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
                   read ctx prior (document_measure info) grid.vb_expr;
                   let found = bind ctx prior (Tuple [Name "measure";Name "grid";Name "plan"]) grid.vb_pat in
                   ignore (List.fold_left assign (found,rest)
-                    ["blocks",blocks;"items",items;"paragraphs",paragraphs;"footnotes",note_array info])
+                    ["blocks",blocks;"items",items;"paragraphs",paragraphs;"footnotes",note_array info;
+                     "pictures",pictures;"tables",tables])
               | _ -> refuse "reader measure binding differs")
           | _ -> refuse "reader document guard differs")
       | _ -> refuse "reader document parameters differ"

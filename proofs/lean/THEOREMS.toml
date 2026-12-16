@@ -7617,6 +7617,234 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.attachment_mark"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (value : JsonDatum) : attachmentMark reader value = attachmentMark .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} Jlreq.Wire.AttachmentMark) (Jlreq.Wire.attachmentMark reader value) (Jlreq.Wire.attachmentMark Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.attachmentMark"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.attachment_mark_witness"
+rust = "read_anchor"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.weight_pair"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (a b : JsonDatum) : weightPair reader a b = weightPair .spec a b"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (a b : Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.weightPair reader a b) (Jlreq.Wire.weightPair Jlreq.Wire.SavedReader.spec a b)"
+model = "Jlreq.Wire.weightPair"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.weight_pair_witness"
+rust = "figure_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.picture_weights"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (value : Option JsonDatum) : pictureWeights reader value = pictureWeights .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Option.{0} Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.Wire.pictureWeights reader value) (Jlreq.Wire.pictureWeights Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.pictureWeights"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.picture_weights_witness"
+rust = "figure_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.attachment_unit"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (kind : SavedMeasure) (value : JsonDatum) (key : String) : optionalUnit reader kind value key = optionalUnit .spec kind value key"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (kind : Jlreq.Wire.SavedMeasure) (value : Jlreq.Wire.JsonDatum) (key : String), @Eq.{1} (Option.{0} (Option.{0} Nat)) (Jlreq.Wire.optionalUnit reader kind value key) (Jlreq.Wire.optionalUnit Jlreq.Wire.SavedReader.spec kind value key)"
+model = "Jlreq.Wire.optionalUnit"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.attachment_unit_witness"
+rust = "wrap_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.wrap_settings"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (em : Nat) (value : JsonDatum) : wrapSettings reader em value = wrapSettings .spec em value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (em : Nat) (value : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} Jlreq.Wire.WrapSettings) (Jlreq.Wire.wrapSettings reader em value) (Jlreq.Wire.wrapSettings Jlreq.Wire.SavedReader.spec em value)"
+model = "Jlreq.Wire.wrapSettings"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.wrap_settings_witness"
+rust = "wrap_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.read_picture"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (em : Nat) (value : JsonDatum) : readPicture reader em value = readPicture .spec em value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (em : Nat) (value : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} Jlreq.Wire.PreparedPicture) (Jlreq.Wire.readPicture reader em value) (Jlreq.Wire.readPicture Jlreq.Wire.SavedReader.spec em value)"
+model = "Jlreq.Wire.readPicture"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.read_picture_witness"
+rust = "figure_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.row_depth"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (value : JsonDatum) (depth : Nat) : rowDepth reader value = some depth ↔ value = .number depth ∧ 0 < depth ∧ depth ≤ 2147483647"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum) (depth : Nat), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.Wire.rowDepth reader value) (@Option.some.{0} Nat depth)) (And (@Eq.{1} Jlreq.Wire.JsonDatum value (Jlreq.Wire.JsonDatum.number (@Nat.cast.{0} Int instNatCastInt depth))) (And (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) depth) (@LE.le.{0} Nat instLENat depth (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647))))))"
+model = "Jlreq.Wire.rowDepth"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.row_depth_witness"
+rust = "table_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_group"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (value : Option JsonDatum) : tableGroup reader value = tableGroup .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Option.{0} Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} (List.{0} Nat)) (Jlreq.Wire.tableGroup reader value) (Jlreq.Wire.tableGroup Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.tableGroup"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_group_witness"
+rust = "table_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.data_rows"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (value : Option JsonDatum) : dataRows reader value = dataRows .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Option.{0} Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} (List.{0} Nat)) (Jlreq.Wire.dataRows reader value) (Jlreq.Wire.dataRows Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.dataRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.data_rows_witness"
+rust = "table_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.group_depth"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (rows : List Nat) : groupDepth reader rows = groupDepth .spec rows"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : List.{0} Nat), @Eq.{1} Nat (Jlreq.Wire.groupDepth reader rows) (Jlreq.Wire.groupDepth Jlreq.Wire.SavedReader.spec rows)"
+model = "Jlreq.Wire.groupDepth"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.group_depth_witness"
+rust = "table_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.group_sum_bound"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (values : List JsonDatum) (depths : List Nat) (read : tableGroup reader (some (.array values)) = some depths) (count : values.length ≤ 1048576) : groupDepth reader depths ≤ 2251799812636672"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (values : List.{0} Jlreq.Wire.JsonDatum) (depths : List.{0} Nat) (read : @Eq.{1} (Option.{0} (List.{0} Nat)) (Jlreq.Wire.tableGroup reader (@Option.some.{0} Jlreq.Wire.JsonDatum (Jlreq.Wire.JsonDatum.array values))) (@Option.some.{0} (List.{0} Nat) depths)) (count : @LE.le.{0} Nat instLENat (@List.length.{0} Jlreq.Wire.JsonDatum values) (@OfNat.ofNat.{0} Nat (nat_lit 1048576) (instOfNatNat (nat_lit 1048576)))), @LE.le.{0} Nat instLENat (Jlreq.Wire.groupDepth reader depths) (@OfNat.ofNat.{0} Nat (nat_lit 2251799812636672) (instOfNatNat (nat_lit 2251799812636672)))"
+model = "Jlreq.Wire.groupDepth"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.group_sum_bound_witness"
+rust = "table_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_choice"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (value : JsonDatum) (key normal extra : String) (distinct : normal ≠ extra) : tableChoice reader value key normal extra = tableChoice .spec value key normal extra"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum) (key normal extra : String) (distinct : @Ne.{1} String normal extra), @Eq.{1} (Option.{0} Bool) (Jlreq.Wire.tableChoice reader value key normal extra) (Jlreq.Wire.tableChoice Jlreq.Wire.SavedReader.spec value key normal extra)"
+model = "Jlreq.Wire.tableChoice"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_choice_witness"
+rust = "table_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_parts"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (value : JsonDatum) : tableParts reader value = tableParts .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat (List.{0} Nat)))) (Jlreq.Wire.tableParts reader value) (Jlreq.Wire.tableParts Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.tableParts"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_parts_witness"
+rust = "table_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.read_table"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (value : JsonDatum) : readTable reader value = readTable .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} Jlreq.Wire.PreparedTable) (Jlreq.Wire.readTable reader value) (Jlreq.Wire.readTable Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.readTable"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.read_table_witness"
+rust = "table_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.paged_list"
+module = "Jlreq.Wire.Attachments"
+statement = "{α : Type} (reader : SavedReader) (page : Bool) (missing invalid : String) (read : JsonDatum → Option α) (items : List JsonDatum) : pagedList reader page missing invalid read items = pagedList .spec page missing invalid read items"
+type = "∀ {α : Type} (reader : Jlreq.Wire.SavedReader) (page : Bool) (missing invalid : String) (read : Jlreq.Wire.JsonDatum → Option.{0} α) (items : List.{0} Jlreq.Wire.JsonDatum), @Eq.{1} (Except.{0, 0} String (List.{0} α)) (@Jlreq.Wire.pagedList α reader page missing invalid read items) (@Jlreq.Wire.pagedList α Jlreq.Wire.SavedReader.spec page missing invalid read items)"
+model = "Jlreq.Wire.pagedList"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.paged_list_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.attachments_after_notes"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (notes : List PreparedNote) (request : JsonDatum) (frame : DocumentFrame) : readAttachmentsAfterNotes reader notes request frame = readAttachmentsAfterNotes .spec notes request frame"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (notes : List.{0} Jlreq.Wire.PreparedNote) (request : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.Attachments) (Jlreq.Wire.readAttachmentsAfterNotes reader notes request frame) (Jlreq.Wire.readAttachmentsAfterNotes Jlreq.Wire.SavedReader.spec notes request frame)"
+model = "Jlreq.Wire.readAttachmentsAfterNotes"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.attachments_after_notes_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.attachment_run"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (next : AttachmentContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : attachmentRun reader rows width ideograph next chunks = attachmentRun .spec rows width (fun _ => false) next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (next : Jlreq.Wire.AttachmentContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.attachmentRun reader rows width ideograph next chunks) (Jlreq.Wire.attachmentRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) next parts)"
+model = "Jlreq.Wire.attachmentRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.attachment_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.attachment_pairs"
+module = "Jlreq.Wire.Attachments"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (next : AttachmentContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (attachmentRun .rust rows width ideograph next r) (attachmentRun .haskell rows width ideograph next h) (attachmentRun .ocaml rows width ideograph next o) (attachmentRun .racket rows width ideograph next k)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (next : Jlreq.Wire.AttachmentContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.attachmentRun Jlreq.Wire.SavedReader.rust rows width ideograph next r) (Jlreq.Wire.attachmentRun Jlreq.Wire.SavedReader.haskell rows width ideograph next h) (Jlreq.Wire.attachmentRun Jlreq.Wire.SavedReader.ocaml rows width ideograph next o) (Jlreq.Wire.attachmentRun Jlreq.Wire.SavedReader.racket rows width ideograph next k)"
+model = "Jlreq.Wire.attachmentRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.attachment_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.attachment_domain"
+module = "Jlreq.Wire.Attachments"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (left right : AttachmentContent) (agree : ∀ assets line id request, attachmentDomain assets request → left assets (blockStyles .spec request) line id request = right assets (blockStyles .spec request) line id request) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : attachmentRun reader rows width ideograph left chunks = attachmentRun .spec rows width (fun _ => false) right parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (left right : Jlreq.Wire.AttachmentContent) (agree : ∀ (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (request : Jlreq.Wire.BlockRequest), Jlreq.Wire.attachmentDomain assets request → @Eq.{1} (Sum.{0, 0} String String) (left assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request) (right assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.attachmentRun reader rows width ideograph left chunks) (Jlreq.Wire.attachmentRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) right parts)"
+model = "Jlreq.Wire.attachmentRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.attachment_domain_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

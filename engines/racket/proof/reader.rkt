@@ -113,16 +113,18 @@
        (define test (if heading? `(app ,#'base:zero? start) `(app ,#'base:null? spreads)))
        (visit actual (if reversed? `(app ,#'base:not ,test) test))
        (hash-set! limits (if heading? 'heading 'spread) (if reversed? 1 0))]
-      [(list 'document-arrays signature reader blocks notes)
+      [(list 'document-arrays signature reader blocks notes pictures tables)
        (match (nodes actual)
          [(list* head bindings _ _)
           (visit head #'base:letrec-values)
           (match (nodes bindings)
-            [(list* declared items content attachments _)
+            [(list* declared items content attachments figures groups _)
              (visit declared signature)
              (visit items reader)
              (visit content blocks)
-             (visit attachments notes)]
+             (visit attachments notes)
+             (visit figures pictures)
+             (visit groups tables)]
             [_ (reject 'document-arrays)])]
          [_ (reject 'document-scope)])]
       ['match-location
@@ -3171,6 +3173,113 @@
         (,#'base:let-values (((invalid) ,invalid))
          (,#'base:let-values (((area) ,area)) ,(side-effect check-page body))))))))
 
+;;; Both records start with a nonempty key and a closed mark on the original paragraph.
+(: attached-object (-> String (Listof Symbol) Any Any))
+(define (attached-object name fields body)
+  (define id (string-append name " id"))
+  (define empty (page-when `(app ,#'unsafe-fx= (app ,#'unsafe-string-length key) (literal 0))
+                           `(app (local fail-input) (literal ,(string-append id " must be non-empty")))))
+  (define mark '(app (local want-object) (literal "anchor") (app (local require-field) obj (literal anchor))))
+  (define closed '(app (local closed!) (literal "anchor") anchor (datum (block_id offset))))
+  (define parts
+    `(,#'base:let-values (((target) (app (local identifier) anchor (literal block_id))))
+       (,#'base:let-values (((offset) (app (local want-offset) (literal "offset")
+                                           (app (local require-field) anchor (literal offset))))) ,body)))
+  (define read-mark `(,#'base:let-values (((anchor) ,mark)) ,(side-effect closed parts)))
+  (define read-key
+    `(,#'base:let-values (((key) (app (local want-string) (literal ,id) (app (local require-field) obj (literal id)))))
+       ,(side-effect empty read-mark)))
+  (define allowed `(app (local closed!) (literal ,name) obj (datum ,fields)))
+  `(,#'base:#%plain-lambda (value)
+    (,#'base:let-values (((obj) (app (local want-object) (literal ,name) value)))
+      ,(side-effect allowed read-key))))
+
+(: attachment-gap (-> Symbol Any))
+(define (attachment-gap fields)
+  (conjunction `(app ,#'base:hash-has-key? ,fields (literal gap))
+               `(app (local want-non-negative) (literal "gap") (app (local require-field) ,fields (literal gap)))))
+
+;;; Read both weights in order and preserve an absent gap for the page-specific default.
+(: picture-input (-> Node Void))
+(define (picture-input model)
+  (define-values (_wrap wrap _wrap?)
+    (request-record model 'wrap-setting #f '(side gap least) model-path))
+  (define-values (_picture picture _picture?)
+    (request-record model 'picture #f '(id target offset size inside outside wrap) model-path))
+  (define valid (page-unless `(app ,#'base:member side (datum ("inline-start" "inline-end"))) "invalid illustration side"))
+  (define least
+    `(app (local want-positive) (literal "minimum_cells")
+          (app ,#'base:hash-ref opts (literal minimum_cells) (,#'base:#%plain-lambda () (literal 9)))))
+  (define setting
+    `(,#'base:let-values (((opts) (app (local want-object) (literal "wrap") (app (local require-field) obj (literal wrap)))))
+       (,#'base:let-values (((side) (app (local want-string) (literal "side") (app (local require-field) opts (literal side)))))
+         (app (local closed!) (literal "wrap") opts (datum (side gap minimum_cells)))
+         ,valid (app ,wrap side ,(attachment-gap 'opts) ,least))))
+  (define optional (conjunction `(app ,#'base:hash-has-key? obj (literal wrap)) setting))
+  (define weights
+    `(app (local want-array) (literal "illustration weight")
+          (app ,#'base:hash-ref obj (literal weight) (,#'base:#%plain-lambda () (datum (2 1))))))
+  (define two (page-unless `(app ,#'unsafe-fx= (app ,#'base:length weights) (literal 2)) "expected two illustration weights"))
+  (define record
+    `(,#'base:let-values (((option) ,optional))
+       (app ,picture key target offset dims (app (local want-positive) (literal "inside") (app ,#'base:car weights))
+            (app (local want-positive) (literal "outside") (app ,#'base:car (app ,#'base:cdr weights))) option)))
+  (define size '(app (local parse-size) (literal "illustration") (app (local require-field) obj (literal size))))
+  (define data
+    `(,#'base:let-values (((dims) ,size))
+       (,#'base:let-values (((weights) ,weights)) ,(side-effect two record))))
+  (check model model-path (cdr (definition model 'parse-picture))
+         (attached-object "illustration" '(id size anchor weight wrap) data)))
+
+;;; Sum the caption and header groups separately but retain every individual data row.
+(: table-input (-> Node Void))
+(define (table-input model)
+  (define-values (_table make-table _table?)
+    (request-record model 'measured-table #f '(id target offset width caption header rows gap every? both?) model-path))
+  (define row `(app ,#'base:cons (,#'base:let-values () (app (local want-positive) (literal "row depth") item)) rows))
+  (define group
+    `(app (local want-array) (literal "rows")
+          (app ,#'base:hash-ref obj name (,#'base:#%plain-lambda () (datum ())))))
+  (define fold (fold-items group 'item '(rows) (list #'base:null) row #:list? #t))
+  (define depths `(,#'base:#%plain-lambda (name) (app ,#'base:reverse ,fold)))
+  (define missing (page-when `(app ,#'base:null? data) '(app (local fail-input) (literal "a table needs a data row"))))
+  (define normal `(app ,#'base:string=? choice default))
+  (define alternate `(app ,#'base:string=? choice alternative))
+  (define check-choice (page-unless (disjunction normal alternate) "invalid table choice"))
+  (define value
+    `(app (local want-string) (app ,#'base:symbol->string flag)
+       (app ,#'base:hash-ref obj flag (,#'base:#%plain-lambda () default))))
+  (define choose
+    `(,#'base:#%plain-lambda (flag default alternative)
+      (,#'base:let-values (((choice) ,value)) ,check-choice ,alternate)))
+  (define (sum [name : Symbol]) `(app ,#'kernel-apply ,#'base:+ (app depths (literal ,name))))
+  (define width '(app (local want-positive) (literal "inline") (app (local require-field) obj (literal inline))))
+  (define body
+    `(,#'base:let-values (((width) ,width))
+       (,#'base:letrec-values
+        ((() (,#'base:begin (signature (:-internal depths (Symbol -> (Listof Positive-Integer)))) (app ,#'base:values)))
+         ((depths) ,depths)
+         ((data) (app depths (literal rows)))
+         (() (,#'base:begin ,missing (app ,#'base:values)))
+         ((gap) ,(attachment-gap 'obj))
+         (() (,#'base:begin (signature (:-internal alternative? (Symbol String String -> Boolean))) (app ,#'base:values)))
+         ((alternative?) ,choose))
+        (app ,make-table key target offset width ,(sum 'caption) ,(sum 'header) data gap
+             (app alternative? (literal repeat_header) (literal "page") (literal "every"))
+             (app alternative? (literal split_rule) (literal "continuation") (literal "both"))))))
+  (check model model-path (cdr (definition model 'parse-table))
+         (attached-object "table" '(id anchor inline caption header rows gap repeat_header split_rule) body)))
+
+;;; A page is required at the first element, after the array type check.
+(: paged-items (-> Symbol Symbol String String Any))
+(define (paged-items key reader missing invalid)
+  (define value (gensym 'value))
+  (define rows (gensym 'rows))
+  (define page `(,#'base:if grid (app ,#'base:void) (,#'base:let-values () (app (local bad-field) line (literal ,missing)))))
+  (define read `(app (local measured-field) line (literal ,invalid) (,#'base:#%plain-lambda () (app (local ,reader) ,value))))
+  (define step `(app ,#'base:cons (,#'base:let-values () ,page ,read) ,rows))
+  `(app ,#'base:reverse ,(fold-items `(app items (literal ,key)) value (list rows) (list #'base:null) step #:list? #t)))
+
 (: document-arrays (-> Any))
 (define (document-arrays)
   (define input
@@ -3191,7 +3300,9 @@
     (() (,#'base:begin (signature (:-internal items (Symbol -> (Listof Json)))) (app ,#'base:values)))
     ((items) ,items)
     ((blocks) (app ,#'base:reverse ,parsed))
-    ((notes) (app ,#'base:reverse ,notes))))
+    ((notes) (app ,#'base:reverse ,notes))
+    ((pictures) ,(paged-items 'illustrations 'parse-picture "an illustration requires a page" "invalid illustration"))
+    ((tables) ,(paged-items 'tables 'parse-table "a table requires a page" "invalid table"))))
 
 ;;; Retain the order of the closed-object check, mode lookup, exclusive presence test and width selection.
 (: document-fields (-> Any))
@@ -3250,6 +3361,8 @@
   (document-reader model)
   (document-block-reader model)
   (document-note-reader model)
+  (picture-input model)
+  (table-input model)
   (cluster-reader model)
   (construct-readers model)
   (break-and-stop-readers model)

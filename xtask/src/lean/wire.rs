@@ -19,6 +19,7 @@ const BREAKS: &str = "proofs/lean/Jlreq/Wire/Breaks.lean";
 const MATH_TOKENS: &str = "proofs/lean/Jlreq/Wire/MathTokens.lean";
 const REPLIES: &str = "proofs/lean/Jlreq/Wire/Replies.lean";
 const NOTES: &str = "proofs/lean/Jlreq/Wire/Notes.lean";
+const ATTACHMENTS: &str = "proofs/lean/Jlreq/Wire/Attachments.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -103,8 +104,27 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
     ]
 }
 
-const fn refusal_bindings() -> &'static [(&'static str, &'static str)] {
+const fn attachment_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("attachment_mark", "read_anchor"),
+        ("weight_pair", "figure_input"),
+        ("picture_weights", "figure_input"),
+        ("attachment_unit", "wrap_input"),
+        ("wrap_settings", "wrap_input"),
+        ("read_picture", "figure_input"),
+        ("row_depth", "table_input"),
+        ("table_group", "table_input"),
+        ("data_rows", "table_input"),
+        ("group_depth", "table_input"),
+        ("group_sum_bound", "table_input"),
+        ("table_choice", "table_input"),
+        ("table_parts", "table_input"),
+        ("read_table", "table_input"),
+        ("paged_list", "read_document"),
+        ("attachments_after_notes", "read_document"),
+        ("attachment_run", "run_stream"),
+        ("attachment_pairs", "run_stream"),
+        ("attachment_domain", "run_stream"),
         ("margin_measure", "note_input"),
         ("document_band", "read_document"),
         ("note_input_fields", "note_input"),
@@ -119,6 +139,11 @@ const fn refusal_bindings() -> &'static [(&'static str, &'static str)] {
         ("note_run", "run_stream"),
         ("note_pairs", "run_stream"),
         ("note_domain", "run_stream"),
+    ]
+}
+
+const fn refusal_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
         ("output_bytes", "write_quoted"),
         ("output_lt", "write_json"),
         ("output_order", "write_json"),
@@ -484,6 +509,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(saved_response_bindings())
         .chain(paragraph_bindings())
         .chain(refusal_bindings())
+        .chain(attachment_bindings())
         .chain(measured_bindings())
         .chain(request_bindings())
     {
@@ -7581,6 +7607,379 @@ fn note_inputs(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, NOTES, "Wire")?.check(NOTE_INPUTS)
 }
 
+const ILLUSTRATION_INPUT: &str = r#"#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Illustration {
+    size: Size,
+    inside: i32,
+    outside: i32,
+}
+
+impl Illustration {
+    #[must_use]
+    pub const fn new(size: Size) -> Self {
+        Self {
+            size,
+            inside: 2,
+            outside: 1,
+        }
+    }
+
+    pub const fn with_weight(mut self, inside: i32, outside: i32) -> Result<Self, InputError> {
+        if inside <= 0_i32 || outside <= 0_i32 {
+            return Err(InputError::new(
+                InputErrorCode::InvalidSize,
+                None,
+                "illustration weights must be positive",
+            ));
+        }
+        self.inside = inside;
+        self.outside = outside;
+        Ok(self)
+    }
+}"#;
+
+const WRAPPED_INPUT: &str = r#"#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WrappedIllustration {
+    item: Illustration,
+    side: IllustrationSide,
+    clearance: Option<(InlineExtent, i32)>,
+}
+
+impl WrappedIllustration {
+    #[must_use]
+    pub const fn new(item: Illustration, side: IllustrationSide) -> Self {
+        Self {
+            item,
+            side,
+            clearance: None,
+        }
+    }
+
+    pub const fn with_clearance(
+        mut self,
+        gap: InlineExtent,
+        least: i32,
+    ) -> Result<Self, InputError> {
+        if gap.is_negative() || least <= 0_i32 {
+            return Err(InputError::new(
+                InputErrorCode::InvalidSize,
+                None,
+                "wrapping needs a nonnegative gap and a positive cell count",
+            ));
+        }
+        self.clearance = Some((gap, least));
+        Ok(self)
+    }
+}"#;
+
+const DIVIDABLE_INPUT: &str = r"#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DividableTable<'a> {
+    pub(in crate::region) inline: InlineExtent,
+    pub(in crate::region) caption: &'a [BlockExtent],
+    pub(in crate::region) header: &'a [BlockExtent],
+    pub(in crate::region) rows: &'a [BlockExtent],
+    pub(in crate::region) gap: Option<BlockExtent>,
+    pub(in crate::region) repeat: bool,
+    pub(in crate::region) both: bool,
+}
+
+impl<'a> DividableTable<'a> {
+    #[must_use]
+    pub const fn new(inline: InlineExtent, rows: &'a [BlockExtent]) -> Self {
+        Self {
+            inline,
+            caption: &[],
+            header: &[],
+            rows,
+            gap: None,
+            repeat: false,
+            both: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_caption(mut self, lines: &'a [BlockExtent]) -> Self {
+        self.caption = lines;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_header(mut self, rows: &'a [BlockExtent]) -> Self {
+        self.header = rows;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_gap(mut self, gap: BlockExtent) -> Self {
+        self.gap = Some(gap);
+        self
+    }
+
+    #[must_use]
+    pub const fn repeat_every_header(mut self) -> Self {
+        self.repeat = true;
+        self
+    }
+
+    #[must_use]
+    pub const fn show_both_rules(mut self) -> Self {
+        self.both = true;
+        self
+    }
+}";
+
+const WRAPPING_UNIT: &str = r"impl PageGrid {
+    #[must_use]
+    pub const fn em(self) -> i32 {
+        self.em
+    }
+}";
+
+const TABLE_PARAMETERS: &str = r"pub(crate) struct AnchorInput<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) target: &'a str,
+    pub(crate) byte: usize,
+}
+
+pub(crate) struct TableInput<'a> {
+    pub(crate) mark: AnchorInput<'a>,
+    pub(crate) inline: jlreq_core::InlineExtent,
+    rows: Vec<jlreq_core::BlockExtent>,
+    caption: Vec<jlreq_core::BlockExtent>,
+    header: Vec<jlreq_core::BlockExtent>,
+    gap: Option<jlreq_core::BlockExtent>,
+    every: bool,
+    both: bool,
+}
+
+impl<'a> From<&'a TableInput<'_>> for jlreq_core::DividableTable<'a> {
+    fn from(input: &'a TableInput<'_>) -> Self {
+        let mut table = jlreq_core::DividableTable::new(input.inline, &input.rows)
+            .with_header(&input.header)
+            .with_caption(&input.caption);
+        if let Some(gap) = input.gap {
+            table = table.with_gap(gap);
+        }
+        if input.every {
+            table = table.repeat_every_header();
+        }
+        if input.both {
+            table = table.show_both_rules();
+        }
+        table
+    }
+}";
+
+const ATTACHED_FIELDS: &str = r#"def attachmentMark (reader : SavedReader) (value : JsonDatum) : Option AttachmentMark := do
+  let id ← ruleString (noteField "id" value)
+  guard (!id.isEmpty)
+  let mark := noteField "anchor" value
+  guard (savedMark reader mark)
+  return ⟨id,noteName mark,noteNumber "offset" mark⟩
+
+def anchoredPicture : JsonDatum :=
+  .object [("id".toList,.text ['i']),("anchor".toList,.object
+    [("block_id".toList,.text ['p']),("offset".toList,.number 3)]),
+    ("size".toList,.object [("inline".toList,.number 9),("block".toList,.number 12)])]
+
+def weightPair (reader : SavedReader) (a b : JsonDatum) : Bool :=
+  match reader with
+  | .ocaml =>
+    savedMeasure .ocaml .extent a && savedMeasure .ocaml .extent b &&
+    match a,b with
+    | .number x,.number y => !decide (min x y ≤ 0)
+    | _,_ => false
+  | _ => savedMeasure reader .dimension a && savedMeasure reader .dimension b
+
+def pictureWeights (reader : SavedReader) : Option JsonDatum → Option (Nat × Nat)
+  | none => some (2,1)
+  | some (.array [a,b]) => do
+    guard (weightPair reader a b)
+    return (← readOrdinal (some a),← readOrdinal (some b))
+  | _ => none
+
+def wrapClearance (reader : SavedReader) (em : Nat) (gap : Option Nat) : Nat :=
+  match reader with
+  | .rust => gap.getD em
+  | _ => match gap with | some width => width | none => em
+
+def wrapSettings (reader : SavedReader) (em : Nat) (value : JsonDatum) : Option WrapSettings := do
+  guard (closedInput ["side","gap","minimum_cells"] value)
+  let side ← ruleString (noteField "side" value)
+  guard (["inline-start","inline-end"].contains side)
+  let gap ← optionalUnit reader .extent value "gap"
+  let least ← optionalUnit reader .dimension value "minimum_cells"
+  let distance := wrapClearance reader em gap
+  return ⟨side,distance,least.getD 9⟩
+
+def zeroClearance : JsonDatum :=
+  .object [("side".toList,.text "inline-end".toList),("gap".toList,.number 0)]
+
+def pictureWrap (reader : SavedReader) (em : Nat) (value : JsonDatum) : Option (Option WrapSettings) :=
+  match noteMember "wrap" value with
+  | none => some none
+  | some settings => (wrapSettings reader em settings).map some
+
+def readPicture (reader : SavedReader) (em : Nat) (value : JsonDatum) : Option PreparedPicture := do
+  guard (closedInput ["id","anchor","size","weight","wrap"] value)
+  let mark ← attachmentMark reader value
+  let size := noteField "size" value
+  guard (savedSize reader size)
+  let weights ← pictureWeights reader (noteMember "weight" value)
+  let wrap ← pictureWrap reader em value
+  return ⟨mark,noteNumber "inline" size,noteNumber "block" size,weights,wrap⟩
+
+def rowDepth (reader : SavedReader) (value : JsonDatum) : Option Nat := do
+  guard (savedMeasure reader .dimension value)
+  readOrdinal (some value)
+
+def tableGroup (reader : SavedReader) : Option JsonDatum → Option (List Nat)
+  | none => some []
+  | some (.array values) => values.mapM (rowDepth reader)
+  | _ => none
+
+def dataRows (reader : SavedReader) (value : Option JsonDatum) : Option (List Nat) := do
+  if (reader matches .haskell) && value.isNone then return ← none
+  let rows ← tableGroup reader value
+  guard (!rows.isEmpty)
+  return rows
+
+def groupDepth (reader : SavedReader) (rows : List Nat) : Nat :=
+  match reader with
+  | .ocaml => rows.foldl Nat.add 0
+  | .rust => rows.foldr Nat.add 0
+  | _ => rows.sum
+
+def tableChoice (reader : SavedReader) (value : JsonDatum) (key normal extra : String) : Option Bool :=
+  match noteMember key value with
+  | none => some false
+  | some field => do
+    let selected ← ruleString field
+    match reader with
+    | .ocaml | .haskell =>
+      if selected == normal then return false
+      if selected == extra then return true
+      none
+    | _ =>
+      guard (selected == normal || selected == extra)
+      return selected == extra
+
+def anchoredTable : JsonDatum :=
+  .object [("id".toList,.text ['t']),("anchor".toList,.object
+    [("block_id".toList,.text ['p']),("offset".toList,.number 0)]),
+    ("inline".toList,.number 8),("rows".toList,.array [.number 9,.number 7]),
+    ("caption".toList,.array [.number 5,.number 1]),("header".toList,.array [.number 2,.number 3]),
+    ("gap".toList,.number 0),("repeat_header".toList,.text "every".toList),("split_rule".toList,.text "both".toList)]
+
+def tableParts (reader : SavedReader) (value : JsonDatum) : Option (Nat × Nat × List Nat) :=
+  let rows := dataRows reader (noteMember "rows" value)
+  let caption := tableGroup reader (noteMember "caption" value)
+  let header := tableGroup reader (noteMember "header" value)
+  let total := groupDepth reader
+  match reader with
+  | .rust | .racket => do
+    let body ← rows
+    let title ← caption
+    let heads ← header
+    return (total title,total heads,body)
+  | _ => do
+    let title ← caption
+    let heads ← header
+    let body ← rows
+    return (total title,total heads,body)
+
+def readTable (reader : SavedReader) (value : JsonDatum) : Option PreparedTable := do
+  guard (closedInput ["id","anchor","inline","rows","caption","header","gap","repeat_header","split_rule"] value)
+  let mark ← attachmentMark reader value
+  let width ← rowDepth reader (noteField "inline" value)
+  let (caption,header,rows) ← tableParts reader value
+  let gap ← optionalUnit reader .extent value "gap"
+  let every ← tableChoice reader value "repeat_header" "page" "every"
+  let both ← tableChoice reader value "split_rule" "continuation" "both"
+  return ⟨mark,width,caption,header,rows,gap,every,both⟩
+
+def pagedList {α : Type} (reader : SavedReader) (page : Bool) (missing invalid : String)
+    (read : JsonDatum → Option α) (items : List JsonDatum) : Except String (List α) :=
+  let parse := fun value => match read value with
+    | none => Except.error invalid
+    | some result => Except.ok result
+  match reader with
+  | .haskell =>
+    if items.isEmpty || page then readAttachments parse items else .error missing
+  | _ => readAttachments (fun value => if page then parse value else .error missing) items
+
+def documentPictures (reader : SavedReader) (request : JsonDatum) (frame : DocumentFrame) :
+    Except String (List PreparedPicture) := do
+  let items ← documentItems "illustrations" request
+  let em := gridBodyCell (noteField "page" request)
+  pagedList reader (notePage frame).isSome "an illustration requires a page" "invalid illustration"
+    (readPicture reader em) items
+
+def documentTables (reader : SavedReader) (request : JsonDatum) (frame : DocumentFrame) :
+    Except String (List PreparedTable) := do
+  let items ← documentItems "tables" request
+  pagedList reader (notePage frame).isSome "a table requires a page" "invalid table" (readTable reader) items
+
+def readAttachmentsAfterNotes (reader : SavedReader) (notes : List PreparedNote) (request : JsonDatum)
+    (frame : DocumentFrame) : Except String Attachments := do
+  let pictures ← documentPictures reader request frame
+  let tables ← documentTables reader request frame
+  return ⟨notes,pictures,tables⟩
+
+def attachedRequest : JsonDatum :=
+  .object [("illustrations".toList,.array [anchoredPicture]),("tables".toList,.array [anchoredTable])]
+
+def attachmentAnswer (reader : SavedReader) (next : AttachmentContent) : NoteContent :=
+  fun notes styles line id input =>
+    match input with
+    | .paragraph _ => next ⟨notes,[],[]⟩ styles line id input
+    | .document request frame _ =>
+      match readAttachmentsAfterNotes reader notes request frame with
+      | .error reason => .inl (lineReason line reason)
+      | .ok assets => next assets styles line id input
+
+def attachmentRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (next : AttachmentContent) : List (List UInt8) → Transcript :=
+  noteRun reader rows width ideograph (attachmentAnswer reader next)
+
+def attachmentMessage : List UInt8 :=
+  ("{\"id\":\"d\",\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"horizontal-tb\",\"page\":{\"em\":8,\"characters_per_line\":4,\"lines_per_column\":12,\"columns\":1,\"line_gap\":3,\"column_gap\":0}," ++
+   "\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"p\"," ++
+   "\"text\":{\"source\":\"日\",\"size\":{\"inline\":8,\"block\":8},\"frame\":\"full-em\",\"clusters\":[{\"range\":[0,3],\"advance\":8}]}}],\"notes\":[]," ++
+   "\"illustrations\":[{\"id\":\"i\",\"size\":{\"inline\":9,\"block\":12}," ++
+   "\"anchor\":{\"block_id\":\"p\",\"offset\":0},\"wrap\":{\"side\":\"inline-end\"}}]," ++
+   "\"tables\":[{\"id\":\"t\",\"inline\":8,\"rows\":[9,7]," ++
+   "\"anchor\":{\"block_id\":\"p\",\"offset\":0},\"header\":[2,3],\"caption\":[5,1],\"gap\":0,\"repeat_header\":\"every\",\"split_rule\":\"both\"}]}}\n").toUTF8.data.toList
+
+def attachmentDomain (assets : Attachments) (request : BlockRequest) : Prop :=
+  noteDomain assets.notes request ∧ match request with
+  | .paragraph _ => assets.pictures = [] ∧ assets.tables = []
+  | .document body frame _ => readAttachmentsAfterNotes .spec assets.notes body frame = .ok assets"#;
+
+fn attachment_inputs(tree: &Tree) -> Result<(), Error> {
+    primitives(
+        required(tree, "crates/jlreq-core/src/region/grid/illustration.rs")?,
+        ILLUSTRATION_INPUT,
+    )?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/region/page_plan/wrapping.rs")?,
+        WRAPPED_INPUT,
+    )?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/region/grid/cursor/table.rs")?,
+        DIVIDABLE_INPUT,
+    )?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/region/grid.rs")?,
+        WRAPPING_UNIT,
+    )?;
+    primitives(
+        required(tree, "crates/jlreq-conformance/src/validation.rs")?,
+        TABLE_PARAMETERS,
+    )?;
+    Definitions::read(tree, ATTACHMENTS, "Wire")?.check(ATTACHED_FIELDS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -7616,7 +8015,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     let replies = Definitions::read(tree, REPLIES, "Wire")?;
     replies.check(REPLY_FIELDS)?;
     replies.check(WRITER_SHAPES)?;
-    note_inputs(tree)
+    note_inputs(tree)?;
+    attachment_inputs(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
