@@ -16,6 +16,7 @@ const JSON: &str = "crates/jlreq-conformance/src/strict_json.rs";
 const MODEL: &str = "proofs/lean/Jlreq/Wire.lean";
 const PARAGRAPH: &str = "proofs/lean/Jlreq/Wire/Paragraph.lean";
 const BREAKS: &str = "proofs/lean/Jlreq/Wire/Breaks.lean";
+const MATH_TOKENS: &str = "proofs/lean/Jlreq/Wire/MathTokens.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -102,6 +103,16 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn refusal_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("single_math_rows", "single_has_class"),
+        ("scalar_listed", "single_has_class"),
+        ("listed_key", "fold"),
+        ("selected_math_class", "is_math_token"),
+        ("racket_listings", "single_has_class"),
+        ("racket_math_key", "fold"),
+        ("selected_singleton", "single_cluster_character"),
+        ("math_token", "is_math_token"),
+        ("classified_run", "run_stream"),
+        ("classified_pairs", "run_stream"),
         ("written_boundary", "boundaries_strictly_inside"),
         ("boundary_mask", "boundaries_strictly_inside"),
         ("byte_mask", "blocked_break_boundaries"),
@@ -6753,7 +6764,173 @@ def refusalRun (reader : SavedReader) (keys : List (Nat × Nat)) (math : List Ch
     (reply : String → Nat → String) (next : StyledContent) : List (List UInt8) → Transcript :=
   builderRun reader keys (selectRefusal reader math reply next)"#;
 
+const MATH_PREDICATES: &str = r"pub(crate) fn is_math_symbol(character: char) -> bool {
+    crate::spec::single_has_class(character, crate::spec::MATH_SYMBOL)
+}
+
+pub(crate) fn is_math_operator(character: char) -> bool {
+    crate::spec::single_has_class(character, crate::spec::MATH_OPERATOR)
+}
+
+pub(crate) fn is_math_token(character: char) -> bool {
+    is_math_symbol(character) || is_math_operator(character)
+}";
+
+const MATH_LOOKUP: &str = r"pub(crate) const MATH_SYMBOL: u8 = 17;
+pub(crate) const MATH_OPERATOR: u8 = 18;
+pub(crate) const IDEOGRAPH: u8 = 19;
+
+pub(crate) fn single_has_class(character: char, class: u8) -> bool {
+    if class == IDEOGRAPH && is_ideograph(character) {
+        return true;
+    }
+    let literal = [u32::from(character), 0];
+    let literal_listings = listings(literal);
+    if !literal_listings.is_empty() {
+        return literal_listings
+            .iter()
+            .any(|listing| listing.class == class);
+    }
+    let Some(folded) = fold(character) else {
+        return false;
+    };
+    listings([u32::from(folded), 0])
+        .iter()
+        .any(|listing| listing.class == class)
+}
+
+fn listings(key: [u32; MAX_KEY_LEN]) -> &'static [Listing] {
+    let [first, second] = key;
+    let start = LISTINGS.partition_point(|listing| {
+        let [major, minor] = listing.key;
+        major < first || (major == first && minor < second)
+    });
+    let rest = LISTINGS.get(start..).unwrap_or_default();
+    let count = rest.partition_point(|listing| {
+        let [major, minor] = listing.key;
+        major == first && minor == second
+    });
+    rest.get(..count).unwrap_or_default()
+}
+
+fn fold(character: char) -> Option<char> {
+    let found = match FOLDS.binary_search_by_key(&u32::from(character), |fold| fold.source) {
+        Ok(found) => found,
+        Err(_) => return None,
+    };
+    let fold = FOLDS.get(found)?;
+    char::from_u32(fold.target)
+}";
+
+/// Reuse the generator's key parser, sort order and uniqueness checks for the lookup proof.
+fn listing_table(
+    tree: &Tree,
+    unit: &crate::generate::Unit,
+) -> Result<crate::generate::Table, Error> {
+    let table = crate::generate::read_table(unit.input.to_owned(), required(tree, unit.input)?)
+        .map_err(|problem| Error::Syntax(problem.to_string()))?;
+    let emitted = (unit.emit)(&table).map_err(|problem| Error::Syntax(problem.to_string()))?;
+    if !required(tree, unit.output)?
+        .trim_end()
+        .ends_with(emitted.items.trim_end())
+    {
+        return Err(Error::Mismatch(unit.output.to_owned()));
+    }
+    Ok(table)
+}
+
+/// Only the Haskell reader looks up the entire cluster before checking its math class.
+fn math_tokens(tree: &Tree) -> Result<(), Error> {
+    primitives(
+        required(tree, "crates/jlreq-core/src/construct.rs")?,
+        MATH_PREDICATES,
+    )?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/spec.rs")?,
+        MATH_LOOKUP,
+    )?;
+    let appendix = listing_table(tree, &crate::classes::UNIFIED_APPENDIX_A_TABLE)?;
+    for row in &appendix.records {
+        if let [class, key, ..] = row.fields.as_slice()
+            && matches!(class.as_str(), "cl-17" | "cl-18")
+            && key.split_ascii_whitespace().count() != 1
+        {
+            return Err(Error::Unsupported("multi-scalar math listing"));
+        }
+    }
+    listing_table(tree, &crate::classes::UNIFIED_FOLDING_TABLE)?;
+    Ok(())
+}
+
+const MATH_TOKEN_SHAPES: &str = r"def formulaClass (number : Nat) : Bool := number == 17 || number == 18
+
+def singleMathRows (rows : ClassRows) : Bool :=
+  rows.all fun row => !formulaClass row.2 || row.1.length == 1
+
+def classNumbers (rows : ClassRows) (key : List Char) : List Nat :=
+  (rows.filter fun row => row.1 == key).map Prod.snd
+
+def scalarListed (rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool)
+    (c : Char) (number : Nat) : Bool :=
+  if number == 19 && ideograph c then true
+  else
+    let literal := classNumbers rows [c]
+    if !literal.isEmpty then literal.any (fun n => n == number)
+    else match width c with
+    | none => false
+    | some other => (classNumbers rows [other]).any (fun n => n == number)
+
+def mathKey (rows : ClassRows) (width : Char → Option Char) (c : Char) : List Char :=
+  if (classNumbers rows [c]).isEmpty then [(width c).getD c] else [c]
+
+def widthEntry (width : Char → Option Char) (key : List Char) : Option (List Char) :=
+  match key with
+  | [c] => (width c).map (fun other => [other])
+  | _ => none
+
+def listedKey (rows : ClassRows) (width : Char → Option Char) (key : List Char) : List Char :=
+  if !(classNumbers rows key).isEmpty then key else (widthEntry width key).getD key
+
+def selectedMathClass (rows : ClassRows) (width : Char → Option Char) (key : List Char) : Option Nat :=
+  (sortedOffsets ((classNumbers rows (listedKey rows width key)).filter formulaClass)).head?
+
+def racketListings (rows : ClassRows) (ideograph : Char → Bool) (key : List Char) : List Nat :=
+  let numbers := classNumbers rows key
+  match key with
+  | [c] => if ideograph c && !numbers.contains 19 then numbers ++ [19] else numbers
+  | _ => numbers
+
+def racketMathKey (rows : ClassRows) (width : Char → Option Char) (key : List Char) : List Char :=
+  if !(classNumbers rows key).isEmpty then key else key.map fun c => (width c).getD c
+
+def mathToken (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (text : List Char) : Bool :=
+  match reader with
+  | .rust | .ocaml =>
+    match text with
+    | [c] => scalarListed rows width ideograph c 17 || scalarListed rows width ideograph c 18
+    | _ => false
+  | .haskell => (selectedMathClass rows width text).isSome
+  | .racket =>
+    let key := racketMathKey rows width text
+    text.length == 1 && ((racketListings rows ideograph key).find? formulaClass).isSome
+  | .spec =>
+    match text with
+    | [c] => (classNumbers rows (mathKey rows width c)).any formulaClass
+    | _ => false
+
+def appendixPairs (rows : ClassRows) : List (Nat × Nat) :=
+  rows.filterMap fun row => match row.1 with
+    | [a,b] => some (a.toNat,b.toNat)
+    | _ => none
+
+def classifiedRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (reply : String → Nat → String) (next : StyledContent) :
+    List (List UInt8) → Transcript :=
+  refusalRun reader (appendixPairs rows) (mathToken reader rows width ideograph) reply next";
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
+    math_tokens(tree)?;
     primitives(
         required(
             tree,
@@ -6780,7 +6957,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     let breaks = Definitions::read(tree, BREAKS, "Wire")?;
     breaks.check(FURIWAKE_CHECKS)?;
     breaks.check(TAB_SHAPES)?;
-    breaks.check(REFUSAL_SHAPES)
+    breaks.check(REFUSAL_SHAPES)?;
+    Definitions::read(tree, MATH_TOKENS, "Wire")?.check(MATH_TOKEN_SHAPES)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

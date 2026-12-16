@@ -215,6 +215,8 @@ fn read_by_the_gate(path: &str) -> bool {
     path.starts_with(PACKAGE)
         || path == clauses::SNAPSHOT
         || path == wire::QUESTIONS
+        || path == crate::classes::UNIFIED_APPENDIX_A_TABLE.input
+        || path == crate::classes::UNIFIED_FOLDING_TABLE.input
         || TOOLCHAINS.contains(&path)
         || FORMS
             .iter()

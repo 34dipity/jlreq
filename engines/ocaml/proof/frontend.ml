@@ -3546,6 +3546,28 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let body = Let ("supply",supply,Let ("boundaries",init offsets,Let ("signs",init (Number 0),loop))) in
       verify "check_tab_stop_supply" (Closure ([text;breaks;items;mode;stops],body))
 
+    (** The requested class must occur in the literal listings or, when empty, the width fold. *)
+    let math_lookup ctx =
+      let info = annotation (page_module "Spec") "engines/ocaml/lib/spec.ml" in
+      let definitions = native_bindings info in
+      let names = ["ideograph";"is_ideograph";"listings";"folding_target"] in
+      let verify = inspect ctx (bindings_for definitions names) definitions in
+      verify "math_symbol" (Number 17);
+      verify "math_operator" (Number 18);
+      verify "ideograph" (Number 19);
+      let scalar = Name "scalar" and klass = Name "klass" and entry = Name "entry" in
+      let literal = Name "literal" and folded = Name "folded" in
+      let lookup key = Local ("listings",[key;Number 0]) in
+      let listed rows =
+        let field = Project (type_path info "listing","listing_class",entry) in
+        Standard (["List";"exists"],[Closure ([entry],eq field klass);rows]) in
+      let fallback = Cases (Local ("folding_target",[scalar]),[
+        case (some folded) (listed (lookup folded));case none falsehood]) in
+      let choose_key = choose (binary "<>" literal empty) (listed literal) fallback in
+      let special = both (eq klass (Name "ideograph")) (Local ("is_ideograph",[scalar])) in
+      let body = choose special truth (Let ("literal",lookup scalar,choose_key)) in
+      verify "single_has_class" (Closure ([scalar;klass],body))
+
     (** Both neighbors can license a formula split, but only for a single scalar. *)
     let formula_checks verify =
       let text = Name "text" and cluster = Name "cluster" and value = Name "scalar" in
@@ -3735,6 +3757,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       tab_stop_reader ctx env definitions;
       normalization ctx;
       association_checks ctx;
+      math_lookup ctx;
       style_values ctx;
       style_reader ctx env definitions;
       verify "construct_of_json" [Name "value"] construct_body;

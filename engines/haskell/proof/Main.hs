@@ -86,7 +86,8 @@ extract output readInput = do
           questions <- liftIO (SourceBytes.readFile "spec/derived/questions.tsv")
           liftIO (either (fail . ("reader: " ++)) putStrLn
             (spacingEnd spacing >> profileSource spec questions >> profileSetting spec >> styleVocabulary group questions >>
-             styleExclusions group >> styleEquations group >> modelTabChecks modelGroup >> refusalChecks core >> jsonChecks mode group))
+             styleExclusions group >> styleEquations group >> modelTabChecks modelGroup >> refusalChecks core >>
+             mathClassChecks spec >> jsonChecks mode group))
         _ -> pure ()
     Nothing -> extractClassification modelGroup summaries
 
@@ -1004,6 +1005,51 @@ furiwakeChecks local text offsets = do
           pure name
         _ -> Left "unexpected subline range or count"
     _ -> Left "missing subline checks"
+
+-- | A literal Appendix A key suppresses the width fallback even when its classes are not mathematical.
+listedKeyChecks :: HsGroup GhcRn -> Either String ()
+listedKeyChecks group =
+  case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == "Spec.listedKey"] of
+    [[L _ Match {m_pats=literal,m_grhss=direct},L _ Match {m_pats=other,m_grhss=fallback}]]
+      | [a] <- unLoc literal,[b] <- unLoc other -> do
+          key <- pageVariable a
+          raw <- pageVariable b
+          recordedGuard "listed key" direct
+            (Primitive "Data.Map.Internal.member" [key,Primitive "Spec.listings" []]) key
+          expr <- unguarded fallback
+          expectRead "width fold" expr
+            (Primitive "Data.Map.Internal.findWithDefault" [raw,raw,Primitive "Spec.foldings" []])
+    _ -> Left "expected a literal guard followed by width folding"
+
+-- | Read the listings, the two admitted classes and the first element of the ordered result.
+mathClassChecks :: HsGroup GhcRn -> Either String ()
+mathClassChecks group = do
+  listedKeyChecks group
+  (args,body) <- functionBodyNamed group "Spec.mathClass" 1
+  case (args,stripExpression (unLoc body)) of
+    ([text],HsCase _ classes (MG _ arms))
+      | Just (order,[entries]) <- applicationView (unLoc classes)
+      , qualified order == "GHC.Internal.Data.OldList.sort"
+      , HsDo _ ListComp steps <- stripExpression (unLoc entries)
+      , [BindStmt _ pair rows,BodyStmt _ test _ _,LastStmt _ result _ _] <- map unLoc (unLoc steps)
+      , TuplePat _ [field,L _ WildPat {}] Boxed <- unLoc pair
+      , [L _ Match {m_pats=found,m_grhss=yes},L _ Match {m_pats=missing,m_grhss=no}] <- unLoc arms
+      , [pattern'] <- unLoc found,[absent] <- unLoc missing,emptyListPattern absent -> do
+          number <- pageVariable field
+          let key = Primitive "Spec.listedKey" [variable text]
+              matches n = pageEq number (Decimal n)
+          expectRead "math listing" rows
+            (Primitive "Data.Map.Internal.findWithDefault" [emptyListTerm,key,Primitive "Spec.listings" []])
+          expectRead "math classes" test (comparisonTerm "||" [matches "17",matches "18"])
+          expectRead "selected math class" result number
+          (first,rest) <- consPattern pattern'
+          case unLoc rest of
+            WildPat {} -> pure ()
+            _ -> Left "expected the first available math class"
+          chosen <- pageVariable first
+          unguarded yes >>= \value -> expectRead "admitted token" value (Primitive "GHC.Internal.Maybe.Just" [chosen])
+          unguarded no >>= \value -> expectRead "absent token" value (Primitive "GHC.Internal.Maybe.Nothing" [])
+    _ -> Left "unexpected math class lookup"
 
 -- | Read the first guard and the exact comprehension that supplies its ordered offsets.
 refusalChecks :: HsGroup GhcRn -> Either String ()

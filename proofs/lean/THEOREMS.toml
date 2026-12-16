@@ -6825,6 +6825,126 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.single_math_rows"
+module = "Jlreq.Wire.MathTokens"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (key : List Char) (found : (classNumbers rows key).any formulaClass = true) : key.length = 1"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (key : List.{0} Char) (found : @Eq.{1} Bool (@List.any.{0} Nat (Jlreq.Wire.classNumbers rows key) Jlreq.Wire.formulaClass) Bool.true), @Eq.{1} Nat (@List.length.{0} Char key) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))"
+model = "Jlreq.Wire.singleMathRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.single_math_rows_witness"
+rust = "single_has_class"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.scalar_listed"
+module = "Jlreq.Wire.MathTokens"
+statement = "(rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool) (c : Char) : (scalarListed rows width ideograph c 17 || scalarListed rows width ideograph c 18) = (classNumbers rows (mathKey rows width c)).any formulaClass"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (c : Char), @Eq.{1} Bool (Bool.or (Jlreq.Wire.scalarListed rows width ideograph c (@OfNat.ofNat.{0} Nat (nat_lit 17) (instOfNatNat (nat_lit 17)))) (Jlreq.Wire.scalarListed rows width ideograph c (@OfNat.ofNat.{0} Nat (nat_lit 18) (instOfNatNat (nat_lit 18))))) (@List.any.{0} Nat (Jlreq.Wire.classNumbers rows (Jlreq.Wire.mathKey rows width c)) Jlreq.Wire.formulaClass)"
+model = "Jlreq.Wire.scalarListed"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.scalar_listed_witness"
+rust = "single_has_class"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.listed_key"
+module = "Jlreq.Wire.MathTokens"
+statement = "(rows : ClassRows) (width : Char → Option Char) (key : List Char) : (listedKey rows width key).length = key.length"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (key : List.{0} Char), @Eq.{1} Nat (@List.length.{0} Char (Jlreq.Wire.listedKey rows width key)) (@List.length.{0} Char key)"
+model = "Jlreq.Wire.listedKey"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.listed_key_witness"
+rust = "fold"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.selected_math_class"
+module = "Jlreq.Wire.MathTokens"
+statement = "(rows : ClassRows) (width : Char → Option Char) (key : List Char) : (selectedMathClass rows width key).isSome = (classNumbers rows (listedKey rows width key)).any formulaClass"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (key : List.{0} Char), @Eq.{1} Bool (@Option.isSome.{0} Nat (Jlreq.Wire.selectedMathClass rows width key)) (@List.any.{0} Nat (Jlreq.Wire.classNumbers rows (Jlreq.Wire.listedKey rows width key)) Jlreq.Wire.formulaClass)"
+model = "Jlreq.Wire.selectedMathClass"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.selected_math_class_witness"
+rust = "is_math_token"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.racket_listings"
+module = "Jlreq.Wire.MathTokens"
+statement = "(rows : ClassRows) (ideograph : Char → Bool) (key : List Char) : (racketListings rows ideograph key).any formulaClass = (classNumbers rows key).any formulaClass"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (ideograph : Char → Bool) (key : List.{0} Char), @Eq.{1} Bool (@List.any.{0} Nat (Jlreq.Wire.racketListings rows ideograph key) Jlreq.Wire.formulaClass) (@List.any.{0} Nat (Jlreq.Wire.classNumbers rows key) Jlreq.Wire.formulaClass)"
+model = "Jlreq.Wire.racketListings"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.racket_listings_witness"
+rust = "single_has_class"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.racket_math_key"
+module = "Jlreq.Wire.MathTokens"
+statement = "(rows : ClassRows) (width : Char → Option Char) (c : Char) : racketMathKey rows width [c] = mathKey rows width c"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (c : Char), @Eq.{1} (List.{0} Char) (Jlreq.Wire.racketMathKey rows width (@List.cons.{0} Char c (@List.nil.{0} Char))) (Jlreq.Wire.mathKey rows width c)"
+model = "Jlreq.Wire.racketMathKey"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.racket_math_key_witness"
+rust = "fold"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.selected_singleton"
+module = "Jlreq.Wire.MathTokens"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (key : List Char) (found : (selectedMathClass rows width key).isSome = true) : key.length = 1"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (key : List.{0} Char) (found : @Eq.{1} Bool (@Option.isSome.{0} Nat (Jlreq.Wire.selectedMathClass rows width key)) Bool.true), @Eq.{1} Nat (@List.length.{0} Char key) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))"
+model = "Jlreq.Wire.selectedMathClass"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.selected_singleton_witness"
+rust = "single_cluster_character"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.math_token"
+module = "Jlreq.Wire.MathTokens"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (text : List Char) : mathToken reader rows width ideograph text = mathToken .spec rows width ideograph text"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (text : List.{0} Char), @Eq.{1} Bool (Jlreq.Wire.mathToken reader rows width ideograph text) (Jlreq.Wire.mathToken Jlreq.Wire.SavedReader.spec rows width ideograph text)"
+model = "Jlreq.Wire.mathToken"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.math_token_witness"
+rust = "is_math_token"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.classified_run"
+module = "Jlreq.Wire.MathTokens"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (reply : String → Nat → String) (next : StyledContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : classifiedRun reader rows width ideograph reply next chunks = classifiedRun .spec rows width (fun _ => false) reply next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (reply : String → Nat → String) (next : Jlreq.Wire.StyledContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.classifiedRun reader rows width ideograph reply next chunks) (Jlreq.Wire.classifiedRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) reply next parts)"
+model = "Jlreq.Wire.classifiedRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.classified_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.classified_pairs"
+module = "Jlreq.Wire.MathTokens"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (reply : String → Nat → String) (next : StyledContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (classifiedRun .rust rows width ideograph reply next r) (classifiedRun .haskell rows width ideograph reply next h) (classifiedRun .ocaml rows width ideograph reply next o) (classifiedRun .racket rows width ideograph reply next k)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (reply : String → Nat → String) (next : Jlreq.Wire.StyledContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.classifiedRun Jlreq.Wire.SavedReader.rust rows width ideograph reply next r) (Jlreq.Wire.classifiedRun Jlreq.Wire.SavedReader.haskell rows width ideograph reply next h) (Jlreq.Wire.classifiedRun Jlreq.Wire.SavedReader.ocaml rows width ideograph reply next o) (Jlreq.Wire.classifiedRun Jlreq.Wire.SavedReader.racket rows width ideograph reply next k)"
+model = "Jlreq.Wire.classifiedRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.classified_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
