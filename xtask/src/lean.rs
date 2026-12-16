@@ -5222,8 +5222,8 @@ mod tests {
                         "if !title.uses_compact_foot()",
                     ),
                     (
-                        "(None, Some(title), None, None, None)",
-                        "(None, Some(title), Some(_), None, None)",
+                        "(None, Some(title), None, None, None, None)",
+                        "(None, Some(title), Some(_), None, None, None)",
                     ),
                     (
                         "Some(\"run-in\") if compact.is_none()",
@@ -7102,8 +7102,8 @@ mod tests {
             ),
             (
                 "crates/jlreq/src/engine/layout/footnotes.rs",
-                "ends.entry(id).or_default()",
-                "ends.entry(0).or_default()",
+                "&mut state.endnotes,\n                    ends.entry(id).or_default()",
+                "&mut state.endnotes,\n                    ends.entry(0).or_default()",
             ),
             (
                 "crates/jlreq/src/engine/layout/footnotes.rs",
@@ -7813,7 +7813,10 @@ mod tests {
             (
                 "crates/jlreq/src/replay.rs",
                 &[
-                    ("Key::Sidenote,\n            Key::Target,", "Key::Target,"),
+                    (
+                        "Key::Sidenote,\n            Key::Parallel,",
+                        "Key::Parallel,",
+                    ),
                     (
                         "BlockField::Sidenote, anchor.block_id()",
                         "BlockField::Target, anchor.block_id()",
@@ -8630,8 +8633,8 @@ mod tests {
             "proofs/lean/Jlreq/Wire.lean",
             &[
                 (
-                    "| .text chars => some (String.ofList chars)",
-                    "| .text chars => some \"\"",
+                    "def ruleString : JsonDatum → Option String\n  | .text chars => some (String.ofList chars)",
+                    "def ruleString : JsonDatum → Option String\n  | .text chars => some \"\"",
                 ),
                 ("let name ← ruleString first", "let name ← ruleString .null"),
                 (
