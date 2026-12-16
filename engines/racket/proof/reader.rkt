@@ -3011,9 +3011,30 @@
                ((content) (app (local paragraph-fields) request line check-style (literal #t))))
               ,gap (app ,make-block id content heading note)))))))
 
+;;; A caught refusal retains the original exception and both copies of the offset.
+(: reply-fields (-> Node Void))
+(define (reply-fields root)
+  (define (verify [name : Symbol] [pattern : Any])
+    (check root protocol-path (cdr (definition root name)) pattern))
+  (define result
+    `(,#'base:let-values (((lines diagnostics) (app (external "engines/racket/compose.rkt" compose) para)))
+       (app ,#'base:cons lines diagnostics)))
+  (define answer (handled-by '(external "engines/racket/refusal.rkt" refusal?) 'raised 'raised result))
+  (verify 'compose-paragraph `(,#'base:#%plain-lambda (para) ,answer))
+  (define offset (note-member 'one 3))
+  (define payload
+    `(app ,#'base:hasheq (literal code) ,(note-member 'one 2) (literal range) (app ,#'base:list ,offset ,offset)))
+  (verify 'refusal->json
+    `(,#'base:#%plain-lambda (one) (app ,#'base:hasheq (literal refusal) ,payload)))
+  (verify 'response-envelope
+    `(,#'base:#%plain-lambda (id response)
+       (app ,#'base:hasheq (literal protocol) (local protocol) (literal spec) (local specification)
+         (literal id) id (literal response) response))))
+
 ;;; The version branch passes the original identifier, request body and line number to the document reader.
 (: document-dispatch (-> Node Node Node Void))
 (define (document-dispatch root document? wire?)
+  (reply-fields root)
   (define resolve
     `(,#'base:#%plain-lambda (style) (app ,#'base:void (app (external "engines/racket/style.rkt" resolve-style) style))))
   (define read
@@ -3401,9 +3422,12 @@
 ;;; Check the expanded exception handler and the thunk that always runs under it.
 (: handled (-> Any Any Any Any * Any))
 (define (handled predicate on-error body . tail)
+  (apply handled-by predicate (gensym 'raised) on-error body tail))
+
+(: handled-by (-> Any Symbol Any Any Any * Any))
+(define (handled-by predicate raised on-error body . tail)
   (define pred (gensym 'predicate))
   (define handler (gensym 'handler))
-  (define raised (gensym 'raised))
   (define mark (gensym 'mark))
   (define error (gensym 'error))
   `(,#'base:let-values

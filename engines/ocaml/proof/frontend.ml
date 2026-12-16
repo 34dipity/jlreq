@@ -949,13 +949,15 @@ module Reader = struct
     | Texp_construct (_,tag,[field]) when tag.cstr_name = "Some" -> field
     | _ -> refuse "reader argument missing"
 
-  let invalid_uid file =
+  let exported_exception file name =
     let cmi = Cmi_format.read_cmi (Filename.chop_extension file ^ ".cmi") in
     match List.filter_map (function
-      | Types.Sig_typext (id,ext,_,_) when Ident.name id = "Invalid" -> Some ext.Types.ext_uid
+      | Types.Sig_typext (id,ext,_,_) when Ident.name id = name -> Some ext.Types.ext_uid
       | _ -> None) cmi.cmi_sign with
     | [id] -> id
     | _ -> refuse "reader exception is missing or ambiguous"
+
+  let invalid_uid file = exported_exception file "Invalid"
 
   let local_exception info name =
     match List.filter_map (fun item -> match item.str_desc with
@@ -3975,6 +3977,79 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       inspect ctx [] decoding "single_scalar" (Closure ([text],body));
       match !choice with Some unequal -> unequal | None -> refuse "missing symbol size comparison"
 
+    (** The exception is handled only around paragraph construction. *)
+    let paragraph_reply ctx info env project expression =
+      let body = project "body" and number = project "number" in
+      let check_fields = Measured_call ("measured_fields",falsehood,[body]) in
+      let parse = Measured_call ("paragraph_of_json",falsehood,[body]) in
+      let blocked = exported_exception (page_module "Paragraph") "Break_inside_construct" in
+      match expression.exp_desc with
+      | Texp_sequence ({exp_desc=Texp_try (initial,[handler],[]);_},
+          {exp_desc=Texp_match (input,[layout;refused],[],Total);_}) ->
+          read ctx env check_fields initial;
+          let reason = exception_arg (local_invalid info) handler in
+          (match handler.c_rhs.exp_desc with
+           | Texp_apply (fail,[Nolabel,Arg {exp_desc=Texp_construct (_,ctor,[fmt;literal]);_};
+                Nolabel,Arg at;Nolabel,Arg message]) when ctor.cstr_name = "Format" ->
+               same env "fail" fail;
+               check (constant_string literal = "line %d: %s" && format_text fmt = "line %d: %s");
+               read ctx env number at;
+               check (references reason message)
+           | _ -> refuse "reader paragraph diagnostic differs");
+          read ctx env parse input;
+          let result = Local ("json_of_layout",[Local ("compose_paragraph",[Name "measured"])]) in
+          read_case ctx env (case (Name "measured") result) layout;
+          check (Option.is_none refused.c_guard);
+          (match refused.c_lhs.pat_desc with
+           | Tpat_exception {pat_desc=Tpat_construct (_,ctor,[point],None);_} when Uid.equal blocked ctor.cstr_uid ->
+               let reply = Named_call ("refusal_response",[Labelled "offset",Name "offset"]) in
+               read ctx (("offset",variable point) :: env) reply refused.c_rhs
+           | _ -> refuse "reader paragraph exception differs")
+      | _ -> refuse "reader paragraph result differs"
+
+    let answer_body ctx info env definitions =
+      let request = Name "request" in
+      let binding = named_binding definitions "answer" in
+      let project key = Project (type_path info "request",key,request) in
+      let version = project "version" in
+      let document = Standard (["String";"equal"],[version;Name "document_protocol"]) in
+      let contents = Local ("document_response",[project "number";project "body"]) in
+      let envelope = Named_call ("wrap",[Nolabel,version;Labelled "id",project "id";Labelled "response",Name "response"]) in
+      match binding.vb_expr.exp_desc with
+      | Texp_function (params,Tfunction_body {exp_desc=Texp_let (Nonrecursive,[value],result);_}) ->
+          let scope = parameters ctx env [request] params in
+          read ctx (("response",variable value.vb_pat) :: scope) envelope result;
+          (match value.vb_expr.exp_desc with
+           | Texp_ifthenelse (condition,yes,Some no) ->
+               read ctx scope document condition;
+               read ctx scope contents yes;
+               paragraph_reply ctx info scope project no
+           | _ -> refuse "reader paragraph dispatch differs")
+      | _ -> refuse "reader response wrapper differs"
+
+    (** Check both integer conversions, both endpoints and the echoed identity. *)
+    let reply_fields ctx json_ctx info json_definitions definitions =
+      let names = ["wrap";"fail";"measured_fields";"paragraph_of_json";"json_of_layout";"compose_paragraph";
+                   "refusal_response";"document_response";"document_protocol";"break_inside_construct";"json_of_range";"spec"] in
+      let env = bindings_for definitions names in
+      let verify = inspect ctx env definitions in
+      let value = Name "value" in
+      inspect json_ctx [] json_definitions "of_int"
+        (Closure ([value],Tag ("Int",[Standard (["Int64";"of_int"],[value])])));
+      let first = Name "first" and last = Name "last" and offset = Name "offset" in
+      let id = Name "id" and response = Name "response" and version = Name "version" in
+      let integer n = member "of_int" [n] in
+      let array xs = Tag ("Array",[entries xs empty]) and str x = Tag ("String",[x]) in
+      let object_ xs = Tag ("Object",[entries (List.map (fun (k,v) -> Pair (Text k,v)) xs) empty]) in
+      verify "json_of_range" (Closure ([Tuple [first;last]],array [integer first;integer last]));
+      verify "break_inside_construct" (Text "input.break-inside-construct");
+      let range = Local ("json_of_range",[Pair (offset,offset)]) in
+      let record = object_ ["code",str (Name "break_inside_construct");"range",range] in
+      verify "refusal_response" (Named_closure ([Labelled "offset",offset],object_ ["refusal",record]));
+      let fields = object_ ["protocol",str version;"spec",str (Name "spec");"id",str id;"response",response] in
+      verify "wrap" (Named_closure ([Nolabel,version;Labelled "id",id;Labelled "response",response],fields));
+      answer_body ctx info env definitions
+
     (** Read the comparison at the actual request handler reached from the byte loop. *)
     let envelope info protocol_info decoding =
       let ctx = { datum = type_path info "t"; cursor = type_path info "reader"; width = None } in
@@ -3993,6 +4068,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let axes = requested_page { ctx with datum } protocol_info bindings in
       document_inputs { ctx with datum } protocol_info bindings;
       measured_reader { ctx with datum } protocol_info bindings;
+      reply_fields { ctx with datum } ctx protocol_info (native_bindings info) bindings;
       let literals = ["protocol","jlreq.conformance/1"; "document_protocol","jlreq.conformance/2";
                       "spec","jlreq-2020-08-11+unicode-17.0.0"] in
       let env = bindings_for bindings ("fail" :: "page_geometry" :: List.map fst literals) in

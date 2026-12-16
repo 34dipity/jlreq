@@ -7053,6 +7053,90 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.rust_refused"
+module = "Jlreq.Wire.Replies"
+statement = "(code : String) (range : Option (Nat × Nat)) (answer : String × (Nat × Nat)) : rustRefused code range = some answer ↔ code = refusedCode ∧ range = some answer.2 ∧ answer.1 = code"
+type = "∀ (code : String) (range : Option.{0} (Prod.{0, 0} Nat Nat)) (answer : Prod.{0, 0} String (Prod.{0, 0} Nat Nat)), Iff (@Eq.{1} (Option.{0} (Prod.{0, 0} String (Prod.{0, 0} Nat Nat))) (Jlreq.Wire.rustRefused code range) (@Option.some.{0} (Prod.{0, 0} String (Prod.{0, 0} Nat Nat)) answer)) (And (@Eq.{1} String code Jlreq.Wire.refusedCode) (And (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) range (@Option.some.{0} (Prod.{0, 0} Nat Nat) (@Prod.snd.{0, 0} String (Prod.{0, 0} Nat Nat) answer))) (@Eq.{1} String (@Prod.fst.{0, 0} String (Prod.{0, 0} Nat Nat) answer) code)))"
+model = "Jlreq.Wire.rustRefused"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.rust_refused_witness"
+rust = "unanswered"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.point_reply"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (point : Nat) : pointReply reader point = pointReply .spec point"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (point : Nat), @Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.pointReply reader point) (Jlreq.Wire.pointReply Jlreq.Wire.SavedReader.spec point)"
+model = "Jlreq.Wire.pointReply"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.point_reply_witness"
+rust = "refusal_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.recorded_point"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (point : Nat) : savedParagraph reader (pointReply .spec point) = true"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (point : Nat), @Eq.{1} Bool (Jlreq.Wire.savedParagraph reader (Jlreq.Wire.pointReply Jlreq.Wire.SavedReader.spec point)) Bool.true"
+model = "Jlreq.Wire.pointReply"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.recorded_point_witness"
+rust = "validate_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reply_envelope"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (version id : String) (body : JsonDatum) (accepted : version = paragraphProtocol ∨ version = documentProtocol) : replyEnvelope reader version id body = replyEnvelope .spec version id body"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (version id : String) (body : Jlreq.Wire.JsonDatum) (accepted : Or (@Eq.{1} String version Jlreq.Wire.paragraphProtocol) (@Eq.{1} String version Jlreq.Wire.documentProtocol)), @Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.replyEnvelope reader version id body) (Jlreq.Wire.replyEnvelope Jlreq.Wire.SavedReader.spec version id body)"
+model = "Jlreq.Wire.replyEnvelope"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reply_envelope_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.read_reply"
+module = "Jlreq.Wire.Replies"
+statement = "(version id : String) (body : JsonDatum) : readReply (replyFields version id body) = some (version,specRevision,id,body)"
+type = "∀ (version id : String) (body : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} (Prod.{0, 0} String (Prod.{0, 0} String (Prod.{0, 0} String Jlreq.Wire.JsonDatum)))) (Jlreq.Wire.readReply (Jlreq.Wire.replyFields version id body)) (@Option.some.{0} (Prod.{0, 0} String (Prod.{0, 0} String (Prod.{0, 0} String Jlreq.Wire.JsonDatum))) (@Prod.mk.{0, 0} String (Prod.{0, 0} String (Prod.{0, 0} String Jlreq.Wire.JsonDatum)) version (@Prod.mk.{0, 0} String (Prod.{0, 0} String Jlreq.Wire.JsonDatum) Jlreq.Wire.specRevision (@Prod.mk.{0, 0} String Jlreq.Wire.JsonDatum id body))))"
+model = "Jlreq.Wire.readReply"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.read_reply_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reply_tree"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (id : String) (point : Nat) : replyTree reader id point = replyTree .spec id point"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (id : String) (point : Nat), @Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.replyTree reader id point) (Jlreq.Wire.replyTree Jlreq.Wire.SavedReader.spec id point)"
+model = "Jlreq.Wire.replyTree"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reply_tree_witness"
+rust = "paragraph_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reply_run"
+module = "Jlreq.Wire.Replies"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (write : JsonDatum → String) (next : StyledContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : replyRun reader rows width ideograph write next chunks = replyRun .spec rows width (fun _ => false) write next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (write : Jlreq.Wire.JsonDatum → String) (next : Jlreq.Wire.StyledContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.replyRun reader rows width ideograph write next chunks) (Jlreq.Wire.replyRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) write next parts)"
+model = "Jlreq.Wire.replyRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reply_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

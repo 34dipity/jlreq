@@ -88,7 +88,7 @@ extract output readInput = do
           liftIO (either (fail . ("reader: " ++)) putStrLn
             (spacingEnd spacing >> profileSource spec questions >> profileSetting spec >> styleVocabulary group questions >>
              styleExclusions group >> styleEquations group >> modelTabChecks modelGroup >> refusalChecks core >>
-             mathClassChecks spec >> splitChecks normalize >> jsonChecks mode group))
+             mathClassChecks spec >> splitChecks normalize >> replyEnvelope group >> jsonChecks mode group))
         _ -> pure ()
     Nothing -> extractClassification modelGroup summaries
 
@@ -1149,6 +1149,52 @@ splitChecks group = do
       actual <- classPattern pat
       unless (kinds == actual) (Left "changed split pattern")
       unguarded rhs >>= \expression -> expectRead "split result" expression expected
+
+-- | Read the four named fields and the version used by a standalone paragraph.
+replyEnvelope :: HsGroup GhcRn -> Either String ()
+replyEnvelope group = do
+  (args,body) <- functionBodyNamed group "Protocol.encodeEnvelope" 3
+  let string x = protocolTerm "StringValue" [x]
+  case args of
+    [version,identifier,response] -> do
+      let fields = [("protocol",string (variable version)),("spec",string (Message "jlreq-2020-08-11+unicode-17.0.0")),
+                    ("id",string (variable identifier)),("response",variable response)]
+      expectRead "response envelope" body (protocolTerm "render" [replyObject fields])
+    _ -> Left "expected three envelope inputs"
+  (params,answer) <- functionBodyNamed group "Protocol.encodeResponse" 2
+  case params of
+    [identifier,response] -> expectRead "paragraph response" answer
+      (protocolTerm "encodeEnvelope" [Message "jlreq.conformance/1",variable identifier,
+                                      protocolTerm "responseJson" [variable response]])
+    _ -> Left "expected a response and its identifier"
+  (_,index) <- functionBodyNamed group "Protocol.indexJson" 0
+  expectRead "byte index" index (baseTerm "." [protocolTerm "Number" [],Primitive "GHC.Internal.Real.toInteger" []])
+  range <- replyEquation group "rangeJson" "Range" 1
+  encodeRange range
+  alternatives <- replyEquation group "responseJson" "Refusal" 2
+  case alternatives of
+    ([offset],response) -> do
+      let code = string (Message "input.break-inside-construct")
+          content = replyObject [("code",code),("range",protocolTerm "rangeJson" [offset])]
+      expectRead "refusal body" response (replyObject [("refusal",content)])
+    _ -> Left "expected one refused range"
+  where
+    encodeRange ([start,end],body) = expectRead "refusal endpoints" body
+      (protocolTerm "Array" [ReadList [protocolTerm "indexJson" [start],protocolTerm "indexJson" [end]]])
+    encodeRange _ = Left "expected both refusal endpoints"
+
+replyObject :: [(String,ReadTerm)] -> ReadTerm
+replyObject fields = protocolTerm "Object" [ReadList [ReadPair (Message key) value | (key,value) <- fields]]
+
+-- | The first equation must handle the expected constructor without a guard or a prior alternative.
+replyEquation :: HsGroup GhcRn -> String -> String -> Int -> Either String ([ReadTerm],LHsExpr GhcRn)
+replyEquation group key tag count =
+  case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == "Protocol." ++ key] of
+    [matches@(L _ Match {m_pats=pats,m_grhss=rhs}:_)]
+      | length matches == count, [pat] <- unLoc pats -> do
+          fields <- modelPattern tag pat
+          (,) <$> traverse pageVariable fields <*> unguarded rhs
+    _ -> Left ("unexpected equations for " ++ key)
 
 -- | Read the first guard and the exact comprehension that supplies its ordered offsets.
 refusalChecks :: HsGroup GhcRn -> Either String ()

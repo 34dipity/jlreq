@@ -17,6 +17,7 @@ const MODEL: &str = "proofs/lean/Jlreq/Wire.lean";
 const PARAGRAPH: &str = "proofs/lean/Jlreq/Wire/Paragraph.lean";
 const BREAKS: &str = "proofs/lean/Jlreq/Wire/Breaks.lean";
 const MATH_TOKENS: &str = "proofs/lean/Jlreq/Wire/MathTokens.lean";
+const REPLIES: &str = "proofs/lean/Jlreq/Wire/Replies.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -103,6 +104,13 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn refusal_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("rust_refused", "unanswered"),
+        ("point_reply", "refusal_json"),
+        ("recorded_point", "validate_response"),
+        ("reply_envelope", "run_stream"),
+        ("read_reply", "run_stream"),
+        ("reply_tree", "paragraph_response"),
+        ("reply_run", "run_stream"),
         ("tab_source", "validate_tabs"),
         ("page_tab_issue", "validate_tabs"),
         ("page_preflight", "parse_request"),
@@ -1774,6 +1782,20 @@ fn request_header(value: &Value) -> Result<(&str, &str, &Value), EnvelopeError> 
         }
     }
     Ok((protocol, id, request))
+}
+
+fn compose_block(request: &Value) -> Result<jlreq_core::Layout, Unanswered> {
+    let (paragraph, style) = parse_request(request)?;
+    Ok(jlreq_core::compose(&paragraph, &style)
+        .map_err(|error| format!("{}: {}", error.code(), error))?)
+}
+
+fn paragraph_response(request: &Value) -> Result<Value, RunError> {
+    match compose_block(request) {
+        Ok(layout) => Ok(layout_json(&layout)),
+        Err(Unanswered::Refused { code, range }) => Ok(refusal_json(code, &range)),
+        Err(Unanswered::Invalid(error)) => Err(error.into()),
+    }
 }
 
 fn run_stream(
@@ -4827,7 +4849,28 @@ const fn mirrored_attachment_block(paragraph: &Paragraph, line: &Line) -> BlockO
     }
 }";
 
-const SCRIPT_INPUT: &str = r#"fn render_input_error(error: &jlreq_core::InputError) -> String {
+const SCRIPT_INPUT: &str = r#"/// The codes the protocol answers in band: the input errors a published reading makes the answer to a request, rather than a sign that the request is invalid.
+///
+/// `docs/decisions/construct-break-refusal.md` is the one such reading, and `protocol.schema.json` lists the same codes as the `refusal` response's vocabulary.
+pub(crate) const IN_BAND_REFUSALS: [&str; 1] = ["input.break-inside-construct"];
+
+/// What the builder's input error makes of a request: an in-band refusal when the protocol carries its code and it names a range, and an invalid request otherwise.
+fn unanswered(error: &jlreq_core::InputError) -> Unanswered {
+    match error.range() {
+        Some(range) if IN_BAND_REFUSALS.contains(&error.code().as_str()) => Unanswered::Refused {
+            code: error.code().as_str(),
+            range,
+        },
+        Some(_) | None => Unanswered::Invalid(render_input_error(error).into()),
+    }
+}
+
+/// The `refusal` response the protocol answers an in-band refusal with.
+pub(crate) fn refusal_json(code: &str, range: &std::ops::Range<usize>) -> Value {
+    json!({"refusal": {"code": code, "range": [range.start, range.end]}})
+}
+
+fn render_input_error(error: &jlreq_core::InputError) -> String {
     format!("{}: {}", error.code(), error.message())
 }
 
@@ -7039,6 +7082,60 @@ def callerRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option
     List (List UInt8) → Transcript :=
   builderRun reader (appendixPairs rows) (callerSelection reader rows width ideograph reply next)"#;
 
+const REPLY_FIELDS: &str = r#"def refusedCode : String := "input.break-inside-construct"
+
+def rustRefused (code : String) (range : Option (Nat × Nat)) : Option (String × (Nat × Nat)) :=
+  match range with
+  | some pair => if [refusedCode].contains code then some (code,pair) else none
+  | none => none
+
+def rangeReply (bounds : Nat × Nat) : JsonDatum :=
+  .array [.number bounds.1,.number bounds.2]
+
+def refusalBody (code : String) (range : JsonDatum) : JsonDatum :=
+  .object [("refusal".toList,.object [("code".toList,.text code.toList),("range".toList,range)])]
+
+def pointReply (reader : SavedReader) (point : Nat) : JsonDatum :=
+  match reader with
+  | .rust =>
+    match rustRefused refusedCode (some (point,point)) with
+    | some (code,range) => refusalBody code (rangeReply range)
+    | none => .null
+  | .haskell => refusalBody refusedCode (rangeReply (point,point))
+  | .ocaml => refusalBody refusedCode (rangeReply (point,point))
+  | .racket => refusalBody refusedCode (.array [.number point,.number point])
+  | .spec => .object [("refusal".toList,.object [("code".toList,.text refusedCode.toList),
+    ("range".toList,.array [.number point,.number point])])]
+
+def replyFields (version id : String) (body : JsonDatum) : JsonDatum :=
+  .object [("protocol".toList,.text version.toList),("spec".toList,.text specRevision.toList),
+    ("id".toList,.text id.toList),("response".toList,body)]
+
+def replyEnvelope (reader : SavedReader) (version id : String) (body : JsonDatum) : JsonDatum :=
+  match reader with
+  | .haskell =>
+    if version == documentProtocol then replyFields version id body else replyFields paragraphProtocol id body
+  | .racket =>
+    if version == documentProtocol then replyFields documentProtocol id body else replyFields paragraphProtocol id body
+  | .rust | .ocaml => replyFields version id body
+  | .spec => .object [("protocol".toList,.text version.toList),("spec".toList,.text specRevision.toList),
+      ("id".toList,.text id.toList),("response".toList,body)]
+
+def readReply (result : JsonDatum) : Option (String × String × String × JsonDatum) := do
+  let version ← ruleString (noteField "protocol" result)
+  let revision ← ruleString (noteField "spec" result)
+  let id ← ruleString (noteField "id" result)
+  let body ← noteMember "response" result
+  pure (version,revision,id,body)
+
+def replyTree (reader : SavedReader) (id : String) (point : Nat) : JsonDatum :=
+  replyEnvelope reader paragraphProtocol id (pointReply reader point)
+
+def replyRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (write : JsonDatum → String) (next : StyledContent) :
+    List (List UInt8) → Transcript :=
+  callerRun reader rows width ideograph (fun id point => write (replyTree reader id point)) next"#;
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -7070,7 +7167,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     breaks.check(REFUSAL_SHAPES)?;
     let tokens = Definitions::read(tree, MATH_TOKENS, "Wire")?;
     tokens.check(MATH_TOKEN_SHAPES)?;
-    tokens.check(CALLER_SHAPES)
+    tokens.check(CALLER_SHAPES)?;
+    Definitions::read(tree, REPLIES, "Wire")?.check(REPLY_FIELDS)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
