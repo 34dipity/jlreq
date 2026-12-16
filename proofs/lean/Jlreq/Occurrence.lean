@@ -149,4 +149,56 @@ private theorem western_expansion_witness :
       (if true then .residual else .blank) :=
   western_expansion Level.strict Iteration.prohibited true 65 66
 
+/-- The natural space, reduction, and expansion at a grouped numeral followed by cl-13.
+The natural space counts eighths of a layout unit before rounding.
+E.1 excludes the book convention from the second expansion stage. -/
+def groupedSpacing (level : Level) (order : Ladder) (key left right : Nat) :
+    Nat × Adjustment × Adjustment :=
+  let after := percentClass level 24 13 key
+  let pair := components (interiorSpace order 24 after) left right
+  let upper := occurrenceExpansion level .prohibited false false false 24 13 49 key false false
+  (pair.1 + pair.2, reduction order 24 after, if order = .book then .blank else upper)
+
+/-- The break permission opens the gap only for U+0025 and U+FF05.
+The sign supplies the em for all three reduction tables. -/
+theorem grouped_sign (level : Level) (matrix : Bool) (x key left right : Nat) :
+    (percentClass level 24 13 key = 19 ↔
+      occurrenceBreak level matrix false false false 24 13 x key false = true ∧
+        (key = 0x25 ∨ key = 0xFF05)) ∧
+    groupedSpacing level .jlreq key left right =
+      (if (level = .loose ∨ level = .veryLoose) ∧ (key = 0x25 ∨ key = 0xFF05) then
+        (right * 2, .move 2 1 6 false, .move 2 4 2 false) else (0, .blank, .blank)) ∧
+    groupedSpacing level .jis key left right =
+      (if (level = .loose ∨ level = .veryLoose) ∧ (key = 0x25 ∨ key = 0xFF05) then
+        (right * 2, .move 2 1 4 false, .move 2 4 2 false) else (0, .blank, .blank)) ∧
+    groupedSpacing level .book key left right =
+      (if (level = .loose ∨ level = .veryLoose) ∧ (key = 0x25 ∨ key = 0xFF05) then
+        (right * 2, .fixed 2, .blank) else (0, .blank, .blank)) := by
+  rw [grouped_postfix]
+  constructor
+  · cases level <;> simp [percentClass] <;> grind
+  · by_cases sign : key = 0x25 ∨ key = 0xFF05 <;> cases level <;>
+      simp [groupedSpacing, occurrenceExpansion, expansionClass, percentClass, sign,
+        show expansion 24 19 = .move 2 4 2 false by decide,
+        show expansion 24 13 = .blank by decide,
+        interiorSpace, show tableOne 24 19 = .following 2 false by decide,
+        show tableOne 24 13 = .solid false by decide, components] <;>
+      exact ⟨rfl, rfl, rfl⟩
+
+/-- A smaller sign changes the space even at the same numeral. -/
+private theorem grouped_sign_witness :
+    (percentClass Level.loose 24 13 0xFF05 = 19 ↔
+      occurrenceBreak Level.loose true false false false 24 13 49 0xFF05 false = true ∧
+        (0xFF05 = 0x25 ∨ 0xFF05 = 0xFF05)) ∧
+    groupedSpacing Level.loose .jlreq 0xFF05 1000 503 =
+      (if (Level.loose = .loose ∨ Level.loose = .veryLoose) ∧ (0xFF05 = 0x25 ∨ 0xFF05 = 0xFF05) then
+        (503 * 2, .move 2 1 6 false, .move 2 4 2 false) else (0, .blank, .blank)) ∧
+    groupedSpacing Level.loose .jis 0xFF05 1000 503 =
+      (if (Level.loose = .loose ∨ Level.loose = .veryLoose) ∧ (0xFF05 = 0x25 ∨ 0xFF05 = 0xFF05) then
+        (503 * 2, .move 2 1 4 false, .move 2 4 2 false) else (0, .blank, .blank)) ∧
+    groupedSpacing Level.loose .book 0xFF05 1000 503 =
+      (if (Level.loose = .loose ∨ Level.loose = .veryLoose) ∧ (0xFF05 = 0x25 ∨ 0xFF05 = 0xFF05) then
+        (503 * 2, .fixed 2, .blank) else (0, .blank, .blank)) :=
+  grouped_sign Level.loose true 49 0xFF05 1000 503
+
 end Jlreq.Occurrence

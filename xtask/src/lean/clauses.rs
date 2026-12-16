@@ -354,6 +354,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "resolveOccurrence" => ("class_of", "none"),
         "layoutUnits" => ("scale_spec_units", "appendix_tables.tsv"),
         "breakClass" => ("reclassified_break_class", "break_class.tsv"),
+        "groupedSpacing" => ("boundary_expansion_site", "grouped_signs.tsv"),
         "expansionClass" => ("expansion_class", "expansion_classes.tsv"),
         "occurrenceExpansion" => ("boundary_expansion_site", "occurrence_expansion.tsv"),
         "occurrenceBreak" => ("class_pair_allows_break", "occurrence_breaks.tsv"),
@@ -507,6 +508,23 @@ fn individual_breaks(mut require: impl FnMut(&str, &str, &str, Premise)) {
                 && ja.contains("同一の種類の分離禁止文字（cl-08）")
                 && ja.contains("と三点リーダ[…] (HORIZONTAL ELLIPSIS)の字間，及び二点リーダ[‥]")
                 && ja.contains("パーセント[%] (PERCENT SIGN)")
+        },
+    );
+}
+
+fn grouped_sign(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "E.2#8",
+        "Jlreq.Occurrence.grouped_sign",
+        "groupedSpacing",
+        |en, ja| {
+            en.contains("in front of which inter-character spacing is expandable")
+                && en.contains("no opportunity for inter-character spacing expansion between a preceding grouped numeral (cl-24) and a trailing postfixed abbreviation (cl-13)")
+                && en.contains("unless the alternative approach is chosen which allows a line to break between a preceding grouped numeral (cl-24) and the trailing PERCENT SIGN")
+                && en.contains("PERCENT SIGN \"%\" shall be treated as a member of the ideographic character (cl-19) class")
+                && ja.contains("前に配置する連数字中の文字（cl-24）と後ろに配置する後置省略記号（cl-13）の字間は，空ける調整に使用できない")
+                && ja.contains("パーセント記号[％] (PERCENT SIGN)については，前に配置する連数字中の文字（cl-24）との字間で2行に分割することを許容する方法")
+                && ja.contains("漢字等（cl-19）の文字クラスに含めるので，空ける調整が可能な箇所になる")
         },
     );
 }
@@ -2486,6 +2504,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     table_edges(&mut require);
     dot_notes(&mut require);
     head_and_space_notes(&mut require);
+    grouped_sign(&mut require);
     expansion_classes(&mut require);
     expansion_notes(&mut require);
     individual_breaks(&mut require);

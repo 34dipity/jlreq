@@ -1065,6 +1065,27 @@ def kinsokuVectors : List String :=
         if Jlreq.LineComposition.exception level direct permit same a b x y then '1' else '0'
     s!"{a}\t{b}\t{x}\t{y}\t{protected_}\t{String.ofList flags}"
 
+/-- The natural space and the two available movements in layout units.
+Only a positive capacity produces an adjustment site. -/
+def groupedSignVectors : List String :=
+  let movement := fun (cell : Jlreq.Appendix.Adjustment) (em space : Nat) =>
+    match cell with
+    | .move _ limit stage false =>
+      let boundary := Jlreq.Appendix.layoutUnits (em * limit)
+      let delta := max space boundary - min space boundary
+      if delta = 0 then (0, 0) else (stage, delta)
+    | _ => (0, 0)
+  "level\ttable\tkey\tleft\tright\tspace\tshrink\tlower\tgrow\tupper" ::
+    levels.zipIdx.flatMap fun (level, index) =>
+    [(3, Jlreq.Appendix.Ladder.jlreq), (4, .jis), (5, .book)].flatMap fun (table, order) =>
+    [0x25, 0xFF05, 0x2103].flatMap fun key =>
+    [(1000, 1000), (503, 1001), (1001, 503), (400, 2), (1000, 7), (800, 8)].map fun (left, right) =>
+      let (gap, low, high) := Jlreq.Occurrence.groupedSpacing level order key left right
+      let space := Jlreq.Appendix.layoutUnits gap
+      let (shrink, lower) := movement low right space
+      let (grow, upper) := movement high right space
+      s!"{index}\t{table}\t{key}\t{left}\t{right}\t{space}\t{shrink}\t{lower}\t{grow}\t{upper}"
+
 /-- The row and column permission is independent of the break mechanism. -/
 def expansionClassVectors : List String :=
   let all := Jlreq.Appendix.classes.map fun c => (c, 0x3005, false)
@@ -1248,6 +1269,7 @@ def files : List (String × List String) :=
     ("book_comma_gap", bookCommaVectors), ("break_class", breakClassVectors),
     ("tab_positions", tabPositionVectors), ("tab_restart", tabRestartVectors),
     ("occurrence_breaks", occurrenceVectors),
+    ("grouped_signs", groupedSignVectors),
     ("expansion_classes", expansionClassVectors), ("occurrence_expansion", occurrenceExpansionVectors),
     ("kinsoku", kinsokuVectors), ("warichu_split", warichuVectors),
     ("warichu_prohibitions", warichuProhibitionVectors), ("tcy_edges", tcyVectors)]

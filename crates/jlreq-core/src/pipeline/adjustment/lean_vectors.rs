@@ -56,6 +56,99 @@ fn expansion_styles() -> impl Iterator<Item = crate::style::Style> {
     })
 }
 
+fn grouped_pair(
+    input: VectorLine<'_>,
+    key: &str,
+    left: i32,
+    right: i32,
+) -> Result<crate::paragraph::Paragraph, VectorError> {
+    use crate::axis::InlineExtent;
+    use crate::model::{Cluster, ClusterRole, Frame, ShapedText, Size};
+    use crate::paragraph::Paragraph;
+
+    let size = |em| Size::square(em).map_err(|error| input.error("em", input.text, error));
+    let sign = input.require(
+        "key",
+        char::from_u32(input.number("key", key)?),
+        "invalid sign",
+    )?;
+    let source = alloc::format!("1{sign}");
+    let end = source.len();
+    let digit = Cluster::new(0..1, InlineExtent::from_units(left.div_euclid(2)))
+        .with_frame(Frame::HalfEm)
+        .with_role(ClusterRole::GroupedNumeral);
+    let mark = Cluster::new(1..end, InlineExtent::from_units(right)).with_size(size(right)?);
+    let text = ShapedText::new(source, size(left)?, Frame::FullEm, [digit, mark])
+        .map_err(|error| input.error("text", input.text, error))?;
+    Paragraph::builder(text, InlineExtent::from_units(3_000))
+        .build()
+        .map_err(|error| input.error("paragraph", input.text, error))
+}
+
+#[test]
+fn boundary_expansion_site_uses_the_size_of_the_permitted_sign() -> Result<(), VectorError> {
+    use super::ExpansionSite;
+    use crate::style::{KinsokuLevel, Style};
+
+    const SIGNS: &str = include_str!("../../../../../proofs/lean/vectors/grouped_signs.tsv");
+    const HEADER: &str = "level\ttable\tkey\tleft\tright\tspace\tshrink\tlower\tgrow\tupper";
+    for input in rows(SIGNS, HEADER, 215)? {
+        let [
+            level,
+            table,
+            key,
+            left,
+            right,
+            space,
+            shrink,
+            lower,
+            grow,
+            upper,
+        ] = input.fields()?;
+        let levels = KinsokuLevel::ALL;
+        let index = input.number::<usize>("level", level)?;
+        let style = Style {
+            kinsoku_level: input.require("level", levels.get(index).copied(), "unknown level")?,
+            reduction_table: reduction_table(input, table)?,
+            ..Style::jlreq_2020()
+        };
+        let right = input.number::<i32>("right", right)?;
+        let pair = grouped_pair(input, key, input.number("left", left)?, right)?;
+        input.equal(
+            &super::boundary_space_after_with_style(&pair, &style, 0),
+            &input.number::<i32>("space", space)?,
+            "initial gap",
+        )?;
+        let decrease = input.number::<i32>("lower", lower)?;
+        let expected = if decrease > 0_i32 {
+            vec![(input.number::<u8>("shrink", shrink)?, right, decrease)]
+        } else {
+            Vec::new()
+        };
+        let actual = super::reduction_sites(&pair, &style, 0, 2)
+            .into_iter()
+            .map(|site| (site.stage, site.weight, site.capacity))
+            .collect::<Vec<_>>();
+        input.equal(&actual, &expected, "reduction of the gap")?;
+        let increase = input.number::<i32>("upper", upper)?;
+        let site = if increase > 0_i32 {
+            ExpansionSite::Site {
+                weight: right,
+                bounded: Some((increase, input.number::<u8>("grow", grow)?)),
+                residual: false,
+            }
+        } else {
+            ExpansionSite::None
+        };
+        input.equal(
+            &super::boundary_expansion_site(&pair, &style, 0),
+            &site,
+            "expansion of the gap",
+        )?;
+    }
+    Ok(())
+}
+
 #[test]
 fn expansion_class_uses_the_script_and_line_head_permission() -> Result<(), VectorError> {
     const CLASSES: &str = include_str!("../../../../../proofs/lean/vectors/expansion_classes.tsv");

@@ -254,7 +254,98 @@ pub(super) fn cl_08_same_kind(style: &Style, before: Option<char>, after: Option
     }
 }";
 
-const SENTENCE: &str = r"pub(super) fn is_sentence_final_one_em(
+const SENTENCE: &str = r"pub(super) const fn percent_class(
+    style: &Style,
+    before: u8,
+    after: u8,
+    character: Option<char>,
+) -> u8 {
+    use crate::style::KinsokuLevel;
+
+    if before == 24
+        && after == 13
+        && matches!(character, Some('%' | '％'))
+        && matches!(
+            style.kinsoku_level(),
+            KinsokuLevel::Loose | KinsokuLevel::VeryLoose
+        )
+    {
+        19
+    } else {
+        after
+    }
+}
+
+pub(super) fn ordinary_boundary_space_after_with_style(
+    paragraph: &Paragraph,
+    style: &Style,
+    ordinal: usize,
+) -> i32 {
+    let clusters = paragraph.text.clusters();
+    let Some(following_ordinal) = ordinal.checked_add(1) else {
+        return 0;
+    };
+    let Some(current) = clusters.get(ordinal) else {
+        return 0;
+    };
+    let Some(following) = clusters.get(following_ordinal) else {
+        return 0;
+    };
+    let current_character = single_cluster_character(paragraph, current);
+    let following_character = single_cluster_character(paragraph, following);
+    let current_solid = current_character
+        .is_some_and(|character| contextual_punctuation_is_solid(paragraph, current, character));
+    let following_solid = following_character
+        .is_some_and(|character| contextual_punctuation_is_solid(paragraph, following, character));
+    let current_size = current
+        .size_override()
+        .unwrap_or_else(|| paragraph.text.size());
+    let following_size = following
+        .size_override()
+        .unwrap_or_else(|| paragraph.text.size());
+    let before = class_of_cluster_with_style(paragraph, style, ordinal);
+    let after = class_of_cluster_with_style(paragraph, style, following_ordinal);
+    let after = percent_class(style, before, after, following_character);
+    if before == 4
+        && current.role() == Some(ClusterRole::SentenceTerminator)
+        && shares_inline_layout_context(paragraph, ordinal, following_ordinal)
+    {
+        return if after == crate::spec::CLOSING_BRACKET || after == crate::spec::IDEOGRAPHIC_SPACE {
+            0
+        } else {
+            crate::axis::segment_units(current_size.inline())
+        };
+    }
+    let table = crate::spec::table_one_space(crate::spec::TableOneBoundary {
+        order: style.reduction_table(),
+        classes: crate::spec::ClassPair { before, after },
+        before_size: current_size,
+        after_size: following_size,
+        solid: crate::spec::SolidSides {
+            before: current_solid,
+            after: following_solid,
+        },
+    });
+    let table_is_blank = table_one_cell_is_blank(before, after);
+    if !table_is_blank
+        || style.sentence_medial_dividing_mark() != SentenceMedialDividingMark::QuarterEm
+    {
+        return table;
+    }
+    let before_quarter = if before == 4 && current.role() == Some(ClusterRole::SentenceMedial) {
+        quarter_inline_size(paragraph, current)
+    } else {
+        0_i32
+    };
+    let after_quarter = if after == 4 && following.role() == Some(ClusterRole::SentenceMedial) {
+        quarter_inline_size(paragraph, following)
+    } else {
+        0_i32
+    };
+    clamped_metric_sum(clamped_metric_sum(table, before_quarter), after_quarter)
+}
+
+pub(super) fn is_sentence_final_one_em(
     paragraph: &Paragraph,
     style: &Style,
     ordinal: usize,
@@ -445,9 +536,104 @@ def occurrenceExpansion (level : Level) (policy : Iteration) (family quantity we
   if a = 8 ∧ b = 8 ∧ markKind family x y then .blank
   else if a = 27 ∧ b = 13 ∧ (quantity = true ∨ 0x30 ≤ x ∧ x < 0x3A) then .blank
   else if a = 27 ∧ b = 27 ∧ western then .residual
-  else expansion a b";
+  else expansion a b
 
-const EXPANSION: &str = r"fn expansion_class(style: &Style, class: u8, character: Option<char>) -> u8 {
+def groupedSpacing (level : Level) (order : Ladder) (key left right : Nat) :
+    Nat × Adjustment × Adjustment :=
+  let after := percentClass level 24 13 key
+  let pair := components (interiorSpace order 24 after) left right
+  let upper := occurrenceExpansion level .prohibited false false false 24 13 49 key false false
+  (pair.1 + pair.2, reduction order 24 after, if order = .book then .blank else upper)";
+
+const EXPANSION: &str = r"pub(super) fn append_table_reduction_sites(
+    input: ParagraphInput<'_>,
+    ordinal: usize,
+    boundary: usize,
+    sites: &mut Vec<ReductionSite>,
+) {
+    let ParagraphInput { paragraph, style } = input;
+    let clusters = paragraph.text.clusters();
+    let Some([before_cluster, after_cluster, ..]) = clusters.get(ordinal..) else {
+        return;
+    };
+    let Some(next) = ordinal.checked_add(1) else {
+        return;
+    };
+    let before = class_of_cluster_with_style(paragraph, style, ordinal);
+    let after = class_of_cluster_with_style(paragraph, style, next);
+    let before_size = before_cluster
+        .size_override()
+        .unwrap_or_else(|| paragraph.text.size());
+    let after_size = after_cluster
+        .size_override()
+        .unwrap_or_else(|| paragraph.text.size());
+    let before_character = single_cluster_character(paragraph, before_cluster);
+    let after_character = single_cluster_character(paragraph, after_cluster);
+    let after = percent_class(style, before, after, after_character);
+    let before_solid = before_character.is_some_and(|character| {
+        contextual_punctuation_is_solid(paragraph, before_cluster, character)
+    });
+    let after_solid = after_character.is_some_and(|character| {
+        contextual_punctuation_is_solid(paragraph, after_cluster, character)
+    });
+    let components = crate::spec::table_one_space_components(crate::spec::TableOneBoundary {
+        order: style.reduction_table(),
+        classes: crate::spec::ClassPair { before, after },
+        before_size,
+        after_size,
+        solid: crate::spec::SolidSides {
+            before: before_solid,
+            after: after_solid,
+        },
+    });
+    let current = placed_boundary_space_after_with_style(paragraph, style, ordinal).max(0_i32);
+    if current == 0_i32 {
+        return;
+    }
+
+    let before_weight = segment_units(before_size.inline());
+    let after_weight = segment_units(after_size.inline());
+    if append_special_reduction_sites(
+        style.reduction_table(),
+        ReductionBoundary {
+            classes: crate::spec::ClassPair::new(before, after),
+            components,
+            weights: [before_weight, after_weight],
+        },
+        boundary,
+        sites,
+    ) {
+        return;
+    }
+
+    let Some(cell) = crate::spec::reduction_cell(style.reduction_table(), before, after) else {
+        return;
+    };
+    let active = match components {
+        [amount, 0_i32] if amount > 0_i32 => Some((amount, before_weight)),
+        [0_i32, amount] if amount > 0_i32 => Some((amount, after_weight)),
+        _ => None,
+    };
+    let (Some((amount, weight)), Some(limit)) = (active, cell.limit) else {
+        return;
+    };
+    let floor = crate::spec::scale_spec_units(weight, limit);
+    push_reduction_site(
+        sites,
+        ReductionSite {
+            boundary,
+            weight,
+            capacity: amount
+                .min(current)
+                .checked_sub(floor)
+                .map_or(0_i32, |capacity| capacity.max(0_i32)),
+            stage: cell.stage,
+            discrete: cell.two_valued,
+        },
+    );
+}
+
+fn expansion_class(style: &Style, class: u8, character: Option<char>) -> u8 {
     use crate::style::{IterationMarkAtLineHead, KinsokuLevel};
 
     match (style.kinsoku_level(), class) {
