@@ -864,7 +864,39 @@ let page_copy value =
     narrow_pair; allow_adjacent; hidden_heads = leaves "omit_heads_on";
     hidden_numbers = leaves "omit_numbers_on"; centered_numbers = leaves "bottom_center_numbers_on" }
 
+type parallel_area = Parallel_area of string * int * int * int * int * int * bool
+
+let band_extent = function
+  | None -> 0
+  | Some (Parallel_area (_, _, measure, _, _, gap, _)) -> measure + gap
+
+let parallel_area vertical em across item =
+  closed "parallel_area" item
+    ["edge"; "em"; "characters_per_line"; "line_gap"; "note_gap"; "clearance"; "adjustment"];
+  let band_edge = string_field "parallel_area" item "edge" in
+  (match vertical, band_edge with
+   | true, ("head" | "foot") | false, ("right" | "fore-edge") -> ()
+   | _ -> fail "parallel edge");
+  let note_cell = integer_field "parallel_area" item "em" in
+  let count = integer_field "parallel_area" item "characters_per_line" in
+  let note_measure = grid_span note_cell count 0 in
+  let gap key default =
+    match object_field "parallel_area" item key with
+    | None -> default
+    | Some v -> non_negative key v in
+  let within_note = gap "line_gap" ((note_cell + 1) / 2) in
+  let between_notes = gap "note_gap" within_note in
+  let body_gap = gap "clearance" (2 * em) in
+  let by_spread =
+    match Option.map Json.string_value (object_field "parallel_area" item "adjustment") with
+    | None | Some (Some "page") -> false
+    | Some (Some "spread") when vertical -> true
+    | _ -> fail "parallel adjustment" in
+  if note_cell >= em || across + note_measure + body_gap > 2147483647 then fail "parallel size";
+  Parallel_area (band_edge, note_cell, note_measure, within_note, between_notes, body_gap, by_spread)
+
 type page_grid = {
+  band : parallel_area option;
   labels : page_copy option;
   measure : int;
   em : int;
@@ -938,9 +970,17 @@ let heading_start grid (ordinal, slot) boundary =
   | Recto -> ((page + (page mod 2)) * grid.columns, 0)
   | Verso -> ((page + 1 - (page mod 2)) * grid.columns, 0)
 
+let column_origin grid page column =
+  let shift = match grid.band with
+    | None -> 0
+    | Some (Parallel_area (edge, _, _, _, _, _, _)) ->
+      if String.equal edge "head" || (String.equal edge "fore-edge" && page mod 2 = 0)
+      then band_extent grid.band else 0 in
+  shift + column * grid.column_step
+
 let position_row ?(inset = 0) grid ordinal at depth fields =
   let column = ordinal mod grid.columns and number = (ordinal / grid.columns) + 1 in
-  let inline = (column * grid.column_step) + inset in
+  let inline = column_origin grid number column + inset in
   let x, y =
     if grid.vertical then (((grid.capacity - 1) * grid.line_step) + grid.em - at - depth, inline)
     else (inline, at)
@@ -1061,7 +1101,7 @@ let page_geometry body =
     if Option.is_none (Json.object_value page) then fail "expected a page";
     closed "page" page
       [ "em"; "characters_per_line"; "lines_per_column"; "columns"; "line_gap"; "column_gap";
-        "orphan_minimum_lines"; "widow_minimum_lines"; "labels" ];
+        "parallel_area"; "orphan_minimum_lines"; "widow_minimum_lines"; "labels" ];
     page) in
   let field minimum name =
     measured_field ("invalid page " ^ name) (fun () ->
@@ -1076,7 +1116,7 @@ let page_geometry body =
   let line_gap = field 0 "line_gap" in
   let column_gap = field 0 "column_gap" in
   let measure = grid_span em characters 0 in
-  let inline = grid_span measure columns column_gap in
+  let across = grid_span measure columns column_gap in
   let block = grid_span em capacity line_gap in
   let limit name =
     measured_field ("invalid page " ^ name) (fun () ->
@@ -1088,6 +1128,10 @@ let page_geometry body =
         n) in
   let orphan_lines = limit "orphan_minimum_lines" in
   let widow_lines = limit "widow_minimum_lines" in
+  let band = measured_field "invalid parallel note area" (fun () ->
+      let vertical = String.equal (string_field "document" body "writing_mode") "vertical-rl" in
+      Option.map (parallel_area vertical em across) (object_field "page" page "parallel_area")) in
+  let inline = across + band_extent band in
   let labels = measured_field "invalid page labels" (fun () ->
       Option.map page_copy (object_field "page" page "labels")) in
   let width, height =
@@ -1112,6 +1156,7 @@ let page_geometry body =
       line_step = em + line_gap;
       orphan_lines;
       widow_lines;
+      band;
       labels;
     }
   in
@@ -2114,7 +2159,7 @@ let page_search grid inputs registrations tables =
 let render_column grid ordinal (before,following) foot =
   let address n = Json.Array [Json.of_int ((n / grid.columns) + 1); Json.of_int (n mod grid.columns)] in
   let column = ordinal mod grid.columns in
-  let left = column * grid.column_step in
+  let left = column_origin grid (ordinal / grid.columns + 1) column in
   let gap = grid.line_step - grid.em in
   let place row x y extra =
     ordinal, Json.Object
@@ -2419,7 +2464,7 @@ let label_pages plan response =
   in
   match plan with
   | Some ({ labels = Some copy; _ } as grid) ->
-    let span_i = (grid.columns - 1) * grid.column_step + grid.measure in
+    let span_i = (grid.columns - 1) * grid.column_step + grid.measure + band_extent grid.band in
     let span_b = (grid.capacity - 1) * grid.line_step + grid.em in
     let width,height = if grid.vertical then span_b,span_i else span_i,span_b in
     let inset = if Option.value copy.label_inset ~default:grid.vertical then grid.em else 0 in

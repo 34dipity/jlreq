@@ -106,6 +106,11 @@ const fn request_bindings() -> &'static [(&'static str, &'static str)] {
         ("line_minima", "line_minima"),
         ("page_span", "grid_span"),
         ("requested_axes", "page_grid"),
+        ("parallel_direction", "parallel_grid"),
+        ("parallel_fits", "parallel_grid"),
+        ("read_parallel_area", "parallel_grid"),
+        ("parallel_grid", "parallel_grid"),
+        ("parallel_dimensions", "parallel_grid"),
         ("requested_grid", "read_document_grid"),
         ("request_geometry", "expected_grid"),
         ("recorded_checks", "request_header"),
@@ -1910,8 +1915,7 @@ fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     primitives(production, IDENTITY)?;
     recorded_fields(model, production)?;
     measured_fields(model, production)?;
-    requested_labels(model, production)?;
-    requested_grid(model, production)?;
+    page_fields(model, production)?;
     document_fields(model, production)?;
     primitives(production, ELEMENTS)?;
     model.check(TARGETS)?;
@@ -2691,6 +2695,154 @@ fn empty_document(
     Ok(input)
 }"#;
 
+fn page_fields(model: &Definitions, production: &str) -> Result<(), Error> {
+    requested_labels(model, production)?;
+    parallel_area(model, production)?;
+    requested_grid(model, production)
+}
+
+fn parallel_area(model: &Definitions, production: &str) -> Result<(), Error> {
+    for operator in ["!=", "=="] {
+        if primitives(production, &PARALLEL_AREA.replace("OPERATOR", operator)).is_ok() {
+            return model.check(&PARALLEL_FIELDS.replace("OPERATOR", operator));
+        }
+    }
+    Err(Error::Unsupported(
+        "parallel note area and page orientation",
+    ))
+}
+
+const PARALLEL_AREA: &str = r#"fn parallel_grid(
+    page: &Value,
+    grid: jlreq_core::PageGrid,
+    mode: jlreq_core::WritingMode,
+) -> Result<jlreq_core::PageGrid, ValidationError> {
+    use jlreq_core::{BlockExtent, InlineExtent, ParallelNoteArea, ParallelNoteEdge};
+    let Some(value) = page.get("parallel_area") else {
+        return Ok(grid);
+    };
+    let fields = object(value, "parallel_area")?;
+    only_fields(
+        fields,
+        &[
+            "edge",
+            "em",
+            "characters_per_line",
+            "line_gap",
+            "note_gap",
+            "clearance",
+            "adjustment",
+        ],
+        "parallel_area",
+    )?;
+    let edge = match string(fields.get("edge"), "edge")? {
+        "head" => ParallelNoteEdge::Head,
+        "foot" => ParallelNoteEdge::Foot,
+        "right" => ParallelNoteEdge::Right,
+        "fore-edge" => ParallelNoteEdge::ForeEdge,
+        _ => return Err("invalid parallel note edge".into()),
+    };
+    let cell = positive_i32(fields.get("em"), "em")?;
+    let count = positive_i32(fields.get("characters_per_line"), "characters_per_line")?;
+    let area = ParallelNoteArea::new(edge, cell, count).map_err(|e| e.to_string())?;
+    if area.writing_mode() OPERATOR mode {
+        return Err("parallel note edge conflicts with writing mode".into());
+    }
+    let distance = |name| {
+        fields
+            .get(name)
+            .map(|v| non_negative_i32(Some(v), name))
+            .transpose()
+    };
+    let line = distance("line_gap")?.map_or_else(|| area.line_gap(), BlockExtent::from_units);
+    let between = distance("note_gap")?.map(BlockExtent::from_units);
+    let mut area = area.with_gaps(line, between).map_err(|e| e.to_string())?;
+    if let Some(gap) = distance("clearance")? {
+        area = area
+            .with_clearance(InlineExtent::from_units(gap))
+            .map_err(|e| e.to_string())?;
+    }
+    let selected = fields
+        .get("adjustment")
+        .map(|v| string(Some(v), "adjustment"))
+        .transpose()?;
+    let area = match selected {
+        Some("spread") => area.by_spread().map_err(|e| e.to_string())?,
+        None | Some("page") => area,
+        _ => return Err("invalid parallel note adjustment".into()),
+    };
+    grid.with_parallel_area(area)
+        .map_err(|e| e.to_string().into())
+}"#;
+
+const PARALLEL_FIELDS: &str = r#"def rustWrongParallelMode (edge vertical : Bool) : Bool := edge OPERATOR vertical
+
+def parallelDirection (reader : SavedReader) (side : String) (vertical : Bool) : Bool :=
+  let top := side == "head" || side == "foot"
+  let outside := side == "right" || side == "fore-edge"
+  match reader with
+  | .rust => (top || outside) && !(rustWrongParallelMode top vertical)
+  | .haskell | .racket => if vertical then top else outside
+  | .ocaml => (vertical && top) || (!vertical && outside)
+  | .spec => if vertical then top else outside
+
+def parallelFits (reader : SavedReader) (body cell count inline clearance : Nat) : Bool :=
+  let extra := cell * count + clearance
+  match reader with
+  | .rust => cell < body && decide (cell * count ≤ 2147483647) && decide (clearance ≤ 2147483647) &&
+      decide (extra ≤ 2147483647) && decide (inline + extra ≤ 2147483647)
+  | .haskell => decide (cell < body ∧ inline + cell * count + clearance ≤ 2147483647)
+  | .ocaml => decide (cell * count ≤ 2147483647) &&
+      !(decide (cell ≥ body) || decide (inline + cell * count + clearance > 2147483647))
+  | .racket => decide (cell < body) && decide (inline + cell * count + clearance ≤ 2147483647)
+  | .spec => decide (cell < body ∧ inline + extra ≤ 2147483647)
+
+def parallelKeys : SavedCheck
+  | .object fields =>
+    fields.all fun entry =>
+      ["edge","em","characters_per_line","line_gap","note_gap","clearance","adjustment"].contains
+        (String.ofList entry.1)
+  | _ => false
+
+def areaDistance (reader : SavedReader) (area : JsonDatum) (key : String) (fallback : Nat) : Option Nat :=
+  match noteMember key area with
+  | none => some fallback
+  | some v => if savedMeasure reader .extent v then readOrdinal (some v) else none
+
+def readParallelArea (reader : SavedReader) (vertical : Bool) (body inline : Nat) (area : JsonDatum) :
+    Option (String × Nat × Nat × Nat × Nat × Nat × Bool) := do
+  if !(parallelKeys area) then return ← none
+  let edge ← ruleString (noteField "edge" area)
+  guard (parallelDirection reader edge vertical)
+  guard (savedMeasure reader .dimension (noteField "em" area))
+  guard (savedMeasure reader .dimension (noteField "characters_per_line" area))
+  let cell := noteNumber "em" area
+  let count := noteNumber "characters_per_line" area
+  let line ← areaDistance reader area "line_gap" ((cell + 1) / 2)
+  let gap ← areaDistance reader area "note_gap" line
+  let clearance ← areaDistance reader area "clearance" (body + body)
+  let unit ← match noteMember "adjustment" area with
+    | none => some "page"
+    | some v => ruleString v
+  guard (unit == "page" || (vertical && unit == "spread"))
+  guard (parallelFits reader body cell count inline clearance)
+  return (edge,cell,cell * count,line,gap,clearance,unit == "spread")
+
+def pageParallelArea (page : JsonDatum) : Option JsonDatum :=
+  noteMember "parallel_area" page
+
+def gridBodyCell (page : JsonDatum) : Nat :=
+  noteNumber "em" page
+
+def parallelGrid (reader : SavedReader) (vertical : Bool) (size : GridSize) (page : JsonDatum) :
+    Option GridSize := do
+  let some area := pageParallelArea page | return size
+  let (width,height,measure) := size
+  let inline := if vertical then height else width
+  let (_,_,span,_,_,clearance,_) ← readParallelArea reader vertical (gridBodyCell page) inline area
+  let extra := span + clearance
+  return if vertical then (width,height + extra,measure) else (width + extra,height,measure)"#;
+
 fn requested_grid(model: &Definitions, production: &str) -> Result<(), Error> {
     for (mode, vertical) in [("VerticalRl", "true"), ("HorizontalTb", "false")] {
         let grid = GRID_READER.replace("DIRECTION", mode);
@@ -2731,7 +2883,7 @@ def pageKeys : SavedCheck
   | .object fields =>
     fields.all fun entry =>
       ["em","characters_per_line","lines_per_column","columns","line_gap","column_gap",
-        "orphan_minimum_lines","widow_minimum_lines","labels"].contains (String.ofList entry.1)
+        "orphan_minimum_lines","widow_minimum_lines","parallel_area","labels"].contains (String.ofList entry.1)
   | _ => false
 
 def signedField (page : JsonDatum) (key : String) : Option Int :=
@@ -2810,11 +2962,13 @@ def readPage (reader : SavedReader) (request page : JsonDatum) : Except String R
   let some size := requestedAxes reader vertical page
     | .error "page dimension exceeds i32"
   let _ ← lineMinima reader page
+  let some expanded := parallelGrid reader vertical size page
+    | .error "invalid parallel note area"
   if !(noteMember "labels" page).all (requestedLabels reader) then
     return ← .error "invalid page labels"
   let columns := noteNumber "columns" page
   if h : columns < 2147483648 then
-    return .page size ⟨columns,h⟩
+    return .page expanded ⟨columns,h⟩
   else .error "invalid page columns"
 
 def readGrid (reader : SavedReader) (request : JsonDatum) : Except String RequestedGrid :=
@@ -2854,6 +3008,8 @@ pub(crate) fn read_document_grid(value: &Value) -> Result<DocumentInput<'_>, Val
         "vertical-rl" => jlreq_core::WritingMode::DIRECTION,
         _ => return Err("unknown writing mode".into()),
     };
+    let dimensions = parallel_grid(page, dimensions, direction)
+        .map_err(|e| e.field("invalid parallel note area"))?;
     empty_document(document, Some((dimensions, direction, limits)))
 }"#;
 
@@ -2870,6 +3026,7 @@ const DOCUMENT: &str = r#"fn page_grid(value: &Value) -> Result<jlreq_core::Page
             "column_gap",
             "orphan_minimum_lines",
             "widow_minimum_lines",
+            "parallel_area",
             "labels",
         ],
         "page",

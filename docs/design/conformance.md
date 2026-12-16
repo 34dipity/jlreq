@@ -401,6 +401,29 @@ Its `length` runs down the page.
 The project uses the same rounding and separator allowances as for footnotes.
 If a line can't fit in an empty column, return `layout.sidenote-does-not-fit` with the note identifier and byte range.
 
+### Parallel note areas
+
+Use `page.parallel_area` to reserve space for [parallel notes in JLReq §4.2.7](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_headnote_footnote_and_sidenote).
+Choose `head` or `foot` as the `edge` for vertical text and `right` or `fore-edge` for horizontal text.
+The note cell size `em` must be positive and smaller than the body cell.
+The positive count `characters_per_line` times the note cell size gives the length of a note line.
+
+The optional `line_gap` defaults to half a note cell rounded up to a whole unit.
+The `note_gap` between notes defaults to the same distance.
+The `clearance` between the body and the notes defaults to two body cells.
+All three distances can be zero.
+The `adjustment` field defaults to `page`.
+Vertical text also accepts `spread`.
+
+The note line length and clearance increase the height of a vertical page or the width of a horizontal page.
+The body columns keep their line length.
+A headnote moves all columns down.
+A note at the fore-edge of a left page moves them to the right.
+The area occupies space even when the page has no notes.
+
+The reader checks the area after the two paragraph line limits and before page labels.
+It reports `invalid parallel note area` for any invalid field or a combined page dimension greater than 2147483647.
+
 ### Relative illustrations
 
 The optional `illustrations` array contains objects with a unique `id`, an `anchor` and a measured `size`.

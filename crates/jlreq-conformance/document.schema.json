@@ -69,8 +69,45 @@
         "tables": {"type": "array", "items": {"$ref": "#/$defs/table"}}
       },
       "if": {"properties": {"writing_mode": {"const": "vertical-rl"}}},
-      "then": {"properties": {"notes": {"items": {"properties": {"kind": {"const": "sidenote"}}}}}},
-      "else": {"properties": {"notes": {"items": {"properties": {"kind": {"const": "footnote"}}}}}}
+      "then": {
+        "properties": {
+          "notes": {"items": {"properties": {"kind": {"const": "sidenote"}}}},
+          "page": {
+            "properties": {
+              "parallel_area": {"properties": {"edge": {"enum": ["head", "foot"]}}}
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "notes": {"items": {"properties": {"kind": {"const": "footnote"}}}},
+          "page": {
+            "properties": {
+              "parallel_area": {
+                "properties": {
+                  "edge": {"enum": ["right", "fore-edge"]},
+                  "adjustment": {"const": "page"}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "parallelArea": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["edge", "em", "characters_per_line"],
+      "properties": {
+        "edge": {"enum": ["head", "foot", "right", "fore-edge"]},
+        "em": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+        "characters_per_line": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+        "line_gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "note_gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "clearance": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "adjustment": {"enum": ["page", "spread"]}
+      }
     },
     "page": {
       "type": "object",
@@ -85,6 +122,7 @@
         "column_gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
         "orphan_minimum_lines": {"type": "integer", "minimum": 1, "maximum": 65535},
         "widow_minimum_lines": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "parallel_area": {"$ref": "#/$defs/parallelArea"},
         "labels": {"$ref": "#/$defs/labels"}
       }
     },

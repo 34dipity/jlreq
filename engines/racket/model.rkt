@@ -31,6 +31,8 @@
          (struct-out shaped-value)
          (struct-out tab-stop)
          (struct-out paragraph)
+         (struct-out parallel-area)
+         parallel-width
          (struct-out page-grid)
          (struct-out block-heading)
          (struct-out inline-title)
@@ -226,11 +228,45 @@
 (: writing-modes (Listof (Pairof String WritingMode)))
 (define writing-modes '(("horizontal-tb" . horizontal-tb) ("vertical-rl" . vertical-rl)))
 
+(struct parallel-area ([edge : String] [em : Positive-Integer] [measure : Positive-Integer]
+                       [line-gap : Natural] [note-gap : Natural] [clearance : Natural]
+                       [spread? : Boolean]) #:transparent)
+
+(: parallel-width (-> (Option parallel-area) Natural))
+(define (parallel-width area)
+  (if area (+ (parallel-area-measure area) (parallel-area-clearance area)) 0))
+
+(: parse-parallel-area (-> JsonObject Boolean Positive-Integer Positive-Integer (Option parallel-area)))
+(define (parse-parallel-area page vertical? em across)
+  (and (hash-has-key? page 'parallel_area)
+       (let ([area (want-object "parallel_area" (require-field page 'parallel_area))])
+         (closed! "parallel_area" area '(edge em characters_per_line line_gap note_gap clearance adjustment))
+         (define edge (want-string "edge" (require-field area 'edge)))
+         (unless (member edge (if vertical? '("head" "foot") '("right" "fore-edge")))
+           (fail-input "parallel edge"))
+         (define cell (want-positive "em" (require-field area 'em)))
+         (define count (want-positive "characters_per_line" (require-field area 'characters_per_line)))
+         (define (gap [key : Symbol] [default : Natural]) : Natural
+           (if (hash-has-key? area key)
+               (want-non-negative (symbol->string key) (require-field area key))
+               default))
+         (define leading (gap 'line_gap (quotient (add1 cell) 2)))
+         (define between (gap 'note_gap leading))
+         (define clearance (gap 'clearance (* 2 em)))
+         (define adjustment (if (hash-has-key? area 'adjustment) (require-field area 'adjustment) "page"))
+         (unless (or (equal? adjustment "page") (and vertical? (equal? adjustment "spread")))
+           (fail-input "parallel adjustment"))
+         (define measure (* cell count))
+         (unless (and (< cell em) (i32? (+ across measure clearance)))
+           (fail-input "parallel size"))
+         (parallel-area edge cell measure leading between clearance (equal? adjustment "spread")))))
+
 (struct page-grid ([width : Positive-Integer] [height : Positive-Integer]
                    [measure : Positive-Integer] [mode : WritingMode]
                    [em : Positive-Integer] [lines : Positive-Integer] [columns : Positive-Integer]
                    [line-step : Positive-Integer] [column-step : Positive-Integer]
-                   [orphans : Positive-Integer] [widows : Positive-Integer] [labels : (Option JsonObject)]) #:transparent)
+                   [orphans : Positive-Integer] [widows : Positive-Integer]
+                   [band : (Option parallel-area)] [labels : (Option JsonObject)]) #:transparent)
 
 (: grid-span (-> Positive-Integer Positive-Integer Natural Positive-Integer))
 (define (grid-span cell count gap)
@@ -289,7 +325,7 @@
       (lambda ()
         (define page (want-object "page" (require-field request 'page)))
         (closed! "page" page '(em characters_per_line lines_per_column columns line_gap column_gap
-                              orphan_minimum_lines widow_minimum_lines labels))
+                              parallel_area orphan_minimum_lines widow_minimum_lines labels))
         page)))
   (define (count [name : Symbol]) : Positive-Integer
     (measured-field line (format "invalid page ~a" name)
@@ -314,11 +350,16 @@
         (define measure (grid-span em characters 0))
         (list measure (grid-span measure columns column-gap) (grid-span em lines line-gap)))))
   (define vertical? (eq? mode 'vertical-rl))
-  (define inline (cadr dimensions))
+  (define orphans (minimum 'orphan_minimum_lines))
+  (define widows (minimum 'widow_minimum_lines))
+  (define band
+    (measured-field line "invalid parallel note area"
+      (lambda () (parse-parallel-area body vertical? em (cadr dimensions)))))
+  (define inline (+ (cadr dimensions) (parallel-width band)))
   (define block (caddr dimensions))
   (page-grid (if vertical? block inline) (if vertical? inline block) (car dimensions) mode
              em lines columns (+ em line-gap) (+ (car dimensions) column-gap)
-             (minimum 'orphan_minimum_lines) (minimum 'widow_minimum_lines)
+             orphans widows band
              (measured-field line "invalid page labels" (lambda () (page-labels body)))))
 
 (struct block-heading ([span : Positive-Integer] [move-even? : Boolean] [boundary : String]

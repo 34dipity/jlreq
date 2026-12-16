@@ -3008,8 +3008,8 @@ mod tests {
                 "measure <- gridSpan em characters 1",
             ),
             (
-                "inline <- gridSpan measure columns columnGap",
-                "inline <- gridSpan measure linesPerColumn lineGap",
+                "across <- gridSpan measure columns columnGap",
+                "across <- gridSpan measure linesPerColumn lineGap",
             ),
             (
                 "block <- gridSpan em linesPerColumn lineGap",
@@ -3047,6 +3047,35 @@ mod tests {
             (
                 "pure (measure, grid, Just settings)",
                 "pure (em, grid, Just settings)",
+            ),
+        ]
+    }
+
+    fn parallel_area_changes() -> [(&'static str, &'static str); 6] {
+        [
+            (
+                "cell < em && across + cell * chars + clearance <= 2147483647",
+                "cell < em && across + cell * chars + clearance < 2147483647",
+            ),
+            (
+                "defaulted \"clearance\" (em + em) nonNegative fields",
+                "defaulted \"clearance\" em nonNegative fields",
+            ),
+            (
+                "across + maybe 0 parallelWidth area",
+                "across + maybe 1 parallelWidth area",
+            ),
+            (
+                "side == \"head\" || side == \"foot\"",
+                "side == \"head\" || side == \"right\"",
+            ),
+            (
+                "defaulted \"note_gap\" lineGap nonNegative fields",
+                "defaulted \"note_gap\" lineGap positive fields",
+            ),
+            (
+                "vertical && setting == \"spread\"",
+                "not vertical && setting == \"spread\"",
             ),
         ]
     }
@@ -3112,7 +3141,11 @@ mod tests {
         let original = extract("json").expect("production decoder");
         assert_eq!(original, "json\t127\t1\t2\n");
         let changes = page_geometry_changes();
-        for (before, after) in changes.into_iter().chain(running_head_changes()) {
+        for (before, after) in changes
+            .into_iter()
+            .chain(parallel_area_changes())
+            .chain(running_head_changes())
+        {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes())
                 .expect("change page reader");

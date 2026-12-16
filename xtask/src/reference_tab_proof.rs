@@ -3217,7 +3217,7 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
-    fn ocaml_geometry_changes() -> [(&'static str, &'static str); 18] {
+    fn ocaml_geometry_changes() -> [(&'static str, &'static str); 24] {
         [
             (
                 "| \"vertical-rl\" -> (block, inline)",
@@ -3281,6 +3281,21 @@ mod tests {
             (
                 "try check ()\n  with Invalid _ | Normalize.Invalid _ | Style.Invalid _ -> fail \"%s\" reason",
                 "try check ()\n  with Invalid _ | Normalize.Invalid _ -> fail \"%s\" reason",
+            ),
+            (
+                "note_cell >= em || across + note_measure + body_gap > 2147483647",
+                "note_cell >= em || across + note_measure + body_gap >= 2147483647",
+            ),
+            ("gap \"clearance\" (2 * em)", "gap \"clearance\" em"),
+            ("across + band_extent band", "across - band_extent band"),
+            (
+                "true, (\"head\" | \"foot\")",
+                "true, (\"head\" | \"right\")",
+            ),
+            ("gap \"note_gap\" within_note", "gap \"note_gap\" 0"),
+            (
+                "Some (Some \"spread\") when vertical",
+                "Some (Some \"spread\") when not vertical",
             ),
         ]
     }
@@ -4738,7 +4753,7 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
-    fn racket_geometry_changes() -> [(&'static str, &'static str); 16] {
+    fn racket_geometry_changes() -> [(&'static str, &'static str); 22] {
         [
             (
                 "(if vertical? block inline) (if vertical? inline block)",
@@ -4789,6 +4804,21 @@ mod tests {
             ),
             ("(if vertical? block inline)", "(if vertical? inline block)"),
             ("(if vertical? inline block)", "(if vertical? block inline)"),
+            (
+                "(< cell em) (i32? (+ across measure clearance))",
+                "(<= cell em) (i32? (+ across measure clearance))",
+            ),
+            ("(gap 'clearance (* 2 em))", "(gap 'clearance em)"),
+            (
+                "(parallel-area-clearance area)",
+                "(parallel-area-note-gap area)",
+            ),
+            ("'(\"head\" \"foot\")", "'(\"head\" \"right\")"),
+            ("(gap 'note_gap leading)", "(gap 'note_gap 0)"),
+            (
+                "(and vertical? (equal? adjustment \"spread\"))",
+                "(and (not vertical?) (equal? adjustment \"spread\"))",
+            ),
         ]
     }
 

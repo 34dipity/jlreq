@@ -290,11 +290,62 @@ pageCopyReader group = case [unLoc cases | (name,MG _ cases) <- functions group,
       _ -> Left "unexpected page labels"
   _ -> Left "missing page copy reader"
 
+-- | The measured width is the sum of the third and sixth fields of the checked area.
+parallelSpan :: HsGroup GhcRn -> Either String ()
+parallelSpan group =
+  case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == "Protocol.parallelWidth"] of
+    [[L _ Match {m_pats=pats,m_grhss=rhs}]]
+      | [L _ (ParPat _ (L _ ConPat {pat_con=ctor,pat_args=PrefixCon fields}))] <- unLoc pats
+      , qualified (unWithUserRdr (unLoc ctor)) == "Protocol.ParallelArea"
+      , [L _ (WildPat _),L _ (WildPat _),spanPat,L _ (WildPat _),L _ (WildPat _),gapPat,L _ (WildPat _)] <- fields -> do
+          extent <- pageVariable spanPat
+          clearance <- pageVariable gapPat
+          expression <- unguarded rhs
+          expectRead "parallel width" expression (pagePlus extent clearance)
+    _ -> Left "unexpected parallel area projection"
+
+-- | Follow the requested edge and physical lengths through the checks on the parallel note area.
+parallelReader :: HsGroup GhcRn -> Either String ()
+parallelReader group = do
+  parallelSpan group
+  (args,body) <- functionBodyNamed group "Protocol.readParallelArea" 4
+  case (map variable args,readerStatements body) of
+    ([vertical,em,across,item],[members,edge,BodyStmt _ sideCheck _ _,size,count,leading,distance,space,
+      choice,BodyStmt _ allowed _ _,BodyStmt _ boundary _ _,LastStmt _ output _ _]) -> do
+      let names = ["edge","em","characters_per_line","line_gap","note_gap","clearance","adjustment"]
+      fields <- pageBind members (protocolTerm "object" [ReadList (map Message names),item])
+      let required key check = protocolTerm "required" [Message key,recordedName check,fields]
+          setting key def check = protocolTerm "defaulted" [Message key,def,recordedName check,fields]
+          ensure condition reason = protocolTerm "ensure" [condition,Message reason]
+          eitherWay x y = comparisonTerm "||" [x,y]
+      side <- pageBind edge (required "edge" "stringValue")
+      let at name = pageEq side (Message name)
+          edges a b = eitherWay (at a) (at b)
+      expectRead "parallel edge" sideCheck
+        (ensure (Branch vertical (edges "head" "foot") (edges "right" "fore-edge")) "parallel edge")
+      cell <- pageBind size (required "em" "positive")
+      chars <- pageBind count (required "characters_per_line" "positive")
+      let half = Primitive "GHC.Internal.Real.div" [pagePlus cell (Decimal "1"),Decimal "2"]
+      line <- pageBind leading (setting "line_gap" half "nonNegative")
+      gap <- pageBind distance (setting "note_gap" line "nonNegative")
+      clearance <- pageBind space (setting "clearance" (pagePlus em em) "nonNegative")
+      unit <- pageBind choice (setting "adjustment" (Message "page") "stringValue")
+      let spread = pageEq unit (Message "spread")
+          policy = eitherWay (pageEq unit (Message "page")) (pageBoth vertical spread)
+          extent = numberTerm "*" [cell,chars]
+          fits = comparisonTerm "<=" [pagePlus (pagePlus across extent) clearance,Decimal "2147483647"]
+          smaller = comparisonTerm "<" [cell,em]
+      expectRead "parallel adjustment" allowed (ensure policy "parallel adjustment")
+      expectRead "combined page size" boundary (ensure (pageBoth smaller fits) "parallel size")
+      expectRead "parallel area" output
+        (readPure (protocolTerm "ParallelArea" [side,cell,extent,line,gap,clearance,spread]))
+    _ -> Left "missing parallel area reader"
+
 -- | Validate the request page and the two local functions that read its fields.
 pageFields :: ReadTerm -> ParserStmt -> ParserStmt -> ParserStmt -> Either String (ReadTerm,Name,Name)
 pageFields request members scalarReader limits = do
   let keys = ["em","characters_per_line","lines_per_column","columns","line_gap","column_gap",
-              "orphan_minimum_lines","widow_minimum_lines","labels"]
+              "parallel_area","orphan_minimum_lines","widow_minimum_lines","labels"]
       object = protocolTerm "object" [ReadList (map Message keys)]
       select = protocolTerm "required" [Message "page",object,request]
       diagnostic key = baseTerm "++" [Message "invalid page ",variable key]
@@ -350,11 +401,12 @@ requestedPage group = do
   pageDefaults group
   pageSpan group
   pageCopyReader group
+  parallelReader group
   (args,body) <- functionBodyNamed group "Protocol.pageGeometry" 2
   steps <- parserSteps body
   case (args,steps) of
     ([request,mode],[members,scalarReader,cell,characters,capacity,count,leading,gutter,
-        measure,across,down,limits,orphans,widows,copy,LetStmt _ local,LastStmt _ result _ _]) -> do
+        measure,across,down,limits,orphans,widows,band,combined,copy,LetStmt _ local,LastStmt _ result _ _]) -> do
       (fields,field,limit) <- pageFields (variable request) members scalarReader limits
       let metric key predicate = Bound field [Message key,recordedName predicate]
           positive key = metric key "positive"
@@ -367,13 +419,21 @@ requestedPage group = do
       lineGap <- pageBind leading (gap "line_gap")
       columnGap <- pageBind gutter (gap "column_gap")
       extent <- pageBind measure (protocolTerm "gridSpan" [em,chars,Decimal "0"])
-      inline <- pageBind across (protocolTerm "gridSpan" [extent,columns,columnGap])
+      bodyWidth <- pageBind across (protocolTerm "gridSpan" [extent,columns,columnGap])
       block <- pageBind down (protocolTerm "gridSpan" [em,rows,lineGap])
       orphan <- pageBind orphans (Bound limit [Message "orphan_minimum_lines"])
       widow <- pageBind widows (Bound limit [Message "widow_minimum_lines"])
+      let accept = protocolTerm "readParallelArea" [vertical,em,bodyWidth]
+          readArea = protocolTerm "optional" [Message "parallel_area",accept,fields]
+      area <- pageBind band (protocolTerm "documentField" [Message "invalid parallel note area",readArea])
+      (name,parameters,physical) <- pageLocal combined "inline"
+      unless (null parameters) (Left "unexpected inline length parameters")
+      let extra = Primitive "GHC.Internal.Data.Maybe.maybe" [Decimal "0",recordedName "parallelWidth",area]
+      expectRead "parallel page extent" physical (pagePlus bodyWidth extra)
+      let inline = variable name
       let selection = protocolTerm "optional" [Message "labels",recordedName "readPageCopy",fields]
       labels <- pageBind copy (protocolTerm "documentField" [Message "invalid page labels",selection])
-      let inputs = [vertical,columns,rows,pagePlus extent columnGap,pagePlus em lineGap,em,extent,orphan,widow,labels]
+      let inputs = [vertical,columns,rows,pagePlus extent columnGap,pagePlus em lineGap,em,extent,orphan,widow,labels,area]
       pageOutput local result (vertical,inline,block) (extent,inputs)
     _ -> Left "missing requested page geometry"
 

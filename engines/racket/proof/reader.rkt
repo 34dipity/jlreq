@@ -1085,6 +1085,54 @@
              (,#'base:let-values (((object) (app (local want-object) what value)))
                ,(side-effect '(app (local closed!) what object (datum (inline block))) size)))))
 
+;;; Follow the measured note band from the optional page member to the physical page extent.
+(: parallel-area-reader (-> Node Void))
+(define (parallel-area-reader model)
+  (define-values (_area construct _area?)
+    (request-record model 'parallel-area #f '(edge em measure line-gap note-gap clearance spread?) model-path))
+  (check model model-path (cdr (definition model 'parallel-width))
+         `(,#'base:#%plain-lambda (area)
+            (,#'base:if area
+              (app ,#'base:+ (app ,#'unsafe-struct-ref area (literal 2)) (app ,#'unsafe-struct-ref area (literal 5)))
+              (literal 0))))
+  (define (required [id : Symbol] [field : Symbol] [read : Symbol] [body : Any])
+    `(,#'base:let-values (((,id) (app (local ,read) (literal ,(symbol->string field))
+                                      (app (local require-field) area (literal ,field))))) ,body))
+  (define edges `(,#'base:if vertical? (datum ("head" "foot")) (datum ("right" "fore-edge"))))
+  (define check-edge (page-unless `(app ,#'base:member edge ,edges) "parallel edge"))
+  (define spread `(app ,#'base:equal? adjustment (literal "spread")))
+  (define setting (disjunction `(app ,#'base:equal? adjustment (literal "page")) (conjunction 'vertical? spread)))
+  (define size (conjunction `(app ,#'base:< cell em)
+                            `(app (external ,arithmetic-path i32?) (app ,#'base:+ across measure clearance))))
+  (define geometry
+    `(,#'base:letrec-values
+      ((() (,#'base:begin (signature (:-internal gap (Symbol Natural -> Natural))) (app ,#'base:values)))
+       ((gap) (,#'base:#%plain-lambda (key default)
+                (,#'base:if (app ,#'base:hash-has-key? area key)
+                  (app (local want-non-negative) (app ,#'base:symbol->string key) (app (local require-field) area key))
+                  default)))
+       ((leading) (app gap (literal line_gap) (app ,#'base:quotient (app ,#'base:add1 cell) (literal 2))))
+       ((between) (app gap (literal note_gap) leading))
+       ((clearance) (app gap (literal clearance) (app ,#'base:* (literal 2) em)))
+       ((adjustment) (,#'base:if (app ,#'base:hash-has-key? area (literal adjustment))
+                       (app (local require-field) area (literal adjustment)) (literal "page")))
+       (() (,#'base:begin ,(page-unless setting "parallel adjustment") (app ,#'base:values)))
+       ((measure) (app ,#'base:* cell count)))
+      ,(page-unless size "parallel size")
+      (app ,construct edge cell measure leading between clearance ,spread)))
+  (define dimensions (required 'cell 'em 'want-positive
+                               (required 'count 'characters_per_line 'want-positive geometry)))
+  (define closed
+    '(app (local closed!) (literal "parallel_area") area
+          (datum (edge em characters_per_line line_gap note_gap clearance adjustment))))
+  (define read
+    `(,#'base:let-values (((area) (app (local want-object) (literal "parallel_area")
+                                       (app (local require-field) page (literal parallel_area)))))
+       ,(side-effect closed (required 'edge 'edge 'want-string (side-effect check-edge dimensions)))))
+  (check model model-path (cdr (definition model 'parse-parallel-area))
+         `(,#'base:#%plain-lambda (page vertical? em across)
+            ,(conjunction `(app ,#'base:hash-has-key? page (literal parallel_area)) read))))
+
 ;;; Read each scalar through its closed page object before the overflow and paragraph checks.
 (: page-reader (-> Node Any))
 (define (page-reader make-grid)
@@ -1095,7 +1143,7 @@
                                        (app (local require-field) request (literal page)))))
        (app (local closed!) (literal "page") page
             (datum (em characters_per_line lines_per_column columns line_gap column_gap
-                    orphan_minimum_lines widow_minimum_lines labels)))
+                    parallel_area orphan_minimum_lines widow_minimum_lines labels)))
        page))
   (define (field [id : Symbol] [type : Symbol] [reader : Symbol])
     (define key (gensym 'key))
@@ -1129,14 +1177,17 @@
          ,@(field 'minimum 'Positive-Integer 'want-count)
          ((dimensions) ,(measured '(literal "page dimension exceeds i32") dimensions))
          ((vertical?) (app ,#'base:eq? mode (literal vertical-rl)))
-         ((inline) (app ,#'unsafe-car ,rest))
+         ((orphans) (app minimum (literal orphan_minimum_lines)))
+         ((widows) (app minimum (literal widow_minimum_lines)))
+         ((band) ,(measured '(literal "invalid parallel note area")
+                            `(app (local parse-parallel-area) body vertical? em (app ,#'unsafe-car ,rest))))
+         ((inline) (app ,#'base:+ (app ,#'unsafe-car ,rest) (app (local parallel-width) band)))
          ((block) (app ,#'unsafe-car (app ,#'unsafe-cdr ,rest))))
         (app ,make-grid (page-coordinate page-width block inline) (page-coordinate page-height inline block)
              ,measure mode em lines columns
              (app ,#'base:+ em line-gap)
              (app ,#'base:+ ,measure column-gap)
-             (app minimum (literal orphan_minimum_lines))
-             (app minimum (literal widow_minimum_lines))
+             orphans widows band
              ,(measured '(literal "invalid page labels") '(app (local page-labels) body)))))))
 
 ;;; Each exception key starts an empty set and visits all physical page numbers in order.
@@ -1209,9 +1260,10 @@
   (formatting model model-path 'fail-input)
   (page-members model)
   (page-values model)
+  (parallel-area-reader model)
   (define-values (_grid make-grid _grid?)
     (request-record model 'page-grid #f
-                    '(width height measure mode em lines columns line-step column-step orphans widows labels)
+                    '(width height measure mode em lines columns line-step column-step orphans widows band labels)
                     model-path))
   (check model model-path (cdr (definition model 'page-labels)) (requested-labels))
   (check model model-path (cdr (definition model 'parse-page)) (page-reader make-grid) limits)

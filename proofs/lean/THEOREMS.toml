@@ -4569,6 +4569,66 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.parallel_direction"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (side : String) (vertical : Bool) : parallelDirection reader side vertical = parallelDirection .spec side vertical"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (side : String) (vertical : Bool), @Eq.{1} Bool (Jlreq.Wire.parallelDirection reader side vertical) (Jlreq.Wire.parallelDirection Jlreq.Wire.SavedReader.spec side vertical)"
+model = "Jlreq.Wire.parallelDirection"
+spec = "docs/design/conformance.md#parallel-note-areas"
+witness = "Jlreq.Wire.parallel_direction_witness"
+rust = "parallel_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.parallel_fits"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (body cell count inline clearance : Nat) : parallelFits reader body cell count inline clearance = parallelFits .spec body cell count inline clearance"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (body cell count inline clearance : Nat), @Eq.{1} Bool (Jlreq.Wire.parallelFits reader body cell count inline clearance) (Jlreq.Wire.parallelFits Jlreq.Wire.SavedReader.spec body cell count inline clearance)"
+model = "Jlreq.Wire.parallelFits"
+spec = "docs/design/conformance.md#parallel-note-areas"
+witness = "Jlreq.Wire.parallel_fits_witness"
+rust = "parallel_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.read_parallel_area"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (vertical : Bool) (body inline : Nat) (area : JsonDatum) : readParallelArea reader vertical body inline area = readParallelArea .spec vertical body inline area"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (vertical : Bool) (body inline : Nat) (area : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} (Prod.{0, 0} String (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool))))))) (Jlreq.Wire.readParallelArea reader vertical body inline area) (Jlreq.Wire.readParallelArea Jlreq.Wire.SavedReader.spec vertical body inline area)"
+model = "Jlreq.Wire.readParallelArea"
+spec = "docs/design/conformance.md#parallel-note-areas"
+witness = "Jlreq.Wire.read_parallel_area_witness"
+rust = "parallel_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.parallel_grid"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (vertical : Bool) (size : GridSize) (page : JsonDatum) : parallelGrid reader vertical size page = parallelGrid .spec vertical size page"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (vertical : Bool) (size : Jlreq.Wire.GridSize) (page : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} Jlreq.Wire.GridSize) (Jlreq.Wire.parallelGrid reader vertical size page) (Jlreq.Wire.parallelGrid Jlreq.Wire.SavedReader.spec vertical size page)"
+model = "Jlreq.Wire.parallelGrid"
+spec = "docs/design/conformance.md#parallel-note-areas"
+witness = "Jlreq.Wire.parallel_grid_witness"
+rust = "parallel_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.parallel_dimensions"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (vertical : Bool) (width height measure : Nat) (page area : JsonDatum) (side : String) (cell span line gap clearance : Nat) (spread : Bool) (present : pageParallelArea page = some area) (placed : readParallelArea .spec vertical (gridBodyCell page) (if vertical then height else width) area = some (side,cell,span,line,gap,clearance,spread)) : parallelGrid reader vertical (width,height,measure) page = some (width + (if vertical then 0 else span + clearance), height + (if vertical then span + clearance else 0),measure)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (vertical : Bool) (width height measure : Nat) (page area : Jlreq.Wire.JsonDatum) (side : String) (cell span line gap clearance : Nat) (spread : Bool) (present : @Eq.{1} (Option.{0} Jlreq.Wire.JsonDatum) (Jlreq.Wire.pageParallelArea page) (@Option.some.{0} Jlreq.Wire.JsonDatum area)) (placed : @Eq.{1} (Option.{0} (Prod.{0, 0} String (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool))))))) (Jlreq.Wire.readParallelArea Jlreq.Wire.SavedReader.spec vertical (Jlreq.Wire.gridBodyCell page) (@ite.{1} Nat (@Eq.{1} Bool vertical Bool.true) (instDecidableEqBool vertical Bool.true) height width) area) (@Option.some.{0} (Prod.{0, 0} String (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool)))))) (@Prod.mk.{0, 0} String (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool))))) side (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool)))) cell (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool))) span (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool)) line (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Bool) gap (@Prod.mk.{0, 0} Nat Bool clearance spread)))))))), @Eq.{1} (Option.{0} Jlreq.Wire.GridSize) (Jlreq.Wire.parallelGrid reader vertical (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) width (@Prod.mk.{0, 0} Nat Nat height measure)) page) (@Option.some.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) width (@ite.{1} Nat (@Eq.{1} Bool vertical Bool.true) (instDecidableEqBool vertical Bool.true) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) span clearance))) (@Prod.mk.{0, 0} Nat Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) height (@ite.{1} Nat (@Eq.{1} Bool vertical Bool.true) (instDecidableEqBool vertical Bool.true) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) span clearance) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))) measure)))"
+model = "Jlreq.Wire.parallelGrid"
+spec = "docs/design/conformance.md#parallel-note-areas"
+witness = "Jlreq.Wire.parallel_dimensions_witness"
+rust = "parallel_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Wire.requested_grid"
 module = "Jlreq.Wire"
 statement = "(reader : SavedReader) (request : JsonDatum) : readGrid reader request = readGrid .spec request"

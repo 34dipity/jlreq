@@ -456,6 +456,17 @@
 
 (struct page-row ([ordinal : Integer] [data : JsonObject]) #:transparent)
 
+(: column-origin (-> page-grid Integer Integer))
+(define (column-origin grid ordinal)
+  (define columns (page-grid-columns grid))
+  (define area (page-grid-band grid))
+  (define shift
+    (if (and area
+             (or (equal? (parallel-area-edge area) "head")
+                 (and (equal? (parallel-area-edge area) "fore-edge") (odd? (quotient ordinal columns)))))
+        (parallel-width area) 0))
+  (+ (* (remainder ordinal columns) (page-grid-column-step grid)) shift))
+
 (: position-row (-> page-grid Integer Integer Integer JsonObject page-row))
 (define (position-row grid ordinal start depth row)
   (position-inset-row grid ordinal start depth 0 row))
@@ -466,7 +477,7 @@
   (define column (remainder ordinal columns))
   (define page (add1 (quotient ordinal columns)))
   (define vertical? (eq? (page-grid-mode grid) 'vertical-rl))
-  (define inline (+ inset (* column (page-grid-column-step grid))))
+  (define inline (+ inset (column-origin grid ordinal)))
   (define across (- (page-grid-width grid) start depth))
   (page-row ordinal
             (hash-set (hash-set (hash-set (hash-set row 'page page) 'column column)
@@ -595,7 +606,7 @@
   (define side? (eq? (page-grid-mode grid) 'vertical-rl))
   (define cap (if side? (page-grid-width grid) (page-grid-height grid)))
   (define final (and (pair? backwards) (car backwards)))
-  (define left (* (remainder ordinal (page-grid-columns grid)) (page-grid-column-step grid)))
+  (define left (column-origin grid ordinal))
   (let loop : (Listof page-row) ([items : (Listof marked-line) backwards]
                                   [edge : Integer cap]
                                   [done : (Listof page-row) '()])

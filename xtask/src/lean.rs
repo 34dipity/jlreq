@@ -8352,8 +8352,8 @@ mod tests {
                     ),
                     ("if !(parallelKeys area)", "if parallelKeys area"),
                     (
-                        "noteMember \"parallel_area\" page",
-                        "noteMember \"labels\" page",
+                        "let some area := pageParallelArea page",
+                        "let some area := noteMember \"labels\" page",
                     ),
                     ("cell < body &&", "cell ≤ body &&"),
                 ],

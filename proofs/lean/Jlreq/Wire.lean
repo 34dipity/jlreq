@@ -7758,7 +7758,7 @@ def pageKeys : SavedCheck
   | .object fields =>
     fields.all fun entry =>
       ["em","characters_per_line","lines_per_column","columns","line_gap","column_gap",
-        "orphan_minimum_lines","widow_minimum_lines","labels"].contains (String.ofList entry.1)
+        "orphan_minimum_lines","widow_minimum_lines","parallel_area","labels"].contains (String.ofList entry.1)
   | _ => false
 
 /-- Extract only JSON numbers.
@@ -7919,6 +7919,172 @@ private theorem requested_axes_witness :
     requestedAxes .haskell false twoColumnPage = requestedAxes .spec false twoColumnPage :=
   requested_axes .haskell false twoColumnPage
 
+/-- The Rust adapter compares the requested edge with the page direction. -/
+def rustWrongParallelMode (edge vertical : Bool) : Bool := edge != vertical
+
+/-- Reject unknown edges before matching the two vertical and two horizontal choices. -/
+def parallelDirection (reader : SavedReader) (side : String) (vertical : Bool) : Bool :=
+  let top := side == "head" || side == "foot"
+  let outside := side == "right" || side == "fore-edge"
+  match reader with
+  | .rust => (top || outside) && !(rustWrongParallelMode top vertical)
+  | .haskell | .racket => if vertical then top else outside
+  | .ocaml => (vertical && top) || (!vertical && outside)
+  | .spec => if vertical then top else outside
+
+/-- In either direction, an unsupported side is never a valid area. -/
+theorem parallel_direction (reader : SavedReader) (side : String) (vertical : Bool) :
+    parallelDirection reader side vertical = parallelDirection .spec side vertical := by
+  have disjoint : ((side == "head" || side == "foot") && (side == "right" || side == "fore-edge")) = false := by
+    by_cases a : side = "head"
+    · subst side
+      decide
+    by_cases b : side = "foot"
+    · subst side
+      decide
+    simp [a,b]
+  unfold parallelDirection
+  generalize (side == "head" || side == "foot") = top at *
+  generalize (side == "right" || side == "fore-edge") = outside at *
+  cases top <;> cases outside <;> cases vertical <;> cases reader <;>
+    first | rfl | contradiction
+
+/-- A vertical footnote uses the bottom edge. -/
+private theorem parallel_direction_witness :
+    parallelDirection .rust "foot" true = parallelDirection .spec "foot" true :=
+  parallel_direction .rust "foot" true
+
+/-- Check each intermediate extent that the adapter narrows to a signed integer. -/
+def parallelFits (reader : SavedReader) (body cell count inline clearance : Nat) : Bool :=
+  let extra := cell * count + clearance
+  match reader with
+  | .rust => cell < body && decide (cell * count ≤ 2147483647) && decide (clearance ≤ 2147483647) &&
+      decide (extra ≤ 2147483647) && decide (inline + extra ≤ 2147483647)
+  | .haskell => decide (cell < body ∧ inline + cell * count + clearance ≤ 2147483647)
+  | .ocaml => decide (cell * count ≤ 2147483647) &&
+      !(decide (cell ≥ body) || decide (inline + cell * count + clearance > 2147483647))
+  | .racket => decide (cell < body) && decide (inline + cell * count + clearance ≤ 2147483647)
+  | .spec => decide (cell < body ∧ inline + extra ≤ 2147483647)
+
+/-- The combined page fits precisely when every required sum fits and the note cell is smaller. -/
+theorem parallel_fits (reader : SavedReader) (body cell count inline clearance : Nat) :
+    parallelFits reader body cell count inline clearance =
+      parallelFits .spec body cell count inline clearance := by
+  apply Bool.eq_iff_iff.mpr
+  cases reader <;> simp [parallelFits] <;> omega
+
+/-- Increasing the clearance by one would exceed the page limit. -/
+private theorem parallel_fits_witness :
+    parallelFits .rust 8 5 2 16 2147483621 = parallelFits .spec 8 5 2 16 2147483621 :=
+  parallel_fits .rust 8 5 2 16 2147483621
+
+/-- The area accepts only measurements, spacing, and its two placement choices. -/
+def parallelKeys : SavedCheck
+  | .object fields =>
+    fields.all fun entry =>
+      ["edge","em","characters_per_line","line_gap","note_gap","clearance","adjustment"].contains
+        (String.ofList entry.1)
+  | _ => false
+
+/-- Only an absent optional length selects the default. -/
+def areaDistance (reader : SavedReader) (area : JsonDatum) (key : String) (fallback : Nat) : Option Nat :=
+  match noteMember key area with
+  | none => some fallback
+  | some v => if savedMeasure reader .extent v then readOrdinal (some v) else none
+
+/-- Keep the measured length, line and paragraph gaps, clearance, and adjustment flag for placement. -/
+def readParallelArea (reader : SavedReader) (vertical : Bool) (body inline : Nat) (area : JsonDatum) :
+    Option (String × Nat × Nat × Nat × Nat × Nat × Bool) := do
+  if !(parallelKeys area) then return ← none
+  let edge ← ruleString (noteField "edge" area)
+  guard (parallelDirection reader edge vertical)
+  guard (savedMeasure reader .dimension (noteField "em" area))
+  guard (savedMeasure reader .dimension (noteField "characters_per_line" area))
+  let cell := noteNumber "em" area
+  let count := noteNumber "characters_per_line" area
+  let line ← areaDistance reader area "line_gap" ((cell + 1) / 2)
+  let gap ← areaDistance reader area "note_gap" line
+  let clearance ← areaDistance reader area "clearance" (body + body)
+  let unit ← match noteMember "adjustment" area with
+    | none => some "page"
+    | some v => ruleString v
+  guard (unit == "page" || (vertical && unit == "spread"))
+  guard (parallelFits reader body cell count inline clearance)
+  return (edge,cell,cell * count,line,gap,clearance,unit == "spread")
+
+/-- A valid area retains all seven settings, including an explicit zero. -/
+theorem read_parallel_area (reader : SavedReader) (vertical : Bool) (body inline : Nat) (area : JsonDatum) :
+    readParallelArea reader vertical body inline area =
+      readParallelArea .spec vertical body inline area := by
+  simp only [readParallelArea,areaDistance,same_measure reader,parallel_direction reader,parallel_fits reader]
+
+/-- The odd cell rounds its half gap up and the explicit clearance stays zero. -/
+private def adjacentBand : JsonDatum :=
+  .object [("edge".toList,.text "head".toList),("em".toList,.number 5),
+    ("characters_per_line".toList,.number 3),("clearance".toList,.number 0),
+    ("adjustment".toList,.text "spread".toList)]
+
+/-- The third entry is the width of three note cells. -/
+private theorem adjacent_band_size :
+    readParallelArea .spec true 8 38 adjacentBand = some ("head",5,15,3,3,0,true) := by
+  rfl
+
+/-- A vertical headnote can move to the facing page. -/
+private theorem read_parallel_area_witness :
+    readParallelArea .racket true 8 38 adjacentBand = readParallelArea .spec true 8 38 adjacentBand :=
+  read_parallel_area .racket true 8 38 adjacentBand
+
+/-- Read the optional band separately from the note paragraphs. -/
+def pageParallelArea (page : JsonDatum) : Option JsonDatum :=
+  noteMember "parallel_area" page
+
+/-- Obtain the size of the already validated body cell. -/
+def gridBodyCell (page : JsonDatum) : Nat :=
+  noteNumber "em" page
+
+/-- Expand the inline axis only.
+The body measure remains the length of one column. -/
+def parallelGrid (reader : SavedReader) (vertical : Bool) (size : GridSize) (page : JsonDatum) :
+    Option GridSize := do
+  let some area := pageParallelArea page | return size
+  let (width,height,measure) := size
+  let inline := if vertical then height else width
+  let (_,_,span,_,_,clearance,_) ← readParallelArea reader vertical (gridBodyCell page) inline area
+  let extra := span + clearance
+  return if vertical then (width,height + extra,measure) else (width + extra,height,measure)
+
+/-- Every reader agrees about the presence of an area and the resulting physical dimensions. -/
+theorem parallel_grid (reader : SavedReader) (vertical : Bool) (size : GridSize) (page : JsonDatum) :
+    parallelGrid reader vertical size page = parallelGrid .spec vertical size page := by
+  simp only [parallelGrid,read_parallel_area reader]
+
+/-- A headnote adds fifteen units to the height of the page. -/
+private theorem parallel_grid_witness :
+    parallelGrid .ocaml true (8,38,16) (.object [("em".toList,.number 8),("parallel_area".toList,adjacentBand)]) =
+      parallelGrid .spec true (8,38,16) (.object [("em".toList,.number 8),("parallel_area".toList,adjacentBand)]) :=
+  parallel_grid .ocaml true (8,38,16) (.object [("em".toList,.number 8),("parallel_area".toList,adjacentBand)])
+
+/-- A successful read changes exactly one edge by the area width and clearance. -/
+theorem parallel_dimensions (reader : SavedReader) (vertical : Bool) (width height measure : Nat)
+    (page area : JsonDatum) (side : String) (cell span line gap clearance : Nat) (spread : Bool)
+    (present : pageParallelArea page = some area)
+    (placed : readParallelArea .spec vertical (gridBodyCell page)
+      (if vertical then height else width) area = some (side,cell,span,line,gap,clearance,spread)) :
+    parallelGrid reader vertical (width,height,measure) page =
+      some (width + (if vertical then 0 else span + clearance),
+            height + (if vertical then span + clearance else 0),measure) := by
+  rw [parallel_grid reader]
+  simp only [parallelGrid,present,placed]
+  cases vertical <;> rfl
+
+/-- A clearance of zero still reserves every cell in the band. -/
+private theorem parallel_dimensions_witness :
+    parallelGrid .haskell true (8,38,16)
+      (.object [("em".toList,.number 8),("parallel_area".toList,adjacentBand)]) = some (8,53,16) :=
+  parallel_dimensions .haskell true 8 38 16
+    (.object [("em".toList,.number 8),("parallel_area".toList,adjacentBand)]) adjacentBand
+    "head" 5 15 3 3 0 true rfl adjacent_band_size
+
 /-- Decode the selected page without consulting the body of the document. -/
 def readPage (reader : SavedReader) (request page : JsonDatum) : Except String RequestedGrid := do
   let vertical ← pageDirection reader request
@@ -7927,11 +8093,13 @@ def readPage (reader : SavedReader) (request page : JsonDatum) : Except String R
   let some size := requestedAxes reader vertical page
     | .error "page dimension exceeds i32"
   let _ ← lineMinima reader page
+  let some expanded := parallelGrid reader vertical size page
+    | .error "invalid parallel note area"
   if !(noteMember "labels" page).all (requestedLabels reader) then
     return ← .error "invalid page labels"
   let columns := noteNumber "columns" page
   if h : columns < 2147483648 then
-    return .page size ⟨columns,h⟩
+    return .page expanded ⟨columns,h⟩
   else .error "invalid page columns"
 
 /-- An absent page selects continuous layout without reading the writing mode. -/
@@ -7946,7 +8114,7 @@ theorem requested_grid (reader : SavedReader) (request : JsonDatum) :
     readGrid reader request = readGrid .spec request := by
   have labels : requestedLabels reader = requestedLabels .spec := funext (requested_labels reader)
   simp only [readGrid,readPage,page_direction reader,page_metrics reader,requested_axes reader,
-    line_minima reader,labels]
+    line_minima reader,parallel_grid reader,labels]
 
 /-- The writing direction selects whether the longer axis measures the width or the height. -/
 private def verticalRequest : JsonDatum :=

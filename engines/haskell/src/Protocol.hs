@@ -616,7 +616,7 @@ printLabels :: PageGrid -> PageCopy -> Integer -> Maybe [(String,Json)]
 printLabels grid copy number = do
   let vertical = verticalPage grid
       em = pageEm grid
-      spanI = (pageColumns grid - 1) * columnStep grid + pageMeasure grid
+      spanI = physicalSpan grid
       spanB = (columnLines grid - 1) * lineStep grid + em
       (width,height) = if vertical then (spanB,spanI) else (spanI,spanB)
       left = odd number == vertical
@@ -677,7 +677,7 @@ visibleCopy grid number copy objects@(_:_) | not (allowAdjacent copy), Just (Siz
   Number py <- lookup "y" box
   let fore = numberEdge copy == ForeEdge
       em = pageEm grid
-      long = (pageColumns grid - 1) * columnStep grid + pageMeasure grid
+      long = physicalSpan grid
       short = (columnLines grid - 1) * lineStep grid + em
       (start,across) = if fore then (py,px) else (px,py)
       edge | across < 0 = 0
@@ -718,10 +718,41 @@ labelDocument (Just grid) result@(Object fields)
              [] -> result
 labelDocument _ result = result
 
+data ParallelArea = ParallelArea String Unit Unit Unit Unit Unit Bool
+
+parallelWidth :: ParallelArea -> Unit
+parallelWidth (ParallelArea _ _ measure _ _ clearance _) = measure + clearance
+
+readParallelArea :: Bool -> Unit -> Unit -> Json -> Either String ParallelArea
+readParallelArea vertical em across item = do
+  fields <- object ["edge","em","characters_per_line","line_gap","note_gap","clearance","adjustment"] item
+  side <- required "edge" stringValue fields
+  ensure (if vertical then side == "head" || side == "foot" else side == "right" || side == "fore-edge") "parallel edge"
+  cell <- required "em" positive fields
+  chars <- required "characters_per_line" positive fields
+  lineGap <- defaulted "line_gap" ((cell + 1) `div` 2) nonNegative fields
+  noteGap <- defaulted "note_gap" lineGap nonNegative fields
+  clearance <- defaulted "clearance" (em + em) nonNegative fields
+  setting <- defaulted "adjustment" "page" stringValue fields
+  ensure (setting == "page" || (vertical && setting == "spread")) "parallel adjustment"
+  ensure (cell < em && across + cell * chars + clearance <= 2147483647) "parallel size"
+  pure (ParallelArea side cell (cell * chars) lineGap noteGap clearance (setting == "spread"))
+
+bodyColumn :: PageGrid -> Integer -> Integer -> Unit
+bodyColumn grid page column =
+  let before = case noteArea grid of
+        Just area@(ParallelArea edge _ _ _ _ _ _)
+          | edge == "head" || (edge == "fore-edge" && odd page) -> parallelWidth area
+        _ -> 0
+  in before + column * columnStep grid
+
+physicalSpan :: PageGrid -> Unit
+physicalSpan grid = (pageColumns grid - 1) * columnStep grid + pageMeasure grid + maybe 0 parallelWidth (noteArea grid)
+
 data PageGrid = PageGrid
   { verticalPage :: Bool, pageColumns :: Integer, columnLines :: Integer
   , columnStep :: Unit, lineStep :: Unit, pageEm :: Unit, pageMeasure :: Unit
-  , orphanLines :: Int, widowLines :: Int, pageCopy :: Maybe PageCopy }
+  , orphanLines :: Int, widowLines :: Int, pageCopy :: Maybe PageCopy, noteArea :: Maybe ParallelArea }
 
 type PlacedRow = (Integer, Json)
 
@@ -760,7 +791,7 @@ placeHeading grid start key title req ls = do
         Shared details -> titleFrame grid (first `mod` cap) details req
       position at depth one =
         let (page, column) = (first `div` cap) `divMod` cols
-            inline = column * columnStep grid + inset
+            inline = bodyColumn grid page column + inset
             (x, y) = if verticalPage grid then (cap * step - leading - at - depth, inline) else (inline, at)
             values = [("page", Number (page + 1)), ("column", Number column), ("x", Number x), ("y", Number y)]
         in (first `div` cap, Object (values ++ fields one))
@@ -996,7 +1027,7 @@ releaseTables grid columns tables original@(state,cut,initial) =
               ("trailing_rule",Boolean (bothRules item || lastPart)),
               ("previous",if start == 0 then Null else previous),
               ("next",if lastPart then Null else following)]
-            inline = col*columnStep grid
+            inline = bodyColumn grid page col
             (x,y) = if verticalPage grid then (columnDepth grid-top-depth,inline) else (inline,top)
             entry = (ordinal,\previous following -> Object
                      [("page",Number (page+1)),("column",Number col),("x",Number x),("y",Number y),
@@ -1114,7 +1145,7 @@ plateEntry :: PageGrid -> Picture -> Integer -> Integer -> String -> PlacedRow
 plateEntry grid pic ordinal top wherePlaced =
   let (page,col) = ordinal `divMod` pageColumns grid
       Size breadth height = plateSize pic
-      inline = col * columnStep grid + (pageMeasure grid - breadth) `div` 2
+      inline = bodyColumn grid page col + (pageMeasure grid - breadth) `div` 2
       (x,y) = if verticalPage grid then (columnDepth grid - top - height,inline) else (inline,top)
       mark = Object [("block_id",StringValue (plateTarget pic)),("offset",indexJson (plateOffset pic))]
       meta = Object [("anchor",mark),("size",sizeJson (plateSize pic)),("placement",StringValue wherePlaced)]
@@ -1428,7 +1459,7 @@ placeEndnote grid key noteFormat@(EndFormat target byte _ _ _) req steps measure
           start = if first+endSlots grid total == columnLines grid
                   then columnDepth grid - total else first * lineStep grid
           placeLine (_,inset,width,depth,one) offsetInColumn =
-            let inline = column*columnStep grid + inset
+            let inline = bodyColumn grid page column + inset
                 (x,y) = if verticalPage grid then (columnDepth grid-offsetInColumn-depth,inline) else (inline,offsetInColumn)
                 dataFields = Object [("anchor",mark),("previous",if offsetInColumn == start then previous else Null),
                               ("next",if offsetInColumn + depth == start + total then next else Null)]
@@ -1463,7 +1494,7 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
             atoms = normalize req
             position ordinal slot inset depth fields =
               let (page,column) = ordinal `divMod` pageColumns grid
-                  inline = column*columnStep grid + inset
+                  inline = bodyColumn grid page column + inset
                   at = slot*lineStep grid
                   (x,y) = if verticalPage grid
                     then ((columnLines grid-1)*lineStep grid+pageEm grid-at-depth,inline)
@@ -1608,7 +1639,7 @@ renderColumn :: PageGrid -> Map.Map Integer [Row] -> Integer -> [Row] -> [Placed
 renderColumn grid notes ordinal foot =
   let cols = pageColumns grid
       (page,col) = ordinal `divMod` cols
-      left = col * columnStep grid
+      left = bodyColumn grid page col
       address n = Array [Number (n `div` cols + 1),Number (n `mod` cols)]
       gap = lineStep grid - pageEm grid
       cap = lineStep grid * columnLines grid - gap
@@ -1654,7 +1685,7 @@ balanceEnding grid start end rows
                   | otherwise = let (delta,slot) = (i-first+prefix) `divMod` height in (base+delta,slot)
                 (page,column) = ordinal `divMod` columns
                 keep (key,_) = key `notElem` ["page","column","x","y"]
-                inline = column * columnStep grid
+                inline = bodyColumn grid page column
                 (x,y) = if verticalPage grid then ((cap-1-line)*lineStep grid,inline) else (inline,line*lineStep grid)
                 coords = [("page",Number (page+1)),("column",Number column),("x",Number x),("y",Number y)]
             in (ordinal, Object (coords ++ filter keep fields))
@@ -1687,7 +1718,7 @@ pageGeometry :: [(String, Json)] -> String -> Either String (Unit, Json, Maybe P
 pageGeometry document mode = do
   fields <- documentField "invalid page" $
     required "page" (object ["em", "characters_per_line", "lines_per_column", "columns", "line_gap", "column_gap",
-                               "orphan_minimum_lines", "widow_minimum_lines","labels"]) document
+                               "parallel_area", "orphan_minimum_lines", "widow_minimum_lines","labels"]) document
   let field name check = documentField ("invalid page " ++ name) (required name check fields)
   em <- field "em" positive
   characters <- field "characters_per_line" positive
@@ -1696,15 +1727,17 @@ pageGeometry document mode = do
   lineGap <- field "line_gap" nonNegative
   columnGap <- field "column_gap" nonNegative
   measure <- gridSpan em characters 0
-  inline <- gridSpan measure columns columnGap
+  across <- gridSpan measure columns columnGap
   block <- gridSpan em linesPerColumn lineGap
   let limit key = documentField ("invalid page " ++ key) (defaulted key 1 smallPositive fields)
   orphans <- limit "orphan_minimum_lines"
   widows <- limit "widow_minimum_lines"
+  area <- documentField "invalid parallel note area" (optional "parallel_area" (readParallelArea (mode == "vertical-rl") em across) fields)
+  let inline = across + maybe 0 parallelWidth area
   copy <- documentField "invalid page labels" (optional "labels" readPageCopy fields)
   let (width, height) = if mode == "vertical-rl" then (block, inline) else (inline, block)
       grid = Object [("width", Number width), ("height", Number height), ("line_extent", Number measure)]
-      settings = PageGrid (mode == "vertical-rl") columns linesPerColumn (measure + columnGap) (em + lineGap) em measure orphans widows copy
+      settings = PageGrid (mode == "vertical-rl") columns linesPerColumn (measure + columnGap) (em + lineGap) em measure orphans widows copy area
   pure (measure, grid, Just settings)
 
 spaces :: ReadP ()

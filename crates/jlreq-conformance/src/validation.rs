@@ -360,6 +360,7 @@ fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
             "column_gap",
             "orphan_minimum_lines",
             "widow_minimum_lines",
+            "parallel_area",
             "labels",
         ],
         "page",
@@ -971,6 +972,69 @@ fn empty_document(
     Ok(input)
 }
 
+fn parallel_grid(
+    page: &Value,
+    grid: jlreq_core::PageGrid,
+    mode: jlreq_core::WritingMode,
+) -> Result<jlreq_core::PageGrid, ValidationError> {
+    use jlreq_core::{BlockExtent, InlineExtent, ParallelNoteArea, ParallelNoteEdge};
+    let Some(value) = page.get("parallel_area") else {
+        return Ok(grid);
+    };
+    let fields = object(value, "parallel_area")?;
+    only_fields(
+        fields,
+        &[
+            "edge",
+            "em",
+            "characters_per_line",
+            "line_gap",
+            "note_gap",
+            "clearance",
+            "adjustment",
+        ],
+        "parallel_area",
+    )?;
+    let edge = match string(fields.get("edge"), "edge")? {
+        "head" => ParallelNoteEdge::Head,
+        "foot" => ParallelNoteEdge::Foot,
+        "right" => ParallelNoteEdge::Right,
+        "fore-edge" => ParallelNoteEdge::ForeEdge,
+        _ => return Err("invalid parallel note edge".into()),
+    };
+    let cell = positive_i32(fields.get("em"), "em")?;
+    let count = positive_i32(fields.get("characters_per_line"), "characters_per_line")?;
+    let area = ParallelNoteArea::new(edge, cell, count).map_err(|e| e.to_string())?;
+    if area.writing_mode() != mode {
+        return Err("parallel note edge conflicts with writing mode".into());
+    }
+    let distance = |name| {
+        fields
+            .get(name)
+            .map(|v| non_negative_i32(Some(v), name))
+            .transpose()
+    };
+    let line = distance("line_gap")?.map_or_else(|| area.line_gap(), BlockExtent::from_units);
+    let between = distance("note_gap")?.map(BlockExtent::from_units);
+    let mut area = area.with_gaps(line, between).map_err(|e| e.to_string())?;
+    if let Some(gap) = distance("clearance")? {
+        area = area
+            .with_clearance(InlineExtent::from_units(gap))
+            .map_err(|e| e.to_string())?;
+    }
+    let selected = fields
+        .get("adjustment")
+        .map(|v| string(Some(v), "adjustment"))
+        .transpose()?;
+    let area = match selected {
+        Some("spread") => area.by_spread().map_err(|e| e.to_string())?,
+        None | Some("page") => area,
+        _ => return Err("invalid parallel note adjustment".into()),
+    };
+    grid.with_parallel_area(area)
+        .map_err(|e| e.to_string().into())
+}
+
 pub(crate) fn read_document_grid(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
     let document = object(value, "document")?;
     let Some(page) = document.get("page") else {
@@ -984,6 +1048,8 @@ pub(crate) fn read_document_grid(value: &Value) -> Result<DocumentInput<'_>, Val
         "vertical-rl" => jlreq_core::WritingMode::VerticalRl,
         _ => return Err("unknown writing mode".into()),
     };
+    let dimensions = parallel_grid(page, dimensions, direction)
+        .map_err(|e| e.field("invalid parallel note area"))?;
     empty_document(document, Some((dimensions, direction, limits)))
 }
 

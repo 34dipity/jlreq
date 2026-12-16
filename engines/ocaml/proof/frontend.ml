@@ -2375,6 +2375,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         [case (some number) success;case none (Syntax_error [kind])])));
       let required = Local ("required",args) in
       verify "integer_field" (Closure (args,Local ("integer",[Field_title (kind,key);required])));
+      let lower = when_ (less number (Number 0)) (Syntax_error [kind;number]) in
+      verify "non_negative" (Closure ([kind;value],Let ("number",Local ("integer",[kind;value]),lower >> number)));
       verify "string_field" (Closure (args,Cases (member "string_value" [required],
         [case (some found) found;case none invalid])));
       let items = Name "items" in
@@ -2482,6 +2484,48 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let readers = ["leaves",label_pages;"size",label_size;"title",label_title;"read",read] in
       Closure ([value],object_keys "labels" value keys >> note_lets readers titles)
 
+    (** Resolve the area constructor against its declared type and recover the two summands. *)
+    let band_width =
+      let extent = Name "measure" and gap = Name "gap" in
+      let band = Tag ("Parallel_area",[Any;Any;extent;Any;Any;gap;Any]) in
+      Function_cases [none,Number 0;some band,plus extent gap]
+
+    (** Read the optional lengths with the same absent and explicit zero cases as the layout. *)
+    let band_settings =
+      let item = Name "item" and vertical = Name "vertical" and cell = Name "note_cell" in
+      let key = Name "key" and default = Name "default" and v = Name "v" in
+      let field name = Local ("object_field",[Text "parallel_area";item;name]) in
+      let gap = Closure ([key;default],Cases (field key,
+        [case none default;case (some v) (Local ("non_negative",[key;v]))])) in
+      let read key fallback = Local ("gap",[Text key;fallback]) in
+      let selected = Standard (["Option";"map"],[External (exported json "string_value");field (Text "adjustment")]) in
+      let choice = Cases (selected,
+        [case (Patterns [none;some (some (Text "page"))]) falsehood;
+         guard (some (some (Text "spread"))) vertical truth;
+         case Any (Failure_text "parallel adjustment")]) in
+      let count name = Local ("integer_field",[Text "parallel_area";item;Text name]) in
+      ["note_cell",count "em";"count",count "characters_per_line";
+       "note_measure",Local ("grid_span",[cell;Name "count";Number 0]);"gap",gap;
+       "within_note",read "line_gap" (binary "/" (plus cell (Number 1)) (Number 2));
+       "between_notes",read "note_gap" (Name "within_note");
+       "body_gap",read "clearance" (binary "*" (Number 2) (Name "em"));"by_spread",choice]
+
+    let band_reader =
+      let vertical = Name "vertical" and em = Name "em" and across = Name "across" and item = Name "item" in
+      let keys = ["edge";"em";"characters_per_line";"line_gap";"note_gap";"clearance";"adjustment"] in
+      let side = Local ("string_field",[Text "parallel_area";item;Text "edge"]) in
+      let edges v a b = Tuple [v;Patterns [Text a;Text b]] in
+      let allowed = Patterns [edges truth "head" "foot";edges falsehood "right" "fore-edge"] in
+      let check_edge = Cases (Pair (vertical,Name "band_edge"),
+        [case allowed unit;case Any (Failure_text "parallel edge")]) in
+      let total = plus (plus across (Name "note_measure")) (Name "body_gap") in
+      let overflow = binary "||" (binary ">=" (Name "note_cell") em) (binary ">" total (Number 2147483647)) in
+      let fields = ["band_edge";"note_cell";"note_measure";"within_note";"between_notes";"body_gap";"by_spread"] in
+      let result = Tag ("Parallel_area",List.map (fun key -> Name key) fields) in
+      let checked = page_failure overflow "parallel size" >> result in
+      Closure ([vertical;em;across;item],object_keys "parallel_area" item keys >>
+        Let ("band_edge",side,check_edge >> note_lets band_settings checked))
+
     let page_field reason expression =
       Local ("measured_field",[reason;Closure ([unit],expression)])
 
@@ -2489,7 +2533,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     let page_object =
       let page = Name "page" in
       let keys = ["em";"characters_per_line";"lines_per_column";"columns";"line_gap";"column_gap";
-                  "orphan_minimum_lines";"widow_minimum_lines";"labels"] in
+                  "parallel_area";"orphan_minimum_lines";"widow_minimum_lines";"labels"] in
       let required = Local ("required",[Text "document";Name "body";Text "page"]) in
       let invalid = Standard (["Option";"is_none"],[member "object_value" [page]]) in
       page_field (Text "invalid page") (Let ("page",required,
@@ -2506,6 +2550,11 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let outside = binary "||" (less n (Number 1)) (binary ">" n (Number 65535)) in
       let present = Let ("n",Local ("integer",[name;value]),page_failure outside "invalid line minimum" >> n) in
       let limit = Closure ([name],checked (Cases (option name,[case none (Number 1);case (some value) present]))) in
+      let mode = Local ("string_field",[Text "document";Name "body";Text "writing_mode"]) in
+      let band = page_field (Text "invalid parallel note area") (Let ("vertical",string_equal mode (Text "vertical-rl"),
+        Standard (["Option";"map"],[Local ("parallel_area",[Name "vertical";Name "em";Name "across"]);
+          option (Text "parallel_area")]))) in
+      let inline = plus (Name "across") (Local ("band_extent",[Name "band"])) in
       let labels = page_field (Text "invalid page labels") (Standard (["Option";"map"],
         [Name "page_copy";option (Text "labels")])) in
       let count key low = Local ("field",[Number low;Text key]) in
@@ -2513,10 +2562,11 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       ["page",page_object;"field",field;"em",count "em" 1;"characters",count "characters_per_line" 1;
        "capacity",count "lines_per_column" 1;"columns",count "columns" 1;
        "line_gap",count "line_gap" 0;"column_gap",count "column_gap" 0;
-       "measure",span "em" "characters" (Number 0);"inline",span "measure" "columns" (Name "column_gap");
+       "measure",span "em" "characters" (Number 0);"across",span "measure" "columns" (Name "column_gap");
        "block",span "em" "capacity" (Name "line_gap");"limit",limit;
        "orphan_lines",Local ("limit",[Text "orphan_minimum_lines"]);
-       "widow_lines",Local ("limit",[Text "widow_minimum_lines"]);"labels",labels]
+       "widow_lines",Local ("limit",[Text "widow_minimum_lines"]);
+       "band",band;"inline",inline;"labels",labels]
 
     (** Follow the selected pair to the serialized grid and the column count to the layout plan. *)
     let grid_reader info axes =
@@ -2529,7 +2579,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let size key length = named key (member "of_int" [length]) in
       let dimensions = [size "width" (Name "width");size "height" (Name "height");size "line_extent" measure] in
       let saved = Tag ("Object",[entries dimensions empty]) in
-      let fields = ["em";"measure";"columns";"capacity";"orphan_lines";"widow_lines";"labels"] in
+      let fields = ["em";"measure";"columns";"capacity";"orphan_lines";"widow_lines";"band";"labels"] in
       let settings = ["vertical",string_equal mode (Text "vertical-rl");
                       "column_step",plus measure (Name "column_gap");
                       "line_step",plus (Name "em") (Name "line_gap")] in
@@ -2541,13 +2591,17 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     let requested_page ctx info definitions =
       let sets = ordered_set (implementation info).str_items "Leaf_set" in
       let required = ["fail";"closed";"object_field";"required";"integer";"integer_field";"optional_array";
-                      "string_field";"size_of_json";"grid_span";"page_copy";"measured_field"] in
+                      "string_field";"size_of_json";"grid_span";"page_copy";"measured_field";
+                      "non_negative";"parallel_area";"band_extent"] in
       let env = ("Leaf_set",sets) :: bindings_for definitions required in
       let verify = inspect ctx env definitions in
       clamp_contract (annotation (page_module "Num") "engines/ocaml/lib/num.ml");
       page_errors ctx info definitions;
       page_scalars verify;
       verify "grid_span" page_span;
+      let area = inspect { ctx with datum = type_path info "parallel_area" } env definitions in
+      area "band_extent" band_width;
+      area "parallel_area" band_reader;
       verify "page_copy" (copy_reader info);
       let axes = ref None in
       verify "page_geometry" (grid_reader info axes);
