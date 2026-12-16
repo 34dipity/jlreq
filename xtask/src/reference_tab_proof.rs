@@ -3623,7 +3623,7 @@ mod tests {
             ),
             (
                 "owner_answer; other_question; other_answer }",
-                "owner_answer = other_answer; other_question; other_answer }",
+                "owner_answer = other_answer; other_question; other_answer = owner_answer }",
             ),
             (
                 "let question_column = column \"question\"",

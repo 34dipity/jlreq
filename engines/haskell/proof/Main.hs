@@ -9,6 +9,8 @@ import Data.List (elemIndex, sort)
 import Data.Data (Data, cast, gmapQ)
 import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.ByteString.Char8 as SourceBytes
+import qualified Data.Text as Text
+import qualified Data.Text.Encoding as Encoding
 import GHC
 import GHC.Builtin.Names (eqName, minusName, fromIntegerName)
 import GHC.Builtin.Types (falseDataCon, trueDataCon, unitDataCon, integerTy, intTy, integerTyConName, boolTy, mkListTy, consDataCon, nilDataCon, tupleDataCon)
@@ -79,9 +81,11 @@ extract output readInput = do
         _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit","page-direction"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
           spacing <- selected summaries "Spacing" >>= parseModule >>= typecheckModule >>= renamed
+          spec <- selected summaries "Spec" >>= parseModule >>= typecheckModule >>= renamed
           questions <- liftIO (SourceBytes.readFile "spec/derived/questions.tsv")
           liftIO (either (fail . ("reader: " ++)) putStrLn
-            (spacingEnd spacing >> styleVocabulary group questions >> styleExclusions group >> styleEquations group >> jsonChecks mode group))
+            (spacingEnd spacing >> profileSource spec questions >> profileSetting spec >> styleVocabulary group questions >>
+             styleExclusions group >> styleEquations group >> jsonChecks mode group))
         _ -> pure ()
     Nothing -> extractClassification modelGroup summaries
 
@@ -1056,6 +1060,95 @@ constructPositions scalars item expression
           ordered = comparisonTerm "<" [a,b]
       expectRead "construct and ruby ends" result (pageBoth ordered (pageBoth (member a) (pageBoth (member b) runs)))
 constructPositions _ _ _ = Left "missing construct range pattern"
+
+-- | Compare the actual embedded text, including the column delimiters, with the derivation.
+profileSource :: HsGroup GhcRn -> SourceBytes.ByteString -> Either String ()
+profileSource group table = do
+  (_,source) <- functionBodyNamed group "Spec.specSources" 0
+  case applicationView (unLoc source) of
+    Just (make,[_,_,_,_,_,field]) | qualified make == "Spec.SpecSources"
+      , HsUntypedSplice HsUntypedSpliceTop {utsplice_result=expanded} _ <- stripExpression (unLoc field)
+      , HsOverLit _ OverLit {ol_ext=OverLitRn False from,ol_val=HsIsString _ value} <- stripExpression expanded
+      , qualified (unLoc from) == "GHC.Internal.Data.String.fromString"
+      , Encoding.encodeUtf8 (Text.pack (unpackFS value)) == table -> pure ()
+    _ -> Left "expected the embedded questions table"
+  (_,rows) <- functionBodyNamed group "Spec.rows" 0
+  let compose left right = baseTerm "." [left,right]
+      text name = Primitive ("Data.Text." ++ name)
+      chars = ReadParameter 0 []
+      keep = pageBoth (pageNot (text "null" [chars])) (pageNot (text "isPrefixOf" [Message "#",chars]))
+      split = baseTerm "map" [text "splitOn" [Message "\t"]]
+      select = Primitive "GHC.Internal.List.filter" [ReadLambda 1 keep]
+      linesOf = compose (text "lines" []) (Primitive "Data.Text.Internal.pack" [])
+  expectRead "question splitting" rows (compose split (compose select linesOf))
+
+-- | Verify the header guard and the index relative to the row tail.
+profileEntry :: LMatch GhcRn (LHsExpr GhcRn) -> LMatch GhcRn (LHsExpr GhcRn) -> Either String ()
+profileEntry (L _ Match {m_pats=parameters,m_grhss=rhs}) (L _ Match {m_pats=emptyArgs,m_grhss=fallback})
+  | [column,row] <- unLoc parameters
+  , [L _ (WildPat _),blank] <- unLoc emptyArgs, emptyListPattern blank = do
+      index <- patternVariable column
+      (first,rest) <- consPattern row
+      key <- patternVariable first
+      fields <- patternVariable rest
+      let offset = numberTerm "-" [variable index,Decimal "1"]
+          lookupTerm = Primitive "GHC.Internal.List.drop" [offset,variable fields]
+          none = Primitive "GHC.Internal.Maybe.Nothing" []
+      unguarded fallback >>= \body -> expectRead "empty question" body none
+      arms <- unguarded rhs >>= envelopeCase lookupTerm
+      case arms of
+        [(pair,answer),(L _ (WildPat _),missing)] -> do
+          (value,tailPat) <- consPattern pair
+          case unLoc tailPat of WildPat _ -> pure (); _ -> Left "expected unused profile suffix"
+          choice <- patternVariable value
+          recordedGuard "question header" answer (comparisonTerm "/=" [variable key,Message "question"])
+            (noteJust (ReadPair (variable key) (variable choice)))
+          unguarded missing >>= \body -> expectRead "missing profile column" body none
+        _ -> Left "expected question and fallback"
+profileEntry _ _ = Left "unexpected profile entry equations"
+
+-- | Both maps use the renamed local helpers bound by the profile equation.
+profileColumns :: HsGroup GhcRn -> Either String ()
+profileColumns group = case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == "Spec.profiles"] of
+  [[L _ Match {m_pats=parameters,m_grhss=rhs}]]
+    | null (unLoc parameters)
+    , HsValBinds _ (XValBindsLR (NValBinds bindings _)) <- grhssLocalBinds rhs
+    , let locals = [(unLoc name,unLoc ms) | (NonRecursive,values) <- bindings,
+                    L _ FunBind {fun_id=name,fun_matches=MG _ ms} <- values]
+    , [(entry,[readRow,missing])] <- filter ((== "entry") . occurrence . fst) locals
+    , [(rows,[L _ Match {m_pats=arguments,m_grhss=source}])] <- filter ((== "questionRecords") . occurrence . fst) locals
+    , null (unLoc arguments), length locals == 2 -> do
+        profileEntry readRow missing
+        unguarded source >>= \body -> expectRead "questions source" body
+          (Primitive "Spec.rows" [Primitive "Spec.sourcesQuestions" [Primitive "Spec.specSources" []]])
+        body <- directResult rhs
+        case applicationView (unLoc body) of
+          Just (make,[pairs]) | qualified make == "Data.Map.Strict.Internal.fromList"
+            , HsDo _ ListComp statements <- stripExpression (unLoc pairs)
+            , [BindStmt _ (L _ (TuplePat _ [a,b] Boxed)) table,LastStmt _ item _ _] <- map unLoc (unLoc statements) -> do
+                key <- patternVariable a
+                index <- patternVariable b
+                let names = ["jlreq-2020","jis-reading-2020","book-2020","magazine-2020","newspaper-2020"]
+                    column label i = ReadPair (Message label) (Decimal (show i))
+                    collect = Primitive "GHC.Internal.Data.Maybe.mapMaybe" [Bound entry [variable index],variable rows]
+                expectRead "profile columns" table (ReadList (zipWith column names [10::Int ..]))
+                expectRead "profile map" item (ReadPair (variable key) (Primitive (qualified make) [collect]))
+          _ -> Left "unexpected profile traversal"
+  _ -> Left "unexpected profile definitions"
+
+-- | A stated setting takes precedence over the matching question of the selected profile.
+profileSetting :: HsGroup GhcRn -> Either String ()
+profileSetting group = do
+  profileColumns group
+  (args,body) <- functionBodyNamed group "Spec.setting" 2
+  case args of
+    [style,key] -> do
+      let get = Primitive "Data.Map.Internal.findWithDefault"
+          field label = modelTerm label [variable style]
+          lookupTerm = Primitive "Data.Map.Internal.lookup" [field "styleProfile",Primitive "Spec.profiles" []]
+          defaultValue = Primitive "GHC.Internal.Data.Maybe.maybe" [Message "",get [Message "",variable key],lookupTerm]
+      expectRead "style lookup" body (get [defaultValue,variable key,field "styleSettings"])
+    _ -> Left "expected a style and a question"
 
 -- | Read the production vocabulary against the same rows used by the profile lookup.
 styleVocabulary :: HsGroup GhcRn -> SourceBytes.ByteString -> Either String ()
@@ -3361,6 +3454,8 @@ readWithin scope value
   | Just (callee,args) <- applicationView body = apply callee <$> traverse nested args
   | otherwise = case body of
       HsLit _ (HsChar _ c) -> pure (ReadChar c)
+      HsOverLit _ OverLit {ol_ext=OverLitRn False from,ol_val=HsIsString _ text}
+        | qualified (unLoc from) == "GHC.Internal.Data.String.fromString" -> pure (Message (unpackFS text))
       ExprWithTySig _ bound (HsWC [] (L _ (HsSig _ (HsOuterImplicit []) (L _ (HsTyVar _ _ native)))))
         | refers "GHC.Internal.Enum.maxBound" bound
         , qualified (unWithUserRdr (unLoc native)) == "GHC.Internal.Types.Int" -> pure IntMaximum

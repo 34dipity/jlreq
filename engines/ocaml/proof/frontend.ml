@@ -3125,6 +3125,113 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       inspect { ctx with datum = paragraph_path "tab_alignment" } env definitions "tab_stop_of_json"
         (Closure ([value],keys >> options))
 
+    (** The exclusion parser retains both answers and the key of the other question. *)
+    let style_columns info verify =
+      let profile name column = Pair (Text name,Text column) in
+      let profiles = [profile "jlreq-2020" "jlreq";profile "jis-reading-2020" "jis_reading";
+                      profile "book-2020" "book";profile "magazine-2020" "magazine";
+                      profile "newspaper-2020" "newspaper"] in
+      verify "profile_columns" (entries profiles empty);
+      let input = Name "input" and piece = Name "piece" and separator = Name "separator" in
+      let split sep value = Standard (["String";"split_on_char"],[sep;value]) in
+      let nonempty = Closure ([piece],binary "<>" piece (Text "")) in
+      let parts sep = Standard (["List";"filter"],[nonempty;split sep input]) in
+      verify "words" (Closure ([input],parts (Byte ' ')));
+      verify "split_on" (Closure ([separator;input],parts separator));
+      let key = Name "key" and entry = Name "entry" in
+      let names = ["owner_answer";"other_question";"other_answer"] in
+      let fields = List.map (fun name -> name,Name name) names in
+      let pattern = entries (List.map snd fields @ [Name "rule"]) empty in
+      let parse = Cases (split (Byte '|') entry,[
+        case pattern (Output (type_path info "exclusion",fields));case Any (Syntax_error [entry;key])]) in
+      let rules = Local ("split_on",[Byte ';';input]) in
+      verify "exclusions_of_text" (Closure ([key;input],Standard (["List";"map"],[Closure ([entry],parse);rules])))
+
+    (** Preserve the column indices and the order of the questions in the array. *)
+    let style_questions info verify =
+      let name = Name "name" and file = Name "file" and row = Name "row" in
+      let header = Name "header" and index = Name "index" and profile = Name "profile" in
+      let permits = Name "permits" and answer = Name "answer" and exclusion = Name "exclusion" in
+      let column key = Local ("column",[key]) in
+      let field key = Exposed (exported (page_module "Tsv") "field",[row;key]) in
+      let map key value items = Standard (["List";"map"],[Closure ([key],value);items]) in
+      let columns = map (Tuple [name;header]) (Pair (name,column header)) (Name "profile_columns") in
+      let require choice args =
+        when_ (Standard (["not"],[Standard (["List";"mem"],[choice;permits])])) (Syntax_error args) in
+      let pair = Let ("answer",field index,require answer [profile;name;answer] >> Pair (profile,answer)) in
+      let defaults = map (Tuple [profile;index]) pair (Name "profile_column") in
+      let forbidden = Local ("exclusions_of_text",[name;field (Name "excludes_column")]) in
+      let owner = Project (type_path info "exclusion","owner_answer",exclusion) in
+      let validate = Closure ([exclusion],require owner [name;owner]) in
+      let rules = Standard (["List";"iter"],[validate;Name "excludes"]) in
+      let result = Output (type_path info "question",["name",name;"permits",permits;
+                      "profile_answers",Name "profile_answers";"excludes",Name "excludes"]) in
+      let values = note_lets ["profile_answers",defaults;"excludes",forbidden] (rules >> result) in
+      let read_row = note_lets ["name",field (Name "question_column");
+                                "permits",Local ("words",[field (Name "permits_column")])]
+                        (when_ (eq permits empty) (Syntax_error [name]) >> values) in
+      let tsv = Path.Pdot (Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Tsv"),"t") in
+      let data = map row read_row (Project (tsv,"rows",file)) in
+      let array = Let ("profile_column",columns,Standard (["Array";"of_list"],[data])) in
+      let named = Together (["question_column",column (Text "question");"permits_column",column (Text "permits");
+                             "excludes_column",column (Text "excludes")],array) in
+      let find = Closure ([name],Exposed (exported (page_module "Tsv") "column",[file;name])) in
+      verify "questions" (note_lets ["file",External (exported (page_module "Tables") "questions");"column",find] named)
+
+    (** The selected profile initializes the array before any explicit answer is written. *)
+    let style_operations ctx info verify env definitions =
+      let name = Name "name" and style = Name "style" and profile = Name "profile" in
+      let index = Name "index" and question = Name "question" and answer = Name "answer" in
+      let questions = Name "questions" and value = Name "value" and exclusion = Name "exclusion" in
+      let array op args = Standard (["Array";op],args) in
+      let property item key = Project (type_path info "question",key,item) in
+      let rule key = Project (type_path info "exclusion",key,exclusion) in
+      let get items pos = array "get" [items;pos] in
+      let entry = property (get questions index) in
+      let answers = Project (type_path info "t","answers",style) in
+      let result selected = Output (type_path info "t",["answers",selected]) in
+      let lookup = Local ("index_of",[name]) in
+      verify "count" (array "length" [questions]);
+      let found = choose (string_equal (entry "name") name) index (Local ("search",[plus index (Number 1)])) in
+      let search = choose (binary ">=" index (Name "count")) (Syntax_error [name]) found in
+      verify "index_of" (Closure ([name],Recursion ("search",[index],search,Local ("search",[Number 0]))));
+      let defaults = Standard (["List";"assoc_opt"],[profile;property question "profile_answers"]) in
+      let select = Cases (defaults,[case (some answer) answer;case none (Syntax_error [profile])]) in
+      verify "of_profile" (Closure ([profile],result (array "map" [Closure ([question],select);questions])));
+      verify "default" (Closure ([unit],Local ("of_profile",[Text "jlreq-2020"])));
+      verify "answer" (Closure ([style;name],get answers lookup));
+      let permitted = Standard (["List";"mem"],[value;entry "permits"]) in
+      let valid = when_ (Standard (["not"],[permitted])) (Syntax_error [value;name]) in
+      let write = array "set" [Name "answers";index;value] >> result (Name "answers") in
+      let copy = Let ("answers",array "copy" [answers],write) in
+      verify "with_answer" (Closure ([style;name;value],Let ("index",lookup,valid >> copy)));
+      let other = Local ("answer",[style;rule "other_question"]) in
+      let excludes = both (string_equal (get answers index) (rule "owner_answer"))
+                          (string_equal other (rule "other_answer")) in
+      let failure = Syntax_error [property question "name";rule "owner_answer";rule "other_question";rule "other_answer"] in
+      let each = Standard (["List";"iter"],[Closure ([exclusion],when_ excludes failure);property question "excludes"]) in
+      verify "check" (Closure ([style],array "iteri" [Closure ([index;question],each);questions]));
+      let set = Closure ([style;Tuple [name;value]],Local ("with_answer",[style;name;value])) in
+      let apply = Standard (["List";"fold_left"],[set;Local ("of_profile",[profile]);Name "overrides"]) in
+      let complete = Let ("style",apply,Local ("check",[style]) >> style) in
+      match (named_binding definitions "build").vb_expr.exp_desc with
+      | Texp_function ([{fp_arg_label=Optional "profile";fp_kind=Tparam_optional_default (key,start);_};
+                        {fp_arg_label=Nolabel;fp_kind=Tparam_pat items;_}],Tfunction_body body) ->
+          read ctx env (Text "jlreq-2020") start;
+          read ctx (("profile",variable key) :: ("overrides",variable items) :: env) complete body
+      | _ -> refuse "unexpected style parameters"
+
+    let style_values ctx =
+      let info = annotation (page_module "Style") "engines/ocaml/lib/style.ml" in
+      let definitions = native_bindings info in
+      let names = ["profile_columns";"words";"split_on";"exclusions_of_text";"questions";"count";
+                   "index_of";"of_profile";"answer";"with_answer";"check"] in
+      let env = ("fail",diagnostic_helper info definitions) :: bindings_for definitions names in
+      let verify = inspect ctx env definitions in
+      style_columns info verify;
+      style_questions info verify;
+      style_operations ctx info verify env definitions
+
     (** Both spellings select the same named profile and every other key supplies a string override. *)
     let style_reader ctx env definitions =
       let value = Name "value" and profile = Name "profile" and fields = Name "fields" in
@@ -3163,6 +3270,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       annotation_reader ctx env definitions;
       break_reader ctx env definitions;
       tab_stop_reader ctx env definitions;
+      style_values ctx;
       style_reader ctx env definitions;
       verify "construct_of_json" [Name "value"] construct_body;
       verify "check_construct" [Name "source";Name "value"] construct_ranges;

@@ -856,4 +856,353 @@ private theorem style_error_pairs_witness :
   style_error_pairs (fun _ _ id _ => .inl id) [badStyle] [[],badStyle] [badStyle,[]] [[],badStyle,[]]
     (by simp) (by simp) (by simp) (by rw [bad_style_result])
 
+/-- The public answers and the indexed style array have the same order. -/
+def styleKeys : List String := styleRows.map Prod.fst
+
+/-- Every profile column supplies exactly one permitted answer per question. -/
+def completeRow (row : String × List String × List String) : Bool :=
+  row.2.2.length == styleProfiles.length && row.2.2.all row.2.1.contains
+
+/-- The profile selector is separate from the twenty-three questions. -/
+def completeStyles : Prop :=
+  styleKeys.length = 23 ∧ styleKeys.Nodup ∧ "profile" ∉ styleKeys ∧
+    styleProfiles.Nodup ∧ styleRows.all completeRow = true
+
+/-- Check the finite table before applying the lookup argument to arbitrary keys. -/
+private theorem style_inventory : completeStyles := by
+  unfold completeStyles
+  decide +kernel
+
+/-- No question doubles as the selector used to initialize a style. -/
+private theorem distinct_selector (key : String) (known : key ∈ styleKeys) : key ≠ "profile" := by
+  intro equal
+  exact style_inventory.2.2.1 (equal ▸ known)
+
+/-- An initialized slot has a permitted answer for every pair of a profile and a question. -/
+theorem profile_value (profile key : String) (named : profile ∈ styleProfiles) (known : key ∈ styleKeys) :
+    ∃ answer, profileAnswer profile key = some answer ∧ answer ∈ styleChoices key := by
+  have other := distinct_selector key known
+  unfold profileAnswer styleChoices
+  cases found : styleRows.lookup key with
+  | none =>
+    obtain ⟨row,inRows,matched⟩ := List.mem_map.mp known
+    have different := List.lookup_eq_none_iff.mp found row inRows
+    simp [matched] at different
+  | some row =>
+    have member : (key,row) ∈ styleRows := by
+      obtain ⟨before,after,equal,_⟩ := List.lookup_eq_some_iff.mp found
+      rw [equal]
+      simp
+    have data := List.all_eq_true.mp style_inventory.2.2.2.2 _ member
+    simp only [completeRow,Bool.and_eq_true,beq_iff_eq] at data
+    have index : styleProfiles.idxOf profile < row.2.length := by
+      rw [data.1]
+      exact List.idxOf_lt_length_iff.mpr named
+    refine ⟨row.2[styleProfiles.idxOf profile], ?_, ?_⟩
+    · simp [List.getElem?_eq_getElem index]
+    · have contained := List.all_eq_true.mp data.2 _ (List.getElem_mem index)
+      simpa [other] using contained
+
+/-- A nondefault column supplies a value to an unchanged question. -/
+private theorem profile_value_witness :
+    ∃ answer, profileAnswer "book-2020" "adjustment.reduction_table" = some answer ∧
+      answer ∈ styleChoices "adjustment.reduction_table" :=
+  profile_value _ _ (by decide +kernel) (by decide +kernel)
+
+/-- A direct lookup uses the chosen profile only when the key was omitted. -/
+def effectiveChoice (fields : List (List Char × JsonDatum)) (key : String) : Option String :=
+  applyAnswer (styleAnswer fields key) (profileAnswer (selectedProfile fields) key)
+
+/-- Resolving an arbitrary legal override list never drops or invents a question's answer. -/
+theorem effective_choice (fields : List (List Char × JsonDatum)) (key : String)
+    (valid : fields.all styleEntry = true) (known : key ∈ styleKeys) :
+    ∃ answer, effectiveChoice fields key = some answer ∧ answer ∈ styleChoices key := by
+  unfold effectiveChoice
+  cases found : styleAnswer fields key with
+  | none => exact profile_value _ _ (style_profile fields valid) known
+  | some value => exact ⟨value,rfl,style_answer _ _ _ valid found⟩
+
+/-- A selected relaxation replaces the profile answer. -/
+private theorem effective_choice_witness :
+    ∃ answer, effectiveChoice [("kinsoku.relaxation_mechanism".toList,.text "matrix".toList)]
+      "kinsoku.relaxation_mechanism" = some answer ∧ answer ∈ styleChoices "kinsoku.relaxation_mechanism" :=
+  effective_choice _ _ (by decide +kernel) (by decide +kernel)
+
+/-- Updating an indexed array uses the first position of the supplied question. -/
+def writeSlot (answers : List String) (entry : List Char × JsonDatum) : List String :=
+  let key := String.ofList entry.1
+  if key == "profile" then answers
+  else answers.set (styleKeys.idxOf key) ((ruleString entry.2).getD "")
+
+/-- Initialization and subsequent updates have the same domain. -/
+private theorem slot_length (answers : List String) (entry : List Char × JsonDatum) :
+    (writeSlot answers entry).length = answers.length := by
+  simp only [writeSlot]
+  split <;> simp
+
+/-- A successful index search determines the key uniquely, including when the supplied name is absent. -/
+private theorem slot_identity (key other : String) (known : key ∈ styleKeys) :
+    styleKeys.idxOf other = styleKeys.idxOf key ↔ other = key := by
+  constructor
+  · intro same
+    have bound := List.idxOf_lt_length_iff.mpr known
+    have within : styleKeys.idxOf other < styleKeys.length := same.symm ▸ bound
+    have equal := congrArg (fun i => styleKeys[i]?) same
+    simpa only [List.getElem?_eq_getElem within,List.getElem?_eq_getElem bound,
+      List.getElem_idxOf within,List.getElem_idxOf bound,Option.some.injEq] using equal
+  · intro eq
+    rw [eq]
+
+/-- A single write changes the observed slot exactly when the question matches. -/
+theorem write_slot (key : String) (answers : List String) (entry : List Char × JsonDatum)
+    (known : key ∈ styleKeys) (size : answers.length = styleKeys.length) (valid : styleEntry entry = true) :
+    (writeSlot answers entry)[styleKeys.idxOf key]? =
+      if entry.1 = key.toList then ruleString entry.2 else answers[styleKeys.idxOf key]? := by
+  have bound : styleKeys.idxOf key < answers.length := by
+    rw [size]
+    exact List.idxOf_lt_length_iff.mpr known
+  obtain ⟨name,value⟩ := entry
+  by_cases same : name = key.toList
+  · subst name
+    have other := distinct_selector key known
+    cases value <;> simp [styleEntry,savedChoice] at valid
+    simp [writeSlot,other,bound,ruleString]
+  · have other : String.ofList name ≠ key := by
+      intro equal
+      apply same
+      rw [← equal,String.toList_ofList]
+    have unequal := mt (slot_identity key _ known).mp other
+    simp only [writeSlot,ite_eq_right same]
+    split
+    · rfl
+    · rw [List.getElem?_set,ite_eq_right unequal]
+
+/-- Updating the first question does not depend on the old answer. -/
+private theorem write_slot_witness :
+    (writeSlot (List.replicate styleKeys.length "strict") ("kinsoku.level".toList,.text "loose".toList))[styleKeys.idxOf "kinsoku.level"]? = some "loose" :=
+  write_slot "kinsoku.level" _ _ (by decide +kernel) (by simp) (by decide +kernel)
+
+/-- Projecting one slot through an arbitrary number of writes commutes with the override fold. -/
+private theorem slot_fold (key : String) (answers : List String) (fields : List (List Char × JsonDatum))
+    (known : key ∈ styleKeys) (size : answers.length = styleKeys.length) (valid : fields.all styleEntry = true) :
+    (fields.foldl writeSlot answers)[styleKeys.idxOf key]? =
+      foldAnswer key answers[styleKeys.idxOf key]? fields := by
+  induction fields generalizing answers with
+  | nil => rfl
+  | cons first rest ih =>
+    simp only [List.all_cons,Bool.and_eq_true] at valid
+    rw [List.foldl_cons,ih _ ((slot_length _ _).trans size) valid.2,write_slot _ _ _ known size valid.1]
+    rfl
+
+/-- Fill the array from one column, then apply the overrides in traversal order. -/
+def indexedAnswers (fields : List (List Char × JsonDatum)) : List String :=
+  fields.foldl writeSlot (styleKeys.map fun key => (profileAnswer (selectedProfile fields) key).getD "")
+
+/-- Array indexing retrieves the same answer as the name-based specification. -/
+theorem indexed_answer (fields : List (List Char × JsonDatum)) (key : String) (known : key ∈ styleKeys)
+    (valid : fields.all styleEntry = true) (distinct : (fields.map Prod.fst).Nodup) :
+    (indexedAnswers fields)[styleKeys.idxOf key]? = effectiveChoice fields key := by
+  obtain ⟨answer,found,_⟩ := profile_value _ _ (style_profile _ valid) known
+  have index := List.idxOf_lt_length_iff.mpr known
+  unfold indexedAnswers effectiveChoice
+  rw [slot_fold _ _ _ known (List.length_map _) valid,style_override _ _ _ valid distinct]
+  rw [List.getElem?_map,List.getElem?_eq_getElem index,List.getElem_idxOf index]
+  simp [found]
+
+/-- A named column supplies a question that is never overwritten. -/
+private theorem indexed_answer_witness :
+    (indexedAnswers [("profile".toList,.text "magazine-2020".toList)])[styleKeys.idxOf "kinsoku.level"]? =
+      effectiveChoice [("profile".toList,.text "magazine-2020".toList)] "kinsoku.level" :=
+  indexed_answer _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel)
+
+/-- Observe a typed field, a lazy map lookup, an indexed array or an updated hash by question. -/
+def nativeChoice (reader : SavedReader) (fields : List (List Char × JsonDatum)) (key : String) : Option String :=
+  match reader with
+  | .spec => effectiveChoice fields key
+  | .rust | .racket => resolvedAnswer fields key
+  | .haskell => some ((styleAnswer fields key).getD ((profileAnswer (selectedProfile fields) key).getD ""))
+  | .ocaml => (indexedAnswers fields)[styleKeys.idxOf key]?
+
+/-- In the lazy lookup the fallback for an unknown question is never visible. -/
+theorem native_choice (reader : SavedReader) (fields : List (List Char × JsonDatum)) (key : String)
+    (known : key ∈ styleKeys) (valid : fields.all styleEntry = true) (distinct : (fields.map Prod.fst).Nodup) :
+    nativeChoice reader fields key = effectiveChoice fields key := by
+  have update : resolvedAnswer fields key = effectiveChoice fields key := style_override _ _ _ valid distinct
+  cases reader
+  · rfl
+  · exact update
+  · obtain ⟨answer,found,_⟩ := profile_value _ _ (style_profile _ valid) known
+    unfold nativeChoice effectiveChoice
+    rw [found]
+    cases styleAnswer fields key <;> rfl
+  · exact indexed_answer fields key known valid distinct
+  · exact update
+
+/-- A multi-field update changes only the addressed question. -/
+private theorem native_choice_witness :
+    nativeChoice .haskell conflictingAnswers "ruby.alignment" = effectiveChoice conflictingAnswers "ruby.alignment" :=
+  native_choice _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel)
+
+/-- Project the complete style in the fixed order of the specification table. -/
+def styleValues (reader : SavedReader) (fields : List (List Char × JsonDatum)) : List (String × String) :=
+  styleKeys.map fun key => (key,(nativeChoice reader fields key).getD "")
+
+/-- Even unordered input traversal gives the same full list of answers. -/
+theorem style_values (reader : SavedReader) (fields reordered : List (List Char × JsonDatum))
+    (valid : fields.all styleEntry = true) (distinct : (fields.map Prod.fst).Nodup)
+    (same : fields.Perm reordered) :
+    styleValues reader fields = styleValues .spec reordered := by
+  have permuted := (same.map Prod.fst).nodup_iff.mp distinct
+  have lookup (key : String) : memberValue key fields = memberValue key reordered := by
+    apply Option.ext
+    intro value
+    rw [member_exact key fields value distinct,member_exact key reordered value permuted]
+    exact same.mem_iff
+  apply List.map_congr_left
+  intro key known
+  rw [native_choice _ _ key known valid distinct]
+  simp only [nativeChoice,effectiveChoice,selectedProfile,styleAnswer,lookup]
+
+/-- Reverse traversal preserves all values, including the selected profile column. -/
+private theorem style_values_witness :
+    styleValues .racket conflictingAnswers = styleValues .spec conflictingAnswers.reverse :=
+  style_values _ _ _ (by decide +kernel) (by decide +kernel) (List.reverse_perm _).symm
+
+/-- Every permitted style exports each question once, with a permitted value and no extra selector. -/
+theorem style_values_total (reader : SavedReader) (fields : List (List Char × JsonDatum))
+    (valid : fields.all styleEntry = true) (distinct : (fields.map Prod.fst).Nodup) :
+    (styleValues reader fields).map Prod.fst = styleKeys ∧
+    (styleValues reader fields).all (fun pair => (styleChoices pair.1).contains pair.2) = true := by
+  constructor
+  · simp [styleValues,Function.comp_def]
+  · rw [List.all_eq_true]
+    intro pair member
+    rw [List.contains_iff_mem]
+    obtain ⟨key,known,equal⟩ := List.mem_map.mp member
+    obtain ⟨answer,found,allowed⟩ := effective_choice fields key valid known
+    subst pair
+    simpa only [native_choice reader fields key known valid distinct,found,Option.getD_some] using allowed
+
+/-- The implicit profile has no missing question. -/
+private theorem style_values_total_witness :
+    (styleValues .rust []).map Prod.fst = styleKeys ∧
+    (styleValues .rust []).all (fun pair => (styleChoices pair.1).contains pair.2) = true :=
+  style_values_total .rust [] rfl (by decide +kernel)
+
+/-- Absence selects the standard profile, while a present null remains invalid. -/
+def suppliedStyle (reader : SavedReader) : Option JsonDatum → Option (List (String × String))
+  | none => some (styleValues reader [])
+  | some (.text chars) =>
+    if styleName reader (String.ofList chars) then some (styleValues reader [("profile".toList,.text chars)]) else none
+  | some (.object fields) => if styleObject reader fields then some (styleValues reader fields) else none
+  | _ => none
+
+/-- All admitted spellings have the same full assignment and all failures have the same absence of a result. -/
+theorem supplied_style (reader : SavedReader) : suppliedStyle reader = suppliedStyle .spec := by
+  funext item
+  cases item with
+  | none =>
+    simp only [suppliedStyle,style_values reader [] [] rfl (by decide +kernel) (.refl _)]
+  | some datum =>
+    cases datum <;> try rfl
+    · rename_i chars
+      simp only [suppliedStyle,style_name reader]
+      split
+      · next admitted =>
+        have valid : [("profile".toList,JsonDatum.text chars)].all styleEntry = true := by
+          simpa [styleEntry,savedChoice,styleChoices,styleName] using admitted
+        rw [style_values reader _ _ valid (by simp) (.refl _)]
+      · rfl
+    · rename_i fields
+      simp only [suppliedStyle,style_object reader]
+      split
+      · next admitted =>
+        unfold styleObject at admitted
+        split at admitted
+        · next condition =>
+          rw [style_values reader _ _ condition.2 condition.1 (.refl _)]
+        · contradiction
+      · rfl
+
+/-- The result includes the unnamed default and the two explicit spellings. -/
+private theorem supplied_style_witness : suppliedStyle .ocaml = suppliedStyle .spec :=
+  supplied_style .ocaml
+
+/-- A single paragraph carries an optional style member. -/
+def paragraphStyle (reader : SavedReader) (value : JsonDatum) : Option (List (String × String)) :=
+  suppliedStyle reader (noteMember "style" value)
+
+/-- Absence and an admitted value are the two successful cases. -/
+def styleAdmitted (reader : SavedReader) (value : JsonDatum) : Bool :=
+  inputOverride (styleField (readStyle reader)) value "style"
+
+/-- The settings used by composition exist exactly when the paragraph reader admits the style. -/
+theorem supplied_admission (reader : SavedReader) (value : JsonDatum) :
+    (paragraphStyle reader value).isSome = styleAdmitted reader value := by
+  unfold paragraphStyle styleAdmitted inputOverride
+  cases noteMember "style" value with
+  | none => rfl
+  | some item =>
+    cases item <;> try rfl
+    all_goals simp only [suppliedStyle,styleField,readStyle]; split <;> simp_all
+
+/-- An explicit null fails in both representations. -/
+private theorem supplied_admission_witness :
+    (paragraphStyle .rust (.object [("style".toList,.null)])).isSome =
+      styleAdmitted .rust (.object [("style".toList,.null)]) :=
+  supplied_admission .rust _
+
+/-- One assignment per paragraph in input order, retaining each original block alongside it. -/
+def blockStyles (reader : SavedReader) (request : BlockRequest) : List (Option (List (String × String))) :=
+  let select := paragraphStyle reader
+  match request with
+  | .paragraph value => [select value]
+  | .document _ _ blocks => blocks.map fun block => select block.text
+
+/-- Selection is independent of representation for documents and continuous input. -/
+theorem block_styles (reader : SavedReader) : blockStyles reader = blockStyles .spec := by
+  funext request
+  unfold blockStyles paragraphStyle
+  rw [supplied_style reader]
+
+/-- The result preserves differences between adjacent paragraphs. -/
+private theorem block_styles_witness : blockStyles .haskell = blockStyles .spec :=
+  block_styles .haskell
+
+/-- Keep all paragraph choices available while checking the remaining document arrays. -/
+abbrev StyledContent := List (Option (List (String × String))) → BlockContent
+
+/-- Thread the decoded settings into the remaining document processing. -/
+def assignedRun (reader : SavedReader) (next : StyledContent) : List (List UInt8) → Transcript :=
+  styleRun reader fun line id request => next (blockStyles reader request) line id request
+
+/-- Every finite stream reaches the same ordered styles or the same earlier failure. -/
+theorem assigned_run (reader : SavedReader) (next : StyledContent)
+    (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) :
+    assignedRun reader next chunks = assignedRun .spec next parts := by
+  unfold assignedRun
+  rw [block_styles reader,style_run reader _ _ _ bytes]
+
+/-- An invalid combination produces no assignment for the continuation. -/
+private theorem assigned_run_witness :
+    assignedRun .ocaml (fun _ => blockMarker) [[],badStyle] = assignedRun .spec (fun _ => blockMarker) [badStyle] :=
+  assigned_run _ _ _ _ (by simp)
+
+/-- The six comparisons now include all settings consumed by the shared continuation. -/
+theorem assigned_pairs (next : StyledContent) (r h o k : List (List UInt8))
+    (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) :
+    sixTranscripts (assignedRun .rust next r) (assignedRun .haskell next h)
+      (assignedRun .ocaml next o) (assignedRun .racket next k) := by
+  unfold assignedRun
+  rw [block_styles .rust,block_styles .haskell,block_styles .ocaml,block_styles .racket]
+  exact style_pairs _ r h o k hsBytes mlBytes rkBytes
+
+/-- The same physical line reaches the exclusion check after four different chunkings. -/
+private theorem assigned_pairs_witness :
+    sixTranscripts (assignedRun .rust (fun _ => blockMarker) [badStyle])
+      (assignedRun .haskell (fun _ => blockMarker) [[],badStyle])
+      (assignedRun .ocaml (fun _ => blockMarker) [badStyle,[]])
+      (assignedRun .racket (fun _ => blockMarker) [[],badStyle,[]]) :=
+  assigned_pairs (fun _ => blockMarker) [badStyle] [[],badStyle] [badStyle,[]] [[],badStyle,[]] (by simp) (by simp) (by simp)
+
 end Jlreq.Wire

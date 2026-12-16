@@ -4,6 +4,8 @@
 
 //! Read the byte budgets before translating a chunk to the remaining capacities.
 
+use std::fmt::Write as _;
+
 use super::center::{Definitions, Error, primitives, required};
 use super::{Entry, Tree};
 use crate::syntax;
@@ -99,6 +101,18 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn measured_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("profile_value", "profile_style"),
+        ("effective_choice", "apply_style_setting"),
+        ("write_slot", "apply_style_setting"),
+        ("indexed_answer", "parse_style"),
+        ("native_choice", "parse_style"),
+        ("style_values", "answers"),
+        ("style_values_total", "answers"),
+        ("supplied_style", "parse_style"),
+        ("supplied_admission", "validate_style"),
+        ("block_styles", "parse_style"),
+        ("assigned_run", "run_stream"),
+        ("assigned_pairs", "run_stream"),
         ("style_answer", "validate_style"),
         ("style_inputs", "validate_style"),
         ("exclusion_defaults", "validate_style"),
@@ -4901,6 +4915,426 @@ fn style_choices(
     Ok(choices)
 }
 
+/// Generate the field type and enum variant names from the checked column vocabulary.
+fn style_type(name: &str) -> Result<String, Error> {
+    let mut result = String::new();
+    for part in name.split(['-', '_']) {
+        let mut letters = part.chars();
+        let first = letters
+            .next()
+            .ok_or(Error::Unsupported("empty style name"))?;
+        if !part.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+            return Err(Error::Unsupported("style identifier"));
+        }
+        result.push(first.to_ascii_uppercase());
+        result.extend(letters.map(|letter| letter.to_ascii_lowercase()));
+    }
+    Ok(result)
+}
+
+struct StyleQuestion<'a> {
+    key: &'a str,
+    field: String,
+    kind: String,
+    choices: Vec<(&'a str, String)>,
+    profiles: [&'a str; 5],
+}
+
+impl StyleQuestion<'_> {
+    fn assignment(&self, answer: &str) -> Result<String, Error> {
+        let (_, variant) = self
+            .choices
+            .iter()
+            .find(|(name, _)| *name == answer)
+            .ok_or(Error::Unsupported("profile variant"))?;
+        Ok(format!("{}: {}::{variant},", self.field, self.kind))
+    }
+
+    fn setter(&self) -> String {
+        let Self { field, kind, .. } = self;
+        format!(
+            "#[must_use] pub const fn {field}(mut self, value: {kind}) -> Self {{
+            self.style.{field} = value;
+            self
+        }}"
+        )
+    }
+
+    fn getter(&self) -> String {
+        let Self { field, kind, .. } = self;
+        format!("#[must_use] pub const fn {field}(self) -> {kind} {{ self.{field} }}")
+    }
+
+    fn writer(&self) -> Result<String, Error> {
+        let mut arms = String::new();
+        for (name, variant) in &self.choices {
+            write!(arms, "Self::{variant} => {name:?},")
+                .map_err(|error| Error::Syntax(error.to_string()))?;
+        }
+        Ok(format!(
+            "impl {} {{ const fn answer(self) -> &'static str {{ match self {{ {arms} }} }} }}",
+            self.kind
+        ))
+    }
+
+    fn branch(&self) -> Result<String, Error> {
+        let Self {
+            key,
+            field,
+            kind,
+            choices,
+            ..
+        } = self;
+        let mut entries = String::new();
+        for (name, variant) in choices {
+            write!(entries, "({name:?}, {kind}::{variant}),")
+                .map_err(|error| Error::Syntax(error.to_string()))?;
+        }
+        let call = format!("builder.{field}(choice(name, setting, &[{entries}],)?)");
+        let body = if matches!(
+            *key,
+            "adjustment.japanese_latin_expansion_ceiling"
+                | "classification.grouped_numeral_qualification"
+        ) {
+            format!("{{ {call} }}")
+        } else {
+            call
+        };
+        Ok(format!("{key:?} => {body},"))
+    }
+}
+
+/// The dispatchers are independent matches, each with a final rejection arm.
+fn section_reader(section: &str, questions: &[StyleQuestion<'_>]) -> Result<String, Error> {
+    let mut ordered = questions.iter().collect::<Vec<_>>();
+    ordered.sort_by_key(|q| q.key == "spacing.sentence_medial_dividing_mark");
+    let arms: String = ordered
+        .into_iter()
+        .filter(|q| {
+            q.key
+                .split_once('.')
+                .is_some_and(|(prefix, _)| prefix == section)
+        })
+        .map(StyleQuestion::branch)
+        .collect::<Result<_, _>>()?;
+    Ok(format!(
+        r#"fn {section}_setting(
+        builder: StyleBuilder, name: &str, setting: &str,
+    ) -> Result<StyleBuilder, RequestError> {{
+        Ok(match name {{
+            {arms}
+            other => return Err(format!("unknown style setting {{other:?}}").into()),
+        }})
+    }}"#
+    ))
+}
+
+/// Permit a trailing comma only at the end of a parameter list or a projected pair.
+fn normalize_style_method(method: &mut syn::ImplItemFn) {
+    method.attrs.retain(|attr| !attr.path().is_ident("doc"));
+    method.sig.inputs.pop_punct();
+    if method.sig.ident == "answers"
+        && let [syn::Stmt::Expr(syn::Expr::Array(values), None)] = method.block.stmts.as_mut_slice()
+    {
+        for value in &mut values.elems {
+            if let syn::Expr::Tuple(tuple) = value
+                && tuple.elems.len() == 2
+            {
+                tuple.elems.pop_punct();
+            }
+        }
+    }
+}
+
+/// Several choice types have separate inherent implementations for classification and serialization.
+/// Require a unique block declaring the selected methods, preserving its complete receiver and trait.
+fn style_implementation(file: &mut syn::File, expected: &syn::ItemImpl) -> Result<(), Error> {
+    let mut found = false;
+    for item in &mut file.items {
+        let syn::Item::Impl(block) = item else {
+            continue;
+        };
+        if block.self_ty != expected.self_ty || block.trait_ != expected.trait_ {
+            continue;
+        }
+        block.items.retain(|actual| {
+            expected.items.iter().any(|wanted| match (actual, wanted) {
+                (syn::ImplItem::Fn(a), syn::ImplItem::Fn(b)) => a.sig.ident == b.sig.ident,
+                (syn::ImplItem::Const(a), syn::ImplItem::Const(b)) => a.ident == b.ident,
+                _ => false,
+            })
+        });
+        if block.items.is_empty() {
+            continue;
+        }
+        for method in &mut block.items {
+            if let syn::ImplItem::Fn(method) = method {
+                normalize_style_method(method);
+            }
+        }
+        if found || block != expected {
+            return Err(Error::Unsupported("style assignment or projection"));
+        }
+        found = true;
+    }
+    if !found {
+        return Err(Error::Unsupported("missing style implementation"));
+    }
+    Ok(())
+}
+
+fn style_methods(source: &str, grammar: &str) -> Result<(), Error> {
+    let parse = |text| syntax::parse_file(text).map_err(|error| Error::Syntax(error.to_string()));
+    let mut file = parse(source)?;
+    if !file.attrs.iter().all(|attr| attr.path().is_ident("doc")) {
+        return Err(Error::Unsupported("style module attributes"));
+    }
+    for expected in parse(grammar)?.items {
+        let syn::Item::Impl(block) = expected else {
+            return Err(Error::Unsupported("style method grammar"));
+        };
+        style_implementation(&mut file, &block)?;
+    }
+    Ok(())
+}
+
+/// The declaration puts the inseparable-kind field before the Latin expansion ceiling.
+/// The public projection retains the original order of the questions.
+fn typed_styles(tree: &Tree, questions: &mut [StyleQuestion<'_>]) -> Result<(), Error> {
+    let mut projection = String::new();
+    for question in questions.iter() {
+        write!(
+            projection,
+            "({:?}, self.{}.answer()),",
+            question.key, question.field
+        )
+        .map_err(|error| Error::Syntax(error.to_string()))?;
+    }
+    let field_order = questions
+        .iter()
+        .map(|q| q.field.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    if field_order.len() != questions.len() {
+        return Err(Error::Unsupported("duplicate style field"));
+    }
+    let position = |key| {
+        questions
+            .iter()
+            .position(|q| q.key == key)
+            .ok_or(Error::Unsupported("missing style field"))
+    };
+    let latin = position("adjustment.japanese_latin_expansion_ceiling")?;
+    let inseparable = position("spacing.inseparable_kind")?;
+    questions.swap(latin, inseparable);
+    let protocol = required(
+        tree,
+        "crates/jlreq-conformance/src/sample_engine/protocol.rs",
+    )?;
+    let mut expected = STYLE_DISPATCH.to_owned();
+    for section in ["kinsoku", "spacing", "ruby", "adjustment", "classification"] {
+        expected.push_str(&section_reader(section, questions)?);
+    }
+    primitives(protocol, &expected)?;
+    let mut grammar = STYLE_BUILDERS.replace("PROJECTION", &projection);
+    for (index, label) in [
+        "DEFAULT_FIELDS",
+        "JIS_READING_FIELDS",
+        "BOOK_FIELDS",
+        "MAGAZINE_FIELDS",
+        "NEWSPAPER_FIELDS",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut assignments = String::new();
+        for question in questions.iter() {
+            let [default, ..] = question.profiles;
+            let value = question
+                .profiles
+                .get(index)
+                .ok_or(Error::Unsupported("profile column"))?;
+            if index == 0 || *value != default {
+                assignments.push_str(&question.assignment(value)?);
+            }
+        }
+        grammar = grammar.replace(label, &assignments);
+    }
+    let getters: String = questions.iter().map(StyleQuestion::getter).collect();
+    let setters: String = questions.iter().map(StyleQuestion::setter).collect();
+    let variants: String = questions
+        .iter()
+        .map(StyleQuestion::writer)
+        .collect::<Result<_, _>>()?;
+    let mut core = grammar
+        .replace("GETTERS", &getters)
+        .replace("SETTERS", &setters);
+    core.push_str(&variants);
+    style_methods(required(tree, "crates/jlreq-core/src/style.rs")?, &core)
+}
+
+const STYLE_DISPATCH: &str = r#"use jlreq_core::{
+    Alignment, BlockExtent, Break, Cluster, ClusterRole, Construct, CoordinateTransform, Frame,
+    InlineExtent, Paragraph, Ruby, RubyKind, RubyRun, ScriptPosition, ShapedText, Size, Style,
+    TabAlignment, TabStop, Widow, WritingMode,
+    style::{
+        AdjustmentPreference, AmbiguousContext, ExpansionOrder, GroupRubyDistribution,
+        GroupedNumeralBeforeWestern, GroupedNumeralQualification, HangingPunctuation,
+        InseparableKind, IterationMarkAtLineHead, JapaneseLatinExpansionCeiling, JukugoRubyLayout,
+        KinsokuLevel, LineEndFullStopComma, LineEndPunctuation, LineHeadOpeningBracket,
+        ReductionTable, RelaxationMechanism, Remainder, RubyAlignment, RubyOverhangIndent,
+        RubyOverhangKana, SentenceMedialDividingMark, StyleBuilder, UnlistedCodePoint,
+    },
+};
+use serde_json::{Map, Value, json};
+
+pub(crate) fn parse_style(value: &Value) -> Result<Style, RequestError> {
+    if let Some(profile) = value.as_str() {
+        return profile_style(profile);
+    }
+    let settings = object(value, "style")?;
+    let mut builder = settings
+        .get("profile")
+        .and_then(Value::as_str)
+        .map_or_else(
+            || Ok(Style::builder()),
+            |profile| Ok::<_, RequestError>(profile_style(profile)?.to_builder()),
+        )?;
+
+    for (name, setting_value) in settings {
+        if name == "profile" {
+            continue;
+        }
+        let setting = setting_value
+            .as_str()
+            .ok_or_else(|| format!("style setting {name:?} must be a string"))?;
+        builder = apply_style_setting(builder, name, setting)?;
+    }
+    Ok(builder.build().map_err(render_style_error)?)
+}
+
+fn apply_style_setting(
+    builder: StyleBuilder,
+    name: &str,
+    setting: &str,
+) -> Result<StyleBuilder, RequestError> {
+    match name.split_once('.').map(|(section, _)| section) {
+        Some("kinsoku") => kinsoku_setting(builder, name, setting),
+        Some("adjustment") => adjustment_setting(builder, name, setting),
+        Some("spacing") => spacing_setting(builder, name, setting),
+        Some("ruby") => ruby_setting(builder, name, setting),
+        Some("classification") => classification_setting(builder, name, setting),
+        Some(_) | None => Err(format!("unknown style setting {name:?}").into()),
+    }
+}
+
+pub(crate) fn profile_style(profile: &str) -> Result<Style, RequestError> {
+    match profile {
+        "jlreq-2020" => Ok(Style::jlreq_2020()),
+        "book-2020" => Ok(Style::book_2020()),
+        "magazine-2020" => Ok(Style::magazine_2020()),
+        "newspaper-2020" => Ok(Style::newspaper_2020()),
+        "jis-reading-2020" => Ok(Style::jis_reading_2020()),
+        other => Err(format!("unknown style profile {other:?}").into()),
+    }
+}
+
+fn choice<T: Copy>(name: &str, value: &str, choices: &[(&str, T)]) -> Result<T, RequestError> {
+    Ok(choices
+        .iter()
+        .find_map(|(candidate, choice)| (*candidate == value).then_some(*choice))
+        .ok_or_else(|| format!("unknown value {value:?} for style setting {name:?}"))?)
+}"#;
+
+const STYLE_BUILDERS: &str = r#"impl Style {
+    const JLREQ_2020: Self = Self { DEFAULT_FIELDS };
+
+    #[must_use]
+    pub const fn jlreq_2020() -> Self {
+        Self::JLREQ_2020
+    }
+
+    #[must_use]
+    pub const fn book_2020() -> Self {
+        Self {
+            BOOK_FIELDS
+            ..Self::JLREQ_2020
+        }
+    }
+
+    #[must_use]
+    pub const fn magazine_2020() -> Self {
+        Self {
+            MAGAZINE_FIELDS
+            ..Self::JLREQ_2020
+        }
+    }
+
+    #[must_use]
+    pub const fn newspaper_2020() -> Self {
+        Self {
+            NEWSPAPER_FIELDS
+            ..Self::JLREQ_2020
+        }
+    }
+
+    #[must_use]
+    pub const fn jis_reading_2020() -> Self {
+        Self {
+            JIS_READING_FIELDS
+            ..Self::JLREQ_2020
+        }
+    }
+
+    #[must_use]
+    pub const fn answers(&self) -> [(&'static str, &'static str); Self::QUESTIONS] {
+        [PROJECTION]
+    }
+
+    #[must_use]
+    pub const fn builder() -> StyleBuilder {
+        StyleBuilder {
+            style: Self::JLREQ_2020,
+        }
+    }
+
+    #[must_use]
+    pub const fn to_builder(self) -> StyleBuilder {
+        StyleBuilder { style: self }
+    }
+
+    GETTERS
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Self::jlreq_2020()
+    }
+}
+
+impl StyleBuilder {
+    SETTERS
+
+    pub fn build(self) -> Result<Style, StyleError> {
+        if self.style.kinsoku_level == KinsokuLevel::VeryStrict
+            && self.style.grouped_numeral_before_western == GroupedNumeralBeforeWestern::Breakable
+        {
+            return Err(StyleError {
+                code: "style.very-strict-grouped-numeral",
+                message: "very-strict kinsoku excludes a breakable grouped-numeral boundary",
+            });
+        }
+        if self.style.kinsoku_level == KinsokuLevel::VeryStrict
+            && self.style.relaxation_mechanism == RelaxationMechanism::Reclassify
+        {
+            return Err(StyleError {
+                code: "style.very-strict-relaxation",
+                message: "very-strict kinsoku excludes the reclassification relaxation",
+            });
+        }
+        Ok(self.style)
+    }
+}"#;
+
 /// Derive the Lean list from the named columns and require all five defaults to be legal answers.
 fn profile_rows(tree: &Tree, paragraph: &Definitions, production: &str) -> Result<(), Error> {
     let mut choices = style_choices(production)?;
@@ -4910,12 +5344,13 @@ fn profile_rows(tree: &Tree, paragraph: &Definitions, production: &str) -> Resul
     if records.next() != Some(QUESTION_COLUMNS) {
         return Err(Error::Unsupported("profile columns"));
     }
+    let mut questions = Vec::new();
     let mut rows = Vec::new();
     for record in records {
         let columns: Vec<_> = record.split('\t').collect();
         let [
             key,
-            _,
+            constant,
             _,
             _,
             _,
@@ -4952,10 +5387,22 @@ fn profile_rows(tree: &Tree, paragraph: &Definitions, production: &str) -> Resul
             return Err(Error::Mismatch((*key).to_owned()));
         }
         rows.push(format!("({key:?}, {allowed:?}, {profiles:?})"));
+        let variants = allowed
+            .into_iter()
+            .map(|name| Ok((name, style_type(name)?)))
+            .collect::<Result<_, Error>>()?;
+        questions.push(StyleQuestion {
+            key,
+            field: constant.to_ascii_lowercase(),
+            kind: style_type(constant)?,
+            choices: variants,
+            profiles: profiles.map(|value| *value),
+        });
     }
     if !choices.is_empty() {
         return Err(Error::Unsupported("unread style question"));
     }
+    typed_styles(tree, &mut questions)?;
     paragraph.check(&format!(
         "def styleRows : List (String × List String × List String) :=\n  [{}]",
         rows.join(",\n   ")
@@ -5037,12 +5484,65 @@ def readStyle (reader : SavedReader) : SavedCheck
 def styleRun (reader : SavedReader) (next : BlockContent) : List (List UInt8) → Transcript :=
   optionRun reader (readStyle reader) next"#;
 
+const STYLE_VALUES: &str = r#"def styleKeys : List String := styleRows.map Prod.fst
+
+def completeRow (row : String × List String × List String) : Bool :=
+  row.2.2.length == styleProfiles.length && row.2.2.all row.2.1.contains
+
+def completeStyles : Prop :=
+  styleKeys.length = 23 ∧ styleKeys.Nodup ∧ "profile" ∉ styleKeys ∧
+    styleProfiles.Nodup ∧ styleRows.all completeRow = true
+
+def effectiveChoice (fields : List (List Char × JsonDatum)) (key : String) : Option String :=
+  applyAnswer (styleAnswer fields key) (profileAnswer (selectedProfile fields) key)
+
+def writeSlot (answers : List String) (entry : List Char × JsonDatum) : List String :=
+  let key := String.ofList entry.1
+  if key == "profile" then answers
+  else answers.set (styleKeys.idxOf key) ((ruleString entry.2).getD "")
+
+def indexedAnswers (fields : List (List Char × JsonDatum)) : List String :=
+  fields.foldl writeSlot (styleKeys.map fun key => (profileAnswer (selectedProfile fields) key).getD "")
+
+def nativeChoice (reader : SavedReader) (fields : List (List Char × JsonDatum)) (key : String) : Option String :=
+  match reader with
+  | .spec => effectiveChoice fields key
+  | .rust | .racket => resolvedAnswer fields key
+  | .haskell => some ((styleAnswer fields key).getD ((profileAnswer (selectedProfile fields) key).getD ""))
+  | .ocaml => (indexedAnswers fields)[styleKeys.idxOf key]?
+
+def styleValues (reader : SavedReader) (fields : List (List Char × JsonDatum)) : List (String × String) :=
+  styleKeys.map fun key => (key,(nativeChoice reader fields key).getD "")
+
+def suppliedStyle (reader : SavedReader) : Option JsonDatum → Option (List (String × String))
+  | none => some (styleValues reader [])
+  | some (.text chars) =>
+    if styleName reader (String.ofList chars) then some (styleValues reader [("profile".toList,.text chars)]) else none
+  | some (.object fields) => if styleObject reader fields then some (styleValues reader fields) else none
+  | _ => none
+
+def paragraphStyle (reader : SavedReader) (value : JsonDatum) : Option (List (String × String)) :=
+  suppliedStyle reader (noteMember "style" value)
+
+def styleAdmitted (reader : SavedReader) (value : JsonDatum) : Bool :=
+  inputOverride (styleField (readStyle reader)) value "style"
+
+def blockStyles (reader : SavedReader) (request : BlockRequest) : List (Option (List (String × String))) :=
+  let select := paragraphStyle reader
+  match request with
+  | .paragraph value => [select value]
+  | .document _ _ blocks => blocks.map fun block => select block.text
+
+def assignedRun (reader : SavedReader) (next : StyledContent) : List (List UInt8) → Transcript :=
+  styleRun reader fun line id request => next (blockStyles reader request) line id request"#;
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     let paragraph = Definitions::read(tree, PARAGRAPH, "Wire")?;
     paragraph.check(OPTION_FIELDS)?;
     paragraph.check(KINSOKU_OVERRIDES)?;
     profile_rows(tree, &paragraph, production)?;
-    paragraph.check(STYLE_INPUT)
+    paragraph.check(STYLE_INPUT)?;
+    paragraph.check(STYLE_VALUES)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
