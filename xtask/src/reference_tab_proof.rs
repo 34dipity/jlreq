@@ -3539,6 +3539,62 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_styles_separate_the_profile_from_string_overrides() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-style-choices").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "| Some profile -> Style.build ~profile []",
+                "| Some _ -> Style.build []",
+            ),
+            (
+                "match List.assoc_opt \"profile\" fields with",
+                "match List.assoc_opt \"preset\" fields with",
+            ),
+            ("| None -> \"jlreq-2020\"", "| None -> \"book-2020\""),
+            (
+                "| Some profile -> profile",
+                "| Some profile -> String.trim profile",
+            ),
+            (
+                "if String.equal name \"profile\" then None",
+                "if String.equal name \"preset\" then None",
+            ),
+            (
+                "| Some answer -> Some (name, answer)",
+                "| Some answer -> Some (answer, name)",
+            ),
+            (
+                "Style.build ~profile overrides)",
+                "Style.build ~profile (List.rev overrides))",
+            ),
+            (
+                "Json.string_value setting with",
+                "Option.map String.trim (Json.string_value setting) with",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified style values");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -5360,6 +5416,78 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked paragraph options");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_styles_check_permitted_answers_and_both_exclusion_operands() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-style-choices").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/style.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(check-exclusions answers)\n  answers)",
+                "(check-exclusions defaults)\n  answers)",
+            ),
+            (
+                "(define default-profile \"jlreq-2020\")",
+                "(define default-profile \"book-2020\")",
+            ),
+            (
+                "(assoc stated profile-columns)",
+                "(assoc default-profile profile-columns)",
+            ),
+            ("(hash-ref stated 'profile)", "(hash-ref stated 'preset)"),
+            (
+                "(assoc named profile-columns)",
+                "(assoc default-profile profile-columns)",
+            ),
+            (
+                "(member value (question-permits one))",
+                "(member \"strict\" (question-permits one))",
+            ),
+            (
+                "(hash-set answers (car pair) value)",
+                "(hash-set answers (car pair) (car pair))",
+            ),
+            (
+                "(string=? chosen when-answer)",
+                "(string=? chosen forbidden)",
+            ),
+            (
+                "(hash-ref answers other) forbidden",
+                "(hash-ref answers other) when-answer",
+            ),
+            (
+                "(hash-ref question-index name #f)",
+                "(hash-ref question-index \"kinsoku.level\" #f)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked style values");
             assert!(
                 failure
                     .to_string()

@@ -5088,6 +5088,96 @@ mod tests {
     }
 
     #[test]
+    fn style_choices_require_the_current_defaults_and_exclusions() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("production settings");
+        let file = "spec/derived/questions.tsv";
+        let source = std::fs::read_to_string(root.join(file)).expect("published questions");
+        for (before, after) in [
+            (
+                "very-strict|kinsoku.grouped_numeral_before_western|breakable|50;",
+                "",
+            ),
+            (
+                "very-strict|kinsoku.relaxation_mechanism|reclassify|50",
+                "very-strict|kinsoku.relaxation_mechanism|matrix|50",
+            ),
+            (
+                "strict\tstrict\tstrict\tloose\tvery-loose\tvery-strict|",
+                "strict\tstrict\tvery-strict\tloose\tvery-loose\tvery-strict|",
+            ),
+            (
+                "breakable\tbreakable\tbreakable\tbreakable\tbreakable\t",
+                "breakable\tbreakable\tbreakable\tbreakable\tunbreakable\t",
+            ),
+            (
+                "reclassify\treclassify\treclassify\treclassify\treclassify\t",
+                "matrix\treclassify\treclassify\treclassify\treclassify\t",
+            ),
+            (
+                "\tnakatsuki katatsuki\t",
+                "\tnakatsuki katatsuki centered\t",
+            ),
+            ("\tpermitted prohibited\t", "\tpermitted prohibited away\t"),
+            (
+                "\tjlreq\tjis_reading\tbook\tmagazine\tnewspaper\t",
+                "\tnewspaper\tjis_reading\tbook\tmagazine\tjlreq\t",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(file.to_owned(), source.replace(before, after));
+            assert!(
+                super::wire::check(&tree, &list).is_err(),
+                "accepted a change to {before}"
+            );
+        }
+        tree.texts.insert(file.to_owned(), source);
+        super::wire::check(&tree, &list).expect("restored settings");
+        wire_rejects(&[
+            (
+                "proofs/lean/Jlreq/Wire/Paragraph.lean",
+                &[
+                    (
+                        "numeral == some \"unbreakable\" &&",
+                        "numeral == some \"unbreakable\" ||",
+                    ),
+                    (
+                        "relaxation.getD \"reclassify\"",
+                        "relaxation.getD \"matrix\"",
+                    ),
+                    (
+                        "inputOverride (styleField style) value \"style\"",
+                        "inputOverride (styleField style) value \"alignment\"",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "numeral == Some(\"unbreakable\") &&",
+                        "numeral == Some(\"unbreakable\") ||",
+                    ),
+                    (
+                        "answer(\"kinsoku.relaxation_mechanism\")",
+                        "answer(\"kinsoku.level\")",
+                    ),
+                    ("if !compatible_kinsoku(", "if compatible_kinsoku("),
+                    (
+                        "[\"nakatsuki\", \"katatsuki\"]",
+                        "[\"nakatsuki\", \"other\"]",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (
