@@ -6945,6 +6945,114 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.tab_source"
+module = "Jlreq.Wire.MathTokens"
+statement = "(source : List Char) (span : Nat × Nat) (sign : clusterPiece source span = [Char.ofNat 9]) : (9 : UInt8) ∈ source.utf8Encode.data.toList"
+type = "∀ (source : List.{0} Char) (span : Prod.{0, 0} Nat Nat) (sign : @Eq.{1} (List.{0} Char) (Jlreq.Wire.clusterPiece source span) (@List.cons.{0} Char (Char.ofNat (@OfNat.ofNat.{0} Nat (nat_lit 9) (instOfNatNat (nat_lit 9)))) (@List.nil.{0} Char))), @Membership.mem.{0, 0} UInt8 (List.{0} UInt8) (@List.instMembership.{0} UInt8) (@Array.toList.{0} UInt8 (ByteArray.data (List.utf8Encode source))) (@OfNat.ofNat.{0} UInt8 (nat_lit 9) (@UInt8.instOfNat (nat_lit 9)))"
+model = "Jlreq.Wire.clusterPiece"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.tab_source_witness"
+rust = "validate_tabs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_tab_issue"
+module = "Jlreq.Wire.MathTokens"
+statement = "(value : JsonDatum) : pageTabIssue value = tabIssue .racket value"
+type = "∀ (value : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} String) (Jlreq.Wire.pageTabIssue value) (Jlreq.Wire.tabIssue Jlreq.Wire.SavedReader.racket value)"
+model = "Jlreq.Wire.pageTabIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_tab_issue_witness"
+rust = "validate_tabs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_preflight"
+module = "Jlreq.Wire.MathTokens"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) (fields : constructDomain true value = true) (offsets : offsetDomain value = true) : pagePreflight reader keys value = builderIssue .spec keys value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (value : Jlreq.Wire.JsonDatum) (fields : @Eq.{1} Bool (Jlreq.Wire.constructDomain Bool.true value) Bool.true) (offsets : @Eq.{1} Bool (Jlreq.Wire.offsetDomain value) Bool.true), @Eq.{1} (Option.{0} String) (Jlreq.Wire.pagePreflight reader keys value) (Jlreq.Wire.builderIssue Jlreq.Wire.SavedReader.spec keys value)"
+model = "Jlreq.Wire.pagePreflight"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_preflight_witness"
+rust = "parse_request"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.generated_candidates"
+module = "Jlreq.Wire.MathTokens"
+statement = "(stated : List Nat) (merge : List Nat → List Nat → Option (List Nat)) : generatedCandidates merge stated [] = some stated"
+type = "∀ (stated : List.{0} Nat) (merge : List.{0} Nat → List.{0} Nat → Option.{0} (List.{0} Nat)), @Eq.{1} (Option.{0} (List.{0} Nat)) (Jlreq.Wire.generatedCandidates merge stated (@List.nil.{0} Nat)) (@Option.some.{0} (List.{0} Nat) stated)"
+model = "Jlreq.Wire.generatedCandidates"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.generated_candidates_witness"
+rust = "add_automatic_breaks"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.measured_math"
+module = "Jlreq.Wire.MathTokens"
+statement = "(rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool) (piece : List Char) : measuredMath rows width ideograph piece = mathToken .ocaml rows width ideograph piece"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (piece : List.{0} Char), @Eq.{1} Bool (Jlreq.Wire.measuredMath rows width ideograph piece) (Jlreq.Wire.mathToken Jlreq.Wire.SavedReader.ocaml rows width ideograph piece)"
+model = "Jlreq.Wire.measuredMath"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.measured_math_witness"
+rust = "single_cluster_character"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.adjacent_atom"
+module = "Jlreq.Wire.MathTokens"
+statement = "(source : List Char) (spans : List (Nat × Nat)) (token : List Char → Bool) (point : Nat) : adjacentAtom source spans token point = spans.any (fun span => (span.2 == point || span.1 == point) && token (clusterPiece source span))"
+type = "∀ (source : List.{0} Char) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (token : List.{0} Char → Bool) (point : Nat), @Eq.{1} Bool (Jlreq.Wire.adjacentAtom source spans token point) (@List.any.{0} (Prod.{0, 0} Nat Nat) spans fun (span : Prod.{0, 0} Nat Nat) => Bool.and (Bool.or (@BEq.beq.{0} Nat (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) (@Prod.snd.{0, 0} Nat Nat span) point) (@BEq.beq.{0} Nat (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) (@Prod.fst.{0, 0} Nat Nat span) point)) (token (Jlreq.Wire.clusterPiece source span)))"
+model = "Jlreq.Wire.adjacentAtom"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.adjacent_atom_witness"
+rust = "boundary_touches_math_token"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.atom_refuses"
+module = "Jlreq.Wire.MathTokens"
+statement = "(token : Bool) (point : Nat) (item : JsonDatum) (document : Bool) (source : List Char) (accepted : constructFields .spec document source item = true) : atomRefuses token point item = rowHeld .haskell token point item"
+type = "∀ (token : Bool) (point : Nat) (item : Jlreq.Wire.JsonDatum) (document : Bool) (source : List.{0} Char) (accepted : @Eq.{1} Bool (Jlreq.Wire.constructFields Jlreq.Wire.SavedReader.spec document source item) Bool.true), @Eq.{1} Bool (Jlreq.Wire.atomRefuses token point item) (Jlreq.Wire.rowHeld Jlreq.Wire.SavedReader.haskell token point item)"
+model = "Jlreq.Wire.atomRefuses"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.atom_refuses_witness"
+rust = "blocked_break_boundaries"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.caller_offset"
+module = "Jlreq.Wire.MathTokens"
+statement = "(reader : SavedReader) (rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool) (value : JsonDatum) (document : Bool) (accepted : constructDomain document value = true) : callerOffset reader rows width ideograph value = refusedOffset reader (mathToken reader rows width ideograph) value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (value : Jlreq.Wire.JsonDatum) (document : Bool) (accepted : @Eq.{1} Bool (Jlreq.Wire.constructDomain document value) Bool.true), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.callerOffset reader rows width ideograph value) (Jlreq.Wire.refusedOffset reader (Jlreq.Wire.mathToken reader rows width ideograph) value)"
+model = "Jlreq.Wire.callerOffset"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.caller_offset_witness"
+rust = "refuse_breaks_inside_constructs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.caller_run"
+module = "Jlreq.Wire.MathTokens"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (reply : String → Nat → String) (next : StyledContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : callerRun reader rows width ideograph reply next chunks = classifiedRun .spec rows width (fun _ => false) reply next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (reply : String → Nat → String) (next : Jlreq.Wire.StyledContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.callerRun reader rows width ideograph reply next chunks) (Jlreq.Wire.classifiedRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) reply next parts)"
+model = "Jlreq.Wire.callerRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.caller_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

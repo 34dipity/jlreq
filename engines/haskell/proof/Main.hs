@@ -81,13 +81,14 @@ extract output readInput = do
         _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit","page-direction"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
           core <- selected summaries "Core" >>= parseModule >>= typecheckModule >>= renamed
+          normalize <- selected summaries "Normalize" >>= parseModule >>= typecheckModule >>= renamed
           spacing <- selected summaries "Spacing" >>= parseModule >>= typecheckModule >>= renamed
           spec <- selected summaries "Spec" >>= parseModule >>= typecheckModule >>= renamed
           questions <- liftIO (SourceBytes.readFile "spec/derived/questions.tsv")
           liftIO (either (fail . ("reader: " ++)) putStrLn
             (spacingEnd spacing >> profileSource spec questions >> profileSetting spec >> styleVocabulary group questions >>
              styleExclusions group >> styleEquations group >> modelTabChecks modelGroup >> refusalChecks core >>
-             mathClassChecks spec >> jsonChecks mode group))
+             mathClassChecks spec >> splitChecks normalize >> jsonChecks mode group))
         _ -> pure ()
     Nothing -> extractClassification modelGroup summaries
 
@@ -1050,6 +1051,104 @@ mathClassChecks group = do
           unguarded yes >>= \value -> expectRead "admitted token" value (Primitive "GHC.Internal.Maybe.Just" [chosen])
           unguarded no >>= \value -> expectRead "absent token" value (Primitive "GHC.Internal.Maybe.Nothing" [])
     _ -> Left "unexpected math class lookup"
+
+-- | Resolve the exact loop and the fields consumed by the formula predicate.
+measuredAtoms :: HsGroup GhcRn -> Either String ()
+measuredAtoms normalize = do
+  (parameters,loop,_) <- scopedEquation normalize "Normalize.normalize"
+  shape <- namedOuter normalize "Normalize.normalize" "shape"
+  shapeValue <- bindingBody normalize shape
+  case parameters of
+    [request] | projectionOf "Model.requestText" request shapeValue -> pure ()
+    _ -> Left "prepared atom owner must be the actual request text"
+  atom <- namedOuter normalize "Normalize.normalize" "atom"
+  let clusters = modelTerm "shapedClusters" [variable shape]
+  expectRead "measured atom loop" loop
+    (Primitive "GHC.Internal.List.zipWith" [variable atom,Indices (Decimal "0"),clusters])
+  case [matches | FunBind {fun_id=name,fun_matches=matches} <- renamedBindings normalize, unLoc name == atom] of
+    [MG _ alternatives] -> case unLoc alternatives of
+      [L _ Match {m_pats=patterns,m_grhss=rhs}] -> do
+        arguments <- traverse patternVariable (unLoc patterns)
+        body <- case NonEmpty.toList (grhssGRHSs rhs) of
+          [L _ (GRHS _ [] expression)] -> Right expression
+          _ -> Left "prepared atom must return its native constructor"
+        (spanName,text) <- case applicationView (unLoc body) of
+          Just (constructor,[index,span',value,_size,_frame,_role,_class,_own,_raw,_trims,_constructs])
+            | qualified constructor == "Normalize.Atom", [ordinal,_] <- arguments, expressionName index == Just ordinal
+            , Just edge <- expressionName span', Just identity <- expressionName value -> (,) edge <$> bindingBody normalize identity
+          _ -> Left "prepared atom must return its native text field"
+        case (arguments,applicationView (unLoc text)) of
+          ([_,cluster],Just (slice,[source,range])) | qualified slice == "Normalize.preparedSlice", Just cache <- expressionName source, Just rangeName <- expressionName range, rangeName == spanName -> do
+            preparedOwner normalize "Normalize.normalize" cache shape
+            value <- bindingBody normalize rangeName
+            unless (projectionOf "Model.clusterRange" cluster value) (Left "prepared atom must use its actual cluster range")
+          _ -> Left "prepared atom source call differs"
+      _ -> Left "prepared atom equations differ"
+    _ -> Left "prepared atom binding differs"
+
+-- | Both bounds are open even for the first and last declared breaks.
+interiorChecks :: HsGroup GhcRn -> Either String ()
+interiorChecks group =
+  case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == "Normalize.inside"] of
+    [[L _ Match {m_pats=args,m_grhss=rhs}]] | [pos,span'] <- unLoc args -> do
+      point <- pageVariable pos
+      fields <- modelPattern "Range" span'
+      case fields of
+        [a,b] -> do
+          start <- pageVariable a
+          stop <- pageVariable b
+          unguarded rhs >>= \body -> expectRead "construct interior" body
+            (pageBoth (comparisonTerm "<" [start,point]) (comparisonTerm "<" [point,stop]))
+        _ -> Left "expected both range bounds"
+    _ -> Left "missing interior test"
+
+-- | Match a ruby run by its base end, resolving both the written section and its expansion.
+rubyEndpoint :: Name -> EnvelopeArm -> Either String ()
+rubyEndpoint offset (pat,rhs) = do
+  fields <- modelPattern "Ruby" pat
+  body <- unguarded rhs
+  case (fields,applicationView (unLoc body)) of
+    ([L _ WildPat {},L _ WildPat {},L _ WildPat {},runs],Just (search,[test,items]))
+      | qualified search == "GHC.Internal.Data.Foldable.any"
+      , OpApp _ section compose field <- stripExpression (unLoc test)
+      , membershipSection offset (stripExpression (unLoc section)) -> do
+          source <- pageVariable runs
+          expectRead "ruby runs" items source
+          expectRead "ruby composition" compose (baseTerm "." [])
+          expectRead "ruby endpoint" field (baseTerm "." [modelTerm "rangeEnd" [],modelTerm "rubyBase" []])
+    _ -> Left "unexpected ruby split"
+
+-- | Only a matching neighbor or an admitted ruby boundary releases a held point.
+splitChecks :: HsGroup GhcRn -> Either String ()
+splitChecks group = do
+  interiorChecks group
+  measuredAtoms group
+  (args,body) <- functionBodyNamed group "Normalize.canSplitConstruct" 3
+  case args of
+    [atoms,item,offset] -> do
+      arms <- envelopeCase (variable item) body
+      case arms of
+        [dots,warichu,furiwake,grouped,ruby,formula,fallback] -> do
+          simple ["EmphasisDots"] True dots
+          simple ["Warichu"] True warichu
+          simple ["Furiwake"] False furiwake
+          simple ["RubyGroup"] False grouped
+          rubyEndpoint offset ruby
+          let field key = Primitive ("Normalize." ++ key) [ReadParameter 0 []]
+              matches key = pageEq (modelTerm key [field "atomRange"]) (variable offset)
+              touches = comparisonTerm "||" [matches "rangeStart",matches "rangeEnd"]
+              token = comparisonTerm "/=" [Primitive "Spec.mathClass" [field "atomText"],Primitive "GHC.Internal.Maybe.Nothing" []]
+              check = ReadLambda 1 (pageBoth touches token)
+          splitArm ["Formula"] (Primitive "GHC.Internal.Data.Foldable.any" [check,variable atoms]) formula
+          simple classConstructs False fallback
+        _ -> Left "unexpected construct split alternatives"
+    _ -> Left "expected split inputs"
+  where
+    simple kinds flag = splitArm kinds (readBoolean flag)
+    splitArm kinds expected (pat,rhs) = do
+      actual <- classPattern pat
+      unless (kinds == actual) (Left "changed split pattern")
+      unguarded rhs >>= \expression -> expectRead "split result" expression expected
 
 -- | Read the first guard and the exact comprehension that supplies its ordered offsets.
 refusalChecks :: HsGroup GhcRn -> Either String ()
@@ -5662,40 +5761,9 @@ preparedCallers (mapMName,singletonName) normalize protocol = do
   case (keyArguments,namedCalls "Normalize.preparedSlice" 2 keyValues) of
     ([owner],[[cache,_]]) | Just identity <- expressionName cache -> preparedOwner protocol "Protocol.validateShaped" identity owner
     _ -> Left "prepared key source call inventory differs"
-  checkAtom
+  measuredAtoms normalize
   checkTabs
   where
-    checkAtom = do
-      parameters <- functionArguments normalize "Normalize.normalize"
-      shape <- namedOuter normalize "Normalize.normalize" "shape"
-      shapeValue <- bindingBody normalize shape
-      case parameters of
-        [request] | projectionOf "Model.requestText" request shapeValue -> pure ()
-        _ -> Left "prepared atom owner must be the actual request text"
-      atom <- namedOuter normalize "Normalize.normalize" "atom"
-      atoms <- callerExpressions normalize "Normalize.normalize"
-      case [arguments | expression <- atoms, Just (name,arguments) <- [applicationView expression], qualified name == "GHC.Internal.List.zipWith", samePackage name eqName, length arguments == 3] of
-        [[function,_,clusters]] | expressionName function == Just atom, projectionOf "Model.shapedClusters" shape clusters -> pure ()
-        _ -> Left "prepared atom loop must use actual shaped clusters"
-      case [matches | FunBind {fun_id=name,fun_matches=matches} <- renamedBindings normalize, unLoc name == atom] of
-        [MG _ alternatives] -> case unLoc alternatives of
-          [L _ Match {m_pats=patterns,m_grhss=rhs}] -> do
-            arguments <- traverse patternVariable (unLoc patterns)
-            body <- case NonEmpty.toList (grhssGRHSs rhs) of
-              [L _ (GRHS _ [] expression)] -> Right expression
-              _ -> Left "prepared atom must return its native constructor"
-            text <- case applicationView (unLoc body) of
-              Just (constructor,[_index,_range,value,_size,_frame,_role,_class,_own,_raw,_trims,_constructs])
-                | qualified constructor == "Normalize.Atom", Just identity <- expressionName value -> bindingBody normalize identity
-              _ -> Left "prepared atom must return its native text field"
-            case (arguments,applicationView (unLoc text)) of
-              ([_,cluster],Just (slice,[source,range])) | qualified slice == "Normalize.preparedSlice", Just cache <- expressionName source, Just rangeName <- expressionName range -> do
-                preparedOwner normalize "Normalize.normalize" cache shape
-                value <- bindingBody normalize rangeName
-                unless (projectionOf "Model.clusterRange" cluster value) (Left "prepared atom must use its actual cluster range")
-              _ -> Left "prepared atom source call differs"
-          _ -> Left "prepared atom equations differ"
-        _ -> Left "prepared atom binding differs"
     checkTabs = do
       parameters <- functionArguments protocol "Protocol.validateRequest"
       text <- namedOuter protocol "Protocol.validateRequest" "text"

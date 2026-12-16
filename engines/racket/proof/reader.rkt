@@ -7,7 +7,7 @@
          (only-in racket/match/runtime match:error syntax-srclocs)
          (only-in racket/unsafe/undefined unsafe-undefined)
          racket/match racket/list (only-in '#%paramz break-enabled-key parameterization-key extend-parameterization) (prefix-in base: racket/base)
-         (only-in racket/unsafe/ops unsafe-fx- unsafe-fx+ unsafe-fx= unsafe-string-length unsafe-bytes-length unsafe-vector-length unsafe-struct-ref unsafe-car unsafe-cdr
+         (only-in racket/unsafe/ops unsafe-fx- unsafe-fx+ unsafe-fx= unsafe-string-length unsafe-bytes-length unsafe-bytes-ref unsafe-vector-length unsafe-struct-ref unsafe-car unsafe-cdr
                   unsafe-fx< unsafe-fx> unsafe-fxmax unsafe-fx* unsafe-vector-set! unsafe-vector-ref unsafe-vector*-length unsafe-vector*-ref)
          "frontend.rkt")
 
@@ -2418,6 +2418,151 @@
   (verify 'stops-in-order (sorted-stops))
   (verify 'validate-tabs (tab-validation)))
 
+;;; The early page check visits raw bytes only when the paragraph has no stops.
+(: page-sign (-> Any))
+(define (page-sign)
+  (define test `(,#'base:let-values () (,#'base:let-values () (app ,#'unsafe-fx= byte (literal 9)))))
+  (define update `(,#'base:let-values (((found) ,test)) (app ,#'base:values found)))
+  (define pending `(app ,#'base:not (app (,#'base:#%plain-lambda ignored next) byte)))
+  (define more (conjunction (conjunction loop-ready pending) `(app ,#'base:not (literal #f))))
+  (define step
+    `(,#'base:let-values (((byte) (app ,#'unsafe-bytes-ref data pos)))
+       (,#'base:if ,loop-ready
+         (,#'base:let-values ()
+           (,#'base:let-values (((next) ,update))
+             (,#'base:if ,more (app walk next (app ,#'unsafe-fx+ (literal 1) pos)) next)))
+         previous)))
+  (define loop
+    `(,#'base:#%plain-lambda (previous pos)
+       (,#'base:let-values () (,#'base:if (app ,#'unsafe-fx< pos limit) ,step previous))))
+  (define input
+    `(,#'base:let-values (((raw) ,(note-member 'para 0)))
+       ,(sequence-guard 'check-bytes 'raw) (app ,#'base:values raw (app ,#'unsafe-bytes-length raw))))
+  `(,#'base:let-values (((seed) (,#'base:let-values (((initial) (literal #f))) initial)))
+     (,#'base:let-values (((data limit) ,input))
+       (app ,#'base:void)
+       (app (,#'base:letrec-values (((walk) ,loop)) walk) seed (literal 0)))))
+
+(: paragraph-context (-> Any Any))
+(define (paragraph-context body)
+  (define (table [name : Symbol] [type : Symbol])
+    `(() (,#'base:begin (signature (:-internal ,name ,type)) (app ,#'base:values))))
+  `(,#'base:letrec-values
+     (,(table 'trims 'TrimCollector) ((trims) (app ,#'base:make-hash))
+      ,(table 'contradictions 'ContradictionCollector) ((contradictions) (app ,#'base:make-hash)))
+     (,#'base:with-continuation-mark ,#'parameterization-key
+       (app ,#'extend-parameterization (app ,#'base:continuation-mark-set-first (literal #f) ,#'parameterization-key)
+         (local current-trims) trims (local current-contradictions) contradictions)
+       (,#'base:let-values () ,body))))
+
+(: paragraph-checks (-> Any Any))
+(define (paragraph-checks continuation)
+  (define (perform [call : Any] [tail : Any])
+    `(,#'base:let-values ((() (,#'base:begin (app ,call para) (app ,#'base:values)))) ,tail))
+  (define style `(app (external "engines/racket/style.rkt" resolve-style) ,(note-member 'para 12)))
+  (define items '(app (local normalize-frames) para (app (local with-ruby) para style (app (local items-of) para style))))
+  `(,#'base:let-values (((style) ,style))
+     (,#'base:let-values (((items) ,items))
+       ,(perform '(external "engines/racket/tabs.rkt" validate-tabs)
+          (perform '(external "engines/racket/refusal.rkt" refuse-construct-breaks) continuation)))))
+
+(: default-alignment (-> Symbol Any))
+(define (default-alignment name)
+  `(,#'base:let-values (((explicit) ,(note-member name 9)))
+     (,#'base:if explicit explicit (literal justify))))
+
+(: paragraph-lines (-> Any))
+(define (paragraph-lines)
+  (define short (conjunction 'wanted `(app ,#'base:not (app (local widow-satisfied?) kept wanted held))))
+  (define search
+    `(,#'base:let-values (((kinds) (app (local break-kinds) para items)))
+       (,#'base:let-values (((alignment) ,(default-alignment 'para)))
+         (,#'base:let-values (((permitted) (app (local permitted-breaks) para style items kinds)))
+           (,#'base:let-values (((wanted) ,(note-member 'para 10)))
+             (,#'base:let-values (((held) (app (local clusters-held) para items)))
+               (,#'base:let-values (((kept) (app (local arrange) para style items permitted kinds alignment wanted held)))
+                 (app (local lay-out) para style items kept alignment ,short))))))))
+  `(,#'base:let-values (((count) (app ,#'unsafe-vector-length items)))
+     (,#'base:if (app ,#'unsafe-fx= count (literal 0))
+       (,#'base:let-values () (app ,#'base:values (datum ()) (datum ())))
+       (,#'base:let-values () ,search))))
+
+;;; Preserve every field except default justification at an inline heading.
+(: page-paragraph (-> Node Any))
+(define (page-paragraph constructor)
+  (define make
+    (match (and (identifier? constructor) (identifier-binding constructor))
+      [(list* _ (? symbol? key) _) `(external ,model-path ,key)]
+      [_ (reject 'paragraph-constructor)]))
+  (define fields
+    (for/list : (Listof Any) ([index (in-range 13)])
+      (if (= index 9) 'start (note-member 'original (assert index exact-nonnegative-integer?)))))
+  (define copy
+    `(,#'base:let-values (((original) body))
+       (app ,#'base:void)
+       (,#'base:if (,#'base:begin (app (external ,model-path paragraph?) original) (literal #t))
+         (,#'base:let-values (((start) (literal start))) (app ,make ,@fields))
+         (app ,#'base:raise-argument-error (literal struct-copy) (literal "paragraph?") original))))
+  (define title `(app (external ,model-path inline-title?) ,(note-member 'block 2)))
+  (define justify `(app ,#'base:eq? ,(default-alignment 'body) (literal justify)))
+  `(,#'base:if ,(conjunction title justify) ,copy body))
+
+(: ordered-attachments (-> Symbol Symbol Symbol Any Any))
+(define (ordered-attachments source selected target tail)
+  (define (fresh [role : Symbol]) (gensym role))
+  (define one (fresh 'object))
+  (define left (fresh 'left))
+  (define right (fresh 'right))
+  (define before (fresh 'before))
+  (define data (fresh 'data))
+  (define select
+    `(,#'base:#%plain-lambda (,one) (app ,#'base:string=? ,(note-member 'block 0) ,(note-member one 1))))
+  (define earlier
+    `(,#'base:#%plain-lambda (,left ,right) (app ,#'base:< ,(note-member left 2) ,(note-member right 2))))
+  (define lists (path->string (collection-file-path "list.rkt" "racket" "private")))
+  (define proc `(external ,lists ,(string->unreadable-symbol "sort7.1")))
+  (define known `(app ,#'base:variable-reference-constant? (,#'base:#%variable-reference ,proc)))
+  (define sorted
+    `(,#'base:let-values (((,data) ,selected))
+       (,#'base:let-values (((,before) ,earlier))
+         (,#'base:if ,known
+           (app (external ,lists ,(string->unreadable-symbol "sort.1")) (literal #f) (literal #f) ,data ,before)
+           (app ,proc ,data ,before)))))
+  `(,#'base:let-values (((,selected) (app ,#'base:filter ,select ,source)))
+     (,#'base:let-values (((,target) ,sorted)) ,tail)))
+
+(: paragraph-callers (-> Node Void))
+(define (paragraph-callers make-paragraph)
+  (define path "engines/racket/compose.rkt")
+  (define root (expanded path))
+  (define (verify [name : Symbol] [pattern : Any])
+    (check root path (cdr (definition root name)) pattern))
+  (define present
+    `(,#'base:let-values (((stops) (app ,#'base:pair? ,(note-member 'para 7))))
+       (,#'base:if stops stops ,(page-sign))))
+  (verify 'check-page-tabs
+    `(,#'base:#%plain-lambda (para)
+       ,(page-when present '(app (external "engines/racket/tabs.rkt" validate-tabs) para))))
+  (verify 'compose
+    `(,#'base:#%plain-lambda (para) ,(paragraph-context '(app (local compose-paragraph) para))))
+  (verify 'compose-paragraph
+    `(,#'base:#%plain-lambda (para) ,(paragraph-checks (paragraph-lines))))
+  (define-values (_type build _test)
+    (request-record root 'page-source #f
+      '(para style items pictures tables heading note kinds permitted held trims contradictions) path))
+  (define result
+    `(app ,build para style items ordered records ,(note-member 'block 2) ,(note-member 'block 3)
+       kinds (app (local permitted-breaks) para style items kinds)
+       (app (local clusters-held) para items) trims contradictions))
+  (define tables (ordered-attachments 'tables 'tabular 'records result))
+  (define kinds `(,#'base:let-values (((kinds) (app (local break-kinds) para items))) ,tables))
+  (define pictures (ordered-attachments 'pictures 'own 'ordered kinds))
+  (verify 'prepare-page-source
+    `(,#'base:#%plain-lambda (block pictures tables)
+       (,#'base:let-values (((body) ,(note-member 'block 1)))
+         (,#'base:let-values (((para) ,(page-paragraph make-paragraph)))
+           ,(paragraph-context (paragraph-checks pictures)))))))
+
 ;;; Recover both field decoders before checking the array walks.
 (: break-and-stop-readers (-> Node Void))
 (define (break-and-stop-readers model)
@@ -2846,6 +2991,7 @@
   (define paragraph (record 'paragraph '(source size frame clusters line-extent breaks constructs tab-stops
                                        first-line-indent alignment widow-minimum writing-mode style)))
   (check model model-path (cdr (definition model 'paragraph-fields)) (paragraph-input paragraph))
+  (paragraph-callers paragraph)
   (check model model-path (cdr (definition model 'parse-request)) (standalone-request))
   (check model model-path (cdr (definition model 'bad-field))
          `(,#'base:#%plain-lambda (line reason)

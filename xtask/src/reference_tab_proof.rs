@@ -4074,7 +4074,7 @@ mod tests {
             ),
             (
                 "Spec.single_has_class scalar Spec.math_operator",
-                "Spec.single_has_class 0 Spec.math_operator",
+                "Spec.single_has_class (scalar + 1) Spec.math_operator",
             ),
             (
                 "is_math_symbol scalar || is_math_operator scalar",
@@ -4095,8 +4095,8 @@ mod tests {
         }
         write::file(&file, source.as_bytes()).expect("restore input");
         assert_eq!(extract("json").expect("restored decoder"), original);
-        let file = project.join("engines/ocaml/lib/model.ml");
-        let source = fs::read_to_string(&file).expect("input");
+        let model = project.join("engines/ocaml/lib/model.ml");
+        let body = fs::read_to_string(&model).expect("input");
         for (before, after) in [
             (
                 "let width = cluster.last - cluster.first in",
@@ -4120,15 +4120,15 @@ mod tests {
                 "Some scalar\n    | _ -> Some 0",
             ),
         ] {
-            assert_eq!(source.matches(before).count(), 1, "{before}");
-            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            assert_eq!(body.matches(before).count(), 1, "{before}");
+            write::file(&model, body.replace(before, after).as_bytes()).expect("change input");
             let failure = extract("json").expect_err("unverified construct break callers");
             assert!(
                 failure.to_string().contains("Failure(\"reader:"),
                 "{after}: {failure}"
             );
         }
-        write::file(&file, source.as_bytes()).expect("restore input");
+        write::file(&model, body.as_bytes()).expect("restore input");
         assert_eq!(extract("json").expect("restored decoder"), original);
     }
 

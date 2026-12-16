@@ -103,6 +103,15 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn refusal_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("tab_source", "validate_tabs"),
+        ("page_tab_issue", "validate_tabs"),
+        ("page_preflight", "parse_request"),
+        ("generated_candidates", "add_automatic_breaks"),
+        ("measured_math", "single_cluster_character"),
+        ("adjacent_atom", "boundary_touches_math_token"),
+        ("atom_refuses", "blocked_break_boundaries"),
+        ("caller_offset", "refuse_breaks_inside_constructs"),
+        ("caller_run", "run_stream"),
         ("single_math_rows", "single_has_class"),
         ("scalar_listed", "single_has_class"),
         ("listed_key", "fold"),
@@ -4338,7 +4347,9 @@ impl ParagraphBuilder {
     }
 }";
 
-const BUILDER: &str = r#"fn cluster_span(text: &ShapedText, range: &core::ops::Range<usize>) -> Option<(usize, usize)> {
+const BUILDER: &str = r#"use crate::construct::{Construct, ConstructKind, is_math_token};
+
+fn cluster_span(text: &ShapedText, range: &core::ops::Range<usize>) -> Option<(usize, usize)> {
     Some((
         text.cluster_ordinal(range.start)?,
         text.cluster_ordinal(range.end)?,
@@ -4387,6 +4398,34 @@ impl ParagraphBuilder {
             writing_mode: self.writing_mode,
             on_grid: false,
         })
+    }
+
+    fn add_automatic_breaks(&mut self, blocked: &[bool]) -> Result<(), InputError> {
+        if self.automatic_breaks.is_empty() {
+            return Ok(());
+        }
+        let declared_splits = boundaries_strictly_inside(
+            self.text.clusters().len(),
+            self.constructs
+                .iter()
+                .filter(|construct| stacks_text_off_the_line(construct, self.writing_mode))
+                .filter_map(|construct| cluster_span(&self.text, &construct.range()))
+                .collect(),
+        );
+        let mut accepted = Vec::new();
+        for &offset in &self.automatic_breaks {
+            validate_break_offset(&self.text, offset)?;
+            let ordinal = self.text.cluster_ordinal(offset);
+            if automatic_boundary_allowed(
+                offset,
+                BoundaryRule::at(blocked, ordinal),
+                BoundaryRule::at(&declared_splits, ordinal),
+            ) {
+                accepted.push(offset);
+            }
+        }
+        merge_automatic_breaks(&mut self.breaks, accepted);
+        Ok(())
     }
 }
 
@@ -6776,7 +6815,10 @@ pub(crate) fn is_math_token(character: char) -> bool {
     is_math_symbol(character) || is_math_operator(character)
 }";
 
-const MATH_LOOKUP: &str = r"pub(crate) const MATH_SYMBOL: u8 = 17;
+const MATH_LOOKUP: &str = r"use crate::generated::appendix_a::{LISTINGS, Listing, MAX_KEY_LEN, REMARKS, Remark};
+use crate::generated::folding::FOLDS;
+
+pub(crate) const MATH_SYMBOL: u8 = 17;
 pub(crate) const MATH_OPERATOR: u8 = 18;
 pub(crate) const IDEOGRAPH: u8 = 19;
 
@@ -6929,6 +6971,74 @@ def classifiedRun (reader : SavedReader) (rows : ClassRows) (width : Char → Op
     List (List UInt8) → Transcript :=
   refusalRun reader (appendixPairs rows) (mathToken reader rows width ideograph) reply next";
 
+const CALLER_SHAPES: &str = r#"def pageTabIssue (value : JsonDatum) : Option String :=
+  if !(inputItems value "tab_stops").isEmpty || (String.ofList (inputChars value)).toByteArray.data.toList.contains 9 then
+    tabIssue .racket value
+  else none
+
+def pagePreflight (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) : Option String :=
+  (breakIssue reader keys value).orElse fun _ =>
+    match reader with
+    | .racket => pageTabIssue value
+    | _ => tabIssue reader value
+
+def generatedCandidates (merge : List Nat → List Nat → Option (List Nat))
+    (stated generated : List Nat) : Option (List Nat) :=
+  if generated.isEmpty then some stated else merge stated generated
+
+def measuredMath (rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool)
+    (piece : List Char) : Bool :=
+  match ocamlSingle piece with
+  | some c => scalarListed rows width ideograph c 17 || scalarListed rows width ideograph c 18
+  | none => false
+
+def atomNear (source : List Char) (token : List Char → Bool) (point : Nat) (span : Nat × Nat) : Bool :=
+  (span.1 == point || span.2 == point) && token (clusterPiece source span)
+
+def adjacentAtom (source : List Char) (spans : List (Nat × Nat)) (token : List Char → Bool)
+    (point : Nat) : Bool :=
+  (spans.zipIdx).any fun pair => atomNear source token point pair.1
+
+def atomSplit (token : Bool) (point : Nat) (item : JsonDatum) (kind : Option String) : Bool :=
+  if kind == some "emphasis-dots" || kind == some "warichu" then true
+  else if kind == some "furiwake" then false
+  else if kind == some "ruby" then
+    if ruleString (noteField "ruby_kind" item) == some "group" then false
+    else (runIntervals item).any fun run => run.1.2 == point
+  else if kind == some "formula" then token
+  else false
+
+def atomRefuses (token : Bool) (point : Nat) (item : JsonDatum) : Bool :=
+  let kind := ruleString (noteField "kind" item)
+  let span := noteInterval item
+  (decide (span.1 < point) && decide (point < span.2)) &&
+    (if kind == some "furiwake" then false else !atomSplit token point item kind)
+
+def callerOffset (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (value : JsonDatum) : Option Nat :=
+  let math := mathToken reader rows width ideograph
+  match reader with
+  | .haskell =>
+    let blocks := fun point => atomRefuses (adjacentAtom (inputChars value) (inputSpans value) math point) point
+    (sortedOffsets (repeatedBlocks (constructItems value) blocks (statedOffsets value))).head?
+  | .ocaml => refusedOffset .ocaml (measuredMath rows width ideograph) value
+  | _ => refusedOffset reader math value
+
+def callerSelection (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (reply : String → Nat → String) (next : StyledContent) : StyledContent :=
+  fun settings line id request =>
+    match request with
+    | .document .. => next settings line id request
+    | .paragraph value =>
+      match callerOffset reader rows width ideograph value with
+      | none => next settings line id request
+      | some point => .inr (reply id point)
+
+def callerRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (reply : String → Nat → String) (next : StyledContent) :
+    List (List UInt8) → Transcript :=
+  builderRun reader (appendixPairs rows) (callerSelection reader rows width ideograph reply next)"#;
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -6958,7 +7068,9 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     breaks.check(FURIWAKE_CHECKS)?;
     breaks.check(TAB_SHAPES)?;
     breaks.check(REFUSAL_SHAPES)?;
-    Definitions::read(tree, MATH_TOKENS, "Wire")?.check(MATH_TOKEN_SHAPES)
+    let tokens = Definitions::read(tree, MATH_TOKENS, "Wire")?;
+    tokens.check(MATH_TOKEN_SHAPES)?;
+    tokens.check(CALLER_SHAPES)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

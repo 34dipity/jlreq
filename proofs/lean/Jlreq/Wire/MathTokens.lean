@@ -321,4 +321,301 @@ private theorem classified_pairs_witness :
     (fun _ => blockMarker) [fullWidthEquation] [fullWidthEquation.take 107,fullWidthEquation.drop 107]
     [fullWidthEquation,[]] [[],fullWidthEquation] (by simp) (by simp) (by simp)
 
+/-- A tab observed in a measured piece was present in the original byte array. -/
+theorem tab_source (source : List Char) (span : Nat × Nat)
+    (sign : clusterPiece source span = [Char.ofNat 9]) :
+    (9 : UInt8) ∈ source.utf8Encode.data.toList := by
+  simp only [clusterPiece,String.toByteArray_ofList] at sign
+  cases found : decode (source.utf8Encode.extract span.1 span.2) with
+  | none => simp [found] at sign
+  | some piece =>
+    rw [found] at sign
+    change piece = ['\t'] at sign
+    subst piece
+    have member : (9 : UInt8) ∈ (source.utf8Encode.extract span.1 span.2).data.toList := by
+      rw [← (decode_exact _ _).mp found]
+      decide
+    rw [ByteArray.data_extract,Array.toList_extract,List.extract] at member
+    exact List.mem_of_mem_drop (List.mem_of_mem_take member)
+
+/-- The first three bytes precede the tab. -/
+private theorem tab_source_witness : (9 : UInt8) ∈ ['初','\t'].utf8Encode.data.toList :=
+  tab_source _ (3,4) (by decide +kernel)
+
+/-- Racket can skip a page's tab check only in the absence of stops and byte nine. -/
+def pageTabIssue (value : JsonDatum) : Option String :=
+  if !(inputItems value "tab_stops").isEmpty || (String.ofList (inputChars value)).toByteArray.data.toList.contains 9 then
+    tabIssue .racket value
+  else none
+
+/-- With no visible tab, every mandatory span consumes zero stops. -/
+private theorem zero_signs (sign : Nat × Nat → Bool) (absent : ∀ p, sign p = false)
+    (cuts : List Nat) (spans : List (Nat × Nat)) :
+    startCounts sign cuts 0 0 spans = true := by
+  induction spans with
+  | nil => rfl
+  | cons head tail ih => simp [startCounts,absent,ih]
+
+/-- The raw byte guard cannot suppress any diagnostic, even with grouped or hidden signs. -/
+theorem page_tab_issue (value : JsonDatum) : pageTabIssue value = tabIssue .racket value := by
+  unfold pageTabIssue
+  split
+  · rfl
+  · rename_i empty
+    simp only [String.toByteArray_ofList,Bool.or_eq_true,Bool.not_eq_true',List.contains_iff_mem,not_or] at empty
+    have stops : inputItems value "tab_stops" = [] := by
+      cases h : inputItems value "tab_stops" <;> simp_all
+    have absent (p : Nat × Nat) : inputTab .racket value p = false := by
+      have other : clusterPiece (inputChars value) p ≠ ['\t'] := fun h => empty.2 (tab_source _ _ h)
+      simp only [inputTab,tab_character .racket]
+      simp [tabCharacter,other]
+    simp only [tabIssue,stops,List.map_nil,List.length_nil]
+    rw [stop_issue .racket]
+    have noStops (n : Nat) : stopIssue .spec n [] = none := by simp [stopIssue]
+    rw [noStops]
+    simp only [Option.orElse_none,tabSupply,zero_signs _ absent,ite_true]
+
+/-- An empty paragraph offers no stop or sign. -/
+private theorem page_tab_issue_witness : pageTabIssue (.object []) = tabIssue .racket (.object []) :=
+  page_tab_issue _
+
+/-- Test both the raw byte branch and the independent stop branch. -/
+private theorem early_tab_examples :
+    let item := JsonDatum.object [("range".toList,.array [.number 0,.number 1])]
+    let stop := JsonDatum.object [("position".toList,.number 8)]
+    let sign := JsonDatum.object [("source".toList,.text ['\t']),("clusters".toList,.array [item])]
+    let supplied := JsonDatum.object [("line_extent".toList,.number 8),("tab_stops".toList,.array [stop])]
+    pageTabIssue sign = some "input.insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line" ∧
+      pageTabIssue supplied = some "input.tab-stop-outside-line: tab stops must be inside the line extent" := by
+  decide +kernel
+
+/-- The page preflight reaches the same tab errors as the complete paragraph check. -/
+def pagePreflight (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) : Option String :=
+  (breakIssue reader keys value).orElse fun _ =>
+    match reader with
+    | .racket => pageTabIssue value
+    | _ => tabIssue reader value
+
+/-- Conditional page validation cannot introduce or drop a failure. -/
+theorem page_preflight (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum)
+    (fields : constructDomain true value = true) (offsets : offsetDomain value = true) :
+    pagePreflight reader keys value = builderIssue .spec keys value := by
+  rw [← builder_issue reader keys true value fields offsets]
+  cases reader <;> try rfl
+  simp only [pagePreflight,builderIssue,page_tab_issue]
+
+/-- A page paragraph with an empty cluster array. -/
+private def blankBody : JsonDatum :=
+  .object [("source".toList,.text []),("clusters".toList,.array [])]
+
+/-- An empty measured paragraph exercises the skip branch. -/
+private theorem page_preflight_witness :
+    pagePreflight .racket [] blankBody = builderIssue .spec [] blankBody :=
+  page_preflight .racket _ _ (by decide +kernel) (by decide +kernel)
+
+/-- The automatic candidate pass returns before merging any boundaries on an empty list. -/
+def generatedCandidates (merge : List Nat → List Nat → Option (List Nat))
+    (stated generated : List Nat) : Option (List Nat) :=
+  if generated.isEmpty then some stated else merge stated generated
+
+/-- Wire input initializes the automatic candidates to the empty list. -/
+theorem generated_candidates (stated : List Nat) (merge : List Nat → List Nat → Option (List Nat)) :
+    generatedCandidates merge stated [] = some stated := by
+  rfl
+
+/-- A rejected automatic merge cannot discard a stated offset. -/
+private theorem generated_candidates_witness :
+    generatedCandidates (fun _ _ => none) [4,1] [] = some [4,1] :=
+  generated_candidates _ _
+
+/-- Read the single scalar before testing either of the two OCaml classes. -/
+def measuredMath (rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool)
+    (piece : List Char) : Bool :=
+  match ocamlSingle piece with
+  | some c => scalarListed rows width ideograph c 17 || scalarListed rows width ideograph c 18
+  | none => false
+
+/-- The lead width covers the measured bytes exactly for singleton measurements. -/
+theorem measured_math (rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool)
+    (piece : List Char) : measuredMath rows width ideograph piece = mathToken .ocaml rows width ideograph piece := by
+  cases found : ocamlSingle piece with
+  | some c =>
+    rw [measuredMath,found,(ocaml_single_scalar _ _).mp found]
+    rfl
+  | none =>
+    rw [measuredMath,found]
+    match piece with
+    | [] | _ :: _ :: _ => rfl
+    | [c] => rw [(ocaml_single_scalar [c] c).mpr rfl] at found; contradiction
+
+/-- A following combining mark prevents the single-scalar token test. -/
+private theorem measured_math_witness :
+    measuredMath [(['+'],18)] (fun _ => none) (fun _ => false) ['+','゙'] =
+    mathToken .ocaml [(['+'],18)] (fun _ => none) (fun _ => false) ['+','゙'] :=
+  measured_math _ _ _ _
+
+/-- Project a measured atom without evaluating downstream spacing or trimming. -/
+def atomNear (source : List Char) (token : List Char → Bool) (point : Nat) (span : Nat × Nat) : Bool :=
+  (span.1 == point || span.2 == point) && token (clusterPiece source span)
+
+/-- The index stream is infinite and starts at zero in the renamed Haskell equation. -/
+def adjacentAtom (source : List Char) (spans : List (Nat × Nat)) (token : List Char → Bool)
+    (point : Nat) : Bool :=
+  (spans.zipIdx).any fun pair => atomNear source token point pair.1
+
+/-- Indexing all measurements neither adds an endpoint nor removes one. -/
+theorem adjacent_atom (source : List Char) (spans : List (Nat × Nat)) (token : List Char → Bool)
+    (point : Nat) :
+    adjacentAtom source spans token point =
+      spans.any (fun span => (span.2 == point || span.1 == point) && token (clusterPiece source span)) := by
+  have keep (items : List (Nat × Nat)) (index : Nat) :
+      (items.zipIdx index).any (fun pair => atomNear source token point pair.1) =
+      items.any (atomNear source token point) := by
+    induction items generalizing index with
+    | nil => rfl
+    | cons a rest ih => simp only [List.zipIdx_cons,List.any_cons,ih]
+  unfold adjacentAtom
+  rw [keep]
+  unfold atomNear
+  simp only [Bool.or_comm]
+
+/-- The full-width operator lies on the right of the boundary. -/
+private theorem adjacent_atom_witness :
+    adjacentAtom ['a','＋'] [(0,1),(1,4)] (fun s => s == ['＋']) 1 =
+      [(0,1),(1,4)].any (fun span => (span.2 == 1 || span.1 == 1) && clusterPiece ['a','＋'] span == ['＋']) :=
+  adjacent_atom _ _ (fun s => s == ['＋']) _
+
+/-- The Haskell predicate handles single runs, indivisible groups and formula neighbors separately. -/
+def atomSplit (token : Bool) (point : Nat) (item : JsonDatum) (kind : Option String) : Bool :=
+  if kind == some "emphasis-dots" || kind == some "warichu" then true
+  else if kind == some "furiwake" then false
+  else if kind == some "ruby" then
+    if ruleString (noteField "ruby_kind" item) == some "group" then false
+    else (runIntervals item).any fun run => run.1.2 == point
+  else if kind == some "formula" then token
+  else false
+
+/-- A furiwake still admits a stated subline split even though it cannot be separated into two lines. -/
+def atomRefuses (token : Bool) (point : Nat) (item : JsonDatum) : Bool :=
+  let kind := ruleString (noteField "kind" item)
+  let span := noteInterval item
+  (decide (span.1 < point) && decide (point < span.2)) &&
+    (if kind == some "furiwake" then false else !atomSplit token point item kind)
+
+/-- An unknown tag has already failed the construct reader. -/
+theorem atom_refuses (token : Bool) (point : Nat) (item : JsonDatum) (document : Bool) (source : List Char)
+    (accepted : constructFields .spec document source item = true) :
+    atomRefuses token point item = rowHeld .haskell token point item := by
+  have payload := (Bool.and_eq_true_iff.mp accepted).2
+  unfold constructPayload at payload
+  simp only [atomRefuses,atomSplit,rowHeld,internalPoint,rubyHeld]
+  split at payload <;> simp_all
+  apply Bool.eq_iff_iff.mpr
+  simp
+
+/-- A formula can release an interior point beside a math token. -/
+private def shortFormula : JsonDatum :=
+  .object [("kind".toList,.text "formula".toList),("range".toList,.array [.number 0,.number 2])]
+
+/-- Both byte endpoints are validated before the split is considered. -/
+private theorem atom_refuses_witness :
+    atomRefuses true 1 shortFormula = rowHeld .haskell true 1 shortFormula :=
+  atom_refuses _ _ _ false ['a','+'] (by decide +kernel)
+
+/-- Use the caller's measured atoms and scalar test at the point where they are consumed. -/
+def callerOffset (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (value : JsonDatum) : Option Nat :=
+  let math := mathToken reader rows width ideograph
+  match reader with
+  | .haskell =>
+    let blocks := fun point => atomRefuses (adjacentAtom (inputChars value) (inputSpans value) math point) point
+    (sortedOffsets (repeatedBlocks (constructItems value) blocks (statedOffsets value))).head?
+  | .ocaml => refusedOffset .ocaml (measuredMath rows width ideograph) value
+  | _ => refusedOffset reader math value
+
+/-- The comprehension keeps repeated offsets until sorting, even with overlapping constructs. -/
+theorem caller_offset (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (value : JsonDatum) (document : Bool)
+    (accepted : constructDomain document value = true) :
+    callerOffset reader rows width ideograph value =
+    refusedOffset reader (mathToken reader rows width ideograph) value := by
+  cases reader <;> try rfl
+  case ocaml =>
+    have same := funext (measured_math rows width ideograph)
+    simp only [callerOffset,same]
+  case haskell =>
+    have valid := List.all_eq_true.mp (Bool.and_eq_true_iff.mp accepted).2
+    have filter (token : Bool) (point : Nat) :
+        (constructItems value).filter (atomRefuses token point) =
+        (constructItems value).filter (rowHeld .haskell token point) := by
+      apply List.filter_congr
+      intro item h
+      exact atom_refuses _ _ _ _ _ (valid item h)
+    simp only [callerOffset,refusedOffset,firstBlocked,repeatedBlocks,adjacent_atom,filter]
+
+/-- A two-cluster formula without a matching listing keeps its interior point blocked. -/
+private def guardedFormula : JsonDatum :=
+  let span (n : Int) := JsonDatum.object [("range".toList,.array [.number n,.number (n+1)]),
+    ("advance".toList,.number 8)]
+  .object [("source".toList,.text ['a','+']),("clusters".toList,.array [span 0,span 1]),
+    ("constructs".toList,.array [shortFormula]),("breaks".toList,.array [.object
+      [("offset".toList,.number 1),("kind".toList,.text "mandatory".toList)]])]
+
+/-- A positive and a negative classification give distinct answers at the same point. -/
+private theorem caller_offset_examples :
+    callerOffset .haskell [] (fun _ => none) (fun _ => false) guardedFormula = some 1 ∧
+    callerOffset .ocaml [(['+'],18)] (fun _ => none) (fun _ => false) guardedFormula = none := by
+  decide +kernel
+
+/-- The actual atom pair reaches the formula arm of the comprehension. -/
+private theorem caller_offset_witness :
+    callerOffset .haskell [] (fun _ => none) (fun _ => false) guardedFormula =
+    refusedOffset .haskell (mathToken .haskell [] (fun _ => none) (fun _ => false)) guardedFormula :=
+  caller_offset _ _ _ _ _ false (by decide +kernel)
+
+/-- Both paths through composition test for an indivisible range before constructing a line. -/
+def callerSelection (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (reply : String → Nat → String) (next : StyledContent) : StyledContent :=
+  fun settings line id request =>
+    match request with
+    | .document .. => next settings line id request
+    | .paragraph value =>
+      match callerOffset reader rows width ideograph value with
+      | none => next settings line id request
+      | some point => .inr (reply id point)
+
+/-- Run the scalar and atom callers on the validated request stream. -/
+def callerRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (reply : String → Nat → String) (next : StyledContent) :
+    List (List UInt8) → Transcript :=
+  builderRun reader (appendixPairs rows) (callerSelection reader rows width ideograph reply next)
+
+/-- The stream equality retains both an arbitrary reply writer and the remaining composition. -/
+theorem caller_run (reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true)
+    (width : Char → Option Char) (ideograph : Char → Bool)
+    (reply : String → Nat → String) (next : StyledContent) (chunks parts : List (List UInt8))
+    (bytes : chunks.flatten = parts.flatten) :
+    callerRun reader rows width ideograph reply next chunks =
+      classifiedRun .spec rows width (fun _ => false) reply next parts := by
+  rw [← classified_run reader rows checked width ideograph reply next parts parts rfl]
+  unfold callerRun classifiedRun refusalRun builderRun
+  rw [assigned_run reader _ parts parts rfl]
+  apply assigned_domain reader _ _ _ chunks parts bytes
+  intro n id request ok
+  cases request with
+  | document => rfl
+  | paragraph value =>
+    obtain ⟨_,_,fields⟩ := ok
+    have valid := construct_domain _ _ _ _ fields
+    simp only [checkedBuilder,callerSelection,selectRefusal,caller_offset reader rows width ideograph value false valid]
+    rfl
+
+/-- The folded equal sign is recognized before any line layout is requested. -/
+private theorem caller_run_witness :
+    callerRun .haskell [(['='],17)] (fun _ => some '=') (fun _ => true)
+      (fun _ => toString) (fun _ => blockMarker) [fullWidthEquation] =
+    classifiedRun .spec [(['='],17)] (fun _ => some '=') (fun _ => false)
+      (fun _ => toString) (fun _ => blockMarker) [[],fullWidthEquation] :=
+  caller_run .haskell [(['='],17)] (by decide) _ _ _ _ [fullWidthEquation] [[],fullWidthEquation] (by simp)
+
 end Jlreq.Wire

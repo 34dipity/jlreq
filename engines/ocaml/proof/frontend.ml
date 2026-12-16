@@ -3568,6 +3568,34 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let body = choose special truth (Let ("literal",lookup scalar,choose_key)) in
       verify "single_has_class" (Closure ([scalar;klass],body))
 
+    (** Check the measured width before decoding the unique scalar of a cluster. *)
+    let math_scalar ctx =
+      let info = annotation (page_module "Model") "engines/ocaml/lib/model.ml" in
+      let text = Name "text" and cluster = Name "cluster" and scalar = Name "scalar" in
+      let endpoint key = Project (type_path info "cluster",key,cluster) in
+      let source = Project (type_path info "shaped_text","source",text) in
+      let first = endpoint "first" and width = Name "width" and length = Name "length" in
+      let lead = char_code (Standard (["String";"get"],[source;first])) in
+      let size = Exposed (exported utf8 "lead_length",[lead]) in
+      let decode = Exposed (exported utf8 "decode",[source;first]) in
+      let take = Unpack (Tuple [scalar;Any],decode,some scalar) in
+      let select = Cases (size,[guard (some length) (eq length width) take;case Any none]) in
+      let body = Let ("width",binary "-" (endpoint "last") first,
+        choose (binary "<=" width (Number 0)) none select) in
+      inspect ctx [] (native_bindings info) "single_scalar" (Closure ([text;cluster],body))
+
+    (** Resolve the two class constants and the disjunction in the construct module. *)
+    let math_predicates ctx =
+      let info = annotation (page_module "Construct") "engines/ocaml/lib/construct.ml" in
+      let definitions = native_bindings info in
+      let verify = inspect ctx (bindings_for definitions ["is_math_symbol";"is_math_operator"]) definitions in
+      let scalar = Name "scalar" and spec = exported (page_module "Spec") in
+      let member key = Closure ([scalar],Exposed (spec "single_has_class",[scalar;External (spec key)])) in
+      verify "is_math_symbol" (member "math_symbol");
+      verify "is_math_operator" (member "math_operator");
+      let admits key = Local (key,[scalar]) in
+      verify "is_math_token" (Closure ([scalar],binary "||" (admits "is_math_symbol") (admits "is_math_operator")))
+
     (** Both neighbors can license a formula split, but only for a single scalar. *)
     let formula_checks verify =
       let text = Name "text" and cluster = Name "cluster" and value = Name "scalar" in
@@ -3758,6 +3786,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       normalization ctx;
       association_checks ctx;
       math_lookup ctx;
+      math_scalar ctx;
+      math_predicates ctx;
       style_values ctx;
       style_reader ctx env definitions;
       verify "construct_of_json" [Name "value"] construct_body;
