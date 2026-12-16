@@ -2301,6 +2301,18 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "3.6.1",
+            0,
+            "the same numbers of tab positions and tab types as the number of tab signs",
+            "any number of tab positions and tab types",
+        ),
+        (
+            "3.6.1",
+            1,
+            "1行中に挿入したタブ記号の数だけのタブ位置とそのタブ種を指定する．",
+            "1行中に挿入したタブ記号の数にかかわらずタブ位置とタブ種を指定する．",
+        ),
+        (
             "3.7.2",
             0,
             "When there are line break marks in the furiwake-gyou, the line is broken in the indicated places.",
@@ -3685,6 +3697,36 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn tab_counts_require_the_bilingual_rule_and_the_project_decision() {
+        let (original, entries) = published();
+        for (name, field) in [
+            ("Jlreq.Wire.interval_counts", "spec"),
+            ("Jlreq.Wire.interval_counts", "module"),
+            ("Jlreq.Wire.interval_counts", "model"),
+            ("Jlreq.Wire.tab_supply", "spec"),
+            ("Jlreq.Wire.tab_supply", "rust"),
+        ] {
+            let mut changed = entries.clone();
+            let rule = changed
+                .iter_mut()
+                .find(|entry| entry.name == name)
+                .expect("tab counts");
+            match field {
+                "spec" => rule.spec = "3.6.2".to_owned(),
+                "module" => rule.module = "Jlreq.Wire".to_owned(),
+                "model" => rule.model = "Jlreq.Wire.stopsLeft".to_owned(),
+                _ => rule.rust = "validate_tab_stops".to_owned(),
+            }
+            assert!(
+                compare(&original, &changed)
+                    .iter()
+                    .any(|line| line.contains(name)),
+                "accepted a different {field} for {name}"
+            );
         }
     }
 

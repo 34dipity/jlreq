@@ -4451,6 +4451,36 @@ mod tests {
     }
 
     #[test]
+    fn tab_supply_requires_the_declared_span_and_surplus_policy() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(super::spec_findings(&tree, &list).is_empty());
+        let file = "docs/decisions/tab-line-correspondence.md";
+        let original = tree.text(file).expect("tab decision").to_owned();
+        for (before, after) in [
+            (
+                "between mandatory breaks, and a surplus is allowed",
+                "between arbitrary breaks, and a surplus is allowed",
+            ),
+            ("a surplus is allowed", "a surplus is prohibited"),
+            ("a floor and not as an equality", "an equality"),
+        ] {
+            assert!(original.contains(before));
+            tree.texts
+                .insert(file.to_owned(), original.replace(before, after));
+            assert!(
+                super::spec_findings(&tree, &list)
+                    .iter()
+                    .any(|msg| msg.contains(file)),
+                "accepted {after}"
+            );
+        }
+    }
+
+    #[test]
     fn backtracking_requires_a_reachable_strictly_earlier_node() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("sources");
