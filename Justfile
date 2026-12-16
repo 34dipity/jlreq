@@ -731,6 +731,7 @@ haskell-reader-proof:
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_measurements_check_every_cluster_before_reading_options -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_line_search_reaches_the_end_from_adjacent_candidates -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_pagination_checks_illustrations_before_composing_blocks -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib haskell_proof::tests::renamed_note_capacity_checks_both_areas_before_tables_and_preserves_the_line_range -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_note_registration_pairs_each_line_and_report_before_anchor_ordering -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_page_validation_keeps_paragraph_results_before_headings_and_notes -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_paragraph_output_preserves_line_geometry_and_reported_ranges -- --ignored --exact --nocapture

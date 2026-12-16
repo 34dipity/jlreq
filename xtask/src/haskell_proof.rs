@@ -4546,6 +4546,86 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_note_capacity_checks_both_areas_before_tables_and_preserves_the_line_range() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-note-overflow").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "ordinary (_,Row _ _ n) = not (noteParallel n)",
+                "ordinary (_,Row _ _ n) = noteParallel n",
+            ),
+            (
+                "Map.filter (not . null) (Map.map (filter ordinary)",
+                "Map.filter null (Map.map (filter ordinary)",
+            ),
+            (
+                "row@(_,Row _ _ n) <- ordered, noteParallel n",
+                "row@(_,Row _ _ n) <- ordered, not (noteParallel n)",
+            ),
+            (
+                "(_,Row key ln _) <- band, lineBlockExtent ln > columnDepth grid",
+                "(_,Row key ln _) <- band, lineBlockExtent ln >= columnDepth grid",
+            ),
+            (
+                "code = if verticalPage grid then \"layout.sidenote-does-not-fit\"",
+                "code = if not (verticalPage grid) then \"layout.sidenote-does-not-fit\"",
+            ),
+            (
+                "(_,Row key ln n) <- ordered, not (noteParallel n)",
+                "(_,Row key ln n) <- ordered, noteParallel n",
+            ),
+            (
+                "noteIndent n >= pageMeasure grid",
+                "noteIndent n > pageMeasure grid",
+            ),
+            (
+                "noteDepth True ln > columnDepth grid",
+                "noteDepth False ln > columnDepth grid",
+            ),
+            (
+                "(source,Row key ln _) <- ordered, Set.member source titles",
+                "(source,Row key ln _) <- ordered, Set.member key titles",
+            ),
+            (
+                "refused key problem (lineRange ln)",
+                "refused key problem (Range 0 0)",
+            ),
+            (
+                "columnDepth grid = (columnLines grid-1) * lineStep grid + pageEm grid",
+                "columnDepth grid = columnLines grid * lineStep grid + pageEm grid",
+            ),
+            (
+                "depth + (depth+1) `div` 2 + if leading then 2 else 0",
+                "depth + depth `div` 2 + if leading then 2 else 0",
+            ),
+            (
+                "depth + (depth+1) `div` 2 + if leading then 2 else 0",
+                "depth + (depth+1) `div` 2 + if leading then 1 else 0",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified note overflow");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_pagination_checks_illustrations_before_composing_blocks() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-illustration-refusals").expect("fixture");
