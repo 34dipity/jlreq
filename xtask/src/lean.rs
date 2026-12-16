@@ -5679,6 +5679,58 @@ mod tests {
     }
 
     #[test]
+    fn response_writers_reject_opaque_calls_and_bind_each_json_branch() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            &[
+                (
+                    "write_json(\n            output,",
+                    "serde_json::to_writer(\n            output,",
+                ),
+                ("for byte in text.bytes()", "for byte in text.bytes().rev()"),
+                (
+                    "b'\"' => output.write_all(b\"\\\\\\\"\")?",
+                    "b'\"' => output.write_all(b\"\\\"\")?",
+                ),
+                (
+                    "0x0c => output.write_all(b\"\\\\f\")?",
+                    "0x0c => output.write_all(b\"\\\\t\")?",
+                ),
+                ("0..=0x1f =>", "0..=0x20 =>"),
+                (
+                    "write!(output, \"\\\\u{byte:04x}\")",
+                    "write!(output, \"\\\\u{byte:04X}\")",
+                ),
+                (
+                    "output.write_all(&[byte])?",
+                    "output.write_all(&[byte.to_ascii_uppercase()])?",
+                ),
+                (
+                    "write!(output, \"{integer}\")",
+                    "write!(output, \"{integer:x}\")",
+                ),
+                (
+                    "Value::Bool(false) => output.write_all(b\"false\")",
+                    "Value::Bool(false) => output.write_all(b\"true\")",
+                ),
+                (
+                    "items.iter().enumerate() {",
+                    "items.iter().rev().enumerate() {",
+                ),
+                (
+                    "left.as_bytes().cmp(right.as_bytes())",
+                    "right.as_bytes().cmp(left.as_bytes())",
+                ),
+                (
+                    "write_quoted(output, key)?;",
+                    "write_quoted(output, \"key\")?;",
+                ),
+                ("output.write_all(b\":\")?;", "output.write_all(b\",\")?;"),
+            ],
+        )]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

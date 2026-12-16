@@ -4193,6 +4193,71 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_compact_writer_sorts_keys_recursively_and_quotes_bytes() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-response-bytes").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/json.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            ("String.compare left right", "String.compare right left"),
+            ("(name, canonical value)", "(name, value)"),
+            (
+                "Array (List.map canonical values)",
+                "Array (List.rev_map canonical values)",
+            ),
+            (
+                "Buffer.add_string buffer (Int64.to_string number)",
+                "Buffer.add_string buffer (Int64.to_string (Int64.abs number))",
+            ),
+            (
+                "index > 0 then Buffer.add_char buffer ',';\n        write buffer item",
+                "index > 1 then Buffer.add_char buffer ',';\n        write buffer item",
+            ),
+            (
+                "write_string buffer name;\n        Buffer.add_char buffer ':'",
+                "write_string buffer name;\n        Buffer.add_char buffer ','",
+            ),
+            (
+                "| '\\012' -> Buffer.add_string buffer \"\\\\f\"",
+                "| '\\012' -> Buffer.add_string buffer \"\\\\t\"",
+            ),
+            (
+                "character when Char.code character < 0x20",
+                "character when Char.code character <= 0x20",
+            ),
+            (
+                "Printf.sprintf \"\\\\u%04x\"",
+                "Printf.sprintf \"\\\\u%04X\"",
+            ),
+            (
+                "character -> Buffer.add_char buffer character)",
+                "character -> Buffer.add_char buffer (Char.lowercase_ascii character))",
+            ),
+            (
+                "  write buffer value;\n  Buffer.contents buffer",
+                "  write buffer (Array [value]);\n  Buffer.contents buffer",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified response bytes");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -6742,6 +6807,76 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked refusal fields");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_writer_preserves_scalar_values_and_uses_decimal_indices() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-response-bytes").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/json.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(sort (hash-keys value) symbol<?)",
+                "(reverse (sort (hash-keys value) symbol<?))",
+            ),
+            (
+                "(write-string (symbol->string key) out)",
+                "(display (symbol->string key) out)",
+            ),
+            (
+                "(write-json (hash-ref value key) out)",
+                "(write-string (symbol->string key) out)",
+            ),
+            (
+                "(for ([item (in-list value)] [index (in-naturals)])",
+                "(for ([item (in-list (reverse value))] [index (in-naturals)])",
+            ),
+            (
+                "(integer? value) (display value out)",
+                "(integer? value) (display (abs value) out)",
+            ),
+            (
+                "[(#\\page) (display \"\\\\f\" out)]",
+                "[(#\\page) (display \"\\\\b\" out)]",
+            ),
+            (
+                "(if (char<? character #\\space)",
+                "(if (char<=? character #\\space)",
+            ),
+            ("(if (< code 16)", "(if (< code 15)"),
+            ("(number->string code 16)", "(number->string code 10)"),
+            (
+                "(write-char character out))]))",
+                "(write-char (char-upcase character) out))]))",
+            ),
+            ("(write-char #\\: out)", "(write-char #\\, out)"),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked response bytes");
             assert!(
                 failure
                     .to_string()

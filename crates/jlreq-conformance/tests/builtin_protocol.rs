@@ -753,7 +753,7 @@ fn wire_escapes_controls_and_preserves_the_scalars_of_an_id() {
         .collect::<Vec<_>>()
         .concat();
     let all = empty_request(encoded.as_bytes());
-    let observed = output_with_stdin(wire_engine(), "controls", &all).expect("all controls");
+    let observed = document_exchange("controls", &all).expect("all controls");
     assert_eq!(
         observed.status.code(),
         Some(0),
@@ -762,9 +762,16 @@ fn wire_escapes_controls_and_preserves_the_scalars_of_an_id() {
     );
     let response = parse_json(&utf8(&observed.stdout)).expect("complete response");
     assert_eq!(response["id"], controls);
-    assert_eq!(utf8(&observed.stdout), format!("{response}\n"));
+    let canonical = concat!(
+        r#"{"id":"\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f"#,
+        r#"\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f","#,
+        r#""protocol":"jlreq.conformance/1","response":{"diagnostics":[],"lines":[]},"#,
+        r#""spec":"jlreq-2020-08-11+unicode-17.0.0"}"#,
+        "\n"
+    );
+    assert_eq!(utf8(&observed.stdout), canonical);
     let input = empty_request(br#"x\u0000\u0008\u0009\u000A\u000C\u000D\u001B\/\"\\\uD834\uDD1E"#);
-    let output = output_with_stdin(wire_engine(), "escaped-id", &input).expect("escaped id");
+    let output = document_exchange("escaped-id", &input).expect("escaped id");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
     assert!(output.stderr.is_empty());
     let expected = concat!(
