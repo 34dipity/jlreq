@@ -4971,8 +4971,8 @@ fn wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_head
             let mut title = one_cell("a");
             title["kind"] = json!(kind);
             request["blocks"] = json!([one_cell("z"), title]);
-            let check = |request: &Value, id: &str, block: &str, code: &str, end: usize| {
-                let record = checked_document_record(id, request).expect("check the failed block");
+            let check = |input: &Value, id: &str, block: &str, code: &str, end: usize| {
+                let record = checked_document_record(id, input).expect("check the failed block");
                 assert_eq!(
                     record["expected"],
                     json!({"refusal":{"block_id":block,"code":code,"range":[0,end]}})
