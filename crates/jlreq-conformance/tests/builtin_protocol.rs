@@ -1867,8 +1867,7 @@ fn wire_document_honors_custom_illustration_weights_and_refuses_an_oversize_item
 }
 
 #[test]
-fn wire_document_reports_the_first_oversize_illustration_before_paged_block_refusals()
--> io::Result<()> {
+fn wire_document_reports_the_first_oversize_illustration_before_paged_block_refusals() {
     let mut split = wrap_paragraph(2);
     split["text"]["constructs"] = json!([{"kind":"formula","range":[0,6]}]);
     split["text"]["breaks"][0]["kind"] = json!("mandatory");
@@ -1883,22 +1882,32 @@ fn wire_document_reports_the_first_oversize_illustration_before_paged_block_refu
     request["blocks"] = json!([split]);
     request["illustrations"] = json!([fits]);
     assert_eq!(
-        document_body("fits", &request)?,
+        document_body("fits", &request).expect("fits response"),
         json!({"refusal":{"block_id":"p","code":"input.break-inside-construct","range":[3,3]}})
     );
     request["illustrations"] = json!([fits, wide, deep]);
-    assert_eq!(document_body("wide", &request)?, refused("wide"));
+    assert_eq!(
+        document_body("wide", &request).expect("wide response"),
+        refused("wide")
+    );
     request["writing_mode"] = json!("vertical-rl");
     request["illustrations"] = json!([fits, deep, wide]);
-    assert_eq!(document_body("deep", &request)?, refused("deep"));
+    assert_eq!(
+        document_body("deep", &request).expect("deep response"),
+        refused("deep")
+    );
     request["blocks"] = json!([title, one_cell("p")]);
-    assert_eq!(document_body("span", &request)?, refused("deep"));
+    assert_eq!(
+        document_body("span", &request).expect("span response"),
+        refused("deep")
+    );
     request["blocks"][1]["text"]["tab_stops"] = json!([{"position":32,"alignment":"end"}]);
     check_diagnostic(
         "invalid-before-illustration",
         &document_message("invalid", "request", &request).to_string(),
         "input.tab-stop-outside-line: tab stops must be inside the line extent",
     )
+    .expect("invalid tab precedes illustration refusal");
 }
 
 #[test]
