@@ -4906,6 +4906,41 @@ mod tests {
     }
 
     #[test]
+    fn ruby_run_measurements_bind_the_base_and_annotation_to_their_own_sources() {
+        wire_rejects(&[
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "decide (lo ≤ start ∧ start < stop ∧ stop ≤ hi)",
+                        "decide (lo < start ∧ start < stop ∧ stop ≤ hi)",
+                    ),
+                    (
+                        "spanBoundary reader chars start && spanBoundary reader chars stop",
+                        "spanBoundary reader chars stop && spanBoundary reader chars stop",
+                    ),
+                    ("rubySlice reader annotation 0", "rubySlice reader source 0"),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    ("start < first", "start <= first"),
+                    ("end > limit", "end >= limit"),
+                    (
+                        "!text.is_char_boundary(start)",
+                        "!text.is_char_boundary(end)",
+                    ),
+                    (
+                        "required(run, \"base\")?, source, base",
+                        "required(run, \"base\")?, source, (0, base.1)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

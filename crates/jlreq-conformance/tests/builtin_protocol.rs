@@ -2896,6 +2896,41 @@ fn invalid_paragraph_settings() -> [(Value, &'static str); 23] {
 }
 
 #[test]
+fn wire_document_checks_both_ruby_run_ranges_before_later_settings() -> io::Result<()> {
+    let annotation = json!({
+        "source":"𠮟", "size":{"inline":4,"block":4}, "frame":"full-em",
+        "clusters":[{"range":[0,4],"advance":4}]
+    });
+    let invalid = "invalid constructs";
+    let later = "invalid alignment";
+    for (base, reading, reason) in [
+        ([0, 4], [0, 4], invalid),
+        ([1, 5], [0, 4], invalid),
+        ([1, 2], [0, 4], invalid),
+        ([2, 4], [0, 4], invalid),
+        ([4, 4], [0, 4], invalid),
+        ([1, 4], [0, 5], invalid),
+        ([1, 4], [0, 3], invalid),
+        ([1, 4], [1, 4], invalid),
+        ([1, 4], [0, 0], invalid),
+        ([1, i64::MAX], [0, 4], invalid),
+        ([1, 4], [0, 2_147_483_648_i64], invalid),
+        ([1, 4], [0, 4], later),
+    ] {
+        let ruby = json!({"kind":"ruby","range":[1,4],"ruby_kind":"group","annotation":annotation,
+            "runs":[{"base":base,"annotation":reading}]});
+        let mut text = json!({"source":"a月z","size":{"inline":8,"block":8},"frame":"full-em",
+            "clusters":[{"range":[0,1],"advance":8},{"range":[1,4],"advance":8},{"range":[4,5],"advance":8}],
+            "constructs":[ruby],"alignment":null});
+        let document = json!({"writing_mode":"horizontal-tb","line_extent":32,"blocks":[measured_block("p",&text)]});
+        check_document_failure("document-ruby-range", &document, reason)?;
+        text["line_extent"] = json!(32);
+        check_paragraph_failure("paragraph-ruby-range", &text, reason)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn wire_document_checks_paragraph_settings_before_builder_constraints() -> io::Result<()> {
     for (fields, reason) in invalid_paragraph_settings() {
         let mut request = json!({
