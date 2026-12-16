@@ -16,6 +16,7 @@ type Prose = BTreeMap<String, [String; 2]>;
 
 pub(super) const SNAPSHOT: &str = "spec/snapshot/index.html";
 pub(super) const RESOLUTION: &str = "docs/adr/0007-two-scalars-and-the-fixed-point-unit.md";
+pub(super) const TAB_POLICY: &str = "docs/decisions/tab-line-correspondence.md";
 
 fn independent_ceilings(decision: &str) -> bool {
     decision.contains("is ⌈*E* × *u* / 720⌉.")
@@ -160,17 +161,31 @@ pub(crate) fn check_clauses(root: &Path) -> io::Result<Vec<String>> {
     let entries = catalogue::entries(&fs::read_to_string(root.join(CATALOGUE))?, &mut violations);
     let decision = fs::read_to_string(root.join(RESOLUTION))?;
     let source = fs::read_to_string(root.join(SNAPSHOT))?;
-    violations.extend(check_sources(&source, &decision, &entries));
+    let tabs = fs::read_to_string(root.join(TAB_POLICY))?;
+    violations.extend(check_sources(&source, &decision, &tabs, &entries));
     Ok(violations)
 }
 
-pub(super) fn check_sources(source: &str, decision: &str, entries: &[Entry]) -> Vec<String> {
+pub(super) fn check_sources(
+    source: &str,
+    decision: &str,
+    tabs: &str,
+    entries: &[Entry],
+) -> Vec<String> {
     let mut violations = match crate::inventory::prose(source) {
         Ok(prose) => compare(&prose, entries),
         Err(error) => vec![format!("{SNAPSHOT}: {error}")],
     };
     if !pair_keys(source) {
         violations.push("A.27 must distinguish the tone bar from its two-scalar key".to_owned());
+    }
+    if !tabs
+        .contains("count of stops is enforced between mandatory breaks, and a surplus is allowed")
+        || !tabs.contains("is read as a floor and not as an equality.")
+    {
+        violations.push(format!(
+            "{TAB_POLICY} no longer states the mandatory span and surplus policy"
+        ));
     }
     if !independent_ceilings(decision) {
         violations.push(format!(
@@ -320,6 +335,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "tabRestart" => ("compose", "tab_restart.tsv"),
         "laneReach" => ("outside_lanes", "none"),
         "declaredSplits" => ("validate_construct_breaks", "none"),
+        "intervalCounts" | "tabSupply" => ("validate_tabs", "none"),
         "nextTab" => ("select_tab_stop", "tab_positions.tsv"),
         "tcyEdge" => ("compose", "tcy_edges.tsv"),
         "sentenceEnd" => ("compose", "sentence_wrap.tsv"),
@@ -356,7 +372,9 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         return false;
     };
     let module = match theorem {
-        "Jlreq.Wire.declared_splits" => "Jlreq.Wire.Breaks",
+        "Jlreq.Wire.declared_splits" | "Jlreq.Wire.interval_counts" | "Jlreq.Wire.tab_supply" => {
+            "Jlreq.Wire.Breaks"
+        },
         _ => namespace,
     };
     entries.iter().any(|entry| {
@@ -814,7 +832,18 @@ fn replacement(en: &str, ja: &str) -> bool {
         && ja.contains("元の漢字に変更")
 }
 
-fn furiwake_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+/// The Note supplies the line count and the project decision specifies the validation span and surplus policy.
+fn declared_breaks(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "3.6.1",
+        "Jlreq.Wire.interval_counts",
+        "intervalCounts",
+        |en, ja| {
+            en.contains(
+                "the same numbers of tab positions and tab types as the number of tab signs",
+            ) && ja.contains("1行中に挿入したタブ記号の数だけのタブ位置とそのタブ種を指定する．")
+        },
+    );
     require(
         "3.7.2",
         "Jlreq.Wire.declared_splits",
@@ -2179,6 +2208,17 @@ fn pair_links(entries: &[Entry], violations: &mut Vec<String>) {
     }
 }
 
+fn project_decisions(entries: &[Entry], violations: &mut Vec<String>) {
+    for (theorem, address, model) in [
+        ("Jlreq.Wire.tab_supply", TAB_POLICY, "tabSupply"),
+        ("Jlreq.Appendix.least_units", RESOLUTION, "layoutUnits"),
+    ] {
+        if !links(entries, theorem, address, model) {
+            violations.push(format!("{CATALOGUE} must connect {theorem} to {address}"));
+        }
+    }
+}
+
 fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     let mut violations = Vec::new();
     if !prose.get("3.2.4").is_some_and(|[en, ja]| {
@@ -2196,12 +2236,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
         violations.push("§3.2.6 no longer distinguishes cl-27 from cl-24 numerals".to_owned());
     }
     pair_links(entries, &mut violations);
-    let rounding = "Jlreq.Appendix.least_units";
-    if !links(entries, rounding, RESOLUTION, "layoutUnits") {
-        violations.push(format!(
-            "{CATALOGUE} must connect {rounding} to {RESOLUTION}"
-        ));
-    }
+    project_decisions(entries, &mut violations);
     let pair = "前に配置する連数字中の文字（cl-24）と後ろに配置する欧文用文字（cl-27）との字間で";
     if !prose.get("C.2#10").is_some_and(|[en, ja]| {
         en.contains("allow a line to break between preceding grouped numerals (cl-24) and trailing Western characters (cl-27), and the other is not to")
@@ -2253,7 +2288,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     line_rules(&mut require);
     mono_ruby(&mut require);
     composition(&mut require);
-    furiwake_rules(&mut require);
+    declared_breaks(&mut require);
     table_edges(&mut require);
     dot_notes(&mut require);
     break_classes(&mut require);
@@ -2291,7 +2326,8 @@ mod tests {
         ] {
             assert!(html.contains(fragment));
             let altered = html.replace(fragment, "absent");
-            let findings = super::check_sources(&altered, decision, &entries);
+            let tabs = include_str!("../../../docs/decisions/tab-line-correspondence.md");
+            let findings = super::check_sources(&altered, decision, tabs, &entries);
             assert!(
                 findings.iter().any(|line| line.contains("A.27")),
                 "accepted {fragment}"

@@ -655,7 +655,8 @@ fn spec_findings(tree: &Tree, entries: &[Entry]) -> Vec<String> {
     {
         let source = tree.text(clauses::SNAPSHOT).unwrap_or_default();
         let decision = tree.text(clauses::RESOLUTION).unwrap_or_default();
-        findings.extend(clauses::check_sources(source, decision, entries));
+        let tabs = tree.text(clauses::TAB_POLICY).unwrap_or_default();
+        findings.extend(clauses::check_sources(source, decision, tabs, entries));
     }
     findings
 }
