@@ -5386,6 +5386,47 @@ mod tests {
     }
 
     #[test]
+    fn tab_stop_positions_and_writing_mode_enter_the_builder_without_substitution() {
+        wire_rejects(&[(
+            "crates/jlreq-core/src/paragraph.rs",
+            &[
+                (
+                    "if !position.is_positive() {",
+                    "if position.is_positive() {",
+                ),
+                (
+                    "Ok(Self {\n            position,\n            alignment,",
+                    "Ok(Self {\n            position: InlineExtent::zero(),\n            alignment,",
+                ),
+                (
+                    "Ok(Self {\n            position,\n            alignment,",
+                    "Ok(Self {\n            position,\n            alignment: TabAlignment::End,",
+                ),
+                (
+                    "fn position(self) -> InlineExtent {\n        self.position",
+                    "fn position(self) -> InlineExtent {\n        InlineExtent::zero()",
+                ),
+                (
+                    "fn position_units(self) -> i32 {\n        self.position.units()",
+                    "fn position_units(self) -> i32 {\n        0",
+                ),
+                (
+                    "fn alignment(self) -> TabAlignment {\n        self.alignment",
+                    "fn alignment(self) -> TabAlignment {\n        TabAlignment::Start",
+                ),
+                (
+                    "self.tab_stops.extend(stops);",
+                    "self.tab_stops.extend(stops.into_iter().skip(1));",
+                ),
+                (
+                    "self.writing_mode = writing_mode;",
+                    "self.writing_mode = WritingMode::VerticalRl;",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

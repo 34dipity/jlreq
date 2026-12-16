@@ -3875,6 +3875,66 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_tab_checks_consume_measured_signs_between_mandatory_breaks() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-tab-validation").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/lib/paragraph.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "opportunity.kind = Mandatory then Some opportunity.offset",
+                "opportunity.kind <> Mandatory then Some opportunity.offset",
+            ),
+            (
+                "offset <= cluster.Model.first",
+                "offset < cluster.Model.first",
+            ),
+            ("signs := 0;", "signs := 1;"),
+            ("boundaries := rest;", "boundaries := List.rev rest;"),
+            ("incr signs;", "decr signs;"),
+            ("if !signs > supply", "if !signs >= supply"),
+            (
+                "line_tab_in text constructs writing_mode ordinal then",
+                "line_tab_in text constructs writing_mode (ordinal + 1) then",
+            ),
+            (
+                "String.equal (Model.cluster_piece text cluster) \"\\t\"",
+                "String.equal (Model.cluster_piece text cluster) \" \"",
+            ),
+            (
+                "| Construct.Warichu | Construct.Furiwake _ -> true",
+                "| Construct.Warichu | Construct.Furiwake _ -> false",
+            ),
+            (
+                "Construct.Tate_chu_yoko -> writing_mode = Model.Vertical_rl",
+                "Construct.Tate_chu_yoko -> writing_mode <> Model.Vertical_rl",
+            ),
+            (
+                "stacked && first <= cluster.Model.first",
+                "stacked && first < cluster.Model.first",
+            ),
+            ("cluster.Model.last <= last)", "cluster.Model.last < last)"),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified tab validation");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -6072,6 +6132,84 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked furiwake validation");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_tab_checks_count_line_signs_on_measured_clusters() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-tab-validation").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/tabs.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(define tab-character #\\tab)",
+                "(define tab-character #\\space)",
+            ),
+            ("(= (string-length text) 1)", "(= (string-length text) 2)"),
+            ("'(warichu furiwake)", "'(warichu)"),
+            (
+                "(eq? (paragraph-writing-mode para) 'vertical-rl)",
+                "(eq? (paragraph-writing-mode para) 'horizontal-tb)",
+            ),
+            (
+                "(>= start (construct-start each))",
+                "(> start (construct-start each))",
+            ),
+            (
+                "(<= end (construct-end each))",
+                "(< end (construct-end each))",
+            ),
+            (
+                "(< (tab-stop-position left) (tab-stop-position right))",
+                "(> (tab-stop-position left) (tab-stop-position right))",
+            ),
+            (
+                "(< (tab-stop-position stop) measure)",
+                "(<= (tab-stop-position stop) measure)",
+            ),
+            (
+                "(when (equal? previous position)",
+                "(unless (equal? previous position)",
+            ),
+            (
+                "(eq? (brk-kind one) 'mandatory)",
+                "(eq? (brk-kind one) 'allowed)",
+            ),
+            (
+                "(memv (cluster-start one) mandatory)",
+                "(memv (cluster-end one) mandatory)",
+            ),
+            ("(if cut? 0 signs)", "(if cut? signs 0)"),
+            (
+                "(if (line-tab-cluster? para one) 1 0)",
+                "(if (line-tab-cluster? para one) 0 1)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked tab validation");
             assert!(
                 failure
                     .to_string()

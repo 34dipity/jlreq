@@ -3639,6 +3639,96 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_tab_checks_partition_line_signs_at_mandatory_breaks() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-tab-validation").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "all (< requestLineExtent request) positions",
+                "all (<= requestLineExtent request) positions",
+            ),
+            (
+                "distinctPositions positions) \"input.",
+                "distinctPositions (drop 1 positions)) \"input.",
+            ),
+            ("start <= o && o < end", "start < o && o < end"),
+            ("o < end) tabOffsets", "o <= end) tabOffsets"),
+            (
+                "tabOffsets) <= length positions",
+                "tabOffsets) < length positions",
+            ),
+            (
+                "map tabPosition (requestTabStops request)",
+                "map tabPosition (reverse (requestTabStops request))",
+            ),
+            (
+                "preparedSlice source r == Text.singleton '\\t'",
+                "preparedSlice source r /= Text.singleton '\\t'",
+            ),
+            (
+                "not (offLineAt request (rangeStart r))",
+                "not (offLineAt request (rangeEnd r))",
+            ),
+            (
+                "breakKind b == Mandatory, breakOffset b > 0",
+                "breakKind b /= Mandatory, breakOffset b > 0",
+            ),
+            ("mandatoryEdges = 0 : sort", "mandatoryEdges = 1 : sort"),
+            ("drop 1 mandatoryEdges", "drop 2 mandatoryEdges"),
+            ("a /= b && adjacentDifferent", "a == b && adjacentDifferent"),
+            (
+                "adjacentDifferent (sort positions)",
+                "adjacentDifferent (reverse positions)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified tab validation");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        let file = project.join(super::module_path("Model"));
+        let source = fs::read_to_string(&file).expect("model");
+        for (before, after) in [
+            (
+                "rangeStart range <= offset && offset < rangeEnd range",
+                "rangeStart range < offset && offset < rangeEnd range",
+            ),
+            (
+                "any holds (requestConstructs req)",
+                "all holds (requestConstructs req)",
+            ),
+            (
+                "TateChuYoko {} -> mode == VerticalRl",
+                "TateChuYoko {} -> mode /= VerticalRl",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change model");
+            let failure = extract("json").expect_err("unverified stacked tab");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore model");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");
