@@ -4790,6 +4790,61 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_note_depth_uses_the_last_baseline_and_rounds_the_half_line_up() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-note-depth").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "let column_depth grid = (grid.capacity - 1) * grid.line_step + grid.em",
+                "let column_depth grid = grid.capacity * grid.line_step + grid.em",
+            ),
+            (
+                "let column_depth grid = (grid.capacity - 1) * grid.line_step + grid.em",
+                "let column_depth grid = (grid.capacity - 1) * grid.line_step + grid.line_step",
+            ),
+            (
+                "let depth = one.Layout.block_extent in depth + (depth+1)/2",
+                "let depth = one.Layout.block_extent in depth + depth/2",
+            ),
+            (
+                "depth + (depth+1)/2 + (if first then 2 else 0)",
+                "depth + (depth+1)/2 + (if first then 0 else 2)",
+            ),
+            (
+                "row.mark.inset >= grid.measure || note_depth true",
+                "row.mark.inset > grid.measure || note_depth true",
+            ),
+            (
+                "note_depth true row.item > column_depth grid",
+                "note_depth true row.item >= column_depth grid",
+            ),
+            (
+                "row.item.Layout.block_extent > column_depth grid) band",
+                "row.item.Layout.block_extent >= column_depth grid) band",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified note depth");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_pagination_rejects_the_first_oversize_illustration_before_blocks() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-illustration-refusals").expect("fixture");
@@ -7968,6 +8023,61 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked body and note refusal order");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_note_gap_rounds_the_marked_line_up_before_capacity_checks() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-note-depth").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(define (note-gap row) (quotient (add1 (line-block-extent (marked-line-item row))) 2))",
+                "(define (note-gap row) (quotient (line-block-extent (marked-line-item row)) 2))",
+            ),
+            (
+                "(define (note-gap row) (quotient (add1 (line-block-extent (marked-line-item row))) 2))",
+                "(define (note-gap row) (quotient (add1 (line-block-extent (marked-line-item row))) 3))",
+            ),
+            (
+                "(>= (measured-note-inset (mark row)) (page-grid-measure grid))",
+                "(> (measured-note-inset (mark row)) (page-grid-measure grid))",
+            ),
+            (
+                "(> (+ (line-block-extent (marked-line-item row)) (note-gap row) 2)",
+                "(>= (+ (line-block-extent (marked-line-item row)) (note-gap row) 2)",
+            ),
+            (
+                "(> (line-block-extent (marked-line-item r)) cap)) band",
+                "(>= (line-block-extent (marked-line-item r)) cap)) band",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked note depth");
             assert!(
                 failure
                     .to_string()
