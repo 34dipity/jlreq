@@ -6009,6 +6009,51 @@ mod tests {
     }
 
     #[test]
+    fn paragraph_output_keeps_every_coordinate_attachment_trim_and_diagnostic() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/sample_engine/protocol.rs",
+            &[
+                (
+                    "layout.lines().iter().map(|line| json!",
+                    "layout.lines().iter().rev().map(|line| json!",
+                ),
+                (
+                    "\"inline_origin\": line.inline_origin().units()",
+                    "\"inline_origin\": line.block_origin().units()",
+                ),
+                (
+                    "json!({\"cluster\": ordinal})",
+                    "json!({\"construct\": ordinal})",
+                ),
+                (
+                    "\"advance\": placement.advance().units()",
+                    "\"advance\": placement.inline().units()",
+                ),
+                (
+                    "attachment.symbol().map(|symbol| symbol.to_string())",
+                    "attachment.symbol().map(|symbol| format!(\"{symbol}{symbol}\"))",
+                ),
+                (
+                    "jlreq_core::TrimSide::Before => Some(\"before\")",
+                    "jlreq_core::TrimSide::Before => Some(\"after\")",
+                ),
+                (
+                    "diagnostic.range().map(|range| [range.start, range.end])",
+                    "diagnostic.range().map(|range| [range.end, range.start])",
+                ),
+                (
+                    "CoordinateTransform::RotateClockwise => \"rotate-clockwise\"",
+                    "CoordinateTransform::RotateClockwise => \"identity\"",
+                ),
+                (
+                    "\"inline\": size.inline().units(), \"block\": size.block().units()",
+                    "\"inline\": size.block().units(), \"block\": size.inline().units()",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

@@ -4544,6 +4544,62 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_paragraph_output_projects_every_placement_and_line_in_order() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-paragraph-output").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(\"lines\", Json.Array lines); (\"diagnostics\", Json.Array diagnostics)",
+                "(\"lines\", Json.Array diagnostics); (\"diagnostics\", Json.Array lines)",
+            ),
+            (
+                "~lines:(List.map json_of_line layout.Layout.lines)",
+                "~lines:(List.rev_map json_of_line layout.Layout.lines)",
+            ),
+            (
+                "Json.of_int line.Layout.inline_origin",
+                "Json.of_int line.Layout.block_origin",
+            ),
+            (
+                "Json.of_int placement.Layout.advance",
+                "Json.of_int placement.Layout.block",
+            ),
+            (
+                "\"cluster\", Json.of_int ordinal",
+                "\"construct\", Json.of_int ordinal",
+            ),
+            ("Utf8.of_scalar scalar)", "Utf8.of_scalar (scalar + 1))"),
+            (
+                "if trim.Layout.trim_before then \"before\" else \"after\"",
+                "if trim.Layout.trim_before then \"after\" else \"before\"",
+            ),
+            (
+                "\"jlreq\", Json.String diagnostic.Layout.jlreq",
+                "\"jlreq\", Json.String diagnostic.Layout.code",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified paragraph output");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -7487,6 +7543,73 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked continuous document responses");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_paragraph_output_binds_geometry_trims_and_diagnostic_tags() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-paragraph-output").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "([one : line (in-list lines)]) (line->json one)",
+                "([one : line (in-list (reverse lines))]) (line->json one)",
+            ),
+            (
+                "'inline_origin (clamp-i32 (line-inline-origin one))",
+                "'inline_origin (clamp-i32 (line-block-origin one))",
+            ),
+            (
+                "'advance (clamp-i32 (placed-advance one))",
+                "'advance (clamp-i32 (placed-inline one))",
+            ),
+            (
+                "'origin (hasheq 'cluster (placed-index one))",
+                "'origin (hasheq 'construct (placed-index one))",
+            ),
+            (
+                "(if found (string found) 'null)",
+                "(if found (string found) \"\")",
+            ),
+            (
+                "(if (trimmed-before? one) \"before\" \"after\")",
+                "(if (trimmed-before? one) \"after\" \"before\")",
+            ),
+            (
+                "'range (list (widow-diagnostic-start one) (widow-diagnostic-end one))",
+                "'range (list (widow-diagnostic-end one) (widow-diagnostic-start one))",
+            ),
+            (
+                "[(tate-chu-yoko) \"tate-chu-yoko\"]",
+                "[(tate-chu-yoko) \"identity\"]",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked paragraph output");
             assert!(
                 failure
                     .to_string()

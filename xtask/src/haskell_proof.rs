@@ -4320,6 +4320,71 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_paragraph_output_preserves_line_geometry_and_reported_ranges() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-paragraph-output").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            ("min 2147483647", "min 2147483646"),
+            (
+                "map lineJson outputLines",
+                "map lineJson (reverse outputLines)",
+            ),
+            (
+                "map diagnosticJson diagnostics))]",
+                "map diagnosticJson (reverse diagnostics))]",
+            ),
+            (
+                "unitJson (lineInlineOrigin line)",
+                "unitJson (lineBlockOrigin line)",
+            ),
+            (
+                "unitJson (placementAdvance placement)",
+                "unitJson (placementInline placement)",
+            ),
+            (
+                "originJson (ClusterOrigin index) = Object [(\"cluster\"",
+                "originJson (ClusterOrigin index) = Object [(\"construct\"",
+            ),
+            (
+                "(attachmentSymbol attachment)",
+                "(const Nothing (attachmentSymbol attachment))",
+            ),
+            (
+                "Before -> \"before\"; After -> \"after\"",
+                "Before -> \"after\"; After -> \"before\"",
+            ),
+            (
+                "Null rangeJson (diagnosticRange diagnostic)",
+                "Null rangeJson (const Nothing (diagnosticRange diagnostic))",
+            ),
+            (
+                "transformJson RotateClockwise = StringValue \"rotate-clockwise\"",
+                "transformJson RotateClockwise = StringValue \"identity\"",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified paragraph output");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");
