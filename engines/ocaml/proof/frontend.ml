@@ -4430,6 +4430,31 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           read ctx (branch step proceed) (note_lets bindings recur) proceed.c_rhs
       | _ -> refuse "reader note registration differs"
 
+    (** A blocked table retains its identifier.
+        A blocked paragraph retains its role and original byte length. *)
+    let page_search_result ctx env expression =
+      let key = Name "key" and index = Name "index" and heading = Name "heading" in
+      let sources = Name "sources" and item = Name "id" in
+      let search = Local ("page_search",[Name "grid";sources;Name "registrations";Name "tables"]) in
+      let problem target code last = Local ("refuse",[target;code;Pair (Number 0,last)]) in
+      let error source table = Tag ("Error",[Tuple [source;table]]) in
+      let blocked = problem item (Text "layout.table-does-not-fit") (Number 0) in
+      let block = Tuple [key;heading;Name "paragraph";Any;Any] in
+      let source = Standard (["Array";"get"],[sources;index]) in
+      let title = Local ("is_heading",[heading]) in
+      let code = choose title (Text "layout.heading-does-not-fit") (Text "layout.line-does-not-fit") in
+      let text = Project (paragraph_path "t","text",Name "paragraph") in
+      let last = string_length (Project (model_path "shaped_text","source",text)) in
+      let missing = Unpack (block,source,Let ("code",code,problem key (Name "code") last)) in
+      match expression.exp_desc with
+      | Texp_match (call,[table;failure;ready],[],Total) ->
+          read ctx env search call;
+          read_case ctx env (case (error Any (some item)) blocked) table;
+          read_case ctx env (case (error index none) missing) failure;
+          check (Option.is_none ready.c_guard);
+          ignore (case_env ctx env (Tag ("Ok",[Name "groups"])) ready)
+      | _ -> refuse "reader page search differs"
+
     (** Test every indivisible row and keep the caption and header with the first row.
         Search receives the same registrations and the full list only after all tables pass. *)
     let table_admission ctx info env expression =
@@ -4452,10 +4477,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           read_case ctx scope (case (some item) rejected) bad;
           check (Option.is_none ok.c_guard);
           let local = case_env ctx scope none ok in
-          (match ok.c_rhs.exp_desc with
-           | Texp_match (search,_,[],Total) ->
-               read ctx local (Local ("page_search",[grid;Name "sources";Name "registrations";tables])) search
-           | _ -> refuse "reader table search differs")
+          page_search_result ctx local ok.c_rhs
       | _ -> refuse "reader table admission differs"
 
     (** A refusal bypasses both table admission and pagination. *)

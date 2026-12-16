@@ -802,11 +802,121 @@ tableDispatch refuse [(blocked,bad),(done,ok)] | emptyListPattern done = do
     _ -> Left "unexpected table tail"
 tableDispatch _ _ = Left "missing table refusal alternatives"
 
+-- | Select the original paragraph at the source index returned by the page search.
+failedPageBlock :: Name -> ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String ()
+failedPageBlock refuse paragraphs index lookupBlock = do
+  arms <- envelopeCase (Primitive "GHC.Internal.List.drop" [index,paragraphs]) lookupBlock
+  case arms of
+    [(found,bad),(empty,missing)] | emptyListPattern empty -> do
+      (block,rest) <- consPattern found
+      case (unLoc block,unLoc rest) of
+        (TuplePat _ [identifier,role,request] Boxed,WildPat {}) -> do
+          key <- pageVariable identifier
+          title <- pageVariable role
+          input <- pageVariable request
+          let heading = notePresent (protocolTerm "asTitle" [title])
+              code = Branch heading (Message "layout.heading-does-not-fit") (Message "layout.line-does-not-fit")
+              range = modelTerm "Range" [Decimal "0",Primitive "Spacing.sourceEnd" [input]]
+          reply <- unguarded bad
+          expectRead "failed page paragraph" reply (Bound refuse [key,code,range])
+          fallback <- unguarded missing
+          expectRead "missing page paragraph" fallback (Primitive "GHC.Internal.Data.Either.Left" [Message "missing paragraph"])
+        _ -> Left "unexpected failed paragraph fields"
+    _ -> Left "missing failed paragraph"
+
+-- | The two failure patterns must distinguish a released table from the paragraph containing it.
+pageSearchResult :: HsLocalBinds GhcRn -> Name -> ReadTerm -> Either String Name
+pageSearchResult local refuse paragraphs = do
+  (finish,args,body) <- documentHelper local "finish"
+  arms <- case args of
+    [_,_,result] -> envelopeCase (variable result) body
+    _ -> Left "unexpected page result parameters"
+  case arms of
+    [(table,blocked),(source,missing),(ready,output)] -> do
+      item <- constructorField "GHC.Internal.Data.Either.Left" table
+      origin <- constructorField "GHC.Internal.Data.Either.Left" source
+      case (unLoc item,unLoc origin) of
+        (TuplePat _ [L _ WildPat {},found] Boxed,
+          TuplePat _ [offset,L _ ConPat {pat_con=none,pat_args=PrefixCon []}] Boxed)
+          | qualified (unWithUserRdr (unLoc none)) == "GHC.Internal.Maybe.Nothing" -> do
+              key <- constructorField "GHC.Internal.Maybe.Just" found >>= pageVariable
+              index <- pageVariable offset
+              reply <- unguarded blocked
+              let range = modelTerm "Range" [Decimal "0",Decimal "0"]
+              expectRead "failed table continuation" reply
+                (Bound refuse [key,Message "layout.table-does-not-fit",range])
+              unguarded missing >>= failedPageBlock refuse paragraphs index
+              _ <- constructorField "GHC.Internal.Data.Either.Right" ready >>= pageVariable
+              _ <- unguarded output
+              pure finish
+        _ -> Left "unexpected page failure fields"
+    _ -> Left "missing page search results"
+
+-- | Number short final lines in the same order as the original paragraphs.
+pageViolations :: HsLocalBinds GhcRn -> ReadTerm -> Either String Name
+pageViolations local paragraphs = do
+  (name,args,body) <- documentHelper local "violations"
+  case (args,applicationView (unLoc body)) of
+    ([groups],Just (make,[items]))
+      | qualified make == "Data.Set.Internal.fromList"
+      , HsDo _ ListComp statements <- stripExpression (unLoc items)
+      , [BindStmt _ pat pairs,BodyStmt _ test _ _,LastStmt _ value _ _] <- map unLoc (unLoc statements)
+      , TuplePat _ [index,L _ (TuplePat _ [block,cuts] Boxed)] Boxed <- unLoc pat
+      , TuplePat _ [L _ WildPat {},L _ WildPat {},request] Boxed <- unLoc block
+      , Just (combine,[indices,entries]) <- applicationView (unLoc pairs)
+      , qualified combine == "GHC.Internal.List.zip"
+      , ArithSeq _ Nothing (From start) <- stripExpression (unLoc indices)
+      , ExprWithTySig _ origin (HsWC [] (L _ (HsSig _ (HsOuterImplicit []) (L _ (HsTyVar _ _ native))))) <- stripExpression (unLoc start)
+      , qualified (unWithUserRdr (unLoc native)) == "GHC.Internal.Types.Int" -> do
+          expectRead "initial page source index" origin (Decimal "0")
+          expectRead "paired page sources" entries (Primitive "GHC.Internal.List.zip" [paragraphs,variable groups])
+          input <- pageVariable request
+          lines_ <- pageVariable cuts
+          source <- pageVariable index
+          expectRead "short final line" test (protocolTerm "shortFinal" [input,lines_])
+          expectRead "short paragraph index" value source
+          pure name
+    _ -> Left "unexpected short paragraph selection"
+
+-- | Retry only for short paragraphs and replace a natural solution only if every count is preserved.
+pageRetry :: Name -> Name -> ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String ()
+pageRetry search violations natural short result = case stripExpression (unLoc result) of
+  HsIf _ guard keep retry -> do
+    expectRead "short page set" guard (noteSet "null" [short])
+    expectRead "natural page choice" keep (readPure natural)
+    case readerStatements retry of
+      [step,LastStmt _ output _ _] -> do
+        bought <- pageBind step (Bound search [short])
+        let counts xs = baseTerm "map" [Primitive "GHC.Internal.Data.Foldable.length" [],xs]
+            passes = noteSet "null" [Bound violations [bought]]
+            replace = pageBoth (pageEq (counts bought) (counts natural)) passes
+        expectRead "page retry selection" output (readPure (Branch replace bought natural))
+      _ -> Left "missing page retry"
+  _ -> Left "missing natural page choice"
+
+-- | Recover both calls to the same page search with the reachable document bindings.
+pageChoice :: HsLocalBinds GhcRn -> (Name,Name,Name,Name) -> Either String ()
+pageChoice local (grid,blocks,pictures,tables) = do
+  violations <- pageViolations local (variable blocks)
+  (_,args,body) <- documentHelper local "chosen"
+  case (args,readerStatements body) of
+    ([registrations],[entry,step,flag,LastStmt _ result _ _]) -> do
+      (search,params,call) <- pageLocal entry "search"
+      unless (null params) (Left "unexpected page search parameters")
+      expectRead "page search inputs" call (protocolTerm "pageSearch"
+        (map variable [grid,blocks,pictures,registrations,tables]))
+      natural <- pageBind step (Bound search [noteSet "empty" []])
+      (short,fields,check) <- pageLocal flag "short"
+      unless (null fields) (Left "unexpected short paragraph parameters")
+      expectRead "natural page violations" check (Bound violations [natural])
+      pageRetry search violations natural (variable short) result
+    _ -> Left "unexpected page search choice"
+
 -- | The end of the loop restores reports only after both admission checks have passed.
 noteGroups :: HsLocalBinds GhcRn -> ReadTerm -> Name -> ReadTerm -> ReadTerm -> ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String ()
 noteGroups local grid refuse paragraphs requestedTables blocks reports body = case stripExpression (unLoc body) of
   HsLet _ bindings dispatch -> do
-    (finish,_,_) <- documentHelper local "finish"
+    finish <- pageSearchResult local refuse paragraphs
     (choose,_,_) <- documentHelper local "chosen"
     (sorted,args,order) <- documentHelper bindings "byTarget"
     unless (null args) (Left "unexpected note ordering arguments")
@@ -899,6 +1009,7 @@ picturePriority group = do
     ([compose,grid,_,blocks,pictures,notes,tables],HsLet _ local result) -> do
         headingColumns group
         noteCapacity group
+        pageChoice local (grid,blocks,pictures,tables)
         next <- pageAdmission local compose grid blocks notes tables
         let field key = protocolTerm key [variable grid]
             minus = numberTerm "-" [field "columnLines",Decimal "1"]
