@@ -767,13 +767,47 @@ noteDispatch refuse [(blocked,bad),(done,ok)] | emptyListPattern done = do
     _ -> Left "missing first note failure"
 noteDispatch _ _ = Left "unexpected note failure alternatives"
 
+-- | Test all row depths and keep the caption, header and first data row together.
+tableRestriction :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> Either String ReadTerm
+tableRestriction local grid titles = do
+  (name,args,body) <- documentHelper local "invalidTable"
+  case args of
+    [item] -> do
+      let field key = protocolTerm key [variable item]
+          onTitle = noteSet "member" [field "tableTarget",titles]
+          wide = comparisonTerm ">" [field "tableWidth",protocolTerm "pageMeasure" [grid]]
+          depth = protocolTerm "columnDepth" [grid]
+          rows = field "tableRows"
+          deep = Primitive "GHC.Internal.Data.Foldable.any" [RightOperand "GHC.Internal.Classes.>" depth,rows]
+          first = Primitive "GHC.Internal.Data.Foldable.sum" [Primitive "GHC.Internal.List.take" [Decimal "1",rows]]
+          group = pagePlus (pagePlus (field "tableCaption") (field "tableHeader")) first
+          blocked = comparisonTerm ">" [group,depth]
+          eitherTest a b = comparisonTerm "||" [a,b]
+      expectRead "table bounds" body (eitherTest onTitle (eitherTest wide (eitherTest deep blocked)))
+      pure (variable name)
+    _ -> Left "missing table parameter"
+
+-- | A rejected table keeps its own identifier and the empty range at the start.
+tableDispatch :: Name -> [EnvelopeArm] -> Either String (LHsExpr GhcRn)
+tableDispatch refuse [(blocked,bad),(done,ok)] | emptyListPattern done = do
+  (first,tailPat) <- consPattern blocked
+  case unLoc tailPat of
+    WildPat {} -> do
+      item <- pageVariable first
+      reply <- unguarded bad
+      let range = modelTerm "Range" [Decimal "0",Decimal "0"]
+      expectRead "first invalid table" reply
+        (Bound refuse [protocolTerm "tableId" [item],Message "layout.table-does-not-fit",range])
+      unguarded ok
+    _ -> Left "unexpected table tail"
+tableDispatch _ _ = Left "missing table refusal alternatives"
+
 -- | The end of the loop restores reports only after both admission checks have passed.
 noteGroups :: HsLocalBinds GhcRn -> ReadTerm -> Name -> ReadTerm -> ReadTerm -> ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String ()
 noteGroups local grid refuse paragraphs requestedTables blocks reports body = case stripExpression (unLoc body) of
   HsLet _ bindings dispatch -> do
     (finish,_,_) <- documentHelper local "finish"
     (choose,_,_) <- documentHelper local "chosen"
-    (invalid,_,_) <- documentHelper local "invalidTable"
     (sorted,args,order) <- documentHelper bindings "byTarget"
     unless (null args) (Left "unexpected note ordering arguments")
     let joined = Primitive "Data.Map.Strict.Internal.fromListWith" [baseTerm "++" [],blocks]
@@ -784,10 +818,8 @@ noteGroups local grid refuse paragraphs requestedTables blocks reports body = ca
     (titleName,_,_) <- documentHelper local "titles"
     failures <- noteFailures bindings grid (variable titleName) ordered band
     tables <- envelopeCase failures dispatch >>= noteDispatch refuse
-    let clearer arms = case arms of
-          [_,(pattern_,ok)] | emptyListPattern pattern_ -> unguarded ok
-          _ -> Left "missing successful page admission"
-    ok <- envelopeCase (Primitive "GHC.Internal.List.filter" [variable invalid,requestedTables]) tables >>= clearer
+    invalid <- tableRestriction local grid (variable titleName)
+    ok <- envelopeCase (Primitive "GHC.Internal.List.filter" [invalid,requestedTables]) tables >>= tableDispatch refuse
     let restored = Primitive "GHC.Internal.Data.Foldable.concat" [Primitive "GHC.Internal.List.reverse" [reports]]
     expectRead "notes delivered to pagination" ok (Bound finish [band,restored,Bound choose [released]])
   _ -> Left "missing registered note groups"
@@ -5590,7 +5622,7 @@ readWithin scope value
                     pure (ReadSection before)
                   Bound _ [] -> pure (ReadSection before)
                   _ -> Left "expected a section over a Boolean field"
-              Just op | qualified op `elem` ["GHC.Internal.Classes.>=","GHC.Internal.Classes.<","GHC.Internal.Classes./=","GHC.Internal.Data.Foldable.notElem"] -> do
+              Just op | qualified op `elem` ["GHC.Internal.Classes.>","GHC.Internal.Classes.>=","GHC.Internal.Classes.<","GHC.Internal.Classes./=","GHC.Internal.Data.Foldable.notElem"] -> do
                 before <- nested literal
                 after <- nested operand
                 unless (before == after) (Left "expanded block predicate differs")

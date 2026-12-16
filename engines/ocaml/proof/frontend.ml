@@ -4430,8 +4430,36 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           read ctx (branch step proceed) (note_lets bindings recur) proceed.c_rhs
       | _ -> refuse "reader note registration differs"
 
+    (** Test every indivisible row and keep the caption and header with the first row.
+        Search receives the same registrations and the full list only after all tables pass. *)
+    let table_admission ctx info env expression =
+      let item = Name "item" and grid = Name "grid" and height = Name "height" in
+      let field key = Project (type_path info "dividable",key,item) in
+      let width = Project (type_path info "page_grid","measure",grid) in
+      let rows = field "data_rows" and first = Name "first" and tables = Name "tables" in
+      let deep span = binary ">" span (Local ("column_depth",[grid])) in
+      let title = Set_call ("By_id","mem",[field "reference";Name "headings"]) in
+      let wide = binary ">" (field "width") width in
+      let later = Standard (["List";"exists"],[Closure ([height],deep height);rows]) in
+      let span = plus (plus (field "caption") (field "header")) first in
+      let group = Cases (rows,[case empty truth;case (Tag ("::",[first;Any])) (deep span)]) in
+      let invalid = Closure ([item],List.fold_right (binary "||") [title;wide;later] group) in
+      let scope,body = document_bindings ctx env ["invalid_table",invalid] expression in
+      let rejected = Local ("refuse",[field "table_id";Text "layout.table-does-not-fit";Pair (Number 0,Number 0)]) in
+      match body.exp_desc with
+      | Texp_match (select,[bad;ok],[],Total) ->
+          read ctx scope (Standard (["List";"find_opt"],[Name "invalid_table";tables])) select;
+          read_case ctx scope (case (some item) rejected) bad;
+          check (Option.is_none ok.c_guard);
+          let local = case_env ctx scope none ok in
+          (match ok.c_rhs.exp_desc with
+           | Texp_match (search,_,[],Total) ->
+               read ctx local (Local ("page_search",[grid;Name "sources";Name "registrations";tables])) search
+           | _ -> refuse "reader table search differs")
+      | _ -> refuse "reader table admission differs"
+
     (** A refusal bypasses both table admission and pagination. *)
-    let admission_calls ctx env expression =
+    let admission_calls ctx info env expression =
       let success scope key arm =
         check (Option.is_none arm.c_guard);
         case_env ctx scope (Tag ("Ok",[key])) arm in
@@ -4445,7 +4473,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
            | Texp_match (call,[failure;ready],[],Total) ->
                read ctx scope (Local ("register",[Set_member ("By_id","empty");empty;Name "footnotes"])) call;
                rejected scope "refusal" failure;
-               ignore (success scope (Tuple [Name "registrations";Name "band";Name "note_reports"]) ready)
+               let local = success scope (Tuple [Name "registrations";Name "band";Name "note_reports"]) ready in
+               table_admission ctx info local ready.c_rhs
            | _ -> refuse "reader note admission differs")
       | _ -> refuse "reader page preparation differs"
 
@@ -4502,7 +4531,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           read ctx env (Pair (Name "invalid",paragraphs)) guard;
           check (Option.is_none proceed.c_guard);
           let ready = case_env ctx env (Tuple [none;Tag ("::",[Any;Any])]) proceed in
-          admission_calls result ready proceed.c_rhs;
+          admission_calls result info ready proceed.c_rhs;
           read_case ctx env (case (Tuple [some item;Any]) reject) overflow;
           read_case ctx env (case (Tuple [none;Any]) missing) absent
       | _ -> refuse "reader illustration refusal differs"
@@ -4522,7 +4551,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       inspect ctx env definitions "read_table" (table_reader info);
       let layout = ["paragraph_of_json";"build_block";"paginated_response";"label_pages";"json_of_line";
                     "json_of_diagnostic";"compose_paragraph";"json_of_range";"break_inside_construct";
-                    "column_depth";"note_depth"] in
+                    "column_depth";"note_depth";"page_search"] in
       let env = bindings_for definitions layout @ reference_reader ctx info definitions env in
       block_validation ctx env definitions;
       note_capacity ctx info env definitions;

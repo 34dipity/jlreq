@@ -3472,6 +3472,30 @@
        (,#'base:letrec-values ,fields
          (app (,#'base:letrec-values (((register) ,loop)) register) ,(note-member 'doc 2) (literal ()))))))
 
+;;; A table occupies the caption, header and first data row on the first fragment.
+;;; Every data row also needs to fit an empty column on its own.
+(: table-admission (-> (Listof Any)))
+(define (table-admission)
+  (define title `(app ,#'base:hash-has-key? titles ,(note-member 'checked-table 1)))
+  (define wide `(app ,#'base:> ,(note-member 'checked-table 3) width))
+  (define deep `(,#'base:#%plain-lambda (row-height) (app ,#'base:> row-height depth)))
+  (define rows `(app ,#'base:ormap ,deep data-rows))
+  (define group
+    `(app ,#'base:+ ,(note-member 'checked-table 4) ,(note-member 'checked-table 5) (app ,#'unsafe-car data-rows)))
+  (define blocked
+    (disjunction `(app ,#'base:null? data-rows) `(app ,#'base:> ,group depth)))
+  (define invalid (disjunction title (disjunction wide (disjunction rows blocked))))
+  (define failure
+    `(app ,#'base:hasheq (literal refusal)
+          (app ,#'base:hasheq (literal block_id) ,(note-member 'rejected-table 0)
+               (literal code) (literal "layout.table-does-not-fit")
+               (literal range) (app ,#'base:list (literal 0) (literal 0)))))
+  `((() (,#'base:begin (signature (:-internal invalid-table? (measured-table -> Boolean))) (app ,#'base:values)))
+    ((invalid-table?) (,#'base:#%plain-lambda (checked-table)
+      (,#'base:let-values (((data-rows) ,(note-member 'checked-table 6))) ,invalid)))
+    (() (,#'base:begin (signature (:-internal refuse-table (measured-table -> JsonObject))) (app ,#'base:values)))
+    ((refuse-table) (,#'base:#%plain-lambda (rejected-table) ,failure))))
+
 ;;; Only the page continuation can evaluate the deferred helpers.
 ;;; The figure pass reads the original array before the first paragraph can be prepared.
 (: illustration-priority (-> Node Void))
@@ -3483,8 +3507,7 @@
     `(,@(defer 'plates '(page-cut (Listof page-row) -> (Listof page-row)) 2)
       ,@(defer 'graphic '(Integer (Pairof picture Integer) -> page-row) 2)
       ((tables) ,(note-member 'doc 4))
-      ,@(defer 'invalid-table? '(measured-table -> Boolean) 1)
-      ,@(defer 'refuse-table '(measured-table -> JsonObject) 1)))
+      ,@(table-admission)))
   (define continuation
     `(,@(defer 'body-rows '(measured-block paginated -> (Listof page-row)) 2)
       ,@(defer 'at '(page-cut -> Integer) 1)
