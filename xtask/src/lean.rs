@@ -7062,6 +7062,52 @@ mod tests {
     }
 
     #[test]
+    fn parallel_note_areas_preserve_the_measure_clearance_and_writing_mode() {
+        let area = "crates/jlreq-core/src/region/grid/parallel/area.rs";
+        grid_rejects(&[
+            (
+                area,
+                ".grid_span(characters, InlineExtent::zero())",
+                ".grid_span(1, InlineExtent::zero())",
+            ),
+            (area, "size.block().half_rounded_up()", "size.block()"),
+            (
+                area,
+                "note_gap.unwrap_or(line_gap)",
+                "note_gap.unwrap_or(BlockExtent::zero())",
+            ),
+            (area, "self.cell >= body", "self.cell > body"),
+            (
+                area,
+                "body.checked_add(body)?",
+                "body.checked_add(InlineExtent::zero())?",
+            ),
+            (
+                area,
+                "self.line_extent.checked_add(gap)",
+                "self.line_extent.checked_sub(gap)",
+            ),
+            (
+                area,
+                "ParallelNoteEdge::Head | ParallelNoteEdge::Foot",
+                "ParallelNoteEdge::Head | ParallelNoteEdge::ForeEdge",
+            ),
+            (
+                area,
+                "self.writing_mode() != WritingMode::VerticalRl",
+                "self.writing_mode() == WritingMode::VerticalRl",
+            ),
+            (
+                MODEL,
+                "if cell < body ∧ total ≤ limit",
+                "if cell ≤ body ∧ total ≤ limit",
+            ),
+            (MODEL, "(noteCell + 1) / 2", "(noteCell + 2) / 2"),
+            (MODEL, "clearance.getD (body + body)", "clearance.getD body"),
+        ]);
+    }
+
+    #[test]
     fn vertical_parallel_notes_use_only_the_adjacent_leaf_and_preserve_every_line() {
         let lines = "crates/jlreq-core/src/region/grid/parallel.rs";
         grid_rejects(&[

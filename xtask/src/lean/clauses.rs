@@ -2190,6 +2190,20 @@ mod tests {
     }
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
+        ("4.2.7", 0, "one or two levels smaller", "the same size"),
+        (
+            "4.2.7",
+            1,
+            "注の文字サイズの整数倍にする",
+            "本文の文字サイズの整数倍にする",
+        ),
+        ("4.2.7", 0, "basically a half em", "basically a full em"),
+        (
+            "4.2.7",
+            1,
+            "基本版面の本文部分の文字サイズの2倍くらい",
+            "注の文字サイズの2倍くらい",
+        ),
         (
             "4.2.7",
             0,

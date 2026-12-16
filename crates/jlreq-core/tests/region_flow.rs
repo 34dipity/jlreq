@@ -38,6 +38,76 @@ fn parallel_line(
 }
 
 #[test]
+fn parallel_notes_keep_their_own_cell_measure_and_gaps() -> Result<(), FixtureError> {
+    use jlreq_core::{ParallelNoteArea, ParallelNoteEdge};
+
+    let inline = InlineExtent::from_units;
+    let head = ParallelNoteArea::new(ParallelNoteEdge::Head, 7, 15)?;
+    ensure_eq!(head.edge(), ParallelNoteEdge::Head);
+    ensure_eq!(head.writing_mode(), WritingMode::VerticalRl);
+    ensure_eq!(head.cell(), 7);
+    ensure_eq!(head.line_extent(), inline(105));
+    ensure_eq!(head.line_gap(), block(4));
+    ensure_eq!(head.note_gap(), block(4));
+    ensure_eq!(head.reservation(9), Some(inline(123)));
+    ensure!(!head.uses_spread());
+    ensure!(head.by_spread()?.uses_spread());
+    let compact = head.with_clearance(inline(3))?.with_gaps(block(2), None)?;
+    ensure_eq!(compact.reservation(9), Some(inline(108)));
+    ensure_eq!(compact.line_gap(), block(2));
+    ensure_eq!(compact.note_gap(), block(2));
+    let spaced = compact.with_gaps(block(1), Some(block(5)))?;
+    ensure_eq!(spaced.line_gap(), block(1));
+    ensure_eq!(spaced.note_gap(), block(5));
+    let foot = ParallelNoteArea::new(ParallelNoteEdge::Foot, 8, 25)?;
+    ensure_eq!(foot.line_gap(), block(4));
+    ensure!(foot.by_spread()?.uses_spread());
+    for edge in [ParallelNoteEdge::Right, ParallelNoteEdge::ForeEdge] {
+        let side = ParallelNoteArea::new(edge, 6, 20)?;
+        ensure_eq!(side.writing_mode(), WritingMode::HorizontalTb);
+        ensure!(side.by_spread().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn parallel_notes_reject_impossible_sizes_without_limiting_short_measures()
+-> Result<(), FixtureError> {
+    use jlreq_core::{ParallelNoteArea, ParallelNoteEdge::Right};
+
+    let inline = InlineExtent::from_units;
+    let one = ParallelNoteArea::new(Right, 2, 1)?;
+    ensure_eq!(one.reservation(1), None);
+    ensure_eq!(one.reservation(2), None);
+    ensure_eq!(one.reservation(3), Some(inline(8)));
+    ensure_eq!(one.reservation(i32::MAX), None);
+    ensure_eq!(
+        one.with_clearance(inline(0))?.reservation(i32::MAX),
+        Some(inline(2))
+    );
+    let full = ParallelNoteArea::new(Right, 1, i32::MAX)?;
+    ensure_eq!(full.reservation(2), None);
+    ensure_eq!(
+        full.with_clearance(inline(0))?.reservation(2),
+        Some(inline(i32::MAX))
+    );
+    for invalid in [
+        ParallelNoteArea::new(Right, 0, 5),
+        ParallelNoteArea::new(Right, 2, 0),
+        ParallelNoteArea::new(Right, 2, i32::MAX),
+        one.with_clearance(inline(-1)),
+        one.with_gaps(block(-1), None),
+        one.with_gaps(block(1), Some(block(-1))),
+    ] {
+        ensure_eq!(
+            refused(invalid, "parallel note area")?.code(),
+            InputErrorCode::InvalidSize
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn parallel_notes_can_move_to_the_preceding_leaf_of_a_vertical_spread() -> Result<(), FixtureError>
 {
     let at = jlreq_core::BlockOffset::from_units;
