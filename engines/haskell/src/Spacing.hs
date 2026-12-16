@@ -85,6 +85,18 @@ naturalGap req a next
 sourceEnd :: Request -> Int
 sourceEnd req = foldl (\_ c -> rangeEnd (clusterRange c)) 0 (shapedClusters (requestText req))
 
+expansionClass :: Style -> Atom -> Int
+expansionClass st a
+  | level == "very-strict" = n
+  | n == 9 && atomText a == "々" &&
+    (level == "very-loose" || setting st "kinsoku.iteration_mark_at_line_head" /= "prohibited") = 19
+  | n == 10 = 16
+  | n == 11 = if atomText a < "゠" then 15 else 16
+  | otherwise = n
+  where
+    n = atomClass a
+    level = setting st "kinsoku.level"
+
 spacing :: Request -> Atom -> Maybe Atom -> Gap
 spacing req a next
   | lineTabAtom req a || maybe False (lineTabAtom req) next = solid em
@@ -114,7 +126,9 @@ spacing req a next
     floorAmount = case Text.splitOn "-" (Text.takeWhile (/=' ') token) of
       [_,f] -> parts em (fraction f)
       _ -> natural
-    expansionToken = cell 6 ca cb
+    left = expansionClass st a
+    right = maybe 31 (expansionClass st) next
+    expansionToken = cell 6 left right
     blocked = cb == 31 || maybe False (\b -> ca == 8 && cb == 8 && sameKind st a b || ca == 27 && cb == 13 && quantityOrNumeral a) next
     expansion
       | blocked = 0
@@ -130,7 +144,7 @@ spacing req a next
       | expansionToken == "1/4-1/2 stage 2" = max 0 (parts em maxParts - natural)
       | otherwise = 2147483647
     maxParts
-      | (ca,cb) `elem` [(19,27),(27,19)] = case setting st "adjustment.japanese_latin_expansion_ceiling" of "third-em" -> 240; "rigid" -> 180; _ -> 360
+      | (left,right) `elem` [(19,27),(27,19)] = case setting st "adjustment.japanese_latin_expansion_ceiling" of "third-em" -> 240; "rigid" -> 180; _ -> 360
       | otherwise = 360
 
 reduceGaps :: Style -> Unit -> [Gap] -> [Unit]

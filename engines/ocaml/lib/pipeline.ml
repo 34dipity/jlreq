@@ -1378,14 +1378,26 @@ let expansion_is_withdrawn (style : Style.t) ~(before : int) ~(after : int)
     || is_european_numeral before_scalar
   else false
 
+let expansion_class (style : Style.t) (klass : int) (scalar : int option) : int =
+  match (Style.kinsoku_level style, klass, scalar) with
+  | "very-strict", _, _ -> klass
+  | level, 9, Some code
+    when code = iteration_mark
+         && (level = "very-loose" || Style.iteration_mark_at_line_head style <> "prohibited") ->
+    Spec.ideograph
+  | _, 10, _ -> 16
+  | _, 11, Some code when Spec.is_hiragana code -> 15
+  | _, 11, _ -> 16
+  | _ -> klass
+
 let append_table_expansion_site (paragraph : Paragraph.t) (style : Style.t) (ordinal : int)
     (boundary : int) sites : unit =
   match (cluster_at paragraph ordinal, cluster_at paragraph (ordinal + 1)) with
   | Some before_cluster, Some after_cluster -> (
-    let before = class_of_cluster paragraph style ordinal in
-    let after = class_of_cluster paragraph style (ordinal + 1) in
     let before_scalar = single_scalar paragraph before_cluster in
     let after_scalar = single_scalar paragraph after_cluster in
+    let before = expansion_class style (class_of_cluster paragraph style ordinal) before_scalar in
+    let after = expansion_class style (class_of_cluster paragraph style (ordinal + 1)) after_scalar in
     if expansion_is_withdrawn style ~before ~after ~before_cluster ~before_scalar ~after_scalar
     then ()
     else

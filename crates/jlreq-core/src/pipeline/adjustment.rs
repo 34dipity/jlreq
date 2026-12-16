@@ -56,6 +56,31 @@ pub(super) use expansion_window::{ExpansionWindow, ObservedMarker, TabAnchor};
 #[cfg(jlreq_lean_vectors)]
 mod lean_vectors;
 
+fn expansion_class(style: &Style, class: u8, character: Option<char>) -> u8 {
+    use crate::style::{IterationMarkAtLineHead, KinsokuLevel};
+
+    match (style.kinsoku_level(), class) {
+        (KinsokuLevel::VeryStrict, _) => class,
+        (level, crate::spec::ITERATION_MARK)
+            if character == Some('々')
+                && (level == KinsokuLevel::VeryLoose
+                    || style.iteration_mark_at_line_head()
+                        != IterationMarkAtLineHead::Prohibited) =>
+        {
+            crate::spec::IDEOGRAPH
+        },
+        (_, crate::spec::PROLONGED_SOUND_MARK) => 16,
+        (_, crate::spec::SMALL_KANA) => {
+            if character.is_some_and(crate::spec::is_hiragana) {
+                15
+            } else {
+                16
+            }
+        },
+        _ => class,
+    }
+}
+
 pub(super) fn boundary_expansion_site(
     paragraph: &Paragraph,
     style: &Style,
@@ -82,10 +107,18 @@ pub(super) fn boundary_expansion_site(
         return ExpansionSite::None;
     }
 
-    let before_class = class_of_cluster_with_style(paragraph, style, before);
-    let after_class = class_of_cluster_with_style(paragraph, style, after);
     let before_character = single_cluster_character(paragraph, cluster);
     let after_character = single_cluster_character(paragraph, after_cluster);
+    let before_class = expansion_class(
+        style,
+        class_of_cluster_with_style(paragraph, style, before),
+        before_character,
+    );
+    let after_class = expansion_class(
+        style,
+        class_of_cluster_with_style(paragraph, style, after),
+        after_character,
+    );
     if before_class == 8
         && after_class == 8
         && cl_08_same_kind(style, before_character, after_character)

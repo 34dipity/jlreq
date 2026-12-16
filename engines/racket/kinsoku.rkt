@@ -47,6 +47,7 @@
          kinsoku-level
          european-numeral?
          quantity-or-numeral?
+         expansion-class
          reclassified
          inseparable-kind
          single-key)
@@ -127,7 +128,7 @@
 ;;; At every level but `very-strict`, U+3005 that is an iteration mark (cl-09) on the line is asked as an ideograph (cl-19) wherever `kinsoku.iteration_mark_at_line_head` does not answer `prohibited`, under either answer to `kinsoku.relaxation_mechanism`.
 ;;; §C.2 note 1 reaches the occurrences the §C.3 entry it restates reaches, and that entry names the iteration mark of cl-09 (`docs/decisions/line-break-relaxation-reach.md`), so a 々 a construct has given the class of a reference mark or of an ornamented or ruby character complex keeps that class.
 ;;; Under `reclassify` a prolonged sound mark (cl-10) is asked as katakana (cl-16), and a small kana (cl-11) as hiragana (cl-15) or katakana (cl-16) by its own script; under `matrix` both keep their class, and the level relaxes the boundaries beside them instead.
-;;; The change is Table 2's alone, because every other table is read at the class the character has.
+;;; Table 6 uses the permission test in `expansion-class` under either mechanism.
 (: reclassified (-> paragraph Style item Integer Integer))
 (define (reclassified para style one value)
   (cond
@@ -243,11 +244,23 @@
   (let ([found (item-structure one)])
     (formula-context? found)))
 
-;;; Whether a line may end between these two occurrences: Table 2 and the §C.2 notes that qualify a cell, asked at the class `reclassified` gives each character, and failing that §C.3's level, which never reaches the six common prohibitions.
-;;;
-;;; §B.2 notes 14 through 16 name the reclassification and Appendix C is where it is observable.
-;;; Tables 1, 3, 4 and 5 state the same cell for cl-09, cl-10 and cl-11 as for cl-19, cl-16 and cl-15 at every coordinate a line without a warichu bracket can reach, and Table 6 states a different one at eight — and the reference engines answer Table 6 at the class the character *has*, not the class §C.3 let it start a line as.
-;;; So the change of class is Table 2's, which is the table the three notes are about: the mark may begin a line, and what may then stand before it is what may stand before a katakana.
+(: expansion-class (-> paragraph Style item Integer))
+(define (expansion-class para style one)
+  (define value (item-class one))
+  (define level (kinsoku-level style))
+  (cond
+    [(= level 4) value]
+    [(and (= value 9)
+          (eqv? (single-key para one) ideographic-iteration-mark)
+          (or (= level 1) (iteration-mark-may-lead? style)))
+     19]
+    [(= value 10) 16]
+    [(= value 11)
+     (define key (single-key para one))
+     (if (and key (equal? (script-of key) "Hiragana")) 15 16)]
+    [else value]))
+
+;;; Apply the common prohibitions before testing the alternatives in Appendix C.
 (: breakable? (-> paragraph Style item item Boolean))
 (define (breakable? para style before after)
   (define before-class (reclassified para style before (item-class before)))

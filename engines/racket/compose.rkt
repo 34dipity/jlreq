@@ -1364,11 +1364,13 @@
       (define before (trailing-edge (vector-ref items (+ first (sub1 index)))))
       (define after (vector-ref items (+ first index)))
       (define em (boundary-em (vector-ref raw-gap-terms index) before after))
-      (define found (expansion-of (item-class before) (item-class after) em))
+      (define before-class (expansion-class para style before))
+      (define after-class (expansion-class para style after))
+      (define found (expansion-of before-class after-class em))
       (define ceiling
         (table-five-withholds-expansion
          style em
-         (latin-ceiling style (item-class before) (item-class after) em found)))
+         (latin-ceiling style before-class after-class em found)))
       (cond
         [(or (line-sign? para before) (line-sign? para after)) '()]
         [(or (collapsed-here? items first count index) (after-head-space? items first count index))
@@ -1383,7 +1385,7 @@
               (equal? (inseparable-kind style (single-key para before))
                       (inseparable-kind style (single-key para after))))
          '()]
-        [(and (not ceiling) (latin-coordinate? (item-class before) (item-class after))) '()]
+        [(and (not ceiling) (latin-coordinate? before-class after-class)) '()]
         [(and (= (item-class before) 27)
               (= (item-class after) 27)
               (answer-is? style "adjustment.expansion_order" "implementation"))
