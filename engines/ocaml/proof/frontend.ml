@@ -1326,7 +1326,9 @@ module Reader = struct
       | With_line of Uid.t * form
       | Line_failure of string
       | Variant of Path.t * string * form
-      | Measured_call of string * form * form
+      | Measured_call of string * form * form list
+      | Open_model of form
+      | Field_failure of string
       | Comparison of form * form * bool option ref
       | Page_axes of string * string * bool option ref
       | Label_edge of Path.t * string
@@ -1512,10 +1514,13 @@ module Reader = struct
           check (tag.cstr_name = name);
           result_type kind tag.cstr_res;
           visit item arg
-      | Measured_call (key,document,input),Texp_apply (callee,[Labelled "document",Arg flag;Nolabel,Arg item]) ->
+      | Measured_call (key,document,inputs),Texp_apply (callee,(Labelled "document",Arg flag) :: args) ->
           same env key callee;
           visit document flag;
-          visit input item
+          fields inputs (positional args)
+      | Open_model body,Texp_struct_item ({str_desc=Tstr_open {open_expr={mod_desc=Tmod_ident (path,_);_};_};_},inner)
+        when resolved path ["Jlreq";"Model"] -> visit body inner
+      | Field_failure key,_ -> diagnostic (List.assoc "fail" env) "%s" [List.assoc key env] actual
       | With_line (uid,item),Texp_try (body,[handler],[]) ->
           visit item body;
           let reason = exception_arg uid handler in
@@ -2739,7 +2744,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let bindings = ["kind",guard invalid (field "kind");"reason",reason;"heading",guard (Name "reason") role;
                       "id",id;"fields",fields;"request",record] in
       let request = Name "request" and heading = Name "heading" and length = Name "length" in
-      let checked = With_line (local_invalid info,Measured_call ("measured_fields",truth,request)) in
+      let checked = With_line (local_invalid info,Measured_call ("measured_fields",truth,[request])) in
       let size = string_length (Local ("string_field",[Text "request";request;Text "source"])) in
       let blank = both (eq length (Number 0)) (Local ("is_endnote",[heading])) in
       let test = when_ blank (Line_failure "line %d: invalid endnote") in
@@ -2795,6 +2800,77 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
               read ctx local (Local ("document_response",[field "number";field "body"])) yes
           | _ -> refuse "reader document dispatch differs")
       | _ -> refuse "reader answer differs"
+
+    (** Compare the numeric continuation interval only after checking the byte bounds. *)
+    let boundary_reader ctx decoding =
+      let source = Name "source" and byte = Name "byte" and at = Name "offset" in
+      let size = string_length source in
+      let outside = binary "||" (less at (Number 0)) (binary ">" at size) in
+      let read = Standard (["String";"unsafe_get"],[source;at]) in
+      let leader = binary "||" (less byte (Number 128)) (binary ">=" byte (Number 192)) in
+      let inside = Let ("byte",Standard (["Char";"code"],[read]),leader) in
+      let result = choose outside falsehood (choose (eq at size) truth inside) in
+      inspect ctx [] decoding "is_boundary" (Closure ([source;at],result))
+
+    (** Resolve the running offset, each projection and the complete source check. *)
+    let cluster_coverage =
+      let model = Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Model") in
+      let projection key = Project (Path.Pdot (model,"cluster"),key,Name "cluster") in
+      let source = Name "source" and expected = Name "expected" and item = Name "item" in
+      let first = projection "first" and last = projection "last" in
+      let edge = Exposed (exported utf8 "is_boundary",[source;last]) in
+      let small key = binary "<=" (Project (size_path,key,Name "size")) (Number 0) in
+      let disjoin = binary "||" in
+      let size = Closure ([Name "size"],disjoin (small "inline") (small "block")) in
+      let invalid = Options (falsehood,size,projection "size_override") in
+      let reject = disjoin (binary "<>" first expected) (disjoin (binary "<=" last expected)
+          (disjoin (Standard (["not"],[edge])) invalid)) in
+      let check = page_failure reject "invalid measured range" >> last in
+      let read = Let ("cluster",Local ("cluster_of_json",[item]),check) in
+      let step = Closure ([expected;item],Open_model read) in
+      let entries = Local ("array_field",[Text "request";Name "body";Text "clusters"]) in
+      let total = Standard (["List";"fold_left"],[Name "next";Number 0;entries]) in
+      let complete = page_failure (binary "<>" (Name "last") (string_length source)) "incomplete coverage" in
+      Let ("next",step,Let ("last",total,complete))
+
+    (** The paragraph and document call the same coverage check with the actual source and fields. *)
+    let measured_reader ctx info definitions =
+      let modules = List.filter_map (fun item -> match item.str_desc with
+        | Tstr_module {mb_id=Some id;_} when Ident.name id = "Expected" -> Some id
+        | _ -> None) (implementation info).str_items in
+      let expected = match modules with [id] -> id | _ -> refuse "reader Expected identity differs" in
+      let names = ["measured_field";"fail";"closed";"string_field";"required";"frame_of_string";
+                   "array_field";"cluster_of_json";"optional_fields"] in
+      let env = ("Expected",expected) :: bindings_for definitions names in
+      let body = Name "body" and size = Name "size" and key = Name "key" in
+      let field message expr = Local ("field",[Text message;Closure ([unit],expr)]) in
+      let keys = ["source";"size";"frame";"clusters";"line_extent";"breaks";"constructs";"tab_stops";
+                  "first_line_indent";"alignment";"widow_minimum_clusters";"writing_mode";"style"] in
+      let closed = field "unexpected request field" (object_keys "request" body keys) in
+      let get reader key = Local (reader,[Text "request";body;Text key]) in
+      let source = field "request source must be a string" (get "string_field" "source") in
+      let empty = Standard (["Option";"is_none"],[member "object_value" [size]]) in
+      let shape = page_failure empty "expected a size" >> (object_keys "size" size ["inline";"block"] >> size) in
+      let dimensions = field "invalid request size" (Let ("size",get "required" "size",shape)) in
+      let value = Name "value" and reason = Name "reason" in
+      let valid = Options (falsehood,Set_member ("Expected","positive"),member "member" [key;value]) in
+      let unit_check = Closure ([value;key;reason],when_ (Standard (["not"],[valid])) (Field_failure "reason")) in
+      let positive input name message = Local ("positive",[input;Text name;Text message]) in
+      let frame = Local ("frame_of_string",[Text "request";get "string_field" "frame"]) in
+      let actions = [positive size "inline" "invalid size inline";positive size "block" "invalid size block";
+                     field "invalid request frame" (Standard (["ignore"],[frame]));
+                     field "invalid request clusters" cluster_coverage;
+                     positive body "line_extent" "invalid line_extent"] in
+      let finish = Measured_call ("optional_fields",Name "document",[Name "source";body]) in
+      let values = note_lets ["source",source;"size",dimensions;"positive",unit_check]
+          (List.fold_right ( >> ) actions finish) in
+      let fields = Let ("field",Name "measured_field",closed >> values) in
+      let binding = named_binding definitions "measured_fields" in
+      match binding.vb_expr.exp_desc with
+      | Texp_function ([{fp_arg_label=Labelled "document";fp_kind=Tparam_pat document;_};input],Tfunction_body actual) ->
+          let scope = bind ctx env (Name "document") document in
+          read ctx (parameters ctx scope [body] [input]) fields actual
+      | _ -> refuse "reader measured fields differ"
 
     (** Resolve each binding before reading the next field, including both measure alternatives. *)
     let document_inputs ctx info definitions =
@@ -2928,9 +3004,11 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let leading,separator = object_rows { ctx with datum } expected sets part in
       let label = read_partition ctx expected bad in
       let unequal = symbol_bound ctx decoding in
+      boundary_reader ctx decoding;
       let bindings = native_bindings protocol_info in
       let axes = requested_page { ctx with datum } protocol_info bindings in
       document_inputs { ctx with datum } protocol_info bindings;
+      measured_reader { ctx with datum } protocol_info bindings;
       let literals = ["protocol","jlreq.conformance/1"; "document_protocol","jlreq.conformance/2";
                       "spec","jlreq-2020-08-11+unicode-17.0.0"] in
       let env = bindings_for bindings ("fail" :: "page_geometry" :: List.map fst literals) in

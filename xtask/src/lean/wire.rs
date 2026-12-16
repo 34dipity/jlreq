@@ -98,6 +98,14 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn request_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("haskell_boundary", "validate_input_clusters"),
+        ("racket_boundary", "validate_input_clusters"),
+        ("ocaml_boundary", "validate_input_clusters"),
+        ("rust_spans", "validate_input_clusters"),
+        ("haskell_spans", "validate_input_clusters"),
+        ("folded_spans", "validate_input_clusters"),
+        ("source_coverage", "validate_input_clusters"),
+        ("covered_end", "validate_input_clusters"),
         ("input_indent", "endnote_input"),
         ("input_span", "block_heading"),
         ("input_role", "paragraph_block"),
@@ -4470,10 +4478,69 @@ fn one_char(value: Option<&Value>, name: &str) -> Result<char, ValidationError> 
     }
 }"#;
 
+const SOURCE_RANGES: &str = r"def haskellScalarBytes (c : Char) : Nat :=
+  let code := c.toNat
+  if code < 128 then 1 else if code < 2048 then 2 else if code < 65536 then 3 else 4
+
+def haskellEdges (chars : List Char) : List Nat :=
+  (chars.map haskellScalarBytes).scanl (· + ·) 0
+
+def rustBoundary (source : String) (offset : Nat) : Bool :=
+  (String.Pos.Raw.mk offset).isValid source
+
+def racketBoundary (source : String) (offset : Nat) : Bool :=
+  decide (offset ≤ source.utf8ByteSize) && (source.toByteArray.extract 0 offset).validateUTF8
+
+def ocamlLeader (byte : UInt8) : Bool :=
+  decide (byte < 128 ∨ byte ≥ 192)
+
+def ocamlBoundary (source : String) (offset : Nat) : Bool :=
+  if offset > source.utf8ByteSize then false
+  else if offset = source.utf8ByteSize then true
+  else if h : String.Pos.Raw.mk offset < source.rawEndPos then
+    ocamlLeader (source.getUTF8Byte ⟨offset⟩ h)
+  else false
+
+def rustSpans (source : String) : Nat → List (Nat × Nat) → Bool
+  | cursor, [] => cursor == source.utf8ByteSize
+  | cursor, (a,b) :: rest =>
+    if a ≥ b then false
+    else if a START cursor || b > source.utf8ByteSize then false
+    else if !rustBoundary source a || !rustBoundary source b then false
+    else rustSpans source b rest
+
+def haskellSpans (chars : List Char) (cursor : Nat) (spans : List (Nat × Nat)) : Bool :=
+  let ends := cursor :: spans.map Prod.snd
+  let checks := ends.zipWith (fun previous pair =>
+    previous == pair.1 && pair.1 < pair.2 && (haskellEdges chars).contains pair.2) spans
+  checks.all id &&
+    cursor + (spans.map (fun pair => pair.2 - pair.1)).sum == (chars.map haskellScalarBytes).sum
+
+def foldedSpans (boundary : Nat → Bool) : Nat → List (Nat × Nat) → Option Nat
+  | cursor, [] => some cursor
+  | cursor, (a,b) :: rest =>
+    if cursor == a && cursor < b && boundary b then foldedSpans boundary b rest else none
+
+def sourceCoverage (reader : SavedReader) (chars : List Char) (spans : List (Nat × Nat)) : Bool :=
+  let source := String.ofList chars
+  match reader with
+  | .spec => clusterCoverage (haskellEdges chars) source.utf8ByteSize 0 spans
+  | .rust => rustSpans source 0 spans
+  | .haskell => haskellSpans chars 0 spans
+  | .ocaml => foldedSpans (ocamlBoundary source) 0 spans == some source.utf8ByteSize
+  | .racket => foldedSpans (racketBoundary source) 0 spans == some source.utf8ByteSize
+
+def coveredEnd (cursor : Nat) (spans : List (Nat × Nat)) : Nat :=
+  spans.foldl (fun _ pair => pair.2) cursor";
+
 fn measured_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     for (gate, test) in [("<=", "≤"), ("<", "<")] {
-        if primitives(production, &MEASURED.replace("POSITIVE", gate)).is_ok() {
-            return model.check(&UNITS.replace("POSITIVE", test));
+        let fields = MEASURED.replace("POSITIVE", gate);
+        for start in ["!=", "=="] {
+            if primitives(production, &fields.replace("START", start)).is_ok() {
+                model.check(&SOURCE_RANGES.replace("START", start))?;
+                return model.check(&UNITS.replace("POSITIVE", test));
+            }
         }
     }
     Err(Error::Unsupported("measured request fields"))
@@ -4709,7 +4776,7 @@ fn validate_input_clusters(
             "cluster",
         )?;
         let (start, end) = range(required(cluster, "range")?, "cluster range")?;
-        if start != expected_start || end > source.len() {
+        if start START expected_start || end > source.len() {
             return Err("cluster ranges must cover the source exactly in order".into());
         }
         if !source.is_char_boundary(start) || !source.is_char_boundary(end) {

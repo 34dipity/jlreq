@@ -5,7 +5,8 @@
 
 (require (only-in '#%kernel [exn:fail kernel-failure] [apply kernel-apply])
          racket/match racket/list (only-in '#%paramz break-enabled-key parameterization-key extend-parameterization) (prefix-in base: racket/base)
-         (only-in racket/unsafe/ops unsafe-fx- unsafe-fx+ unsafe-fx= unsafe-string-length unsafe-bytes-length unsafe-vector-length unsafe-struct-ref unsafe-car unsafe-cdr)
+         (only-in racket/unsafe/ops unsafe-fx- unsafe-fx+ unsafe-fx= unsafe-string-length unsafe-bytes-length unsafe-vector-length unsafe-struct-ref unsafe-car unsafe-cdr
+                  unsafe-fx< unsafe-fxmax unsafe-fx* unsafe-vector-set! unsafe-vector-ref unsafe-vector*-length unsafe-vector*-ref)
          "frontend.rkt")
 
 (define main-path "engines/racket/main.rkt")
@@ -1399,6 +1400,110 @@
   (block-field "invalid block text"
                `(,#'base:let-values (((inner) ,(block-property 'body 'text 'want-object))) ,reject-override inner)))
 
+;;; Follow the vector expansion from the request array through every parsed cluster.
+(: cluster-vector-fill (-> Any))
+(define (cluster-vector-fill)
+  (define available `(app ,#'unsafe-fxmax (literal 4) (app ,#'unsafe-fx* (literal 2) capacity)))
+  (define grow
+    `(,#'base:let-values ()
+      (,#'base:let-values (((more) ,available))
+       (,#'base:let-values (((larger) (app ,#'base:make-vector more value)))
+        (app ,#'base:vector-copy! larger (literal 0) data)
+        (,#'base:set! capacity more) (,#'base:set! data larger)))))
+  (define insert `(,#'base:let-values () (app ,#'unsafe-vector-set! data used value)))
+  (define parse '(app (local parse-cluster) index one limit))
+  (define put
+    `(,#'base:let-values (((value) (,#'base:let-values () ,parse)))
+      (,#'base:if (app ,#'unsafe-fx= used capacity) ,grow ,insert)
+      (,#'base:set! used (app ,#'unsafe-fx+ used (literal 1)))))
+  (define none `(app ,#'base:values))
+  (define action `(,#'base:let-values () (,#'base:let-values () ,put) ,none))
+  (define step `(,#'base:let-values ((() ,action)) ,none))
+  (define recur `(app fill rest (app ,#'base:+ position (literal 1))))
+  (define ready `(,#'base:begin ,(conjunction loop-ready '(literal #t)) (literal #t)))
+  (define advance
+    `(,#'base:let-values ()
+      (,#'base:let-values ((() ,step)) (,#'base:if ,(loop-next #t) ,recur ,none))))
+  (define iteration
+    `(,#'base:let-values (((one) (app ,#'unsafe-car remaining)))
+      (,#'base:let-values (((rest) (app ,#'unsafe-cdr remaining)))
+       (,#'base:let-values (((index) position)) (,#'base:if ,ready ,advance ,none)))))
+  (define pending (conjunction `(app ,#'base:pair? remaining) '(literal #t)))
+  (define walk `(,#'base:#%plain-lambda (remaining position) (,#'base:if ,pending ,iteration ,none)))
+  (define array '(app (local want-array) (literal "clusters") (app (local require-field) body (literal clusters))))
+  `(,#'base:begin
+    (,#'base:let-values ()
+     (,#'base:let-values (((items) ,array))
+      (,#'base:let-values (((start) (literal 0)))
+       ,(sequence-guard 'check-list 'items) ,(sequence-guard 'check-naturals 'start)
+       (app (,#'base:letrec-values (((fill) ,walk)) fill) items start))))
+    (app ,#'base:void)))
+
+;;; A partial final vector keeps exactly the entries that the loop wrote.
+(: cluster-vector (-> Any))
+(define (cluster-vector)
+  (define (select [size : Node] [read : Node])
+    `(,#'base:if (app ,#'unsafe-fx< first (app ,size original))
+      (app ,read original first) (app ,#'base:vector-ref original first)))
+  (define initial
+    `(,#'base:let-values (((first) (literal 0)) ((original) data))
+      (,#'base:if (app ,#'base:impersonator? original)
+        ,(select #'unsafe-vector-length #'unsafe-vector-ref)
+        ,(select #'unsafe-vector*-length #'unsafe-vector*-ref))))
+  (define (typed [name : Symbol])
+    `(() (,#'base:begin (signature (:-internal ,name (Vectorof cluster))) (app ,#'base:values))))
+  (define trim
+    `(,#'base:let-values ()
+      (,#'base:letrec-values (,(typed 'new-vs) ((result) (app ,#'base:make-vector used ,initial)))
+       (app ,#'base:vector-copy! result (literal 1) data (literal 1) used) result)))
+  `(,#'base:let-values ()
+    (,#'base:let-values (((capacity) (literal 0)))
+     (,#'base:letrec-values (,(typed 'vs) ((data) (app ,#'base:vector)) ((used) (literal 0)))
+      ,(cluster-vector-fill)
+      (,#'base:if (app ,#'base:= used (app ,#'unsafe-vector-length data)) (,#'base:let-values () data) ,trim)))))
+
+;;; The incoming offset is the previous end, starting at byte zero.
+(: cluster-vector-end (-> Any))
+(define (cluster-vector-end)
+  (define adjacent `(app ,#'base:= offset ,(note-member 'item 0)))
+  (define positive `(app ,#'base:< offset last))
+  (define checks (conjunction adjacent (conjunction positive '(app (local utf8-boundary?) source last))))
+  (define test (page-unless checks "invalid measured range"))
+  (define read `(,#'base:let-values (((last) ,(note-member 'item 1))) ,test last))
+  (define step
+    `(,#'base:let-values (((updated) (,#'base:let-values () ,read))) (app ,#'base:values updated)))
+  (define recur `(app walk next (app ,#'unsafe-fx+ (literal 1) pos)))
+  (define advance
+    `(,#'base:let-values ()
+      (,#'base:let-values (((next) ,step)) (,#'base:if ,(loop-next #f) ,recur next))))
+  (define iteration
+    `(,#'base:let-values (((item) (app ,#'unsafe-vector-ref vec pos)))
+      (,#'base:if ,loop-ready ,advance offset)))
+  (define visit
+    `(,#'base:#%plain-lambda (offset pos)
+       (,#'base:let-values () (,#'base:if (app ,#'unsafe-fx< pos len) ,iteration offset))))
+  (define input
+    `(,#'base:let-values (((raw) entries)) ,(sequence-guard 'check-vector 'raw)
+      (app ,#'base:values raw (app ,#'unsafe-vector-length raw))))
+  `(,#'base:let-values (((initial) (,#'base:let-values (((seed) (literal 0))) seed)))
+    (,#'base:let-values (((vec len) ,input)) (app ,#'base:void)
+     (app (,#'base:letrec-values (((walk) ,visit)) walk) initial (literal 0)))))
+
+(: cluster-reader (-> Node Void))
+(define (cluster-reader model)
+  (define-values (_cluster _constructor _test)
+    (request-record model 'cluster #f '(start end advance size frame role) model-path))
+  (define prefix `(app ,#'base:bytes->string/utf-8 (app ,#'base:subbytes source (literal 0) offset)))
+  (check model model-path (cdr (definition model 'utf8-boundary?))
+         `(,#'base:#%plain-lambda (source offset)
+           ,(handled #'base:exn:fail? '(literal #f) prefix '(literal #t))))
+  (define full (page-unless `(app ,#'base:= end limit) "incomplete source coverage"))
+  (check model model-path (cdr (definition model 'measured-clusters))
+         `(,#'base:#%plain-lambda (body source)
+           (,#'base:let-values (((limit) (app ,#'unsafe-bytes-length source)))
+            (,#'base:letrec-values (((entries) ,(cluster-vector)) ((end) ,(cluster-vector-end)))
+             ,full entries)))))
+
 (: document-block-reader (-> Node Void))
 (define (document-block-reader model)
   (define (record [name : Symbol] [fields : (Listof Symbol)])
@@ -1526,6 +1631,7 @@
   (page-values model)
   (document-reader model)
   (document-block-reader model)
+  (cluster-reader model)
   (parallel-area-reader model)
   (define-values (_grid make-grid _grid?)
     (request-record model 'page-grid #f
@@ -1802,8 +1908,8 @@
 (define printing (path->string (collection-file-path "modbeg.rkt" "racket" "private")))
 
 ;;; Check the expanded exception handler and the thunk that always runs under it.
-(: handled (-> Any Any Any Any))
-(define (handled predicate on-error body)
+(: handled (-> Any Any Any Any * Any))
+(define (handled predicate on-error body . tail)
   (define pred (gensym 'predicate))
   (define handler (gensym 'handler))
   (define raised (gensym 'raised))
@@ -1817,7 +1923,7 @@
            (,#'base:#%plain-lambda (,error)
             (app (external ,handling select-handler/no-breaks) ,error ,mark
                  (app ,#'base:list (app ,#'base:cons ,pred ,handler))))
-           (,#'base:#%plain-lambda () (,#'base:let-values () ,body))))))
+           (,#'base:#%plain-lambda () (,#'base:let-values () ,body ,@tail))))))
 
 (: decode (-> Node Void))
 (define (decode root)

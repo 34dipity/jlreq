@@ -731,6 +731,61 @@ blockInput group = do
       expectRead "measured block" result (readPure (Triple key heading prepared))
     _ -> Left "unexpected block input"
 
+-- | Recover the four byte counts and strict scalar cutoffs in their guarded order.
+scalarWidths :: HsGroup GhcRn -> Either String ()
+scalarWidths group =
+  case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == "Protocol.utf8Width"] of
+    [[L _ Match {m_pats=parameters,m_grhss=GRHSs {grhssGRHSs=arms,grhssLocalBinds=EmptyLocalBinds _}}]]
+      | [one] <- unLoc parameters, [a,b,c,d] <- NonEmpty.toList arms -> do
+          input <- patternVariable one
+          let below upper = comparisonTerm "<" [baseTerm "ord" [variable input],Decimal upper]
+          guardWidth a (below "128") "1"
+          guardWidth b (below "2048") "2"
+          guardWidth c (below "65536") "3"
+          guardWidth d (baseTerm "otherwise" []) "4"
+    _ -> Left "unexpected scalar width cases"
+  where
+    guardWidth (L _ (GRHS _ [L _ (BodyStmt _ predicate _ _)] result)) wanted size = do
+      expectRead "scalar limit" predicate wanted
+      expectRead "scalar width" result (Decimal size)
+    guardWidth _ _ _ = Left "unexpected scalar guard"
+
+-- | Keep the ranges and scalar positions separate throughout the zip and both sums.
+clusterCoverage :: HsGroup GhcRn -> Either String ()
+clusterCoverage group = do
+  scalarWidths group
+  (args,body) <- functionBodyNamed group "Protocol.validateCoverage" 1
+  case (args,readerStatements body) of
+    ([input],[LetStmt _ local,BodyStmt _ checked _ _,LastStmt _ complete _ _]) -> do
+      helpers <- parserBindings local
+      unless (length helpers == 4) (Left "unexpected coverage definitions")
+      let get name expected = do
+            (binder,params,rhs) <- parserHelper helpers name
+            unless (null params) (Left "unexpected coverage parameters")
+            expectRead name rhs expected
+            pure (variable binder)
+          model name operand = Primitive ("Model." ++ name) [operand]
+          over f xs = baseTerm "map" [f,xs]
+          source = Primitive "Data.Text.Show.unpack" [model "shapedSource" (variable input)]
+          widths = over (recordedName "utf8Width") source
+          scan = Primitive "GHC.Internal.List.scanl" [numberTerm "+" [],Decimal "0",widths]
+          foldTerm name operand = Primitive ("GHC.Internal.Data.Foldable." ++ name) [operand]
+          guardTerm test reason = protocolTerm "ensure" [test,Message reason]
+      positions <- get "scalarBoundaries" scan
+      scalars <- get "scalarEnds" (Primitive "Data.Set.Internal.fromList" [positions])
+      covered <- get "ranges" (over (Primitive "Model.clusterRange" []) (model "shapedClusters" (variable input)))
+      ends <- get "ends" (Primitive (qualified (getName consDataCon)) [Decimal "0",over (Primitive "Model.rangeEnd" []) covered])
+      let start = model "rangeStart" (readParameter 1)
+          stop = model "rangeEnd" (readParameter 1)
+          boundary = Primitive "Data.Set.Internal.member" [stop,scalars]
+          ordered = pageBoth (pageEq (readParameter 0) start) (pageBoth (comparisonTerm "<" [start,stop]) boundary)
+          pairs = Primitive "GHC.Internal.List.zipWith" [ReadLambda 2 ordered,ends,covered]
+          extent = ReadLambda 1 (numberTerm "-" [model "rangeEnd" (readParameter 0),model "rangeStart" (readParameter 0)])
+          lengthCheck = pageEq (foldTerm "sum" (over extent covered)) (foldTerm "sum" widths)
+      expectRead "scalar coverage" checked (guardTerm (foldTerm "and" pairs) "Clusters must cover UTF-8 scalars contiguously with nonempty ranges.")
+      expectRead "complete coverage" complete (guardTerm lengthCheck "Clusters must cover the entire source.")
+    _ -> Left "unexpected cluster traversal"
+
 -- | Follow the caller's line and payload into the checks on the single complete parse.
 jsonChecks :: String -> HsGroup GhcRn -> Either String String
 jsonChecks mode group = do
@@ -738,6 +793,7 @@ jsonChecks mode group = do
   axes <- requestedPage group
   documentInputs group
   blockInput group
+  clusterCoverage group
   stringGrammar group
   rulePredicates group
   lower <- recordedParagraph group

@@ -3405,8 +3405,8 @@ mod tests {
             );
         }
         write::file(&file, source.as_bytes()).expect("restore reader");
-        let file = project.join("engines/ocaml/lib/utf8.ml");
-        let source = fs::read_to_string(&file).expect("input");
+        let utf8 = project.join("engines/ocaml/lib/utf8.ml");
+        let decoder = fs::read_to_string(&utf8).expect("input");
         for (before, after) in [
             (
                 "byte < 0x80 || byte >= 0xC0",
@@ -3417,8 +3417,8 @@ mod tests {
                 "offset >= String.length text then false",
             ),
         ] {
-            assert_eq!(source.matches(before).count(), 1, "{before}");
-            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            assert_eq!(decoder.matches(before).count(), 1, "{before}");
+            write::file(&utf8, decoder.replace(before, after).as_bytes()).expect("change input");
             assert!(
                 extract("json")
                     .expect_err("unverified cluster coverage")
@@ -3427,7 +3427,7 @@ mod tests {
                 "{after}"
             );
         }
-        write::file(&file, source.as_bytes()).expect("restore reader");
+        write::file(&utf8, decoder.as_bytes()).expect("restore reader");
         assert_eq!(extract("json").expect("restored decoder"), original);
     }
 

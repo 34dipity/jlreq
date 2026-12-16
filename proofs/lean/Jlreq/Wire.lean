@@ -9309,4 +9309,332 @@ private theorem block_error_pairs_witness :
     [invalidBlock] [[],invalidBlock] [invalidBlock,[]] [[],invalidBlock,[]]
     (by simp) (by simp) (by simp) (by rw [invalid_block_result])
 
+/-- Ranges refer to UTF-8 bytes, even when a cluster spans several scalars. -/
+def haskellScalarBytes (c : Char) : Nat :=
+  let code := c.toNat
+  if code < 128 then 1 else if code < 2048 then 2 else if code < 65536 then 3 else 4
+
+/-- GHC computes the same byte length at every transition between encoding widths. -/
+private theorem scalar_bytes (c : Char) : haskellScalarBytes c = c.utf8Size := by
+  simp only [haskellScalarBytes,Char.toNat,Char.utf8Size,UInt32.le_iff_toNat_le,UInt32.toNat_ofNatLT]
+  repeat' split
+  all_goals omega
+
+/-- Include zero and the byte position after each complete scalar. -/
+def haskellEdges (chars : List Char) : List Nat :=
+  (chars.map haskellScalarBytes).scanl (· + ·) 0
+
+/-- The running totals are precisely the lengths of all prefixes. -/
+private theorem scanned_widths (chars : List Char) (start offset : Nat) :
+    offset ∈ (chars.map haskellScalarBytes).scanl (· + ·) start ↔
+      ∃ i, offset = start + (String.ofList (chars.take i)).utf8ByteSize := by
+  induction chars generalizing start with
+  | nil => simp
+  | cons c rest ih =>
+    simp only [List.map_cons,List.scanl_cons,List.mem_cons,ih,scalar_bytes]
+    constructor
+    · rintro (h|⟨i,h⟩)
+      · exact ⟨0,by simp [h]⟩
+      · exact ⟨i + 1,by simpa [String.ofList_cons,Nat.add_assoc] using h⟩
+    · rintro ⟨_|i,h⟩
+      · exact .inl (by simpa using h)
+      · exact .inr ⟨i,by simpa [String.ofList_cons,Nat.add_assoc] using h⟩
+
+/-- The sum used at the end of the Haskell traversal counts the actual source bytes. -/
+private theorem width_sum (chars : List Char) :
+    (chars.map haskellScalarBytes).sum = (String.ofList chars).utf8ByteSize := by
+  induction chars <;> simp_all [scalar_bytes,String.ofList_cons]
+
+/-- Rust tests both endpoints using the string boundary operation. -/
+def rustBoundary (source : String) (offset : Nat) : Bool :=
+  (String.Pos.Raw.mk offset).isValid source
+
+/-- Set membership after scanning scalar widths is equivalent to a byte boundary test. -/
+theorem haskell_boundary (chars : List Char) (offset : Nat) :
+    (haskellEdges chars).contains offset = rustBoundary (String.ofList chars) offset := by
+  apply Bool.eq_iff_iff.mpr
+  simp [haskellEdges,scanned_widths,rustBoundary,String.Pos.Raw.isValid_ofList]
+
+/-- The end of a supplementary scalar belongs to the set even after an embedded NUL. -/
+private theorem haskell_boundary_witness :
+    (haskellEdges ['\x00','𠮟']).contains 5 = rustBoundary (String.ofList ['\x00','𠮟']) 5 :=
+  haskell_boundary _ _
+
+/-- Racket rejects out-of-bounds slices and prefixes that cannot be decoded. -/
+def racketBoundary (source : String) (offset : Nat) : Bool :=
+  decide (offset ≤ source.utf8ByteSize) && (source.toByteArray.extract 0 offset).validateUTF8
+
+/-- Checking the entire prefix recognizes exactly the valid positions in a decoded string. -/
+theorem racket_boundary (source : String) (offset : Nat) :
+    racketBoundary source offset = rustBoundary source offset := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [racketBoundary,rustBoundary,Bool.and_eq_true,decide_eq_true_eq,
+    ByteArray.validateUTF8_eq_true_iff,String.Pos.Raw.isValid_eq_true_iff,
+    String.Pos.Raw.isValid_iff_isValidUTF8_extract_zero,String.Pos.Raw.le_iff]
+  rfl
+
+/-- A prefix ending inside a three-byte character fails on both paths. -/
+private theorem racket_boundary_witness :
+    racketBoundary "組版" 4 = rustBoundary "組版" 4 :=
+  racket_boundary _ _
+
+/-- OCaml rejects the interval reserved for continuation bytes. -/
+def ocamlLeader (byte : UInt8) : Bool :=
+  decide (byte < 128 ∨ byte ≥ 192)
+
+/-- Only bytes below 248 can occur in the encoding of a Unicode scalar. -/
+private theorem scalar_byte_bound (c : Char) (byte : UInt8)
+    (occurs : byte ∈ String.utf8EncodeChar c) : byte.toNat < 248 := by
+  simp only [String.utf8EncodeChar] at occurs
+  repeat' split at occurs
+  all_goals simp only [List.mem_cons,List.not_mem_nil,or_false] at occurs
+  · subst byte
+    apply Nat.lt_of_le_of_lt UInt8.toNat_ofNat_le
+    omega
+  · rcases occurs with rfl | rfl <;> apply Nat.lt_of_le_of_lt UInt8.toNat_ofNat_le <;> omega
+  · rcases occurs with rfl | rfl | rfl <;> apply Nat.lt_of_le_of_lt UInt8.toNat_ofNat_le <;> omega
+  · rcases occurs with rfl | rfl | rfl | rfl <;> apply Nat.lt_of_le_of_lt UInt8.toNat_ofNat_le <;> omega
+
+/-- A decoded source cannot contain a byte in the invalid leading range. -/
+private theorem encoded_byte_bound (chars : List Char) (i : Nat) (h : i < chars.utf8Encode.size) :
+    chars.utf8Encode[i].toNat < 248 := by
+  induction chars generalizing i with
+  | nil => simp at h
+  | cons c rest ih =>
+    simp only [List.utf8Encode_cons (c := c) (l := rest)] at h ⊢
+    by_cases inside : i < [c].utf8Encode.size
+    · rw [ByteArray.getElem_append_left inside]
+      simp only [List.utf8Encode_singleton,List.getElem_toByteArray]
+      exact scalar_byte_bound _ _ (List.getElem_mem ..)
+    · rw [ByteArray.getElem_append_right (Nat.le_of_not_lt inside)]
+      exact ih _ _
+
+/-- The OCaml numeric test and the UTF-8 leading patterns agree on every possible source byte. -/
+private theorem ocaml_leader (byte : UInt8) (bound : byte.toNat < 248) :
+    ocamlLeader byte = true ↔ byte.IsUTF8FirstByte := by
+  have table : ∀ n : Fin 256, n.val < 248 →
+      (ocamlLeader (UInt8.ofNat n.val) = true ↔ (UInt8.ofNat n.val).IsUTF8FirstByte) := by
+    decide +kernel
+  simpa using table ⟨byte.toNat,byte.toNat_lt⟩ bound
+
+/-- The last position is valid without reading a byte beyond the end. -/
+def ocamlBoundary (source : String) (offset : Nat) : Bool :=
+  if offset > source.utf8ByteSize then false
+  else if offset = source.utf8ByteSize then true
+  else if h : String.Pos.Raw.mk offset < source.rawEndPos then
+    ocamlLeader (source.getUTF8Byte ⟨offset⟩ h)
+  else false
+
+/-- The OCaml reader and the string library agree even at and beyond the byte limit. -/
+theorem ocaml_boundary (source : String) (offset : Nat) :
+    ocamlBoundary source offset = rustBoundary source offset := by
+  unfold ocamlBoundary rustBoundary String.Pos.Raw.isValid
+  by_cases h : String.Pos.Raw.mk offset < source.rawEndPos
+  · have small : offset < source.utf8ByteSize := h
+    rw [ite_eq_right (by omega : ¬ offset > source.utf8ByteSize),
+      ite_eq_right (Nat.ne_of_lt small),dite_eq_left h,dite_eq_left h]
+    apply Bool.eq_iff_iff.mpr
+    rw [decide_eq_true_eq]
+    apply ocaml_leader
+    rw [String.getUTF8Byte_eq_getElem]
+    obtain ⟨chars,rfl⟩ := source.exists_eq_ofList
+    simp only [String.toByteArray_ofList]
+    exact encoded_byte_bound _ _ _
+  · rw [dite_eq_right h,dite_eq_right h]
+    have large : ¬ offset < source.utf8ByteSize := h
+    change _ = decide (String.Pos.Raw.mk offset = String.Pos.Raw.mk source.utf8ByteSize)
+    split <;> simp_all <;> omega
+
+/-- Offset one points into the two-byte scalar, where the byte equals 128. -/
+private theorem ocaml_boundary_witness : ocamlBoundary "Ā" 1 = rustBoundary "Ā" 1 :=
+  ocaml_boundary _ _
+
+/-- The Rust reader checks a positive range, its order, the source length and both endpoints. -/
+def rustSpans (source : String) : Nat → List (Nat × Nat) → Bool
+  | cursor, [] => cursor == source.utf8ByteSize
+  | cursor, (a,b) :: rest =>
+    if a ≥ b then false
+    else if a != cursor || b > source.utf8ByteSize then false
+    else if !rustBoundary source a || !rustBoundary source b then false
+    else rustSpans source b rest
+
+/-- Testing the string at each offset implements the specification over all scalar positions. -/
+theorem rust_spans (chars : List Char) (cursor : Nat) (spans : List (Nat × Nat)) :
+    rustSpans (String.ofList chars) cursor spans =
+      clusterCoverage (haskellEdges chars) (String.ofList chars).utf8ByteSize cursor spans := by
+  induction spans generalizing cursor with
+  | nil => rfl
+  | cons head tail ih =>
+    obtain ⟨a,b⟩ := head
+    rw [rustSpans,clusterCoverage,haskell_boundary,haskell_boundary,ih]
+
+/-- The second endpoint splits a supplementary character. -/
+private theorem rust_spans_witness :
+    rustSpans (String.ofList ['a','𠮟']) 0 [(0,1),(1,4)] =
+      clusterCoverage (haskellEdges ['a','𠮟']) 5 0 [(0,1),(1,4)] :=
+  rust_spans _ _ _
+
+/-- A valid boundary cannot address a byte beyond the source. -/
+private theorem boundary_limit (source : String) (pos : Nat) (ok : rustBoundary source pos = true) :
+    pos ≤ source.utf8ByteSize :=
+  (String.Pos.Raw.isValid_eq_true_iff.mp ok).le_utf8ByteSize
+
+/-- The accumulated position is already a valid boundary when the next item is read. -/
+private theorem span_step (source : String) (cursor a b : Nat) (rest : List (Nat × Nat))
+    (valid : rustBoundary source cursor = true) :
+    rustSpans source cursor ((a,b) :: rest) =
+      ((cursor == a && a < b && rustBoundary source b) && rustSpans source b rest) := by
+  rw [rustSpans]
+  by_cases eq : cursor = a
+  · subst a
+    by_cases small : cursor < b
+    · by_cases endOk : rustBoundary source b = true
+      · have bound := boundary_limit _ _ endOk
+        simp [valid,small,endOk,Nat.not_le_of_lt small,Nat.not_lt_of_ge bound]
+      · simp [valid,small,endOk]
+    · simp [small,Nat.le_of_not_lt small]
+  · simp [eq,Ne.symm eq]
+
+/-- Opening the Haskell zip supplies the preceding range end for each item. -/
+def haskellSpans (chars : List Char) (cursor : Nat) (spans : List (Nat × Nat)) : Bool :=
+  let ends := cursor :: spans.map Prod.snd
+  let checks := ends.zipWith (fun previous pair =>
+    previous == pair.1 && pair.1 < pair.2 && (haskellEdges chars).contains pair.2) spans
+  checks.all id &&
+    cursor + (spans.map (fun pair => pair.2 - pair.1)).sum == (chars.map haskellScalarBytes).sum
+
+/-- With contiguous nonempty ranges, summing their lengths is equivalent to testing the last offset. -/
+theorem haskell_spans (chars : List Char) (cursor : Nat) (spans : List (Nat × Nat))
+    (valid : rustBoundary (String.ofList chars) cursor = true) :
+    haskellSpans chars cursor spans = rustSpans (String.ofList chars) cursor spans := by
+  induction spans generalizing cursor with
+  | nil => simp [haskellSpans,rustSpans,width_sum]
+  | cons pair rest ih =>
+    obtain ⟨a,b⟩ := pair
+    rw [span_step _ _ _ _ _ valid]
+    simp only [haskellSpans,List.map_cons,List.zipWith_cons_cons,List.all_cons,id_eq,
+      List.sum_cons]
+    rw [haskell_boundary]
+    by_cases ea : cursor = a
+    · subst a
+      by_cases less : cursor < b
+      · by_cases endOk : rustBoundary (String.ofList chars) b = true
+        · have total (n : Nat) : cursor + (b - cursor + n) = b + n := by omega
+          rw [← ih b endOk]
+          simp [haskellSpans,less,endOk,total]
+        · simp [endOk]
+      · simp [less]
+    · have no : (cursor == a) = false := by simpa using ea
+      simp [no]
+
+/-- Two adjacent ranges may cover a single scalar followed by several others. -/
+private theorem haskell_spans_witness :
+    haskellSpans ['字','A','B'] 0 [(0,3),(3,5)] =
+      rustSpans (String.ofList ['字','A','B']) 0 [(0,3),(3,5)] :=
+  haskell_spans _ _ _ rfl
+
+/-- A failed check interrupts the native folds before the next range is processed. -/
+def foldedSpans (boundary : Nat → Bool) : Nat → List (Nat × Nat) → Option Nat
+  | cursor, [] => some cursor
+  | cursor, (a,b) :: rest =>
+    if cursor == a && cursor < b && boundary b then foldedSpans boundary b rest else none
+
+/-- The surviving fold must return the exact byte count of the source. -/
+theorem folded_spans (source : String) (cursor : Nat) (spans : List (Nat × Nat))
+    (valid : rustBoundary source cursor = true) :
+    (foldedSpans (rustBoundary source) cursor spans == some source.utf8ByteSize) =
+      rustSpans source cursor spans := by
+  induction spans generalizing cursor with
+  | nil => simp [foldedSpans,rustSpans]
+  | cons pair rest ih =>
+    obtain ⟨a,b⟩ := pair
+    rw [foldedSpans,span_step _ _ _ _ _ valid]
+    split
+    · rename_i accepted
+      simp at accepted
+      obtain ⟨⟨rfl,lt⟩,edge⟩ := accepted
+      simp [lt,edge,ih b edge]
+    · rename_i rejected
+      simp at rejected
+      by_cases eq : cursor = a
+      · subst a
+        by_cases lt : cursor < b
+        · simp [lt,rejected rfl lt]
+        · simp [lt]
+      · simp [eq]
+
+/-- A gap at the first byte is fatal even if the final range ends at the source length. -/
+private theorem folded_spans_witness :
+    (foldedSpans (rustBoundary "ab") 0 [(1,2)] == some (String.utf8ByteSize "ab")) =
+      rustSpans "ab" 0 [(1,2)] :=
+  folded_spans _ _ _ rfl
+
+/-- A native reader either consumes all pairs or rejects the first gap or invalid endpoint. -/
+def sourceCoverage (reader : SavedReader) (chars : List Char) (spans : List (Nat × Nat)) : Bool :=
+  let source := String.ofList chars
+  match reader with
+  | .spec => clusterCoverage (haskellEdges chars) source.utf8ByteSize 0 spans
+  | .rust => rustSpans source 0 spans
+  | .haskell => haskellSpans chars 0 spans
+  | .ocaml => foldedSpans (ocamlBoundary source) 0 spans == some source.utf8ByteSize
+  | .racket => foldedSpans (racketBoundary source) 0 spans == some source.utf8ByteSize
+
+/-- Every traversal accepts exactly the same byte partitions of the given source. -/
+theorem source_coverage (reader : SavedReader) (chars : List Char) (spans : List (Nat × Nat)) :
+    sourceCoverage reader chars spans = sourceCoverage .spec chars spans := by
+  have initial : rustBoundary (String.ofList chars) 0 = true :=
+    String.Pos.Raw.isValid_eq_true_iff.mpr String.Pos.Raw.isValid_zero
+  cases reader with
+  | spec => rfl
+  | rust => exact rust_spans chars 0 spans
+  | haskell => exact (haskell_spans chars 0 spans initial).trans (rust_spans chars 0 spans)
+  | ocaml =>
+    simp only [sourceCoverage,funext (ocaml_boundary (String.ofList chars))]
+    exact (folded_spans _ _ _ initial).trans (rust_spans chars 0 spans)
+  | racket =>
+    simp only [sourceCoverage,funext (racket_boundary (String.ofList chars))]
+    exact (folded_spans _ _ _ initial).trans (rust_spans chars 0 spans)
+
+/-- A valid multi-scalar cluster may include both a NUL and a supplementary scalar. -/
+private theorem source_coverage_witness :
+    sourceCoverage .racket ['\x00','𠮟'] [(0,5)] = sourceCoverage .spec ['\x00','𠮟'] [(0,5)] :=
+  source_coverage _ _ _
+
+/-- Evaluate the last endpoint, preserving the initial zero for an empty paragraph. -/
+def coveredEnd (cursor : Nat) (spans : List (Nat × Nat)) : Nat :=
+  spans.foldl (fun _ pair => pair.2) cursor
+
+/-- The last successfully checked endpoint is the source length. -/
+private theorem span_end (source : String) (spans : List (Nat × Nat)) (cursor : Nat)
+    (accepted : rustSpans source cursor spans = true) :
+    coveredEnd cursor spans = source.utf8ByteSize := by
+  induction spans generalizing cursor with
+  | nil => exact beq_iff_eq.mp accepted
+  | cons pair rest ih =>
+    obtain ⟨a,b⟩ := pair
+    rw [rustSpans] at accepted
+    repeat' split at accepted
+    all_goals first | contradiction | exact ih b accepted
+
+/-- Haskell may use the last range for the endnote source test after coverage succeeds. -/
+theorem covered_end (reader : SavedReader) (chars : List Char) (spans : List (Nat × Nat))
+    (accepted : sourceCoverage reader chars spans = true) :
+    coveredEnd 0 spans = (String.ofList chars).utf8ByteSize := by
+  apply span_end
+  rw [rust_spans]
+  exact (source_coverage reader chars spans).symm.trans accepted
+
+/-- The witness exercises both iterations of the fold. -/
+private theorem covered_end_witness :
+    coveredEnd 0 [(0,1),(1,5)] = (String.ofList ['a','𠮟']).utf8ByteSize :=
+  covered_end .haskell _ _ (by decide +kernel)
+
+/-- A continuation byte, a gap, a repeated endpoint and a truncated final range are all invalid. -/
+private theorem source_negative_examples :
+    sourceCoverage .ocaml ['Ā'] [(0,1),(1,2)] = false ∧
+    sourceCoverage .haskell ['a','b'] [(1,2)] = false ∧
+    sourceCoverage .racket ['a'] [(0,0),(0,1)] = false ∧
+    sourceCoverage .rust ['𠮟','b'] [(0,4)] = false := by
+  decide +kernel
+
 end Jlreq.Wire

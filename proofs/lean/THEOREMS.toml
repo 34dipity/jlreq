@@ -5025,6 +5025,102 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.haskell_boundary"
+module = "Jlreq.Wire"
+statement = "(chars : List Char) (offset : Nat) : (haskellEdges chars).contains offset = rustBoundary (String.ofList chars) offset"
+type = "∀ (chars : List.{0} Char) (offset : Nat), @Eq.{1} Bool (@List.contains.{0} Nat (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) (Jlreq.Wire.haskellEdges chars) offset) (Jlreq.Wire.rustBoundary (String.ofList chars) offset)"
+model = "Jlreq.Wire.haskellEdges"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.haskell_boundary_witness"
+rust = "validate_input_clusters"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.racket_boundary"
+module = "Jlreq.Wire"
+statement = "(source : String) (offset : Nat) : racketBoundary source offset = rustBoundary source offset"
+type = "∀ (source : String) (offset : Nat), @Eq.{1} Bool (Jlreq.Wire.racketBoundary source offset) (Jlreq.Wire.rustBoundary source offset)"
+model = "Jlreq.Wire.racketBoundary"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.racket_boundary_witness"
+rust = "validate_input_clusters"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ocaml_boundary"
+module = "Jlreq.Wire"
+statement = "(source : String) (offset : Nat) : ocamlBoundary source offset = rustBoundary source offset"
+type = "∀ (source : String) (offset : Nat), @Eq.{1} Bool (Jlreq.Wire.ocamlBoundary source offset) (Jlreq.Wire.rustBoundary source offset)"
+model = "Jlreq.Wire.ocamlBoundary"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ocaml_boundary_witness"
+rust = "validate_input_clusters"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.rust_spans"
+module = "Jlreq.Wire"
+statement = "(chars : List Char) (cursor : Nat) (spans : List (Nat × Nat)) : rustSpans (String.ofList chars) cursor spans = clusterCoverage (haskellEdges chars) (String.ofList chars).utf8ByteSize cursor spans"
+type = "∀ (chars : List.{0} Char) (cursor : Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)), @Eq.{1} Bool (Jlreq.Wire.rustSpans (String.ofList chars) cursor spans) (Jlreq.Wire.clusterCoverage (Jlreq.Wire.haskellEdges chars) (String.utf8ByteSize (String.ofList chars)) cursor spans)"
+model = "Jlreq.Wire.rustSpans"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.rust_spans_witness"
+rust = "validate_input_clusters"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.haskell_spans"
+module = "Jlreq.Wire"
+statement = "(chars : List Char) (cursor : Nat) (spans : List (Nat × Nat)) (valid : rustBoundary (String.ofList chars) cursor = true) : haskellSpans chars cursor spans = rustSpans (String.ofList chars) cursor spans"
+type = "∀ (chars : List.{0} Char) (cursor : Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (valid : @Eq.{1} Bool (Jlreq.Wire.rustBoundary (String.ofList chars) cursor) Bool.true), @Eq.{1} Bool (Jlreq.Wire.haskellSpans chars cursor spans) (Jlreq.Wire.rustSpans (String.ofList chars) cursor spans)"
+model = "Jlreq.Wire.haskellSpans"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.haskell_spans_witness"
+rust = "validate_input_clusters"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.folded_spans"
+module = "Jlreq.Wire"
+statement = "(source : String) (cursor : Nat) (spans : List (Nat × Nat)) (valid : rustBoundary source cursor = true) : (foldedSpans (rustBoundary source) cursor spans == some source.utf8ByteSize) = rustSpans source cursor spans"
+type = "∀ (source : String) (cursor : Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (valid : @Eq.{1} Bool (Jlreq.Wire.rustBoundary source cursor) Bool.true), @Eq.{1} Bool (@BEq.beq.{0} (Option.{0} Nat) (@Option.instBEq.{0} Nat (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat)) (Jlreq.Wire.foldedSpans (Jlreq.Wire.rustBoundary source) cursor spans) (@Option.some.{0} Nat (String.utf8ByteSize source))) (Jlreq.Wire.rustSpans source cursor spans)"
+model = "Jlreq.Wire.foldedSpans"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.folded_spans_witness"
+rust = "validate_input_clusters"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.source_coverage"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (chars : List Char) (spans : List (Nat × Nat)) : sourceCoverage reader chars spans = sourceCoverage .spec chars spans"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (chars : List.{0} Char) (spans : List.{0} (Prod.{0, 0} Nat Nat)), @Eq.{1} Bool (Jlreq.Wire.sourceCoverage reader chars spans) (Jlreq.Wire.sourceCoverage Jlreq.Wire.SavedReader.spec chars spans)"
+model = "Jlreq.Wire.sourceCoverage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.source_coverage_witness"
+rust = "validate_input_clusters"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.covered_end"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (chars : List Char) (spans : List (Nat × Nat)) (accepted : sourceCoverage reader chars spans = true) : coveredEnd 0 spans = (String.ofList chars).utf8ByteSize"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (chars : List.{0} Char) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (accepted : @Eq.{1} Bool (Jlreq.Wire.sourceCoverage reader chars spans) Bool.true), @Eq.{1} Nat (Jlreq.Wire.coveredEnd (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) spans) (String.utf8ByteSize (String.ofList chars))"
+model = "Jlreq.Wire.coveredEnd"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.covered_end_witness"
+rust = "validate_input_clusters"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
