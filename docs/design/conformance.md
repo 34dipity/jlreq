@@ -650,6 +650,7 @@ An invalid request ends the stream with status 2.
 
 Both protocols accept recorded refusals for [paragraph limits](../adr/refuse-paragraphs-above-composition-limits.md).
 The code is `compose.construct-limit` for excess constructs or `compose.tab-stop-limit` for excess tab stops.
+An exhausted [search budget](../adr/return-search-limits-as-layout-refusals.md) uses `compose.transition-limit`.
 The recorded range must start at zero and end at a nonnegative byte offset.
 The reader checks the shape of the record before recomputing the answer.
 A stale end offset may differ from the byte length of the current source.

@@ -575,6 +575,7 @@
                 "input.break-inside-construct",
                 "compose.construct-limit",
                 "compose.tab-stop-limit",
+                "compose.transition-limit",
                 "layout.line-does-not-fit",
                 "layout.footnote-does-not-fit",
                 "layout.sidenote-does-not-fit",
@@ -606,7 +607,7 @@
               "then": {"properties": {"range": {"prefixItems": [{"const": 0}]}}}
             },
             {
-              "if": {"properties": {"code": {"enum": ["compose.construct-limit", "compose.tab-stop-limit"]}}},
+              "if": {"properties": {"code": {"enum": ["compose.construct-limit", "compose.tab-stop-limit", "compose.transition-limit"]}}},
               "then": {"properties": {"range": {"prefixItems": [{"const": 0}]}}}
             }
           ]

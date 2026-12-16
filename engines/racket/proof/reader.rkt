@@ -474,7 +474,7 @@
   (define refused (result-fields (result-field 'refusal reason)))
   (define whole `(,#'base:#%plain-lambda (first last) (app ,#'base:zero? first)))
   (define limit
-    (result-fields (result-field 'code (result-choice "compose.construct-limit" "compose.tab-stop-limit"))
+    (result-fields (result-field 'code (result-choice "compose.construct-limit" "compose.tab-stop-limit" "compose.transition-limit"))
                    (result-field 'range `(app (local recorded-range) ,whole))))
   (define excess (result-fields (result-field 'refusal limit)))
   (verify 'suite-response?
@@ -542,7 +542,9 @@
        (,#'base:if ,first ,first
         (,#'base:let-values (((,second) ,(reason b))) (,#'base:if ,second ,second ,(reason c))))))
   (define whole
-    (choices 'construct-limit 'tab-limit "compose.construct-limit" "compose.tab-stop-limit" "layout.heading-does-not-fit"))
+    `(,#'base:let-values (((search-limit) ,(reason "compose.transition-limit")))
+       (,#'base:if search-limit search-limit
+        ,(choices 'construct-limit 'tab-limit "compose.construct-limit" "compose.tab-stop-limit" "layout.heading-does-not-fit"))))
   (define passage
     (choices 'footnote 'sidenote "layout.footnote-does-not-fit" "layout.sidenote-does-not-fit" "layout.line-does-not-fit"))
   (define object

@@ -12927,7 +12927,7 @@ const DOCUMENT_REFUSAL: &str = r#"def refusalClass : Option JsonDatum → Refusa
   | some (.text chars) =>
     match String.ofList chars with
     | "input.break-inside-construct" => .construct
-    | "compose.construct-limit" | "compose.tab-stop-limit" | "layout.heading-does-not-fit" => .heading
+    | "compose.transition-limit" | "compose.construct-limit" | "compose.tab-stop-limit" | "layout.heading-does-not-fit" => .heading
     | "layout.footnote-does-not-fit" | "layout.sidenote-does-not-fit"
     | "layout.line-does-not-fit" => .passage
     | "layout.illustration-does-not-fit" | "layout.table-does-not-fit"
@@ -13046,6 +13046,7 @@ const DOCUMENT_RESPONSE: &str = r#"pub(crate) fn validate_document_response(valu
             Some(
                 "compose.construct-limit"
                     | "compose.tab-stop-limit"
+                    | "compose.transition-limit"
                     | "layout.heading-does-not-fit"
             )
         ) {
@@ -13365,7 +13366,7 @@ def savedDiagnostic (reader : SavedReader) : SavedCheck :=
 def savedRefusal (reader : SavedReader) (value : JsonDatum) : Bool :=
   savedRecord reader [("code",savedChoice ["input.break-inside-construct"]),
     ("range",savedRange reader .refusal)] value ||
-  savedRecord reader [("code",savedChoice ["compose.construct-limit","compose.tab-stop-limit"]),
+  savedRecord reader [("code",savedChoice ["compose.transition-limit","compose.construct-limit","compose.tab-stop-limit"]),
     ("range",savedRange reader .whole)] value
 
 def refusedRecord (reader : SavedReader) : SavedCheck :=
@@ -13459,6 +13460,7 @@ const REFUSAL_CODES: &[&str] = &[
     "input.break-inside-construct",
     "compose.construct-limit",
     "compose.tab-stop-limit",
+    "compose.transition-limit",
 ];
 pub(crate) fn unique_rules<'a>(
     rules: impl Iterator<Item = Option<&'a str>>,

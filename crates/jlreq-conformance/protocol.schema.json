@@ -998,7 +998,8 @@
               "enum": [
                 "input.break-inside-construct",
                 "compose.construct-limit",
-                "compose.tab-stop-limit"
+                "compose.tab-stop-limit",
+                "compose.transition-limit"
               ]
             },
             "range": {
@@ -1008,7 +1009,7 @@
           },
           "allOf": [
             {
-              "if": {"properties": {"code": {"enum": ["compose.construct-limit", "compose.tab-stop-limit"]}}},
+              "if": {"properties": {"code": {"enum": ["compose.construct-limit", "compose.tab-stop-limit", "compose.transition-limit"]}}},
               "then": {"properties": {"range": {"prefixItems": [{"const": 0}]}}}
             }
           ]

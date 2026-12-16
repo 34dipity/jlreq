@@ -178,7 +178,7 @@ recordedRefusal value@(Object fields) =
   let validRange = case lookup "code" fields of
         Just (StringValue "input.break-inside-construct") -> orderedOffsets (<=)
         Just (StringValue name)
-          | name `elem` ["compose.construct-limit","compose.tab-stop-limit","layout.heading-does-not-fit"] -> orderedOffsets (\start _ -> start == 0)
+          | name `elem` ["compose.transition-limit","compose.construct-limit","compose.tab-stop-limit","layout.heading-does-not-fit"] -> orderedOffsets (\start _ -> start == 0)
           | name `elem` ["layout.footnote-does-not-fit","layout.sidenote-does-not-fit","layout.line-does-not-fit"] -> orderedOffsets (<)
           | name `elem` ["layout.illustration-does-not-fit","layout.table-does-not-fit","layout.label-does-not-fit"] -> (== Array [Number 0,Number 0])
         _ -> const False
@@ -351,7 +351,7 @@ suiteResponse value =
   exactFields [("refusal",exactFields
     [ ("code",oneOfNames ["input.break-inside-construct"]), ("range",orderedOffsets (<=)) ])] value ||
   exactFields [("refusal",exactFields
-    [ ("code",oneOfNames ["compose.construct-limit","compose.tab-stop-limit"]), ("range",limitOffsets) ])] value
+    [ ("code",oneOfNames ["compose.transition-limit","compose.construct-limit","compose.tab-stop-limit"]), ("range",limitOffsets) ])] value
 
 paragraphRequest :: Json -> Either String Request
 paragraphRequest = paragraphAt id

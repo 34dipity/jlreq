@@ -5972,7 +5972,7 @@ def savedDiagnostic (reader : SavedReader) : SavedCheck :=
 def savedRefusal (reader : SavedReader) (value : JsonDatum) : Bool :=
   savedRecord reader [("code",savedChoice ["input.break-inside-construct"]),
     ("range",savedRange reader .refusal)] value ||
-  savedRecord reader [("code",savedChoice ["compose.construct-limit","compose.tab-stop-limit"]),
+  savedRecord reader [("code",savedChoice ["compose.transition-limit","compose.construct-limit","compose.tab-stop-limit"]),
     ("range",savedRange reader .whole)] value
 
 /-- A refusal occupies the whole reply object. -/
@@ -6095,12 +6095,12 @@ inductive RefusalClass where
   /-- Missing and unrecognized codes never describe a refusal. -/
   | unknown
 
-/-- The document protocol also admits both paragraph limits. -/
+/-- The document protocol accepts each paragraph limit. -/
 def refusalClass : Option JsonDatum → RefusalClass
   | some (.text chars) =>
     match String.ofList chars with
     | "input.break-inside-construct" => .construct
-    | "compose.construct-limit" | "compose.tab-stop-limit" | "layout.heading-does-not-fit" => .heading
+    | "compose.transition-limit" | "compose.construct-limit" | "compose.tab-stop-limit" | "layout.heading-does-not-fit" => .heading
     | "layout.footnote-does-not-fit" | "layout.sidenote-does-not-fit"
     | "layout.line-does-not-fit" => .passage
     | "layout.illustration-does-not-fit" | "layout.table-does-not-fit"

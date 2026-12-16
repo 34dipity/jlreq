@@ -200,7 +200,8 @@
   (define code (result-value value 'code))
   (define-values (start end) (result-bounds value 'range))
   (cond [(equal? code "input.break-inside-construct") (<= start end)]
-        [(or (equal? code "compose.construct-limit") (equal? code "compose.tab-stop-limit")
+        [(or (equal? code "compose.transition-limit")
+             (equal? code "compose.construct-limit") (equal? code "compose.tab-stop-limit")
              (equal? code "layout.heading-does-not-fit")) (zero? start)]
         [(or (equal? code "layout.footnote-does-not-fit") (equal? code "layout.sidenote-does-not-fit") (equal? code "layout.line-does-not-fit"))
          (< start end)]
@@ -422,7 +423,7 @@
       ((recorded-fields
         (cons 'refusal
               (recorded-fields
-               (cons 'code (recorded-choice "compose.construct-limit" "compose.tab-stop-limit"))
+               (cons 'code (recorded-choice "compose.construct-limit" "compose.tab-stop-limit" "compose.transition-limit"))
                (cons 'range (recorded-range (lambda ([first : Integer] [_ : Integer]) (zero? first))))))) value)))
 
 (: line->request (->* (String) (Boolean Positive-Integer) (Option request)))

@@ -15,7 +15,7 @@ sha256 = "4582773190d55557cd9e99c4e94a1ff6dab6a5d010a2429875aa5cc37394e8ab"
 
 [[file]]
 path = "crates/jlreq-conformance/protocol.schema.json"
-sha256 = "fa29099420cf8ea540e22cb58c00d5b40e58762668cbd0079f5d8dfac80c165a"
+sha256 = "594d2a2116bc8cf111e34546d3263c13296d58b09de9d5c475ddc7fb9083c989"
 
 [[file]]
 path = "crates/jlreq-conformance/suite.ndjson"

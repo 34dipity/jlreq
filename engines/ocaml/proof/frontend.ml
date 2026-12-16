@@ -2117,7 +2117,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let reason = closed ["code",permitted ["input.break-inside-construct"];"range",offsets "<="] [] in
       let first = Name "first" and last = Name "last" and zero = Wide 0L in
       let whole = Closure ([first;last],both (eq first zero) (binary ">=" last zero)) in
-      let limit = closed ["code",permitted ["compose.construct-limit";"compose.tab-stop-limit"];
+      let limit = closed ["code",permitted ["compose.construct-limit";"compose.tab-stop-limit";"compose.transition-limit"];
                           "range",Local ("offsets",[whole])] [] in
       let accepted = closed ["lines",items "line";"diagnostics",items "diagnostic"] [value] in
       let failed name = closed ["refusal",name] [value] in
@@ -2490,7 +2490,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let heading = both (Comparison (first,zero,compare_start)) (binary ">=" last zero) in
       let limits = Cases (Local ("name",[item;Text "code"]),
         [case (Text "input.break-inside-construct") (binary "<=" first last);
-         case (set ["compose.construct-limit";"compose.tab-stop-limit";"layout.heading-does-not-fit"]) heading;
+         case (set ["compose.transition-limit";"compose.construct-limit";"compose.tab-stop-limit";"layout.heading-does-not-fit"]) heading;
          case passage (less first last);
          case object_code (both (eq first zero) (eq last zero));
          case Any falsehood]) in

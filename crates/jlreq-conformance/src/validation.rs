@@ -1670,6 +1670,7 @@ pub(crate) fn validate_document_response(value: &Value) -> Result<(), Validation
             Some(
                 "compose.construct-limit"
                     | "compose.tab-stop-limit"
+                    | "compose.transition-limit"
                     | "layout.heading-does-not-fit"
             )
         ) {
@@ -1926,6 +1927,7 @@ const REFUSAL_CODES: &[&str] = &[
     "input.break-inside-construct",
     "compose.construct-limit",
     "compose.tab-stop-limit",
+    "compose.transition-limit",
 ];
 
 /// A response body: a layout, which is its `lines` and `diagnostics`, or a `refusal` and nothing beside it.

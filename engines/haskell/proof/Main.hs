@@ -5303,7 +5303,7 @@ refusalGroups name GRHSs {grhssGRHSs=guards,grhssLocalBinds=EmptyLocalBinds _} =
           zero = protocolTerm "Number" [Decimal "0"]
           pair = protocolTerm "Array" [ReadList [zero,zero]]
       expectRead "whole paragraph codes" whole (member
-        ["compose.construct-limit","compose.tab-stop-limit","layout.heading-does-not-fit"])
+        ["compose.transition-limit","compose.construct-limit","compose.tab-stop-limit","layout.heading-does-not-fit"])
       expectRead "passage codes" passage (member
         ["layout.footnote-does-not-fit","layout.sidenote-does-not-fit","layout.line-does-not-fit"])
       expectRead "passage range" nonempty (recordedOrder "<")
@@ -5370,7 +5370,7 @@ recordedParagraph group = do
             [("code",recordedChoice ["input.break-inside-construct"]),("range",recordedOrder "<=")] []
           rejected = recordedObject [("refusal",refusal)] [variable value]
           limited = recordedObject
-            [("code",recordedChoice ["compose.construct-limit","compose.tab-stop-limit"]),
+            [("code",recordedChoice ["compose.transition-limit","compose.construct-limit","compose.tab-stop-limit"]),
              ("range",recordedName "limitOffsets")] []
           excess = recordedObject [("refusal",limited)] [variable value]
       expectRead "recorded response" response (comparisonTerm "||" [success,comparisonTerm "||" [rejected,excess]])
