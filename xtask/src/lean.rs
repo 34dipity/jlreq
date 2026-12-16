@@ -6448,6 +6448,76 @@ mod tests {
     }
 
     #[test]
+    fn the_first_unpaired_heading_blocks_only_reachable_transitions() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/region/page_plan/inline_heading.rs",
+                &[
+                    (
+                        ".keys().copied().find(|&index| {",
+                        ".keys().rev().copied().find(|&index| {",
+                    ),
+                    (
+                        "let body = index.checked_add(1).and_then",
+                        "let body = index.checked_add(2).and_then",
+                    ),
+                    (
+                        "|| self.endnotes.contains_key(&next)",
+                        "|| self.endnotes.contains_key(&index)",
+                    ),
+                    (
+                        "body.is_none() || source(index) != body",
+                        "body.is_none() && source(index) != body",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/composition/pagination.rs",
+                &[
+                    (
+                        "(!p.text.clusters().is_empty()).then_some(p.writing_mode)",
+                        "Some(p.writing_mode)",
+                    ),
+                    (
+                        ".filter(|_| unpaired != Some(index))",
+                        ".filter(|_| unpaired != Some(start))",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/HeadingPair.lean",
+                &[
+                    (
+                        "if vacantNote .racket block.text then none",
+                        "if vacantNote .racket block.text then some true",
+                    ),
+                    ("| .shared .. => true", "| .shared .. => false"),
+                    (
+                        "pageBlockAt reader blocks (index + 1)",
+                        "pageBlockAt reader blocks index",
+                    ),
+                    (
+                        "body.isNone || source != body",
+                        "body.isNone && source != body",
+                    ),
+                    (
+                        "(List.range blocks.length).filter (sharedIndex blocks)",
+                        "(List.range blocks.length).reverse.filter (sharedIndex blocks)",
+                    ),
+                    (
+                        "firstUnpaired blocks == some index",
+                        "firstUnpaired blocks != some index",
+                    ),
+                    (
+                        "pairPrefix reader blocks n && !pairBarrier reader blocks n",
+                        "pairPrefix reader blocks n || !pairBarrier reader blocks n",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn a_blocked_page_keeps_the_furthest_source_and_the_original_failure_range() {
         wire_rejects(&[
             (
