@@ -4341,6 +4341,47 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       Parameter_cases ([acc],[empty,Tag ("Ok",[array]);block Any rejected_input Any,admission_error;
         block heading (Tag ("Ok",[Tuple [para;style]])) (Name "rest"),step])
 
+    (** Equal byte positions retain the order of entry.
+        The two groups use the same line keys but only reports reverse at the end. *)
+    let registered_notes info =
+      let key = Name "key" and row = Name "row" and grid = Name "grid" in
+      let entry = Tuple [Any;row] in
+      let field kind source label = Project (type_path info kind,label,source) in
+      let marked = field "marked_line" row in
+      let mark = field "note_mark" (marked "mark") and page = field "page_grid" grid in
+      let layout = Path.Pdot (Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Layout"),"line") in
+      let line label = Project (layout,label,marked "item") in
+      let set fn args = Set_call ("By_id",fn,args) and list fn args = Standard (["List";fn],args) in
+      let earlier = Closure ([Tuple [Name "a";Any];Tuple [Name "b";Any]],binary "compare" (Name "a") (Name "b")) in
+      let sort = list "stable_sort" [earlier] in
+      let sorted = set "map" [sort;Name "entries"] in
+      let lookup = Default_value (set "find_opt" [key;Name "sorted"],empty) in
+      let lines = list "concat_map" [Closure ([Tuple [key;Any]],lookup);Name "paragraphs"] in
+      let parallel = Closure ([entry],mark "parallel") in
+      let partition = list "partition" [Name "is_parallel";Name "lines"] in
+      let keep = Closure ([row],Standard (["not"],[Local ("is_parallel",[row])])) in
+      let remaining = Cases (list "filter" [keep;Name "items"],
+        [case empty none;case (Name "rest") (some (Name "rest"))]) in
+      let ordinary = set "filter_map" [Closure ([Any;Name "items"],remaining);Name "sorted"] in
+      let too_deep value = binary ">" value (Local ("column_depth",[grid])) in
+      let blocked = Closure ([entry],binary "||" (binary ">=" (mark "inset") (page "measure"))
+        (too_deep (Local ("note_depth",[truth;marked "item"])))) in
+      let title = Closure ([entry],set "mem" [mark "target";Name "headings"]) in
+      let find key = list "find_opt" [Name key;Name "lines"] in
+      let invalid = Cases (find "blocked",[case (some row) (some row);case none (find "on_title")]) in
+      let deep = list "find_opt" [Closure ([entry],too_deep (line "block_extent"));Name "band"] in
+      let reject code = Tag ("Error",[Local ("refuse",[marked "key";code;line "line_range"])]) in
+      let code = choose (page "vertical") (Text "layout.sidenote-does-not-fit") (Text "layout.footnote-does-not-fit") in
+      let ready = Tag ("Ok",[Tuple [Name "ordinary";list "map" [Primitive ["snd"];Name "band"];
+        list "rev" [Name "reports"]]]) in
+      let finish = Cases (Pair (Name "deep",Name "invalid"),[
+        case (Tuple [some entry;Any]) (reject (Text "layout.line-does-not-fit"));
+        case (Tuple [none;none]) ready;
+        case (Tuple [none;some entry]) (reject code)]) in
+      let test = note_lets ["ordinary",ordinary;"blocked",blocked;"on_title",title;"invalid",invalid;"deep",deep] finish in
+      note_lets ["sorted",sorted;"lines",lines;"is_parallel",parallel]
+        (Unpack (Tuple [Name "band";Name "lines"],partition,test))
+
     (** A note uses its own identifier and paragraph result.
         Only successful notes can add lines or diagnostics. *)
     let note_registration ctx json info env expression =
@@ -4369,7 +4410,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           let branch expected arm =
             check (Option.is_none arm.c_guard);
             bind ctx scope expected arm.c_lhs in
-          ignore (branch empty done_);
+          read ctx (branch empty done_) (registered_notes info) done_.c_rhs;
           read ctx (branch (note Any rejected_input Any) stop) admission_error stop.c_rhs;
           read ctx (branch step proceed) (note_lets bindings recur) proceed.c_rhs
       | _ -> refuse "reader note registration differs"
@@ -4465,7 +4506,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       inspect ctx env definitions "read_picture" (picture_reader info);
       inspect ctx env definitions "read_table" (table_reader info);
       let layout = ["paragraph_of_json";"build_block";"paginated_response";"label_pages";"json_of_line";
-                    "json_of_diagnostic";"compose_paragraph";"json_of_range";"break_inside_construct"] in
+                    "json_of_diagnostic";"compose_paragraph";"json_of_range";"break_inside_construct";
+                    "column_depth";"note_depth"] in
       let env = bindings_for definitions layout @ reference_reader ctx info definitions env in
       block_validation ctx env definitions;
       picture_priority ctx info env definitions;
