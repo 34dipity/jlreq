@@ -5411,12 +5411,12 @@ extractClassification modelGroup summaries = do
   wireOperators <- (,) <$> externalName "Prelude" "<$>" False <*> externalName "Prelude" "<*>" False
   lists <- ListBindings <$> externalName "Prelude" "map" False <*> externalName "Prelude" "zip" False <*> externalName "Prelude" "drop" False <*> externalName "Prelude" "any" False <*> externalName "Prelude" "." False <*> externalName "Prelude" "concatMap" False
   classPrimitives <- (,) <$> externalName "Prelude" "zipWith" False <*> externalName "Prelude" "snd" False
+  liftIO $ either fail pure (classCallerBindings lists classPrimitives normalize)
   liftIO $ either fail pure (preparedCallers (mapMName,singletonName) normalize protocol)
   liftIO $ either fail pure (callerBindings group normalize protocol)
   liftIO $ either fail pure (rubyCallerBindings lists group)
   liftIO $ either fail pure (pairSourceBindings lists packName core)
   liftIO $ either fail pure (tcyCallerBindings lists wireOperators normalize protocol group)
-  liftIO $ either fail pure (classCallerBindings lists classPrimitives normalize)
   liftIO $ either fail pure (classRangeProducer modelGroup)
   costSharing coreSummary
   liftIO $ case sequence [classifier modelGroup, arithmetic group "tabGap" 3, arithmetic group "extentResidual" 2, reserved group "reservedEndGap", reserved group "reservedCenterGap", scalar group "Constructs.centeredBlockOffset" ["lineDepth", "blockDepth"], scalar group "Constructs.tateChuYokoRightMargin" ["surplus"], scalar normalize "Normalize.middleDotTrimBefore" ["surplus"], scalar normalize "Normalize.middleDotTrimAfter" ["surplus"], adjacent protocol, distinct protocol, clusterKey protocol, rubySolid group, rubyWeight group, annotationOrientation group, tcyAggregate group, classFragments lists normalize, classCoverage lists normalize, sourceFragments sourceNames normalize] of
