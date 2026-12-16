@@ -4417,6 +4417,70 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_page_validation_keeps_paragraph_results_before_headings_and_notes() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-page-admission").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "fromMaybe 0 start + width <= pageColumns grid",
+                "fromMaybe 0 start + width < pageColumns grid",
+            ),
+            (
+                "spanning (Just (Heading _ _ _ width)) = width",
+                "spanning (Just (Heading _ _ _ width)) = if isJust width then Nothing else width",
+            ),
+            (
+                "Right (Refusal code r) -> refused key code r\n        Right Layout",
+                "Right (Refusal code r) -> refused key code (if null key then r else Range 0 0)\n        Right Layout",
+            ),
+            (
+                "Right Layout {} | isJust (asTitle title) && (Spacing.sourceEnd req == 0 || not (fitsColumns grid (asTitle title)))",
+                "Right Layout {} | isJust (asTitle title) && (Spacing.sourceEnd req == 0 && not (fitsColumns grid (asTitle title)))",
+            ),
+            (
+                "refused key \"layout.heading-does-not-fit\" (Range 0 (Spacing.sourceEnd req))",
+                "refused key \"layout.heading-does-not-fit\" (Range 0 0)",
+            ),
+            (
+                "Right Layout {} -> validate rest",
+                "Right Layout {} -> validate (reverse rest)",
+            ),
+            (
+                "validate [] = register [] [] footnotes",
+                "validate [] = register [] [] (reverse footnotes)",
+            ),
+            (
+                "in case compose (noteRequest note) of",
+                "in case compose (noteRequest (case rest of [] -> note; other:_ -> other)) of",
+            ),
+            (
+                "Right (Refusal code r) -> refused key code r\n          Right (Layout ls ds)",
+                "Right (Refusal code r) -> refused (reverse key) code r\n          Right (Layout ls ds)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified body and note refusal order");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_pagination_checks_illustrations_before_composing_blocks() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-illustration-refusals").expect("fixture");

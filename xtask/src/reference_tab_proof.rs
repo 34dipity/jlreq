@@ -4672,6 +4672,69 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_page_preparation_checks_the_span_and_retains_both_refusal_endpoints() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-page-admission").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "breadth + Option.value ~default:0 requested <= grid.columns",
+                "breadth + Option.value ~default:0 requested < grid.columns",
+            ),
+            (
+                "| Some (Heading group) -> group.across",
+                "| Some (Heading group) -> (ignore group.across; None)",
+            ),
+            (
+                "Some (Heading _ | Shared _) -> true | Some (Endnote _) | None -> false",
+                "Some (Heading _) -> true | Some (Shared _ | Endnote _) | None -> false",
+            ),
+            (
+                "(key,(_,_,Error (code,range)))::_ -> Error (refuse key code range)",
+                "(key,(_,_,Error (code,range)))::_ -> Error (refuse key code (fst range,fst range))",
+            ),
+            (
+                "is_heading heading && (length = 0 || not (fits_columns grid heading))",
+                "is_heading heading && (length = 0 && not (fits_columns grid heading))",
+            ),
+            (
+                "Error (refuse key \"layout.heading-does-not-fit\" (0,length))",
+                "Error (refuse key \"layout.heading-does-not-fit\" (0,0))",
+            ),
+            (
+                "else prepare ((key,heading,paragraph,style,ordered)::acc) rest",
+                "else prepare ((key,heading,paragraph,style,ordered)::acc) (List.rev rest)",
+            ),
+            (
+                "(match register By_id.empty [] footnotes with",
+                "(match register By_id.empty [] (List.rev footnotes) with",
+            ),
+            (
+                "(key,_,Error (code,range))::_ -> Error (refuse key code range)",
+                "(key,_,Error (code,range))::_ -> Error (refuse key code (snd range,snd range))",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified body and note refusal order");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_pagination_rejects_the_first_oversize_illustration_before_blocks() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-illustration-refusals").expect("fixture");
@@ -7775,6 +7838,81 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked paragraph output");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_page_preparation_preserves_heading_bounds_and_body_before_notes() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-page-admission").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(> (+ (or (block-heading-first title) 0) (or (block-heading-columns title) 0)) (page-grid-columns grid))",
+                "(>= (+ (or (block-heading-first title) 0) (or (block-heading-columns title) 0)) (page-grid-columns grid))",
+            ),
+            (
+                "(or (block-heading-first title) 0) (or (block-heading-columns title) 0)",
+                "(or (block-heading-first title) 1) (or (block-heading-columns title) 0)",
+            ),
+            (
+                "(prepare-page-source block pictures tables)",
+                "(prepare-page-source block (reverse pictures) tables)",
+            ),
+            (
+                "'code (refusal-code item) 'range (list at (refusal-end item))",
+                "'code (refusal-code item) 'range (list at at)",
+            ),
+            (
+                "(and title (or outside? (zero? size)))",
+                "(and title (and outside? (zero? size)))",
+            ),
+            (
+                "'code \"layout.heading-does-not-fit\" 'range (list 0 size)",
+                "'code \"layout.heading-does-not-fit\" 'range (list 0 0)",
+            ),
+            (
+                "(prepare (cdr rest) (cons item inputs))",
+                "(prepare (reverse (cdr rest)) (cons item inputs))",
+            ),
+            (
+                "(define plan (prepare-notes doc grid))",
+                "(define plan (let () (prepare-notes doc grid)))",
+            ),
+            (
+                "[notes : (Listof measured-note) (measured-document-notes doc)]",
+                "[notes : (Listof measured-note) (reverse (measured-document-notes doc))]",
+            ),
+            (
+                "'block_id key 'code (refusal-code answer) 'range (list at (refusal-end answer))",
+                "'block_id key 'code (refusal-code answer) 'range (list at at)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked body and note refusal order");
             assert!(
                 failure
                     .to_string()
