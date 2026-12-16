@@ -5226,6 +5226,68 @@ mod tests {
     }
 
     #[test]
+    fn cluster_keys_use_the_measured_range_effective_frame_and_full_scalar_count() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/normalize.rs",
+                &[
+                    (
+                        "cluster.frame_override().unwrap_or(default_frame) != Frame::Proportional",
+                        "cluster.frame_override().unwrap_or(default_frame) == Frame::Proportional",
+                    ),
+                    (
+                        "characters.next().is_some() || !spec::is_pair(first, second)",
+                        "characters.next().is_some() && !spec::is_pair(first, second)",
+                    ),
+                    (
+                        "spec::is_pair(first, second)",
+                        "spec::is_pair(second, first)",
+                    ),
+                    ("source.get(range.clone())", "source.get(0..range.end)"),
+                    (
+                        "validate_clusters(&source, frame, &clusters)?",
+                        "validate_clusters(&source, Frame::Proportional, &clusters)?",
+                    ),
+                    (
+                        "if cluster.advance_units() < 0_i32",
+                        "if cluster.advance_units() <= 0_i32",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine/protocol.rs",
+                &[
+                    (
+                        "cluster.with_frame(parse_frame(cluster_frame)?)",
+                        "cluster.with_frame(frame)",
+                    ),
+                    (
+                        "cluster.with_size(parse_size(cluster_size)?)",
+                        "cluster.with_size(size)",
+                    ),
+                    ("clusters.push(cluster);", "clusters.insert(0, cluster);"),
+                    (
+                        "ShapedText::new(source, size, frame, clusters)",
+                        "ShapedText::new(source, size, Frame::Proportional, clusters)",
+                    ),
+                    (
+                        "\"proportional\" => Ok(Frame::Proportional)",
+                        "\"proportional\" => Ok(Frame::FullEm)",
+                    ),
+                    (
+                        "\"sentence-medial\" => ClusterRole::SentenceMedial",
+                        "\"sentence-medial\" => ClusterRole::Text",
+                    ),
+                    (
+                        "..usize::try_from(end).map_err",
+                        "..usize::try_from(start).map_err",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

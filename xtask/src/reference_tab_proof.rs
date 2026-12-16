@@ -2466,6 +2466,7 @@ mod tests {
                 "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Json.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Utf8.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Style.cmt",
+                "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Normalize.cmt",
                 "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt",
                 "engines/ocaml/bin/.jlreq_ocaml_engine.eobjs/byte/dune__exe__Jlreq_ocaml_engine.cmt",
             ],
@@ -3660,6 +3661,75 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
             let failure = extract("json").expect_err("unverified style settings");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_key_checks_preserve_measurements_and_test_the_actual_slice() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-cluster-key-admission").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/lib/normalize.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "Array.iter (check_indivisible text) text.Model.clusters",
+                "Array.iter (check_indivisible text) (Array.copy text.Model.clusters)",
+            ),
+            (
+                "let piece = Model.cluster_piece text cluster",
+                "let piece = String.trim (Model.cluster_piece text cluster)",
+            ),
+            ("Spec.is_pair first second", "Spec.is_pair second first"),
+            (
+                "Model.Proportional && Spec.is_pair",
+                "Model.Proportional || Spec.is_pair",
+            ),
+            (
+                "if Model.cluster_frame text cluster <> Model.Proportional then",
+                "if Model.cluster_frame text cluster = Model.Proportional then",
+            ),
+            (
+                "check_measurements text;\n  Array.iter",
+                "check_measurements text;\n  check_measurements text;\n  Array.iter",
+            ),
+            (
+                "cluster.Model.first <> !cursor",
+                "cluster.Model.first = !cursor",
+            ),
+            (
+                "cluster.Model.last <= cluster.Model.first",
+                "cluster.Model.last < cluster.Model.first",
+            ),
+            (
+                "Utf8.is_boundary text.Model.source cluster.Model.last",
+                "Utf8.is_boundary text.Model.source cluster.Model.first",
+            ),
+            (
+                "cursor := cluster.Model.last",
+                "cursor := cluster.Model.first",
+            ),
+            ("if !cursor <> length", "if !cursor > length"),
+            (
+                "not (Num.is_i32 cluster.Model.advance)",
+                "not (Num.is_i32 cluster.Model.last)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified cluster key admission");
             assert!(
                 failure.to_string().contains("Failure(\"reader:"),
                 "{after}: {failure}"
@@ -5643,6 +5713,75 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked style settings");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_key_checks_use_the_measured_slice_frame_and_full_key() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-cluster-key-admission").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/model.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            ("(> (length key) 1)", "(> (length key) 2)"),
+            ("(= (length key) 2)", "(= (length key) 3)"),
+            (
+                "(hash-has-key? tables:appendix-a-keys key)",
+                "(hash-has-key? tables:appendix-a-keys (reverse key))",
+            ),
+            (
+                "(or (cluster-frame held) default-frame) 'proportional",
+                "(or (cluster-frame held) default-frame) 'full-em",
+            ),
+            (
+                "(source-slice source (cluster-start held) (cluster-end held))",
+                "(source-slice source (cluster-start held) (cluster-start held))",
+            ),
+            (
+                "(subbytes source start end) #\\uFFFD",
+                "(subbytes source start start) #\\uFFFD",
+            ),
+            (
+                "(unless (= (cluster-start held) cursor)",
+                "(unless (<= (cluster-start held) cursor)",
+            ),
+            (
+                "(unless (< (cluster-start held) (cluster-end held))",
+                "(unless (<= (cluster-start held) (cluster-end held))",
+            ),
+            (
+                "(utf8-boundary? source (cluster-end held))",
+                "(utf8-boundary? source (cluster-start held))",
+            ),
+            (
+                "(cluster-end held)))\n  (unless (= cursor",
+                "(cluster-start held)))\n  (unless (= cursor",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked cluster key admission");
             assert!(
                 failure
                     .to_string()
