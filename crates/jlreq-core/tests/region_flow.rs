@@ -38,6 +38,92 @@ fn parallel_line(
 }
 
 #[test]
+fn parallel_notes_can_move_to_the_preceding_leaf_of_a_vertical_spread() -> Result<(), FixtureError>
+{
+    let at = jlreq_core::BlockOffset::from_units;
+    let grid = PageGrid::new(2, 5, 5, 1)?;
+    let notes = [
+        parallel_line(3, Some(7), 6, 3)?,
+        parallel_line(3, Some(9), 5, 1)?,
+    ];
+    ensure_eq!(grid.place_parallel_notes(&notes)?, [(3, at(0)), (4, at(0))]);
+    ensure_eq!(
+        grid.place_vertical_parallel_notes_by_spread(&notes)?,
+        [(2, at(4)), (3, at(5))]
+    );
+    let on_leaf = [
+        parallel_line(2, Some(7), 5, 0)?,
+        parallel_line(3, Some(4), 3, 1)?,
+    ];
+    ensure_eq!(
+        grid.place_vertical_parallel_notes_by_spread(&on_leaf)?,
+        [(2, at(5)), (3, at(4))]
+    );
+    Ok(())
+}
+
+#[test]
+fn parallel_notes_preserve_the_opening_and_pack_across_both_leaves() -> Result<(), FixtureError> {
+    let at = jlreq_core::BlockOffset::from_units;
+    let grid = PageGrid::new(2, 5, 5, 1)?;
+    let notes = [
+        parallel_line(1, Some(6), 6, 0)?,
+        parallel_line(1, None, 5, 2)?,
+        parallel_line(2, Some(3), 4, 1)?,
+        parallel_line(2, Some(8), 6, 2)?,
+        parallel_line(3, Some(7), 5, 0)?,
+        parallel_line(4, Some(2), 2, 2)?,
+    ];
+    ensure_eq!(
+        grid.place_vertical_parallel_notes_by_spread(&notes)?,
+        [
+            (1, at(0)),
+            (2, at(0)),
+            (2, at(6)),
+            (3, at(0)),
+            (4, at(0)),
+            (4, at(7))
+        ]
+    );
+    let split = [
+        parallel_line(6, Some(3), 6, 0)?,
+        parallel_line(6, None, 6, 1)?,
+        parallel_line(7, Some(1), 3, 1)?,
+    ];
+    ensure_eq!(
+        grid.place_vertical_parallel_notes_by_spread(&split)?,
+        [(6, at(3)), (7, at(0)), (7, at(7))]
+    );
+    Ok(())
+}
+
+#[test]
+fn parallel_notes_refuse_an_impossible_spread_instead_of_wrapping_the_page_number()
+-> Result<(), FixtureError> {
+    let at = jlreq_core::BlockOffset::from_units;
+    let grid = PageGrid::new(2, 5, 5, 1)?;
+    let first = parallel_line(usize::MAX, Some(4), 10, 0)?;
+    let next = parallel_line(usize::MAX, None, 10, i32::MAX)?;
+    ensure_eq!(
+        grid.place_vertical_parallel_notes_by_spread(&[first, next])?,
+        [(usize::MAX - 1, at(0)), (usize::MAX, at(0))]
+    );
+    ensure!(
+        grid.place_vertical_parallel_notes_by_spread(&[first, next, next])
+            .is_err()
+    );
+    ensure!(
+        grid.place_vertical_parallel_notes_by_spread(&[next])
+            .is_err()
+    );
+    ensure!(
+        grid.place_vertical_parallel_notes_by_spread(&[])?
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[test]
 fn parallel_notes_keep_each_reference_until_the_next_line_needs_space() -> Result<(), FixtureError>
 {
     let at = jlreq_core::BlockOffset::from_units;

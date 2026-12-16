@@ -2159,6 +2159,18 @@ mod tests {
         (
             "4.2.7",
             0,
+            "not within the page but within the spread",
+            "only within the page",
+        ),
+        (
+            "4.2.7",
+            1,
+            "見開きを単位とした調整の処理を行う方法もある",
+            "ページの末尾にそろえる",
+        ),
+        (
+            "4.2.7",
+            0,
             "the upper edge of the target word",
             "the lower edge of the target word",
         ),

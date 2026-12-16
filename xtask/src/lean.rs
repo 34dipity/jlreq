@@ -7062,6 +7062,55 @@ mod tests {
     }
 
     #[test]
+    fn vertical_parallel_notes_use_only_the_adjacent_leaf_and_preserve_every_line() {
+        let lines = "crates/jlreq-core/src/region/grid/parallel.rs";
+        grid_rejects(&[
+            (lines, "next == 1", "next == 2"),
+            (lines, "next.checked_sub(next % 2)?", "next.checked_sub(1)?"),
+            (lines, "even.checked_add(1)?", "even.checked_add(2)?"),
+            (lines, "source < page", "source > page"),
+            (
+                lines,
+                "free.checked_sub(following)",
+                "free.checked_sub(line.gap)",
+            ),
+            (
+                lines,
+                "following = line.gap;",
+                "following = BlockExtent::zero();",
+            ),
+            (
+                lines,
+                "local.min(front).max(required)",
+                "local.min(front).min(required)",
+            ),
+            (lines, "line.page <= last", "line.page < last"),
+            (lines, "front.checked_add(back)?", "front.checked_add(1)?"),
+            (
+                lines,
+                "if packed || source < page",
+                "if packed && source < page",
+            ),
+            (
+                lines,
+                "self.spread(lines, (first, last), &mut rows)",
+                "self.spread(lines, (last, first), &mut rows)",
+            ),
+            (
+                MODEL,
+                "min localRows front) required",
+                "min localRows front) 0",
+            ),
+            (MODEL, "next - next % 2", "next - 1"),
+            (
+                MODEL,
+                "if packed || source < page then 0",
+                "if packed || source > page then 0",
+            ),
+        ]);
+    }
+
+    #[test]
     fn parallel_notes_keep_the_reference_target_and_the_carried_prefix() {
         let lines = "crates/jlreq-core/src/region/grid/parallel.rs";
         grid_rejects(&[
