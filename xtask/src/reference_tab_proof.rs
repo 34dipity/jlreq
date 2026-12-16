@@ -944,7 +944,7 @@ fn prepare_source_refusal(root: &Path) -> io::Result<()> {
     )))
 }
 
-const SOURCE_REFUSALS: [(&str, &str, &str, &str); 57] = [
+const SOURCE_REFUSALS: [(&str, &str, &str, &str); 62] = [
     (
         "engines/racket/compose.rkt",
         "place para style items first last found origin block-origin body-depth",
@@ -1037,9 +1037,39 @@ const SOURCE_REFUSALS: [(&str, &str, &str, &str); 57] = [
     ),
     (
         "engines/ocaml/lib/pipeline.ml",
-        "ruby_attachments paragraph spans ~line_start ~block_origin inlines",
-        "ruby_attachments paragraph [] ~line_start ~block_origin inlines",
+        "ruby_attachments paragraph positioned ~line_start ~block_origin inlines",
+        "ruby_attachments paragraph (List.rev positioned) ~line_start ~block_origin inlines",
         "attachment producers must use actual paragraph, spans, line bounds, and placement arrays",
+    ),
+    (
+        "engines/ocaml/lib/pipeline.ml",
+        "let positioned = ruby_spans ~inlines paragraph style ~stacks",
+        "let positioned = ruby_spans ~inlines:(Array.copy inlines) paragraph style ~stacks",
+        "placed ruby spans must use the actual line coordinates",
+    ),
+    (
+        "engines/ocaml/lib/pipeline.ml",
+        "if below_base paragraph mark then i64 overhead +| i64 !block_extent",
+        "if not (below_base paragraph mark) then i64 overhead +| i64 !block_extent",
+        "attachment displacement must use the actual script side and depth",
+    ),
+    (
+        "engines/ocaml/lib/pipeline.ml",
+        "else i64 overhead -| i64 mark.Layout.attachment_size.Model.block in",
+        "else i64 overhead +| i64 mark.Layout.attachment_size.Model.block in",
+        "attachment displacement must use the actual script side and depth",
+    ),
+    (
+        "engines/ocaml/lib/pipeline.ml",
+        "| Vertical_rl -> block_origin -| displacement in",
+        "| Vertical_rl -> block_origin +| displacement in",
+        "attachment position must follow the actual writing mode",
+    ),
+    (
+        "engines/ocaml/lib/pipeline.ml",
+        "{ mark with Layout.attachment_block = Num.clamp_i32 position }",
+        "{ mark with Layout.attachment_block = Num.clamp_i32 (Int64.neg position) }",
+        "attachment shift must preserve its actual element",
     ),
     (
         OCAML_RUBY,
