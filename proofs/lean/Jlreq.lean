@@ -23,7 +23,7 @@ import Jlreq.Partition
 import Jlreq.Remainder
 import Jlreq.Ruby
 import Jlreq.Search
-import Jlreq.Wire.TableAdmission
+import Jlreq.Wire.PageFailure
 
 /-!
 # The jlreq theorem layer

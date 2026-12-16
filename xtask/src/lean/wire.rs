@@ -32,6 +32,7 @@ const NOTE_ADMISSION: &str = "proofs/lean/Jlreq/Wire/NoteAdmission.lean";
 const NOTE_ORDER: &str = "proofs/lean/Jlreq/Wire/NoteOrder.lean";
 const NOTE_OVERFLOW: &str = "proofs/lean/Jlreq/Wire/NoteOverflow.lean";
 const TABLE_ADMISSION: &str = "proofs/lean/Jlreq/Wire/TableAdmission.lean";
+const PAGE_FAILURE: &str = "proofs/lean/Jlreq/Wire/PageFailure.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -173,6 +174,36 @@ const fn note_bindings() -> &'static [(&'static str, &'static str)] {
         ("registration_calls", "run_stream"),
         ("registration_run", "run_stream"),
         ("registration_pairs", "run_stream"),
+    ]
+}
+
+const fn page_result_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("reached_bound", "page_failure"),
+        ("reached_page", "page_failure"),
+        ("reached_member", "page_failure"),
+        ("reached_maximum", "page_failure"),
+        ("reached_set", "page_failure"),
+        ("reached_index", "page_failure"),
+        ("page_block_at", "page_failure"),
+        ("blocked_table", "page_failure"),
+        ("blocked_paragraph", "page_failure"),
+        ("blocked_bound", "page_failure"),
+        ("page_problem", "page_failure"),
+        ("page_problem_present", "page_failure"),
+        ("finish_blocked", "page_failure"),
+        ("finish_selected", "paginate"),
+        ("unpaired_domain", "paginate"),
+        ("finish_page", "paginate"),
+        ("same_blockage", "page_failure"),
+        ("page_problem_equal", "page_failure"),
+        ("same_attempt", "page_search"),
+        ("comparable_pages", "paginate"),
+        ("page_answer", "paginate"),
+        ("eligible_blocks", "paginate"),
+        ("page_calls", "run_stream"),
+        ("page_run", "run_stream"),
+        ("page_pairs", "run_stream"),
     ]
 }
 
@@ -746,6 +777,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(attachment_bindings())
         .chain(layout_bindings())
         .chain(note_bindings())
+        .chain(page_result_bindings())
         .chain(pagination_bindings())
         .chain(measured_bindings())
         .chain(request_bindings())
@@ -10087,6 +10119,125 @@ fn table_admission(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, TABLE_ADMISSION, "Wire")?.check(TABLE_ADMISSION_CHECKS)
 }
 
+const PAGE_FAILURE_CHECKS: &str = r#"def reachedBound (reader : SavedReader) (first : Nat) (values : List Nat) : Nat :=
+  match reader with
+  | .rust => values.foldl max first
+  | .racket => values.foldl (fun best key => if key > best then key else best) first
+  | .haskell | .ocaml | .spec => ((first :: values).max?).getD first
+
+def reachedPage (reader : SavedReader) (visits : List PageAddress) : PageAddress :=
+  let source := reachedBound reader 0 (visits.map Prod.fst)
+  let row := visits.filter (fun atKey => atKey.1 == source)
+  (source,reachedBound reader 0 (row.map Prod.snd))
+
+def reachedBy (point last : PageAddress) : Prop :=
+  point.1 < last.1 ∨ point.1 = last.1 ∧ point.2 ≤ last.2
+
+def pageBlockAt (reader : SavedReader) (blocks : List PreparedBlock) (index : Nat) : Option PreparedBlock :=
+  match reader with
+  | .haskell => (blocks.drop index).head?
+  | .ocaml | .racket => blocks.toArray[index]?
+  | .spec | .rust => blocks[index]?
+
+def lineFailure : String := "layout.line-does-not-fit"
+
+def blockedIssue (reader : SavedReader) (block : PreparedBlock) (failed : Option PreparedTable) :
+    String × ParagraphFailure :=
+  match failed with
+  | some table => tableProblem reader table
+  | none =>
+    let code := if headingRole reader block.role then headingFailure else lineFailure
+    (block.id,code,0,sourceEnd reader block.text)
+
+def pageProblem (reader : SavedReader) (blocks : List PreparedBlock) (tables : List PreparedTable)
+    (blocked : PageBlockage blocks tables) : Option (String × ParagraphFailure) := do
+  let point := reachedPage reader blocked.visits
+  let block ← pageBlockAt reader blocks point.1
+  let failed := (blocked.failure point).map fun index => tables[index.val]
+  return blockedIssue reader block failed
+
+def staleTable : PageBlockage [overflowBody,spanExample] [measuredTable] :=
+  ⟨[(0,3),(1,0)],by simp,fun point => if point == (0,0) then some ⟨0,by decide⟩ else none⟩
+
+def finishPage {Step : Type} (reader : SavedReader) (job : PageJob) (reports : List JsonDatum)
+    (id : String) (render : PageRendering Step) (answer : PageAttempt Step job) : String ⊕ String :=
+  match answer with
+  | .inl blocked =>
+    match pageProblem reader job.blocks job.assets.tables blocked with
+    | some error => .inr (documentFailure reader id error.1 error.2)
+    | none => .inl "missing paragraph"
+  | .inr groups => render job groups reports id
+
+def unpairedTitle : JsonDatum :=
+  .object [("kind".toList,.text "run-in-heading".toList),("id".toList,.text ['h']),
+    ("text".toList,noteField "text" markedNote)]
+
+def unpairedDocument : JsonDatum :=
+  .object [("writing_mode".toList,.text "vertical-rl".toList),("page".toList,noteField "page" noteDocument),
+    ("blocks".toList,.array [notedBlock,unpairedTitle])]
+
+def unpairedFrame : DocumentFrame := {noteFrame with blocks := [notedBlock,unpairedTitle]}
+
+def unpairedBlock : PreparedBlock := ⟨"h",.shared false none none false,overflowBody.text⟩
+
+def pageExample : PageJob :=
+  ⟨unpairedDocument,unpairedFrame,[overflowBody,unpairedBlock],(8,47,32),⟨1,by decide⟩,emptyAssets,([],[])⟩
+
+def titleStop : PageBlockage pageExample.blocks pageExample.assets.tables :=
+  ⟨[(0,3),(1,0)],by simp [pageExample],fun _ => none⟩
+
+def pageExampleRendering : PageRendering Nat :=
+  fun _ groups _ _ => .inr (toString groups.flatten.length)
+
+def sameBlockage {blocks : List PreparedBlock} {tables : List PreparedTable}
+    (left right : PageBlockage blocks tables) : Prop :=
+  reachedPage .spec left.visits = reachedPage .spec right.visits ∧
+    left.failure (reachedPage .spec left.visits) = right.failure (reachedPage .spec right.visits)
+
+def samePageAttempt {Step : Type} {job : PageJob} (left right : PageAttempt Step job) : Prop :=
+  match left,right with
+  | .inl first,.inl second => sameBlockage first second
+  | .inr chosen,.inr other => chosen = other
+  | _,_ => False
+
+def pageAnswer {Step : Type} (reader : SavedReader) (search : PageSearch Step)
+    (render : PageRendering Step) : OrderedContent :=
+  fun areas reports route _ assets _ _ id input =>
+    match route,input with
+    | .paginated size columns,.document body frame blocks =>
+      let job : PageJob := ⟨body,frame,blocks,size,columns,assets,areas⟩
+      finishPage reader job reports id render (search job)
+    | _,_ => .inl "missing page grid"
+
+def titleTrace : PageSearch Nat :=
+  fun job =>
+    if bounded : 1 < job.blocks.length then
+      .inl ⟨[(0,3),(1,0)],by simp; omega,fun _ => none⟩
+    else .inr []
+
+def pageMessages : List UInt8 :=
+  (compactJson .spec (.object [
+    ("id".toList,.text ['n']),("protocol".toList,.text "jlreq.conformance/2".toList),
+    ("spec".toList,.text "jlreq-2020-08-11+unicode-17.0.0".toList),
+    ("request".toList,unpairedDocument)])).toUTF8.data.toList ++ (10 :: tableMessages)
+
+def pageRun {Step : Type} (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement)
+    (search : PageSearch Step) (render : PageRendering Step) : List (List UInt8) → Transcript :=
+  tableRun reader rows width ideograph prepare place (pageAnswer reader search render)
+
+def eligiblePage (rows : ClassRows) (width : Char → Option Char) (compose : ParagraphEngine)
+    (job : PageJob) (reports : List JsonDatum) : Prop :=
+  ∃ points line notes, registeredDomain rows width compose job.size job.columns points job.assets line
+    (.document job.body job.frame job.blocks) notes ∧
+    job.areas = orderNotes .spec (job.blocks.map (·.id)) notes ∧ reports = noteReports .spec notes ∧
+    fittingNotes job.body job.frame job.size job.areas ∧
+    ∀ table ∈ job.assets.tables, tableFits job.size.2.2 (bodyExtent job.frame.vertical job.size) table"#;
+
+fn page_failure(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, PAGE_FAILURE, "Wire")?.check(PAGE_FAILURE_CHECKS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -10135,7 +10286,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     note_admission(tree)?;
     note_order(tree)?;
     note_overflow(tree)?;
-    table_admission(tree)
+    table_admission(tree)?;
+    page_failure(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

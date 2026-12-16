@@ -10329,6 +10329,306 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.reached_bound"
+module = "Jlreq.Wire.PageFailure"
+statement = "(reader : SavedReader) (first : Nat) (values : List Nat) : (first :: values).max? = some (reachedBound reader first values)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (first : Nat) (values : List.{0} Nat), @Eq.{1} (Option.{0} Nat) (@List.max?.{0} Nat Nat.instMax (@List.cons.{0} Nat first values)) (@Option.some.{0} Nat (Jlreq.Wire.reachedBound reader first values))"
+model = "Jlreq.Wire.reachedBound"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reached_bound_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reached_page"
+module = "Jlreq.Wire.PageFailure"
+statement = "(reader : SavedReader) (visits : List PageAddress) : reachedPage reader visits = reachedPage .spec visits"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (visits : List.{0} Jlreq.Wire.PageAddress), @Eq.{1} Jlreq.Wire.PageAddress (Jlreq.Wire.reachedPage reader visits) (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec visits)"
+model = "Jlreq.Wire.reachedPage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reached_page_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reached_member"
+module = "Jlreq.Wire.PageFailure"
+statement = "(reader : SavedReader) (visits : List PageAddress) : reachedPage reader visits ∈ (0,0) :: visits"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (visits : List.{0} Jlreq.Wire.PageAddress), @Membership.mem.{0, 0} Jlreq.Wire.PageAddress (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) visits) (Jlreq.Wire.reachedPage reader visits)"
+model = "Jlreq.Wire.reachedPage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reached_member_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reached_maximum"
+module = "Jlreq.Wire.PageFailure"
+statement = "(reader : SavedReader) (visits : List PageAddress) (point : PageAddress) (used : point ∈ (0,0) :: visits) : reachedBy point (reachedPage reader visits)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (visits : List.{0} Jlreq.Wire.PageAddress) (point : Jlreq.Wire.PageAddress) (used : @Membership.mem.{0, 0} Jlreq.Wire.PageAddress (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) visits) point), Jlreq.Wire.reachedBy point (Jlreq.Wire.reachedPage reader visits)"
+model = "Jlreq.Wire.reachedPage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reached_maximum_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reached_set"
+module = "Jlreq.Wire.PageFailure"
+statement = "(left right : SavedReader) (xs ys : List PageAddress) (same : ∀ p, p ∈ (0,0) :: xs ↔ p ∈ (0,0) :: ys) : reachedPage left xs = reachedPage right ys"
+type = "∀ (left right : Jlreq.Wire.SavedReader) (xs ys : List.{0} Jlreq.Wire.PageAddress) (same : ∀ (p : Prod.{0, 0} Nat Nat), Iff (@Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) xs) p) (@Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) ys) p)), @Eq.{1} Jlreq.Wire.PageAddress (Jlreq.Wire.reachedPage left xs) (Jlreq.Wire.reachedPage right ys)"
+model = "Jlreq.Wire.reachedPage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reached_set_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reached_index"
+module = "Jlreq.Wire.PageFailure"
+statement = "(reader : SavedReader) (visits : List PageAddress) (count : Nat) (bounded : ∀ p ∈ (0,0) :: visits, p.1 < count) : (reachedPage reader visits).1 < count"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (visits : List.{0} Jlreq.Wire.PageAddress) (count : Nat) (bounded : ∀ (p : Prod.{0, 0} Nat Nat), @Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) visits) p → @LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat Nat p) count), @LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.reachedPage reader visits)) count"
+model = "Jlreq.Wire.reachedPage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reached_index_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_block_at"
+module = "Jlreq.Wire.PageFailure"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (index : Nat) : pageBlockAt reader blocks index = blocks[index]?"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (index : Nat), @Eq.{1} (Option.{0} Jlreq.Wire.PreparedBlock) (Jlreq.Wire.pageBlockAt reader blocks index) (@GetElem?.getElem?.{0, 0, 0} (List.{0} Jlreq.Wire.PreparedBlock) Nat Jlreq.Wire.PreparedBlock (fun (as : List.{0} Jlreq.Wire.PreparedBlock) (i : Nat) => @LT.lt.{0} Nat instLTNat i (@List.length.{0} Jlreq.Wire.PreparedBlock as)) (@List.instGetElem?NatLtLength.{0} Jlreq.Wire.PreparedBlock) blocks index)"
+model = "Jlreq.Wire.pageBlockAt"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_block_at_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.blocked_table"
+module = "Jlreq.Wire.PageFailure"
+statement = "(reader : SavedReader) (block : PreparedBlock) (table : PreparedTable) : blockedIssue reader block (some table) = (table.mark.id,tableCode,0,0)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (block : Jlreq.Wire.PreparedBlock) (table : Jlreq.Wire.PreparedTable), @Eq.{1} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure) (Jlreq.Wire.blockedIssue reader block (@Option.some.{0} Jlreq.Wire.PreparedTable table)) (@Prod.mk.{0, 0} String (Prod.{0, 0} String (Prod.{0, 0} Nat Nat)) (Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedTable.mark table)) (@Prod.mk.{0, 0} String (Prod.{0, 0} Nat Nat) Jlreq.Wire.tableCode (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))))"
+model = "Jlreq.Wire.blockedIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.blocked_table_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.blocked_paragraph"
+module = "Jlreq.Wire.PageFailure"
+statement = "(reader : SavedReader) (block : PreparedBlock) (ready : blockReady block) : blockedIssue reader block none = (block.id,if requiresHeadingPage block.role then headingFailure else lineFailure, 0,(String.ofList (inputChars block.text)).utf8ByteSize)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (block : Jlreq.Wire.PreparedBlock) (ready : Jlreq.Wire.blockReady block), @Eq.{1} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure) (Jlreq.Wire.blockedIssue reader block (@Option.none.{0} Jlreq.Wire.PreparedTable)) (@Prod.mk.{0, 0} String (Prod.{0, 0} String (Prod.{0, 0} Nat Nat)) (Jlreq.Wire.PreparedBlock.id block) (@Prod.mk.{0, 0} String (Prod.{0, 0} Nat Nat) (@ite.{1} String (@Eq.{1} Bool (Jlreq.Wire.requiresHeadingPage (Jlreq.Wire.PreparedBlock.role block)) Bool.true) (instDecidableEqBool (Jlreq.Wire.requiresHeadingPage (Jlreq.Wire.PreparedBlock.role block)) Bool.true) Jlreq.Wire.headingFailure Jlreq.Wire.lineFailure) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (String.utf8ByteSize (String.ofList (Jlreq.Wire.inputChars (Jlreq.Wire.PreparedBlock.text block)))))))"
+model = "Jlreq.Wire.blockedIssue"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.blocked_paragraph_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.blocked_bound"
+module = "Jlreq.Wire.PageFailure"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (tables : List PreparedTable) (blocked : PageBlockage blocks tables) : (reachedPage reader blocked.visits).1 < blocks.length"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (tables : List.{0} Jlreq.Wire.PreparedTable) (blocked : Jlreq.Wire.PageBlockage blocks tables), @LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.reachedPage reader (@Jlreq.Wire.PageBlockage.visits blocks tables blocked))) (@List.length.{0} Jlreq.Wire.PreparedBlock blocks)"
+model = "Jlreq.Wire.reachedPage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.blocked_bound_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_problem"
+module = "Jlreq.Wire.PageFailure"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (tables : List PreparedTable) (blocked : PageBlockage blocks tables) (valid : ∀ block ∈ blocks, blockReady block) : pageProblem reader blocks tables blocked = some (blockedIssue .spec (getElem blocks (reachedPage .spec blocked.visits).1 (blocked_bound .spec _ _ blocked)) ((blocked.failure (reachedPage .spec blocked.visits)).map fun i => tables[i.val]))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (tables : List.{0} Jlreq.Wire.PreparedTable) (blocked : Jlreq.Wire.PageBlockage blocks tables) (valid : ∀ (block : Jlreq.Wire.PreparedBlock), @Membership.mem.{0, 0} Jlreq.Wire.PreparedBlock (List.{0} Jlreq.Wire.PreparedBlock) (@List.instMembership.{0} Jlreq.Wire.PreparedBlock) blocks block → Jlreq.Wire.blockReady block), @Eq.{1} (Option.{0} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure)) (Jlreq.Wire.pageProblem reader blocks tables blocked) (@Option.some.{0} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure) (Jlreq.Wire.blockedIssue Jlreq.Wire.SavedReader.spec (@GetElem.getElem.{0, 0, 0} (List.{0} Jlreq.Wire.PreparedBlock) Nat Jlreq.Wire.PreparedBlock (fun (as : List.{0} Jlreq.Wire.PreparedBlock) (i : Nat) => @LT.lt.{0} Nat instLTNat i (@List.length.{0} Jlreq.Wire.PreparedBlock as)) (@List.instGetElemNatLtLength.{0} Jlreq.Wire.PreparedBlock) blocks (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (@Jlreq.Wire.PageBlockage.visits blocks tables blocked))) (Jlreq.Wire.blocked_bound Jlreq.Wire.SavedReader.spec blocks tables blocked)) (@Option.map.{0, 0} (Fin (@List.length.{0} Jlreq.Wire.PreparedTable tables)) Jlreq.Wire.PreparedTable (fun (i : Fin (@List.length.{0} Jlreq.Wire.PreparedTable tables)) => @GetElem.getElem.{0, 0, 0} (List.{0} Jlreq.Wire.PreparedTable) Nat Jlreq.Wire.PreparedTable (fun (as : List.{0} Jlreq.Wire.PreparedTable) (i : Nat) => @LT.lt.{0} Nat instLTNat i (@List.length.{0} Jlreq.Wire.PreparedTable as)) (@List.instGetElemNatLtLength.{0} Jlreq.Wire.PreparedTable) tables (@Fin.val (@List.length.{0} Jlreq.Wire.PreparedTable tables) i) (@Decidable.byContradiction (@LT.lt.{0} Nat instLTNat (@Fin.val (@List.length.{0} Jlreq.Wire.PreparedTable tables) i) (@List.length.{0} Jlreq.Wire.PreparedTable tables)) (Nat.decLt (@Fin.val (@List.length.{0} Jlreq.Wire.PreparedTable tables) i) (@List.length.{0} Jlreq.Wire.PreparedTable tables)) fun (a : Not (@LT.lt.{0} Nat instLTNat (@Fin.val (@List.length.{0} Jlreq.Wire.PreparedTable tables) i) (@List.length.{0} Jlreq.Wire.PreparedTable tables))) => Jlreq.Wire.pageProblem._proof_1 tables i a)) (@Jlreq.Wire.PageBlockage.failure blocks tables blocked (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (@Jlreq.Wire.PageBlockage.visits blocks tables blocked))))))"
+model = "Jlreq.Wire.pageProblem"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_problem_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_problem_present"
+module = "Jlreq.Wire.PageFailure"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (tables : List PreparedTable) (blocked : PageBlockage blocks tables) : (pageProblem reader blocks tables blocked).isSome = true"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (tables : List.{0} Jlreq.Wire.PreparedTable) (blocked : Jlreq.Wire.PageBlockage blocks tables), @Eq.{1} Bool (@Option.isSome.{0} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure) (Jlreq.Wire.pageProblem reader blocks tables blocked)) Bool.true"
+model = "Jlreq.Wire.pageProblem"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_problem_present_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.finish_blocked"
+module = "Jlreq.Wire.PageFailure"
+statement = "{Step : Type} (reader : SavedReader) (job : PageJob) (reports : List JsonDatum) (id : String) (render : PageRendering Step) (blocked : PageBlockage job.blocks job.assets.tables) (valid : ∀ block ∈ job.blocks, blockReady block) : ∃ error, pageProblem .spec job.blocks job.assets.tables blocked = some error ∧ finishPage reader job reports id render (.inl blocked) = .inr (documentFailure .spec id error.1 error.2)"
+type = "∀ {Step : Type} (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (id : String) (render : Jlreq.Wire.PageRendering Step) (blocked : Jlreq.Wire.PageBlockage (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (valid : ∀ (block : Jlreq.Wire.PreparedBlock), @Membership.mem.{0, 0} Jlreq.Wire.PreparedBlock (List.{0} Jlreq.Wire.PreparedBlock) (@List.instMembership.{0} Jlreq.Wire.PreparedBlock) (Jlreq.Wire.PageJob.blocks job) block → Jlreq.Wire.blockReady block), @Exists.{1} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure) fun (error : Prod.{0, 0} String Jlreq.Wire.ParagraphFailure) => And (@Eq.{1} (Option.{0} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure)) (Jlreq.Wire.pageProblem Jlreq.Wire.SavedReader.spec (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job)) blocked) (@Option.some.{0} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure) error)) (@Eq.{1} (Sum.{0, 0} String String) (@Jlreq.Wire.finishPage Step reader job reports id render (@Sum.inl.{0, 0} (Jlreq.Wire.PageBlockage (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) blocked)) (@Sum.inr.{0, 0} String String (Jlreq.Wire.documentFailure Jlreq.Wire.SavedReader.spec id (@Prod.fst.{0, 0} String Jlreq.Wire.ParagraphFailure error) (@Prod.snd.{0, 0} String Jlreq.Wire.ParagraphFailure error))))"
+model = "Jlreq.Wire.finishPage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.finish_blocked_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.finish_selected"
+module = "Jlreq.Wire.PageFailure"
+statement = "{Step : Type} (reader : SavedReader) (job : PageJob) (reports : List JsonDatum) (id : String) (render : PageRendering Step) (selected : List (List Step)) : finishPage reader job reports id render (.inr selected) = render job selected reports id"
+type = "∀ {Step : Type} (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (id : String) (render : Jlreq.Wire.PageRendering Step) (selected : List.{0} (List.{0} Step)), @Eq.{1} (Sum.{0, 0} String String) (@Jlreq.Wire.finishPage Step reader job reports id render (@Sum.inr.{0, 0} (Jlreq.Wire.PageBlockage (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) selected)) (render job selected reports id)"
+model = "Jlreq.Wire.finishPage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.finish_selected_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.unpaired_domain"
+module = "Jlreq.Wire.PageFailure"
+statement = "(compose : ParagraphEngine) : registeredDomain [] (fun _ => none) compose (8,47,32) ⟨1,by decide⟩ [none,none] emptyAssets 1 (.document unpairedDocument unpairedFrame [overflowBody,unpairedBlock]) []"
+type = "∀ (compose : Jlreq.Wire.ParagraphEngine), Jlreq.Wire.registeredDomain (@List.nil.{0} (Prod.{0, 0} (List.{0} Char) Nat)) (fun (x : Char) => @Option.none.{0} Char) compose (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@OfNat.ofNat.{0} Nat (nat_lit 8) (instOfNatNat (nat_lit 8))) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 47) (instOfNatNat (nat_lit 47))) (@OfNat.ofNat.{0} Nat (nat_lit 32) (instOfNatNat (nat_lit 32))))) (@Fin.mk (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@of_decide_eq_true (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (Nat.decLt (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (@id.{0} (@Eq.{1} Bool (@Decidable.decide (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (Nat.decLt (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648))))) Bool.true) (@Eq.refl.{1} Bool Bool.true)))) (@List.cons.{0} (Option.{0} Nat) (@Option.none.{0} Nat) (@List.cons.{0} (Option.{0} Nat) (@Option.none.{0} Nat) (@List.nil.{0} (Option.{0} Nat)))) Jlreq.Wire.emptyAssets (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (Jlreq.Wire.BlockRequest.document Jlreq.Wire.unpairedDocument Jlreq.Wire.unpairedFrame (@List.cons.{0} Jlreq.Wire.PreparedBlock Jlreq.Wire.overflowBody (@List.cons.{0} Jlreq.Wire.PreparedBlock Jlreq.Wire.unpairedBlock (@List.nil.{0} Jlreq.Wire.PreparedBlock)))) (@List.nil.{0} Jlreq.Wire.ComposedNote)"
+model = "Jlreq.Wire.unpairedDocument"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.unpaired_domain_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.finish_page"
+module = "Jlreq.Wire.PageFailure"
+statement = "{Step : Type} (reader : SavedReader) (job : PageJob) (reports : List JsonDatum) (id : String) (left right : PageRendering Step) (answer : PageAttempt Step job) (valid : ∀ block ∈ job.blocks, blockReady block) (rendered : ∀ groups, answer = .inr groups → left job groups reports id = right job groups reports id) : finishPage reader job reports id left answer = finishPage .spec job reports id right answer"
+type = "∀ {Step : Type} (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (id : String) (left right : Jlreq.Wire.PageRendering Step) (answer : Jlreq.Wire.PageAttempt Step job) (valid : ∀ (block : Jlreq.Wire.PreparedBlock), @Membership.mem.{0, 0} Jlreq.Wire.PreparedBlock (List.{0} Jlreq.Wire.PreparedBlock) (@List.instMembership.{0} Jlreq.Wire.PreparedBlock) (Jlreq.Wire.PageJob.blocks job) block → Jlreq.Wire.blockReady block) (rendered : ∀ (groups : List.{0} (List.{0} Step)), @Eq.{1} (Jlreq.Wire.PageAttempt Step job) answer (@Sum.inr.{0, 0} (Jlreq.Wire.PageBlockage (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) groups) → @Eq.{1} (Sum.{0, 0} String String) (left job groups reports id) (right job groups reports id)), @Eq.{1} (Sum.{0, 0} String String) (@Jlreq.Wire.finishPage Step reader job reports id left answer) (@Jlreq.Wire.finishPage Step Jlreq.Wire.SavedReader.spec job reports id right answer)"
+model = "Jlreq.Wire.finishPage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.finish_page_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.same_blockage"
+module = "Jlreq.Wire.PageFailure"
+statement = "(blocks : List PreparedBlock) (tables : List PreparedTable) (left right : PageBlockage blocks tables) (same : ∀ p, p ∈ (0,0) :: left.visits ↔ p ∈ (0,0) :: right.visits) (table : left.failure (reachedPage .spec left.visits) = right.failure (reachedPage .spec left.visits)) : sameBlockage left right"
+type = "∀ (blocks : List.{0} Jlreq.Wire.PreparedBlock) (tables : List.{0} Jlreq.Wire.PreparedTable) (left right : Jlreq.Wire.PageBlockage blocks tables) (same : ∀ (p : Prod.{0, 0} Nat Nat), Iff (@Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@Jlreq.Wire.PageBlockage.visits blocks tables left)) p) (@Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@Jlreq.Wire.PageBlockage.visits blocks tables right)) p)) (table : @Eq.{1} (Option.{0} (Fin (@List.length.{0} Jlreq.Wire.PreparedTable tables))) (@Jlreq.Wire.PageBlockage.failure blocks tables left (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (@Jlreq.Wire.PageBlockage.visits blocks tables left))) (@Jlreq.Wire.PageBlockage.failure blocks tables right (Jlreq.Wire.reachedPage Jlreq.Wire.SavedReader.spec (@Jlreq.Wire.PageBlockage.visits blocks tables left)))), @Jlreq.Wire.sameBlockage blocks tables left right"
+model = "Jlreq.Wire.sameBlockage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.same_blockage_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_problem_equal"
+module = "Jlreq.Wire.PageFailure"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (tables : List PreparedTable) (left right : PageBlockage blocks tables) (valid : ∀ block ∈ blocks, blockReady block) (same : sameBlockage left right) : pageProblem reader blocks tables left = pageProblem .spec blocks tables right"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (tables : List.{0} Jlreq.Wire.PreparedTable) (left right : Jlreq.Wire.PageBlockage blocks tables) (valid : ∀ (block : Jlreq.Wire.PreparedBlock), @Membership.mem.{0, 0} Jlreq.Wire.PreparedBlock (List.{0} Jlreq.Wire.PreparedBlock) (@List.instMembership.{0} Jlreq.Wire.PreparedBlock) blocks block → Jlreq.Wire.blockReady block) (same : @Jlreq.Wire.sameBlockage blocks tables left right), @Eq.{1} (Option.{0} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure)) (Jlreq.Wire.pageProblem reader blocks tables left) (Jlreq.Wire.pageProblem Jlreq.Wire.SavedReader.spec blocks tables right)"
+model = "Jlreq.Wire.pageProblem"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_problem_equal_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.same_attempt"
+module = "Jlreq.Wire.PageFailure"
+statement = "{Step : Type} (job : PageJob) (answer : PageAttempt Step job) : samePageAttempt answer answer"
+type = "∀ {Step : Type} (job : Jlreq.Wire.PageJob) (answer : Jlreq.Wire.PageAttempt Step job), @Jlreq.Wire.samePageAttempt Step job answer answer"
+model = "Jlreq.Wire.samePageAttempt"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.same_attempt_witness"
+rust = "page_search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.comparable_pages"
+module = "Jlreq.Wire.PageFailure"
+statement = "{Step : Type} (reader : SavedReader) (job : PageJob) (reports : List JsonDatum) (id : String) (left right : PageRendering Step) (first second : PageAttempt Step job) (valid : ∀ block ∈ job.blocks, blockReady block) (same : samePageAttempt first second) (rendered : ∀ groups, second = .inr groups → left job groups reports id = right job groups reports id) : finishPage reader job reports id left first = finishPage .spec job reports id right second"
+type = "∀ {Step : Type} (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (id : String) (left right : Jlreq.Wire.PageRendering Step) (first second : Jlreq.Wire.PageAttempt Step job) (valid : ∀ (block : Jlreq.Wire.PreparedBlock), @Membership.mem.{0, 0} Jlreq.Wire.PreparedBlock (List.{0} Jlreq.Wire.PreparedBlock) (@List.instMembership.{0} Jlreq.Wire.PreparedBlock) (Jlreq.Wire.PageJob.blocks job) block → Jlreq.Wire.blockReady block) (same : @Jlreq.Wire.samePageAttempt Step job first second) (rendered : ∀ (groups : List.{0} (List.{0} Step)), @Eq.{1} (Jlreq.Wire.PageAttempt Step job) second (@Sum.inr.{0, 0} (Jlreq.Wire.PageBlockage (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) groups) → @Eq.{1} (Sum.{0, 0} String String) (left job groups reports id) (right job groups reports id)), @Eq.{1} (Sum.{0, 0} String String) (@Jlreq.Wire.finishPage Step reader job reports id left first) (@Jlreq.Wire.finishPage Step Jlreq.Wire.SavedReader.spec job reports id right second)"
+model = "Jlreq.Wire.finishPage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.comparable_pages_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_answer"
+module = "Jlreq.Wire.PageFailure"
+statement = "{Step : Type} (reader : SavedReader) (job : PageJob) (reports : List JsonDatum) (points : List (Option Nat)) (line : Nat) (id : String) (before after : PageSearch Step) (left right : PageRendering Step) (valid : ∀ block ∈ job.blocks, blockReady block) (chosen : samePageAttempt (before job) (after job)) (rendered : ∀ groups, after job = .inr groups → left job groups reports id = right job groups reports id) : pageAnswer reader before left job.areas reports (LayoutRoute.paginated job.size job.columns) points job.assets (blockStyles .spec (BlockRequest.document job.body job.frame job.blocks)) line id (BlockRequest.document job.body job.frame job.blocks) = pageAnswer .spec after right job.areas reports (LayoutRoute.paginated job.size job.columns) points job.assets (blockStyles .spec (BlockRequest.document job.body job.frame job.blocks)) line id (BlockRequest.document job.body job.frame job.blocks)"
+type = "∀ {Step : Type} (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (points : List.{0} (Option.{0} Nat)) (line : Nat) (id : String) (before after : Jlreq.Wire.PageSearch Step) (left right : Jlreq.Wire.PageRendering Step) (valid : ∀ (block : Jlreq.Wire.PreparedBlock), @Membership.mem.{0, 0} Jlreq.Wire.PreparedBlock (List.{0} Jlreq.Wire.PreparedBlock) (@List.instMembership.{0} Jlreq.Wire.PreparedBlock) (Jlreq.Wire.PageJob.blocks job) block → Jlreq.Wire.blockReady block) (chosen : @Jlreq.Wire.samePageAttempt Step job (before job) (after job)) (rendered : ∀ (groups : List.{0} (List.{0} Step)), @Eq.{1} (Jlreq.Wire.PageAttempt Step job) (after job) (@Sum.inr.{0, 0} (Jlreq.Wire.PageBlockage (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) groups) → @Eq.{1} (Sum.{0, 0} String String) (left job groups reports id) (right job groups reports id)), @Eq.{1} (Sum.{0, 0} String String) (@Jlreq.Wire.pageAnswer Step reader before left (Jlreq.Wire.PageJob.areas job) reports (Jlreq.Wire.LayoutRoute.paginated (Jlreq.Wire.PageJob.size job) (Jlreq.Wire.PageJob.columns job)) points (Jlreq.Wire.PageJob.assets job) (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document (Jlreq.Wire.PageJob.body job) (Jlreq.Wire.PageJob.frame job) (Jlreq.Wire.PageJob.blocks job))) line id (Jlreq.Wire.BlockRequest.document (Jlreq.Wire.PageJob.body job) (Jlreq.Wire.PageJob.frame job) (Jlreq.Wire.PageJob.blocks job))) (@Jlreq.Wire.pageAnswer Step Jlreq.Wire.SavedReader.spec after right (Jlreq.Wire.PageJob.areas job) reports (Jlreq.Wire.LayoutRoute.paginated (Jlreq.Wire.PageJob.size job) (Jlreq.Wire.PageJob.columns job)) points (Jlreq.Wire.PageJob.assets job) (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document (Jlreq.Wire.PageJob.body job) (Jlreq.Wire.PageJob.frame job) (Jlreq.Wire.PageJob.blocks job))) line id (Jlreq.Wire.BlockRequest.document (Jlreq.Wire.PageJob.body job) (Jlreq.Wire.PageJob.frame job) (Jlreq.Wire.PageJob.blocks job)))"
+model = "Jlreq.Wire.pageAnswer"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_answer_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.eligible_blocks"
+module = "Jlreq.Wire.PageFailure"
+statement = "(rows : ClassRows) (width : Char → Option Char) (compose : ParagraphEngine) (job : PageJob) (reports : List JsonDatum) (eligible : eligiblePage rows width compose job reports) (block : PreparedBlock) (used : block ∈ job.blocks) : blockReady block"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (compose : Jlreq.Wire.ParagraphEngine) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (eligible : Jlreq.Wire.eligiblePage rows width compose job reports) (block : Jlreq.Wire.PreparedBlock) (used : @Membership.mem.{0, 0} Jlreq.Wire.PreparedBlock (List.{0} Jlreq.Wire.PreparedBlock) (@List.instMembership.{0} Jlreq.Wire.PreparedBlock) (Jlreq.Wire.PageJob.blocks job) block), Jlreq.Wire.blockReady block"
+model = "Jlreq.Wire.eligiblePage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.eligible_blocks_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_calls"
+module = "Jlreq.Wire.PageFailure"
+statement = "{Step : Type} (reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (first second : LinePreparation) (left right : LinePlacement) (inputs : ∀ value, registrationInput rows width value → first value = second value) (placed : ∀ value path warning, registrationInput rows width value → chosenLines second value path warning → left value path warning = right value path warning) (depths : placedHeights (searchedParagraph .spec second right) rows width) (before after : PageSearch Step) (draw output : PageRendering Step) (chosen : ∀ job reports, eligiblePage rows width (searchedParagraph .spec second right) job reports → samePageAttempt (before job) (after job)) (rendered : ∀ job reports groups id, eligiblePage rows width (searchedParagraph .spec second right) job reports → after job = .inr groups → draw job groups reports id = output job groups reports id) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : pageRun reader rows width ideograph first left before draw chunks = pageRun .spec rows width (fun _ => false) second right after output parts"
+type = "∀ {Step : Type} (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (first second : Jlreq.Wire.LinePreparation) (left right : Jlreq.Wire.LinePlacement) (inputs : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.registrationInput rows width value → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.BreakProblem) (first value) (second value)) (placed : ∀ (value : Jlreq.Wire.JsonDatum) (path : List.{0} Nat) (warning : Bool), Jlreq.Wire.registrationInput rows width value → Jlreq.Wire.chosenLines second value path warning → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (left value path warning) (right value path warning)) (depths : Jlreq.Wire.placedHeights (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec second right) rows width) (before after : Jlreq.Wire.PageSearch Step) (draw output : Jlreq.Wire.PageRendering Step) (chosen : ∀ (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec second right) job reports → @Jlreq.Wire.samePageAttempt Step job (before job) (after job)) (rendered : ∀ (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (groups : List.{0} (List.{0} Step)) (id : String), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec second right) job reports → @Eq.{1} (Jlreq.Wire.PageAttempt Step job) (after job) (@Sum.inr.{0, 0} (Jlreq.Wire.PageBlockage (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) groups) → @Eq.{1} (Sum.{0, 0} String String) (draw job groups reports id) (output job groups reports id)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (@Jlreq.Wire.pageRun Step reader rows width ideograph first left before draw chunks) (@Jlreq.Wire.pageRun Step Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) second right after output parts)"
+model = "Jlreq.Wire.pageRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_calls_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_run"
+module = "Jlreq.Wire.PageFailure"
+statement = "{Step : Type} (reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement) (depths : placedHeights (searchedParagraph .spec prepare place) rows width) (before after : PageSearch Step) (draw output : PageRendering Step) (chosen : ∀ job reports, eligiblePage rows width (searchedParagraph .spec prepare place) job reports → samePageAttempt (before job) (after job)) (rendered : ∀ job reports groups id, eligiblePage rows width (searchedParagraph .spec prepare place) job reports → after job = .inr groups → draw job groups reports id = output job groups reports id) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : pageRun reader rows width ideograph prepare place before draw chunks = pageRun .spec rows width (fun _ => false) prepare place after output parts"
+type = "∀ {Step : Type} (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (prepare : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (depths : Jlreq.Wire.placedHeights (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec prepare place) rows width) (before after : Jlreq.Wire.PageSearch Step) (draw output : Jlreq.Wire.PageRendering Step) (chosen : ∀ (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec prepare place) job reports → @Jlreq.Wire.samePageAttempt Step job (before job) (after job)) (rendered : ∀ (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (groups : List.{0} (List.{0} Step)) (id : String), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec prepare place) job reports → @Eq.{1} (Jlreq.Wire.PageAttempt Step job) (after job) (@Sum.inr.{0, 0} (Jlreq.Wire.PageBlockage (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) groups) → @Eq.{1} (Sum.{0, 0} String String) (draw job groups reports id) (output job groups reports id)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (@Jlreq.Wire.pageRun Step reader rows width ideograph prepare place before draw chunks) (@Jlreq.Wire.pageRun Step Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) prepare place after output parts)"
+model = "Jlreq.Wire.pageRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_pairs"
+module = "Jlreq.Wire.PageFailure"
+statement = "{Step : Type} (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement) (depths : placedHeights (searchedParagraph .spec prepare place) rows width) (search : SavedReader → PageSearch Step) (render : SavedReader → PageRendering Step) (chosen : ∀ reader job reports, eligiblePage rows width (searchedParagraph .spec prepare place) job reports → samePageAttempt (search reader job) (search .spec job)) (rendered : ∀ reader job reports groups id, eligiblePage rows width (searchedParagraph .spec prepare place) job reports → search .spec job = .inr groups → render reader job groups reports id = render .spec job groups reports id) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (pageRun .rust rows width ideograph prepare place (search .rust) (render .rust) r) (pageRun .haskell rows width ideograph prepare place (search .haskell) (render .haskell) h) (pageRun .ocaml rows width ideograph prepare place (search .ocaml) (render .ocaml) o) (pageRun .racket rows width ideograph prepare place (search .racket) (render .racket) k)"
+type = "∀ {Step : Type} (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (prepare : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (depths : Jlreq.Wire.placedHeights (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec prepare place) rows width) (search : Jlreq.Wire.SavedReader → Jlreq.Wire.PageSearch Step) (render : Jlreq.Wire.SavedReader → Jlreq.Wire.PageRendering Step) (chosen : ∀ (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec prepare place) job reports → @Jlreq.Wire.samePageAttempt Step job (search reader job) (search Jlreq.Wire.SavedReader.spec job)) (rendered : ∀ (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (groups : List.{0} (List.{0} Step)) (id : String), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec prepare place) job reports → @Eq.{1} (Jlreq.Wire.PageAttempt Step job) (search Jlreq.Wire.SavedReader.spec job) (@Sum.inr.{0, 0} (Jlreq.Wire.PageBlockage (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) groups) → @Eq.{1} (Sum.{0, 0} String String) (render reader job groups reports id) (render Jlreq.Wire.SavedReader.spec job groups reports id)) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (@Jlreq.Wire.pageRun Step Jlreq.Wire.SavedReader.rust rows width ideograph prepare place (search Jlreq.Wire.SavedReader.rust) (render Jlreq.Wire.SavedReader.rust) r) (@Jlreq.Wire.pageRun Step Jlreq.Wire.SavedReader.haskell rows width ideograph prepare place (search Jlreq.Wire.SavedReader.haskell) (render Jlreq.Wire.SavedReader.haskell) h) (@Jlreq.Wire.pageRun Step Jlreq.Wire.SavedReader.ocaml rows width ideograph prepare place (search Jlreq.Wire.SavedReader.ocaml) (render Jlreq.Wire.SavedReader.ocaml) o) (@Jlreq.Wire.pageRun Step Jlreq.Wire.SavedReader.racket rows width ideograph prepare place (search Jlreq.Wire.SavedReader.racket) (render Jlreq.Wire.SavedReader.racket) k)"
+model = "Jlreq.Wire.pageRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
