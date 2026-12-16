@@ -3464,6 +3464,9 @@
   (define loop
     `(,#'base:#%plain-lambda (notes reports)
        (,#'base:if (app ,#'base:null? notes) ,(note-summary build) ,present)))
+  (check root protocol-path (cdr (definition root 'note-gap))
+    `(,#'base:#%plain-lambda (row)
+       (app ,#'base:quotient (app ,#'base:add1 ,(note-depth 'row)) (literal 2))))
   (check root protocol-path (cdr (definition root 'prepare-notes))
     `(,#'base:#%plain-lambda (doc grid)
        (,#'base:letrec-values ,fields

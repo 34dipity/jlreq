@@ -4341,6 +4341,21 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       Parameter_cases ([acc],[empty,Tag ("Ok",[array]);block Any rejected_input Any,admission_error;
         block heading (Tag ("Ok",[Tuple [para;style]])) (Name "rest"),step])
 
+    (** The column stops after the final em.
+        A line reserves half its depth rounded up, plus two units for the first separator. *)
+    let note_capacity ctx info env definitions =
+      let verify = inspect ctx env definitions in
+      let grid = Name "grid" and first = Name "first" and line = Name "line" in
+      let page key = Project (type_path info "page_grid",key,grid) in
+      let gaps = binary "*" (binary "-" (page "capacity") (Number 1)) (page "line_step") in
+      verify "column_depth" (Closure ([grid],plus gaps (page "em")));
+      let layout = Path.Pdot (Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Layout"),"line") in
+      let depth = Name "depth" in
+      let gap = binary "/" (plus depth (Number 1)) (Number 2) in
+      let rule = choose first (Number 2) (Number 0) in
+      verify "note_depth" (Closure ([first;line],
+        Let ("depth",Project (layout,"block_extent",line),plus (plus depth gap) rule)))
+
     (** Equal byte positions retain the order of entry.
         The two groups use the same line keys but only reports reverse at the end. *)
     let registered_notes info =
@@ -4510,6 +4525,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
                     "column_depth";"note_depth"] in
       let env = bindings_for definitions layout @ reference_reader ctx info definitions env in
       block_validation ctx env definitions;
+      note_capacity ctx info env definitions;
       picture_priority ctx info env definitions;
       let pictures = paged_array "illustrations" "read_picture" "line %d: an illustration requires a page" "invalid illustration" in
       let tables = paged_array "tables" "read_table" "line %d: a table requires a page" "invalid table" in
