@@ -26,6 +26,7 @@ const CONTINUOUS: &str = "proofs/lean/Jlreq/Wire/Continuous.lean";
 const LAYOUT_ROWS: &str = "proofs/lean/Jlreq/Wire/LayoutRows.lean";
 const ILLUSTRATION_PRIORITY: &str = "proofs/lean/Jlreq/Wire/IllustrationPriority.lean";
 const LINE_SEARCH: &str = "proofs/lean/Jlreq/Wire/LineSearch.lean";
+const PARAGRAPH_LIMITS: &str = "proofs/lean/Jlreq/Wire/ParagraphLimits.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -112,6 +113,18 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn pagination_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("count_limit", "paragraph_limit"),
+        ("source_end", "admit_paragraph"),
+        ("input_limit", "admit_paragraph"),
+        ("paragraph_failure", "admit_paragraph"),
+        ("limit_record", "text_response"),
+        ("limited_paragraph", "paragraph_response"),
+        ("discard_rows", "text_response"),
+        ("limited_rows", "text_response"),
+        ("limited_output", "text_response"),
+        ("limit_calls", "run_stream"),
+        ("limit_run", "run_stream"),
+        ("limit_pairs", "run_stream"),
         ("line_sum", "cost_sum"),
         ("tuple_before", "search_candidate_precedes"),
         ("rank_winner", "search_candidate_precedes"),
@@ -9218,6 +9231,89 @@ fn line_search(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, LINE_SEARCH, "Wire")?.check(LINE_RECURRENCE)
 }
 
+const LIMIT_GUARDS: &str = r#"def constructsCode : String := "compose.construct-limit"
+
+def stopsCode : String := "compose.tab-stop-limit"
+
+def countLimit (reader : SavedReader) (constructs stops : Nat) : Option String :=
+  match reader with
+  | .spec =>
+    if constructs ≤ 4096 then if stops ≤ 4096 then none else some stopsCode
+    else some constructsCode
+  | .rust =>
+    if constructs > 4096 then some constructsCode
+    else if stops > 4096 then some stopsCode else none
+  | .haskell | .ocaml | .racket =>
+    if decide (4096 < constructs) then some constructsCode
+    else if decide (4096 < stops) then some stopsCode else none
+
+def sourceEnd (reader : SavedReader) (input : JsonDatum) : Nat :=
+  match reader with
+  | .haskell => coveredEnd 0 (inputSpans input)
+  | .ocaml | .racket => (String.ofList (inputChars input)).toByteArray.size
+  | .rust | .spec => (String.ofList (inputChars input)).utf8ByteSize
+
+def inputLimit (reader : SavedReader) (input : JsonDatum) : Option String :=
+  let stops := inputItems input "tab_stops"
+  match reader with
+  | .ocaml => countLimit reader (constructItems input).toArray.size stops.toArray.size
+  | _ => countLimit reader (constructItems input).length stops.length
+
+def paragraphFailure (reader : SavedReader) (input : JsonDatum) (offset : Option Nat) : Option ParagraphFailure :=
+  match offset with
+  | some point => some (refusedCode,point,point)
+  | none => (inputLimit reader input).map fun code => (code,0,sourceEnd reader input)
+
+def paragraphResponse (reader : SavedReader) (id : String) (failure : ParagraphFailure) : String :=
+  compactJson reader (replyEnvelope reader paragraphProtocol id (refusalBody failure.1 (rangeReply failure.2)))
+
+def documentFailure (reader : SavedReader) (id block : String) (failure : ParagraphFailure) : String :=
+  let fields := [(blockIdField.toList,JsonDatum.text block.toList),
+    ("code".toList,.text failure.1.toList),("range".toList,rangeReply failure.2)]
+  documentRecord reader id (.object [("refusal".toList,.object fields)])
+
+def limitedParagraph (reader : SavedReader) (engine : ParagraphEngine) (id : String) (input : JsonDatum) :
+    String ⊕ String :=
+  match paragraphFailure reader input none with
+  | some failure => .inr (paragraphResponse reader id failure)
+  | none => standaloneAnswer reader engine id input
+
+def limitedRows (reader : SavedReader) (compose : RowComposer) (prior : ParagraphRows) :
+    List ContinuousJob → Except String LimitedResult
+  | [] => .ok (.inr (restoreRows reader prior))
+  | (block,offset) :: rest =>
+    match paragraphFailure reader block.text offset with
+    | some reason => .ok (.inl (block.id,reason))
+    | none => do
+      let output ← compose block.text
+      limitedRows reader compose (storeRows reader block.id prior output) rest
+
+def limitedOutput (reader : SavedReader) (id : String) (geometry : Option GridSize) :
+    Except String LimitedResult → String ⊕ String
+  | .error message => .inl message
+  | .ok (.inl (key,reason)) => .inr (documentFailure reader id key reason)
+  | .ok (.inr rows) => .inr (documentRecord reader id (continuousBody reader geometry (.inr rows)))
+
+def admittedDomain (rows : ClassRows) (width : Char → Option Char) (input : JsonDatum) : Prop :=
+  compositionDomain rows width input ∧ inputLimit .spec input = none
+
+def limitAnswer (reader : SavedReader) (engine : ParagraphEngine) (pages : LayoutContent) : LayoutContent :=
+  fun route points assets styles line id request =>
+    match route,request with
+    | _,.paragraph value => limitedParagraph reader engine id value
+    | .continuous geometry,.document _ _ blocks =>
+      limitedOutput reader id geometry (limitedRows reader (composeRows reader engine) ([],[]) (blocks.zip points))
+    | _,.document .. => illustrationAnswer reader pages route points assets styles line id request
+
+def limitRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement)
+    (pages : LayoutContent) : List (List UInt8) → Transcript :=
+  preflightRun reader rows width ideograph (limitAnswer reader (searchedParagraph reader prepare place) pages)"#;
+
+fn paragraph_limits(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, PARAGRAPH_LIMITS, "Wire")?.check(LIMIT_GUARDS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -9260,7 +9356,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     continuous_layout(tree)?;
     paragraph_output(tree)?;
     illustration_priority(tree)?;
-    line_search(tree)
+    line_search(tree)?;
+    paragraph_limits(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

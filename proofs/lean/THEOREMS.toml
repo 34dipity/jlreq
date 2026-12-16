@@ -9093,6 +9093,150 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.count_limit"
+module = "Jlreq.Wire.ParagraphLimits"
+statement = "(reader : SavedReader) (constructs stops : Nat) : countLimit reader constructs stops = countLimit .spec constructs stops ∧ (countLimit reader constructs stops = none ↔ constructs ≤ 4096 ∧ stops ≤ 4096) ∧ (countLimit reader constructs stops = some constructsCode ↔ 4096 < constructs) ∧ (countLimit reader constructs stops = some stopsCode ↔ constructs ≤ 4096 ∧ 4096 < stops)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (constructs stops : Nat), And (@Eq.{1} (Option.{0} String) (Jlreq.Wire.countLimit reader constructs stops) (Jlreq.Wire.countLimit Jlreq.Wire.SavedReader.spec constructs stops)) (And (Iff (@Eq.{1} (Option.{0} String) (Jlreq.Wire.countLimit reader constructs stops) (@Option.none.{0} String)) (And (@LE.le.{0} Nat instLENat constructs (@OfNat.ofNat.{0} Nat (nat_lit 4096) (instOfNatNat (nat_lit 4096)))) (@LE.le.{0} Nat instLENat stops (@OfNat.ofNat.{0} Nat (nat_lit 4096) (instOfNatNat (nat_lit 4096)))))) (And (Iff (@Eq.{1} (Option.{0} String) (Jlreq.Wire.countLimit reader constructs stops) (@Option.some.{0} String Jlreq.Wire.constructsCode)) (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 4096) (instOfNatNat (nat_lit 4096))) constructs)) (Iff (@Eq.{1} (Option.{0} String) (Jlreq.Wire.countLimit reader constructs stops) (@Option.some.{0} String Jlreq.Wire.stopsCode)) (And (@LE.le.{0} Nat instLENat constructs (@OfNat.ofNat.{0} Nat (nat_lit 4096) (instOfNatNat (nat_lit 4096)))) (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 4096) (instOfNatNat (nat_lit 4096))) stops)))))"
+model = "Jlreq.Wire.countLimit"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.count_limit_witness"
+rust = "paragraph_limit"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.source_end"
+module = "Jlreq.Wire.ParagraphLimits"
+statement = "(reader : SavedReader) (input : JsonDatum) (valid : completeClusters input = true) : sourceEnd reader input = sourceEnd .spec input"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (input : Jlreq.Wire.JsonDatum) (valid : @Eq.{1} Bool (Jlreq.Wire.completeClusters input) Bool.true), @Eq.{1} Nat (Jlreq.Wire.sourceEnd reader input) (Jlreq.Wire.sourceEnd Jlreq.Wire.SavedReader.spec input)"
+model = "Jlreq.Wire.sourceEnd"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.source_end_witness"
+rust = "admit_paragraph"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.input_limit"
+module = "Jlreq.Wire.ParagraphLimits"
+statement = "(reader : SavedReader) (input : JsonDatum) : inputLimit reader input = inputLimit .spec input"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (input : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} String) (Jlreq.Wire.inputLimit reader input) (Jlreq.Wire.inputLimit Jlreq.Wire.SavedReader.spec input)"
+model = "Jlreq.Wire.inputLimit"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.input_limit_witness"
+rust = "admit_paragraph"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.paragraph_failure"
+module = "Jlreq.Wire.ParagraphLimits"
+statement = "(reader : SavedReader) (input : JsonDatum) (offset : Option Nat) (valid : completeClusters input = true) : paragraphFailure reader input offset = match offset with | some n => some (refusedCode,n,n) | none => (inputLimit .spec input).map fun reason => (reason,0,sourceEnd .spec input)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (input : Jlreq.Wire.JsonDatum) (offset : Option.{0} Nat) (valid : @Eq.{1} Bool (Jlreq.Wire.completeClusters input) Bool.true), @Eq.{1} (Option.{0} Jlreq.Wire.ParagraphFailure) (Jlreq.Wire.paragraphFailure reader input offset) (Jlreq.Wire.paragraphFailure.match_1.{1} (fun (offset : Option.{0} Nat) => Option.{0} Jlreq.Wire.ParagraphFailure) offset (fun (n : Nat) => @Option.some.{0} Jlreq.Wire.ParagraphFailure (@Prod.mk.{0, 0} String (Prod.{0, 0} Nat Nat) Jlreq.Wire.refusedCode (@Prod.mk.{0, 0} Nat Nat n n))) fun (_ : Unit) => @Option.map.{0, 0} String Jlreq.Wire.ParagraphFailure (fun (reason : String) => @Prod.mk.{0, 0} String (Prod.{0, 0} Nat Nat) reason (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (Jlreq.Wire.sourceEnd Jlreq.Wire.SavedReader.spec input))) (Jlreq.Wire.inputLimit Jlreq.Wire.SavedReader.spec input))"
+model = "Jlreq.Wire.paragraphFailure"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.paragraph_failure_witness"
+rust = "admit_paragraph"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.limit_record"
+module = "Jlreq.Wire.ParagraphLimits"
+statement = "(reader : SavedReader) (id block : String) (reason : ParagraphFailure) : paragraphResponse reader id reason = paragraphResponse .spec id reason ∧ documentFailure reader id block reason = documentFailure .spec id block reason"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (id block : String) (reason : Jlreq.Wire.ParagraphFailure), And (@Eq.{1} String (Jlreq.Wire.paragraphResponse reader id reason) (Jlreq.Wire.paragraphResponse Jlreq.Wire.SavedReader.spec id reason)) (@Eq.{1} String (Jlreq.Wire.documentFailure reader id block reason) (Jlreq.Wire.documentFailure Jlreq.Wire.SavedReader.spec id block reason))"
+model = "Jlreq.Wire.documentFailure"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.limit_record_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.limited_paragraph"
+module = "Jlreq.Wire.ParagraphLimits"
+statement = "(reader : SavedReader) (first second : ParagraphEngine) (id : String) (input : JsonDatum) (covered : completeClusters input = true) (agree : inputLimit .spec input = none → first input = second input) : limitedParagraph reader first id input = match inputLimit .spec input with | some code => .inr (paragraphResponse .spec id (code,0,sourceEnd .spec input)) | none => standaloneAnswer .spec second id input"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (first second : Jlreq.Wire.ParagraphEngine) (id : String) (input : Jlreq.Wire.JsonDatum) (covered : @Eq.{1} Bool (Jlreq.Wire.completeClusters input) Bool.true) (agree : @Eq.{1} (Option.{0} String) (Jlreq.Wire.inputLimit Jlreq.Wire.SavedReader.spec input) (@Option.none.{0} String) → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (first input) (second input)), @Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.limitedParagraph reader first id input) (Jlreq.Wire.limited_paragraph.match_1.{1} (fun (x : Option.{0} String) => Sum.{0, 0} String String) (Jlreq.Wire.inputLimit Jlreq.Wire.SavedReader.spec input) (fun (code : String) => @Sum.inr.{0, 0} String String (Jlreq.Wire.paragraphResponse Jlreq.Wire.SavedReader.spec id (@Prod.mk.{0, 0} String (Prod.{0, 0} Nat Nat) code (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (Jlreq.Wire.sourceEnd Jlreq.Wire.SavedReader.spec input))))) fun (_ : Unit) => Jlreq.Wire.standaloneAnswer Jlreq.Wire.SavedReader.spec second id input)"
+model = "Jlreq.Wire.limitedParagraph"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.limited_paragraph_witness"
+rust = "paragraph_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.discard_rows"
+module = "Jlreq.Wire.ParagraphLimits"
+statement = "(reader : SavedReader) (compose : RowComposer) (prior : ParagraphRows) (block : PreparedBlock) (offset : Option Nat) (rest : List ContinuousJob) (failure : ParagraphFailure) (stop : paragraphFailure reader block.text offset = some failure) : limitedRows reader compose prior ((block,offset) :: rest) = .ok (.inl (block.id,failure))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (compose : Jlreq.Wire.RowComposer) (prior : Jlreq.Wire.ParagraphRows) (block : Jlreq.Wire.PreparedBlock) (offset : Option.{0} Nat) (rest : List.{0} Jlreq.Wire.ContinuousJob) (failure : Jlreq.Wire.ParagraphFailure) (stop : @Eq.{1} (Option.{0} Jlreq.Wire.ParagraphFailure) (Jlreq.Wire.paragraphFailure reader (Jlreq.Wire.PreparedBlock.text block) offset) (@Option.some.{0} Jlreq.Wire.ParagraphFailure failure)), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.LimitedResult) (Jlreq.Wire.limitedRows reader compose prior (@List.cons.{0} Jlreq.Wire.ContinuousJob (@Prod.mk.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) block offset) rest)) (@Except.ok.{0, 0} String Jlreq.Wire.LimitedResult (@Sum.inl.{0, 0} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure) Jlreq.Wire.ParagraphRows (@Prod.mk.{0, 0} String Jlreq.Wire.ParagraphFailure (Jlreq.Wire.PreparedBlock.id block) failure)))"
+model = "Jlreq.Wire.limitedRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.discard_rows_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.limited_rows"
+module = "Jlreq.Wire.ParagraphLimits"
+statement = "(reader : SavedReader) (left right : RowComposer) (prior : ParagraphRows) (jobs : List ContinuousJob) (covered : ∀ block, (block,none) ∈ jobs → completeClusters block.text = true) (agree : ∀ block, (block,none) ∈ jobs → inputLimit .spec block.text = none → left block.text = right block.text) : limitedRows reader left prior jobs = limitedRows .spec right (restoreRows reader prior) jobs"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (left right : Jlreq.Wire.RowComposer) (prior : Jlreq.Wire.ParagraphRows) (jobs : List.{0} Jlreq.Wire.ContinuousJob) (covered : ∀ (block : Jlreq.Wire.PreparedBlock), @Membership.mem.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat)) (List.{0} Jlreq.Wire.ContinuousJob) (@List.instMembership.{0} Jlreq.Wire.ContinuousJob) jobs (@Prod.mk.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) block (@Option.none.{0} Nat)) → @Eq.{1} Bool (Jlreq.Wire.completeClusters (Jlreq.Wire.PreparedBlock.text block)) Bool.true) (agree : ∀ (block : Jlreq.Wire.PreparedBlock), @Membership.mem.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat)) (List.{0} Jlreq.Wire.ContinuousJob) (@List.instMembership.{0} Jlreq.Wire.ContinuousJob) jobs (@Prod.mk.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) block (@Option.none.{0} Nat)) → @Eq.{1} (Option.{0} String) (Jlreq.Wire.inputLimit Jlreq.Wire.SavedReader.spec (Jlreq.Wire.PreparedBlock.text block)) (@Option.none.{0} String) → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ParagraphRows) (left (Jlreq.Wire.PreparedBlock.text block)) (right (Jlreq.Wire.PreparedBlock.text block))), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.LimitedResult) (Jlreq.Wire.limitedRows reader left prior jobs) (Jlreq.Wire.limitedRows Jlreq.Wire.SavedReader.spec right (Jlreq.Wire.restoreRows reader prior) jobs)"
+model = "Jlreq.Wire.limitedRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.limited_rows_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.limited_output"
+module = "Jlreq.Wire.ParagraphLimits"
+statement = "(reader : SavedReader) (id : String) (geometry : Option GridSize) (result : Except String LimitedResult) (message : String) : limitedOutput reader id geometry result = limitedOutput .spec id geometry result ∧ limitedOutput reader id geometry (.error message) = .inl message"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (id : String) (geometry : Option.{0} Jlreq.Wire.GridSize) (result : Except.{0, 0} String Jlreq.Wire.LimitedResult) (message : String), And (@Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.limitedOutput reader id geometry result) (Jlreq.Wire.limitedOutput Jlreq.Wire.SavedReader.spec id geometry result)) (@Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.limitedOutput reader id geometry (@Except.error.{0, 0} String Jlreq.Wire.LimitedResult message)) (@Sum.inl.{0, 0} String String message))"
+model = "Jlreq.Wire.limitedOutput"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.limited_output_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.limit_calls"
+module = "Jlreq.Wire.ParagraphLimits"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (first second : LinePreparation) (left right : LinePlacement) (inputs : ∀ value, admittedDomain rows width value → first value = second value) (placed : ∀ value path warning, admittedDomain rows width value → chosenLines second value path warning → left value path warning = right value path warning) (before after : LayoutContent) (pages : ∀ geometry columns points assets line id request, fittingDomain rows width geometry columns points assets line request → before (.paginated geometry columns) points assets (blockStyles .spec request) line id request = after (.paginated geometry columns) points assets (blockStyles .spec request) line id request) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : limitRun reader rows width ideograph first left before chunks = limitRun .spec rows width (fun _ => false) second right after parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (first second : Jlreq.Wire.LinePreparation) (left right : Jlreq.Wire.LinePlacement) (inputs : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.admittedDomain rows width value → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.BreakProblem) (first value) (second value)) (placed : ∀ (value : Jlreq.Wire.JsonDatum) (path : List.{0} Nat) (warning : Bool), Jlreq.Wire.admittedDomain rows width value → Jlreq.Wire.chosenLines second value path warning → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (left value path warning) (right value path warning)) (before after : Jlreq.Wire.LayoutContent) (pages : ∀ (geometry : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (request : Jlreq.Wire.BlockRequest), Jlreq.Wire.fittingDomain rows width geometry columns points assets line request → @Eq.{1} (Sum.{0, 0} String String) (before (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request) (after (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.limitRun reader rows width ideograph first left before chunks) (Jlreq.Wire.limitRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) second right after parts)"
+model = "Jlreq.Wire.limitRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.limit_calls_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.limit_run"
+module = "Jlreq.Wire.ParagraphLimits"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement) (pages : LayoutContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : limitRun reader rows width ideograph prepare place pages chunks = limitRun .spec rows width (fun _ => false) prepare place pages parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (prepare : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (pages : Jlreq.Wire.LayoutContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.limitRun reader rows width ideograph prepare place pages chunks) (Jlreq.Wire.limitRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) prepare place pages parts)"
+model = "Jlreq.Wire.limitRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.limit_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.limit_pairs"
+module = "Jlreq.Wire.ParagraphLimits"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement) (next : LayoutContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (limitRun .rust rows width ideograph prepare place next r) (limitRun .haskell rows width ideograph prepare place next h) (limitRun .ocaml rows width ideograph prepare place next o) (limitRun .racket rows width ideograph prepare place next k)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (prepare : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (next : Jlreq.Wire.LayoutContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.limitRun Jlreq.Wire.SavedReader.rust rows width ideograph prepare place next r) (Jlreq.Wire.limitRun Jlreq.Wire.SavedReader.haskell rows width ideograph prepare place next h) (Jlreq.Wire.limitRun Jlreq.Wire.SavedReader.ocaml rows width ideograph prepare place next o) (Jlreq.Wire.limitRun Jlreq.Wire.SavedReader.racket rows width ideograph prepare place next k)"
+model = "Jlreq.Wire.limitRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.limit_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
