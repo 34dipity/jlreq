@@ -5595,6 +5595,42 @@ mod tests {
     }
 
     #[test]
+    fn formula_refusals_depend_on_the_imported_tables_and_empty_automatic_breaks() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/paragraph.rs",
+                &[
+                    (
+                        "if self.automatic_breaks.is_empty() {",
+                        "if !self.automatic_breaks.is_empty() {",
+                    ),
+                    (
+                        "if self.automatic_breaks.is_empty() {\n            return Ok(());",
+                        "if self.automatic_breaks.is_empty() {\n            self.breaks.clear();\n            return Ok(());",
+                    ),
+                    (
+                        "use crate::construct::{Construct, ConstructKind, is_math_token};",
+                        "use crate::construct::{Construct, ConstructKind, is_math_symbol as is_math_token};",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/spec.rs",
+                &[
+                    (
+                        "use crate::generated::folding::FOLDS;",
+                        "use crate::generated::substitute::FOLDS;",
+                    ),
+                    (
+                        "use crate::generated::appendix_a::{LISTINGS,",
+                        "use crate::generated::appendix_a::{SUBSTITUTE as LISTINGS,",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

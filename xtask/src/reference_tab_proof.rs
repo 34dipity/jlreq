@@ -2466,6 +2466,8 @@ mod tests {
                 "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Json.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Utf8.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Style.cmt",
+                "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Construct.cmt",
+                "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Model.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Spec.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Paragraph.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Normalize.cmt",
@@ -4043,6 +4045,84 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
             let failure = extract("json").expect_err("unverified math token lookup");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_formula_predicates_take_classes_from_one_measured_scalar() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-construct-break-callers").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/lib/construct.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "Spec.single_has_class scalar Spec.math_symbol",
+                "Spec.single_has_class scalar Spec.math_operator",
+            ),
+            (
+                "Spec.single_has_class scalar Spec.math_operator",
+                "Spec.single_has_class 0 Spec.math_operator",
+            ),
+            (
+                "is_math_symbol scalar || is_math_operator scalar",
+                "is_math_symbol scalar && is_math_operator scalar",
+            ),
+            (
+                "is_math_symbol scalar || is_math_operator scalar",
+                "is_math_symbol scalar || is_math_symbol scalar",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified construct break callers");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let file = project.join("engines/ocaml/lib/model.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        for (before, after) in [
+            (
+                "let width = cluster.last - cluster.first in",
+                "let width = cluster.last + cluster.first in",
+            ),
+            ("if width <= 0 then None", "if width < 0 then None"),
+            (
+                "Char.code text.source.[cluster.first]",
+                "Char.code text.source.[0]",
+            ),
+            (
+                "Some length when length = width",
+                "Some length when length <> width",
+            ),
+            (
+                "Utf8.decode text.source cluster.first in",
+                "Utf8.decode text.source 0 in",
+            ),
+            (
+                "Some scalar\n    | _ -> None",
+                "Some scalar\n    | _ -> Some 0",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified construct break callers");
             assert!(
                 failure.to_string().contains("Failure(\"reader:"),
                 "{after}: {failure}"
@@ -6473,6 +6553,77 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked math token lookup");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_paragraphs_check_tabs_and_refusals_before_any_lines() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-construct-break-callers").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/compose.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(validate-tabs para)\n  (refuse-construct-breaks para)",
+                "(void)\n  (refuse-construct-breaks para)",
+            ),
+            (
+                "(refuse-construct-breaks para)\n  (define count",
+                "(void)\n  (define count",
+            ),
+            (
+                "(pair? (paragraph-tab-stops para))\n            (for/or",
+                "(null? (paragraph-tab-stops para))\n            (for/or",
+            ),
+            (
+                "(in-bytes (paragraph-source para))]) (= byte 9)",
+                "(in-bytes (paragraph-source para))]) (= byte 10)",
+            ),
+            (
+                "(validate-tabs para)))\n\n(: prepare-page-source",
+                "(void)))\n\n(: prepare-page-source",
+            ),
+            (
+                "(struct-copy paragraph body [alignment 'start]) body",
+                "(struct-copy paragraph body [alignment 'start] [breaks '()]) body",
+            ),
+            (
+                "(validate-tabs para)\n    (refuse-construct-breaks para)",
+                "(refuse-construct-breaks para)\n    (validate-tabs para)",
+            ),
+            (
+                "(refuse-construct-breaks para)\n    (define own",
+                "(void)\n    (define own",
+            ),
+            (
+                "(define items (normalize-frames para (with-ruby para style (items-of para style))))\n    (validate-tabs",
+                "(define items (normalize-frames body (with-ruby para style (items-of para style))))\n    (validate-tabs",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked construct break callers");
             assert!(
                 failure
                     .to_string()

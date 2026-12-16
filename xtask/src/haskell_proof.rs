@@ -3834,6 +3834,80 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_splits_use_the_measured_atoms_and_strict_interior() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-construct-break-callers").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Normalize"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "inside x (Range a b) = a < x && x < b",
+                "inside x (Range a b) = a <= x && x < b",
+            ),
+            (
+                "zipWith atom [0..] (shapedClusters shape)",
+                "zipWith atom [1..] (shapedClusters shape)",
+            ),
+            (
+                "zipWith atom [0..] (shapedClusters shape)",
+                "zipWith atom [0..] (reverse (shapedClusters shape))",
+            ),
+            (
+                "r = clusterRange c\n        txt",
+                "r = Range 0 (rangeEnd (clusterRange c))\n        txt",
+            ),
+            ("Atom index r txt size", "Atom index r \"\" size"),
+            (
+                "EmphasisDots {} -> True\n  Warichu",
+                "EmphasisDots {} -> False\n  Warichu",
+            ),
+            (
+                "Warichu {} -> True\n  Furiwake",
+                "Warichu {} -> False\n  Furiwake",
+            ),
+            (
+                "Furiwake {} -> False\n  Ruby",
+                "Furiwake {} -> True\n  Ruby",
+            ),
+            ("Ruby _ Group _ _ -> False", "Ruby _ Group _ _ -> True"),
+            (
+                "((==offset) . rangeEnd . rubyBase)",
+                "((==offset) . rangeStart . rubyBase)",
+            ),
+            (
+                "rangeStart (atomRange a) == offset ||",
+                "rangeStart (atomRange a) == offset &&",
+            ),
+            (
+                "&& mathClass (atomText a) /= Nothing) atoms",
+                "&& mathClass (atomText a) == Nothing) atoms",
+            ),
+            (
+                "Nothing) atoms\n  _ -> False",
+                "Nothing) atoms\n  _ -> True",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified construct break callers");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");
