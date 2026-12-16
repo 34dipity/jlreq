@@ -227,6 +227,32 @@ mod tests {
     }
 
     #[test]
+    fn committed_schemas_constrain_both_paragraph_limits() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("document.schema.json");
+        let source = std::fs::read_to_string(path).expect("published document schema");
+        let guard = json!({
+            "if":{"properties":{"code":{"enum":["compose.construct-limit","compose.tab-stop-limit"]}}},
+            "then":{"properties":{"range":{"prefixItems":[{"const":0}]}}}
+        });
+        for raw in [PROTOCOL_SCHEMA, source.as_str()] {
+            let schema = parse_json(raw).expect("protocol schema JSON");
+            let body = &schema["$defs"]["refusal"]["properties"]["refusal"];
+            let codes = body["properties"]["code"]["enum"]
+                .as_array()
+                .expect("closed refusal codes");
+            for code in ["compose.construct-limit", "compose.tab-stop-limit"] {
+                assert!(codes.contains(&json!(code)), "{code}");
+            }
+            assert!(
+                body["allOf"]
+                    .as_array()
+                    .expect("range constraints")
+                    .contains(&guard)
+            );
+        }
+    }
+
+    #[test]
     fn committed_schema_preserves_measured_text_and_separates_document_geometry() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("document.schema.json");
         let source = std::fs::read_to_string(path).expect("published document schema");
