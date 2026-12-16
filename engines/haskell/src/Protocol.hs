@@ -2237,7 +2237,8 @@ validateRequest request = do
     uncrossed (Range a b, Range c d) = not ((a < c && c < b && b < d) || (c < a && a < d && d < b))
     validateFuriwake (Furiwake r columns _) = do
       let inside o = rangeStart r < o && o < rangeEnd r
-      ensure (columns <= 1 + length (filter inside edges)) "input.furiwake-empty-subline: every furiwake subline must contain at least one shaped cluster"
+          ends = map (rangeEnd . clusterRange) (shapedClusters text)
+      ensure (columns <= 1 + length (filter inside ends)) "input.furiwake-empty-subline: every furiwake subline must contain at least one shaped cluster"
       ensure (length (filter inside offsets) == columns - 1) "input.furiwake-split-count: furiwake needs exactly one declared split between adjacent sublines"
     validateFuriwake _ = pure ()
     validateConstruct value = do
