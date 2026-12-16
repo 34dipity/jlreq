@@ -17,6 +17,8 @@ const TABLES: &str = include_str!("../../../../proofs/lean/vectors/appendix_tabl
 enum Difference {
     MissingCell,
     MalformedVector,
+    Number(core::num::ParseIntError),
+    Size(crate::InputError),
     Spacing,
     RubyOrProhibition,
     Break,
@@ -72,12 +74,8 @@ fn spacing(before: u8, after: u8, field: &str, rule: &str) -> Result<(), Differe
     let (left, right) = distances
         .split_once(',')
         .ok_or(Difference::MalformedVector)?;
-    let left = left
-        .parse::<i32>()
-        .map_err(|_| Difference::MalformedVector)?;
-    let right = right
-        .parse::<i32>()
-        .map_err(|_| Difference::MalformedVector)?;
+    let left = left.parse::<i32>().map_err(Difference::Number)?;
+    let right = right.parse::<i32>().map_err(Difference::Number)?;
     let hang = match token {
         "ruby hang" => RawHang::OverCharacter,
         _ if token.ends_with(" hang") => RawHang::OverSpace,
@@ -91,8 +89,8 @@ fn spacing(before: u8, after: u8, field: &str, rule: &str) -> Result<(), Differe
             let actual = table_one_space_components(TableOneBoundary {
                 order: ReductionTable::Table3,
                 classes: ClassPair::new(before, after),
-                before_size: Size::square(1001).map_err(|_| Difference::MalformedVector)?,
-                after_size: Size::square(503).map_err(|_| Difference::MalformedVector)?,
+                before_size: Size::square(1001).map_err(Difference::Size)?,
+                after_size: Size::square(503).map_err(Difference::Size)?,
                 solid: SolidSides {
                     before: preceding,
                     after: following,
@@ -147,9 +145,7 @@ fn check_cell(table: u8, before: u8, after: u8, field: &str) -> Result<(), Diffe
     }
     let cell = movement(table, before, after).ok_or(Difference::MissingCell)?;
     let (amount, stage) = token.split_once(" stage ").unwrap_or((token, "0"));
-    let stage = stage
-        .parse::<u8>()
-        .map_err(|_| Difference::MalformedVector)?;
+    let stage = stage.parse::<u8>().map_err(Difference::Number)?;
     let limit: Option<i32> = match amount.split_once(['-', '=']).map(|(_, floor)| floor) {
         None => None,
         Some("0") => Some(0_i32),
