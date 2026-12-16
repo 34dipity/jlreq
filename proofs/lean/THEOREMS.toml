@@ -5301,6 +5301,66 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.span_boundary"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (chars : List Char) (atByte : Nat) : spanBoundary reader chars atByte = rustBoundary (String.ofList chars) atByte"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (chars : List.{0} Char) (atByte : Nat), @Eq.{1} Bool (Jlreq.Wire.spanBoundary reader chars atByte) (Jlreq.Wire.rustBoundary (String.ofList chars) atByte)"
+model = "Jlreq.Wire.spanBoundary"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.span_boundary_witness"
+rust = "validate_ruby_slice"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ruby_interval"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (chars : List Char) (lo hi a b : Nat) (bound : (String.ofList chars).utf8ByteSize ≤ 4194304) : rubyInterval reader chars lo hi a b = true ↔ lo ≤ a ∧ a < b ∧ b ≤ hi ∧ rustBoundary (String.ofList chars) a = true ∧ rustBoundary (String.ofList chars) b = true"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (chars : List.{0} Char) (lo hi a b : Nat) (bound : @LE.le.{0} Nat instLENat (String.utf8ByteSize (String.ofList chars)) (@OfNat.ofNat.{0} Nat (nat_lit 4194304) (instOfNatNat (nat_lit 4194304)))), Iff (@Eq.{1} Bool (Jlreq.Wire.rubyInterval reader chars lo hi a b) Bool.true) (And (@LE.le.{0} Nat instLENat lo a) (And (@LT.lt.{0} Nat instLTNat a b) (And (@LE.le.{0} Nat instLENat b hi) (And (@Eq.{1} Bool (Jlreq.Wire.rustBoundary (String.ofList chars) a) Bool.true) (@Eq.{1} Bool (Jlreq.Wire.rustBoundary (String.ofList chars) b) Bool.true)))))"
+model = "Jlreq.Wire.rubyInterval"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ruby_interval_witness"
+rust = "validate_ruby_slice"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ruby_slice"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (chars : List Char) (lo hi : Nat) (value : JsonDatum) (bound : (String.ofList chars).utf8ByteSize ≤ 4194304) : rubySlice reader chars lo hi value = rubySlice .spec chars lo hi value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (chars : List.{0} Char) (lo hi : Nat) (value : Jlreq.Wire.JsonDatum) (bound : @LE.le.{0} Nat instLENat (String.utf8ByteSize (String.ofList chars)) (@OfNat.ofNat.{0} Nat (nat_lit 4194304) (instOfNatNat (nat_lit 4194304)))), @Eq.{1} Bool (Jlreq.Wire.rubySlice reader chars lo hi value) (Jlreq.Wire.rubySlice Jlreq.Wire.SavedReader.spec chars lo hi value)"
+model = "Jlreq.Wire.rubySlice"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ruby_slice_witness"
+rust = "validate_ruby_slice"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ruby_run_fields"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (source annotation : List Char) (lo hi : Nat) (item : JsonDatum) (body : (String.ofList source).utf8ByteSize ≤ 4194304) (reading : (String.ofList annotation).utf8ByteSize ≤ 4194304) : rubyRunFields reader source annotation lo hi item = rubyRunFields .spec source annotation lo hi item"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (source annotation : List.{0} Char) (lo hi : Nat) (item : Jlreq.Wire.JsonDatum) (body : @LE.le.{0} Nat instLENat (String.utf8ByteSize (String.ofList source)) (@OfNat.ofNat.{0} Nat (nat_lit 4194304) (instOfNatNat (nat_lit 4194304)))) (reading : @LE.le.{0} Nat instLENat (String.utf8ByteSize (String.ofList annotation)) (@OfNat.ofNat.{0} Nat (nat_lit 4194304) (instOfNatNat (nat_lit 4194304)))), @Eq.{1} Bool (Jlreq.Wire.rubyRunFields reader source annotation lo hi item) (Jlreq.Wire.rubyRunFields Jlreq.Wire.SavedReader.spec source annotation lo hi item)"
+model = "Jlreq.Wire.rubyRunFields"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ruby_run_fields_witness"
+rust = "validate_construct"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ruby_run_array"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (source annotation : List Char) (lo hi : Nat) (value : JsonDatum) (body : (String.ofList source).utf8ByteSize ≤ 4194304) (reading : (String.ofList annotation).utf8ByteSize ≤ 4194304) : rubyRunArray reader source annotation lo hi value = rubyRunArray .spec source annotation lo hi value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (source annotation : List.{0} Char) (lo hi : Nat) (value : Jlreq.Wire.JsonDatum) (body : @LE.le.{0} Nat instLENat (String.utf8ByteSize (String.ofList source)) (@OfNat.ofNat.{0} Nat (nat_lit 4194304) (instOfNatNat (nat_lit 4194304)))) (reading : @LE.le.{0} Nat instLENat (String.utf8ByteSize (String.ofList annotation)) (@OfNat.ofNat.{0} Nat (nat_lit 4194304) (instOfNatNat (nat_lit 4194304)))), @Eq.{1} Bool (Jlreq.Wire.rubyRunArray reader source annotation lo hi value) (Jlreq.Wire.rubyRunArray Jlreq.Wire.SavedReader.spec source annotation lo hi value)"
+model = "Jlreq.Wire.rubyRunArray"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.ruby_run_array_witness"
+rust = "validate_construct"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

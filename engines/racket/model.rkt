@@ -736,7 +736,7 @@
       (lambda ()
         (define stated (field body 'constructs))
         (for/list : (Listof construct) ([one : Json (in-list (if (present? stated) (want-array "constructs" stated) '()))])
-          (define item (parse-construct one limit document?))
+          (define item (parse-construct one source document?))
           (when (and line
                      (not (and (< (construct-start item) (construct-end item))
                                (utf8-boundary? source (construct-start item))
@@ -1045,8 +1045,8 @@
     ("reference-mark" . reference-mark)
     ("script" . script)))
 
-(: parse-ruby-runs (-> Json Natural Natural (Listof ruby-run-input)))
-(define (parse-ruby-runs value base-limit annotation-limit)
+(: parse-ruby-runs (-> Json Bytes Natural Natural Bytes (Listof ruby-run-input)))
+(define (parse-ruby-runs value source first base-limit annotation)
   (for/list : (Listof ruby-run-input)
     ([run : Json (in-list (want-array "ruby runs" value))]
      [index : Natural (in-naturals)])
@@ -1059,11 +1059,16 @@
     (define-values (annotation-start annotation-end)
       (parse-range (format "ruby run ~a annotation" index)
                    (field-or-fail object 'annotation "a ruby run")
-                   annotation-limit))
+                   (bytes-length annotation)))
+    (unless (and (<= first base-start) (< base-start base-end) (< annotation-start annotation-end)
+                 (utf8-boundary? source base-start) (utf8-boundary? source base-end)
+                 (utf8-boundary? annotation annotation-start) (utf8-boundary? annotation annotation-end))
+      (fail-input "invalid ruby run range"))
     (ruby-run-input base-start base-end annotation-start annotation-end)))
 
-(: parse-construct (-> Json Natural Boolean construct))
-(define (parse-construct value limit document?)
+(: parse-construct (-> Json Bytes Boolean construct))
+(define (parse-construct value source document?)
+  (define limit (bytes-length source))
   (define object (want-object "a construct" value))
   (define kind (want-enum "a construct kind" (field-or-fail object 'kind "a construct") construct-kinds))
   (define-values (start end)
@@ -1121,8 +1126,7 @@
                  ruby-kind
                  annotation
                  (parse-ruby-runs (field-or-fail object 'runs "a ruby construct")
-                                  end
-                                  (bytes-length (shaped-value-source annotation)))))]
+                                  source start end (shaped-value-source annotation))))]
     [else (fail-input "a construct names the kind `~a`" kind)]))
 
 (: want-scalar (-> String Json Char))

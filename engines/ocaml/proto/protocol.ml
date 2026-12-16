@@ -1187,11 +1187,12 @@ let check_construct ~document source value =
   match item.kind with
   | Jidori { cells } | Furiwake { columns = cells; _ } ->
       if cells < 1 || cells > 65535 then fail "invalid cell count"
-  | Ruby { runs; _ } ->
-      let nonempty (a, b) = a < b in
+  | Ruby { runs; annotation; _ } ->
+      let slice text (a, b) = a < b && Utf8.is_boundary text a && Utf8.is_boundary text b in
       List.iter (fun run ->
-        if not (nonempty run.run_base && nonempty run.run_annotation) then
-          fail "empty ruby run") runs
+        let a, b = run.run_base in
+        if a < first || b > last || not (slice source run.run_base && slice annotation.Model.source run.run_annotation)
+        then fail "invalid ruby run range") runs
   | Tate_chu_yoko | Warichu | Formula | Emphasis_dots _ | Reference_mark _ | Script _ -> ()
 
 let optional_fields ~document source body =

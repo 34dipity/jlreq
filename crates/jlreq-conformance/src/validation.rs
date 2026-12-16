@@ -2005,10 +2005,11 @@ fn validate_input_clusters(
     Ok(())
 }
 
-fn validate_annotation(value: &Value, name: &str) -> Result<(), ValidationError> {
+fn validate_annotation<'a>(value: &'a Value, name: &str) -> Result<&'a str, ValidationError> {
     let annotation = object(value, name)?;
     only_fields(annotation, SHAPED_TEXT_FIELDS, name)?;
-    validate_shaped_text(annotation, name)
+    validate_shaped_text(annotation, name)?;
+    string(annotation.get("source"), name)
 }
 
 fn annotated_fields(
@@ -2050,18 +2051,19 @@ fn validate_construct(
                 &["kind", "range", "ruby_kind", "annotation", "runs"],
                 "ruby construct",
             )?;
-            validate_source_range(construct, source, "construct range")?;
+            let base = validate_source_range(construct, source, "construct range")?;
             enum_string(
                 construct.get("ruby_kind"),
                 "ruby kind",
                 &["mono", "group", "jukugo"],
             )?;
-            validate_annotation(required(construct, "annotation")?, "ruby annotation")?;
+            let reading =
+                validate_annotation(required(construct, "annotation")?, "ruby annotation")?;
             for run in array(required(construct, "runs")?, "ruby runs")? {
                 let run = object(run, "ruby run")?;
                 only_fields(run, &["base", "annotation"], "ruby run")?;
-                range(required(run, "base")?, "ruby base range")?;
-                range(required(run, "annotation")?, "ruby annotation range")?;
+                validate_ruby_slice(required(run, "base")?, source, base)?;
+                validate_ruby_slice(required(run, "annotation")?, reading, (0, reading.len()))?;
             }
         },
         "emphasis-dots" => {
@@ -2102,10 +2104,23 @@ fn validate_source_range(
     object: &Map<String, Value>,
     source: &str,
     name: &str,
-) -> Result<(), ValidationError> {
+) -> Result<(usize, usize), ValidationError> {
     let (start, end) = range(required(object, "range")?, name)?;
     if end > source.len() || !source.is_char_boundary(start) || !source.is_char_boundary(end) {
         return Err(format!("{name} must be a source UTF-8 range").into());
+    }
+    Ok((start, end))
+}
+
+fn validate_ruby_slice(
+    value: &Value,
+    text: &str,
+    (first, limit): (usize, usize),
+) -> Result<(), ValidationError> {
+    let (start, end) = range(value, "ruby run range")?;
+    if start < first || end > limit || !text.is_char_boundary(start) || !text.is_char_boundary(end)
+    {
+        return Err("ruby runs must use UTF-8 slices of the base and annotation".into());
     }
     Ok(())
 }
@@ -2703,7 +2718,7 @@ mod tests {
             "clusters": [{"range": [0, 1], "advance": 500}],
             "extra": true
         });
-        assert!(validate_annotation(&annotation, "annotation").is_err());
+        validate_annotation(&annotation, "annotation").unwrap_err();
 
         assert!(
             validate_construct(
@@ -2716,23 +2731,19 @@ mod tests {
 
         let source = "éa";
         let invalid_start = json!({"range": [1, 2]});
-        assert!(
-            validate_source_range(
-                invalid_start.as_object().expect("range object"),
-                source,
-                "range"
-            )
-            .is_err()
-        );
+        validate_source_range(
+            invalid_start.as_object().expect("range object"),
+            source,
+            "range",
+        )
+        .unwrap_err();
         let invalid_end = json!({"range": [0, 1]});
-        assert!(
-            validate_source_range(
-                invalid_end.as_object().expect("range object"),
-                source,
-                "range"
-            )
-            .is_err()
-        );
+        validate_source_range(
+            invalid_end.as_object().expect("range object"),
+            source,
+            "range",
+        )
+        .unwrap_err();
 
         assert!(validate_tab_stop(&json!({"position": 0, "alignment": "character"})).is_err());
         assert!(validate_size(&json!({"inline": 0, "block": 1000})).is_err());

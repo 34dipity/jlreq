@@ -2095,6 +2095,17 @@ style value = do
       ensure (maybe False (name `elem`) (lookup key styleOptions)) "Unknown style setting."
       pure (key, name)
 
+-- | A ruby run uses absolute offsets for the base and local offsets for the annotation.
+coveredRuns :: Set.Set Int -> Construct -> Bool
+coveredRuns scalars (Ruby (Range first limit) _ annotation runs) =
+  let offsets = scanl (+) 0 (map utf8Width (Text.unpack (shapedSource annotation)))
+      reading = Set.fromList offsets
+      valid edges (Range a b) = a < b && Set.member a edges && Set.member b edges
+      covered run = first <= rangeStart (rubyBase run) && rangeEnd (rubyBase run) <= limit
+                    && valid scalars (rubyBase run) && valid reading (rubyAnnotation run)
+  in all covered runs
+coveredRuns _ _ = True
+
 requestValue :: Bool -> (String -> String) -> Json -> Either String Request
 requestValue document describe value = do
   let field reason = either (const (Left (describe reason))) Right
@@ -2113,7 +2124,7 @@ requestValue document describe value = do
       limit = sum (map utf8Width source)
       internal n = n > 0 && n < limit && Set.member n scalars
       covered item = let Range a b = constructRange item
-                     in a < b && Set.member a scalars && Set.member b scalars
+                     in a < b && Set.member a scalars && Set.member b scalars && coveredRuns scalars item
   breaks <- field "invalid breaks" (defaulted "breaks" [] (array breakValue) fields)
   ensure (all (internal . breakOffset) breaks) (describe "invalid breaks")
   items <- field "invalid constructs" (defaulted "constructs" [] (array (construct document)) fields)

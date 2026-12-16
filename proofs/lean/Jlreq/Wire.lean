@@ -10455,4 +10455,126 @@ private theorem measured_error_pairs_witness :
     [badWidth] [[],badWidth] [badWidth,[]] [[],badWidth,[]]
     (by simp) (by simp) (by simp) (by rw [bad_width_result])
 
+/-- The four request readers use the same scalar boundary as the paragraph text. -/
+def spanBoundary (reader : SavedReader) (chars : List Char) (atByte : Nat) : Bool :=
+  let source := String.ofList chars
+  match reader with
+  | .haskell => (haskellEdges chars).contains atByte
+  | .ocaml => ocamlBoundary source atByte
+  | .racket => racketBoundary source atByte
+  | .rust | .spec => rustBoundary source atByte
+
+/-- The individual byte tests agree, including for a position beyond the string. -/
+theorem span_boundary (reader : SavedReader) (chars : List Char) (atByte : Nat) :
+    spanBoundary reader chars atByte = rustBoundary (String.ofList chars) atByte := by
+  cases reader <;> simp only [spanBoundary,haskell_boundary,ocaml_boundary,racket_boundary]
+
+/-- The second byte of a supplementary character is a continuation. -/
+private theorem span_boundary_witness :
+    spanBoundary .racket ['𠮟'] 1 = rustBoundary (String.ofList ['𠮟']) 1 :=
+  span_boundary .racket _ _
+
+/-- A run must be a nonempty slice within the declared range of the relevant string. -/
+def rubyInterval (reader : SavedReader) (chars : List Char) (lo hi start stop : Nat) : Bool :=
+  nativeBounds reader (String.ofList chars).utf8ByteSize start stop &&
+    decide (lo ≤ start ∧ start < stop ∧ stop ≤ hi) &&
+    spanBoundary reader chars start && spanBoundary reader chars stop
+
+/-- The scalar check implies the source bound needed for each native conversion.
+A nonzero base offset stays relative to the original source. -/
+theorem ruby_interval (reader : SavedReader) (chars : List Char) (lo hi a b : Nat)
+    (bound : (String.ofList chars).utf8ByteSize ≤ 4194304) :
+    rubyInterval reader chars lo hi a b = true ↔
+      lo ≤ a ∧ a < b ∧ b ≤ hi ∧ rustBoundary (String.ofList chars) a = true ∧
+      rustBoundary (String.ofList chars) b = true := by
+  simp only [rubyInterval,span_boundary,Bool.and_eq_true,decide_eq_true_eq]
+  constructor
+  · rintro ⟨⟨⟨_,left,lt,right⟩,first⟩,last⟩
+    exact ⟨left,lt,right,first,last⟩
+  · rintro ⟨left,lt,right,first,last⟩
+    have fits := boundary_limit _ _ last
+    exact ⟨⟨⟨native_bounds reader _ _ _ bound lt fits,left,lt,right⟩,first⟩,last⟩
+
+/-- A three-byte base starts after an initial ASCII letter. -/
+private theorem ruby_interval_witness :
+    rubyInterval .haskell ['a','月','z'] 1 4 1 4 = true ↔
+      1 ≤ 1 ∧ 1 < 4 ∧ 4 ≤ 4 ∧ rustBoundary (String.ofList ['a','月','z']) 1 = true ∧
+      rustBoundary (String.ofList ['a','月','z']) 4 = true :=
+  ruby_interval .haskell _ _ _ _ _ (by decide +kernel)
+
+/-- Both endpoints must be nonnegative integers before decoding a slice. -/
+def rubySlice (reader : SavedReader) (chars : List Char) (lo hi : Nat) : SavedCheck
+  | .array [.number a,.number b] =>
+      decide (0 ≤ a ∧ 0 ≤ b) && rubyInterval reader chars lo hi a.toNat b.toNat
+  | _ => false
+
+/-- All four slice readers reject malformed pairs and preserve exactly the same offsets. -/
+theorem ruby_slice (reader : SavedReader) (chars : List Char) (lo hi : Nat) (value : JsonDatum)
+    (bound : (String.ofList chars).utf8ByteSize ≤ 4194304) :
+    rubySlice reader chars lo hi value = rubySlice .spec chars lo hi value := by
+  unfold rubySlice
+  split
+  · apply Bool.eq_iff_iff.mpr
+    simp only [Bool.and_eq_true,ruby_interval _ chars _ _ _ _ bound]
+  · rfl
+
+/-- An unsigned offset outside the signed 32-bit range cannot reach run association. -/
+private theorem ruby_slice_witness :
+    rubySlice .ocaml ['a'] 0 1 (.array [.number 0,.number 2147483648]) =
+      rubySlice .spec ['a'] 0 1 (.array [.number 0,.number 2147483648]) :=
+  ruby_slice .ocaml _ _ _ _ (by decide +kernel)
+
+/-- Base offsets are absolute, while the reading begins at byte zero of the annotation. -/
+def rubyRunFields (reader : SavedReader) (source annotation : List Char) (lo hi : Nat) (item : JsonDatum) : Bool :=
+  closedInput ["base","annotation"] item &&
+    rubySlice reader source lo hi (noteField "base" item) &&
+    rubySlice reader annotation 0 (String.ofList annotation).utf8ByteSize (noteField "annotation" item)
+
+/-- The two independent source budgets suffice for every run, including nonzero base offsets. -/
+theorem ruby_run_fields (reader : SavedReader) (source annotation : List Char) (lo hi : Nat) (item : JsonDatum)
+    (body : (String.ofList source).utf8ByteSize ≤ 4194304)
+    (reading : (String.ofList annotation).utf8ByteSize ≤ 4194304) :
+    rubyRunFields reader source annotation lo hi item = rubyRunFields .spec source annotation lo hi item := by
+  unfold rubyRunFields
+  rw [ruby_slice reader source _ _ _ body,ruby_slice reader annotation _ _ _ reading]
+
+/-- The base has three bytes and the reading has four. -/
+private def inputRubyRun : JsonDatum :=
+  .object [("base".toList,.array [.number 1,.number 4]),("annotation".toList,.array [.number 0,.number 4])]
+
+/-- Both exact ends and the nonzero start must be accepted. -/
+private theorem exact_ruby_run :
+    rubyRunFields .spec ['a','月','z'] ['𠮟'] 1 4 inputRubyRun = true := by decide +kernel
+
+/-- Both conversion paths reach their upper limits in one run. -/
+private theorem ruby_run_fields_witness :
+    rubyRunFields .rust ['a','月','z'] ['𠮟'] 1 4 inputRubyRun = rubyRunFields .spec ['a','月','z'] ['𠮟'] 1 4 inputRubyRun :=
+  ruby_run_fields .rust _ _ _ _ _ (by decide +kernel) (by decide +kernel)
+
+/-- Field validation checks all entries before later settings and defers coverage to ruby construction. -/
+def rubyRunArray (reader : SavedReader) (source annotation : List Char) (lo hi : Nat) : SavedCheck
+  | .array items => items.all (rubyRunFields reader source annotation lo hi)
+  | _ => false
+
+/-- A bad endpoint anywhere in a run list gives the same field error in all four readers. -/
+theorem ruby_run_array (reader : SavedReader) (source annotation : List Char) (lo hi : Nat) (value : JsonDatum)
+    (body : (String.ofList source).utf8ByteSize ≤ 4194304)
+    (reading : (String.ofList annotation).utf8ByteSize ≤ 4194304) :
+    rubyRunArray reader source annotation lo hi value = rubyRunArray .spec source annotation lo hi value := by
+  cases value <;> try rfl
+  simp only [rubyRunArray,funext (fun item => ruby_run_fields reader source annotation lo hi item body reading)]
+
+/-- A valid first association cannot hide a malformed second entry. -/
+private theorem ruby_run_array_witness :
+    rubyRunArray .racket ['a','月','z'] ['𠮟'] 1 4 (.array [inputRubyRun,.null]) =
+      rubyRunArray .spec ['a','月','z'] ['𠮟'] 1 4 (.array [inputRubyRun,.null]) :=
+  ruby_run_array .racket _ _ _ _ _ (by decide +kernel) (by decide +kernel)
+
+/-- The byte before a declared base and the interior of its first scalar are both invalid endpoints. -/
+private theorem rejected_run_slices :
+    rubySlice .spec ['a','月','z'] 1 4 (.array [.number 0,.number 4]) = false ∧
+    rubySlice .spec ['a','月','z'] 1 4 (.array [.number 2,.number 4]) = false ∧
+    rubySlice .spec ['𠮟'] 0 4 (.array [.number 0,.number 3]) = false := by
+  decide +kernel
+
 end Jlreq.Wire

@@ -98,6 +98,11 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn request_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("span_boundary", "validate_ruby_slice"),
+        ("ruby_interval", "validate_ruby_slice"),
+        ("ruby_slice", "validate_ruby_slice"),
+        ("ruby_run_fields", "validate_construct"),
+        ("ruby_run_array", "validate_construct"),
         ("native_bounds", "offset"),
         ("cluster_fields", "validate_input_clusters"),
         ("input_clusters", "validate_input_clusters"),
@@ -4184,10 +4189,41 @@ pub(crate) fn string<'a>(
         .ok_or_else(|| format!("{name} must be a string"))?)
 }"#;
 
+const RUBY_RANGES: &str = r#"def spanBoundary (reader : SavedReader) (chars : List Char) (atByte : Nat) : Bool :=
+  let source := String.ofList chars
+  match reader with
+  | .haskell => (haskellEdges chars).contains atByte
+  | .ocaml => ocamlBoundary source atByte
+  | .racket => racketBoundary source atByte
+  | .rust | .spec => rustBoundary source atByte
+
+def rubyInterval (reader : SavedReader) (chars : List Char) (lo hi start stop : Nat) : Bool :=
+  nativeBounds reader (String.ofList chars).utf8ByteSize start stop &&
+    decide (lo START start ∧ start < stop ∧ stop ≤ hi) &&
+    spanBoundary reader chars start && spanBoundary reader chars stop
+
+def rubySlice (reader : SavedReader) (chars : List Char) (lo hi : Nat) : SavedCheck
+  | .array [.number a,.number b] =>
+      decide (0 ≤ a ∧ 0 ≤ b) && rubyInterval reader chars lo hi a.toNat b.toNat
+  | _ => false
+
+def rubyRunFields (reader : SavedReader) (source annotation : List Char) (lo hi : Nat) (item : JsonDatum) : Bool :=
+  closedInput ["base","annotation"] item &&
+    rubySlice reader source lo hi (noteField "base" item) &&
+    rubySlice reader annotation 0 (String.ofList annotation).utf8ByteSize (noteField "annotation" item)
+
+def rubyRunArray (reader : SavedReader) (source annotation : List Char) (lo hi : Nat) : SavedCheck
+  | .array items => items.all (rubyRunFields reader source annotation lo hi)
+  | _ => false"#;
+
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     for (end, test) in [(">=", "≥"), (">", ">")] {
-        if primitives(production, &SETTINGS.replace("SAFETY", end)).is_ok() {
-            return model.check(&ENDPOINTS.replace("SAFETY", test));
+        let settings = SETTINGS.replace("SAFETY", end);
+        for (start, inside) in [("<", "≤"), ("<=", "<")] {
+            if primitives(production, &settings.replace("START", start)).is_ok() {
+                model.check(&RUBY_RANGES.replace("START", inside))?;
+                return model.check(&ENDPOINTS.replace("SAFETY", test));
+            }
         }
     }
     Err(Error::Unsupported("paragraph settings"))
@@ -4347,18 +4383,18 @@ fn validate_construct(
                 &["kind", "range", "ruby_kind", "annotation", "runs"],
                 "ruby construct",
             )?;
-            validate_source_range(construct, source, "construct range")?;
+            let base = validate_source_range(construct, source, "construct range")?;
             enum_string(
                 construct.get("ruby_kind"),
                 "ruby kind",
                 &["mono", "group", "jukugo"],
             )?;
-            validate_annotation(required(construct, "annotation")?, "ruby annotation")?;
+            let reading = validate_annotation(required(construct, "annotation")?, "ruby annotation")?;
             for run in array(required(construct, "runs")?, "ruby runs")? {
                 let run = object(run, "ruby run")?;
                 only_fields(run, &["base", "annotation"], "ruby run")?;
-                range(required(run, "base")?, "ruby base range")?;
-                range(required(run, "annotation")?, "ruby annotation range")?;
+                validate_ruby_slice(required(run, "base")?, source, base)?;
+                validate_ruby_slice(required(run, "annotation")?, reading, (0, reading.len()))?;
             }
         },
         "emphasis-dots" => {
@@ -4395,20 +4431,33 @@ fn validate_construct(
     Ok(())
 }
 
-fn validate_annotation(value: &Value, name: &str) -> Result<(), ValidationError> {
+fn validate_annotation<'a>(value: &'a Value, name: &str) -> Result<&'a str, ValidationError> {
     let annotation = object(value, name)?;
     only_fields(annotation, SHAPED_TEXT_FIELDS, name)?;
-    validate_shaped_text(annotation, name)
+    validate_shaped_text(annotation, name)?;
+    string(annotation.get("source"), name)
 }
 
 fn validate_source_range(
     object: &Map<String, Value>,
     source: &str,
     name: &str,
-) -> Result<(), ValidationError> {
+) -> Result<(usize, usize), ValidationError> {
     let (start, end) = range(required(object, "range")?, name)?;
     if end > source.len() || !source.is_char_boundary(start) || !source.is_char_boundary(end) {
         return Err(format!("{name} must be a source UTF-8 range").into());
+    }
+    Ok((start, end))
+}
+
+fn validate_ruby_slice(
+    value: &Value,
+    text: &str,
+    (first, limit): (usize, usize),
+) -> Result<(), ValidationError> {
+    let (start, end) = range(value, "ruby run range")?;
+    if start START first || end > limit || !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+        return Err("ruby runs must use UTF-8 slices of the base and annotation".into());
     }
     Ok(())
 }
