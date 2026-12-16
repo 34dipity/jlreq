@@ -7706,7 +7706,7 @@ mod tests {
             ),
             (
                 "(and (not invalid) (pair? blocks))",
-                "(and (not invalid) (null? blocks))",
+                "(and (not invalid) (pair? blocks) (pair? pictures))",
             ),
             (
                 "'code \"layout.illustration-does-not-fit\" 'range (list 0 0)",
