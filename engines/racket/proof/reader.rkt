@@ -110,6 +110,17 @@
        (define test (if heading? `(app ,#'base:zero? start) `(app ,#'base:null? spreads)))
        (visit actual (if reversed? `(app ,#'base:not ,test) test))
        (hash-set! limits (if heading? 'heading 'spread) (if reversed? 1 0))]
+      [(list 'document-arrays signature reader blocks)
+       (match (nodes actual)
+         [(list* head bindings _ _)
+          (visit head #'base:letrec-values)
+          (match (nodes bindings)
+            [(list* declared items content _)
+             (visit declared signature)
+             (visit items reader)
+             (visit content blocks)]
+            [_ (reject 'document-arrays)])]
+         [_ (reject 'document-scope)])]
       [(list 'signature type)
        (match (nodes actual)
          [(list head declaration scope)
@@ -545,8 +556,8 @@
 
 ;;; Each seed, incoming state, intermediate result and recursive argument has a distinct binding.
 (: fold-items (->* (Any Symbol (Listof Symbol) (Listof Any) Any)
-                   (#:index (Option Symbol) #:when Any) Any))
-(define (fold-items sequence item state seeds body #:index [index #f] #:when [filter #f])
+                   (#:index (Option Symbol) #:when Any #:list? Boolean) Any))
+(define (fold-items sequence item state seeds body #:index [index #f] #:when [filter #f] #:list? [collect? #f])
   (: fresh (-> Symbol Symbol))
   (define (fresh name) (gensym name))
   (define items (fresh 'items))
@@ -564,8 +575,8 @@
   (define result
     (if filter `(,#'base:if ,filter ,step ,(car state))
         `(app ,#'base:values ,@state)))
-  (define stop (if filter (car state) result))
-  (define finish (if filter (car next) `(app ,#'base:values ,@next)))
+  (define stop (if (or filter collect?) (car state) result))
+  (define finish (if (or filter collect?) (car next) `(app ,#'base:values ,@next)))
   (define values-step (if filter result step))
   (define recur `(app ,loop ,@next ,rest ,@(if index (list `(app ,#'base:+ ,pos (literal 1))) '())))
   (define ready (if index `(,#'base:begin ,(conjunction loop-ready '(literal #t)) (literal #t)) loop-ready))
@@ -1279,6 +1290,90 @@
          copy)
        (literal #f))))
 
+;;; The version branch passes the original identifier, request body and line number to the document reader.
+(: document-dispatch (-> Node Node Void))
+(define (document-dispatch root document?)
+  (define resolve
+    `(,#'base:#%plain-lambda (style) (app ,#'base:void (app (external "engines/racket/style.rkt" resolve-style) style))))
+  (define read
+    `(app (external ,model-path parse-document)
+          (app ,#'unsafe-struct-ref one (literal 1))
+          (app ,#'unsafe-struct-ref one (literal 2))
+          ,resolve (external "engines/racket/compose.rkt" check-page-tabs)))
+  (check root protocol-path (cdr (definition root 'answer))
+         `(,#'base:#%plain-lambda (one)
+           (,#'base:if (app ,document? one)
+             (app ,#'base:hasheq (literal protocol) (local document-protocol)
+                  (literal spec) (local specification) (literal id) (app ,#'unsafe-struct-ref one (literal 0))
+                  (literal response) (app (local document-answer) ,read))
+             (app (local paragraph-answer) one)))))
+
+;;; The required blocks array and optional attachments share a reader with distinct missing-field behavior.
+(: document-arrays (-> Any))
+(define (document-arrays)
+  (define input
+    `(,#'base:if (app ,#'base:eq? name (literal blocks))
+       (app (local require-field) request name)
+       (app ,#'base:hash-ref request name (,#'base:#%plain-lambda () (datum ())))))
+  (define items
+    `(,#'base:#%plain-lambda (name)
+      (app (local measured-field) line (app ,#'base:format (literal "invalid ~a") name)
+           (,#'base:#%plain-lambda () (app (local want-array) (app ,#'base:symbol->string name) ,input)))))
+  (define block `(app (local parse-block) value (app ,#'base:symbol->string mode) measure line check-style))
+  (define body `(app ,#'base:cons (,#'base:let-values () ,block) reversed))
+  (define parsed (fold-items '(app items (literal blocks)) 'value '(reversed) (list #'base:null) body #:list? #t))
+  `(document-arrays
+    (() (,#'base:begin (signature (:-internal items (Symbol -> (Listof Json)))) (app ,#'base:values)))
+    ((items) ,items)
+    ((blocks) (app ,#'base:reverse ,parsed))))
+
+;;; Retain the order of the closed-object check, mode lookup, exclusive presence test and width selection.
+(: document-fields (-> Any))
+(define (document-fields)
+  (define (field [reason : Any] [read : Any])
+    `(app (local measured-field) line ,reason (,#'base:#%plain-lambda () ,read)))
+  (define (present [key : Symbol]) `(app ,#'base:hash-has-key? request (literal ,key)))
+  (define known
+    (field '(literal "unexpected document field")
+           '(app (local closed!) (literal "document") request
+                 (datum (writing_mode page line_extent blocks notes illustrations tables)))))
+  (define direction
+    (field `(,#'base:if (app ,#'base:string? (app (local field) request (literal writing_mode)))
+              (literal "invalid writing_mode") (literal "writing_mode must be a string"))
+           '(app (local want-enum) (literal "writing_mode")
+                 (app (local require-field) request (literal writing_mode)) (local writing-modes))))
+  (define error '(literal "expected a page grid or a line extent"))
+  (define exclusive
+    (page-when `(app ,#'base:equal? ,(present 'page) ,(present 'line_extent))
+               (field error `(app (local fail-input) ,error))))
+  (define page `(,#'base:if ,(present 'page) (app (local parse-page) request mode line) (literal #f)))
+  (define extent
+    (field '(literal "invalid line_extent")
+           '(app (local want-positive) (literal "line_extent") (app (local require-field) request (literal line_extent)))))
+  (define reading
+    `(,#'base:let-values (((grid) ,page))
+       (,#'base:let-values (((measure) (,#'base:if grid (app ,#'unsafe-struct-ref grid (literal 2)) ,extent)))
+         ,(document-arrays))))
+  (side-effect known `(,#'base:let-values (((mode) ,direction)) ,(side-effect exclusive reading))))
+
+;;; Expansion preserves a direct four-argument entry and three optional-argument adapters.
+(: document-reader (-> Node Void))
+(define (document-reader model)
+  (define implementation
+    `(,#'base:#%plain-lambda (body number style tabs)
+      (,#'base:let-values (((request) body))
+       (,#'base:let-values (((line) (,#'base:if (literal #f) (literal #f) number)))
+        (,#'base:let-values (((check-style) (,#'base:if (literal #f) ,#'base:void style)))
+         (,#'base:let-values (((check-tabs) (,#'base:if (literal #f) ,#'base:void tabs)))
+          (,#'base:let-values () ,(document-fields))))))))
+  (check model model-path (cdr (definition model 'parse-document))
+         `(,#'base:let-values (((read) ,implementation))
+           (,#'base:case-lambda
+            ((a) (app read a (literal #f) ,#'base:void ,#'base:void))
+            ((b n f g) (app read b n f g))
+            ((c l k) (app read c l k ,#'base:void))
+            ((d i) (app read d i ,#'base:void ,#'base:void))))))
+
 ;;; Resolve each compact field access through the page structure that supplied the constructor.
 (: page-geometry (-> Node Operands Void))
 (define (page-geometry root limits)
@@ -1286,6 +1381,7 @@
   (formatting model model-path 'fail-input)
   (page-members model)
   (page-values model)
+  (document-reader model)
   (parallel-area-reader model)
   (define-values (_grid make-grid _grid?)
     (request-record model 'page-grid #f
@@ -1475,7 +1571,8 @@
          `(,#'base:#%plain-lambda (value) (app ,#'base:hash? value)))
   (define-values (request _ctor _test) (request-record root 'request #f '(id body)))
   (define-values (wire make-wire _wire?) (request-record root 'wire-request request '(number)))
-  (define-values (_doc make-document _doc?) (request-record root 'document-request wire '()))
+  (define-values (_doc make-document document?) (request-record root 'document-request wire '()))
+  (document-dispatch root document?)
   (define-values (_none missing missing?) (request-record root 'missing #f '()))
   (check root protocol-path (cdr (definition root 'absent)) `(app ,missing))
   (check root protocol-path (cdr (definition root 'member*))

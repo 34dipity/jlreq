@@ -437,11 +437,102 @@ requestedPage group = do
       pageOutput local result (vertical,inline,block) (extent,inputs)
     _ -> Left "missing requested page geometry"
 
+-- | Retain the line number and diagnostic wrapper used by both document branches.
+documentMessages :: Name -> HsLocalBinds GhcRn -> Either String (Name,Name)
+documentMessages line local = do
+  helpers <- parserBindings local
+  (explain,args,message) <- parserHelper helpers "explain"
+  (field,inputs,action) <- parserHelper helpers "field"
+  case (args,inputs) of
+    ([reason],[problem]) | length helpers == 2 -> do
+      let append a b = baseTerm "++" [a,b]
+          shown = Primitive "GHC.Internal.Show.show" [variable line]
+      expectRead "document line" message (append (Message "line ") (append shown (append (Message ": ") (variable reason))))
+      expectRead "document diagnostic" action (protocolTerm "documentField" [Bound explain [variable problem]])
+      pure (explain,field)
+    _ -> Left "unexpected document diagnostic helpers"
+
+-- | Exactly one lookup must succeed, including when the supplied value is null.
+documentMeasure :: (Name,Name) -> (ReadTerm,ReadTerm) -> ParserStmt -> Either String ReadTerm
+documentMeasure (explain,field) (document,mode)
+    (BindStmt XBindStmtRn {xbsrn_bindOp=SyntaxExprRn op} (L _ (TuplePat _ [width,grid,settings] Boxed)) choice)
+  | Just (bind,[]) <- applicationView op, qualified bind == "GHC.Internal.Base.>>=" = do
+      let member key = Primitive "GHC.Internal.List.lookup" [Message key,document]
+          pagedRead = protocolTerm "pageGeometry" [document,mode]
+          left = Primitive "GHC.Internal.Data.Either.Left" []
+          right = Primitive "GHC.Internal.Data.Either.Right" []
+      alternatives <- envelopeCase (ReadPair (member "page") (member "line_extent")) choice
+      case alternatives of
+        [page,continuous,other] -> do
+          (present,paged) <- measureArm True page
+          (extent,single) <- measureArm False continuous
+          case unLoc present of
+            WildPat _ -> pure ()
+            _ -> Left "unexpected page binding"
+          expectRead "paged measure" paged
+            (Primitive "GHC.Internal.Data.Either.either" [baseTerm "." [left,variable explain],right,pagedRead])
+          value <- pageVariable extent
+          steps <- parserSteps single
+          case steps of
+            [check,LastStmt _ result _ _] -> do
+              measure <- pageBind check (Bound field [Message "invalid line_extent",protocolTerm "positive" [value]])
+              expectRead "continuous measure" result
+                (readPure (Triple measure (recordedName "Null") (Primitive "GHC.Internal.Maybe.Nothing" [])))
+            _ -> Left "missing line extent"
+          envelopeFailure explain "expected a page grid or a line extent" other
+          _ <- traverse patternVariable [grid,settings]
+          pageVariable width
+        _ -> Left "unexpected document measure branches"
+  where
+    measureArm :: Bool -> EnvelopeArm -> Either String (LPat GhcRn,LHsExpr GhcRn)
+    measureArm paged (L _ (TuplePat _ [a,b] Boxed),rhs)
+      | (found,L _ ConPat {pat_con=missing,pat_args=PrefixCon []}) <- if paged then (a,b) else (b,a)
+      , qualified (unWithUserRdr (unLoc missing)) == "GHC.Internal.Maybe.Nothing" =
+          (,) <$> constructorField "GHC.Internal.Maybe.Just" found <*> unguarded rhs
+    measureArm _ _ = Left "unexpected page and line extent patterns"
+documentMeasure _ _ _ = Left "missing document measure"
+
+-- | Check the ordered request fields and pass the selected measure to each block.
+documentInputs :: HsGroup GhcRn -> Either String ()
+documentInputs group = do
+  (args,body) <- case [unLoc ms | (name,MG _ ms) <- functions group, qualified name == "Protocol.documentResponse"] of
+    [[L _ Match {m_pats=patterns,m_grhss=rhs}]]
+      | HsValBinds _ (XValBindsLR (NValBinds [(_, [L _ FunBind {fun_id=helper}])] [])) <- grhssLocalBinds rhs
+      , occurrence (unLoc helper) == "continuous" -> (,) <$> traverse patternVariable (unLoc patterns) <*> directResult rhs
+    _ -> Left "missing document response"
+  case (args,readerStatements body) of
+    ([_,line,input],LetStmt _ local : members : direction : BodyStmt _ validate _ _ :
+        selection : items : content : paragraphs : _) -> do
+      (explain,field) <- documentMessages line local
+      let keys = ReadList (map Message ["page","line_extent","writing_mode","blocks","notes","illustrations","tables"])
+          modes = ReadList (map Message ["horizontal-tb","vertical-rl"])
+          required key decoder object = protocolTerm "required" [Message key,decoder,object]
+          array = protocolTerm "array" [Primitive "GHC.Internal.Data.Either.Right" []]
+      document <- pageBind members (baseTerm "$" [Bound field [Message "unexpected document field"],
+        protocolTerm "object" [keys,variable input]])
+      mode <- pageBind direction (Bound field [Message "writing_mode must be a string",
+        required "writing_mode" (recordedName "stringValue") document])
+      expectRead "document mode" validate (envelopeGuard explain "invalid writing_mode"
+        (Primitive "GHC.Internal.Data.Foldable.elem" [mode,modes]))
+      measure <- documentMeasure (explain,field) (document,mode) selection
+      (_,parameters,readItems) <- pageLocal items "items"
+      case parameters of
+        [key] -> expectRead "optional document array" readItems (Bound field
+          [baseTerm "++" [Message "invalid ",variable key],
+           protocolTerm "defaulted" [variable key,Primitive "GHC.Internal.Types.[]" [],array,document]])
+        _ -> Left "unexpected document array parameters"
+      blocks <- pageBind content (Bound field [Message "invalid blocks",required "blocks" array document])
+      _ <- pageBind paragraphs (Primitive "GHC.Internal.Data.Traversable.traverse"
+        [protocolTerm "measuredBlock" [variable explain,mode,measure],blocks])
+      pure ()
+    _ -> Left "unexpected document fields"
+
 -- | Follow the caller's line and payload into the checks on the single complete parse.
 jsonChecks :: String -> HsGroup GhcRn -> Either String String
 jsonChecks mode group = do
   valueGrammar group
   axes <- requestedPage group
+  documentInputs group
   stringGrammar group
   rulePredicates group
   lower <- recordedParagraph group

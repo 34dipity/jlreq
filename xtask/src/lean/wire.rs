@@ -98,6 +98,12 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn request_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("frame_conflict", "read_document"),
+        ("document_frame", "read_document"),
+        ("frame_priority", "read_document"),
+        ("frame_run", "run_stream"),
+        ("frame_delivery_pairs", "run_stream"),
+        ("frame_error_pairs", "run_stream"),
         ("band_measure", "parallel_measure"),
         ("measured_kind", "read_document"),
         ("parallel_selection", "read_document"),
@@ -1975,6 +1981,62 @@ fn page_metric(stmt: &syn::Stmt) -> Result<(&'static str, &'static str), Error> 
     Err(unsupported)
 }
 
+const FRAME: &str = r#"def documentKeys : SavedCheck
+  | .object fields =>
+    fields.all fun entry =>
+      ["writing_mode","page","line_extent","blocks","notes","illustrations","tables"].contains (String.ofList entry.1)
+  | _ => false
+
+def rustFrameConflict (page extent : Bool) : Bool := page PRESENCE extent
+
+def frameConflict (reader : SavedReader) (page extent : Bool) : Bool :=
+  match reader with
+  | .rust => rustFrameConflict page extent
+  | .racket => page == extent
+  | .haskell | .ocaml =>
+    match page,extent with
+    | true,false | false,true => false
+    | _,_ => true
+  | .spec => !(page ^^ extent)
+
+def documentMeasure (reader : SavedReader) (request : JsonDatum) (grid : RequestedGrid) : Except String Nat :=
+  match grid with
+  | .page size _ => .ok size.2.2
+  | _ =>
+    let width := noteField "line_extent" request
+    if savedMeasure reader .dimension width then .ok (noteNumber "line_extent" request)
+    else .error "invalid line_extent"
+
+def frameMessage : String := "expected a page grid or a line extent"
+
+def readFrame (reader : SavedReader) (request : JsonDatum) : Except String DocumentFrame := do
+  if !documentKeys request then return ← .error "unexpected document field"
+  let vertical ← pageDirection reader request
+  if frameConflict reader (savedPresent "page" request) (savedPresent "line_extent" request) then
+    return ← .error frameMessage
+  let grid ← readGrid reader request
+  let measure ← documentMeasure reader request grid
+  let .array blocks := noteField "blocks" request | .error "invalid blocks"
+  return ⟨vertical,grid,measure,blocks⟩
+
+def ambiguousMeasure (request : JsonDatum) : Prop :=
+  savedPresent "page" request = savedPresent "line_extent" request
+
+def frameAnswer (reader : SavedReader) (next : FrameContent) : RequestContent := fun line version id request =>
+  if version == documentProtocol then
+    match readFrame reader request with
+    | .error reason => .inl (lineReason line reason)
+    | .ok frame => next line id (.document request frame)
+  else next line id (.paragraph request)
+
+def frameRun (reader : SavedReader) (next : FrameContent) : List (List UInt8) → Transcript :=
+  recordedRun reader (frameAnswer reader next)
+
+def frameMarker : FrameContent := fun _ id _ => .inr id
+
+def sixTranscripts (rust hs ml rk : Transcript) : Prop :=
+  rust = hs ∧ rust = ml ∧ rust = rk ∧ hs = ml ∧ hs = rk ∧ ml = rk"#;
+
 fn document_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     let parsed =
         syntax::parse_file(production).map_err(|error| Error::Syntax(error.to_string()))?;
@@ -2010,8 +2072,13 @@ fn document_fields(model: &Definitions, production: &str) -> Result<(), Error> {
         grammar = grammar.replacen("READ_METRIC", call, 1);
         projected = projected.replacen("POSITIVE_METRIC", positive, 1);
     }
-    primitives(production, &grammar)?;
-    model.check(&projected)
+    for comparison in ["==", "!="] {
+        if primitives(production, &grammar.replace("PRESENCE", comparison)).is_ok() {
+            model.check(&FRAME.replace("PRESENCE", comparison))?;
+            return model.check(&projected);
+        }
+    }
+    Err(Error::Unsupported("document measure and block inputs"))
 }
 
 const TARGETS: &str = r#"def duplicateName : String := "duplicate block identifier"
@@ -3153,7 +3220,7 @@ fn document_items<'a>(
 pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
     let document = document_fields(value)?;
     let mode = input_writing_mode(document.get("writing_mode"))?;
-    if document.contains_key("page") == document.contains_key("line_extent") {
+    if document.contains_key("page") PRESENCE document.contains_key("line_extent") {
         return Err(ValidationError::message(
             "expected a page grid or a line extent",
         ));

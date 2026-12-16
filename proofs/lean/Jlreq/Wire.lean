@@ -8596,4 +8596,241 @@ private theorem recorded_error_pairs_witness :
     [badExpected] [[],badExpected]
     [badExpected,[]] [[],badExpected,[]] (by simp) (by simp) (by simp) (by rw [bad_recording])
 
+/-- A document may contain only the seven fields read by the four decoders. -/
+def documentKeys : SavedCheck
+  | .object fields =>
+    fields.all fun entry =>
+      ["writing_mode","page","line_extent","blocks","notes","illustrations","tables"].contains (String.ofList entry.1)
+  | _ => false
+
+/-- Rust tests the two keys before reading a value from either of them. -/
+def rustFrameConflict (page extent : Bool) : Bool := page == extent
+
+/-- The two pattern matches and the two key tests distinguish absence from an explicit null. -/
+def frameConflict (reader : SavedReader) (page extent : Bool) : Bool :=
+  match reader with
+  | .rust => rustFrameConflict page extent
+  | .racket => page == extent
+  | .haskell | .ocaml =>
+    match page,extent with
+    | true,false | false,true => false
+    | _,_ => true
+  | .spec => !(page ^^ extent)
+
+/-- Both missing and both present cause the same failure in every reader. -/
+theorem frame_conflict (reader : SavedReader) (page extent : Bool) :
+    frameConflict reader page extent = decide (page = extent) := by
+  cases reader <;> cases page <;> cases extent <;> rfl
+
+/-- A pair of present keys has no preferred measure. -/
+private theorem frame_conflict_witness :
+    frameConflict .haskell true true = decide (true = true) :=
+  frame_conflict .haskell true true
+
+/-- The body reader needs both the original request and the admitted dimensions. -/
+structure DocumentFrame where
+  /-- The direction selects the physical axis for the line. -/
+  vertical : Bool
+  /-- The checked grid also records whether the document is continuous. -/
+  grid : RequestedGrid
+  /-- The line measure applies to each paragraph until the first layout adjustment. -/
+  measure : Nat
+  /-- Array order determines validation order. -/
+  blocks : List JsonDatum
+
+/-- A page supplies the computed measure.
+A continuous document must provide a positive signed unit. -/
+def documentMeasure (reader : SavedReader) (request : JsonDatum) (grid : RequestedGrid) : Except String Nat :=
+  match grid with
+  | .page size _ => .ok size.2.2
+  | _ =>
+    let width := noteField "line_extent" request
+    if savedMeasure reader .dimension width then .ok (noteNumber "line_extent" request)
+    else .error "invalid line_extent"
+
+/-- The field conflict precedes every page or line measurement. -/
+def frameMessage : String := "expected a page grid or a line extent"
+
+/-- Read the required body array only after checking the direction and selected measure. -/
+def readFrame (reader : SavedReader) (request : JsonDatum) : Except String DocumentFrame := do
+  if !documentKeys request then return ← .error "unexpected document field"
+  let vertical ← pageDirection reader request
+  if frameConflict reader (savedPresent "page" request) (savedPresent "line_extent" request) then
+    return ← .error frameMessage
+  let grid ← readGrid reader request
+  let measure ← documentMeasure reader request grid
+  let .array blocks := noteField "blocks" request | .error "invalid blocks"
+  return ⟨vertical,grid,measure,blocks⟩
+
+/-- Every request yields the same first error or the same direction, grid, width and sequence of blocks. -/
+theorem document_frame (reader : SavedReader) (request : JsonDatum) :
+    readFrame reader request = readFrame .spec request := by
+  simp only [readFrame,page_direction reader,frame_conflict,requested_grid reader,
+    documentMeasure,same_measure reader]
+
+/-- Both keys are present even when neither value is a usable measure. -/
+private def ambiguousDocument : JsonDatum :=
+  .object [("writing_mode".toList,.text "horizontal-tb".toList),("page".toList,.null),("line_extent".toList,.number 0)]
+
+/-- The malformed values and missing blocks cannot change the selected error. -/
+private theorem document_frame_witness :
+    readFrame .racket ambiguousDocument = readFrame .spec ambiguousDocument :=
+  document_frame .racket ambiguousDocument
+
+/-- A request conflicts when the page and the continuous measure have the same presence. -/
+def ambiguousMeasure (request : JsonDatum) : Prop :=
+  savedPresent "page" request = savedPresent "line_extent" request
+
+/-- Neither a bad grid nor missing blocks can hide a conflict after a valid writing mode. -/
+theorem frame_priority (reader : SavedReader) (request : JsonDatum) (vertical : Bool)
+    (closed : documentKeys request = true) (axis : pageDirection .spec request = .ok vertical)
+    (conflict : ambiguousMeasure request) :
+    readFrame reader request = .error frameMessage := by
+  unfold ambiguousMeasure at conflict
+  rw [document_frame reader]
+  simp [readFrame,closed,axis,frame_conflict,conflict]
+  rfl
+
+/-- A null page and a zero length produce a conflict before either individual diagnostic. -/
+private theorem frame_priority_witness :
+    readFrame .ocaml ambiguousDocument = .error frameMessage :=
+  frame_priority .ocaml ambiguousDocument false rfl rfl rfl
+
+/-- The envelope selects the original paragraph form or the document form with checked page inputs. -/
+inductive FramedRequest where
+  /-- A paragraph keeps the rules of the original version. -/
+  | paragraph (request : JsonDatum)
+  /-- A document retains its unexamined arrays for the next validation stage. -/
+  | document (request : JsonDatum) (frame : DocumentFrame)
+
+/-- A later stage may use the request position and identifier for either version. -/
+abbrev FrameContent := Nat → String → FramedRequest → String ⊕ String
+
+/-- Only a successfully checked document can invoke a block reader. -/
+def frameAnswer (reader : SavedReader) (next : FrameContent) : RequestContent := fun line version id request =>
+  if version == documentProtocol then
+    match readFrame reader request with
+    | .error reason => .inl (lineReason line reason)
+    | .ok frame => next line id (.document request frame)
+  else next line id (.paragraph request)
+
+/-- Each native byte reader calls the document decoder associated with the same implementation. -/
+def frameRun (reader : SavedReader) (next : FrameContent) : List (List UInt8) → Transcript :=
+  recordedRun reader (frameAnswer reader next)
+
+/-- The selected measure and block input are independent of chunk boundaries and the reader. -/
+theorem frame_run (reader : SavedReader) (next : FrameContent) (chunks parts : List (List UInt8))
+    (bytes : chunks.flatten = parts.flatten) :
+    frameRun reader next chunks = frameRun .spec next parts := by
+  have answer : frameAnswer reader next = frameAnswer .spec next := by
+    funext line version id request
+    simp only [frameAnswer,document_frame reader]
+  unfold frameRun
+  rw [answer,recorded_run reader _ _ _ bytes]
+
+/-- A marker makes a successful call to the body reader observable in the response list. -/
+def frameMarker : FrameContent := fun _ id _ => .inr id
+
+/-- A complete envelope supplies two measures and no blocks. -/
+private def badMeasure : List UInt8 :=
+  "{\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"p\",\"request\":{\"writing_mode\":\"horizontal-tb\",\"page\":null,\"line_extent\":0}}\n".toUTF8.data.toList
+
+/-- The conflict is detected even when a chunk boundary precedes the first byte. -/
+private theorem frame_run_witness :
+    frameRun .rust frameMarker [[],badMeasure] = frameRun .spec frameMarker [badMeasure] :=
+  frame_run .rust frameMarker [[],badMeasure] [badMeasure] (by simp)
+
+/-- Check equality for each of the six unordered pairs, including every diagnostic and exit code. -/
+def sixTranscripts (rust hs ml rk : Transcript) : Prop :=
+  rust = hs ∧ rust = ml ∧ rust = rk ∧ hs = ml ∧ hs = rk ∧ ml = rk
+
+/-- All pairs agree through the first array lookup for every byte sequence and every partition. -/
+theorem frame_delivery_pairs (next : FrameContent) (r h o k : List (List UInt8))
+    (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten)
+    (rkBytes : r.flatten = k.flatten) :
+    sixTranscripts (frameRun .rust next r) (frameRun .haskell next h)
+      (frameRun .ocaml next o) (frameRun .racket next k) := by
+  rw [frame_run .rust _ r r rfl,frame_run .haskell _ h r hsBytes.symm,
+    frame_run .ocaml _ o r mlBytes.symm,frame_run .racket _ k r rkBytes.symm]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- Include a prior successful request and fragment the final record. -/
+private theorem frame_delivery_pairs_witness :
+    sixTranscripts (frameRun .rust frameMarker [headerBytes,[255,10]])
+      (frameRun .haskell frameMarker [headerBytes,[255],[10]])
+      (frameRun .ocaml frameMarker [headerBytes,[255,10],[]])
+      (frameRun .racket frameMarker [[],headerBytes,[255,10]]) :=
+  frame_delivery_pairs frameMarker [headerBytes,[255,10]] [headerBytes,[255],[10]]
+    [headerBytes,[255,10],[]] [[],headerBytes,[255,10]] rfl rfl rfl
+
+/-- If both handlers stop on the same initial request errors, JSON decoding preserves the errors. -/
+private theorem request_errors (initial actual : RequestContent)
+    (same : ∀ n v i d e, initial n v i d = .inl e → actual n v i d = .inl e)
+    (line : Nat) (chars : List Char) (error : String)
+    (failed : jsonResponse (requestSpec (recordedChecks .spec) initial) line chars = .inl error) :
+    jsonResponse (requestSpec (recordedChecks .spec) actual) line chars = .inl error := by
+  unfold jsonResponse at failed ⊢
+  split at failed
+  · exact failed
+  · simp only [jsonLine] at failed ⊢
+    split at failed
+    · unfold requestSpec requestAnswer at failed ⊢
+      split at failed
+      · exact failed
+      · exact same _ _ _ _ _ failed
+    all_goals exact failed
+
+/-- An empty marker output means the document and paragraph readers never received a request. -/
+private theorem frame_idle (next : FrameContent) (chunks : List (List UInt8))
+    (early : (frameRun .spec frameMarker chunks).1 = []) :
+    frameRun .spec next chunks = frameRun .spec frameMarker chunks := by
+  have same : ∀ n v i d e, frameAnswer .spec frameMarker n v i d = .inl e →
+      frameAnswer .spec next n v i d = .inl e := by
+    intro n v i d e failed
+    unfold frameAnswer at failed ⊢
+    split at failed
+    · next doc =>
+      rw [ite_eq_left doc]
+      split at failed
+      · exact failed
+      · contradiction
+    · contradiction
+  simp only [frameRun,recordedRun] at early ⊢
+  refine failure_prefix _ _ chunks ?_ early
+  intro n cs e failed
+  unfold send at failed ⊢
+  split at failed
+  · next msg rejected => rw [request_errors _ _ same _ _ _ rejected]; exact failed
+  · contradiction
+
+/-- For an early error, every pair agrees even with different paragraph and block readers. -/
+theorem frame_error_pairs (rust hs ml rk : FrameContent) (r h o k : List (List UInt8))
+    (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten)
+    (rkBytes : r.flatten = k.flatten) (early : (frameRun .spec frameMarker r).1 = []) :
+    sixTranscripts (frameRun .rust rust r) (frameRun .haskell hs h)
+      (frameRun .ocaml ml o) (frameRun .racket rk k) := by
+  rw [frame_run .rust _ r r rfl,frame_run .haskell _ h r hsBytes.symm,
+    frame_run .ocaml _ o r mlBytes.symm,frame_run .racket _ k r rkBytes.symm]
+  rw [frame_idle rust r early,frame_idle hs r early,frame_idle ml r early,frame_idle rk r early]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- The conflict is the first error on the wire, before any array access. -/
+private theorem bad_measure_error :
+    frameRun .spec frameMarker [badMeasure] =
+      ([],diagnostic "line 1: expected a page grid or a line extent",2) := by
+  decide +kernel
+
+/-- A downstream reader returning a distinguishable string for any valid request. -/
+private def markedFrame (number : Nat) : FrameContent := fun _ _ _ => .inr (toString number)
+
+/-- Four distinct responses would be possible if the conflicting document were accepted. -/
+private theorem frame_error_pairs_witness :
+    sixTranscripts (frameRun .rust (markedFrame 1) [badMeasure])
+      (frameRun .haskell (markedFrame 2) [[],badMeasure])
+      (frameRun .ocaml (markedFrame 3) [badMeasure,[]])
+      (frameRun .racket (markedFrame 4) [[],badMeasure,[]]) :=
+  frame_error_pairs (markedFrame 1) (markedFrame 2) (markedFrame 3) (markedFrame 4)
+    [badMeasure] [[],badMeasure] [badMeasure,[]] [[],badMeasure,[]]
+    (by simp) (by simp) (by simp) (by rw [bad_measure_error])
+
 end Jlreq.Wire

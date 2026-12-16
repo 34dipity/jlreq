@@ -4809,6 +4809,78 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.frame_conflict"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (page extent : Bool) : frameConflict reader page extent = decide (page = extent)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (page extent : Bool), @Eq.{1} Bool (Jlreq.Wire.frameConflict reader page extent) (@Decidable.decide (@Eq.{1} Bool page extent) (instDecidableEqBool page extent))"
+model = "Jlreq.Wire.frameConflict"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.frame_conflict_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.document_frame"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (request : JsonDatum) : readFrame reader request = readFrame .spec request"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (request : Jlreq.Wire.JsonDatum), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.DocumentFrame) (Jlreq.Wire.readFrame reader request) (Jlreq.Wire.readFrame Jlreq.Wire.SavedReader.spec request)"
+model = "Jlreq.Wire.readFrame"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.document_frame_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.frame_priority"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (request : JsonDatum) (vertical : Bool) (closed : documentKeys request = true) (axis : pageDirection .spec request = .ok vertical) (conflict : ambiguousMeasure request) : readFrame reader request = .error frameMessage"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (request : Jlreq.Wire.JsonDatum) (vertical : Bool) (closed : @Eq.{1} Bool (Jlreq.Wire.documentKeys request) Bool.true) (axis : @Eq.{1} (Except.{0, 0} String Bool) (Jlreq.Wire.pageDirection Jlreq.Wire.SavedReader.spec request) (@Except.ok.{0, 0} String Bool vertical)) (conflict : Jlreq.Wire.ambiguousMeasure request), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.DocumentFrame) (Jlreq.Wire.readFrame reader request) (@Except.error.{0, 0} String Jlreq.Wire.DocumentFrame Jlreq.Wire.frameMessage)"
+model = "Jlreq.Wire.readFrame"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.frame_priority_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.frame_run"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (next : FrameContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : frameRun reader next chunks = frameRun .spec next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (next : Jlreq.Wire.FrameContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.frameRun reader next chunks) (Jlreq.Wire.frameRun Jlreq.Wire.SavedReader.spec next parts)"
+model = "Jlreq.Wire.frameRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.frame_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.frame_delivery_pairs"
+module = "Jlreq.Wire"
+statement = "(next : FrameContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (frameRun .rust next r) (frameRun .haskell next h) (frameRun .ocaml next o) (frameRun .racket next k)"
+type = "∀ (next : Jlreq.Wire.FrameContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.frameRun Jlreq.Wire.SavedReader.rust next r) (Jlreq.Wire.frameRun Jlreq.Wire.SavedReader.haskell next h) (Jlreq.Wire.frameRun Jlreq.Wire.SavedReader.ocaml next o) (Jlreq.Wire.frameRun Jlreq.Wire.SavedReader.racket next k)"
+model = "Jlreq.Wire.frameRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.frame_delivery_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.frame_error_pairs"
+module = "Jlreq.Wire"
+statement = "(rust hs ml rk : FrameContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) (early : (frameRun .spec frameMarker r).1 = []) : sixTranscripts (frameRun .rust rust r) (frameRun .haskell hs h) (frameRun .ocaml ml o) (frameRun .racket rk k)"
+type = "∀ (rust hs ml rk : Jlreq.Wire.FrameContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)) (early : @Eq.{1} (List.{0} (List.{0} UInt8)) (@Prod.fst.{0, 0} (List.{0} (List.{0} UInt8)) (Prod.{0, 0} (List.{0} UInt8) Nat) (Jlreq.Wire.frameRun Jlreq.Wire.SavedReader.spec Jlreq.Wire.frameMarker r)) (@List.nil.{0} (List.{0} UInt8))), Jlreq.Wire.sixTranscripts (Jlreq.Wire.frameRun Jlreq.Wire.SavedReader.rust rust r) (Jlreq.Wire.frameRun Jlreq.Wire.SavedReader.haskell hs h) (Jlreq.Wire.frameRun Jlreq.Wire.SavedReader.ocaml ml o) (Jlreq.Wire.frameRun Jlreq.Wire.SavedReader.racket rk k)"
+model = "Jlreq.Wire.frameRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.frame_error_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

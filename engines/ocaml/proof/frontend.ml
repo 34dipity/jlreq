@@ -1323,6 +1323,8 @@ module Reader = struct
       | Record_error of Uid.t
       | Handle of Uid.t * form * form
       | Failure_text of string
+      | With_line of Uid.t * form
+      | Line_failure of string
       | Comparison of form * form * bool option ref
       | Page_axes of string * string * bool option ref
       | Label_edge of Path.t * string
@@ -1504,6 +1506,12 @@ module Reader = struct
           | _ -> refuse "reader grid exception differs");
           visit item body; visit handler fallback
       | Failure_text message,_ -> diagnostic (List.assoc "fail" env) message [] actual
+      | With_line (uid,item),Texp_try (body,[handler],[]) ->
+          visit item body;
+          let reason = exception_arg uid handler in
+          diagnostic (List.assoc "fail" env) "line %d: %s" [List.assoc "number" env;reason] handler.c_rhs
+      | Line_failure message,_ ->
+          diagnostic (List.assoc "fail" env) message [List.assoc "number" env] actual
       | Negation (arg,choice),_ ->
           check (Option.is_none !choice);
           (match actual.exp_desc with
@@ -2606,6 +2614,94 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let pair = Unpack (Tuple [Name "width";Name "height"],swap,result) in
       Closure ([body],note_lets page_readers pair)
 
+    (** Keep the invalid-field handler attached to the current request number. *)
+    let document_measure info =
+      let body = Name "body" and extent = Name "extent" in
+      let has key = member "has" [Text key;body] in
+      let page = With_line (local_invalid info,Local ("page_geometry",[body])) in
+      let width = Local ("integer_field",[Text "document";body;Text "line_extent"]) in
+      let positive = page_failure (binary "<=" extent (Number 0)) "invalid line extent" >> extent in
+      let read_width = Local ("field",[Text "invalid line_extent";Closure ([unit],Let ("extent",width,positive))]) in
+      let line = Let ("extent",read_width,Tuple [extent;Tag ("Null",[]);none]) in
+      Cases (Pair (has "page",has "line_extent"),
+        [case (Tuple [truth;falsehood]) page;case (Tuple [falsehood;truth]) line;
+         case Any (Line_failure "line %d: expected a page grid or a line extent")])
+
+    let document_types ctx info definitions env =
+      let reason = Name "reason" and action = Name "read" and key = Name "key" in
+      let verify = inspect ctx env definitions in
+      let kind = Name "kind" and record = Name "record" and values = Name "values" in
+      let args = [kind;record;key] in
+      verify "array_field" (Closure (args,Cases (member "array_value" [Local ("required",args)],
+        [case (some values) values;case none (Syntax_error [kind;key])])));
+      verify "document_field" (Closure ([Name "number";reason;action],
+        With_line (local_invalid info,Local ("measured_field",[reason;action]))));
+      let module_path = Path.Pident (Ident.create_persistent "Jlreq") in
+      let direction = Path.Pdot (Path.Pdot (module_path,"Model"),"writing_mode") in
+      let accept name = Label_edge (direction,name) in
+      match (named_binding definitions "writing_mode_of_string").vb_expr.exp_desc with
+      | Texp_function (params,Tfunction_cases {cases;partial=Total;_}) ->
+          let local = parameters ctx env [kind] params in
+          let choices = [Text "horizontal-tb",accept "Horizontal_tb";Text "vertical-rl",accept "Vertical_rl";
+                         key,Syntax_error [kind;key]] in
+          check (List.length choices = List.length cases);
+          List.iter2 (fun (head,result) branch ->
+            check (Option.is_none branch.c_guard);
+            read ctx (bind ctx local head branch.c_lhs) result branch.c_rhs) choices cases
+      | _ -> refuse "reader writing modes differ"
+
+    (** Match the document branch reached by the answer function in the stream loop. *)
+    let document_dispatch ctx info definitions env =
+      match function_parts (named_binding definitions "answer") with
+      | [request],{exp_desc=Texp_let (Nonrecursive,[response],_);_} ->
+          let local = ("request",request) :: env in
+          let field key = Project (type_path info "request",key,Name "request") in
+          (match response.vb_expr.exp_desc with
+          | Texp_ifthenelse (condition,yes,Some _) ->
+              read ctx local (string_equal (field "version") (Name "document_protocol")) condition;
+              read ctx local (Local ("document_response",[field "number";field "body"])) yes
+          | _ -> refuse "reader document dispatch differs")
+      | _ -> refuse "reader answer differs"
+
+    (** Resolve each binding before reading the next field, including both measure alternatives. *)
+    let document_inputs ctx info definitions =
+      let names = ["fail";"document_protocol";"document_response";"closed";"required";"measured_field";
+                   "document_field";"string_field";"writing_mode_of_string";"integer_field";"page_geometry";
+                   "array_field";"optional_array";"document_block"] in
+      let env = bindings_for definitions names in
+      document_dispatch ctx info definitions env;
+      document_types ctx info definitions env;
+      let number = Name "number" and body = Name "body" and mode = Name "mode" in
+      let reason = Name "reason" and action = Name "read" and key = Name "key" in
+      let field = Closure ([reason;action],Local ("document_field",[number;reason;action])) in
+      let guarded label parse = Local ("field",[label;Closure ([unit],parse)]) in
+      let keys = ["writing_mode";"line_extent";"page";"blocks";"notes";"illustrations";"tables"] in
+      let known = guarded (Text "unexpected document field") (object_keys "document" body keys) in
+      let get reader name = Local (reader,[Text "document";body;name]) in
+      let typed = guarded (Text "writing_mode must be a string") (get "string_field" (Text "writing_mode")) in
+      let direction = guarded (Text "invalid writing_mode") (Local ("writing_mode_of_string",[Text "document";mode])) in
+      let blocks = guarded (Text "invalid blocks") (get "array_field" (Text "blocks")) in
+      let items = Closure ([key],guarded (binary "^" (Text "invalid ") key) (get "optional_array" key)) in
+      let block = Local ("document_block",[number;mode;Name "measure"]) in
+      let paragraphs = Standard (["List";"map"],[block;Name "blocks"]) in
+      let assign (scope,tail) entry = document_bindings ctx scope [entry] tail in
+      match function_parts (named_binding definitions "document_response") with
+      | [n;input],expression ->
+          let local = ("number",n) :: ("body",input) :: env in
+          let scope,tail = assign (local,expression) ("field",field) in
+          (match tail.exp_desc with
+          | Texp_sequence (guard,fields) ->
+              read ctx scope known guard;
+              let prior,measure = List.fold_left assign (scope,fields) ["mode",typed;"direction",direction] in
+              (match measure.exp_desc with
+              | Texp_let (Nonrecursive,[grid],rest) ->
+                  read ctx prior (document_measure info) grid.vb_expr;
+                  let found = bind ctx prior (Tuple [Name "measure";Name "grid";Name "plan"]) grid.vb_pat in
+                  ignore (List.fold_left assign (found,rest) ["blocks",blocks;"items",items;"paragraphs",paragraphs])
+              | _ -> refuse "reader measure binding differs")
+          | _ -> refuse "reader document guard differs")
+      | _ -> refuse "reader document parameters differ"
+
     let requested_page ctx info definitions =
       let sets = ordered_set (implementation info).str_items "Leaf_set" in
       let required = ["fail";"closed";"object_field";"required";"integer";"integer_field";"optional_array";
@@ -2700,6 +2796,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let unequal = symbol_bound ctx decoding in
       let bindings = native_bindings protocol_info in
       let axes = requested_page { ctx with datum } protocol_info bindings in
+      document_inputs { ctx with datum } protocol_info bindings;
       let literals = ["protocol","jlreq.conformance/1"; "document_protocol","jlreq.conformance/2";
                       "spec","jlreq-2020-08-11+unicode-17.0.0"] in
       let env = bindings_for bindings ("fail" :: "page_geometry" :: List.map fst literals) in
