@@ -4845,6 +4845,61 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_table_checks_reject_the_first_inseparable_group_before_search() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-table-admission").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "item.width > grid.measure ||",
+                "item.width >= grid.measure ||",
+            ),
+            (
+                "By_id.mem item.reference headings ||",
+                "not (By_id.mem item.reference headings) ||",
+            ),
+            (
+                "List.exists (fun height -> height > column_depth grid)",
+                "List.for_all (fun height -> height > column_depth grid)",
+            ),
+            (
+                "item.caption + item.header + first > column_depth grid",
+                "item.header + item.header + first > column_depth grid",
+            ),
+            (
+                "List.find_opt invalid_table tables",
+                "List.find_opt invalid_table (List.rev tables)",
+            ),
+            (
+                "Some item -> refuse item.table_id \"layout.table-does-not-fit\" (0,0)",
+                "Some item -> refuse item.table_id \"layout.table-does-not-fit\" (0,1)",
+            ),
+            (
+                "match page_search grid sources registrations tables with",
+                "match page_search grid sources registrations [] with",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified table admission");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_pagination_rejects_the_first_oversize_illustration_before_blocks() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-illustration-refusals").expect("fixture");
@@ -8078,6 +8133,69 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked note depth");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_table_checks_keep_the_first_refusal_and_shared_search_inputs() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-table-admission").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(> (measured-table-width item) width)",
+                "(>= (measured-table-width item) width)",
+            ),
+            (
+                "(hash-has-key? titles (measured-table-target item))",
+                "(hash-has-key? titles (measured-table-id item))",
+            ),
+            (
+                "(ormap (lambda ([height : Integer]) (> height depth)) rows)",
+                "(andmap (lambda ([height : Integer]) (> height depth)) rows)",
+            ),
+            (
+                "(+ (measured-table-caption item) (measured-table-header item) (car rows))",
+                "(+ (measured-table-caption item) (measured-table-caption item) (car rows))",
+            ),
+            (
+                "(findf invalid-table? tables)",
+                "(findf invalid-table? (reverse tables))",
+            ),
+            (
+                "'code \"layout.table-does-not-fit\" 'range (list 0 0)",
+                "'code \"layout.table-does-not-fit\" 'range (list 0 1)",
+            ),
+            (
+                "(compose-pages (reverse inputs) grid (note-plan-margin plan))",
+                "(compose-pages inputs grid (note-plan-margin plan))",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked table admission");
             assert!(
                 failure
                     .to_string()

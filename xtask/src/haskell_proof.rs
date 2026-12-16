@@ -4626,6 +4626,62 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_table_checks_use_the_first_invalid_registration_and_zero_range() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-table-admission").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "tableWidth t > pageMeasure grid ||",
+                "tableWidth t >= pageMeasure grid ||",
+            ),
+            (
+                "Set.member (tableTarget t) titles ||",
+                "not (Set.member (tableTarget t) titles) ||",
+            ),
+            (
+                "any (> columnDepth grid) (tableRows t)",
+                "all (> columnDepth grid) (tableRows t)",
+            ),
+            (
+                "tableCaption t + tableHeader t + sum (take 1 (tableRows t))",
+                "tableCaption t + tableCaption t + sum (take 1 (tableRows t))",
+            ),
+            (
+                "sum (take 1 (tableRows t)) > columnDepth grid",
+                "sum (take 2 (tableRows t)) > columnDepth grid",
+            ),
+            (
+                "t:_ -> refused (tableId t) \"layout.table-does-not-fit\" (Range 0 0)",
+                "t:_ -> refused (tableId t) \"layout.table-does-not-fit\" (Range 0 1)",
+            ),
+            (
+                "t:_ -> refused (tableId t) \"layout.table-does-not-fit\"",
+                "t:_ -> refused (tableTarget t) \"layout.table-does-not-fit\"",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified table admission");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_pagination_checks_illustrations_before_composing_blocks() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-illustration-refusals").expect("fixture");
