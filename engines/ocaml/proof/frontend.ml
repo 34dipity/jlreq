@@ -1813,7 +1813,7 @@ module Reader = struct
       match name,matches with
       | "Keys",[id,Tmod_ident (path,_)] when resolved path ["Stdlib";"String"] -> id
       | "Leaf_set",[id,Tmod_ident (path,_)] when resolved path ["Stdlib";"Int"] -> id
-      | "Marks",[id,Tmod_structure {str_items=[{str_desc=Tstr_type (_,[_]);_};
+      | ("Marks" | "Pending"),[id,Tmod_structure {str_items=[{str_desc=Tstr_type (_,[_]);_};
           {str_desc=Tstr_value (Nonrecursive,[comparison]);_}];_}] ->
           check (Ident.name (variable comparison.vb_pat) = "compare");
           (match comparison.vb_expr.exp_desc with
@@ -1835,7 +1835,7 @@ module Reader = struct
           let bindings = List.concat_map (fun item -> match item.str_desc with
             | Tstr_value (Nonrecursive,bindings) -> bindings
             | _ -> []) body.str_items in
-          let sets = List.map (fun name -> name,ordered_set body.str_items name) ["Keys";"Marks"] in
+          let sets = List.map (fun name -> name,ordered_set body.str_items name) ["Keys";"Marks";"Pending"] in
           (match errors with [bad] -> bindings,bad,sets,declared_type body.str_items "part" | _ -> refuse "reader record exception differs")
       | _ -> refuse "reader expected response module differs"
 
@@ -2092,7 +2092,9 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let marks = Standard (["List";"fold_left"],[Name "add";Name "marks";clusters]) in
       let body = Set_call ("Keys","add",[key;Name "body"]) in
       note_steps [note_count (Name "row") (plus (Number 6) (Name "extra"));note_require valid]
-        (Let ("add",add,Tuple [marks;body;ids;margin;none]))
+        (let clear = Closure ([set;cluster],Set_call ("Pending","remove",[Pair (Name "page",mark);set])) in
+         let remaining = Standard (["List";"fold_left"],[Name "clear";Name "pending";clusters]) in
+         note_lets ["add",add;"clear",clear] (Tuple [marks;body;ids;margin;none;Name "parallel";remaining]))
 
     (** A change of page or column requires both links and the first separator. *)
     let margin_note part separator =
@@ -2120,9 +2122,15 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
                  (eq before (address (prior_field "at"))) in
       let used set = Set_call ("Keys","mem",[key;Name set]) in
       let fresh = Standard (["not"],[binary "||" (used "body") (used "ids")]) in
-      let start = note_all [Local ("closed_part",[prior]);eq first (Wide 0L);note_null before;
-                            Set_call ("Marks","mem",[anchor;Name "marks"])] fresh in
-      Cases (prior,[guard (some p) same (note_require next);case Any (note_require start)])
+      let start = note_all [Local ("closed_part",[prior]);eq first (Wide 0L);note_null before] fresh in
+      let page = Name "page" and pending = Name "pending" in
+      let known = Set_call ("Marks","mem",[anchor;Name "marks"]) in
+      let parity = eq (Standard (["Int64";"rem"],[page;Wide 2L])) (Wide 0L) in
+      let facing = note_require (both (Name "band") parity) in
+      let due = Pair (note_sum page (Wide 1L),anchor) in
+      let defer = facing >> Set_call ("Pending","add",[due;pending]) in
+      Cases (prior,[guard (some p) same (note_require next >> pending);
+                    case Any (note_require start >> choose known pending defer)])
 
     (** Store the new part in exactly one pending channel after validating its links. *)
     let note_row part separator =
@@ -2130,17 +2138,21 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let key = Name "key" and last = Name "last" and margin = Name "margin" in
       let endnote = Name "is_endnote" and piece = Name "piece" and after = Name "after" in
       let count = note_count (Name "row") (plus (Number 7) (Name "extra")) in
-      let fields = note_count note (choose endnote (Number 3) (Number 4)) in
+      let band = Name "band" and separate = binary "||" endnote (Name "band") in
+      let fields = note_count note (choose separate (Number 3) (Number 4)) in
       let link value = Local ("continuation",[value]) in
       let valid = note_all [Local ("mark",[target]);link (Name "before")] (link after) in
       let anchor = Pair (Local ("name",[target;Text "block_id"]),note_raw target "offset") in
       let width = both (eq (Name "width") (Number 1)) (Local ("elsewhere",[margin])) in
-      let extent = choose endnote (note_require width) (margin_note part separator) in
+      let depth = Local ("positive",[note_field (Name "data") "block_extent"]) in
+      let measured = note_require (both (eq (Name "width") (Number 1)) depth) in
+      let extent = choose band measured (choose endnote (note_require width) (margin_note part separator)) in
       let output = Output (part,["key",key;"anchor",Name "anchor";"last",last;"at",Name "here";
                                  "after",after;"side",Name "side"]) in
       let ids = Set_call ("Keys","add",[key;Name "ids"]) in
-      let result = Tuple [Name "marks";Name "body";ids;choose endnote margin piece;choose endnote piece ending] in
-      let close = note_steps [extent;note_link part] (Let ("piece",some output,result)) in
+      let result = Tuple [Name "marks";Name "body";ids;choose separate margin piece;choose endnote piece ending;
+                          choose band piece (Name "parallel");Name "remaining"] in
+      let close = extent >> note_lets ["remaining",note_link part;"piece",some output] result in
       let connected = note_require valid >> Let ("anchor",anchor,close) in
       let range = Local ("pair",[Name "data";Text "range"]) in
       let positions = Unpack (Tuple [Name "first";last],range,connected) in
@@ -2161,12 +2173,16 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
                      "elsewhere",Fold_option (truth,Closure ([p],different))] in
       let has name = member "has" [Text name;row] in
       let parallel = ["is_endnote",has "endnote";"side",has "sidenote"] in
+      let band = Name "band" in
+      let setup = ["band",has "parallel_note";"page",note_raw row "page"] in
+      let available = note_require (binary "||" band (Local ("elsewhere",[Name "parallel"]))) in
       let kind = choose endnote (Text "endnote") (choose side (Text "sidenote") (Text "footnote")) in
-      let parts = ["prior",choose endnote (Name "ending") (Name "margin");
-                   "moved",Local ("elsewhere",[Name "prior"]);"kind",kind] in
+      let prior = choose band (Name "parallel") (choose endnote (Name "ending") (Name "margin")) in
+      let parts = ["prior",prior;"moved",Local ("elsewhere",[Name "prior"]);
+                   "kind",choose band (Text "parallel_note") kind] in
       let branches = [case none body_row;case (some (Name "note")) (note_row part separator)] in
       let result = Cases (member "member" [Name "kind";row],branches) in
-      note_lets earlier (Together (parallel,note_lets parts result))
+      note_lets earlier (Together (parallel,note_lets setup (available >> note_lets parts result)))
 
     (** An object row returns the input state without adding a body mark or consuming a note. *)
     let object_rows ctx definitions sets part =
@@ -2176,7 +2192,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         "separator";"closed_part";"raw";"positive";"pair";"values"] in
       note_helpers ctx env definitions part;
       let reversed = object_helpers ctx env definitions in
-      let state = Tuple (List.map (fun key -> Name key) ["marks";"body";"ids";"margin";"ending"]) in
+      let state = Tuple (List.map (fun key -> Name key) ["marks";"body";"ids";"margin";"ending";"parallel";"pending"]) in
       let row = Name "row" and key = Name "key" and require test = Local ("require",[test]) in
       let field item = Local ("field",[row;Text item]) in
       let address = Tag ("Array",[entries [field "page";field "column"] empty]) in
@@ -2211,10 +2227,12 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     let row_fold rows =
       let margin = Name "margin" and ending = Name "ending" in
       let init = Tuple [Set_member ("Marks","empty");Set_member ("Keys","empty");
-                        Set_member ("Keys","empty");none;none] in
+                        Set_member ("Keys","empty");none;none;none;Set_member ("Pending","empty")] in
       let fold = Standard (["List";"fold_left"],[Name "record_row";init;rows]) in
       let closed value = Local ("closed_part",[value]) in
-      Unpack (Tuple [Any;Any;Any;margin;ending],fold,both (closed margin) (closed ending))
+      let parallel = Name "parallel" and pending = Name "pending" in
+      let done_ = note_all [closed margin;closed ending;closed parallel] (Set_call ("Pending","is_empty",[pending])) in
+      Unpack (Tuple [Any;Any;Any;margin;ending;parallel;pending],fold,done_)
 
     (** Bind the record fields and extract the equality used to select an empty spread list. *)
     let continuous_rows ctx env value branch =

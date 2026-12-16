@@ -1224,6 +1224,14 @@ fn continuation(value: &Value) -> Result<Option<Address>, ValidationError> {
     offset_pair(value, "footnote continuation").map(Some)
 }
 
+fn facing_page(page: usize) -> Result<usize, ValidationError> {
+    if page.rem_euclid(2) != 0 {
+        return Err("a parallel note cannot precede its reference spread".into());
+    }
+    page.checked_add(1)
+        .ok_or_else(|| "missing facing page".into())
+}
+
 fn validate_separator(
     value: &Value,
     (top, side): (i32, bool),
@@ -1264,6 +1272,13 @@ struct Part<'a> {
     end: usize,
 }
 
+#[derive(Clone, Copy)]
+enum NoteChannel {
+    Margin,
+    End,
+    Parallel,
+}
+
 #[derive(Default)]
 struct Footnotes<'a> {
     note_kind: Option<&'static str>,
@@ -1272,6 +1287,8 @@ struct Footnotes<'a> {
     body: BTreeSet<&'a str>,
     last: Option<Part<'a>>,
     endnote: Option<Part<'a>>,
+    parallel: Option<Part<'a>>,
+    pending: BTreeSet<(usize, &'a str, usize)>,
 }
 
 impl<'a> Footnotes<'a> {
@@ -1288,6 +1305,7 @@ impl<'a> Footnotes<'a> {
             let cluster = object(item, "cluster placement")?;
             let (start, _) = range(required(cluster, "range")?, "cluster range")?;
             self.marks.insert((id, start));
+            self.pending.remove(&(at.0, id, start));
         }
         Ok(())
     }
@@ -1296,9 +1314,13 @@ impl<'a> Footnotes<'a> {
         &mut self,
         part: &Part<'a>,
         (start, previous): (usize, Option<Address>),
-        endnote: bool,
+        channel: NoteChannel,
     ) -> Result<(), ValidationError> {
-        let prior = if endnote { &self.endnote } else { &self.last };
+        let prior = match channel {
+            NoteChannel::End => &self.endnote,
+            NoteChannel::Margin => &self.last,
+            NoteChannel::Parallel => &self.parallel,
+        };
         if let Some(last) = prior {
             if last.id == part.id {
                 let moved = last.at != part.at;
@@ -1319,31 +1341,43 @@ impl<'a> Footnotes<'a> {
             || previous.is_some()
             || self.body.contains(part.id)
             || !self.ids.insert(part.id)
-            || !self.marks.contains(&part.mark)
         {
-            return Err("invalid footnote reference".into());
+            return Err("invalid note reference".into());
+        }
+        if !self.marks.contains(&part.mark) {
+            if !matches!(channel, NoteChannel::Parallel) {
+                return Err("missing note reference".into());
+            }
+            let page = part.at.0;
+            let next = facing_page(page)?;
+            self.pending.insert((next, part.mark.0, part.mark.1));
         }
         Ok(())
     }
 
-    fn endnote(
+    fn unruled_note(
         &mut self,
         row: &'a Map<String, Value>,
-        data: &'a Value,
         (id, at): (&'a str, Address),
+        parallel: bool,
     ) -> Result<(), ValidationError> {
         if row.contains_key("footnote")
             || row.contains_key("sidenote")
-            || self.last.as_ref().is_some_and(|part| part.at == at)
+            || (parallel && row.contains_key("endnote"))
+            || (!parallel && self.last.as_ref().is_some_and(|part| part.at == at))
         {
-            return Err("endnote outside the body".into());
+            return Err("conflicting note roles".into());
         }
-        positive_i32(row.get("measure"), "endnote measure")?;
-        let fields = object(data, "endnote")?;
-        only_fields(fields, &["anchor", "previous", "next"], "endnote")?;
+        let kind = if parallel { "parallel_note" } else { "endnote" };
+        positive_i32(row.get("measure"), "note measure")?;
+        let fields = object(required(row, kind)?, kind)?;
+        only_fields(fields, &["anchor", "previous", "next"], kind)?;
         let mark = read_anchor(required(fields, "anchor")?)?;
-        let line = object(required(row, "line")?, "endnote line")?;
-        let (start, end) = range(required(line, "range")?, "endnote range")?;
+        let line = object(required(row, "line")?, "note line")?;
+        if parallel {
+            positive_i32(line.get("block_extent"), "parallel note depth")?;
+        }
+        let (start, end) = range(required(line, "range")?, "note range")?;
         let next = continuation(required(fields, "next")?)?;
         let previous = continuation(required(fields, "previous")?)?;
         let part = Part {
@@ -1353,8 +1387,13 @@ impl<'a> Footnotes<'a> {
             next,
             end,
         };
-        self.verify_link(&part, (start, previous), true)?;
-        self.endnote = Some(part);
+        if parallel {
+            self.verify_link(&part, (start, previous), NoteChannel::Parallel)?;
+            self.parallel = Some(part);
+        } else {
+            self.verify_link(&part, (start, previous), NoteChannel::End)?;
+            self.endnote = Some(part);
+        }
         Ok(())
     }
 
@@ -1368,8 +1407,14 @@ impl<'a> Footnotes<'a> {
             return Ok(());
         }
         let line = required(row, "line")?;
-        if let Some(note) = row.get("endnote") {
-            return self.endnote(row, note, (id, at));
+        if row.contains_key("parallel_note") {
+            return self.unruled_note(row, (id, at), true);
+        }
+        if self.parallel.as_ref().is_some_and(|part| part.at == at) {
+            return Err("text after a parallel note in the same column".into());
+        }
+        if row.contains_key("endnote") {
+            return self.unruled_note(row, (id, at), false);
         }
         let side = row.contains_key("sidenote");
         let kind = if side { "sidenote" } else { "footnote" };
@@ -1416,7 +1461,7 @@ impl<'a> Footnotes<'a> {
         self.verify_link(
             &part,
             (start, continuation(required(fields, "previous")?)?),
-            false,
+            NoteChannel::Margin,
         )?;
         self.last = Some(part);
         Ok(())
@@ -1428,6 +1473,7 @@ fn validate_footnotes(lines: &[Value]) -> Result<(), ValidationError> {
         row.get("footnote").is_some()
             || row.get("sidenote").is_some()
             || row.get("endnote").is_some()
+            || row.get("parallel_note").is_some()
     }) {
         let mut notes = Footnotes::default();
         for row in lines {
@@ -1438,6 +1484,9 @@ fn validate_footnotes(lines: &[Value]) -> Result<(), ValidationError> {
         }
         if notes.last.is_some_and(|part| part.next.is_some()) {
             return Err("dangling footnote continuation".into());
+        }
+        if !notes.pending.is_empty() || notes.parallel.is_some_and(|part| part.next.is_some()) {
+            return Err("missing parallel note reference or continuation".into());
         }
     }
     Ok(())
@@ -1500,6 +1549,7 @@ fn validate_document_rows(
                     "footnote",
                     "sidenote",
                     "endnote",
+                    "parallel_note",
                     "measure",
                     "interlinear_before",
                 ],

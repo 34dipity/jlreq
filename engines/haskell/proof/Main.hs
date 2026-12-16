@@ -927,16 +927,17 @@ recordedTable group = do
         else Left "unexpected table fragment checks"
     _ -> Left "missing table field checks"
 
--- | The five parts of the incoming note state and the row data read before the object branches.
+-- | Keep the page number and each note channel in the incoming row state.
 data NoteRow = NoteRow
   { rowFields :: Name, rowKey :: ReadTerm, rowTop :: ReadTerm, rowAddress :: ReadTerm
   , rowMarks :: ReadTerm, rowBody :: ReadTerm, rowIds :: ReadTerm
-  , rowMargin :: ReadTerm, rowEnding :: ReadTerm }
+  , rowMargin :: ReadTerm, rowEnding :: ReadTerm, rowParallel :: ReadTerm
+  , rowPending :: ReadTerm, rowPageNumber :: ReadTerm }
 
 -- | The text alternative binds the complete line and its field list to separate names.
 data TextRow = TextRow
   { textRow :: NoteRow, textLine :: Name, textEnd :: ReadTerm, textSide :: ReadTerm
-  , textPrior :: ReadTerm, textOpen :: ReadTerm, textMeasure :: ReadTerm }
+  , textPrior :: ReadTerm, textOpen :: ReadTerm, textMeasure :: ReadTerm, textBand :: ReadTerm }
 
 noteMaybe :: ReadTerm -> ReadTerm -> ReadTerm
 noteMaybe test value = Primitive "GHC.Internal.Data.Maybe.maybe" [readBoolean True,test,value]
@@ -1014,7 +1015,8 @@ noteRule group side = do
 -- | Retain the choice of channel, field count and both optional positive lengths.
 textAlternative :: NoteRow -> LHsExpr GhcRn -> Either String String
 textAlternative row expression = case readerStatements expression of
-  [BindStmt _ (L _ (AsPat _ payload object)) target,LetStmt _ local,BodyStmt _ checked _ _,LastStmt _ select _ _] -> do
+  [BindStmt _ (L _ (AsPat _ payload object)) target,LetStmt _ local,BodyStmt _ order _ _,
+   BodyStmt _ checked _ _,LastStmt _ select _ _] -> do
     line <- pageObject object
     let field = envelopeMember (rowFields row)
         present = notePresent . field
@@ -1022,12 +1024,15 @@ textAlternative row expression = case readerStatements expression of
         count value = Primitive "GHC.Internal.Enum.fromEnum" [notePresent value]
     expectRead "text line" target (field "line")
     helpers <- parserBindings local
-    unless (length helpers == 7) (Left "unexpected text row bindings")
+    unless (length helpers == 8) (Left "unexpected text row bindings")
     ending <- noteBinder helpers "end" (present "endnote")
     side <- noteBinder helpers "side" (present "sidenote")
-    let key = Branch ending (Message "endnote") (Branch side (Message "sidenote") (Message "footnote"))
+    band <- noteBinder helpers "band" (present "parallel_note")
+    let key = Branch band (Message "parallel_note")
+                (Branch ending (Message "endnote") (Branch side (Message "sidenote") (Message "footnote")))
     note <- noteBinder helpers "note" (Primitive "GHC.Internal.List.lookup" [key,variable (rowFields row)])
-    prior <- noteBinder helpers "prior" (Branch ending (rowEnding row) (rowMargin row))
+    prior <- noteBinder helpers "prior" (Branch band (rowParallel row) (Branch ending (rowEnding row) (rowMargin row)))
+    expectRead "parallel note order" order (pageGuard (comparisonTerm "||" [band,noteElsewhere row (rowParallel row)]))
     opened <- noteBinder helpers "bodyOpen" (noteElsewhere row (rowMargin row))
     width <- noteBinder helpers "measure" (field "measure")
     extra <- noteBinder helpers "interlinear" (field "interlinear_before")
@@ -1039,7 +1044,7 @@ textAlternative row expression = case readerStatements expression of
     case arms of
       [(L _ ConPat {pat_con=ctor,pat_args=PrefixCon []},plain),(attached,part),(L _ (WildPat _),other)]
         | qualified (unWithUserRdr (unLoc ctor)) == "GHC.Internal.Maybe.Nothing" -> do
-          let text = TextRow row line ending side prior opened width
+          let text = TextRow row line ending side prior opened width band
           fields <- constructorField "GHC.Internal.Maybe.Just" attached >>= pageObject
           unguarded other >>= \answer -> expectRead "malformed note" answer (Primitive "GHC.Internal.Maybe.Nothing" [])
           unguarded plain >>= bodyAlternative text
@@ -1081,7 +1086,11 @@ bodyAlternative text expression = case readerStatements expression of
         let marks = noteSet "union" [rowMarks row,noteSet "fromList" [variable name]]
             names = noteSet "insert" [key,rowBody row]
             missing = Primitive "GHC.Internal.Maybe.Nothing" []
-        expectRead "body sources" result (readPure (RecordTuple [marks,names,rowIds row,rowMargin row,missing]))
+            onPage = ReadLambda 1 (ReadPair (rowPageNumber row) (readParameter 0))
+            resolved = Primitive "GHC.Internal.Base.map" [onPage,variable name]
+            waiting = noteSet "difference" [rowPending row,noteSet "fromList" [resolved]]
+        expectRead "body sources" result
+          (readPure (RecordTuple [marks,names,rowIds row,rowMargin row,missing,rowParallel row,waiting]))
       _ -> Left "unexpected cluster mark binding"
   _ -> Left "unexpected body alternative"
 
@@ -1118,7 +1127,10 @@ priorPart note expression = do
               origin = [protocolTerm "closedPart" [textPrior text],pageEq start (Decimal "0"),
                         pageEq (noteBack note) none,unused (rowBody row),unused (rowIds row)]
           result <- unguarded fresh
-          expectRead "fresh note" result (pageGuard (noteAnd origin (noteSet "member" [link,rowMarks row])))
+          let parity = Primitive "GHC.Internal.Real.mod" [rowPageNumber row,Decimal "2"]
+              facing = pageBoth (textBand text) (pageEq parity (Decimal "0"))
+              found = comparisonTerm "||" [noteSet "member" [link,rowMarks row],facing]
+          expectRead "fresh note" result (pageGuard (noteAnd origin found))
         _ -> Left "missing prior note fields"
     _ -> Left "unexpected prior note alternatives"
 
@@ -1165,9 +1177,17 @@ noteShape note fields choice = case stripExpression (unLoc choice) of
     let text = noteText note
         shape = pageEq (pageLength (variable fields)) (Decimal "3")
         checks = noteAnd [shape,textOpen text] (notePresent (textMeasure text))
-    expectRead "endnote flag" condition (textEnd text)
-    expectRead "endnote fields" yes (pageGuard checks)
-    marginPart note fields no
+        height = envelopeMember (textLine text) "block_extent"
+        positive = Primitive "GHC.Internal.Data.Maybe.maybe"
+          [readBoolean False,recordedMeasure (recordedName "positive"),height]
+    expectRead "parallel note flag" condition (textBand text)
+    expectRead "parallel note fields" yes (pageGuard (noteAnd [shape,notePresent (textMeasure text)] positive))
+    case stripExpression (unLoc no) of
+      HsIf _ ending final margin -> do
+        expectRead "endnote flag" ending (textEnd text)
+        expectRead "endnote fields" final (pageGuard checks)
+        marginPart note fields margin
+      _ -> Left "missing endnote fields"
   _ -> Left "missing note shape choice"
 
 -- | Bind each projected interval, mark and continuation to the values used in the final tuple.
@@ -1204,13 +1224,21 @@ noteAlternative text fields expression = case readerStatements expression of
     polarity <- noteShape note fields shape
     priorPart note prior
     helpers <- parserBindings update
-    unless (length helpers == 1) (Left "unexpected part binding")
+    unless (length helpers == 3) (Left "unexpected part binding")
     let members = [rowKey row,link,stop,rowAddress row,next,textSide text]
     piece <- noteBinder helpers "piece" (noteJust (RecordTuple members))
+    let changed = PartLambda 0 (comparisonTerm "/=" [readParameter 0,rowKey row])
+    fresh <- noteBinder helpers "fresh" (noteMaybe changed (textPrior text))
+    let needed = noteAnd [textBand text,fresh] (noteSet "notMember" [link,rowMarks row])
+        due = ReadPair (pagePlus (rowPageNumber row) (Decimal "1")) link
+        add = noteSet "insert" [due,rowPending row]
+    waiting <- noteBinder helpers "waiting" (Branch needed add (rowPending row))
     let ids = noteSet "insert" [rowKey row,rowIds row]
-        margin = Branch (textEnd text) (rowMargin row) piece
+        margin = Branch (comparisonTerm "||" [textEnd text,textBand text]) (rowMargin row) piece
         ending = Branch (textEnd text) piece (rowEnding row)
-    expectRead "updated note state" result (readPure (RecordTuple [rowMarks row,rowBody row,ids,margin,ending]))
+        parallel = Branch (textBand text) piece (rowParallel row)
+    expectRead "updated note state" result
+      (readPure (RecordTuple [rowMarks row,rowBody row,ids,margin,ending,parallel,waiting]))
     pure polarity
   _ -> Left "unexpected note reader"
 
@@ -1241,12 +1269,13 @@ objectRows group = do
   (patterns,rhs) <- recordedEquation group "recordedRow" 2 (Primitive "GHC.Internal.Maybe.Nothing" [])
   body <- unguarded rhs
   case (patterns,readerStatements body) of
-    ([L _ (AsPat _ state (L _ (TuplePat _ [marks,bodyNames,notes,margin,ending] Boxed))),object],
-     [BindStmt _ name target,BindStmt _ page pageField,BindStmt _ col columnField,
+    ([L _ (AsPat _ state (L _ (TuplePat _ [marks,bodyNames,notes,margin,ending,parallel,pending] Boxed))),object],
+     [BindStmt _ name target,BindStmt _ (L _ (AsPat _ page number)) pageField,BindStmt _ col columnField,
       BindStmt _ y yField,BodyStmt _ check _ _,LetStmt _ local,LastStmt _ select _ _]) -> do
         row <- pageObject object
         key <- constructorField "Protocol.StringValue" name >>= pageVariable
-        p <- pageVariable page
+        let p = variable (unLoc page)
+        leaf <- noteNumber number
         c <- pageVariable col
         top <- constructorField "Protocol.Number" y >>= pageVariable
         expectRead "row name" target (envelopeMember row "block_id")
@@ -1263,6 +1292,7 @@ objectRows group = do
             expectRead "row address" address (protocolTerm "Array" [ReadList [p,c]])
             context <- NoteRow row key top (variable binding) <$> pageVariable marks <*> pageVariable bodyNames
               <*> pageVariable notes <*> pageVariable margin <*> pageVariable ending
+              <*> pageVariable parallel <*> pageVariable pending <*> pure leaf
             objectCases (variable (unLoc state),context) select
           _ -> Left "unexpected row address"
     _ -> Left "unexpected row prelude"
@@ -1340,20 +1370,23 @@ recordedPartition group = case [unLoc defs | (name,MG _ defs) <- functions group
       ([ss,rs],
        [BindStmt _ (L _ (TuplePat _ [L _ (WildPat _),L _ (WildPat _),L _ (WildPat _),suffix] Boxed)) pages,
         BodyStmt _ final _ _,
-        BindStmt _ (L _ (TuplePat _ [L _ (WildPat _),L _ (WildPat _),L _ (WildPat _),m,e] Boxed)) notes,
+        BindStmt _ (L _ (TuplePat _ [L _ (WildPat _),L _ (WildPat _),L _ (WildPat _),m,e,p,w] Boxed)) notes,
         LastStmt _ done _ _]) -> do
           spreads <- pageVariable ss
           rows <- pageVariable rs
           rest <- pageVariable suffix
           margin <- pageVariable m
           ending <- pageVariable e
+          parallel <- pageVariable p
+          pending <- pageVariable w
           let initial = RecordTuple [Decimal "1",recordedName "Null",Decimal "0",rows]
               numbered = Primitive "GHC.Internal.List.zip" [Indices (Decimal "0"),spreads]
-              sources = RecordTuple [empty,empty,empty,missing,missing]
+              sources = RecordTuple [empty,empty,empty,missing,missing,missing,empty]
           expectRead "spread fold" pages (pageFold (variable spreadName) initial numbered)
           expectRead "remaining rows" final (pageGuard (pageNull rest))
           expectRead "note fold" notes (pageFold (recordedName "recordedRow") sources rows)
-          expectRead "closed note channels" done (pageGuard (pageBoth (closed margin) (closed ending)))
+          expectRead "closed note channels" done
+            (pageGuard (noteAnd [closed margin,closed ending,closed parallel] (noteSet "null" [pending])))
           spreadStep pageName spread
           columnStep column
           pageStep columnName page
@@ -2424,7 +2457,7 @@ readWithin scope value
             StringItems <$> nested items
       ExplicitList _ items -> ReadList <$> traverse nested items
       ArithSeq _ Nothing (From start) -> Indices <$> nested start
-      ExplicitTuple _ fields Boxed | length fields `elem` [4,5,6] -> RecordTuple <$> (tupleExpressions value >>= traverse nested)
+      ExplicitTuple _ fields Boxed | length fields `elem` [4,5,6,7] -> RecordTuple <$> (tupleExpressions value >>= traverse nested)
       ExplicitTuple _ [Present _ a,Present _ b] Boxed -> ReadPair <$> nested a <*> nested b
       ExplicitTuple _ [Present _ a,Present _ b,Present _ c] Boxed -> Triple <$> nested a <*> nested b <*> nested c
       HsLam _ LamSingle (MG _ alternatives)

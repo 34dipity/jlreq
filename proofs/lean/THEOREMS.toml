@@ -4365,6 +4365,54 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.facing_mark"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (page : Nat) : facingMark reader page = facingMark .spec page"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (page : Nat), @Eq.{1} Bool (Jlreq.Wire.facingMark reader page) (Jlreq.Wire.facingMark Jlreq.Wire.SavedReader.spec page)"
+model = "Jlreq.Wire.facingMark"
+spec = "docs/design/conformance.md#recorded-parallel-notes"
+witness = "Jlreq.Wire.facing_mark_witness"
+rust = "facing_page"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.pending_marks"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (pending : List (Nat × String × Nat)) (page : Nat) (marks : List (String × Nat)) : pendingMarks reader pending page marks = pendingMarks .spec pending page marks"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (pending : List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} String Nat))) (page : Nat) (marks : List.{0} (Prod.{0, 0} String Nat)), @Eq.{1} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} String Nat))) (Jlreq.Wire.pendingMarks reader pending page marks) (Jlreq.Wire.pendingMarks Jlreq.Wire.SavedReader.spec pending page marks)"
+model = "Jlreq.Wire.pendingMarks"
+spec = "docs/design/conformance.md#recorded-parallel-notes"
+witness = "Jlreq.Wire.pending_marks_witness"
+rust = "validate_footnotes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.pending_member"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (pending : List (Nat × String × Nat)) (page due : Nat) (marks : List (String × Nat)) (mark : String × Nat) : (due,mark) ∈ pendingMarks reader pending page marks ↔ (due,mark) ∈ pending ∧ (due ≠ page ∨ mark ∉ marks)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (pending : List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} String Nat))) (page due : Nat) (marks : List.{0} (Prod.{0, 0} String Nat)) (mark : Prod.{0, 0} String Nat), Iff (@Membership.mem.{0, 0} (Prod.{0, 0} Nat (Prod.{0, 0} String Nat)) (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} String Nat))) (@List.instMembership.{0} (Prod.{0, 0} Nat (Prod.{0, 0} String Nat))) (Jlreq.Wire.pendingMarks reader pending page marks) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} String Nat) due mark)) (And (@Membership.mem.{0, 0} (Prod.{0, 0} Nat (Prod.{0, 0} String Nat)) (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} String Nat))) (@List.instMembership.{0} (Prod.{0, 0} Nat (Prod.{0, 0} String Nat))) pending (@Prod.mk.{0, 0} Nat (Prod.{0, 0} String Nat) due mark)) (Or (@Ne.{1} Nat due page) (Not (@Membership.mem.{0, 0} (Prod.{0, 0} String Nat) (List.{0} (Prod.{0, 0} String Nat)) (@List.instMembership.{0} (Prod.{0, 0} String Nat)) marks mark))))"
+model = "Jlreq.Wire.pendingMarks"
+spec = "docs/design/conformance.md#recorded-parallel-notes"
+witness = "Jlreq.Wire.pending_member_witness"
+rust = "validate_footnotes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.parallel_step"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (state : SavedNotes) (row : JsonDatum) : parallelStep reader state row = parallelStep .spec state row"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (state : Jlreq.Wire.SavedNotes) (row : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} Jlreq.Wire.SavedNotes) (Jlreq.Wire.parallelStep reader state row) (Jlreq.Wire.parallelStep Jlreq.Wire.SavedReader.spec state row)"
+model = "Jlreq.Wire.parallelStep"
+spec = "docs/design/conformance.md#recorded-parallel-notes"
+witness = "Jlreq.Wire.parallel_step_witness"
+rust = "validate_footnotes"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Wire.saved_note_step"
 module = "Jlreq.Wire"
 statement = "(reader : SavedReader) (state : SavedNotes) (value : JsonDatum) : savedStep reader state value = savedStep .spec state value"

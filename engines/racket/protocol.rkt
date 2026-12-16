@@ -279,8 +279,9 @@
 (: record-note (-> Json Json Json (Option note-part) note-part))
 (define (record-note row line at prior)
   (define side? (and (json-object? row) (hash-has-key? row 'sidenote)))
-  (define end? (hash-has-key? (result-object row) 'endnote))
-  (define note (result-value row (cond [end? 'endnote] [side? 'sidenote] [else 'footnote])))
+  (define band? (hash-has-key? (result-object row) 'parallel_note))
+  (define end? (or band? (hash-has-key? (result-object row) 'endnote)))
+  (define note (result-value row (cond [band? 'parallel_note] [end? 'endnote] [side? 'sidenote] [else 'footnote])))
   (result-count note (if end? 3 4))
   (define-values (a b) (result-bounds line 'range))
   (define mark (result-value note 'anchor))
@@ -314,8 +315,10 @@
 (define (record-rows rows)
   (define marks : (Mutable-HashTable (Pairof String Natural) Boolean) (make-hash))
   (define ids : (Mutable-HashTable String Symbol) (make-hash))
-  (define-values (final-margin final-endnote)
-    (for/fold ([margin : (Option note-part) #f] [ending : (Option note-part) #f]) ([row (in-list rows)])
+  (define pending : (Mutable-HashTable (List Natural String Natural) Boolean) (make-hash))
+  (define-values (final-margin final-endnote final-parallel)
+    (for/fold ([margin : (Option note-part) #f] [ending : (Option note-part) #f]
+               [parallel : (Option note-part) #f]) ([row (in-list rows)])
       (define fields (result-object row))
       (define id (result-label row))
       (define at (list (result-index row 'page) (result-index row 'column)))
@@ -323,18 +326,20 @@
       (cond
         [(hash-has-key? fields 'illustration)
          (result-count row 6)
-         (check-record (recorded-picture (result-value row 'illustration))) (values margin ending)]
+         (check-record (recorded-picture (result-value row 'illustration))) (values margin ending parallel)]
         [(hash-has-key? fields 'table)
          (result-count row 6)
-         (check-record (recorded-table (result-value row 'table))) (values margin ending)]
+         (check-record (recorded-table (result-value row 'table))) (values margin ending parallel)]
         [else
          (define line (result-value row 'line))
          (define measure? (hash-has-key? fields 'measure))
          (define before? (hash-has-key? fields 'interlinear_before))
          (define end? (hash-has-key? fields 'endnote))
-         (define prior (if end? ending margin))
+         (define band? (hash-has-key? fields 'parallel_note))
+         (define prior (if band? parallel (if end? ending margin)))
          (define body-open? (or (not margin) (not (equal? (note-part-at margin) at))))
-         (define note? (or end? (hash-has-key? fields 'footnote) (hash-has-key? fields 'sidenote)))
+         (define note? (or band? end? (hash-has-key? fields 'footnote) (hash-has-key? fields 'sidenote)))
+         (check-record (or band? (not parallel) (not (equal? (note-part-at parallel) at))))
          (result-count row (+ (if measure? 7 6) (if note? 1 0) (if before? 1 0)))
          (check-record (and (recorded-line line)
                             (or (not measure?) (recorded-positive (result-value row 'measure)))
@@ -342,22 +347,31 @@
          (cond
            [note?
             (when end? (check-record (and measure? body-open?)))
+            (when band? (check-record (and measure? (recorded-positive (result-value line 'block_extent)))))
             (define part (record-note row line at prior))
             (define mark (note-part-mark part))
             (unless (and prior (equal? (note-part-id prior) id))
-              (check-record (and (not (hash-has-key? ids id))
-                                 (hash-has-key? marks (cons (result-label mark) (result-index mark 'offset)))))
+              (define target (result-label mark))
+              (define start (result-index mark 'offset))
+              (check-record (not (hash-has-key? ids id)))
+              (unless (hash-has-key? marks (cons target start))
+                (define page (result-index row 'page))
+                (check-record (and band? (even? page)))
+                (hash-set! pending (list (add1 page) target start) #t))
               (hash-set! ids id 'footnote))
-            (if end? (values margin part) (values part ending))]
+            (if band? (values margin ending part)
+                (if end? (values margin part parallel) (values part ending parallel)))]
            [else
             (check-record (and (not (eq? (hash-ref ids id (lambda () 'body)) 'footnote)) body-open?
                                (or (not ending) (eq? 'null (note-part-next ending)))))
             (hash-set! ids id 'body)
             (for ([item (in-list (result-array line 'clusters))])
               (define-values (a _end) (result-bounds item 'range))
-              (hash-set! marks (cons id a) #t))
-            (values margin #f)])])))
-  (for ([part (in-list (list final-margin final-endnote))])
+              (hash-set! marks (cons id a) #t)
+              (hash-remove! pending (list (result-index row 'page) id a)))
+            (values margin #f parallel)])])))
+  (check-record (zero? (hash-count pending)))
+  (for ([part (in-list (list final-margin final-endnote final-parallel))])
     (check-record (or (not part) (eq? 'null (note-part-next part))))))
 
 (: result-geometry (-> (Option page-grid) Json))

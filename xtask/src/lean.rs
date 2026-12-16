@@ -6872,12 +6872,12 @@ mod tests {
                 ("if !marks.contains(&mark)", "if marks.contains(&mark)"),
                 ("if endnote.is_some() {", "if endnote.is_none() {"),
                 (
-                    "if endnote { &self.endnote } else { &self.last }",
-                    "if !endnote { &self.endnote } else { &self.last }",
+                    "NoteChannel::End => &self.endnote,",
+                    "NoteChannel::End => &self.last,",
                 ),
                 (
-                    "self.verify_link(&part, (start, previous), true)?;",
-                    "self.verify_link(&part, (0, previous), true)?;",
+                    "self.verify_link(&part, (start, previous), NoteChannel::End)?;",
+                    "self.verify_link(&part, (0, previous), NoteChannel::End)?;",
                 ),
                 (
                     "notes.endnote.is_some_and(|part| part.next.is_some())",
@@ -6888,12 +6888,12 @@ mod tests {
                     "row.get(\"footnote\").is_some()\n            || row.get(\"sidenote\").is_some()\n            && row.get(\"endnote\").is_some()",
                 ),
                 (
-                    "return self.endnote(row, note, (id, at));",
-                    "return self.endnote(row, note, (\"n\", at));",
+                    "return self.unruled_note(row, (id, at), false);",
+                    "return self.unruled_note(row, (\"n\", at), false);",
                 ),
                 (
-                    "positive_i32(row.get(\"measure\"), \"endnote measure\")?",
-                    "non_negative_i32(row.get(\"measure\"), \"endnote measure\")?",
+                    "positive_i32(row.get(\"measure\"), \"note measure\")?",
+                    "non_negative_i32(row.get(\"measure\"), \"note measure\")?",
                 ),
             ],
         )]);
@@ -8707,8 +8707,8 @@ mod tests {
                 "crates/jlreq-conformance/src/validation.rs",
                 &[
                     (
-                        "let prior = if endnote { &self.endnote } else { &self.last };",
-                        "let prior = if endnote { &self.last } else { &self.endnote };",
+                        "NoteChannel::End => &self.endnote,",
+                        "NoteChannel::End => &self.last,",
                     ),
                     (
                         "let moved = last.at != part.at;",
@@ -8721,12 +8721,12 @@ mod tests {
                         "|| previous != moved.then_some(part.at)",
                     ),
                     (
-                        "self.verify_link(&part, (start, previous), true)?;",
-                        "self.verify_link(&part, (start, previous), false)?;",
+                        "self.verify_link(&part, (start, previous), NoteChannel::End)?;",
+                        "self.verify_link(&part, (start, previous), NoteChannel::Margin)?;",
                     ),
                     (
-                        "positive_i32(row.get(\"measure\"), \"endnote measure\")?;",
-                        "non_negative_i32(row.get(\"measure\"), \"endnote measure\")?;",
+                        "positive_i32(row.get(\"measure\"), \"note measure\")?;",
+                        "non_negative_i32(row.get(\"measure\"), \"note measure\")?;",
                     ),
                     (
                         "self.endnote.take().is_some_and(|part| part.next.is_some())",
@@ -9201,10 +9201,10 @@ mod tests {
             .to_owned();
         let terms = tree.text(model).expect("definitions").to_owned();
         let (guard, flipped, term, changed) = (
-            "if !page.is_multiple_of(2) {",
-            "if page.is_multiple_of(2) {",
-            "def rustUnpaired (page : Nat) : Bool := !(page % 2 == 0)",
-            "def rustUnpaired (page : Nat) : Bool := (page % 2 == 0)",
+            "if page.rem_euclid(2) != 0 {",
+            "if page.rem_euclid(2) == 0 {",
+            "def rustUnpaired (page : Nat) : Bool := page % 2 != 0",
+            "def rustUnpaired (page : Nat) : Bool := page % 2 == 0",
         );
         assert_eq!(source.matches(guard).count(), 1, "{guard}");
         tree.texts
@@ -9244,7 +9244,7 @@ mod tests {
                 &[
                     ("state.pending.isEmpty", "true"),
                     ("!rustUnpaired page", "rustUnpaired page"),
-                    ("(here.1 + 1,piece.mark)", "(here.1,piece.mark)"),
+                    ("(here.1 + 1,piece.anchor)", "(here.1,piece.anchor)"),
                     (
                         "savedPresent \"parallel_note\" row",
                         "savedPresent \"endnote\" row",
@@ -9318,12 +9318,12 @@ mod tests {
             "previous != moved.then_some(part.at)",
         ),
         (
-            "|| !self.marks.contains(&part.mark)",
-            "|| self.marks.contains(&part.mark)",
+            "if !self.marks.contains(&part.mark) {",
+            "if self.marks.contains(&part.mark) {",
         ),
         (
-            "self.verify_link(&part, (start, previous), true)?;",
-            "self.verify_link(&part, (start, previous), false)?;",
+            "self.verify_link(&part, (start, previous), NoteChannel::End)?;",
+            "self.verify_link(&part, (start, previous), NoteChannel::Margin)?;",
         ),
         (
             "x.checked_add(depth).ok_or(\"invalid sidenote position\")",

@@ -200,11 +200,16 @@ module Expected = struct
     let compare = compare
   end)
 
+  module Pending = Set.Make (struct
+    type t = int64 * Marks.elt
+    let compare = compare
+  end)
+
   type part = { key : string; anchor : Marks.elt; last : int64; at : Json.t; after : Json.t; side : bool }
 
   let closed_part = Option.fold ~none:true ~some:(fun part -> Json.is_null part.after)
 
-  let record_row (marks, body, ids, margin, ending as state) row =
+  let record_row (marks, body, ids, margin, ending, parallel, pending as state) row =
     let key = name row "block_id" in
     let here = Json.Array [ field row "page"; field row "column" ] in
     require (String.length key > 0 && length (field row "x") && length (field row "y"));
@@ -222,24 +227,30 @@ module Expected = struct
         let extra = width + optional_length "interlinear_before" in
         let elsewhere = Option.fold ~none:true ~some:(fun p -> p.at <> here) in
         let is_endnote = Json.has "endnote" row and side = Json.has "sidenote" row in
-        let prior = if is_endnote then ending else margin in
+        let band = Json.has "parallel_note" row in
+        let page = raw row "page" in
+        require (band || elsewhere parallel);
+        let prior = if band then parallel else if is_endnote then ending else margin in
         let moved = elsewhere prior in
-        let kind = if is_endnote then "endnote" else if side then "sidenote" else "footnote" in
+        let kind = if band then "parallel_note" else if is_endnote then "endnote" else if side then "sidenote" else "footnote" in
         (match Json.member kind row with
         | None ->
             count row (6 + extra);
             require (elsewhere margin && closed_part ending && not (Keys.mem key ids));
             let add set cluster = Marks.add (key, fst (pair cluster "range")) set in
-            (List.fold_left add marks (values data "clusters"), Keys.add key body, ids, margin, None)
+            let clear set cluster = Pending.remove (page, (key, fst (pair cluster "range"))) set in
+            (List.fold_left add marks (values data "clusters"), Keys.add key body, ids, margin, None,
+             parallel, List.fold_left clear pending (values data "clusters"))
         | Some note ->
             count row (7 + extra);
-            count note (if is_endnote then 3 else 4);
+            count note (if is_endnote || band then 3 else 4);
             let target = field note "anchor" in
             let before = field note "previous" and after = field note "next" in
             let first, last = pair data "range" in
             require (mark target && continuation before && continuation after);
             let anchor = (name target "block_id", raw target "offset") in
-            (if is_endnote then require (width = 1 && elsewhere margin)
+            (if band then require (width = 1 && positive (field data "block_extent"))
+             else if is_endnote then require (width = 1 && elsewhere margin)
              else
                let rule = field note "rule" in
                require (Option.fold ~none:true ~some:(fun p -> Bool.equal p.side side) margin);
@@ -247,17 +258,22 @@ module Expected = struct
                  require (positive (field data "block_extent") &&
                           Int64.add (raw row "x") (raw data "block_extent") <= 2147483647L);
                require (if moved then separator side row data rule else Json.is_null rule));
-            (match prior with
+            let remaining = match prior with
             | Some p when String.equal p.key key ->
                 require (p.anchor = anchor && p.last = first
                          && p.after = (if moved then here else Json.Null)
-                         && before = (if moved then p.at else Json.Null))
+                         && before = (if moved then p.at else Json.Null));
+                pending
             | _ ->
                 require (closed_part prior
-                         && first = 0L && Json.is_null before && Marks.mem anchor marks
-                         && not (Keys.mem key body || Keys.mem key ids)));
+                         && first = 0L && Json.is_null before
+                         && not (Keys.mem key body || Keys.mem key ids));
+                if Marks.mem anchor marks then pending else (
+                  require (band && Int64.rem page 2L = 0L);
+                  Pending.add (Int64.add page 1L, anchor) pending) in
             let piece = Some { key; anchor; last; at = here; after; side } in
-            (marks, body, Keys.add key ids, (if is_endnote then margin else piece), (if is_endnote then piece else ending)))
+            (marks, body, Keys.add key ids, (if is_endnote || band then margin else piece),
+             (if is_endnote then piece else ending), (if band then piece else parallel), remaining))
 
   let partition spreads rows =
     let column n (previous, cursor, rest) item =
@@ -312,10 +328,10 @@ module Expected = struct
           else (
             require (record [ ("width", positive); ("height", positive); ("line_extent", positive) ] grid);
             partition spreads rows;
-            let _, _, _, margin, ending =
-              List.fold_left record_row (Marks.empty, Keys.empty, Keys.empty, None, None) rows
+            let _, _, _, margin, ending, parallel, pending =
+              List.fold_left record_row (Marks.empty, Keys.empty, Keys.empty, None, None, None, Pending.empty) rows
             in
-            closed_part margin && closed_part ending)
+            closed_part margin && closed_part ending && closed_part parallel && Pending.is_empty pending)
     with Bad_record -> false
 end
 

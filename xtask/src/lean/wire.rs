@@ -145,6 +145,10 @@ const fn saved_response_bindings() -> &'static [(&'static str, &'static str)] {
         ("separator_edges", "validate_separator"),
         ("saved_separator", "validate_separator"),
         ("saved_text_row", "validate_document_rows"),
+        ("facing_mark", "facing_page"),
+        ("pending_marks", "validate_footnotes"),
+        ("pending_member", "validate_footnotes"),
+        ("parallel_step", "validate_footnotes"),
         ("saved_note_step", "validate_footnotes"),
         ("saved_row_fold", "validate_footnotes"),
         ("saved_body_only", "validate_footnotes"),
@@ -4699,6 +4703,13 @@ struct Part<'a> {
     end: usize,
 }
 
+#[derive(Clone, Copy)]
+enum NoteChannel {
+    Margin,
+    End,
+    Parallel,
+}
+
 #[derive(Default)]
 struct Footnotes<'a> {
     note_kind: Option<&'static str>,
@@ -4707,6 +4718,8 @@ struct Footnotes<'a> {
     body: BTreeSet<&'a str>,
     last: Option<Part<'a>>,
     endnote: Option<Part<'a>>,
+    parallel: Option<Part<'a>>,
+    pending: BTreeSet<(usize, &'a str, usize)>,
 }
 
 impl<'a> Footnotes<'a> {
@@ -4723,6 +4736,7 @@ impl<'a> Footnotes<'a> {
             let cluster = object(item, "cluster placement")?;
             let (start, _) = range(required(cluster, "range")?, "cluster range")?;
             self.marks.insert((id, start));
+            self.pending.remove(&(at.0, id, start));
         }
         Ok(())
     }
@@ -4731,9 +4745,13 @@ impl<'a> Footnotes<'a> {
         &mut self,
         part: &Part<'a>,
         (start, previous): (usize, Option<Address>),
-        endnote: bool,
+        channel: NoteChannel,
     ) -> Result<(), ValidationError> {
-        let prior = if endnote { &self.endnote } else { &self.last };
+        let prior = match channel {
+            NoteChannel::End => &self.endnote,
+            NoteChannel::Margin => &self.last,
+            NoteChannel::Parallel => &self.parallel,
+        };
         if let Some(last) = prior {
             if last.id == part.id {
                 let moved = last.at MOVED part.at;
@@ -4754,31 +4772,43 @@ impl<'a> Footnotes<'a> {
             || previous.is_some()
             || self.body.contains(part.id)
             || !self.ids.insert(part.id)
-            || !self.marks.contains(&part.mark)
         {
-            return Err("invalid footnote reference".into());
+            return Err("invalid note reference".into());
+        }
+        if !self.marks.contains(&part.mark) {
+            if !matches!(channel, NoteChannel::Parallel) {
+                return Err("missing note reference".into());
+            }
+            let page = part.at.0;
+            let next = facing_page(page)?;
+            self.pending.insert((next, part.mark.0, part.mark.1));
         }
         Ok(())
     }
 
-    fn endnote(
+    fn unruled_note(
         &mut self,
         row: &'a Map<String, Value>,
-        data: &'a Value,
         (id, at): (&'a str, Address),
+        parallel: bool,
     ) -> Result<(), ValidationError> {
         if row.contains_key("footnote")
             || row.contains_key("sidenote")
-            || self.last.as_ref().is_some_and(|part| part.at == at)
+            || (parallel && row.contains_key("endnote"))
+            || (!parallel && self.last.as_ref().is_some_and(|part| part.at == at))
         {
-            return Err("endnote outside the body".into());
+            return Err("conflicting note roles".into());
         }
-        positive_i32(row.get("measure"), "endnote measure")?;
-        let fields = object(data, "endnote")?;
-        only_fields(fields, &["anchor", "previous", "next"], "endnote")?;
+        let kind = if parallel { "parallel_note" } else { "endnote" };
+        positive_i32(row.get("measure"), "note measure")?;
+        let fields = object(required(row, kind)?, kind)?;
+        only_fields(fields, &["anchor", "previous", "next"], kind)?;
         let mark = read_anchor(required(fields, "anchor")?)?;
-        let line = object(required(row, "line")?, "endnote line")?;
-        let (start, end) = range(required(line, "range")?, "endnote range")?;
+        let line = object(required(row, "line")?, "note line")?;
+        if parallel {
+            positive_i32(line.get("block_extent"), "parallel note depth")?;
+        }
+        let (start, end) = range(required(line, "range")?, "note range")?;
         let next = continuation(required(fields, "next")?)?;
         let previous = continuation(required(fields, "previous")?)?;
         let part = Part {
@@ -4788,8 +4818,13 @@ impl<'a> Footnotes<'a> {
             next,
             end,
         };
-        self.verify_link(&part, (start, previous), true)?;
-        self.endnote = Some(part);
+        if parallel {
+            self.verify_link(&part, (start, previous), NoteChannel::Parallel)?;
+            self.parallel = Some(part);
+        } else {
+            self.verify_link(&part, (start, previous), NoteChannel::End)?;
+            self.endnote = Some(part);
+        }
         Ok(())
     }
 
@@ -4803,8 +4838,14 @@ impl<'a> Footnotes<'a> {
             return Ok(());
         }
         let line = required(row, "line")?;
-        if let Some(note) = row.get("endnote") {
-            return self.endnote(row, note, (id, at));
+        if row.contains_key("parallel_note") {
+            return self.unruled_note(row, (id, at), true);
+        }
+        if self.parallel.as_ref().is_some_and(|part| part.at == at) {
+            return Err("text after a parallel note in the same column".into());
+        }
+        if row.contains_key("endnote") {
+            return self.unruled_note(row, (id, at), false);
         }
         let side = row.contains_key("sidenote");
         let kind = if side { "sidenote" } else { "footnote" };
@@ -4851,7 +4892,7 @@ impl<'a> Footnotes<'a> {
         self.verify_link(
             &part,
             (start, continuation(required(fields, "previous")?)?),
-            false,
+            NoteChannel::Margin,
         )?;
         self.last = Some(part);
         Ok(())
@@ -4863,6 +4904,7 @@ fn validate_footnotes(lines: &[Value]) -> Result<(), ValidationError> {
         row.get("footnote").is_some()
             || row.get("sidenote").is_some()
             || row.get("endnote").is_some()
+            || row.get("parallel_note").is_some()
     }) {
         let mut notes = Footnotes::default();
         for row in lines {
@@ -4873,6 +4915,9 @@ fn validate_footnotes(lines: &[Value]) -> Result<(), ValidationError> {
         }
         if notes.last.is_some_and(|part| part.next.is_some()) {
             return Err("dangling footnote continuation".into());
+        }
+        if !notes.pending.is_empty() || notes.parallel.is_some_and(|part| part.next.is_some()) {
+            return Err("missing parallel note reference or continuation".into());
         }
     }
     Ok(())
@@ -4999,8 +5044,12 @@ const EXPECTED_GRID: &str = r#"pub(crate) fn expected_grid(
 
 fn recorded_notes(model: &Definitions, production: &str) -> Result<(), Error> {
     for operator in ["!", ""] {
-        if primitives(production, &SEPARATOR.replace("NEGATE", operator)).is_ok() {
-            return model.check(&SAVED_NOTES.replace("NEGATE", operator));
+        let source = SEPARATOR.replace("NEGATE", operator);
+        for parity in ["!=", "=="] {
+            if primitives(production, &source.replace("PARITY", parity)).is_ok() {
+                let selected = SAVED_NOTES.replace("NEGATE", operator);
+                return model.check(&selected.replace("PARITY", parity));
+            }
         }
     }
     Err(Error::Unsupported("the first separator in a note column"))
@@ -5056,12 +5105,16 @@ def savedSeparator (reader : SavedReader) (first side : Bool) (edge : Nat) (valu
     separatorCheck reader side edge (noteNumber "x" value) (noteNumber "y" value) (noteNumber "thickness" value)
   else savedNull value
 
+def hasParallelNote (row : JsonDatum) : Bool :=
+  savedPresent "parallel_note" row
+
 def hasSavedNote (row : JsonDatum) : Bool :=
-  savedPresent "endnote" row || savedPresent "sidenote" row || savedPresent "footnote" row
+  hasParallelNote row || (savedPresent "endnote" row || savedPresent "sidenote" row || savedPresent "footnote" row)
 
 def attachedNote (row : JsonDatum) : List (String × SavedCheck) :=
   if hasSavedNote row then
-    let name := if savedPresent "endnote" row then "endnote" else noteLabel (savedPresent "sidenote" row)
+    let name := if hasParallelNote row then "parallel_note" else
+      if savedPresent "endnote" row then "endnote" else noteLabel (savedPresent "sidenote" row)
     [(name,fun _ => true)]
   else []
 
@@ -5074,10 +5127,11 @@ def textFields (reader : SavedReader) (row : JsonDatum) : List (String × SavedC
 def savedTextRow (reader : SavedReader) (value : JsonDatum) : Bool :=
   savedRecord reader (textFields reader value) value
 
-def emptyNotes : SavedNotes := ⟨⟨[],[],[]⟩,none,none,none⟩
+def emptyNotes : SavedNotes := ⟨⟨[],[],[]⟩,none,none,none,none,[]⟩
 
 def notesClosed (state : SavedNotes) : Bool :=
-  state.ending.all (fun part => part.next.isNone) && state.margin.all (fun part => part.next.isNone)
+  state.ending.all (fun part => part.next.isNone) && state.margin.all (fun part => part.next.isNone) &&
+    state.parallel.all (fun part => part.next.isNone) && state.pending.isEmpty
 
 def noteLocation (row : JsonDatum) : Nat × Nat :=
   (noteNumber "page" row,noteNumber "column" row)
@@ -5097,17 +5151,34 @@ def savedClusterStarts (name : String) (line : JsonDatum) : List (String × Nat)
   | .array clusters => clusters.map fun cell => (name,(noteInterval cell).1)
   | _ => []
 
+def rustUnpaired (page : Nat) : Bool := page % 2 PARITY 0
+
+def facingMark (reader : SavedReader) (page : Nat) : Bool :=
+  match reader with
+  | .rust => !rustUnpaired page
+  | .haskell | .ocaml => page % 2 == 0
+  | .racket => decide (2 ∣ page)
+  | .spec => decide ((page + 1) / 2 = page / 2)
+
+def pendingMarks (reader : SavedReader) (pending : List (Nat × String × Nat))
+    (page : Nat) (marks : List (String × Nat)) : List (Nat × String × Nat) :=
+  let found := marks.map fun mark => (page,mark)
+  match reader with
+  | .rust | .ocaml | .racket => found.foldl (fun rest due => rest.filter (fun item => !(item == due))) pending
+  | .haskell | .spec => pending.filter fun item => !(found.contains item)
+
 def bodyOpen (state : SavedNotes) (row : JsonDatum) : Bool :=
   state.margin.all (fun prior => prior.address != noteLocation row)
 
-def bodyStep (state : SavedNotes) (row : JsonDatum) : Option SavedNotes :=
+def bodyStep (reader : SavedReader) (state : SavedNotes) (row : JsonDatum) : Option SavedNotes :=
   let name := noteName row
   if state.seen.notes.contains name || !bodyOpen state row || state.ending.any (fun part => part.next.isSome)
   then none
   else
     let marks := savedClusterStarts name (noteField "line" row)
     let seen := { state.seen with body := name :: state.seen.body, marks := marks ++ state.seen.marks }
-    some { state with seen := seen, ending := none }
+    let pending := pendingMarks reader state.pending (noteLocation row).1 marks
+    some { state with seen := seen, ending := none, pending := pending }
 
 def noteFields (reader : SavedReader) (ending : Bool) (check : SavedCheck) : SavedCheck :=
   let members := [("anchor",savedMark reader),("previous",savedLink reader),("next",savedLink reader)]
@@ -5145,13 +5216,37 @@ def noteStep (reader : SavedReader) (state : SavedNotes) (row : JsonDatum) : Opt
     let seen := { state.seen with notes := names }
     let margin := if ending then state.margin else some piece
     let tail := if ending then some piece else state.ending
-    some ⟨seen,margin,tail,if ending then state.side else some side⟩
+    some ⟨seen,margin,tail,if ending then state.side else some side,state.parallel,state.pending⟩
+  else none
+
+def parallelStep (reader : SavedReader) (state : SavedNotes) (row : JsonDatum) : Option SavedNotes :=
+  let note := noteField "parallel_note" row
+  let mark := noteField "anchor" note
+  let here := noteLocation row
+  let line := noteField "line" row
+  let range := noteInterval line
+  let before := notePair (noteField "previous" note)
+  let after := notePair (noteField "next" note)
+  let piece : NotePart := ⟨noteName row,(noteName mark,noteNumber "offset" mark),range.2,here,after⟩
+  let known := state.seen.marks.contains piece.anchor
+  let repeated := state.parallel.any (fun last => last.name == piece.name)
+  let defer := !(known || repeated)
+  let source := { state.seen with marks := piece.anchor :: state.seen.marks }
+  let fields := savedPresent "measure" row && savedMeasure reader .dimension (noteField "block_extent" line) &&
+    noteFields reader true savedNull note
+  if fields && (!defer || facingMark reader here.1) &&
+      checkNoteLink true state.parallel none piece range.1 before source then
+    let names := if repeated then state.seen.notes else piece.name :: state.seen.notes
+    let pending := if defer then (here.1 + 1,piece.anchor) :: state.pending else state.pending
+    some { state with seen := { state.seen with notes := names }, parallel := some piece, pending := pending }
   else none
 
 def savedStep (reader : SavedReader) (state : SavedNotes) (row : JsonDatum) : Option SavedNotes :=
   if hasSavedObject row then some state
+  else if hasParallelNote row then parallelStep reader state row
+  else if state.parallel.any (fun prior => prior.address == noteLocation row) then none
   else if hasSavedNote row then noteStep reader state row
-  else bodyStep state row
+  else bodyStep reader state row
 
 def savedRowFold (reader : SavedReader) (state : SavedNotes) : List JsonDatum → Option SavedNotes
   | [] => some state
@@ -5167,7 +5262,15 @@ def savedRows (reader : SavedReader) (rows : List JsonDatum) : Bool :=
   | .rust => (if rows.any hasSavedNote then pass else true) && shape
   | _ => shape && pass"#;
 
-const SEPARATOR: &str = r#"fn validate_separator(
+const SEPARATOR: &str = r#"fn facing_page(page: usize) -> Result<usize, ValidationError> {
+    if page.rem_euclid(2) PARITY 0 {
+        return Err("a parallel note cannot precede its reference spread".into());
+    }
+    page.checked_add(1)
+        .ok_or_else(|| "missing facing page".into())
+}
+
+fn validate_separator(
     value: &Value,
     (top, side): (i32, bool),
     first: bool,
@@ -5608,6 +5711,7 @@ const DOCUMENT_ROWS: &str = r#"fn validate_document_rows(
                     "footnote",
                     "sidenote",
                     "endnote",
+                    "parallel_note",
                     "measure",
                     "interlinear_before",
                 ],

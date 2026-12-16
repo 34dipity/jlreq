@@ -424,6 +424,23 @@ The area occupies space even when the page has no notes.
 The reader checks the area after the two paragraph line limits and before page labels.
 It reports `invalid parallel note area` for any invalid field or a combined page dimension greater than 2147483647.
 
+### Recorded parallel notes
+
+A page line with a `parallel_note` has a positive `measure` and a positive `line.block_extent`.
+The attachment contains `anchor`, `previous`, and `next`.
+It has no separator rule.
+The line can't carry another note kind.
+
+A parallel note can start on the even page of a spread before its reference on the facing page.
+Until the reader finds the body cluster on the odd page, it keeps the page number, body block identifier, and byte offset.
+The reader rejects a reference to a cluster on a later spread.
+
+Each continuation keeps the note identifier and anchor.
+Its byte range starts at the end of the preceding range.
+When the page or column changes, both lines must give the address of the other line.
+A parallel note can continue across intervening body lines, endnotes, footnotes, or sidenotes.
+The last line must leave no pending links or references.
+
 ### Relative illustrations
 
 The optional `illustrations` array contains objects with a unique `id`, an `anchor` and a measured `size`.

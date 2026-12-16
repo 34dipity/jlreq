@@ -414,10 +414,16 @@
         "footnote": {"$ref": "#/$defs/footnote"},
         "interlinear_before": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
         "endnote": {"$ref": "#/$defs/placedEndnote"},
+        "parallel_note": {"$ref": "#/$defs/placedEndnote"},
         "sidenote": {"$ref": "#/$defs/footnote"}
       },
       "dependentSchemas": {
         "endnote": {"required": ["measure"], "not": {"required": ["footnote"]}},
+        "parallel_note": {
+          "required": ["measure"],
+          "properties": {"line": {"properties": {"block_extent": {"minimum": 1}}}},
+          "not": {"anyOf": [{"required": ["endnote"]}, {"required": ["footnote"]}, {"required": ["sidenote"]}]}
+        },
         "sidenote": {"not": {"anyOf": [{"required": ["endnote"]}, {"required": ["footnote"]}]}}
       }
     },

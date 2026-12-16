@@ -3549,8 +3549,8 @@ mod tests {
             ),
             ("fun p -> p.at <> here", "fun p -> p.at = here"),
             (
-                "let prior = if is_endnote then ending else margin",
-                "let prior = if is_endnote then margin else ending",
+                "let prior = if band then parallel else if is_endnote then ending else margin",
+                "let prior = if band then parallel else if is_endnote then margin else ending",
             ),
             ("not (Keys.mem key ids));", "not (Keys.mem key body));"),
             (
@@ -3562,8 +3562,8 @@ mod tests {
                 "Keys.add key body, ids, margin, ending",
             ),
             (
-                "count note (if is_endnote then 3 else 4)",
-                "count note (if is_endnote then 4 else 3)",
+                "count note (if is_endnote || band then 3 else 4)",
+                "count note (if is_endnote || band then 4 else 3)",
             ),
             (
                 "require (width = 1 && elsewhere margin)",
@@ -3571,8 +3571,8 @@ mod tests {
             ),
             ("Bool.equal p.side side", "Bool.equal p.side (not side)"),
             (
-                "positive (field data \"block_extent\")",
-                "length (field data \"block_extent\")",
+                "positive (field data \"block_extent\") &&",
+                "length (field data \"block_extent\") &&",
             ),
             (
                 "Some p when String.equal p.key key",
@@ -3585,12 +3585,35 @@ mod tests {
             ),
             ("Marks.mem anchor marks", "not (Marks.mem anchor marks)"),
             (
-                "if is_endnote then margin else piece",
-                "if is_endnote then piece else margin",
+                "if is_endnote || band then margin else piece",
+                "if is_endnote || band then piece else margin",
             ),
             (
                 "Keys.add key ids, (if is_endnote",
                 "Keys.add key body, (if is_endnote",
+            ),
+        ]
+    }
+
+    fn ocaml_parallel_link_changes() -> [(&'static str, &'static str); 6] {
+        [
+            ("Int64.rem page 2L = 0L", "Int64.rem page 2L = 1L"),
+            (
+                "Pending.add (Int64.add page 1L, anchor)",
+                "Pending.add (Int64.add page 2L, anchor)",
+            ),
+            ("Pending.remove (page, (key,", "Pending.add (page, (key,"),
+            (
+                "closed_part parallel && Pending.is_empty pending",
+                "closed_part parallel || Pending.is_empty pending",
+            ),
+            (
+                "if band then piece else parallel",
+                "if band then parallel else piece",
+            ),
+            (
+                "width = 1 && positive (field data \"block_extent\")",
+                "width = 1 && length (field data \"block_extent\")",
             ),
         ]
     }
@@ -3610,7 +3633,7 @@ mod tests {
         let original = extract("json").expect("production decoder");
         assert_eq!(original, "json\t127\t1\t2\n");
         let changes = ocaml_note_row_changes();
-        for (before, after) in changes {
+        for (before, after) in changes.into_iter().chain(ocaml_parallel_link_changes()) {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
             assert!(
@@ -5114,8 +5137,8 @@ mod tests {
                 "(note-part key mark a at next side?)",
             ),
             (
-                "(define prior (if end? ending margin))",
-                "(define prior (if end? margin ending))",
+                "(define prior (if band? parallel (if end? ending margin)))",
+                "(define prior (if band? parallel (if end? margin ending)))",
             ),
             (
                 "(if note? 1 0) (if before? 1 0)",
@@ -5129,14 +5152,43 @@ mod tests {
             ("(not (hash-has-key? ids id))", "(hash-has-key? ids id)"),
             ("(hash-set! ids id 'footnote)", "(hash-set! ids id 'body)"),
             (
-                "(values margin part) (values part ending)",
-                "(values part margin) (values part ending)",
+                "(values margin part parallel) (values part ending parallel)",
+                "(values part margin parallel) (values part ending parallel)",
             ),
             ("(cons id a) #t", "(cons id _end) #t"),
-            ("(values margin #f)])", "(values margin ending)])"),
             (
-                "(list final-margin final-endnote)",
-                "(list final-margin final-margin)",
+                "(values margin #f parallel)])",
+                "(values margin ending parallel)])",
+            ),
+            (
+                "(list final-margin final-endnote final-parallel)",
+                "(list final-margin final-margin final-parallel)",
+            ),
+        ]
+    }
+
+    fn racket_parallel_link_changes() -> [(&'static str, &'static str); 6] {
+        [
+            ("(and band? (even? page))", "(and band? (odd? page))"),
+            (
+                "(list (add1 page) target start)",
+                "(list page target start)",
+            ),
+            (
+                "(hash-remove! pending (list (result-index row 'page) id a))",
+                "(hash-remove! pending (list (result-index row 'column) id a))",
+            ),
+            (
+                "(zero? (hash-count pending))",
+                "(positive? (hash-count pending))",
+            ),
+            (
+                "(if band? (values margin ending part)",
+                "(if band? (values margin part ending)",
+            ),
+            (
+                "(if band? parallel (if end? ending margin))",
+                "(if band? ending (if end? ending margin))",
             ),
         ]
     }
@@ -5162,7 +5214,7 @@ mod tests {
         let original = extract("json").expect("expanded decoder");
         assert_eq!(original, "json\t127\t1\t2\n");
         let changes = racket_note_row_changes();
-        for (before, after) in changes {
+        for (before, after) in changes.into_iter().chain(racket_parallel_link_changes()) {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked note row");

@@ -3310,8 +3310,8 @@ mod tests {
                 "end = isJust (lookup \"footnote\" row)",
             ),
             (
-                "prior = if end then ending else margin",
-                "prior = if end then margin else ending",
+                "prior = if band then parallel else if end then ending else margin",
+                "prior = if band then parallel else if end then margin else ending",
             ),
             ("here /= at) margin", "here == at) margin"),
             (
@@ -3350,9 +3350,26 @@ mod tests {
             ),
             ("Set.member link marks", "Set.notMember link marks"),
             (
-                "if end then margin else piece",
-                "if end then piece else margin",
+                "if end || band then margin else piece",
+                "if end || band then piece else margin",
             ),
+        ]
+    }
+
+    fn parallel_link_changes() -> [(&'static str, &'static str); 6] {
+        [
+            ("leaf `mod` 2 == 0", "leaf `mod` 2 == 1"),
+            ("(leaf + 1,link) pending", "(leaf + 2,link) pending"),
+            ("Set.difference pending", "Set.union pending"),
+            (
+                "closedPart parallel && Set.null pending",
+                "closedPart parallel || Set.null pending",
+            ),
+            (
+                "if band then piece else parallel",
+                "if band then parallel else piece",
+            ),
+            ("(leaf,source)) starts", "(leaf + 1,source)) starts"),
         ]
     }
 
@@ -3371,7 +3388,7 @@ mod tests {
         let original = extract("json").expect("production decoder");
         assert_eq!(original, "json\t127\t1\t2\n");
         let changes = recorded_note_row_changes();
-        for (before, after) in changes {
+        for (before, after) in changes.into_iter().chain(parallel_link_changes()) {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
             assert!(

@@ -7044,14 +7044,19 @@ private theorem saved_separator_witness :
     savedSeparator .racket true false 5 touchingRule = savedSeparator .spec true false 5 touchingRule :=
   saved_separator .racket true false 5 (by decide) touchingRule
 
-/-- A margin note and an endnote cannot share a single line. -/
+/-- Identify the channel that may lead a reference by one page. -/
+def hasParallelNote (row : JsonDatum) : Bool :=
+  savedPresent "parallel_note" row
+
+/-- Every note has one exclusive attachment field. -/
 def hasSavedNote (row : JsonDatum) : Bool :=
-  savedPresent "endnote" row || savedPresent "sidenote" row || savedPresent "footnote" row
+  hasParallelNote row || (savedPresent "endnote" row || savedPresent "sidenote" row || savedPresent "footnote" row)
 
 /-- Count one note field and defer its contents to the stateful check. -/
 def attachedNote (row : JsonDatum) : List (String × SavedCheck) :=
   if hasSavedNote row then
-    let name := if savedPresent "endnote" row then "endnote" else noteLabel (savedPresent "sidenote" row)
+    let name := if hasParallelNote row then "parallel_note" else
+      if savedPresent "endnote" row then "endnote" else noteLabel (savedPresent "sidenote" row)
     [(name,fun _ => true)]
   else []
 
@@ -7071,8 +7076,8 @@ private theorem text_names (row : JsonDatum) :
     (savedNames (textFields .spec row)).Nodup := by
   unfold textFields attachedNote
   cases savedPresent "measure" row <;> cases savedPresent "interlinear_before" row <;>
-    cases hasSavedNote row <;> cases savedPresent "endnote" row <;> cases savedPresent "sidenote" row <;>
-    decide
+    cases hasSavedNote row <;> cases hasParallelNote row <;>
+    cases savedPresent "endnote" row <;> cases savedPresent "sidenote" row <;> decide
 
 /-- Checking the optional lengths before or after the line does not change a text row. -/
 theorem saved_text_row (reader : SavedReader) (value : JsonDatum) :
@@ -7106,7 +7111,7 @@ private theorem saved_text_row_witness :
     savedTextRow .ocaml bodyRow = savedTextRow .spec bodyRow :=
   saved_text_row .ocaml bodyRow
 
-/-- Keep both pending channels and the sets used by their first lines. -/
+/-- Keep three independent note channels and the sets used by their first lines. -/
 structure SavedNotes where
   /-- Earlier body names, note names and marked positions. -/
   seen : NoteSources
@@ -7116,13 +7121,18 @@ structure SavedNotes where
   ending : Option NotePart
   /-- All margin notes must stay on the same side of the text. -/
   side : Option Bool
+  /-- A parallel note can continue across body rows and other notes. -/
+  parallel : Option NotePart
+  /-- Page, name, and byte position of each reference still due. -/
+  pending : List (Nat × String × Nat)
 
 /-- No source or continuation is present before the first row. -/
-def emptyNotes : SavedNotes := ⟨⟨[],[],[]⟩,none,none,none⟩
+def emptyNotes : SavedNotes := ⟨⟨[],[],[]⟩,none,none,none,none,[]⟩
 
-/-- A final line may not promise another part in either channel. -/
+/-- The last line must close every channel and leave no outstanding references. -/
 def notesClosed (state : SavedNotes) : Bool :=
-  state.ending.all (fun part => part.next.isNone) && state.margin.all (fun part => part.next.isNone)
+  state.ending.all (fun part => part.next.isNone) && state.margin.all (fun part => part.next.isNone) &&
+    state.parallel.all (fun part => part.next.isNone) && state.pending.isEmpty
 
 /-- Read page followed by column, including the zero column. -/
 def noteLocation (row : JsonDatum) : Nat × Nat :=
@@ -7147,19 +7157,89 @@ def savedClusterStarts (name : String) (line : JsonDatum) : List (String × Nat)
   | .array clusters => clusters.map fun cell => (name,(noteInterval cell).1)
   | _ => []
 
+/-- Rust rejects odd pages before adding a pending reference. -/
+def rustUnpaired (page : Nat) : Bool := page % 2 != 0
+
+/-- Readers permit an unknown mark only if the next page is in the same spread. -/
+def facingMark (reader : SavedReader) (page : Nat) : Bool :=
+  match reader with
+  | .rust => !rustUnpaired page
+  | .haskell | .ocaml => page % 2 == 0
+  | .racket => decide (2 ∣ page)
+  | .spec => decide ((page + 1) / 2 = page / 2)
+
+/-- A prospective source page belongs to the same spread precisely at an even page. -/
+theorem facing_mark (reader : SavedReader) (page : Nat) :
+    facingMark reader page = facingMark .spec page := by
+  apply Bool.eq_iff_iff.mpr
+  cases reader <;> simp [facingMark,rustUnpaired] <;> omega
+
+/-- A note on page two may refer to a cluster on page three. -/
+private theorem facing_mark_witness :
+    facingMark .rust 2 = facingMark .spec 2 := facing_mark .rust 2
+
+/-- Remove the starts on the current page, either individually or by set difference. -/
+def pendingMarks (reader : SavedReader) (pending : List (Nat × String × Nat))
+    (page : Nat) (marks : List (String × Nat)) : List (Nat × String × Nat) :=
+  let found := marks.map fun mark => (page,mark)
+  match reader with
+  | .rust | .ocaml | .racket => found.foldl (fun rest due => rest.filter (fun item => !(item == due))) pending
+  | .haskell | .spec => pending.filter fun item => !(found.contains item)
+
+/-- Repeated removals and set difference clear the same page, block, and byte triples. -/
+theorem pending_marks (reader : SavedReader) (pending : List (Nat × String × Nat))
+    (page : Nat) (marks : List (String × Nat)) :
+    pendingMarks reader pending page marks = pendingMarks .spec pending page marks := by
+  have clear (found : List (Nat × String × Nat)) :
+      found.foldl (fun rest due => rest.filter fun item => !(item == due)) pending =
+        pending.filter fun item => !(found.contains item) := by
+    induction found generalizing pending with
+    | nil => exact (List.filter_eq_self.mpr (by simp)).symm
+    | cons first rest ih =>
+      rw [List.foldl_cons,ih,List.filter_filter]
+      congr 1
+      funext item
+      apply Bool.eq_iff_iff.mpr
+      simp [and_comm]
+  cases reader <;> first | rfl | exact clear _
+
+/-- Removing a mark leaves an identical byte position on a different page outstanding. -/
+private theorem pending_marks_witness :
+    pendingMarks .ocaml [(3,"p",0),(5,"p",0)] 3 [("p",0)] =
+      pendingMarks .spec [(3,"p",0),(5,"p",0)] 3 [("p",0)] :=
+  pending_marks .ocaml [(3,"p",0),(5,"p",0)] 3 [("p",0)]
+
+/-- No other page or cluster releases a pending mark. -/
+theorem pending_member (reader : SavedReader) (pending : List (Nat × String × Nat))
+    (page due : Nat) (marks : List (String × Nat)) (mark : String × Nat) :
+    (due,mark) ∈ pendingMarks reader pending page marks ↔
+      (due,mark) ∈ pending ∧ (due ≠ page ∨ mark ∉ marks) := by
+  rw [pending_marks reader]
+  by_cases same : page = due
+  · subst due
+    simp [pendingMarks]
+  · simp [pendingMarks,same,Ne.symm same]
+
+/-- A start on the right page with the wrong byte is still pending. -/
+private theorem pending_member_witness :
+    (3,("p",1)) ∈ pendingMarks .racket [(3,"p",1)] 3 [("p",0)] ↔
+      (3,("p",1)) ∈ [(3,"p",1)] ∧ (3 ≠ 3 ∨ ("p",1) ∉ [("p",0)]) :=
+  pending_member .racket [(3,"p",1)] 3 3 [("p",0)] ("p",1)
+
 /-- A body row cannot follow a margin note in the same column. -/
 def bodyOpen (state : SavedNotes) (row : JsonDatum) : Bool :=
   state.margin.all (fun prior => prior.address != noteLocation row)
 
 /-- Record new body targets and clear only a completed endnote. -/
-def bodyStep (state : SavedNotes) (row : JsonDatum) : Option SavedNotes :=
+def bodyStep (reader : SavedReader) (state : SavedNotes) (row : JsonDatum) : Option SavedNotes :=
   let name := noteName row
   if state.seen.notes.contains name || !bodyOpen state row || state.ending.any (fun part => part.next.isSome)
   then none
   else
     let marks := savedClusterStarts name (noteField "line" row)
     let seen := { state.seen with body := name :: state.seen.body, marks := marks ++ state.seen.marks }
-    some { state with seen := seen, ending := none }
+    let pending := pendingMarks reader state.pending (noteLocation row).1 marks
+    some { state with seen := seen, ending := none, pending := pending }
 
 /-- A new endnote has no separator member, even when its value would be null. -/
 def noteFields (reader : SavedReader) (ending : Bool) (check : SavedCheck) : SavedCheck :=
@@ -7218,7 +7298,7 @@ def noteStep (reader : SavedReader) (state : SavedNotes) (row : JsonDatum) : Opt
     let seen := { state.seen with notes := names }
     let margin := if ending then state.margin else some piece
     let tail := if ending then some piece else state.ending
-    some ⟨seen,margin,tail,if ending then state.side else some side⟩
+    some ⟨seen,margin,tail,if ending then state.side else some side,state.parallel,state.pending⟩
   else none
 
 /-- A mark must have appeared earlier in the body before the first line can enter the channel. -/
@@ -7226,16 +7306,59 @@ private theorem same_note_step (reader : SavedReader) (state : SavedNotes) (row 
     noteStep reader state row = noteStep .spec state row := by
   simp only [noteStep,same_margin_fields reader,same_note_fields reader]
 
+/-- A parallel note has an independent continuation and can precede the body within one spread. -/
+def parallelStep (reader : SavedReader) (state : SavedNotes) (row : JsonDatum) : Option SavedNotes :=
+  let note := noteField "parallel_note" row
+  let mark := noteField "anchor" note
+  let here := noteLocation row
+  let line := noteField "line" row
+  let range := noteInterval line
+  let before := notePair (noteField "previous" note)
+  let after := notePair (noteField "next" note)
+  let piece : NotePart := ⟨noteName row,(noteName mark,noteNumber "offset" mark),range.2,here,after⟩
+  let known := state.seen.marks.contains piece.anchor
+  let repeated := state.parallel.any (fun last => last.name == piece.name)
+  let defer := !(known || repeated)
+  let source := { state.seen with marks := piece.anchor :: state.seen.marks }
+  let fields := savedPresent "measure" row && savedMeasure reader .dimension (noteField "block_extent" line) &&
+    noteFields reader true savedNull note
+  if fields && (!defer || facingMark reader here.1) &&
+      checkNoteLink true state.parallel none piece range.1 before source then
+    let names := if repeated then state.seen.notes else piece.name :: state.seen.notes
+    let pending := if defer then (here.1 + 1,piece.anchor) :: state.pending else state.pending
+    some { state with seen := { state.seen with notes := names }, parallel := some piece, pending := pending }
+  else none
+
+/-- A missing source requires a matching mark on the next leaf of the same spread. -/
+theorem parallel_step (reader : SavedReader) (state : SavedNotes) (row : JsonDatum) :
+    parallelStep reader state row = parallelStep .spec state row := by
+  simp only [parallelStep,same_measure reader,same_note_fields reader,facing_mark reader]
+
+/-- One measured parallel note starts on the even page. -/
+private def parallelExample : JsonDatum :=
+  .object [("page".toList,.number 2),("column".toList,.number 0),("x".toList,.number 0),
+    ("y".toList,.number 0),("block_id".toList,.text "n".toList),("line".toList,sourceLine),
+    ("measure".toList,.number 8),("parallel_note".toList,.object [("anchor".toList,sampleAnchor),
+      ("previous".toList,.null),("next".toList,.null)])]
+
+/-- The first line promises a mark at the beginning of the next page. -/
+private theorem parallel_step_witness :
+    parallelStep .haskell emptyNotes parallelExample =
+      some ⟨⟨[],["n"],[]⟩,none,none,none,some ⟨"n",("p",0),3,(2,0),none⟩,[(3,"p",0)]⟩ :=
+  parallel_step .haskell emptyNotes parallelExample
+
 /-- Check links separately from the row shape so the Rust pass can skip all body-only input. -/
 def savedStep (reader : SavedReader) (state : SavedNotes) (row : JsonDatum) : Option SavedNotes :=
   if hasSavedObject row then some state
+  else if hasParallelNote row then parallelStep reader state row
+  else if state.parallel.any (fun prior => prior.address == noteLocation row) then none
   else if hasSavedNote row then noteStep reader state row
-  else bodyStep state row
+  else bodyStep reader state row
 
-/-- Both channels, all earlier marks and the kind of margin note survive a successful transition. -/
+/-- A successful transition retains the three channels and any unresolved references. -/
 theorem saved_note_step (reader : SavedReader) (state : SavedNotes) (value : JsonDatum) :
     savedStep reader state value = savedStep .spec state value := by
-  simp only [savedStep,same_note_step reader]
+  simp only [savedStep,same_note_step reader,parallel_step reader,bodyStep,pending_marks reader]
 
 /-- A footnote at the end of the first column refers to the beginning of the body. -/
 private def markedFootnote : JsonDatum :=
@@ -7246,9 +7369,9 @@ private def markedFootnote : JsonDatum :=
 
 /-- A valid mark is present before the footnote. -/
 private theorem saved_note_step_witness :
-    savedStep .haskell ⟨⟨["p"],[],[("p",0)]⟩,none,none,none⟩ markedFootnote =
-      savedStep .spec ⟨⟨["p"],[],[("p",0)]⟩,none,none,none⟩ markedFootnote :=
-  saved_note_step .haskell ⟨⟨["p"],[],[("p",0)]⟩,none,none,none⟩ markedFootnote
+    savedStep .haskell ⟨⟨["p"],[],[("p",0)]⟩,none,none,none,none,[]⟩ markedFootnote =
+      savedStep .spec ⟨⟨["p"],[],[("p",0)]⟩,none,none,none,none,[]⟩ markedFootnote :=
+  saved_note_step .haskell ⟨⟨["p"],[],[("p",0)]⟩,none,none,none,none,[]⟩ markedFootnote
 
 /-- Every successful transition consumes one row, including object rows. -/
 def savedRowFold (reader : SavedReader) (state : SavedNotes) : List JsonDatum → Option SavedNotes
@@ -7272,13 +7395,14 @@ private theorem saved_row_fold_witness :
 /-- With no notes, body and object rows can only extend the known sources. -/
 private theorem plain_row_fold (rows : List JsonDatum) (plain : rows.any hasSavedNote = false)
     (names : List String) (marks : List (String × Nat)) :
-    (savedRowFold .spec ⟨⟨names,[],marks⟩,none,none,none⟩ rows).any notesClosed = true := by
+    (savedRowFold .spec ⟨⟨names,[],marks⟩,none,none,none,none,[]⟩ rows).any notesClosed = true := by
   induction rows generalizing names marks with
   | nil => rfl
   | cons row rows ih =>
     simp only [List.any_cons,Bool.or_eq_false_iff] at plain
+    have absent : hasParallelNote row = false := (Bool.or_eq_false_iff.mp plain.1).1
     cases object : hasSavedObject row <;>
-      simp [savedRowFold,savedStep,object,plain.1,bodyStep,bodyOpen,ih plain.2]
+      simp [savedRowFold,savedStep,object,absent,plain.1,bodyStep,bodyOpen,pendingMarks,ih plain.2]
 
 /-- Rust can omit the note pass exactly on rows that have no note fields. -/
 theorem saved_body_only (rows : List JsonDatum) (plain : rows.any hasSavedNote = false) :
@@ -7299,7 +7423,7 @@ private theorem same_row_shape (reader : SavedReader) : savedRowShape reader = s
   funext row
   simp only [savedRowShape,saved_object_row reader,saved_text_row reader]
 
-/-- All rows need a valid shape and neither channel may end in a pending link. -/
+/-- All rows need a valid shape, closed continuations, and resolved references. -/
 def savedRows (reader : SavedReader) (rows : List JsonDatum) : Bool :=
   let pass := (savedRowFold reader emptyNotes rows).any notesClosed
   let shape := rows.all (savedRowShape reader)

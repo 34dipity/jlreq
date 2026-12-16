@@ -818,9 +818,12 @@
 (define (note-expression make-part)
   (define side (conjunction `(app (external ,json-path json-object?) row)
                             `(app ,#'base:hash-has-key? row (literal sidenote))))
-  (define end `(app ,#'base:hash-has-key? (app (local result-object) row) (literal endnote)))
+  (define band `(app ,#'base:hash-has-key? (app (local result-object) row) (literal parallel_note)))
+  (define end (disjunction 'band? `(app ,#'base:hash-has-key? (app (local result-object) row) (literal endnote))))
   (define (kind [key : Symbol]) `(,#'base:let-values () (literal ,key)))
-  (define label `(,#'base:if end? ,(kind 'endnote) (,#'base:if side? ,(kind 'sidenote) ,(kind 'footnote))))
+  (define label
+    `(,#'base:if band? ,(kind 'parallel_note)
+       (,#'base:if end? ,(kind 'endnote) (,#'base:if side? ,(kind 'sidenote) ,(kind 'footnote)))))
   (define count `(app (local result-count) note (,#'base:if end? (literal 3) (literal 4))))
   (define (field [key : Symbol]) `(app (local result-value) note (literal ,key)))
   (define rule `(,#'base:if end? (literal null) ,(field 'rule)))
@@ -853,32 +856,46 @@
                (,#'base:let-values (((key) (app (local result-label) row))) ,checks)))))))
   `(,#'base:#%plain-lambda (row line at prior)
      (,#'base:let-values (((side?) ,side))
-       (,#'base:let-values (((end?) ,end))
-         (,#'base:let-values (((note) (app (local result-value) row ,label)))
-           ,(side-effect count contents))))))
+       (,#'base:let-values (((band?) ,band))
+         (,#'base:let-values (((end?) ,end))
+           (,#'base:let-values (((note) (app (local result-value) row ,label)))
+             ,(side-effect count contents)))))))
 
-;;; Only a new identifier needs a prior body mark and a fresh entry in the identifier set.
+;;; A parallel note can wait for a body mark on the facing page.
 (: apply-note (-> Any))
 (define (apply-note)
   (define required
     `(,#'base:if end?
        (,#'base:let-values () (app (local check-record) ,(conjunction 'measure? 'body-open?)))
        (app ,#'base:void)))
+  (define depth '(app (local recorded-positive) (app (local result-value) line (literal block_extent))))
+  (define band
+    `(,#'base:if band?
+       (,#'base:let-values () (app (local check-record) ,(conjunction 'measure? depth)))
+       (app ,#'base:void)))
   (define continued (conjunction 'prior `(app ,#'base:equal? ,(note-member 'prior 0) id)))
-  (define anchor `(app ,#'base:cons (app (local result-label) mark) ,(note-index 'mark 'offset)))
-  (define valid (conjunction `(app ,#'base:not (app ,#'base:hash-has-key? ids id))
-                             `(app ,#'base:hash-has-key? marks ,anchor)))
+  (define wait
+    `(,#'base:if (app ,#'base:hash-has-key? marks (app ,#'base:cons target start))
+       (app ,#'base:void)
+       (,#'base:let-values ()
+         (,#'base:let-values (((page) ,(note-index 'row 'page)))
+           (app (local check-record) ,(conjunction 'band? `(app ,#'base:even? page)))
+           (app ,#'base:hash-set! pending (app ,#'base:list (app ,#'base:add1 page) target start) (literal #t))))))
   (define fresh
     `(,#'base:if ,continued (app ,#'base:void)
        (,#'base:let-values ()
-         (app (local check-record) ,valid)
-         (app ,#'base:hash-set! ids id (literal footnote)))))
+         (,#'base:let-values (((target) (app (local result-label) mark)))
+           (,#'base:let-values (((start) ,(note-index 'mark 'offset)))
+             (app (local check-record) (app ,#'base:not (app ,#'base:hash-has-key? ids id)))
+             ,wait
+             (app ,#'base:hash-set! ids id (literal footnote)))))))
   (define read
     `(,#'base:let-values (((part) (app (local record-note) row line at prior)))
        (,#'base:let-values (((mark) ,(note-member 'part 1)))
          ,fresh
-         (,#'base:if end? (app ,#'base:values margin part) (app ,#'base:values part ending)))))
-  `(,#'base:let-values () ,(side-effect required read)))
+         (,#'base:if band? (app ,#'base:values margin ending part)
+           (,#'base:if end? (app ,#'base:values margin part parallel) (app ,#'base:values part ending parallel))))))
+  `(,#'base:let-values () ,(side-effect required (side-effect band read))))
 
 ;;; Body rows record all source starts and close the endnote stream.
 (: apply-body (-> Any))
@@ -888,12 +905,13 @@
   (define valid (conjunction available (conjunction 'body-open? (prior-closed 'ending))))
   (define add
     `(,#'base:let-values (((a stop) (app (local result-bounds) item (literal range))))
-       (app ,#'base:hash-set! marks (app ,#'base:cons id a) (literal #t))))
+       (app ,#'base:hash-set! marks (app ,#'base:cons id a) (literal #t))
+       (app ,#'base:hash-remove! pending (app ,#'base:list ,(note-index 'row 'page) id a))))
   `(,#'base:let-values ()
      (app (local check-record) ,valid)
      (app ,#'base:hash-set! ids id (literal body))
      ,(each-item '(app (local result-array) line (literal clusters)) 'item add)
-     (app ,#'base:values margin (literal #f))))
+     (app ,#'base:values margin (literal #f) parallel)))
 
 ;;; Both optional lengths affect the field count and must be positive when present.
 (: text-fields (-> Any))
@@ -904,7 +922,9 @@
                  `(app (local recorded-positive) (app (local result-value) row (literal ,key)))))
   (define elsewhere `(app ,#'base:not (app ,#'base:equal? ,(note-member 'margin 3) at)))
   (define open (disjunction `(app ,#'base:not margin) elsewhere))
-  (define note (disjunction 'end? (disjunction (has 'footnote) (has 'sidenote))))
+  (define note (disjunction 'band? (disjunction 'end? (disjunction (has 'footnote) (has 'sidenote)))))
+  (define separate `(app ,#'base:not (app ,#'base:equal? ,(note-member 'parallel 3) at)))
+  (define order (disjunction 'band? (disjunction `(app ,#'base:not parallel) separate)))
   (define count
     `(app ,#'unsafe-fx+
           (app ,#'unsafe-fx+ (,#'base:if measure? (literal 7) (literal 6))
@@ -915,6 +935,7 @@
                  (conjunction (length-field 'measure? 'measure) (length-field 'before? 'interlinear_before))))
   (define fields
     `(,#'base:let-values (((note?) ,note))
+       (app (local check-record) ,order)
        (app (local result-count) row ,count)
        (app (local check-record) ,valid)
        (,#'base:if note? ,(apply-note) ,(apply-body))))
@@ -922,10 +943,11 @@
      (,#'base:let-values (((measure?) ,(has 'measure)))
        (,#'base:let-values (((before?) ,(has 'interlinear_before)))
          (,#'base:let-values (((end?) ,(has 'endnote)))
-           (,#'base:let-values (((prior) (,#'base:if end? ending margin)))
-             (,#'base:let-values (((body-open?) ,open)) ,fields)))))))
+           (,#'base:let-values (((band?) ,(has 'parallel_note)))
+             (,#'base:let-values (((prior) (,#'base:if band? parallel (,#'base:if end? ending margin))))
+               (,#'base:let-values (((body-open?) ,open)) ,fields))))))))
 
-;;; The object alternatives leave both pending note streams unchanged.
+;;; The object alternatives preserve every pending note and reference.
 (: object-fold (-> Any))
 (define (object-fold)
   (define (has [key : Symbol]) `(app ,#'base:hash-has-key? fields (literal ,key)))
@@ -935,7 +957,7 @@
     `(,#'base:let-values ()
        (app (local result-count) row (literal 6))
        (app (local check-record) (app (local ,test) ,(field key)))
-       (app ,#'base:values margin ending)))
+       (app ,#'base:values margin ending parallel)))
   (define alternatives
     `(,#'base:if ,(has 'illustration) ,(object 'illustration 'recorded-picture)
        (,#'base:if ,(has 'table) ,(object 'table 'recorded-table)
@@ -948,10 +970,10 @@
          (,#'base:let-values (((at) ,at))
            (app (local check-record) ,(conjunction (length? 'x) (length? 'y)))
            ,alternatives))))
-  (define fold (fold-items 'rows 'row '(margin ending) '((literal #f) (literal #f)) action))
+  (define fold (fold-items 'rows 'row '(margin ending parallel) '((literal #f) (literal #f) (literal #f)) action))
   (define absent `(app ,#'base:eq? (literal null) (app ,#'unsafe-struct-ref final-part (literal 4))))
   (define closed `(app (local check-record) ,(disjunction `(app ,#'base:not final-part) absent)))
-  (define pending `(app ,#'base:list final-margin final-endnote))
+  (define channels `(app ,#'base:list final-margin final-endnote final-parallel))
   `(,#'base:#%plain-lambda (rows)
      (,#'base:letrec-values
        ((() (,#'base:begin (signature (:-internal marks (Mutable-HashTable (Pairof String Natural) Boolean)))
@@ -959,8 +981,12 @@
         ((marks) (app ,#'base:make-hash))
         (() (,#'base:begin (signature (:-internal ids (Mutable-HashTable String Symbol))) (app ,#'base:values)))
         ((ids) (app ,#'base:make-hash))
-        ((final-margin final-endnote) ,fold))
-       ,(each-item pending 'final-part closed))))
+        (() (,#'base:begin (signature (:-internal pending (Mutable-HashTable (List Natural String Natural) Boolean)))
+                           (app ,#'base:values)))
+        ((pending) (app ,#'base:make-hash))
+        ((final-margin final-endnote final-parallel) ,fold))
+       (app (local check-record) (app ,#'unsafe-fx= (app ,#'base:hash-count pending) (literal 0)))
+       ,(each-item channels 'final-part closed))))
 
 (define model-path "engines/racket/model.rkt")
 
