@@ -1867,6 +1867,41 @@ fn wire_document_honors_custom_illustration_weights_and_refuses_an_oversize_item
 }
 
 #[test]
+fn wire_document_reports_the_first_oversize_illustration_before_paged_block_refusals()
+-> io::Result<()> {
+    let mut split = wrap_paragraph(2);
+    split["text"]["constructs"] = json!([{"kind":"formula","range":[0,6]}]);
+    split["text"]["breaks"][0]["kind"] = json!("mandatory");
+    let mut title = heading_block(2, false);
+    title["column_span"] = json!(2);
+    let picture = |id, inline, block| json!({"id":id,"anchor":{"block_id":"p","offset":0},"size":{"inline":inline,"block":block}});
+    let fits = picture("fits", 32, 92);
+    let wide = picture("wide", 33, 92);
+    let deep = picture("deep", 32, 93);
+    let refused = |id| json!({"refusal":{"block_id":id,"code":"layout.illustration-does-not-fit","range":[0,0]}});
+    let mut request = page_request("horizontal-tb", [8, 4, 8, 1], [4, 0]);
+    request["blocks"] = json!([split]);
+    request["illustrations"] = json!([fits]);
+    assert_eq!(
+        document_body("fits", &request)?,
+        json!({"refusal":{"block_id":"p","code":"input.break-inside-construct","range":[3,3]}})
+    );
+    request["illustrations"] = json!([fits, wide, deep]);
+    assert_eq!(document_body("wide", &request)?, refused("wide"));
+    request["writing_mode"] = json!("vertical-rl");
+    request["illustrations"] = json!([fits, deep, wide]);
+    assert_eq!(document_body("deep", &request)?, refused("deep"));
+    request["blocks"] = json!([title, one_cell("p")]);
+    assert_eq!(document_body("span", &request)?, refused("deep"));
+    request["blocks"][1]["text"]["tab_stops"] = json!([{"position":32,"alignment":"end"}]);
+    check_diagnostic(
+        "invalid-before-illustration",
+        &document_message("invalid", "request", &request).to_string(),
+        "input.tab-stop-outside-line: tab stops must be inside the line extent",
+    )
+}
+
+#[test]
 fn wire_document_tables_match_the_four_pages_of_figure_300() {
     let mut request = page_request("vertical-rl", [8, 4, 4, 1], [0, 0]);
     request["blocks"] = Value::Array((0..45).map(|i| one_cell(&format!("p{i}"))).collect());
