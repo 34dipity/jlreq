@@ -502,9 +502,87 @@ documentMeasure (explain,field) (document,mode)
     measureArm _ _ = Left "unexpected page and line extent patterns"
 documentMeasure _ _ _ = Left "missing document measure"
 
+-- | The first unsuitable picture is selected before the recursive paragraph check.
+picturePriority :: HsGroup GhcRn -> Either String ()
+picturePriority group = do
+  (args,body) <- functionBodyNamed group "Protocol.paginatedResponse" 7
+  case (args,stripExpression (unLoc body)) of
+    ([_,grid,_,blocks,pictures,_,_],HsLet _ local result)
+      | HsValBinds _ (XValBindsLR (NValBinds groups [])) <- local
+      , [next] <- [unLoc name | (Recursive,values) <- groups,L _ FunBind {fun_id=name} <- values,
+                    occurrence (unLoc name) == "validate"] -> do
+        let field key = protocolTerm key [variable grid]
+            minus = numberTerm "-" [field "columnLines",Decimal "1"]
+            capacity = pagePlus (numberTerm "*" [minus,field "lineStep"]) (field "pageEm")
+            picture key f = do
+              (name,params,expression) <- documentHelper local key
+              case params of
+                [param] -> expectRead key expression (f (variable param)) >> pure name
+                _ -> Left "missing illustration parameter"
+        size <- picture "oversized" $ \pic ->
+          let exceeds axis limit = comparisonTerm ">" [modelTerm axis [protocolTerm "plateSize" [pic]],limit]
+          in comparisonTerm "||" [exceeds "sizeInline" (field "pageMeasure"),exceeds "sizeBlock" capacity]
+        titles <- pictureTitles local (variable blocks)
+        invalid <- picture "invalid" $ \pic ->
+          let wrapped = notePresent (protocolTerm "wrapSpec" [pic])
+              target = noteSet "member" [protocolTerm "plateTarget" [pic],titles]
+          in comparisonTerm "||" [Bound size [pic],pageBoth wrapped target]
+        failure <- pictureFailure local (variable pictures) (variable invalid)
+        let test = Primitive "GHC.Internal.Data.Foldable.any" [variable invalid,variable pictures]
+        expectRead "illustration priority" result (Branch test failure (Bound next [variable blocks]))
+    _ -> Left "unexpected pagination arguments"
+
+-- | Resolve the exact paragraph and role used to build the set of non-body identifiers.
+pictureTitles :: HsLocalBinds GhcRn -> ReadTerm -> Either String ReadTerm
+pictureTitles local blocks = do
+  (name,args,body) <- documentHelper local "titles"
+  case (args,applicationView (unLoc body)) of
+    ([],Just (make,[keys]))
+      | qualified make == "Data.Set.Internal.fromList"
+      , HsDo _ ListComp statements <- stripExpression (unLoc keys)
+      , [BindStmt _ (L _ (TuplePat _ [key,role,L _ WildPat {}] Boxed)) input,
+         BodyStmt _ test _ _,LastStmt _ output _ _] <- map unLoc (unLoc statements) -> do
+          titleKey <- pageVariable key
+          kind <- pageVariable role
+          expectRead "page blocks" input blocks
+          expectRead "title role" test (comparisonTerm "/=" [kind,recordedName "BodyText"])
+          expectRead "title key" output titleKey
+          pure (variable name)
+    _ -> Left "unexpected heading identifiers"
+
+-- | Read the local refusal constructor and the head of the filtered array.
+pictureFailure :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> Either String ReadTerm
+pictureFailure local pictures invalid = do
+  (refuse,args,reply) <- documentHelper local "refused"
+  case args of
+    [key,code,offset] -> do
+      let string item = protocolTerm "StringValue" [variable item]
+          content = replyObject [("block_id",string key),("code",string code),
+                                 ("range",protocolTerm "rangeJson" [variable offset])]
+      expectRead "page refusal" reply (Primitive "GHC.Internal.Data.Either.Right" [replyObject [("refusal",content)]])
+    _ -> Left "unexpected refusal fields"
+  (badPicture,parameters,body) <- documentHelper local "failed"
+  unless (null parameters) (Left "unexpected illustration fallback parameters")
+  arms <- envelopeCase (Primitive "GHC.Internal.List.filter" [invalid,pictures]) body
+  case arms of
+    [(headPat,answer),(empty,missing)] | emptyListPattern empty -> do
+      (item,ignored) <- consPattern headPat
+      case unLoc ignored of
+        WildPat {} -> pure ()
+        _ -> Left "unexpected illustration tail"
+      entry <- pageVariable item
+      response <- unguarded answer
+      fallback <- unguarded missing
+      let range = modelTerm "Range" [Decimal "0",Decimal "0"]
+      expectRead "illustration refusal" response
+        (Bound refuse [protocolTerm "plateId" [entry],Message "layout.illustration-does-not-fit",range])
+      expectRead "missing illustration" fallback (Primitive "GHC.Internal.Data.Either.Left" [Message "missing illustration"])
+      pure (variable badPicture)
+    _ -> Left "unexpected illustration branches"
 -- | Check the ordered request fields and pass the selected measure to each block.
 documentInputs :: HsGroup GhcRn -> Either String ()
 documentInputs group = do
+  picturePriority group
   (args,helperName,steps,body) <- case [unLoc ms | (name,MG _ ms) <- functions group, qualified name == "Protocol.documentResponse"] of
     [[L _ Match {m_pats=patterns,m_grhss=rhs}]]
       | HsValBinds _ (XValBindsLR (NValBinds [(Recursive, [L _ FunBind {fun_id=helper,fun_matches=MG _ clauses}])] [])) <- grhssLocalBinds rhs

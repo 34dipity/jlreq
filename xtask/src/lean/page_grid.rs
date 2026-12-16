@@ -69,6 +69,13 @@ fn page_modules(tree: &Tree) -> Result<(), Error> {
     Ok(())
 }
 
+/// The page plan and the protocol use the same Rust decisions for illustration placement and refusal.
+pub(super) fn check_pagination(tree: &Tree) -> Result<(), Error> {
+    primitives(required(tree, DOCUMENT)?, PAGE_RESPONSE)?;
+    primitives(required(tree, DOCUMENT)?, NOTE_ROWS)?;
+    primitives(required(tree, FIGURE)?, ILLUSTRATION)
+}
+
 pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     if !tree.paths.contains(ROOT) && !tree.paths.contains(MODEL) {
         return Ok(());
@@ -77,8 +84,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, GRID)?, GEOMETRY)?;
     primitives(required(tree, CURSOR)?, HEADING)?;
     primitives(required(tree, PLAN)?, HEADING_PLAN)?;
-    primitives(required(tree, DOCUMENT)?, PAGE_RESPONSE)?;
-    primitives(required(tree, DOCUMENT)?, NOTE_ROWS)?;
+    check_pagination(tree)?;
     primitives(required(tree, DOCUMENT)?, TABLE_ROW)?;
     primitives(required(tree, PLAN)?, LINE_PLAN)?;
     primitives(required(tree, PLAN)?, BREAK_COST)?;
@@ -89,7 +95,6 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     )?;
     primitives(required(tree, PLAN)?, BLANK_LINES)?;
     primitives(required(tree, FOOTNOTES)?, NOTES)?;
-    primitives(required(tree, FIGURE)?, ILLUSTRATION)?;
     primitives(required(tree, TABLE)?, TABLE_FLOW)?;
     primitives(required(tree, ELEMENTS)?, COLUMN)?;
     primitives(required(tree, RESERVATIONS)?, RESERVE_NOTES)?;
@@ -7134,8 +7139,19 @@ fn text_response(
 "#;
 
 const PAGE_RESPONSE: &str = r#"
+fn first_oversize_illustration<'a>(grid: PageGrid, figures: &[FigureInput<'a>]) -> Option<&'a str> {
+    figures.iter().find_map(|(anchor, item, _)| {
+        item.position(grid, grid.size().block())
+            .is_none()
+            .then_some(anchor.id)
+    })
+}
+
 pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
     let (grid, _, minima) = input.grid.ok_or("missing page grid")?;
+    if let Some(id) = first_oversize_illustration(grid, &input.figures) {
+        return Ok(refusal(id, "layout.illustration-does-not-fit", 0..0));
+    }
     let mut plan = jlreq_core::PagePlan::new(grid).with_minima(minima.0, minima.1);
     let mut paragraphs = Vec::new();
     let mut indexes = BTreeMap::new();
@@ -7159,9 +7175,6 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         paragraphs.push(parts);
     }
     for (anchor, item, wrap) in &input.figures {
-        if item.position(grid, grid.size().block()).is_none() {
-            return Ok(refusal(anchor.id, "layout.illustration-does-not-fit", 0..0));
-        }
         let index = indexes
             .get(anchor.target)
             .ok_or("missing illustration source")?;

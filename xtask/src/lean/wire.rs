@@ -24,6 +24,7 @@ const REFERENCES: &str = "proofs/lean/Jlreq/Wire/References.lean";
 const PREFLIGHT: &str = "proofs/lean/Jlreq/Wire/Preflight.lean";
 const CONTINUOUS: &str = "proofs/lean/Jlreq/Wire/Continuous.lean";
 const LAYOUT_ROWS: &str = "proofs/lean/Jlreq/Wire/LayoutRows.lean";
+const ILLUSTRATION_PRIORITY: &str = "proofs/lean/Jlreq/Wire/IllustrationPriority.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -105,6 +106,21 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
         ("envelope_priority", "request_header"),
         ("accepted_header", "request_header"),
         ("failure_index", "request_header"),
+    ]
+}
+
+const fn pagination_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("picture_target", "paginate"),
+        ("picture_depth", "first_oversize_illustration"),
+        ("picture_flag", "first_oversize_illustration"),
+        ("picture_scan", "first_oversize_illustration"),
+        ("first_picture", "first_oversize_illustration"),
+        ("picture_refusal", "refusal"),
+        ("picture_choice", "paginate"),
+        ("illustration_calls", "run_stream"),
+        ("illustration_run", "run_stream"),
+        ("illustration_pairs", "run_stream"),
     ]
 }
 
@@ -599,6 +615,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(refusal_bindings())
         .chain(attachment_bindings())
         .chain(layout_bindings())
+        .chain(pagination_bindings())
         .chain(measured_bindings())
         .chain(request_bindings())
     {
@@ -8868,6 +8885,105 @@ fn paragraph_output(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, LAYOUT_ROWS, "Wire")?.check(OUTPUT_FIELDS)
 }
 
+const PICTURE_ORDER: &str = r#"def pictureBlocked (reader : SavedReader) (blocks : List PreparedBlock) (name : String) : Bool :=
+  blocks.any fun b => b.id == name &&
+    match reader with
+    | .haskell | .ocaml => match b.role with | .body => false | _ => true
+    | .racket => requiresHeadingPage b.role
+    | .rust | .spec => false
+
+def pictureDepth (reader : SavedReader) (em gap lines : Nat) : Nat :=
+  match reader with
+  | .rust | .spec => em * lines + gap * (lines - 1)
+  | .haskell | .ocaml | .racket => (((lines : Int) - 1) * (em + (gap : Int)) + em).toNat
+
+def pictureFlag (reader : SavedReader) (blocks : List PreparedBlock)
+    (width depth : Nat) (p : PreparedPicture) : Bool :=
+  match reader with
+  | .rust => if p.depth > depth ∨ p.inline > width then true else !(decide (p.depth ≤ depth))
+  | .haskell | .ocaml | .racket =>
+    decide (p.inline > width) || decide (p.depth > depth) ||
+      (p.wrap.isSome && pictureBlocked reader blocks p.mark.target)
+  | .spec => decide (p.inline > width ∨ p.depth > depth)
+
+def touchingPicture : PreparedPicture :=
+  ⟨⟨"fit","p",3⟩,32,92,(2,1),some ⟨"inline-start",4,1⟩⟩
+
+def pictureScan (reader : SavedReader) (flag : PreparedPicture → Bool)
+    (pictures : List PreparedPicture) : Except String (Option String) :=
+  match reader with
+  | .rust => .ok (pictures.findSome? fun p => if flag p then some p.mark.id else none)
+  | .haskell =>
+    if pictures.any flag then
+      match pictures.filter flag with
+      | p :: _ => .ok (some p.mark.id)
+      | [] => .error "missing illustration"
+    else .ok none
+  | .ocaml | .racket | .spec => .ok ((pictures.find? flag).map (·.mark.id))
+
+def boundaryPictures : List PreparedPicture :=
+  [touchingPicture,⟨⟨"wide","p",0⟩,33,92,(2,1),none⟩,⟨⟨"deep","p",3⟩,32,93,(2,1),none⟩]
+
+def firstPicture (reader : SavedReader) (blocks : List PreparedBlock) (width em gap lines : Nat)
+    (pictures : List PreparedPicture) : Except String (Option String) :=
+  pictureScan reader (pictureFlag reader blocks width (pictureDepth reader em gap lines)) pictures
+
+def boundaryAssets : Attachments := ⟨[],boundaryPictures,[]⟩
+
+def pictureRefusal (reader : SavedReader) (name : String) : JsonDatum :=
+  let bounds := match reader with
+    | .haskell => rangeReply (0,0)
+    | .rust | .ocaml | .racket | .spec => JsonDatum.array [.number 0,.number 0]
+  .object [("refusal".toList,.object [(blockIdField.toList,.text name.toList),
+    ("code".toList,.text "layout.illustration-does-not-fit".toList),("range".toList,bounds)])]
+
+def pictureChoice (reader : SavedReader) (blocks : List PreparedBlock)
+    (pictures : List PreparedPicture) (issue : Except String (Option String)) : Except String (Option String) :=
+  match reader,blocks,issue with
+  | .ocaml,[],.ok none | .racket,[],.ok none =>
+    match pictures with
+    | [] => .error "missing illustration"
+    | p :: _ => .ok (some p.mark.id)
+  | _,_,_ => issue
+
+def pageViolation (width : Nat) (body : JsonDatum) (assets : Attachments) : Option PreparedPicture :=
+  let page := noteField "page" body
+  let em := noteNumber "em" page
+  let gap := noteNumber "line_gap" page
+  let lines := noteNumber "lines_per_column" page
+  assets.pictures.find? fun p => decide (p.inline > width ∨ p.depth > em * lines + gap * (lines - 1))
+
+def fittingDomain (rows : ClassRows) (width : Char → Option Char) (geometry : GridSize)
+    (columns : Fin 2147483648) (points : List (Option Nat)) (assets : Attachments) (line : Nat)
+    (input : BlockRequest) : Prop :=
+  layoutDomain rows width (.paginated geometry columns) points assets line input ∧
+  match input with
+  | .paragraph _ => False
+  | .document body frame blocks =>
+    frame.grid = .page geometry columns ∧ blocks ≠ [] ∧ pageViolation geometry.2.2 body assets = none
+
+def illustrationAnswer (reader : SavedReader) (next : LayoutContent) : LayoutContent :=
+  fun route points assets styles line id input =>
+    match route,input with
+    | .paginated geometry _,.document body _ blocks =>
+      let page := noteField "page" body
+      let issue := firstPicture reader blocks geometry.2.2 (noteNumber "em" page)
+        (noteNumber "line_gap" page) (noteNumber "lines_per_column" page) assets.pictures
+      match pictureChoice reader blocks assets.pictures issue with
+      | .error message => .inl message
+      | .ok (some key) => .inr (documentRecord reader id (pictureRefusal reader key))
+      | .ok none => next route points assets styles line id input
+    | _,_ => next route points assets styles line id input
+
+def illustrationRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (engine : ParagraphEngine) (pages : LayoutContent) : List (List UInt8) → Transcript :=
+  paragraphRun reader rows width ideograph engine (illustrationAnswer reader pages)"#;
+
+fn illustration_priority(tree: &Tree) -> Result<(), Error> {
+    super::page_grid::check_pagination(tree)?;
+    Definitions::read(tree, ILLUSTRATION_PRIORITY, "Wire")?.check(PICTURE_ORDER)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -8908,7 +9024,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     document_references(tree, production)?;
     document_dispatch(tree)?;
     continuous_layout(tree)?;
-    paragraph_output(tree)
+    paragraph_output(tree)?;
+    illustration_priority(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

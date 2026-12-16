@@ -118,6 +118,12 @@
          [(list head label)
           (unless (and (builtin? head #'base:quote-syntax) (eq? (syntax-e label) 'srcloc)) (reject pattern))]
          [_ (reject pattern)])]
+      [(list 'page-closure (? exact-nonnegative-integer? arity))
+       (match (nodes actual)
+         [(list head params _)
+          (visit head #'base:#%plain-lambda)
+          (visit params (build-list arity (lambda ([i : Natural]) (gensym 'argument))))]
+         [_ (reject 'page-closure)])]
       [(list 'signature type)
        (match (nodes actual)
          [(list head declaration scope)
@@ -3147,6 +3153,66 @@
               ((copy) (,#'base:if grid ,(field 'grid 12) (literal #f))))
              (,#'base:if ,label (app (local label-pages) grid copy result) result))))))
 
+;;; Only the page continuation can evaluate the deferred helpers.
+;;; The figure pass reads the original array before the first paragraph can be prepared.
+(: illustration-priority (-> Node Void))
+(define (illustration-priority root)
+  (define (defer [name : Symbol] [type : Any] [arity : Natural])
+    `((() (,#'base:begin (signature (:-internal ,name ,type)) (app ,#'base:values)))
+      ((,name) (page-closure ,arity))))
+  (define helpers
+    `(,@(defer 'plates '(page-cut (Listof page-row) -> (Listof page-row)) 2)
+      ,@(defer 'graphic '(Integer (Pairof picture Integer) -> page-row) 2)
+      ((tables) ,(note-member 'doc 4))
+      ,@(defer 'invalid-table? '(measured-table -> Boolean) 1)
+      ,@(defer 'refuse-table '(measured-table -> JsonObject) 1)))
+  (define continuation
+    `(,@(defer 'body-rows '(measured-block paginated -> (Listof page-row)) 2)
+      ,@(defer 'at '(page-cut -> Integer) 1)
+      ,@(defer 'finish '((Option Integer) Integer Boolean (Listof page-row) -> (Listof page-row)) 4)
+      ,@(defer 'assemble '((Listof paginated) -> (Listof page-row)) 1)
+      ,@(defer 'reported '(measured-block paginated -> (Listof Json)) 2)))
+  (define prepare
+    `(,#'base:let-values ()
+       (,#'base:letrec-values ,continuation
+         (app (,#'base:letrec-values (((prepare) (page-closure 2))) prepare) blocks (literal ())))))
+  (define fallback (conjunction `(app ,#'base:pair? pictures) `(app ,#'unsafe-car pictures)))
+  (define first
+    (disjunction 'invalid (disjunction fallback '(app (local fail) (literal "missing illustration")))))
+  (define refuse-picture
+    `(,#'base:let-values ()
+       (app ,#'base:hasheq (literal refusal)
+            (app ,#'base:hasheq (literal block_id) (app ,#'unsafe-struct-ref ,first (literal 0))
+                 (literal code) (literal "layout.illustration-does-not-fit")
+                 (literal range) (app ,#'base:list (literal 0) (literal 0))))))
+  (define ready (conjunction `(app ,#'base:not invalid) `(app ,#'base:pair? blocks)))
+  (define branch `(,#'base:letrec-values ,helpers (,#'base:if ,ready ,prepare ,refuse-picture)))
+  (define add
+    `(,#'base:let-values (((key value) (,#'base:let-values () (app ,#'base:values ,(note-member 'block 0) (literal #t)))))
+       (app ,#'base:hash-set table key value)))
+  (define titles
+    (fold-items 'blocks 'block '(table) (list `(app ,#'base:make-immutable-hash ,#'base:null))
+                add #:when (note-member 'block 2)))
+  (define (too-big [index : Natural] [limit : Symbol])
+    `(app ,#'base:> (app ,#'unsafe-struct-ref ,(note-member 'pic 3) (literal ,index)) ,limit))
+  (define at-heading
+    (conjunction (note-member 'pic 6) `(app ,#'base:hash-has-key? titles ,(note-member 'pic 1))))
+  (define invalid (disjunction (too-big 0 'width) (disjunction (too-big 1 'depth) at-heading)))
+  (define depth `(app ,#'base:+ (app ,#'base:* (app ,#'base:sub1 ,(note-member 'grid 5)) step) em))
+  (define shared `(,#'base:#%plain-lambda (row) (app (external ,model-path inline-title?) ,(note-member 'row 2))))
+  (define bindings
+    `(((blocks) ,(note-member 'doc 1))
+      ((shared?) (app ,#'base:ormap ,shared blocks))
+      ((ends?) (app ,#'base:ormap (external ,model-path measured-block-note) blocks))
+      ((step) ,(note-member 'grid 7)) ((width) ,(note-member 'grid 2)) ((em) ,(note-member 'grid 4))
+      ((depth) ,depth) ((titles) ,titles)
+      ((invalid) (app ,#'base:findf (,#'base:#%plain-lambda (pic) ,invalid) pictures))))
+  (define body
+    (for/fold ([tail : Any branch]) ([binding (in-list (reverse bindings))])
+      `(,#'base:let-values (,binding) ,tail)))
+  (check root protocol-path (cdr (definition root 'paginated-answer))
+         `(,#'base:#%plain-lambda (doc grid geometry pictures) ,body)))
+
 ;;; The version branch passes the original identifier, request body and line number to the document reader.
 (: document-dispatch (-> Node Node Node Void))
 (define (document-dispatch root document? wire?)
@@ -3154,6 +3220,7 @@
   (continuous-layout root)
   (reply-fields root)
   (paragraph-output root)
+  (illustration-priority root)
   (define resolve
     `(,#'base:#%plain-lambda (style) (app ,#'base:void (app (external "engines/racket/style.rkt" resolve-style) style))))
   (define read

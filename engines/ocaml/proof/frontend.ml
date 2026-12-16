@@ -4231,6 +4231,63 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           read ctx local (Let ("response",Cases (plan,[paged;single]),output)) dispatch
       | _ -> refuse "reader layout helpers differ"
 
+    (** The illustration check must select the first unsuitable item before the block loop starts. *)
+    let picture_priority ctx info env definitions =
+      let labels = ["grid";"geometry";"paragraphs";"pictures";"footnotes";"tables"] in
+      let inputs,body = function_parts (named_binding definitions "paginated_response") in
+      check (List.length inputs = List.length labels);
+      let scope = List.combine labels inputs @ env in
+      let key = Name "key" and code = Name "code" and range = Name "range" in
+      let str x = Tag ("String",[x]) in
+      let obj xs = Tag ("Object",[entries (List.map (fun (k,v) -> Pair (Text k,v)) xs) empty]) in
+      let record = obj ["block_id",str key;"code",str code;"range",Local ("json_of_range",[range])] in
+      let answer = Closure ([key;code;range],obj ["refusal",record]) in
+      let field kind source label = Project (type_path info kind,label,Name source) in
+      let grid = field "page_grid" "grid" and pic = field "picture" "pic" in
+      let length name = Project (model_path "size",name,pic "dimensions") in
+      let gaps = binary "*" (binary "-" (grid "capacity") (Number 1)) (grid "line_step") in
+      let wide = binary ">" (length "inline") (grid "measure") in
+      let deep = binary ">" (length "block") (plus gaps (grid "em")) in
+      let item = Name "pic" and acc = Name "acc" and group = Name "group" in
+      let large = Closure ([item],binary "||" wide deep) in
+      let update = Closure ([Name "old"],some (Tag ("::",[item;Default_value (Name "old",empty)]))) in
+      let bind key args = Set_call ("By_id",key,args) in
+      let fold fn input = Standard (["List";"fold_left"],[fn;Set_member ("By_id","empty");input]) in
+      let pictures = Name "pictures" and paragraphs = Name "paragraphs" in
+      let index = Closure ([acc;item],bind "update" [pic "paragraph_id";update;acc]) in
+      let plates = fold index (Standard (["List";"rev"],[pictures])) in
+      let present x = Standard (["Option";"is_some"],[x]) in
+      let insert = choose (present group) (bind "add" [key;unit;acc]) acc in
+      let heading = Closure ([acc;Tuple [key;Tuple [group;Any;Any]]],insert) in
+      let titles = fold heading paragraphs in
+      let exclude = both (present (pic "wrap")) (bind "mem" [pic "paragraph_id";Name "headings"]) in
+      let predicate = Closure ([item],binary "||" (Local ("oversized",[item])) exclude) in
+      let invalid = Standard (["List";"find_opt"],[predicate;pictures]) in
+      let assign (env,expr) field = document_bindings ctx env [field] expr in
+      let helper count name (env,expr) = match expr.exp_desc with
+        | Texp_let (Recursive,[fn],rest) ->
+            (match fn.vb_expr.exp_desc with
+             | Texp_function (parameters,Tfunction_cases {partial=Total;_}) when List.length parameters = count ->
+                 (name,variable fn.vb_pat) :: env,rest
+             | _ -> refuse "reader page helper differs")
+        | _ -> refuse "reader page binding differs" in
+      let prefix = List.fold_left assign (scope,body) ["refuse",answer;"oversized",large;"plates",plates] in
+      let middle = assign (helper 1 "prepare" prefix) ("headings",titles) in
+      let env,dispatch = assign (helper 2 "register" middle) ("invalid",invalid) in
+      let reject = Local ("refuse",[pic "picture_id";Text "layout.illustration-does-not-fit";Pair (Number 0,Number 0)]) in
+      let missing = Cases (pictures,[case (Tag ("::",[item;Any])) reject;case empty (Failure_text "missing illustration")]) in
+      match dispatch.exp_desc with
+      | Texp_match (guard,[proceed;overflow;absent],[],Total) ->
+          read ctx env (Pair (Name "invalid",paragraphs)) guard;
+          check (Option.is_none proceed.c_guard);
+          let ready = case_env ctx env (Tuple [none;Tag ("::",[Any;Any])]) proceed in
+          (match proceed.c_rhs.exp_desc with
+           | Texp_match (source,[_;_],[],Total) -> read ctx ready (Local ("prepare",[empty;paragraphs])) source
+           | _ -> refuse "reader page preparation differs");
+          read_case ctx env (case (Tuple [some item;Any]) reject) overflow;
+          read_case ctx env (case (Tuple [none;Any]) missing) absent
+      | _ -> refuse "reader illustration refusal differs"
+
     (** Resolve each binding before reading the next field, including both measure alternatives. *)
     let document_inputs ctx info definitions =
       let names = ["fail";"document_protocol";"document_response";"measured_fields";"closed";"required";"measured_field";
@@ -4248,6 +4305,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
                     "json_of_diagnostic";"compose_paragraph";"json_of_range";"break_inside_construct"] in
       let env = bindings_for definitions layout @ reference_reader ctx info definitions env in
       block_validation ctx env definitions;
+      picture_priority ctx info env definitions;
       let pictures = paged_array "illustrations" "read_picture" "line %d: an illustration requires a page" "invalid illustration" in
       let tables = paged_array "tables" "read_table" "line %d: a table requires a page" "invalid table" in
       let number = Name "number" and body = Name "body" and mode = Name "mode" in

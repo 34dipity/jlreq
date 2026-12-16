@@ -8793,6 +8793,126 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.picture_target"
+module = "Jlreq.Wire.IllustrationPriority"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (mark : AttachmentMark) (unique : (blocks.map (·.id)).Nodup) (found : markPair mark ∈ bodyIndex blocks) : pictureBlocked reader blocks mark.target = false"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (mark : Jlreq.Wire.AttachmentMark) (unique : @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) blocks)) (found : @Membership.mem.{0, 0} (Prod.{0, 0} String Nat) (List.{0} (Prod.{0, 0} String Nat)) (@List.instMembership.{0} (Prod.{0, 0} String Nat)) (Jlreq.Wire.bodyIndex blocks) (Jlreq.Wire.markPair mark)), @Eq.{1} Bool (Jlreq.Wire.pictureBlocked reader blocks (Jlreq.Wire.AttachmentMark.target mark)) Bool.false"
+model = "Jlreq.Wire.pictureBlocked"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.picture_target_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.picture_depth"
+module = "Jlreq.Wire.IllustrationPriority"
+statement = "(reader : SavedReader) (em gap lines : Nat) : pictureDepth reader em gap lines = em * lines + gap * (lines - 1)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (em gap lines : Nat), @Eq.{1} Nat (Jlreq.Wire.pictureDepth reader em gap lines) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) em lines) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) gap (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) lines (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))))"
+model = "Jlreq.Wire.pictureDepth"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.picture_depth_witness"
+rust = "first_oversize_illustration"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.picture_flag"
+module = "Jlreq.Wire.IllustrationPriority"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (width depth : Nat) (p : PreparedPicture) (unique : (blocks.map (·.id)).Nodup) (found : markPair p.mark ∈ bodyIndex blocks) : pictureFlag reader blocks width depth p = decide (p.inline > width ∨ p.depth > depth)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (width depth : Nat) (p : Jlreq.Wire.PreparedPicture) (unique : @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) blocks)) (found : @Membership.mem.{0, 0} (Prod.{0, 0} String Nat) (List.{0} (Prod.{0, 0} String Nat)) (@List.instMembership.{0} (Prod.{0, 0} String Nat)) (Jlreq.Wire.bodyIndex blocks) (Jlreq.Wire.markPair (Jlreq.Wire.PreparedPicture.mark p))), @Eq.{1} Bool (Jlreq.Wire.pictureFlag reader blocks width depth p) (@Decidable.decide (Or (@GT.gt.{0} Nat instLTNat (Jlreq.Wire.PreparedPicture.inline p) width) (@GT.gt.{0} Nat instLTNat (Jlreq.Wire.PreparedPicture.depth p) depth)) (@instDecidableOr (@GT.gt.{0} Nat instLTNat (Jlreq.Wire.PreparedPicture.inline p) width) (@GT.gt.{0} Nat instLTNat (Jlreq.Wire.PreparedPicture.depth p) depth) (Nat.decLt width (Jlreq.Wire.PreparedPicture.inline p)) (Nat.decLt depth (Jlreq.Wire.PreparedPicture.depth p))))"
+model = "Jlreq.Wire.pictureFlag"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.picture_flag_witness"
+rust = "first_oversize_illustration"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.picture_scan"
+module = "Jlreq.Wire.IllustrationPriority"
+statement = "(reader : SavedReader) (flag : PreparedPicture → Bool) (pictures : List PreparedPicture) : pictureScan reader flag pictures = .ok ((pictures.find? flag).map (·.mark.id))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (flag : Jlreq.Wire.PreparedPicture → Bool) (pictures : List.{0} Jlreq.Wire.PreparedPicture), @Eq.{1} (Except.{0, 0} String (Option.{0} String)) (Jlreq.Wire.pictureScan reader flag pictures) (@Except.ok.{0, 0} String (Option.{0} String) (@Option.map.{0, 0} Jlreq.Wire.PreparedPicture String (fun (x : Jlreq.Wire.PreparedPicture) => Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedPicture.mark x)) (@List.find?.{0} Jlreq.Wire.PreparedPicture flag pictures)))"
+model = "Jlreq.Wire.pictureScan"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.picture_scan_witness"
+rust = "first_oversize_illustration"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.first_picture"
+module = "Jlreq.Wire.IllustrationPriority"
+statement = "(reader : SavedReader) (line : Nat) (frame : DocumentFrame) (blocks : List PreparedBlock) (assets : Attachments) (width em gap lines : Nat) (valid : resolvedReferences line frame blocks assets) : firstPicture reader blocks width em gap lines assets.pictures = .ok ((assets.pictures.find? fun p => decide (p.inline > width ∨ p.depth > em * lines + gap * (lines - 1))).map (·.mark.id))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (line : Nat) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (assets : Jlreq.Wire.Attachments) (width em gap lines : Nat) (valid : Jlreq.Wire.resolvedReferences line frame blocks assets), @Eq.{1} (Except.{0, 0} String (Option.{0} String)) (Jlreq.Wire.firstPicture reader blocks width em gap lines (Jlreq.Wire.Attachments.pictures assets)) (@Except.ok.{0, 0} String (Option.{0} String) (@Option.map.{0, 0} Jlreq.Wire.PreparedPicture String (fun (x : Jlreq.Wire.PreparedPicture) => Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedPicture.mark x)) (@List.find?.{0} Jlreq.Wire.PreparedPicture (fun (p : Jlreq.Wire.PreparedPicture) => @Decidable.decide (Or (@GT.gt.{0} Nat instLTNat (Jlreq.Wire.PreparedPicture.inline p) width) (@GT.gt.{0} Nat instLTNat (Jlreq.Wire.PreparedPicture.depth p) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) em lines) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) gap (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) lines (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))))))) (@instDecidableOr (@GT.gt.{0} Nat instLTNat (Jlreq.Wire.PreparedPicture.inline p) width) (@GT.gt.{0} Nat instLTNat (Jlreq.Wire.PreparedPicture.depth p) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) em lines) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) gap (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) lines (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))))) (Nat.decLt width (Jlreq.Wire.PreparedPicture.inline p)) (Nat.decLt (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) em lines) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) gap (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) lines (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))))) (Jlreq.Wire.PreparedPicture.depth p)))) (Jlreq.Wire.Attachments.pictures assets))))"
+model = "Jlreq.Wire.firstPicture"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.first_picture_witness"
+rust = "first_oversize_illustration"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.picture_refusal"
+module = "Jlreq.Wire.IllustrationPriority"
+statement = "(reader : SavedReader) (id name : String) : documentRecord reader id (pictureRefusal reader name) = documentRecord .spec id (pictureRefusal .spec name)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (id name : String), @Eq.{1} String (Jlreq.Wire.documentRecord reader id (Jlreq.Wire.pictureRefusal reader name)) (Jlreq.Wire.documentRecord Jlreq.Wire.SavedReader.spec id (Jlreq.Wire.pictureRefusal Jlreq.Wire.SavedReader.spec name))"
+model = "Jlreq.Wire.pictureRefusal"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.picture_refusal_witness"
+rust = "refusal"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.picture_choice"
+module = "Jlreq.Wire.IllustrationPriority"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (pictures : List PreparedPicture) (issue : Except String (Option String)) (body : blocks ≠ []) : pictureChoice reader blocks pictures issue = issue"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (pictures : List.{0} Jlreq.Wire.PreparedPicture) (issue : Except.{0, 0} String (Option.{0} String)) (body : @Ne.{1} (List.{0} Jlreq.Wire.PreparedBlock) blocks (@List.nil.{0} Jlreq.Wire.PreparedBlock)), @Eq.{1} (Except.{0, 0} String (Option.{0} String)) (Jlreq.Wire.pictureChoice reader blocks pictures issue) issue"
+model = "Jlreq.Wire.pictureChoice"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.picture_choice_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.illustration_calls"
+module = "Jlreq.Wire.IllustrationPriority"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (first second : ParagraphEngine) (agree : ∀ value, compositionDomain rows width value → first value = second value) (left right : LayoutContent) (pages : ∀ geometry columns points assets line id request, fittingDomain rows width geometry columns points assets line request → left (.paginated geometry columns) points assets (blockStyles .spec request) line id request = right (.paginated geometry columns) points assets (blockStyles .spec request) line id request) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : illustrationRun reader rows width ideograph first left chunks = illustrationRun .spec rows width (fun _ => false) second right parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (first second : Jlreq.Wire.ParagraphEngine) (agree : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.compositionDomain rows width value → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (first value) (second value)) (left right : Jlreq.Wire.LayoutContent) (pages : ∀ (geometry : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (request : Jlreq.Wire.BlockRequest), Jlreq.Wire.fittingDomain rows width geometry columns points assets line request → @Eq.{1} (Sum.{0, 0} String String) (left (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request) (right (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.illustrationRun reader rows width ideograph first left chunks) (Jlreq.Wire.illustrationRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) second right parts)"
+model = "Jlreq.Wire.illustrationRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.illustration_calls_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.illustration_run"
+module = "Jlreq.Wire.IllustrationPriority"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (compose : ParagraphEngine) (next : LayoutContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : illustrationRun reader rows width ideograph compose next chunks = illustrationRun .spec rows width (fun _ => false) compose next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (compose : Jlreq.Wire.ParagraphEngine) (next : Jlreq.Wire.LayoutContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.illustrationRun reader rows width ideograph compose next chunks) (Jlreq.Wire.illustrationRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) compose next parts)"
+model = "Jlreq.Wire.illustrationRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.illustration_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.illustration_pairs"
+module = "Jlreq.Wire.IllustrationPriority"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (compose : ParagraphEngine) (next : LayoutContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (illustrationRun .rust rows width ideograph compose next r) (illustrationRun .haskell rows width ideograph compose next h) (illustrationRun .ocaml rows width ideograph compose next o) (illustrationRun .racket rows width ideograph compose next k)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (compose : Jlreq.Wire.ParagraphEngine) (next : Jlreq.Wire.LayoutContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.illustrationRun Jlreq.Wire.SavedReader.rust rows width ideograph compose next r) (Jlreq.Wire.illustrationRun Jlreq.Wire.SavedReader.haskell rows width ideograph compose next h) (Jlreq.Wire.illustrationRun Jlreq.Wire.SavedReader.ocaml rows width ideograph compose next o) (Jlreq.Wire.illustrationRun Jlreq.Wire.SavedReader.racket rows width ideograph compose next k)"
+model = "Jlreq.Wire.illustrationRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.illustration_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
