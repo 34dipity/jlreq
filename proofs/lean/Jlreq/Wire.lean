@@ -5855,7 +5855,7 @@ def savedLine (reader : SavedReader) : SavedCheck :=
      ("attachments",savedItems (savedAttachment reader)),("trims",savedItems (savedTrim reader))]
 
 /-- The interval characterization removes the representation of the integer check. -/
-private theorem same_measure (reader : SavedReader) (kind : SavedMeasure) :
+theorem same_measure (reader : SavedReader) (kind : SavedMeasure) :
     savedMeasure reader kind = savedMeasure .spec kind := by
   funext value
   rw [Bool.eq_iff_iff,saved_units,saved_units]
@@ -6684,7 +6684,7 @@ def savedMark (reader : SavedReader) : SavedCheck :=
   savedRecord reader [("block_id",hasRuleText),("offset",savedOrdinal)]
 
 /-- A mark requires two distinct keys and a nonnegative byte position. -/
-private theorem same_mark (reader : SavedReader) : savedMark reader = savedMark .spec := by
+theorem same_mark (reader : SavedReader) : savedMark reader = savedMark .spec := by
   funext value
   exact saved_fields reader _ value (by decide)
 
@@ -8143,7 +8143,7 @@ theorem read_parallel_area (reader : SavedReader) (vertical : Bool) (body inline
   simp only [readParallelArea,areaDistance,same_measure reader,parallel_direction reader,parallel_fits reader]
 
 /-- The odd cell rounds its half gap up and the explicit clearance stays zero. -/
-private def adjacentBand : JsonDatum :=
+def adjacentBand : JsonDatum :=
   .object [("edge".toList,.text "head".toList),("em".toList,.number 5),
     ("characters_per_line".toList,.number 3),("clearance".toList,.number 0),
     ("adjustment".toList,.text "spread".toList)]
@@ -8248,7 +8248,7 @@ private theorem parallel_selection_witness :
   parallel_selection .rust (some true) (some ⟨4,2⟩) "parallel" 4 8 (by simp [Option.mem_def])
 
 /-- A required positive integer field gives its positive ordinal value. -/
-private theorem note_dimension (area : JsonDatum) (key : String)
+theorem note_dimension (area : JsonDatum) (key : String)
     (good : savedMeasure .spec .dimension (noteField key area) = true) :
     0 < noteNumber key area := by
   unfold noteField at good
@@ -10634,7 +10634,7 @@ private theorem annotation_empty_witness : annotationFields .haskell emptyAnnota
   annotation_empty .haskell
 
 /-- Every measured array is empty exactly when the source has zero bytes. -/
-private theorem clusters_empty (reader : SavedReader) (chars : List Char) (value : JsonDatum)
+theorem clusters_empty (reader : SavedReader) (chars : List Char) (value : JsonDatum)
     (valid : inputClusters reader chars value = true) :
     (String.ofList chars).utf8ByteSize = 0 ↔ value = .array [] := by
   cases value <;> try contradiction
@@ -11315,5 +11315,22 @@ private theorem frame_preserves_witness :
   frame_preserves frameMarker (markedFrame 2) (by
     intro n i x e failure
     simp [frameMarker] at failure) [badMeasure] (by rw [bad_measure_error])
+
+/-- A Rust dimension uses the full positive signed range. -/
+private theorem same_measure_witness : savedMeasure .rust .dimension = savedMeasure .spec .dimension :=
+  same_measure .rust .dimension
+
+/-- The target and byte are required even on a first-page mark. -/
+private theorem same_mark_witness : savedMark .haskell = savedMark .spec :=
+  same_mark .haskell
+
+/-- The selected area uses a positive number of cells. -/
+private theorem note_dimension_witness : 0 < noteNumber "characters_per_line" adjacentBand :=
+  note_dimension adjacentBand "characters_per_line" rfl
+
+/-- An empty source admits exactly the empty coverage array. -/
+private theorem clusters_empty_witness :
+    (String.ofList []).utf8ByteSize = 0 ↔ (.array [] : JsonDatum) = .array [] :=
+  clusters_empty .ocaml [] (.array []) rfl
 
 end Jlreq.Wire

@@ -18,6 +18,7 @@ const PARAGRAPH: &str = "proofs/lean/Jlreq/Wire/Paragraph.lean";
 const BREAKS: &str = "proofs/lean/Jlreq/Wire/Breaks.lean";
 const MATH_TOKENS: &str = "proofs/lean/Jlreq/Wire/MathTokens.lean";
 const REPLIES: &str = "proofs/lean/Jlreq/Wire/Replies.lean";
+const NOTES: &str = "proofs/lean/Jlreq/Wire/Notes.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -104,6 +105,20 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn refusal_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("margin_measure", "note_input"),
+        ("document_band", "read_document"),
+        ("note_input_fields", "note_input"),
+        ("note_geometry", "note_input"),
+        ("vacant_note", "note_input"),
+        ("paragraph_coverage", "measured_text"),
+        ("note_body", "note_input"),
+        ("read_note", "note_input"),
+        ("document_items", "document_items"),
+        ("measured_notes", "read_document"),
+        ("compact_domain", "run_stream"),
+        ("note_run", "run_stream"),
+        ("note_pairs", "run_stream"),
+        ("note_domain", "run_stream"),
         ("output_bytes", "write_quoted"),
         ("output_lt", "write_json"),
         ("output_order", "write_json"),
@@ -246,6 +261,11 @@ const fn paragraph_bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn measured_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("same_measure", "i32_value"),
+        ("same_mark", "only_fields"),
+        ("note_dimension", "note_input"),
+        ("clusters_empty", "validate_input_clusters"),
+        ("option_domain", "validate_text"),
         ("block_domain", "read_document"),
         ("frame_preserves", "run_stream"),
         ("lookup_domain", "parse_json"),
@@ -7325,6 +7345,242 @@ def compactRun (reader : SavedReader) (rows : ClassRows) (width : Char → Optio
     (ideograph : Char → Bool) (next : StyledContent) : List (List UInt8) → Transcript :=
   replyRun reader rows width ideograph (compactJson reader) next"#;
 
+const NOTE_EXTENTS: &str = r"#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Extent<A: Axis> {
+    units: i32,
+    axis: PhantomData<A>,
+}
+
+impl<A: Axis> Extent<A> {
+    #[must_use]
+    pub const fn from_units(units: i32) -> Self {
+        Self {
+            units,
+            axis: PhantomData,
+        }
+    }
+
+    #[must_use]
+    pub const fn units(self) -> i32 {
+        self.units
+    }
+
+    #[must_use]
+    pub const fn is_positive(self) -> bool {
+        self.units > 0
+    }
+
+    pub(crate) fn whole_cells(self, cell: Self) -> Option<(Self, Self)> {
+        if !cell.is_positive() || cell > self {
+            return None;
+        }
+        let spare = Self::from_units(self.units.checked_rem(cell.units)?);
+        Some((self.checked_sub(spare)?, spare))
+    }
+
+    #[must_use]
+    pub const fn checked_sub(self, other: Self) -> Option<Self> {
+        match self.units.checked_sub(other.units) {
+            Some(units) => Some(Self::from_units(units)),
+            None => None,
+        }
+    }
+}";
+
+const NOTE_GRID: &str = r"impl PageGrid {
+    #[must_use]
+    pub fn footnote_measure(self, cell: InlineExtent) -> Option<(InlineExtent, InlineExtent)> {
+        self.line_extent.whole_cells(cell)
+    }
+
+    #[must_use]
+    pub const fn parallel_area(self) -> Option<ParallelNoteArea> {
+        self.parallel
+    }
+
+    #[must_use]
+    pub const fn line_extent(self) -> InlineExtent {
+        self.line_extent
+    }
+}";
+
+const NOTE_AREA: &str = r"impl ParallelNoteArea {
+    #[must_use]
+    pub const fn cell(self) -> i32 {
+        self.cell
+    }
+
+    #[must_use]
+    pub const fn line_extent(self) -> InlineExtent {
+        self.line_extent
+    }
+}";
+
+const NOTE_INPUTS: &str = r#"def marginMeasure (reader : SavedReader) (width cell : Nat) : Nat :=
+  match reader with
+  | .rust => if cell == 0 || cell > width then 1 else width - width % cell
+  | .haskell | .ocaml | .racket => max 1 (width - width % cell)
+  | .spec => if cell > width then 1 else width - width % cell
+
+def documentBand (request : JsonDatum) : Option NoteBand :=
+  (pageParallelArea (noteField "page" request)).map fun area =>
+    ⟨noteNumber "em" area,bandCells area⟩
+
+def noteDocument : JsonDatum :=
+  .object [("writing_mode".toList,.text "vertical-rl".toList),
+    ("page".toList,.object [("em".toList,.number 8),("characters_per_line".toList,.number 4),
+      ("lines_per_column".toList,.number 1),("columns".toList,.number 1),
+      ("line_gap".toList,.number 0),("column_gap".toList,.number 0),("parallel_area".toList,adjacentBand)]),
+    ("blocks".toList,.array [])]
+
+def noteFrame : DocumentFrame :=
+  ⟨true,.page (8,47,32) ⟨1,by decide⟩,32,[]⟩
+
+def noteDimensions (value : JsonDatum) : JsonDatum :=
+  noteField "size" (noteField "text" value)
+
+def noteInputFields (reader : SavedReader) (value : JsonDatum) : Bool :=
+  let closed := closedInput ["id","kind","text","anchor"] value
+  let key := hasRuleText (noteField "id" value)
+  let anchor := savedMark reader (noteField "anchor" value)
+  let cell := savedMeasure reader .dimension (noteField "inline" (noteDimensions value))
+  match reader with
+  | .ocaml => closed && cell && key && anchor
+  | .racket => closed && anchor && key && cell
+  | _ => closed && key && anchor && cell
+
+def markedNote : JsonDatum :=
+  .object [("id".toList,.text ['n']),("kind".toList,.text "sidenote".toList),
+    ("anchor".toList,.object [("block_id".toList,.text ['p']),("offset".toList,.number 0)]),
+    ("text".toList,.object [("source".toList,.text ['注']),("frame".toList,.text "full-em".toList),
+      ("size".toList,.object [("inline".toList,.number 6),("block".toList,.number 6)]),
+      ("clusters".toList,.array [.object [("range".toList,.array [.number 0,.number 3]),
+        ("advance".toList,.number 6)]])])]
+
+def noteError (kind : String) : String :=
+  if kind == "parallel" then "invalid parallel note"
+  else if kind == "sidenote" then "invalid sidenote"
+  else "invalid footnote"
+
+def notePage (frame : DocumentFrame) : Option Bool :=
+  match frame.grid with
+  | .page .. => some frame.vertical
+  | _ => none
+
+def noteGeometry (reader : SavedReader) (request : JsonDatum) (frame : DocumentFrame) (value : JsonDatum) :
+    Except String ((Bool ⊕ Nat) × Nat × Nat) :=
+  let kind := (ruleString (noteField "kind" value)).getD ""
+  let cell := noteNumber "inline" (noteDimensions value)
+  match measuredKind reader (notePage frame) (documentBand request) kind cell with
+  | .inl reason => .error reason
+  | .inr mode =>
+    if noteInputFields reader value then
+      match mode with
+      | .inl _ => .ok (mode,marginMeasure reader frame.measure cell,frame.measure % cell)
+      | .inr width => .ok (mode,width,0)
+    else .error (noteError kind)
+
+def completeClusters (value : JsonDatum) : Bool :=
+  inputClusters .spec (inputChars value) (noteField "clusters" value)
+
+def vacantNote (reader : SavedReader) (value : JsonDatum) : Bool :=
+  match reader with
+  | .haskell | .racket =>
+    match noteField "clusters" value with
+    | .array items => items.isEmpty
+    | _ => false
+  | .ocaml => decide ((String.ofList (inputChars value)).utf8ByteSize = 0)
+  | _ => (inputChars value).isEmpty
+
+def blankNote : JsonDatum := .object [("source".toList,.text []),("clusters".toList,.array [])]
+
+def noteExampleText : JsonDatum :=
+  inheritedText {noteFrame with measure := 30}
+    (match noteField "text" markedNote with | .object fields => fields | _ => [])
+
+def noteParagraph (value : JsonDatum) : JsonDatum :=
+  .object [("kind".toList,.text "paragraph".toList),("id".toList,noteField "id" value),
+    ("text".toList,noteField "text" value)]
+
+def noteBody (reader : SavedReader) (frame : DocumentFrame) (value : JsonDatum)
+    (mode : Bool ⊕ Nat) (measure inset : Nat) : Except String PreparedNote := do
+  let block ← prepareBlock reader {frame with measure} (noteParagraph value)
+  let text ← paragraphFields reader (readStyle reader) true block.text
+  if vacantNote reader text then
+    return ← .error (noteError ((ruleString (noteField "kind" value)).getD ""))
+  let mark := noteField "anchor" value
+  return ⟨{block with text},noteName mark,noteNumber "offset" mark,mode,inset,paragraphStyle reader text⟩
+
+def readNote (reader : SavedReader) (request : JsonDatum) (frame : DocumentFrame) (value : JsonDatum) :
+    Except String PreparedNote := do
+  let (mode,measure,inset) ← noteGeometry reader request frame value
+  noteBody reader frame value mode measure inset
+
+def documentItems (name : String) (request : JsonDatum) : Except String (List JsonDatum) :=
+  match noteMember name request with
+  | none => .ok []
+  | some (.array values) => .ok values
+  | _ => .error ("invalid " ++ name)
+
+def withNotes (value : JsonDatum) : JsonDatum :=
+  match noteDocument with
+  | .object fields => .object (("notes".toList,value) :: fields)
+  | _ => .null
+
+def noteRequest : JsonDatum := withNotes (.array [markedNote])
+
+def readAttachments {α : Type} (read : JsonDatum → Except String α) :
+    List JsonDatum → Except String (List α)
+  | [] => .ok []
+  | value :: values => do
+    let parsed ← read value
+    let rest ← readAttachments read values
+    return parsed :: rest
+
+def measuredNotes (reader : SavedReader) (request : JsonDatum) (frame : DocumentFrame) :
+    Except String (List PreparedNote) := do
+  let items ← documentItems "notes" request
+  readAttachments (readNote reader request frame) items
+
+def noteAnswer (reader : SavedReader) (next : NoteContent) : StyledContent :=
+  fun styles line id input =>
+    match input with
+    | .paragraph _ => next [] styles line id input
+    | .document request frame _ =>
+      match measuredNotes reader request frame with
+      | .error reason => .inl (lineReason line reason)
+      | .ok notes => next notes styles line id input
+
+def noteRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (next : NoteContent) : List (List UInt8) → Transcript :=
+  compactRun reader rows width ideograph (noteAnswer reader next)
+
+def markedMessage : List UInt8 :=
+  ("{\"id\":\"n\",\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"page\":{\"em\":8,\"characters_per_line\":4,\"lines_per_column\":12,\"columns\":1,\"line_gap\":3,\"column_gap\":0}," ++
+   "\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"p\",\"text\":{\"source\":\"日\",\"size\":{\"inline\":8,\"block\":8},\"frame\":\"full-em\",\"clusters\":[{\"range\":[0,3],\"advance\":8}]}}]," ++
+   "\"notes\":[{\"id\":\"n\",\"kind\":\"sidenote\",\"anchor\":{\"block_id\":\"p\",\"offset\":0},\"text\":{\"source\":\"注\",\"size\":{\"inline\":6,\"block\":6},\"frame\":\"full-em\",\"clusters\":[{\"range\":[0,3],\"advance\":6}],\"breaks\":[]}}]}}\n").toUTF8.data.toList
+
+def noteDomain (notes : List PreparedNote) (request : BlockRequest) : Prop :=
+  assignedDomain request ∧ match request with
+  | .paragraph _ => notes = []
+  | .document body frame _ => measuredNotes .spec body frame = .ok notes"#;
+
+fn note_inputs(tree: &Tree) -> Result<(), Error> {
+    primitives(
+        required(tree, "crates/jlreq-core/src/axis.rs")?,
+        NOTE_EXTENTS,
+    )?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/region/grid.rs")?,
+        NOTE_GRID,
+    )?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/region/grid/parallel/area.rs")?,
+        NOTE_AREA,
+    )?;
+    Definitions::read(tree, NOTES, "Wire")?.check(NOTE_INPUTS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -7359,7 +7615,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     tokens.check(CALLER_SHAPES)?;
     let replies = Definitions::read(tree, REPLIES, "Wire")?;
     replies.check(REPLY_FIELDS)?;
-    replies.check(WRITER_SHAPES)
+    replies.check(WRITER_SHAPES)?;
+    note_inputs(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

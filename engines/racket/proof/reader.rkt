@@ -113,15 +113,16 @@
        (define test (if heading? `(app ,#'base:zero? start) `(app ,#'base:null? spreads)))
        (visit actual (if reversed? `(app ,#'base:not ,test) test))
        (hash-set! limits (if heading? 'heading 'spread) (if reversed? 1 0))]
-      [(list 'document-arrays signature reader blocks)
+      [(list 'document-arrays signature reader blocks notes)
        (match (nodes actual)
          [(list* head bindings _ _)
           (visit head #'base:letrec-values)
           (match (nodes bindings)
-            [(list* declared items content _)
+            [(list* declared items content attachments _)
              (visit declared signature)
              (visit items reader)
-             (visit content blocks)]
+             (visit content blocks)
+             (visit attachments notes)]
             [_ (reject 'document-arrays)])]
          [_ (reject 'document-scope)])]
       ['match-location
@@ -3064,6 +3065,112 @@
              (app (local paragraph-answer) one)))))
 
 ;;; The required blocks array and optional attachments share a reader with distinct missing-field behavior.
+;;; A match definition must check every pair and return the fields in their original order.
+(: matched-fields (-> (Listof Symbol) Any Any))
+(define (matched-fields fields read)
+  (define input (gensym 'input))
+  (define value (gensym 'value))
+  (define fail (gensym 'fail))
+  (define next (gensym 'next))
+  (define wrong `(,#'base:let-values () (app ,fail)))
+  (define failure
+    `(,#'base:#%plain-lambda ()
+       (app ,#'match:error ,input (app ,#'syntax-srclocs match-location) (literal match-define))))
+  (define locals (for/list : (Listof Symbol) ([field (in-list fields)]) (gensym field)))
+  (define done `(,#'base:let-values () (app ,#'base:values ,@locals)))
+  (: select (-> (Listof Symbol) Symbol Any Any))
+  (define (select remaining source body)
+    (define (test [op : Node] [result : Any])
+      `(,#'base:if (,#'base:begin (app ,op ,source) (literal #t)) (,#'base:let-values () ,result) ,wrong))
+    (match remaining
+      ['() (test #'base:null? `(,#'base:let-values () (,#'base:let-values () ,body)))]
+      [(cons field more)
+       (define head (gensym 'head))
+       (define tail (gensym 'tail))
+       (define use `(,#'base:let-values (((,field) ,head)) ,body))
+       (test #'base:pair?
+             `(,#'base:let-values (((,head) (app ,#'unsafe-car ,source)))
+               (,#'base:let-values (((,tail) (app ,#'unsafe-cdr ,source))) ,(select more tail use))))]))
+  `(,#'base:let-values (((,value) ,read))
+    (,#'base:let-values (((,input) ,value))
+     (,#'base:let-values (((,fail) ,failure))
+      (,#'base:let-values (((,next) (,#'base:#%plain-lambda () ,(select locals input done))))
+        (,#'base:begin ,input (,#'base:let-values () (app ,next))))))))
+
+(: note-choice (-> String String String Any))
+(define (note-choice parallel side foot)
+  `(,#'base:if parallel? (,#'base:let-values () (literal ,parallel))
+     (,#'base:if side? (,#'base:let-values () (literal ,side)) (,#'base:let-values () (literal ,foot)))))
+
+;;; The note and mark are closed objects and both identifiers precede the offset.
+(: note-inputs (-> Any))
+(define (note-inputs)
+  (define (object [name : String] [source : Symbol] [field : Symbol])
+    `(app (local want-object) (literal ,name) (app (local require-field) ,source (literal ,field))))
+  (define mark '(app (local closed!) (literal "anchor") anchor (datum (block_id offset))))
+  (define parts
+    `(,#'base:let-values (((payload) ,(object "footnote text" 'note 'text)))
+       (,#'base:let-values (((dims) ,(object "size" 'payload 'size)))
+         (app ,#'base:list (app (local identifier) note (literal id))
+              (app (local identifier) anchor (literal block_id))
+              (app (local want-offset) (literal "offset") (app (local require-field) anchor (literal offset)))
+              payload (app (local want-positive) (literal "inline") (app (local require-field) dims (literal inline)))))))
+  (define reference
+    `(,#'base:let-values (((anchor) ,(object "anchor" 'note 'anchor))) ,(side-effect mark parts)))
+  (define expected
+    `(,#'base:if (app ,#'base:equal? (app (local require-field) note (literal kind)) kind)
+       (app ,#'base:void) (,#'base:let-values () (app (local fail-input) (literal "invalid note kind")))))
+  (define select
+    `(,#'base:let-values (((kind) ,(note-choice "parallel" "sidenote" "footnote")))
+       ,(side-effect expected reference)))
+  (define allowed '(app (local closed!) (literal "note") note (datum (kind id text anchor))))
+  `(app (local measured-field) line invalid
+        (,#'base:#%plain-lambda ()
+          (,#'base:let-values (((note) (app (local want-object) (literal "note") value)))
+            ,(side-effect allowed select)))))
+
+;;; Use the reserved area only for parallel notes and retain the residual inset and original byte.
+(: document-note-reader (-> Node Void))
+(define (document-note-reader model)
+  (define-values (_type make-note _test)
+    (request-record model 'measured-note #f '(block target offset inset parallel?) model-path))
+  (define (kind [name : String])
+    (conjunction `(app (external ,json-path json-object?) value)
+                 `(app ,#'base:equal? (app ,#'base:hash-ref value (literal kind) (literal #f)) (literal ,name))))
+  (define invalid (note-choice "invalid parallel note" "invalid sidenote" "invalid footnote"))
+  (define area (conjunction 'parallel? (conjunction 'grid (note-member 'grid 11))))
+  (define missing (note-choice "a parallel note requires a reserved area on the page"
+                               "a sidenote requires a vertical page" "a footnote requires a horizontal page"))
+  (define direction `(app ,#'base:eq? ,(note-member 'grid 3)
+                          (,#'base:if side? (literal vertical-rl) (literal horizontal-tb))))
+  (define permitted (conjunction 'grid `(,#'base:if parallel? area ,direction)))
+  (define check-page `(,#'base:if ,permitted (app ,#'base:void)
+                        (,#'base:let-values () (app (local bad-field) line ,missing))))
+  (define reject-note '(app (local bad-field) line invalid))
+  (define conflict (conjunction 'area `(app ,#'base:not (app ,#'base:= ,(note-member 'area 1) em))))
+  (define measure `(,#'base:if area ,(note-member 'area 2) ,(note-member 'grid 2)))
+  (define input `(app ,#'base:hasheq (literal kind) (literal "paragraph") (literal id) id (literal text) text))
+  (define paragraph
+    `(app (local parse-block) ,input (app ,#'base:symbol->string ,(note-member 'grid 3))
+          (app ,#'base:max (literal 1) (app ,#'base:- measure inset)) line check-style))
+  (define clusters `(app ,#'unsafe-struct-ref ,(note-member 'block 1) (literal 3)))
+  (define empty `(app ,#'unsafe-fx= (app ,#'unsafe-vector-length ,clusters) (literal 0)))
+  (define content
+    `(,#'base:let-values (((measure) ,measure))
+      (,#'base:let-values (((inset) (app ,#'base:remainder measure em)))
+       (,#'base:let-values (((block) ,paragraph))
+         ,(page-when empty reject-note) (app ,make-note block target index inset parallel?)))))
+  (define fields '(id target index text em))
+  (define body
+    `(,#'base:let-values (((,@fields) ,(matched-fields fields (note-inputs))))
+       ,(side-effect (page-when conflict reject-note) content)))
+  (check model model-path (cdr (definition model 'parse-note))
+    `(,#'base:#%plain-lambda (value grid line check-style)
+      (,#'base:let-values (((side?) ,(kind "sidenote")))
+       (,#'base:let-values (((parallel?) ,(kind "parallel")))
+        (,#'base:let-values (((invalid) ,invalid))
+         (,#'base:let-values (((area) ,area)) ,(side-effect check-page body))))))))
+
 (: document-arrays (-> Any))
 (define (document-arrays)
   (define input
@@ -3077,10 +3184,14 @@
   (define block `(app (local parse-block) value (app ,#'base:symbol->string mode) measure line check-style))
   (define body `(app ,#'base:cons (,#'base:let-values () ,block) reversed))
   (define parsed (fold-items '(app items (literal blocks)) 'value '(reversed) (list #'base:null) body #:list? #t))
+  (define note '(app (local parse-note) item grid line check-style))
+  (define collect `(app ,#'base:cons (,#'base:let-values () ,note) accumulated))
+  (define notes (fold-items '(app items (literal notes)) 'item '(accumulated) (list #'base:null) collect #:list? #t))
   `(document-arrays
     (() (,#'base:begin (signature (:-internal items (Symbol -> (Listof Json)))) (app ,#'base:values)))
     ((items) ,items)
-    ((blocks) (app ,#'base:reverse ,parsed))))
+    ((blocks) (app ,#'base:reverse ,parsed))
+    ((notes) (app ,#'base:reverse ,notes))))
 
 ;;; Retain the order of the closed-object check, mode lookup, exclusive presence test and width selection.
 (: document-fields (-> Any))
@@ -3138,6 +3249,7 @@
   (page-values model)
   (document-reader model)
   (document-block-reader model)
+  (document-note-reader model)
   (cluster-reader model)
   (construct-readers model)
   (break-and-stop-readers model)

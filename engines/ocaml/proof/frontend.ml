@@ -1342,12 +1342,14 @@ module Reader = struct
       | Failure_text of string
       | With_line of Uid.t * form
       | Line_failure of string
+      | Line_reason of form
       | Variant of Path.t * string * form
       | Measured_call of string * form * form list
       | Open_model of form
       | Open_construct of form
       | Shaped_call of form * form * form
       | Record_pattern of Path.t * (string * form) list
+      | Typed_pattern of Path.t * form
       | Shared_patterns of string * form list
       | Field_failure of string
       | Comparison of form * form * bool option ref
@@ -1428,6 +1430,7 @@ module Reader = struct
       | Alias (inner,key),Tpat_alias (item,id,_,_,_) -> (key,id) :: bind ctx env inner item
       | Tuple items,Tpat_tuple fields when List.length items = List.length fields ->
           List.fold_left2 (bind ctx) env items (List.map unlabeled fields)
+      | Typed_pattern (datum,item),_ -> bind { ctx with datum } env item p
       | Record_pattern (kind,entries),Tpat_record (fields,_) ->
           result_type kind p.pat_type;
           check (List.length fields = List.length entries);
@@ -1588,6 +1591,13 @@ module Reader = struct
           visit item body;
           let reason = exception_arg uid handler in
           diagnostic (List.assoc "fail" env) "line %d: %s" [List.assoc "number" env;reason] handler.c_rhs
+      | Line_reason reason,Texp_apply (callee,[(Nolabel,Arg {exp_desc=Texp_construct (_,c,[fmt;literal]);_});
+                                                (Nolabel,Arg number);(Nolabel,Arg value)])
+          when c.cstr_name = "Format" ->
+          same env "fail" callee;
+          check (constant_string literal = "line %d: %s" && format_text fmt = "line %d: %s");
+          visit (Name "number") number;
+          visit reason value
       | Line_failure message,_ ->
           diagnostic (List.assoc "fail" env) message [List.assoc "number" env] actual
       | Negation (arg,choice),_ ->
@@ -3913,15 +3923,78 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           read ctx (parameters ctx scope [body] [input]) fields actual
       | _ -> refuse "reader measured fields differ"
 
+    (** Select the area before the field handler and keep the order of the source array. *)
+    let note_array info =
+      let input = Name "note" and plan = Name "plan" and mode = Name "mode" in
+      let kind name = eq (member "member_string" [Text "kind";input]) (some (Text name)) in
+      let select = Closure ([Name "grid"],Project (type_path info "page_grid","band",Name "grid")) in
+      let missing = Line_failure "line %d: a parallel note requires a reserved area on the page" in
+      let available = Cases (Standard (["Option";"bind"],[plan;select]),
+                             [case none missing;case (some (Name "band")) (some (Name "band"))]) in
+      let side = Name "side" in
+      let mismatch = binary "<>" side (string_equal mode (Text "vertical-rl")) in
+      let reason = choose side (Text "a sidenote requires a vertical page")
+                               (Text "a footnote requires a horizontal page") in
+      let invalid = binary "||" (Standard (["Option";"is_none"],[plan])) mismatch in
+      let ordinary = Let ("side",kind "sidenote",when_ invalid (Line_reason reason) >> none) in
+      let read_note = Local ("read_note",[Name "number";mode;Name "measure";Name "area";input]) in
+      let read = Let ("area",choose (kind "parallel") available ordinary,read_note) in
+      Standard (["List";"map"],[Closure ([input],read);Local ("items",[Text "notes"])])
+
+    (** The inner handler groups note and mark errors before the measured paragraph is checked. *)
+    let note_reader ctx info definitions env =
+      let number = Name "number" and mode = Name "mode" and width = Name "width" and area = Name "area" in
+      let input = Name "value" and measure = Name "measure" and parallel = Name "parallel" and side = Name "side" in
+      let choice p s f = choose parallel (Text p) (choose side (Text s) (Text f)) in
+      let kind = choice "parallel" "sidenote" "footnote" in
+      let invalid = choice "invalid parallel note" "invalid sidenote" "invalid footnote" in
+      let band em extent = Typed_pattern (type_path info "parallel_area",
+          Tag ("Parallel_area",[Any;em;extent;Any;Any;Any;Any])) in
+      let span = Cases (area,[case (some (band Any width)) width;case none measure]) in
+      let field obj value name = Local ("string_field",[Text obj;value;Text name]) in
+      let required obj value name = Local ("required",[Text obj;value;Text name]) in
+      let typed = string_equal (field "note" input "kind") (Name "kind") in
+      let known = object_keys "note" input ["kind";"id";"text";"anchor"] in
+      let check_kind = when_ (Standard (["not"],[typed])) (Failure_text "invalid note") in
+      let body = Name "text" and cell = Name "cell" and em = Name "em" and anchor = Name "anchor" in
+      let dimensions = required "note" body "size" in
+      let size = Local ("integer_field",[Text "size";dimensions;Text "inline"]) in
+      let conflict = Options (falsehood,Closure ([band em Any],binary "<>" em cell),area) in
+      let check_cell = page_failure (binary "||" (binary "<=" cell (Number 0)) conflict) "invalid note cell" in
+      let fields = object_keys "anchor" anchor ["block_id";"offset"] in
+      let blank value = string_equal value (Text "") in
+      let id = Name "id" and target = Name "target" and byte = Name "byte" and block = Name "block" in
+      let present = page_failure (binary "||" (blank id) (blank target)) "empty identifier" in
+      let string value = Tag ("String",[value]) in
+      let members = [named "kind" (string (Text "paragraph"));named "id" (string id);named "text" body] in
+      let note = Let ("block",Tag ("Object",[entries members empty]),Tuple [block;target;byte;binary "mod" measure cell]) in
+      let mark = Let ("target",field "anchor" anchor "block_id",present >> Let ("byte",Local ("anchor_offset",[anchor]),note)) in
+      let validate = check_cell >> Let ("anchor",required "note" input "anchor",fields >> mark) in
+      let read = note_lets ["id",field "note" input "id";"text",required "note" input "text";"cell",size] validate in
+      let raw = Local ("document_field",[number;Name "invalid";Closure ([unit],known >> (check_kind >> read))]) in
+      let inset = Name "inset" and length = Name "source_end" and key = Name "key" and text = Name "input" in
+      let extent = Standard (["max"],[Number 1;subtract measure inset]) in
+      let paragraph = Local ("document_block",[number;mode;extent;block]) in
+      let check_source = when_ (eq length (Number 0)) (Line_reason (Name "invalid")) in
+      let names = ["target";"byte";"inset";"source_end";"parallel"] in
+      let record = Output (type_path info "note_mark",List.map (fun name -> name,Name name) names) in
+      let result = Unpack (Tuple [key;Tuple [Any;length;text]],paragraph,check_source >> Tuple [key;record;text]) in
+      let decoded = Unpack (Tuple [block;target;byte;inset],raw,result) in
+      let settings = note_lets ["kind",kind;"invalid",invalid;"measure",span] decoded in
+      let context = Together (["parallel",Standard (["Option";"is_some"],[area]);
+                               "side",string_equal mode (Text "vertical-rl")],settings) in
+      inspect ctx env definitions "read_note" (Closure ([number;mode;measure;area;input],context))
+
     (** Resolve each binding before reading the next field, including both measure alternatives. *)
     let document_inputs ctx info definitions =
       let names = ["fail";"document_protocol";"document_response";"measured_fields";"closed";"required";"measured_field";
                    "document_field";"string_field";"writing_mode_of_string";"integer_field";"page_geometry";
-                   "array_field";"optional_array";"document_block"] in
+                   "array_field";"optional_array";"document_block";"anchor_offset";"read_note"] in
       let env = bindings_for definitions names in
       document_dispatch ctx info definitions env;
       document_types ctx info definitions env;
       block_reader ctx info definitions;
+      note_reader ctx info definitions env;
       let number = Name "number" and body = Name "body" and mode = Name "mode" in
       let reason = Name "reason" and action = Name "read" and key = Name "key" in
       let field = Closure ([reason;action],Local ("document_field",[number;reason;action])) in
@@ -3948,7 +4021,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
               | Texp_let (Nonrecursive,[grid],rest) ->
                   read ctx prior (document_measure info) grid.vb_expr;
                   let found = bind ctx prior (Tuple [Name "measure";Name "grid";Name "plan"]) grid.vb_pat in
-                  ignore (List.fold_left assign (found,rest) ["blocks",blocks;"items",items;"paragraphs",paragraphs])
+                  ignore (List.fold_left assign (found,rest)
+                    ["blocks",blocks;"items",items;"paragraphs",paragraphs;"footnotes",note_array info])
               | _ -> refuse "reader measure binding differs")
           | _ -> refuse "reader document guard differs")
       | _ -> refuse "reader document parameters differ"

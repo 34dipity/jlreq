@@ -464,7 +464,7 @@ documentMessages line local = do
     _ -> Left "unexpected document diagnostic helpers"
 
 -- | Exactly one lookup must succeed, including when the supplied value is null.
-documentMeasure :: (Name,Name) -> (ReadTerm,ReadTerm) -> ParserStmt -> Either String ReadTerm
+documentMeasure :: (Name,Name) -> (ReadTerm,ReadTerm) -> ParserStmt -> Either String (ReadTerm,ReadTerm)
 documentMeasure (explain,field) (document,mode)
     (BindStmt XBindStmtRn {xbsrn_bindOp=SyntaxExprRn op} (L _ (TuplePat _ [width,grid,settings] Boxed)) choice)
   | Just (bind,[]) <- applicationView op, qualified bind == "GHC.Internal.Base.>>=" = do
@@ -491,8 +491,8 @@ documentMeasure (explain,field) (document,mode)
                 (readPure (Triple measure (recordedName "Null") (Primitive "GHC.Internal.Maybe.Nothing" [])))
             _ -> Left "missing line extent"
           envelopeFailure explain "expected a page grid or a line extent" other
-          _ <- traverse patternVariable [grid,settings]
-          pageVariable width
+          _ <- patternVariable grid
+          (,) <$> pageVariable width <*> pageVariable settings
         _ -> Left "unexpected document measure branches"
   where
     measureArm :: Bool -> EnvelopeArm -> Either String (LPat GhcRn,LHsExpr GhcRn)
@@ -513,7 +513,7 @@ documentInputs group = do
     _ -> Left "missing document response"
   case (args,readerStatements body) of
     ([_,line,input],LetStmt _ local : members : direction : BodyStmt _ validate _ _ :
-        selection : items : content : paragraphs : _) -> do
+        selection : items : content : paragraphs : noteValues : notes : _) -> do
       (explain,field) <- documentMessages line local
       let keys = ReadList (map Message ["page","line_extent","writing_mode","blocks","notes","illustrations","tables"])
           modes = ReadList (map Message ["horizontal-tb","vertical-rl"])
@@ -525,8 +525,8 @@ documentInputs group = do
         required "writing_mode" (recordedName "stringValue") document])
       expectRead "document mode" validate (envelopeGuard explain "invalid writing_mode"
         (Primitive "GHC.Internal.Data.Foldable.elem" [mode,modes]))
-      measure <- documentMeasure (explain,field) (document,mode) selection
-      (_,parameters,readItems) <- pageLocal items "items"
+      (measure,plan) <- documentMeasure (explain,field) (document,mode) selection
+      (arrayReader,parameters,readItems) <- pageLocal items "items"
       case parameters of
         [key] -> expectRead "optional document array" readItems (Bound field
           [baseTerm "++" [Message "invalid ",variable key],
@@ -535,7 +535,10 @@ documentInputs group = do
       blocks <- pageBind content (Bound field [Message "invalid blocks",required "blocks" array document])
       _ <- pageBind paragraphs (Primitive "GHC.Internal.Data.Traversable.traverse"
         [protocolTerm "measuredBlock" [variable explain,mode,measure],blocks])
-      pure ()
+      values <- pageBind noteValues (Bound arrayReader [Message "notes"])
+      _ <- pageBind notes (Primitive "GHC.Internal.Data.Traversable.traverse"
+        [protocolTerm "readFootnote" [variable explain,measure,plan],values])
+      documentNote group
     _ -> Left "unexpected document fields"
 
 localReader :: HsGroup GhcRn -> String -> Either String ([Name],LHsExpr GhcRn,HsLocalBinds GhcRn)
@@ -556,6 +559,131 @@ blockRequired key convert fields = protocolTerm "required" [Message key,convert,
 
 blockFailure :: String -> ReadTerm
 blockFailure reason = Primitive "GHC.Internal.Data.Either.Left" [Message reason]
+
+-- | A field error covers the closed note and its mark, up to the inline dimension.
+noteInputs :: (ReadTerm,ReadTerm) -> LHsExpr GhcRn -> Either String ()
+noteInputs (input,invalid) expression = case stripExpression (unLoc expression) of
+  OpApp _ lhs op rhs | Just apply <- expressionName op, qualified apply == "GHC.Internal.Base.$" -> do
+    expectRead "note diagnostic" lhs (protocolTerm "documentField" [invalid])
+    case readerStatements rhs of
+      [object,BindStmt _ (L _ (WildPat _)) kind,name,anchor,reference,BodyStmt _ present _ _,index,content,
+          BindStmt _ em cell,LastStmt _ result _ _] -> do
+        let unit = Primitive (qualified (getName unitDataCon)) []
+            choices = protocolTerm "enum" [ReadList [ReadPair (Message label) unit | label <- ["footnote","sidenote","parallel"]]]
+        fields <- pageBind object (protocolTerm "object" [blockKeys ["kind","id","text","anchor"],input])
+        expectRead "note kind" kind (blockRequired "kind" choices fields)
+        key <- pageBind name (blockRequired "id" (recordedName "stringValue") fields)
+        mark <- pageBind anchor (blockRequired "anchor" (protocolTerm "object" [blockKeys ["block_id","offset"]]) fields)
+        target <- pageBind reference (blockRequired "block_id" (recordedName "stringValue") mark)
+        let empty = comparisonTerm "||" [pageNull key,pageNull target]
+        expectRead "note identifiers" present (protocolTerm "ensure" [pageNot empty,invalid])
+        byte <- pageBind index (blockRequired "offset" (recordedName "offset") mark)
+        value <- pageBind content (blockRequired "text" (Primitive "GHC.Internal.Data.Either.Right" []) fields)
+        (members,size) <- noteObject value cell
+        case applicationView (stripExpression (unLoc size)) of
+          Just (required,[field,selector,scope]) | qualified required == "Protocol.required"
+            , HsLam _ LamSingle (MG _ clauses) <- stripExpression (unLoc selector)
+            , [L _ Match {m_pats=arguments,m_grhss=scoped}] <- unLoc clauses
+            , [argument] <- unLoc arguments -> do
+              expectRead "note size" field (Message "size")
+              expectRead "note text" scope members
+              dimension <- pageVariable argument
+              (dimensions,inline) <- unguarded scoped >>= noteObject dimension
+              expectRead "note cell" inline (blockRequired "inline" (recordedName "positive") dimensions)
+          _ -> Left "unexpected note size"
+        width <- pageVariable em
+        expectRead "note fields" result (readPure (RecordTuple [key,target,byte,value,width]))
+      _ -> Left "unexpected note fields"
+  _ -> Left "missing note field validation"
+  where
+    noteObject :: ReadTerm -> LHsExpr GhcRn -> Either String (ReadTerm,LHsExpr GhcRn)
+    noteObject value body = do
+      arms <- envelopeCase value body
+      case arms of
+        [(object,found),(L _ (WildPat _),other)] -> do
+          unguarded other >>= \failure -> expectRead "invalid note" failure (Primitive "GHC.Internal.Data.Either.Left" [invalid])
+          (,) <$> (variable <$> pageObject object) <*> unguarded found
+        _ -> Left "unexpected note object"
+
+-- | Only a parallel note can take its measure from the reserved area.
+noteWidth :: (ReadTerm,ReadTerm,ReadTerm) -> (ReadTerm,ReadTerm) -> LHsExpr GhcRn -> Either String ()
+noteWidth (band,parallel,invalid) (em,measure) body = do
+  arms <- envelopeCase band body
+  case arms of
+    [(found,use),(L _ (WildPat _),other)] -> do
+      pat <- constructorField "GHC.Internal.Maybe.Just" found
+      case pat of
+        L _ (ParPat _ (L _ ConPat {pat_con=ctor,pat_args=PrefixCon fields}))
+          | qualified (unWithUserRdr (unLoc ctor)) == "Protocol.ParallelArea"
+          , [L _ (WildPat _),cell,extent,L _ (WildPat _),L _ (WildPat _),L _ (WildPat _),L _ (WildPat _)] <- fields -> do
+            expected <- pageVariable cell
+            width <- pageVariable extent
+            let check = protocolTerm "ensure" [comparisonTerm "==" [em,expected],invalid]
+            recordedGuard "parallel cell" use parallel (baseTerm ">>" [check,readPure width])
+        _ -> Left "missing parallel area width"
+      unguarded other >>= \fallback -> expectRead "note measure" fallback (readPure measure)
+    _ -> Left "unexpected note measure"
+
+-- | Decide page availability before looking inside a note and measure the synthetic paragraph.
+documentNote :: HsGroup GhcRn -> Either String ()
+documentNote group = do
+  (args,body) <- functionBodyNamed group "Protocol.readFootnote" 4
+  case (args,readerStatements body) of
+    ([explain,measure,grid,input],
+      [LetStmt _ local,BodyStmt _ allowed _ _,BindStmt _ (L _ (TuplePat _ members Boxed)) fields,
+       BindStmt _ spanPat spanExpr,LetStmt _ placement,
+       BindStmt _ (L _ (TuplePat _ [L _ (WildPat _),L _ (WildPat _),request] Boxed)) paragraph,
+       BodyStmt _ nonempty _ _,bytes,LastStmt _ result _ _]) | length members == 5 -> do
+      conditions <- parserBindings local
+      unless (length conditions == 6) (Left "unexpected note settings")
+      (kind,params,selection) <- parserHelper conditions "kind"
+      choices <- envelopeCase (variable input) selection
+      case (params,choices) of
+        ([],[(object,found),(L _ (WildPat _),other)]) -> do
+          items <- pageObject object
+          unguarded found >>= \value -> expectRead "note kind lookup" value
+            (Primitive "GHC.Internal.List.lookup" [Message "kind",variable items])
+          unguarded other >>= \value -> expectRead "missing note kind" value (Primitive "GHC.Internal.Maybe.Nothing" [])
+        _ -> Left "unexpected note selection"
+      let setting = noteBinder conditions
+          matches tag = comparisonTerm "==" [variable kind,noteJust (protocolTerm "StringValue" [Message tag])]
+          ifGrid predicate = Primitive "GHC.Internal.Data.Maybe.maybe" [readBoolean False,predicate,variable grid]
+      side <- setting "side" (matches "sidenote")
+      parallel <- setting "parallel" (matches "parallel")
+      let name = Branch side (Message "invalid sidenote") (Message "invalid footnote")
+      invalid <- setting "invalid" (Bound explain [Branch parallel (Message "invalid parallel note") name])
+      mode <- setting "mode" (Branch (ifGrid (recordedName "verticalPage")) (Message "vertical-rl") (Message "horizontal-tb"))
+      band <- setting "band" (baseTerm ">>=" [variable grid,recordedName "noteArea"])
+      let direction = baseTerm "." [ReadSection side,recordedName "verticalPage"]
+          missing = Branch side (Message "a sidenote requires a vertical page") (Message "a footnote requires a horizontal page")
+          available = envelopeGuard explain "a parallel note requires a reserved area on the page" (notePresent band)
+      expectRead "note page" allowed (Branch parallel available (protocolTerm "ensure" [ifGrid direction,Bound explain [missing]]))
+      noteInputs (variable input,invalid) fields
+      values <- traverse pageVariable members
+      case values of
+        [key,target,index,value,em] -> do
+          noteWidth (band,parallel,invalid) (em,variable measure) spanExpr
+          width <- pageVariable spanPat
+          settings <- parserBindings placement
+          unless (length settings == 2) (Left "unexpected note placement bindings")
+          inset <- noteBinder settings "inset" (Primitive "GHC.Internal.Real.mod" [width,em])
+          let string v = protocolTerm "StringValue" [v]
+          block <- noteBinder settings "block" (replyObject [("kind",string (Message "paragraph")),("id",string key),("text",value)])
+          let extent = comparisonTerm "max" [Decimal "1",numberTerm "-" [width,inset]]
+          expectRead "note body" paragraph (protocolTerm "measuredBlock" [variable explain,mode,extent,block])
+          content <- pageVariable request
+          let shaped = modelTerm "requestText" [content]
+              present = pageNot (pageNull (modelTerm "shapedClusters" [shaped]))
+              chars = Primitive "Data.Text.Show.unpack" [modelTerm "shapedSource" [shaped]]
+              total = Primitive "GHC.Internal.Data.Foldable.sum" [baseTerm "map" [recordedName "utf8Width",chars]]
+          expectRead "nonempty note" nonempty (protocolTerm "ensure" [present,invalid])
+          (count,parameters,sumExpr) <- pageLocal bytes "bytes"
+          unless (null parameters) (Left "unexpected note length parameters")
+          expectRead "note length" sumExpr total
+          expectRead "measured note" result (readPure (protocolTerm "Footnote"
+            [key,target,index,inset,variable count,content,Decimal "0",parallel]))
+        _ -> Left "missing note components"
+    _ -> Left "missing note reader"
 
 -- | Keep the target, byte, optional first-line measure and note settings in constructor order.
 endnoteInput :: HsGroup GhcRn -> Either String ()
@@ -4273,6 +4401,7 @@ readWithin scope value
                 case before of
                   Primitive "Protocol.Boolean" [b] | b == readBoolean True || b == readBoolean False ->
                     pure (ReadSection before)
+                  Bound _ [] -> pure (ReadSection before)
                   _ -> Left "expected a section over a Boolean field"
               Just op | qualified op `elem` ["GHC.Internal.Classes.>=","GHC.Internal.Classes.<","GHC.Internal.Classes./=","GHC.Internal.Data.Foldable.notElem"] -> do
                 before <- nested literal

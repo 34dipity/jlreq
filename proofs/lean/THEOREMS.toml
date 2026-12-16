@@ -7389,6 +7389,234 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.margin_measure"
+module = "Jlreq.Wire.Notes"
+statement = "(reader : SavedReader) (width cell : Nat) (positive : 0 < cell) : marginMeasure reader width cell = marginMeasure .spec width cell"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (width cell : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) cell), @Eq.{1} Nat (Jlreq.Wire.marginMeasure reader width cell) (Jlreq.Wire.marginMeasure Jlreq.Wire.SavedReader.spec width cell)"
+model = "Jlreq.Wire.marginMeasure"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.margin_measure_witness"
+rust = "note_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.document_band"
+module = "Jlreq.Wire.Notes"
+statement = "(request : JsonDatum) (frame : DocumentFrame) (accepted : readFrame .spec request = .ok frame) (band : NoteBand) (selected : band ∈ documentBand request) : 0 < band.cell * band.cells"
+type = "∀ (request : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (accepted : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.DocumentFrame) (Jlreq.Wire.readFrame Jlreq.Wire.SavedReader.spec request) (@Except.ok.{0, 0} String Jlreq.Wire.DocumentFrame frame)) (band : Jlreq.Wire.NoteBand) (selected : @Membership.mem.{0, 0} Jlreq.Wire.NoteBand (Option.{0} Jlreq.Wire.NoteBand) (@Option.instMembership.{0} Jlreq.Wire.NoteBand) (Jlreq.Wire.documentBand request) band), @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (Jlreq.Wire.NoteBand.cell band) (Jlreq.Wire.NoteBand.cells band))"
+model = "Jlreq.Wire.documentBand"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.document_band_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_input_fields"
+module = "Jlreq.Wire.Notes"
+statement = "(reader : SavedReader) (value : JsonDatum) : noteInputFields reader value = noteInputFields .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.noteInputFields reader value) (Jlreq.Wire.noteInputFields Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.noteInputFields"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.note_input_fields_witness"
+rust = "note_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_geometry"
+module = "Jlreq.Wire.Notes"
+statement = "(reader : SavedReader) (request : JsonDatum) (frame : DocumentFrame) (value : JsonDatum) (accepted : readFrame .spec request = .ok frame) : noteGeometry reader request frame value = noteGeometry .spec request frame value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (request : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (value : Jlreq.Wire.JsonDatum) (accepted : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.DocumentFrame) (Jlreq.Wire.readFrame Jlreq.Wire.SavedReader.spec request) (@Except.ok.{0, 0} String Jlreq.Wire.DocumentFrame frame)), @Eq.{1} (Except.{0, 0} String (Prod.{0, 0} (Sum.{0, 0} Bool Nat) (Prod.{0, 0} Nat Nat))) (Jlreq.Wire.noteGeometry reader request frame value) (Jlreq.Wire.noteGeometry Jlreq.Wire.SavedReader.spec request frame value)"
+model = "Jlreq.Wire.noteGeometry"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.note_geometry_witness"
+rust = "note_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.vacant_note"
+module = "Jlreq.Wire.Notes"
+statement = "(reader : SavedReader) (value : JsonDatum) (valid : completeClusters value = true) : vacantNote reader value = vacantNote .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum) (valid : @Eq.{1} Bool (Jlreq.Wire.completeClusters value) Bool.true), @Eq.{1} Bool (Jlreq.Wire.vacantNote reader value) (Jlreq.Wire.vacantNote Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.vacantNote"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.vacant_note_witness"
+rust = "note_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.paragraph_coverage"
+module = "Jlreq.Wire.Notes"
+statement = "(document : Bool) (input value : JsonDatum) (accepted : paragraphFields .spec (readStyle .spec) document input = .ok value) : value = input ∧ completeClusters value = true"
+type = "∀ (document : Bool) (input value : Jlreq.Wire.JsonDatum) (accepted : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.JsonDatum) (Jlreq.Wire.paragraphFields Jlreq.Wire.SavedReader.spec (Jlreq.Wire.readStyle Jlreq.Wire.SavedReader.spec) document input) (@Except.ok.{0, 0} String Jlreq.Wire.JsonDatum value)), And (@Eq.{1} Jlreq.Wire.JsonDatum value input) (@Eq.{1} Bool (Jlreq.Wire.completeClusters value) Bool.true)"
+model = "Jlreq.Wire.paragraphFields"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.paragraph_coverage_witness"
+rust = "measured_text"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_body"
+module = "Jlreq.Wire.Notes"
+statement = "(reader : SavedReader) (frame : DocumentFrame) (value : JsonDatum) (mode : Bool ⊕ Nat) (measure inset : Nat) (valid : wireDomain value = true) : noteBody reader frame value mode measure inset = noteBody .spec frame value mode measure inset"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (frame : Jlreq.Wire.DocumentFrame) (value : Jlreq.Wire.JsonDatum) (mode : Sum.{0, 0} Bool Nat) (measure inset : Nat) (valid : @Eq.{1} Bool (Jlreq.Wire.wireDomain value) Bool.true), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.PreparedNote) (Jlreq.Wire.noteBody reader frame value mode measure inset) (Jlreq.Wire.noteBody Jlreq.Wire.SavedReader.spec frame value mode measure inset)"
+model = "Jlreq.Wire.noteBody"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.note_body_witness"
+rust = "note_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.read_note"
+module = "Jlreq.Wire.Notes"
+statement = "(reader : SavedReader) (request : JsonDatum) (frame : DocumentFrame) (value : JsonDatum) (accepted : readFrame .spec request = .ok frame) (valid : wireDomain value = true) : readNote reader request frame value = readNote .spec request frame value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (request : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (value : Jlreq.Wire.JsonDatum) (accepted : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.DocumentFrame) (Jlreq.Wire.readFrame Jlreq.Wire.SavedReader.spec request) (@Except.ok.{0, 0} String Jlreq.Wire.DocumentFrame frame)) (valid : @Eq.{1} Bool (Jlreq.Wire.wireDomain value) Bool.true), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.PreparedNote) (Jlreq.Wire.readNote reader request frame value) (Jlreq.Wire.readNote Jlreq.Wire.SavedReader.spec request frame value)"
+model = "Jlreq.Wire.readNote"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.read_note_witness"
+rust = "note_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.document_items"
+module = "Jlreq.Wire.Notes"
+statement = "(name : String) (request : JsonDatum) (items : List JsonDatum) (domain : wireDomain request = true) (found : documentItems name request = .ok items) : items.all wireDomain = true"
+type = "∀ (name : String) (request : Jlreq.Wire.JsonDatum) (items : List.{0} Jlreq.Wire.JsonDatum) (domain : @Eq.{1} Bool (Jlreq.Wire.wireDomain request) Bool.true) (found : @Eq.{1} (Except.{0, 0} String (List.{0} Jlreq.Wire.JsonDatum)) (Jlreq.Wire.documentItems name request) (@Except.ok.{0, 0} String (List.{0} Jlreq.Wire.JsonDatum) items)), @Eq.{1} Bool (@List.all.{0} Jlreq.Wire.JsonDatum items Jlreq.Wire.wireDomain) Bool.true"
+model = "Jlreq.Wire.documentItems"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.document_items_witness"
+rust = "document_items"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.measured_notes"
+module = "Jlreq.Wire.Notes"
+statement = "(reader : SavedReader) (request : JsonDatum) (frame : DocumentFrame) (valid : wireDomain request = true) (accepted : readFrame .spec request = .ok frame) : measuredNotes reader request frame = measuredNotes .spec request frame"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (request : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (valid : @Eq.{1} Bool (Jlreq.Wire.wireDomain request) Bool.true) (accepted : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.DocumentFrame) (Jlreq.Wire.readFrame Jlreq.Wire.SavedReader.spec request) (@Except.ok.{0, 0} String Jlreq.Wire.DocumentFrame frame)), @Eq.{1} (Except.{0, 0} String (List.{0} Jlreq.Wire.PreparedNote)) (Jlreq.Wire.measuredNotes reader request frame) (Jlreq.Wire.measuredNotes Jlreq.Wire.SavedReader.spec request frame)"
+model = "Jlreq.Wire.measuredNotes"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.measured_notes_witness"
+rust = "read_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.compact_domain"
+module = "Jlreq.Wire.Notes"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (left right : StyledContent) (agree : ∀ line id request, assignedDomain request → left (blockStyles .spec request) line id request = right (blockStyles .spec request) line id request) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : compactRun reader rows width ideograph left chunks = compactRun .spec rows width (fun _ => false) right parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (left right : Jlreq.Wire.StyledContent) (agree : ∀ (line : Nat) (id : String) (request : Jlreq.Wire.BlockRequest), Jlreq.Wire.assignedDomain request → @Eq.{1} (Sum.{0, 0} String String) (left (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request) (right (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.compactRun reader rows width ideograph left chunks) (Jlreq.Wire.compactRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) right parts)"
+model = "Jlreq.Wire.compactRun"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.compact_domain_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_run"
+module = "Jlreq.Wire.Notes"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (next : NoteContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : noteRun reader rows width ideograph next chunks = noteRun .spec rows width (fun _ => false) next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (next : Jlreq.Wire.NoteContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.noteRun reader rows width ideograph next chunks) (Jlreq.Wire.noteRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) next parts)"
+model = "Jlreq.Wire.noteRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.note_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_pairs"
+module = "Jlreq.Wire.Notes"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (next : NoteContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (noteRun .rust rows width ideograph next r) (noteRun .haskell rows width ideograph next h) (noteRun .ocaml rows width ideograph next o) (noteRun .racket rows width ideograph next k)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (next : Jlreq.Wire.NoteContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.noteRun Jlreq.Wire.SavedReader.rust rows width ideograph next r) (Jlreq.Wire.noteRun Jlreq.Wire.SavedReader.haskell rows width ideograph next h) (Jlreq.Wire.noteRun Jlreq.Wire.SavedReader.ocaml rows width ideograph next o) (Jlreq.Wire.noteRun Jlreq.Wire.SavedReader.racket rows width ideograph next k)"
+model = "Jlreq.Wire.noteRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.note_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_domain"
+module = "Jlreq.Wire.Notes"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (left right : NoteContent) (agree : ∀ notes line id request, noteDomain notes request → left notes (blockStyles .spec request) line id request = right notes (blockStyles .spec request) line id request) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : noteRun reader rows width ideograph left chunks = noteRun .spec rows width (fun _ => false) right parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (left right : Jlreq.Wire.NoteContent) (agree : ∀ (notes : List.{0} Jlreq.Wire.PreparedNote) (line : Nat) (id : String) (request : Jlreq.Wire.BlockRequest), Jlreq.Wire.noteDomain notes request → @Eq.{1} (Sum.{0, 0} String String) (left notes (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request) (right notes (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.noteRun reader rows width ideograph left chunks) (Jlreq.Wire.noteRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) right parts)"
+model = "Jlreq.Wire.noteRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.note_domain_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.same_measure"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (kind : SavedMeasure) : savedMeasure reader kind = savedMeasure .spec kind"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (kind : Jlreq.Wire.SavedMeasure), @Eq.{1} Jlreq.Wire.SavedCheck (Jlreq.Wire.savedMeasure reader kind) (Jlreq.Wire.savedMeasure Jlreq.Wire.SavedReader.spec kind)"
+model = "Jlreq.Wire.savedMeasure"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.same_measure_witness"
+rust = "i32_value"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.same_mark"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) : savedMark reader = savedMark .spec"
+type = "∀ (reader : Jlreq.Wire.SavedReader), @Eq.{1} Jlreq.Wire.SavedCheck (Jlreq.Wire.savedMark reader) (Jlreq.Wire.savedMark Jlreq.Wire.SavedReader.spec)"
+model = "Jlreq.Wire.savedMark"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.same_mark_witness"
+rust = "only_fields"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_dimension"
+module = "Jlreq.Wire"
+statement = "(area : JsonDatum) (key : String) (good : savedMeasure .spec .dimension (noteField key area) = true) : 0 < noteNumber key area"
+type = "∀ (area : Jlreq.Wire.JsonDatum) (key : String) (good : @Eq.{1} Bool (Jlreq.Wire.savedMeasure Jlreq.Wire.SavedReader.spec Jlreq.Wire.SavedMeasure.dimension (Jlreq.Wire.noteField key area)) Bool.true), @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (Jlreq.Wire.noteNumber key area)"
+model = "Jlreq.Wire.noteNumber"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.note_dimension_witness"
+rust = "note_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.clusters_empty"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (chars : List Char) (value : JsonDatum) (valid : inputClusters reader chars value = true) : (String.ofList chars).utf8ByteSize = 0 ↔ value = .array []"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (chars : List.{0} Char) (value : Jlreq.Wire.JsonDatum) (valid : @Eq.{1} Bool (Jlreq.Wire.inputClusters reader chars value) Bool.true), Iff (@Eq.{1} Nat (String.utf8ByteSize (String.ofList chars)) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@Eq.{1} Jlreq.Wire.JsonDatum value (Jlreq.Wire.JsonDatum.array (@List.nil.{0} Jlreq.Wire.JsonDatum)))"
+model = "Jlreq.Wire.inputClusters"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.clusters_empty_witness"
+rust = "validate_input_clusters"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.option_domain"
+module = "Jlreq.Wire.Paragraph"
+statement = "(value : JsonDatum) (valid : wireDomain value = true) : optionDomain value"
+type = "∀ (value : Jlreq.Wire.JsonDatum) (valid : @Eq.{1} Bool (Jlreq.Wire.wireDomain value) Bool.true), Jlreq.Wire.optionDomain value"
+model = "Jlreq.Wire.optionDomain"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.option_domain_witness"
+rust = "validate_text"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

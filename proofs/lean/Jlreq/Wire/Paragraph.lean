@@ -235,8 +235,8 @@ private theorem option_priority_example :
     optionResult .spec (fun _ => false) true failedOptions = .error "invalid tab_stops" := by rfl
 
 /-- Projection from an original request carries both bounds. -/
-private theorem option_domain (value : JsonDatum) (valid : wireDomain value = true) : optionDomain value :=
-  ⟨input_budget _ valid,lookup_domain "constructs" _ valid⟩
+theorem option_domain (value : JsonDatum) (valid : wireDomain value = true) : optionDomain value := by
+  exact ⟨input_budget _ valid,lookup_domain "constructs" _ valid⟩
 
 /-- Inherited fields do not change either the original source or the construct array. -/
 private theorem inherited_options (frame : DocumentFrame) (item : JsonDatum) (block : PreparedBlock)
@@ -1797,5 +1797,9 @@ private theorem key_diagnostic :
     constructRun .spec [] (fun _ => blockMarker) [twoKeys,badStyle] =
       ([],diagnostic "input.cluster-covers-multiple-keys: a non-proportional shaped cluster may cover only one Appendix A key",2) := by
   decide +kernel
+
+/-- The decoded empty object carries a bounded source and a missing construct array. -/
+private theorem option_domain_witness : optionDomain (.object []) :=
+  option_domain (.object []) (by simp [wireDomain,boundedDatum,integerValues,uniqueKeys,keyCount])
 
 end Jlreq.Wire
