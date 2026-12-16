@@ -2895,6 +2895,76 @@ fn invalid_paragraph_settings() -> [(Value, &'static str); 23] {
     ]
 }
 
+fn annotated_paragraph(kind: &str, annotation: &Value) -> Value {
+    json!({
+        "source":"月", "size":{"inline":8,"block":8}, "frame":"full-em",
+        "clusters":[{"range":[0,3],"advance":8}],
+        "constructs":[{"kind":kind,"range":[0,3],"annotation":annotation}]
+    })
+}
+
+fn annotation_inputs(text: &Value) -> [Value; 2] {
+    let document = json!({"writing_mode":"horizontal-tb","line_extent":32,"blocks":[measured_block("p",text)]});
+    let mut paragraph = text.clone();
+    paragraph["line_extent"] = json!(32);
+    let mut line = document_message("p", "request", &paragraph);
+    line["protocol"] = json!("jlreq.conformance/1");
+    [line, document_message("p", "request", &document)]
+}
+
+#[test]
+fn wire_document_accepts_empty_mark_and_script_annotations() -> io::Result<()> {
+    let mark = json!({"source":"","size":{"inline":4,"block":4},"frame":"full-em","clusters":[]});
+    for kind in ["reference-mark", "script"] {
+        let text = annotated_paragraph(kind, &mark);
+        for (index, request) in annotation_inputs(&text).iter().enumerate() {
+            let output = document_exchange("empty-annotation", format!("{request}\n").as_bytes())?;
+            assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+            assert!(output.stderr.is_empty());
+            let answer = parse_json(&utf8(&output.stdout))?;
+            let row = &answer["response"]["lines"][0];
+            let line = if index == 0 { row } else { &row["line"] };
+            assert_eq!(line["range"], json!([0, 3]));
+            assert_eq!(line["attachments"], json!([]));
+            assert_eq!(line["clusters"][0]["advance"], 8);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn wire_document_checks_annotation_measurements_before_key_membership() -> io::Result<()> {
+    let mark = json!({"source":"ab","size":{"inline":4,"block":4},"frame":"full-em",
+        "clusters":[{"range":[0,2],"advance":4}]});
+    let mut incomplete = mark.clone();
+    incomplete["clusters"][0]["range"] = json!([0, 1]);
+    for kind in ["reference-mark", "script", "ruby"] {
+        let annotated = |annotation: &Value| {
+            let mut text = annotated_paragraph(kind, annotation);
+            if kind == "ruby" {
+                text["constructs"][0]["ruby_kind"] = json!("group");
+                text["constructs"][0]["runs"] = json!([{"base":[0,3],"annotation":[0,2]}]);
+            }
+            text
+        };
+        for (value, reason) in [
+            (&incomplete, "invalid constructs"),
+            (&mark, "invalid alignment"),
+        ] {
+            let mut text = annotated(value);
+            text["alignment"] = Value::Null;
+            for request in annotation_inputs(&text) {
+                check_record_failure("annotation-fields", &request.to_string(), reason)?;
+            }
+        }
+        check_input_error(
+            &annotated(&mark),
+            "cluster-covers-multiple-keys: a non-proportional shaped cluster may cover only one Appendix A key",
+        )?;
+    }
+    Ok(())
+}
+
 #[test]
 fn wire_document_checks_both_ruby_run_ranges_before_later_settings() -> io::Result<()> {
     let annotation = json!({

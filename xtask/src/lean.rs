@@ -4906,6 +4906,46 @@ mod tests {
     }
 
     #[test]
+    fn annotation_fields_require_coverage_and_permit_empty_measurements() {
+        wire_rejects(&[
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "savedSize reader (noteField \"size\" annotation)",
+                        "savedSize reader (noteField \"frame\" annotation)",
+                    ),
+                    (
+                        "inputClusters reader (inputChars annotation) (noteField \"clusters\" annotation)",
+                        "inputClusters reader [] (noteField \"clusters\" annotation)",
+                    ),
+                    (
+                        "closedInput [\"source\",\"size\",\"frame\",\"clusters\"] annotation",
+                        "closedInput [\"source\",\"size\",\"frame\",\"clusters\",\"style\"] annotation",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "validate_shaped_text(annotation, name)?;",
+                        "validate_size(value)?;",
+                    ),
+                    (
+                        "string(annotation.get(\"source\"), name)",
+                        "string(annotation.get(\"frame\"), name)",
+                    ),
+                    (
+                        "validate_annotation(required(construct, \"annotation\")?, \"construct annotation\")?;",
+                        "validate_annotation(required(construct, \"range\")?, \"construct annotation\")?;",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn ruby_run_measurements_bind_the_base_and_annotation_to_their_own_sources() {
         wire_rejects(&[
             (
