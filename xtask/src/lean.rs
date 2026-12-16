@@ -6162,6 +6162,45 @@ mod tests {
     }
 
     #[test]
+    fn paragraph_limit_models_preserve_the_boundaries_and_earlier_errors() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire/ParagraphLimits.lean",
+            &[
+                (
+                    "if constructs > 4096 then some constructsCode",
+                    "if constructs ≥ 4096 then some constructsCode",
+                ),
+                (
+                    "if stops > 4096 then some stopsCode",
+                    "if stops ≥ 4096 then some stopsCode",
+                ),
+                (
+                    "(constructItems input).length",
+                    "(inputItems input \"tab_stops\").length",
+                ),
+                (
+                    "(String.ofList (inputChars input)).utf8ByteSize",
+                    "(inputChars input).length",
+                ),
+                ("(refusedCode,point,point)", "(refusedCode,point,point + 1)"),
+                (
+                    "(code,0,sourceEnd reader input)",
+                    "(code,1,sourceEnd reader input)",
+                ),
+                (".inl (block.id,reason)", ".inl (block.id,(reason.1,0,0))"),
+                (
+                    ".error message => .inl message",
+                    ".error message => .inl id",
+                ),
+                (
+                    "paragraphResponse reader id failure",
+                    "paragraphResponse reader id (failure.1,0,0)",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn paragraph_limits_follow_the_builder_and_preserve_both_endpoints() {
         wire_rejects(&[
             (
