@@ -4212,6 +4212,58 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_preflight_visits_each_body_and_note_before_pagination() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-document-preflight").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "validateRequest request) paragraphs",
+                "validateRequest request) (reverse paragraphs)",
+            ),
+            (
+                "(validateRequest . noteRequest) footnotes",
+                "(validateRequest . noteRequest) (take 0 footnotes)",
+            ),
+            (
+                "Just settings | not (null paragraphs)",
+                "Just settings | null paragraphs",
+            ),
+            (
+                "paginatedResponse compose settings grid paragraphs figures footnotes tables",
+                "paginatedResponse compose settings grid paragraphs figures [] tables",
+            ),
+            (
+                "continuous grid [] [] paragraphs",
+                "continuous Null [] [] paragraphs",
+            ),
+            (
+                "pure (labelDocument plan result)",
+                "pure (labelDocument Nothing result)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified document validation and routing");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");

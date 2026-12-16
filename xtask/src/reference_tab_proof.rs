@@ -4433,6 +4433,62 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_builders_keep_refusals_and_validate_before_pagination() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-document-preflight").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "match paragraph_of_json ~document:true request with",
+                "match paragraph_of_json ~document:false request with",
+            ),
+            (
+                "Paragraph.Break_inside_construct offset -> Error offset",
+                "Paragraph.Break_inside_construct offset -> Error (offset + 1)",
+            ),
+            (
+                "(heading, length, build_block request)",
+                "(heading, length + 1, build_block request)",
+            ),
+            (
+                "id, mark, build_block request) footnotes",
+                "id, mark, build_block request) (List.rev footnotes)",
+            ),
+            (
+                "Some page when not (List.is_empty paragraphs)",
+                "Some page when List.is_empty paragraphs",
+            ),
+            (
+                "paginated_response page grid paragraphs pictures footnotes tables",
+                "paginated_response page grid paragraphs pictures [] tables",
+            ),
+            (
+                "| None | Some _ -> continuous [] [] paragraphs",
+                "| None | Some _ -> continuous [] [] (List.rev paragraphs)",
+            ),
+            ("label_pages plan response\n", "label_pages None response\n"),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified document validation and routing");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -7258,6 +7314,65 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked document references");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_dispatch_keeps_the_grid_and_requires_nonempty_blocks() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-document-preflight").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(if grid\n        (hasheq 'width (page-grid-width grid) 'height (page-grid-height grid)",
+                "(if grid\n        (hasheq 'width (page-grid-height grid) 'height (page-grid-width grid)",
+            ),
+            (
+                "'line_extent (page-grid-measure grid))\n        'null))\n  (define pictures",
+                "'line_extent (page-grid-width grid))\n        'null))\n  (define pictures",
+            ),
+            (
+                "(if (and grid (pair? (measured-document-blocks document)))",
+                "(if (and grid (null? (measured-document-blocks document)))",
+            ),
+            (
+                "(paginated-answer document grid geometry pictures)\n        (continuous-answer",
+                "(paginated-answer document grid geometry '())\n        (continuous-answer",
+            ),
+            (
+                "(continuous-answer (measured-document-blocks document) geometry)",
+                "(continuous-answer (measured-document-blocks document) 'null)",
+            ),
+            (
+                "(hash-has-key? result 'spreads)) (label-pages",
+                "(hash-has-key? result 'lines)) (label-pages",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked document validation and routing");
             assert!(
                 failure
                     .to_string()

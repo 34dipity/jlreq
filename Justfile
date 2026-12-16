@@ -729,6 +729,7 @@ haskell-reader-proof:
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_page_geometry_tracks_the_two_axes_paragraph_limits_and_running_heads -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_documents_pass_the_selected_measure_through_the_block_readers -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_measurements_check_every_cluster_before_reading_options -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib haskell_proof::tests::renamed_preflight_visits_each_body_and_note_before_pagination -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_document_marks_keep_the_earlier_body_and_the_note_kind -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_document_attachments_keep_ordered_groups_and_placement_settings -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_document_notes_keep_the_mode_check_cell_and_measured_body -- --ignored --exact --nocapture
@@ -764,6 +765,7 @@ ocaml-reader-proof:
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_page_geometry_preserves_the_axes_line_limits_and_running_heads -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_documents_pass_the_selected_measure_through_the_block_readers -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_measurements_keep_the_ranges_overrides_and_role_table -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_builders_keep_refusals_and_validate_before_pagination -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_document_marks_use_each_earlier_body_and_full_byte_offset -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_document_attachments_require_valid_marks_weights_and_row_groups -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_document_notes_require_the_band_and_measure_the_complete_source -- --ignored --exact --nocapture
@@ -801,6 +803,7 @@ racket-reader-proof:
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_page_geometry_preserves_the_axes_boundaries_and_label_exceptions -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_documents_pass_the_selected_measure_through_the_block_readers -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_measurements_retain_cluster_roles_and_request_field_priority -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_dispatch_keeps_the_grid_and_requires_nonempty_blocks -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_document_marks_require_distinct_names_and_real_body_clusters -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_document_attachments_preserve_weights_rows_and_repeat_choices -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_document_notes_preserve_references_and_complete_cells -- --ignored --exact --nocapture

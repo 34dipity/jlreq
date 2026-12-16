@@ -5938,6 +5938,40 @@ mod tests {
     }
 
     #[test]
+    fn document_validation_precedes_both_layout_paths_and_keeps_the_grid() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            &[
+                (
+                    "    check_paragraphs(&input)?;",
+                    "    let _ = check_paragraphs(&input);",
+                ),
+                (
+                    "input.grid.zip(input.labels.take())",
+                    "input.grid.zip(input.labels.take().filter(|_| false))",
+                ),
+                (
+                    "&& result.get(\"spreads\").is_some()",
+                    "&& result.get(\"spreads\").is_none()",
+                ),
+                (
+                    "let (width, height) = page.dimensions(mode);",
+                    "let (height, width) = page.dimensions(mode);",
+                ),
+                ("&& !input.blocks.is_empty()", "&& input.blocks.is_empty()"),
+                (
+                    "return footnotes::paginate(&input, geometry);",
+                    "return footnotes::paginate(&input, &Value::Null);",
+                ),
+                (
+                    "text_response(input, grid.as_ref())",
+                    "text_response(input, None)",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (
