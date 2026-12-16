@@ -4930,7 +4930,7 @@ mod tests {
             ),
             (
                 "refuse key code (0,String.length paragraph.Paragraph.text.Model.source)",
-                "refuse key code (0,String.length key)",
+                "refuse key code (0,String.length (key ^ paragraph.Paragraph.text.Model.source))",
             ),
             (
                 "refuse key code (0,String.length paragraph.Paragraph.text.Model.source)",
