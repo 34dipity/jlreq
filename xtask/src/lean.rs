@@ -7062,6 +7062,55 @@ mod tests {
     }
 
     #[test]
+    fn parallel_notes_keep_the_reference_target_and_the_carried_prefix() {
+        let lines = "crates/jlreq-core/src/region/grid/parallel.rs";
+        grid_rejects(&[
+            (GRID, "mod parallel;", "#[cfg(test)] mod parallel;"),
+            (lines, "self.page == page", "self.page != page"),
+            (lines, "line.depth > limit", "line.depth >= limit"),
+            (lines, "line.page < previous", "line.page > previous"),
+            (
+                lines,
+                "if first { BlockExtent::zero() } else { self.gap }",
+                "if first { self.gap } else { BlockExtent::zero() }",
+            ),
+            (
+                lines,
+                "room.checked_sub(self.depth)?",
+                "room.checked_sub(self.gap)?",
+            ),
+            (lines, "page.checked_add(1)", "page.checked_add(2)"),
+            (lines, "first.page.max(", "first.page.min("),
+            (
+                lines,
+                "target.max(lower).min(upper)",
+                "target.min(lower).min(upper)",
+            ),
+            (
+                lines,
+                "packed.advanced_by(slack)",
+                "packed.advanced_by(shift)",
+            ),
+            (lines, "packed.extent_to(*position)", "BlockExtent::zero()"),
+            (
+                MODEL,
+                "min (max target (packed + shift)) (packed + slack)",
+                "max (max target (packed + shift)) (packed + slack)",
+            ),
+            (
+                MODEL,
+                "if first then 0 else gap) + depth",
+                "if first then gap else 0) + depth",
+            ),
+            (
+                MODEL,
+                "if source = page then target else 0",
+                "if source = page then 0 else target",
+            ),
+        ]);
+    }
+
+    #[test]
     fn sidenote_ordinals_check_the_last_column_of_each_spread() {
         grid_rejects(&[
             (

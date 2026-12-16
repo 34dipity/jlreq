@@ -2106,6 +2106,49 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "4.2.7",
+            0,
+            "the upper edge of the target word",
+            "the lower edge of the target word",
+        ),
+        ("4.2.7", 1, "該当項目の文字の右端", "該当項目の文字の左端"),
+        (
+            "4.2.7",
+            0,
+            "the line gap within the parallel-note itself",
+            "the line gap within the main text",
+        ),
+        (
+            "4.2.7",
+            1,
+            "指定がないときは並列注の行間の大きさ",
+            "指定がないときは本文の行間の大きさ",
+        ),
+        (
+            "4.2.7",
+            0,
+            "the bottom of parallel-note area",
+            "the middle of the page",
+        ),
+        (
+            "4.2.7",
+            1,
+            "並列注の領域の末尾から配置していく",
+            "並列注の領域の先頭から配置していく",
+        ),
+        (
+            "4.2.7",
+            0,
+            "the instructed line gap is inserted between",
+            "no gap is inserted between",
+        ),
+        (
+            "4.2.7",
+            1,
+            "その配置した並列注の後ろに所定の空き量",
+            "その配置した並列注の後ろに本文の空き量",
+        ),
+        (
             "4.2.6",
             0,
             "the last page of the section",
