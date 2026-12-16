@@ -4951,6 +4951,61 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_page_extension_checks_the_immediate_nonempty_body() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-heading-pair").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "if shared heading && not paired then () else",
+                "if shared heading && paired then () else",
+            ),
+            (
+                "let paired = source+1 < count",
+                "let paired = source+1 <= count",
+            ),
+            (
+                "let _,role,body,_,_ = inputs.(source+1) in",
+                "let _,role,body,_,_ = inputs.(source) in",
+            ),
+            (
+                "Option.is_none role && String.length body.Paragraph.text.Model.source > 0",
+                "Option.is_some role && String.length body.Paragraph.text.Model.source > 0",
+            ),
+            (
+                "String.length body.Paragraph.text.Model.source > 0) in",
+                "String.length body.Paragraph.text.Model.source >= 0) in",
+            ),
+            (
+                "let label,heading,paragraph,style,pictures = inputs.(source) in",
+                "let label,heading,paragraph,style,pictures = inputs.(0) in",
+            ),
+            (
+                "Option.iter extend (List.find_opt (fun (cost,_) -> cost = price) paths)",
+                "Option.iter extend (List.find_opt (fun (cost,_) -> cost <> price) paths)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified heading pairing");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_pagination_rejects_the_first_oversize_illustration_before_blocks() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-illustration-refusals").expect("fixture");
@@ -8298,6 +8353,62 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked page search refusal");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_inline_placement_requires_the_next_block_to_supply_text() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-heading-pair").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/compose.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(and paired? (inline-strip grid title",
+                "(and (not paired?) (inline-strip grid title",
+            ),
+            (
+                "(let ([next (vector-ref sources (add1 source))])",
+                "(let ([next (vector-ref sources source)])",
+            ),
+            (
+                "(and (< (add1 source) (vector-length sources))",
+                "(and (<= (add1 source) (vector-length sources))",
+            ),
+            (
+                "(not (page-source-heading next))",
+                "(page-source-heading next)",
+            ),
+            ("(not (page-source-note next))", "(page-source-note next)"),
+            (
+                "(positive? (vector-length (page-source-items next)))",
+                "(zero? (vector-length (page-source-items next)))",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked heading pairing");
             assert!(
                 failure
                     .to_string()
