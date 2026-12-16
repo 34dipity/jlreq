@@ -932,6 +932,97 @@ wholeSpan interval edges =
   let boundary name = Primitive "GHC.Internal.Data.Foldable.elem" [modelTerm name [interval],edges]
   in pageBoth (boundary "rangeStart") (boundary "rangeEnd")
 
+-- | Compare each declared range to the strictly later members of its own suffix.
+crossingChecks :: HsLocalBinds GhcRn -> ReadTerm -> LHsExpr GhcRn -> Either String ()
+crossingChecks local items assertion = do
+  test <- case local of
+    HsValBinds _ (XValBindsLR (NValBinds groups [])) -> case
+      [(unLoc name,unLoc alternatives) | (NonRecursive,bindings) <- groups,
+        L _ FunBind {fun_id=name,fun_matches=MG _ alternatives} <- bindings, occurrence (unLoc name) == "uncrossed"] of
+      [(name,[L _ Match {m_pats=inputs,m_grhss=rhs}])]
+        | [L _ (TuplePat _ [left,right] Boxed)] <- unLoc inputs -> do
+            (a,b) <- rangePattern left
+            (c,d) <- rangePattern right
+            let lt x y = comparisonTerm "<" [x,y]
+                interleaves x y u v = pageBoth (lt x u) (pageBoth (lt u y) (lt y v))
+            body <- unguarded rhs
+            expectRead "crossing ranges" body (pageNot (comparisonTerm "||" [interleaves a b c d,interleaves c d a b]))
+            pure name
+      _ -> Left "expected a pair of ranges"
+    _ -> Left "missing crossing predicate"
+  case applicationView (unLoc assertion) of
+    Just (ensure,[valid,reason])
+      | qualified ensure == "Protocol.ensure"
+      , Just (every,[predicate,pairs]) <- applicationView (unLoc valid)
+      , qualified every == "GHC.Internal.Data.Foldable.all"
+      , expressionName predicate == Just test
+      , HsDo _ ListComp steps <- stripExpression (unLoc pairs)
+      , [BindStmt _ row suffixes,BindStmt _ later rest,LastStmt _ ranges _ _] <- map unLoc (unLoc steps) -> do
+          expectRead "crossing diagnostic" reason
+            (Message "input.crossing-constructs: inline construct ranges may nest or be disjoint, but may not cross")
+          expectRead "construct suffixes" suffixes (Primitive "GHC.Internal.Data.OldList.tails" [items])
+          (first,tailPat) <- consPattern row
+          earlier <- pageVariable first
+          remaining <- pageVariable tailPat
+          other <- pageVariable later
+          expectRead "remaining constructs" rest remaining
+          let interval entry = modelTerm "constructRange" [entry]
+          expectRead "ordered range pairs" ranges (ReadPair (interval earlier) (interval other))
+    _ -> Left "expected all pairs of construct ranges"
+
+-- | Count measurements before comparing the declared interior positions to the subline count.
+furiwakeChecks :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> Either String Name
+furiwakeChecks local text offsets = do
+  (name,patterns,body) <- foldEquation local "validateFuriwake" validationDone
+  case (patterns,readerStatements body) of
+    ([pat],[LetStmt _ declarations,BodyStmt _ enough _ _,LastStmt _ exact _ _]) -> do
+      fields <- modelPattern "Furiwake" pat
+      bindings <- parserBindings declarations
+      (inside,args,test) <- parserHelper bindings "inside"
+      (ends,params,points) <- parserHelper bindings "ends"
+      case (fields,args,params) of
+        ([interval,count,L _ (WildPat _)],[position],[]) | length bindings == 2 -> do
+          range <- pageVariable interval
+          columns <- pageVariable count
+          let atByte = variable position
+              left = comparisonTerm "<" [modelTerm "rangeStart" [range],atByte]
+              right = comparisonTerm "<" [atByte,modelTerm "rangeEnd" [range]]
+              lastByte = baseTerm "." [modelTerm "rangeEnd" [],modelTerm "clusterRange" []]
+              total xs = pageLength (Primitive "GHC.Internal.List.filter" [variable inside,xs])
+              clusters = numberTerm "+" [Decimal "1",total (variable ends)]
+              splits = numberTerm "-" [columns,Decimal "1"]
+          expectRead "strict subline interior" test (pageBoth left right)
+          expectRead "measured cluster ends" points (baseTerm "map" [lastByte,modelTerm "shapedClusters" [text]])
+          expectRead "nonempty sublines" enough (protocolTerm "ensure" [comparisonTerm "<=" [columns,clusters],
+            Message "input.furiwake-empty-subline: every furiwake subline must contain at least one shaped cluster"])
+          expectRead "declared subline count" exact (protocolTerm "ensure" [comparisonTerm "==" [total offsets,splits],
+            Message "input.furiwake-split-count: furiwake needs exactly one declared split between adjacent sublines"])
+          pure name
+        _ -> Left "unexpected subline range or count"
+    _ -> Left "missing subline checks"
+
+-- | Preserve the order of nesting, boundary, duplicate and subline diagnostics.
+breakChecks :: HsLocalBinds GhcRn -> ReadTerm -> ReadTerm -> ReadTerm -> [ParserStmt] -> Either String ()
+breakChecks local request text edges steps = case steps of
+  BodyStmt _ nested _ _:BodyStmt _ valid _ _:BodyStmt _ unique _ _:BodyStmt _ split _ _:_ -> do
+    let items = modelTerm "requestConstructs" [request]
+        breaks = modelTerm "requestBreaks" [request]
+        points = baseTerm "map" [modelTerm "breakOffset" [],breaks]
+        positive = RightOperand "GHC.Internal.Classes./=" (Decimal "0")
+    crossingChecks local items nested
+    (name,params,source) <- documentHelper local "offsets"
+    unless (null params) (Left "unexpected break parameters")
+    expectRead "stated offsets" source (Primitive "GHC.Internal.List.filter" [positive,points])
+    let offsets = variable name
+        size = noteSet "size" [noteSet "fromList" [offsets]]
+    expectRead "break boundaries" valid (protocolTerm "ensure" [pageAll (ReadSection edges) offsets,
+      Message "input.break-splits-cluster: break offsets must be shaped-cluster boundaries"])
+    expectRead "break uniqueness" unique (protocolTerm "ensure" [comparisonTerm "==" [pageLength offsets,size],
+      Message "input.duplicate-break: each byte offset may carry only one break kind"])
+    furiwake <- furiwakeChecks local text offsets
+    expectRead "subline pass" split (Primitive "GHC.Internal.Data.Foldable.mapM_" [variable furiwake,items])
+  _ -> Left "unexpected break validation order"
+
 -- | All annotations must be accepted before validation of the first base begins.
 constructChecks :: HsGroup GhcRn -> Either String ()
 constructChecks group = do
@@ -942,7 +1033,7 @@ constructChecks group = do
   (check,inputs,validate) <- documentHelper local "validateConstruct"
   base <- baseChecks local (variable text) (variable edges)
   case (args,inputs,readerStatements body,readerStatements validate) of
-    ([request],[item],BodyStmt _ measured _ _:BodyStmt _ indent _ _:BodyStmt _ annotations _ _:BodyStmt _ shapes _ _:_,
+    ([request],[item],BodyStmt _ measured _ _:BodyStmt _ indent _ _:BodyStmt _ annotations _ _:BodyStmt _ shapes _ _:remaining,
       [definition,BodyStmt _ range _ _,LastStmt _ dispatch _ _])
       | null textArgs && null edgeArgs -> do
         let field name = modelTerm name [variable request]
@@ -956,6 +1047,7 @@ constructChecks group = do
           [small,Message "First-line indent must be smaller than line extent."])
         expectRead "annotation pass" annotations (walkAll (protocolTerm "validateAnnotation" []) constructs)
         expectRead "construct pass" shapes (walkAll (variable check) constructs)
+        breakChecks local (variable request) (variable text) (variable edges) remaining
         (interval,params,declared) <- pageLocal definition "r"
         unless (null params) (Left "unexpected construct range parameters")
         expectRead "construct range" declared (modelTerm "constructRange" [variable item])
@@ -3715,7 +3807,7 @@ readWithin scope value
                   Primitive "Protocol.Boolean" [b] | b == readBoolean True || b == readBoolean False ->
                     pure (ReadSection before)
                   _ -> Left "expected a section over a Boolean field"
-              Just op | qualified op `elem` ["GHC.Internal.Classes.>=","GHC.Internal.Data.Foldable.notElem"] -> do
+              Just op | qualified op `elem` ["GHC.Internal.Classes.>=","GHC.Internal.Classes./=","GHC.Internal.Data.Foldable.notElem"] -> do
                 before <- nested literal
                 after <- nested operand
                 unless (before == after) (Left "expanded block predicate differs")

@@ -957,13 +957,15 @@ module Reader = struct
     | [id] -> id
     | _ -> refuse "reader exception is missing or ambiguous"
 
-  let local_invalid info =
+  let local_exception info name =
     match List.filter_map (fun item -> match item.str_desc with
-      | Tstr_exception {tyexn_constructor=ext;_} when Ident.name ext.ext_id = "Invalid" ->
+      | Tstr_exception {tyexn_constructor=ext;_} when Ident.name ext.ext_id = name ->
           Some ext.ext_type.Types.ext_uid
       | _ -> None) (implementation info).str_items with
     | [id] -> id
     | _ -> refuse "reader local exception differs"
+
+  let local_invalid info = local_exception info "Invalid"
 
   let exception_arg uid branch =
     check (Option.is_none branch.c_guard);
@@ -1322,6 +1324,11 @@ module Reader = struct
       | Tuple of form list
       | Unpack of form * form * form
       | Record_error of Uid.t
+      | Raised_value of Uid.t * form
+      | Forward_message of string
+      | Parameter_cases of form list * (form * form) list
+      | Default_parameter of form * form
+      | Update of Path.t * form * string * form
       | Handle of Uid.t * form * form
       | Failure_text of string
       | With_line of Uid.t * form
@@ -1486,6 +1493,11 @@ module Reader = struct
       | Wide n,Texp_constant (Const_int64 m) -> check (n = m)
       | External uid,_ -> check (called uid actual)
       | Record_error uid,Texp_construct (_,ctor,[]) -> check (Uid.equal uid ctor.cstr_uid)
+      | Raised_value (uid,payload),Texp_construct (_,ctor,[arg]) ->
+          check (Uid.equal uid ctor.cstr_uid);
+          visit payload arg
+      | Forward_message key,_ ->
+          diagnostic (List.assoc "fail" env) "%s" [List.assoc key env] actual
       | Set_member (key,field),Texp_ident (Path.Pdot (Path.Pident id,name),_,_) ->
           check (name = field && Ident.same id (List.assoc key env))
       | Set_call (key,name,items),Texp_apply (callee,args) ->
@@ -1527,6 +1539,12 @@ module Reader = struct
         when resolved path ["Stdlib";"Option";"fold"] ->
           visit missing a; visit present b; visit input c
       | Closure (args,body),_ -> function_body ctx env args body actual
+      | Parameter_cases (inputs,choices),Texp_function (params,Tfunction_cases {cases;partial=Total;_}) ->
+          let scope = parameters ctx env inputs params in
+          check (List.length choices = List.length cases);
+          List.iter2 (fun (head,body) branch ->
+            check (Option.is_none branch.c_guard);
+            read ctx (bind ctx scope head branch.c_lhs) body branch.c_rhs) choices cases
       | Function_cases choices,Texp_function ([],Tfunction_cases {cases;partial=Total;_}) ->
           check (List.length choices = List.length cases);
           List.iter2 (fun (head,body) branch ->
@@ -1594,6 +1612,12 @@ module Reader = struct
           let add scope (label,pattern) parameter =
             match parameter.fp_kind with
             | Tparam_pat item when label = parameter.fp_arg_label -> bind ctx scope pattern item
+            | Tparam_optional_default (item,start) when label = parameter.fp_arg_label ->
+                (match pattern with
+                | Default_parameter (name,initial) ->
+                    read ctx scope initial start;
+                    bind ctx scope name item
+                | _ -> refuse "unexpected default value")
             | _ -> refuse "unexpected labeled parameter" in
           read ctx (List.fold_left2 add env params actuals) expression body
       | Named_call (key,items),Texp_apply (callee,args) ->
@@ -1621,6 +1645,14 @@ module Reader = struct
           check (label.lbl_name = name);
           result_type owner label.lbl_res;
           visit source record
+      | Update (kind,base,name,item),Texp_record {fields=items;extended_expression=Some source;_} ->
+          result_type kind actual.exp_type;
+          visit base source;
+          (match List.filter_map (function
+            | label,Overridden (_,value) -> Some (label.lbl_name,value)
+            | _,Kept _ -> None) (Array.to_list items) with
+          | [field,value] when field = name -> visit item value
+          | _ -> refuse "record update changes other fields")
       | Output (owner,entries),Texp_record {fields=items;extended_expression=None;_} ->
           result_type owner actual.exp_type;
           check (Array.length items = List.length entries);
@@ -3426,16 +3458,131 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let annotations = Standard (["Array";"iter"],[Name "check_annotation";items]) in
       verify "check_constructs" (Closure ([text;items],annotations >> Let ("length",size,visit check >> nesting)))
 
+    (** Check the adjacent offsets and both counts using the identifiers from Paragraph. *)
+    let break_checks info verify =
+      let text = Name "text" and items = Name "constructs" and breaks = Name "breaks" in
+      let offset = Name "offset" and position = Name "position" and message = Name "message" in
+      let first = Name "first" and second = Name "second" and rest = Name "rest" in
+      let aligned = Local ("cluster_boundary",[text;offset]) in
+      verify "check_break_between_clusters" (Closure ([text;offset],
+        page_failure (Standard (["not"],[aligned]))
+          "input.break-splits-cluster: break offsets must be shaped-cluster boundaries"));
+      let cons x xs = Tag ("::",[x;xs]) in
+      let pair = cons first (Alias (cons second Any,"rest")) in
+      let same = eq (Local ("position",[first])) (Local ("position",[second])) in
+      let advance = when_ same (Forward_message "message") >> Local ("check_unique",[position;message;rest]) in
+      verify "check_unique" (Parameter_cases ([position;message],[pair,advance;Patterns [empty;cons Any empty],unit]));
+      let columns = Name "columns" and last = Name "last" and count = Name "count" in
+      let cluster = Name "cluster" and point = Name "point" and item = Name "construct" in
+      let at = Project (type_path info "break_opportunity","offset",point) in
+      let inside = both (less first at) (less at last) in
+      let splits = Standard (["List";"filter"],[Closure ([point],inside);breaks]) in
+      let stated = Standard (["List";"length"],[splits]) in
+      let edge name = Project (model_path "cluster",name,cluster) in
+      let covered = both (binary "<=" first (edge "first")) (binary "<=" (edge "last") last) in
+      let step = Closure ([count;cluster],choose covered (plus count (Number 1)) count) in
+      let source = Project (model_path "shaped_text","clusters",text) in
+      let clusters = Standard (["Array";"fold_left"],[step;Number 0;source]) in
+      let enough = page_failure (binary ">" columns (Name "clusters"))
+        "input.furiwake-empty-subline: every furiwake subline must contain at least one shaped cluster" in
+      let exact = page_failure (binary "<>" (Name "stated") (subtract columns (Number 1)))
+        "input.furiwake-split-count: furiwake needs exactly one declared split between adjacent sublines" in
+      let checked = Unpack (Tuple [first;last],construct_part "range",
+        Let ("clusters",clusters,enough >> Let ("stated",stated,exact))) in
+      let other = Patterns [Tag ("Ruby",[Any]);Tag ("Tate_chu_yoko",[]);Tag ("Warichu",[]);Tag ("Formula",[]);
+        Tag ("Emphasis_dots",[Any]);Tag ("Jidori",[Any]);Tag ("Reference_mark",[Any]);Tag ("Script",[Any])] in
+      let lines = payload_record "Furiwake" ["columns",columns] in
+      let body = Cases (construct_part "kind",[case lines checked;case other unit]) in
+      verify "check_furiwake_splits" (Closure ([text;breaks;items],
+        Standard (["Array";"iter"],[Closure ([item],body);items])))
+
+    (** Only the completed list can supply tabs or cause an in-band refusal. *)
+    let paragraph_result info =
+      let text = Name "text" and items = Name "constructs" and breaks = Name "completed" in
+      let measure = Name "line_extent" and stops = Name "tab_stops" and mode = Name "writing_mode" in
+      let widow = Name "widow" and minimum = Name "minimum" and offset = Name "offset" in
+      let checked = Cases (widow,[
+        guard (Tag ("Minimum_clusters",[minimum])) (less minimum (Number 1)) (Syntax_error [minimum]);
+        case (Patterns [Tag ("Minimum_clusters",[Any]);Tag ("No_widow",[])]) unit]) in
+      let reason = Raised_value (local_exception info "Break_inside_construct",offset) in
+      let refused = Cases (Local ("least_refused_break",[text;breaks;items]),[
+        case (some offset) (Standard (["raise"],[reason]));case none unit]) in
+      let vector entries = Standard (["Array";"of_list"],[entries]) in
+      let result = Output (type_path info "t",["text",text;"line_extent",measure;"on_grid",falsehood;
+        "breaks",vector breaks;"constructs",items;"tab_stops",vector stops;
+        "first_line_indent",Name "first_line_indent";"alignment",Name "alignment";"widow",widow;"writing_mode",mode]) in
+      let stop = Name "stop" in
+      let position value = Project (type_path info "tab_stop","position",value) in
+      let left = Name "left" and right = Name "right" in
+      let order = Closure ([left;right],binary "compare" (position left) (position right)) in
+      let sorted = Standard (["List";"sort"],[order;stops]) in
+      let positive = when_ (binary "<=" (position stop) (Number 0)) (Syntax_error [position stop]) in
+      let inside = page_failure (binary ">=" (position stop) measure)
+        "input.tab-stop-outside-line: tab stops must be inside the line extent" in
+      let visit = Standard (["List";"iter"],[Closure ([stop],positive >> inside);stops]) in
+      let distinct = Local ("check_unique",[Closure ([stop],position stop);
+        Text "input.duplicate-tab-stop: tab stop positions must be unique";stops]) in
+      let supply = Local ("check_tab_stop_supply",[text;breaks;items;mode;stops]) in
+      Let ("tab_stops",sorted,List.fold_right ( >> ) [visit;distinct;supply;checked;refused] result)
+
+    (** Validate the declared list before appending or changing the mandatory terminal break. *)
+    let paragraph_build info verify =
+      let text = Name "text" and items = Name "constructs" and breaks = Name "breaks" in
+      let width = Name "line_extent" and indent = Name "first_line_indent" and length = Name "length" in
+      let optional key value = Optional key,Default_parameter (Name key,value) in
+      let arguments = [Labelled "text",text;Labelled "line_extent",width;
+        optional "breaks" empty;optional "constructs" empty;optional "tab_stops" empty;
+        optional "first_line_indent" (Number 0);optional "alignment" (Label_edge (type_path info "alignment","Justify"));
+        optional "widow" (Tag ("No_widow",[]));optional "writing_mode" (Label_edge (model_path "writing_mode","Horizontal_tb"));
+        Nolabel,unit] in
+      let kind = type_path info "break_opportunity" in
+      let opportunity = Name "opportunity" and left = Name "left" and right = Name "right" in
+      let byte point = Project (kind,"offset",point) in
+      let offset = byte opportunity in
+      let over = when_ (binary ">" offset length) (Syntax_error [offset;length]) in
+      let valid = Local ("check_boundary",[text;Text "a break";offset]) in
+      let edge = Local ("check_break_between_clusters",[text;offset]) in
+      let each body = Closure ([opportunity],body) in
+      let visit = Standard (["List";"iter"],[each (over >> (valid >> edge));breaks]) in
+      let positive = Standard (["List";"filter"],[each (binary ">" offset (Number 0));breaks]) in
+      let order = Closure ([left;right],binary "compare" (byte left) (byte right)) in
+      let sorted = Standard (["List";"sort"],[order;positive]) and stated = Name "sorted" in
+      let distinct = Local ("check_unique",[each offset;
+        Text "input.duplicate-break: each byte offset may carry only one break kind";stated]) in
+      let terminal = Standard (["List";"exists"],[each (eq offset length);stated]) in
+      let mandatory = Label_edge (type_path info "break_kind","Mandatory") in
+      let mark = Update (kind,opportunity,"kind",mandatory) in
+      let upgrade = Standard (["List";"map"],[each (choose (eq offset length) mark opportunity);stated]) in
+      let extra = Output (kind,["offset",length;"kind",mandatory]) in
+      let complete = choose (Name "terminal_stated") upgrade (binary "@" stated (Tag ("::",[extra;empty]))) in
+      let splits = Local ("check_furiwake_splits",[text;stated;items]) in
+      let prepared = Let ("completed",complete,splits >> paragraph_result info) in
+      let ordered = Let ("sorted",sorted,distinct >> Let ("terminal_stated",terminal,prepared)) in
+      let size = string_length (Project (model_path "shaped_text","source",text)) in
+      let process = Local ("check_constructs",[text;items]) >> Let ("length",size,visit >> ordered) in
+      let array = Standard (["Array";"of_list"],[items]) in
+      let normalized = Exposed (exported (page_module "Normalize") "check",[text]) in
+      let positive = when_ (binary "<=" width (Number 0)) (Syntax_error [width]) in
+      let invalid = binary "||" (less indent (Number 0)) (binary ">=" indent width) in
+      let fits = page_failure invalid
+        "input.invalid-indent: the first line indent must be non-negative and smaller than the measure" in
+      let build = List.fold_right ( >> ) [normalized;positive;fits] (Let ("constructs",array,process)) in
+      verify "build" (Named_closure (arguments,build))
+
     let association_checks ctx =
       let info = annotation (page_module "Paragraph") "engines/ocaml/lib/paragraph.ml" in
       let definitions = native_bindings info in
-      let names = ["check_boundary";"cluster_boundary";"check_ruby_runs";"check_annotation";"check_ruby_base"] in
+      let names = ["check_boundary";"cluster_boundary";"check_ruby_runs";"check_annotation";"check_ruby_base";
+        "check_constructs";"check_break_between_clusters";"check_unique";"check_furiwake_splits";
+        "check_tab_stop_supply";"least_refused_break"] in
       let env = ("fail",diagnostic_helper info definitions) :: bindings_for definitions names in
       let verify = inspect {ctx with datum = construct_path "kind"} env definitions in
       association_boundaries verify;
       association_runs verify;
       annotation_checks verify;
-      shape_checks verify
+      shape_checks verify;
+      break_checks info verify;
+      paragraph_build info (inspect {ctx with datum = type_path info "widow"} env definitions)
 
     let style_values ctx =
       let info = annotation (page_module "Style") "engines/ocaml/lib/style.ml" in

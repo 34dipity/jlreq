@@ -564,8 +564,9 @@
 
 ;;; Each seed, incoming state, intermediate result and recursive argument has a distinct binding.
 (: fold-items (->* (Any Symbol (Listof Symbol) (Listof Any) Any)
-                   (#:index (Option Symbol) #:when Any #:list? Boolean) Any))
-(define (fold-items sequence item state seeds body #:index [index #f] #:when [filter #f] #:list? [collect? #f])
+                   (#:index (Option Symbol) #:when Any #:list? Boolean #:unless Any #:before (Listof Any)) Any))
+(define (fold-items sequence item state seeds body #:index [index #f] #:when [filter #f] #:list? [collect? #f]
+                    #:unless [skip #f] #:before [before '()])
   (: fresh (-> Symbol Symbol))
   (define (fresh name) (gensym name))
   (define items (fresh 'items))
@@ -578,14 +579,17 @@
   (define updated (map fresh state))
   (define next (map fresh state))
   (define step
-    `(,#'base:let-values (((,@updated) (,#'base:let-values () ,body)))
+    `(,#'base:let-values (((,@updated) (,#'base:let-values () ,@before ,body)))
        (app ,#'base:values ,@updated)))
   (define result
     (if filter `(,#'base:if ,filter ,step ,(car state))
         `(app ,#'base:values ,@state)))
-  (define stop (if (or filter collect?) (car state) result))
-  (define finish (if (or filter collect?) (car next) `(app ,#'base:values ,@next)))
-  (define values-step (if filter result step))
+  (define stop (if (or filter collect? skip) (car state) result))
+  (define finish (if (or filter collect? skip) (car next) `(app ,#'base:values ,@next)))
+  (define values-step
+    (cond [skip `(,#'base:if ,skip (,#'base:if (,#'base:begin (literal #f) (literal #f)) ,(car state) ,(car state)) ,step)]
+          [filter result]
+          [else step]))
   (define recur `(app ,loop ,@next ,rest ,@(if index (list `(app ,#'base:+ ,pos (literal 1))) '())))
   (define ready (if index `(,#'base:begin ,(conjunction loop-ready '(literal #t)) (literal #t)) loop-ready))
   (define advance
@@ -756,8 +760,8 @@
                (,#'base:let-values (((last) ,(absent 'next))) (app ,fields value))))))
 
 ;;; A list iteration with no accumulator must visit the tail after every effect.
-(: each-item (->* (Any Symbol Any) (#:when Any #:after (Listof Any)) Any))
-(define (each-item sequence item body #:when [filter #f] #:after [after '()])
+(: each-item (->* (Any Symbol Any) (#:when Any #:after (Listof Any) #:nested? Boolean) Any))
+(define (each-item sequence item body #:when [filter #f] #:after [after '()] #:nested? [nested? #f])
   (define items (gensym 'items))
   (define remaining (gensym 'remaining))
   (define rest (gensym 'rest))
@@ -767,11 +771,12 @@
     (define read `(,#'base:let-values () (,#'base:let-values () ,effect ,@tail) ,none))
     `(,#'base:let-values ((() ,read)) ,none))
   (define checked
-    (if filter
-        `(,#'base:if ,filter
-           ,(consume `(,#'base:begin (,#'base:let-values () ,(consume body after)) (app ,#'base:void)) '())
-           ,none)
-        (consume body after)))
+    (cond [nested? `(,#'base:if ,loop-ready ,(consume body after) ,none)]
+          [filter
+           `(,#'base:if ,filter
+              ,(consume `(,#'base:begin (,#'base:let-values () ,(consume body after)) (app ,#'base:void)) '())
+              ,none)]
+          [else (consume body after)]))
   (define step
     `(,#'base:let-values ()
        (,#'base:let-values ((() ,checked))
@@ -1817,17 +1822,18 @@
     (,#'base:let-values (((before after) ,read)) ,(conjunction 'before (conjunction 'after listed)))))
 
 ;;; The edge set and the mono test use the same vector iterator with different accumulators.
-(: cluster-fold (->* (Any Any Symbol Any) (Boolean) Any))
-(define (cluster-fold vector initial state body [early? #f])
+(: cluster-fold (->* (Any Any Symbol Any) (Boolean #:when Any) Any))
+(define (cluster-fold vector initial state body [early? #f] #:when [filter #f])
   (define step
     `(,#'base:let-values (((value) (,#'base:let-values () ,body))) (app ,#'base:values value)))
+  (define selected (if filter `(,#'base:if ,filter ,step ,state) step))
   (define recur `(app visit updated (app ,#'unsafe-fx+ (literal 1) pos)))
   (define pending `(app ,#'base:not (app (,#'base:#%plain-lambda ignored updated) held)))
   (define continue
     (if early? (conjunction (conjunction loop-ready pending) `(app ,#'base:not (literal #f))) (loop-next #f)))
   (define update
     `(,#'base:let-values ()
-      (,#'base:let-values (((updated) ,step)) (,#'base:if ,continue ,recur updated))))
+      (,#'base:let-values (((updated) ,selected)) (,#'base:if ,continue ,recur updated))))
   (define iteration
     `(,#'base:let-values (((held) (app ,#'unsafe-vector-ref vec pos)))
       (,#'base:if ,loop-ready ,update ,state)))
@@ -1984,6 +1990,79 @@
     (,#'base:let-values (((boundaries) ,boundaries))
      ,(each-item (note-member 'para 6) 'one nonempty #:after (list aligned ruby)))))
 
+;;; Enumerate every ordered pair, including identical and disjoint spans.
+(: nesting-validation (-> Any))
+(define (nesting-validation)
+  (define crossing
+    `(app ,#'base:< ,(note-member 'one 1) ,(note-member 'other 1)
+                    ,(note-member 'one 2) ,(note-member 'other 2)))
+  (define guard
+    (page-when crossing
+      '(app (local fail-input) (literal "input.crossing-constructs: inline construct ranges may nest or be disjoint, but may not cross"))))
+  `(,#'base:#%plain-lambda (para)
+     (,#'base:let-values (((items) ,(note-member 'para 6)))
+       ,(each-item 'items 'one (each-item 'items 'other guard #:when loop-ready) #:nested? #t))))
+
+(: break-boundaries (-> Any))
+(define (break-boundaries)
+  (define boundaries `(app (local cluster-boundaries) ,(note-member 'para 0) ,(note-member 'para 3)))
+  (define aligned
+    (page-unless `(app ,#'base:hash-ref edges ,(note-member 'one 0) (literal #f))
+                 "input.break-splits-cluster: break offsets must be shaped-cluster boundaries"))
+  `(,#'base:#%plain-lambda (para)
+    (,#'base:let-values (((edges) ,boundaries)) ,(each-item (note-member 'para 5) 'one aligned))))
+
+(: distinct-breaks (-> Any))
+(define (distinct-breaks)
+  (define offset (note-member 'one 0))
+  (define duplicate
+    (page-when `(app ,#'base:hash-ref seen ,offset (literal #f))
+      '(app (local fail-input) (literal "input.duplicate-break: each byte offset may carry only one break kind"))))
+  (define insert `(app ,#'base:hash-set seen ,offset (literal #t)))
+  (define scan
+    (fold-items (note-member 'para 5) 'one '(seen) (list `(app ,#'base:hasheqv)) insert
+                #:unless `(app ,#'base:zero? ,offset) #:before (list duplicate)))
+  `(,#'base:#%plain-lambda (para) ,scan (app ,#'base:void)))
+
+;;; Both sums consume the original measurements, even when an interior edge is unavailable.
+(: furiwake-validation (-> Node Any))
+(define (furiwake-validation payload?)
+  (define first (note-member 'one 1))
+  (define last (note-member 'one 2))
+  (define inside `(app ,#'base:< ,first ,(note-member 'each 0) ,last))
+  (define contained
+    (conjunction `(app ,#'base:>= ,(note-member 'held 0) ,first)
+                 `(app ,#'base:<= ,(note-member 'held 1) ,last)))
+  (define (add [state : Symbol] [term : Any])
+    (define delta (gensym 'increment))
+    `(,#'base:let-values (((,delta) (,#'base:let-values () ,term))) (app ,#'base:+ ,state ,delta)))
+  (define splits
+    (fold-items (note-member 'para 5) 'each '(stated) '((literal 0))
+                (add 'stated `(,#'base:if ,inside (literal 1) (literal 0))) #:list? #t))
+  (define clusters
+    (cluster-fold (note-member 'para 3) '(literal 0) 'count (add 'count '(literal 1)) #:when contained))
+  (define typed
+    (page-unless `(app ,payload? payload) "internal.invalid-furiwake-payload"))
+  (define enough
+    (page-when `(app ,#'base:> columns clusters)
+      '(app (local fail-input) (literal "input.furiwake-empty-subline: every furiwake subline must contain at least one shaped cluster"))))
+  (define exact
+    (page-unless `(app ,#'base:= splits (app ,#'base:sub1 columns))
+                 "input.furiwake-split-count: furiwake needs exactly one declared split between adjacent sublines"))
+  (define verify
+    `(,#'base:let-values (((payload) ,(note-member 'one 3)))
+      (,#'base:let-values ((() (,#'base:begin ,typed (app ,#'base:values))))
+       (,#'base:let-values (((columns) ,(note-member 'payload 0)))
+        (,#'base:letrec-values
+         ((() (,#'base:begin (signature (:-internal splits Natural)) (app ,#'base:values)))
+          ((splits) ,splits)
+          (() (,#'base:begin (signature (:-internal clusters Natural)) (app ,#'base:values)))
+          ((clusters) ,clusters))
+         ,enough ,exact (app ,#'base:void))))))
+  `(,#'base:#%plain-lambda (para)
+     ,(each-item (note-member 'para 6) 'one verify
+                 #:when `(app ,#'base:eq? ,(note-member 'one 0) (literal furiwake)))))
+
 (: construct-readers (-> Node Void))
 (define (construct-readers model)
   (define (record [name : Symbol] [fields : (Listof Symbol)])
@@ -2000,6 +2079,11 @@
   (verify 'validate-ruby-runs (association-runs))
   (verify 'validate-ruby-bases (association-bases ruby?))
   (verify 'validate-construct-shapes (construct-bases))
+  (verify 'validate-nesting (nesting-validation))
+  (verify 'validate-break-boundaries (break-boundaries))
+  (verify 'validate-distinct-breaks (distinct-breaks))
+  (define-values (_lines _new furiwake?) (request-record model 'furiwake-payload #f '(columns line-gap) model-path))
+  (verify 'validate-furiwake-splits (furiwake-validation furiwake?))
   (verify 'validate-paragraph (paragraph-validation))
   (verify 'field-or-fail
           `(,#'base:#%plain-lambda (object name what)

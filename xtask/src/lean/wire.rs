@@ -15,6 +15,7 @@ const TRANSPORT: &str = "crates/jlreq-conformance/src/transport.rs";
 const JSON: &str = "crates/jlreq-conformance/src/strict_json.rs";
 const MODEL: &str = "proofs/lean/Jlreq/Wire.lean";
 const PARAGRAPH: &str = "proofs/lean/Jlreq/Wire/Paragraph.lean";
+const BREAKS: &str = "proofs/lean/Jlreq/Wire/Breaks.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -101,6 +102,18 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn paragraph_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("nesting_accepted", "validate_construct_nesting"),
+        ("distinct_offsets", "validate_breaks"),
+        ("offset_domain", "validate_break"),
+        ("offset_issue", "validate_breaks"),
+        ("declared_splits", "validate_construct_breaks"),
+        ("measured_ordinal", "cluster_ordinal"),
+        ("subline_capacity", "validate_construct_breaks"),
+        ("split_matches", "validate_construct_breaks"),
+        ("furiwake_issue", "validate_construct_breaks"),
+        ("break_issue", "parse_request"),
+        ("break_run", "run_stream"),
+        ("break_pairs", "run_stream"),
         ("reading_issue", "parse_construct"),
         ("annotation_issue", "parse_construct"),
         ("base_issue", "validate_construct"),
@@ -4115,6 +4128,7 @@ fn paragraph(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     )?;
     model.check(LAYOUT_EDGES)?;
     let source = required(tree, "crates/jlreq-core/src/paragraph.rs")?;
+    primitives(source, BREAK_INPUT)?;
     for (end, test) in [(">=", "≥"), (">", ">")] {
         if primitives(source, &BUILDER.replace("TERMINAL", end)).is_ok() {
             return model.check(&STOPS.replace("TERMINAL", test));
@@ -4149,6 +4163,85 @@ def paragraphDecision (constructs breaks splits generated : Bool) (measure : Nat
   else if !distinct then .error 5
   else if !stopsLeft positions.length positions.length items then .error 6
   else .ok refusal";
+
+const BREAK_INPUT: &str = r"impl Break {
+    #[must_use]
+    pub const fn allowed(offset: usize) -> Self {
+        Self {
+            offset,
+            kind: BreakKind::Allowed,
+        }
+    }
+
+    #[must_use]
+    pub const fn mandatory(offset: usize) -> Self {
+        Self {
+            offset,
+            kind: BreakKind::Mandatory,
+        }
+    }
+
+    #[must_use]
+    pub const fn discretionary(offset: usize) -> Self {
+        Self {
+            offset,
+            kind: BreakKind::Discretionary,
+        }
+    }
+
+    #[must_use]
+    pub const fn offset(self) -> usize {
+        self.offset
+    }
+
+    #[must_use]
+    pub const fn is_mandatory(self) -> bool {
+        matches!(self.kind, BreakKind::Mandatory)
+    }
+
+    #[must_use]
+    pub const fn is_discretionary(self) -> bool {
+        matches!(self.kind, BreakKind::Discretionary)
+    }
+}
+
+impl Paragraph {
+    #[must_use]
+    pub const fn builder(text: ShapedText, line_extent: InlineExtent) -> ParagraphBuilder {
+        ParagraphBuilder {
+            text,
+            line_extent,
+            breaks: Vec::new(),
+            automatic_breaks: Vec::new(),
+            constructs: Vec::new(),
+            tab_stops: Vec::new(),
+            first_line_indent: InlineExtent::zero(),
+            alignment: Alignment::Justify,
+            widow: Widow::Allow,
+            writing_mode: WritingMode::HorizontalTb,
+        }
+    }
+}
+
+impl ParagraphBuilder {
+    #[must_use]
+    pub fn breaks<I>(mut self, breaks: I) -> Self
+    where
+        I: IntoIterator<Item = Break>,
+    {
+        self.breaks.extend(breaks);
+        self
+    }
+
+    #[must_use]
+    pub fn constructs<I>(mut self, constructs: I) -> Self
+    where
+        I: IntoIterator<Item = Construct>,
+    {
+        self.constructs.extend(constructs);
+        self
+    }
+}";
 
 const BUILDER: &str = r#"fn cluster_span(text: &ShapedText, range: &core::ops::Range<usize>) -> Option<(usize, usize)> {
     Some((
@@ -6118,6 +6211,135 @@ def constructRun (reader : SavedReader) (keys : List (Nat × Nat)) (next : Style
     List (List UInt8) → Transcript :=
   assignedRun reader (standaloneChecks reader keys next)"#;
 
+const FURIWAKE_CHECKS: &str = r#"def spanOrder (a b : Nat × Nat) : Bool :=
+  decide (a.1 ≤ b.1 ∧ (a.1 = b.1 → b.2 ≤ a.2))
+
+def crossed (a b : Nat × Nat) : Bool :=
+  decide (a.1 < b.1 ∧ b.1 < a.2 ∧ a.2 < b.2)
+
+def compatibleSpans (a b : Nat × Nat) : Bool :=
+  !(crossed a b || crossed b a)
+
+def spanStack : List Nat → List (Nat × Nat) → Bool
+  | _, [] => true
+  | stack, item :: rest =>
+    let active := stack.dropWhile (fun stop => decide (stop ≤ item.1))
+    if active.head?.any (fun stop => decide (item.2 > stop)) then false
+    else spanStack (item.2 :: active) rest
+
+def nestingAccepted (reader : SavedReader) (items : List (Nat × Nat)) : Bool :=
+  match reader with
+  | .rust => spanStack [] (items.mergeSort spanOrder)
+  | .racket => items.all (fun a => items.all (fun b => !crossed a b))
+  | _ => decide (items.Pairwise (fun a b => compatibleSpans a b = true))
+
+def differentNeighbors : List Nat → Bool
+  | a :: b :: rest => a != b && differentNeighbors (b :: rest)
+  | _ => true
+
+def offsetCardinality : List Nat → Nat
+  | [] => 0
+  | n :: rest => offsetCardinality rest + (if n ∈ rest then 0 else 1)
+
+def sortedOffsets (points : List Nat) : List Nat :=
+  points.mergeSort (fun a b => decide (a ≤ b))
+
+def distinctOffsets (reader : SavedReader) (points : List Nat) : Bool :=
+  match reader with
+  | .spec => decide points.Nodup
+  | .rust | .ocaml => differentNeighbors (sortedOffsets points)
+  | .haskell => points.length == offsetCardinality points
+  | .racket => insertPages .racket [] points
+
+def statedOffsets (value : JsonDatum) : List Nat :=
+  (inputItems value "breaks").map (noteNumber "offset")
+
+def offsetIssue (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) : Option String :=
+  let points := statedOffsets value
+  let kept := points.filter (fun n => n != 0)
+  let tested := match reader with
+    | .haskell => kept
+    | _ => points
+  if !(tested.all (textEdge reader keys value)) then
+    some "input.break-splits-cluster: break offsets must be shaped-cluster boundaries"
+  else if !(distinctOffsets reader kept) then
+    some "input.duplicate-break: each byte offset may carry only one break kind"
+  else none
+
+def offsetDomain (value : JsonDatum) : Bool :=
+  (inputItems value "breaks").all (breakFields .spec (inputChars value))
+
+def splitInside (first last offset : Nat) : Bool :=
+  decide (first < offset ∧ offset < last)
+
+def declaredSplits (reader : SavedReader) (points : List Nat) (first last : Nat) : Nat :=
+  let inside := splitInside first last
+  match reader with
+  | .rust =>
+    let ordered := sortedOffsets points
+    let lo := (ordered.takeWhile (fun n => decide (n ≤ first))).length
+    let hi := (ordered.takeWhile (fun n => decide (n < last))).length
+    hi - lo
+  | .ocaml => ((sortedOffsets points).filter inside).length
+  | .racket => points.foldl (fun n offset => n + (if inside offset then 1 else 0)) 0
+  | .haskell => (points.filter inside).length
+  | .spec => points.countP inside
+
+def measuredOrdinal (spans : List (Nat × Nat)) (limit point : Nat) : Nat :=
+  if point = limit then spans.length else (spans.map Prod.fst).idxOf point
+
+def fullyInside (first last : Nat) (span : Nat × Nat) : Bool :=
+  decide (first ≤ span.1 ∧ span.2 ≤ last)
+
+def sublineCapacity (reader : SavedReader) (spans : List (Nat × Nat)) (limit first last : Nat) : Nat :=
+  let inside := fullyInside first last
+  match reader with
+  | .rust => measuredOrdinal spans limit last - measuredOrdinal spans limit first
+  | .haskell => 1 + ((spans.map Prod.snd).filter (splitInside first last)).length
+  | .ocaml => spans.foldl (fun n item => if inside item then n + 1 else n) 0
+  | .racket => spans.foldl (fun n item => n + (if inside item then 1 else 0)) 0
+  | .spec => spans.countP inside
+
+def splitMatches (reader : SavedReader) (columns splits : Nat) : Bool :=
+  match reader with
+  | .rust => decide (splits < 18446744073709551615) && splits + 1 == columns
+  | .spec => splits + 1 == columns
+  | _ => splits == columns - 1
+
+def furiwakeIssue (reader : SavedReader) (value item : JsonDatum) : Option String :=
+  if ruleString (noteField "kind" item) = some "furiwake" then
+    let interval := noteInterval item
+    let columns := noteNumber "columns" item
+    let limit := (String.ofList (inputChars value)).utf8ByteSize
+    let capacity := sublineCapacity reader (inputSpans value) limit interval.1 interval.2
+    let splits := declaredSplits reader (statedOffsets value) interval.1 interval.2
+    if columns > capacity then
+      some "input.furiwake-empty-subline: every furiwake subline must contain at least one shaped cluster"
+    else if !(splitMatches reader columns splits) then
+      some "input.furiwake-split-count: furiwake needs exactly one declared split between adjacent sublines"
+    else none
+  else none
+
+def breakIssue (reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) : Option String :=
+  let items := constructItems value
+  (constructIssue reader keys value).orElse fun _ =>
+    if !(nestingAccepted reader (items.map noteInterval)) then
+      some "input.crossing-constructs: inline construct ranges may nest or be disjoint, but may not cross"
+    else (offsetIssue reader keys value).orElse fun _ => items.findSome? (furiwakeIssue reader value)
+
+def checkedBreaks (reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledContent) : StyledContent :=
+  fun settings line id request =>
+    match request with
+    | .document .. => next settings line id request
+    | .paragraph value =>
+      match breakIssue reader keys value with
+      | some reason => .inl reason
+      | none => next settings line id request
+
+def breakRun (reader : SavedReader) (keys : List (Nat × Nat)) (next : StyledContent) :
+    List (List UInt8) → Transcript :=
+  assignedRun reader (checkedBreaks reader keys next)"#;
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     primitives(
         required(
@@ -6141,7 +6363,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     paragraph.check(STYLE_INPUT)?;
     paragraph.check(STYLE_VALUES)?;
     paragraph.check(CLUSTER_KEYS)?;
-    paragraph.check(CONSTRUCT_ISSUES)
+    paragraph.check(CONSTRUCT_ISSUES)?;
+    Definitions::read(tree, BREAKS, "Wire")?.check(FURIWAKE_CHECKS)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
