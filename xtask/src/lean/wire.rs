@@ -98,6 +98,15 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn request_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("native_bounds", "offset"),
+        ("cluster_fields", "validate_input_clusters"),
+        ("input_clusters", "validate_input_clusters"),
+        ("measured_check", "validate_text"),
+        ("measured_blocks", "read_document"),
+        ("measured_run", "run_stream"),
+        ("measured_pairs", "run_stream"),
+        ("measured_independence", "run_stream"),
+        ("measured_error_pairs", "run_stream"),
         ("string_length", "parse_json"),
         ("bounded_json", "parse_json"),
         ("field_domain", "request_header"),
@@ -4539,7 +4548,103 @@ def sourceCoverage (reader : SavedReader) (chars : List Char) (spans : List (Nat
 def coveredEnd (cursor : Nat) (spans : List (Nat × Nat)) : Nat :=
   spans.foldl (fun _ pair => pair.2) cursor";
 
+const REQUIRED_FIELDS: &str = r#"def nativeBounds (reader : SavedReader) (limit a b : Nat) : Bool :=
+  match reader with
+  | .rust => decide (a < b ∧ b ≤ 18446744073709551615)
+  | .haskell => decide (a ≤ 9223372036854775807 ∧ b ≤ 9223372036854775807 ∧ a < b)
+  | .ocaml => decide (a ≤ 2147483647 ∧ b ≤ 2147483647)
+  | .racket => decide (a ≤ b ∧ b ≤ limit)
+  | .spec => true
+
+def inputOffsets (reader : SavedReader) (limit : Nat) : SavedCheck
+  | .array [.number a,.number b] =>
+    decide (0 ≤ a ∧ 0 ≤ b) && nativeBounds reader limit a.toNat b.toNat
+  | _ => false
+
+def inputOverride (check : SavedCheck) (value : JsonDatum) (key : String) : Bool :=
+  match noteMember key value with
+  | some item => check item
+  | none => true
+
+def inputClusterRole : SavedCheck :=
+  savedChoice ["text","decimal-point","digit-group-separator","sentence-medial","sentence-terminator",
+    "grouped-numeral","unit-symbol","quantity-symbol","formula","warichu-bracket"]
+
+def clusterFields (reader : SavedReader) (limit : Nat) (value : JsonDatum) : Bool :=
+  closedInput ["range","advance","size","frame","role"] value &&
+    inputOffsets reader limit (noteField "range" value) &&
+    savedMeasure reader .extent (noteField "advance" value) &&
+    inputOverride (savedSize reader) value "size" && inputOverride (savedFrame reader) value "frame" &&
+    inputOverride inputClusterRole value "role"
+
+def inputClusters (reader : SavedReader) (chars : List Char) : SavedCheck
+  | .array items => sourceCoverage reader chars (items.map noteInterval) &&
+    items.all (clusterFields reader (String.ofList chars).utf8ByteSize)
+  | _ => false
+
+def measuredMessage : Nat → String
+  | 0 => "unexpected request field"
+  | 1 => "request source must be a string"
+  | 2 => "invalid request size"
+  | 3 => "invalid size inline"
+  | 4 => "invalid size block"
+  | 5 => "invalid request frame"
+  | 6 => "invalid request clusters"
+  | _ => "invalid line_extent"
+
+def inputChars (value : JsonDatum) : List Char :=
+  match noteField "source" value with
+  | .text chars => chars
+  | _ => []
+
+def measuredIssue (reader : SavedReader) (value : JsonDatum) : Option Nat :=
+  let size := noteField "size" value
+  measuredFault (closedInput ["source","size","frame","clusters","line_extent","breaks","constructs",
+      "tab_stops","first_line_indent","alignment","widow_minimum_clusters","writing_mode","style"] value)
+    (ruleString (noteField "source" value)).isSome (closedInput ["inline","block"] size)
+    (signedField size "inline") (signedField size "block")
+    (savedFrame reader (noteField "frame" value))
+    (inputClusters reader (inputChars value) (noteField "clusters" value)) (signedField value "line_extent")
+
+def measuredCheck (reader : SavedReader) (settings : TextCheck) (value : JsonDatum) : Except String JsonDatum :=
+  match measuredIssue reader value with
+  | none => settings value
+  | some code => .error (measuredMessage code)
+
+def paragraphChecker (check : TextCheck) (next : BlockContent) : BlockContent :=
+  fun line id input =>
+    match input with
+    | .document .. => next line id input
+    | .paragraph value =>
+      match check value with
+      | .error reason => .inl (lineReason line reason)
+      | .ok paragraph => next line id (.paragraph paragraph)
+
+def measuredRun (reader : SavedReader) (settings : Bool → TextCheck) (next : BlockContent) :
+    List (List UInt8) → Transcript :=
+  blockRun reader (measuredCheck reader (settings true)) (paragraphChecker (measuredCheck reader (settings false)) next)
+
+def firstParagraphProbe (fault : Bool → JsonDatum → Option String) : FrameContent :=
+  fun line id input =>
+    let answer := fun doc value =>
+      match fault doc value with
+      | none => Sum.inr id
+      | some reason => Sum.inl (lineReason line reason)
+    match input with
+    | .paragraph value => answer false value
+    | .document _ frame =>
+      match frame.blocks with
+      | [] => .inr id
+      | item :: _ =>
+        match prepareBlock .spec frame item with
+        | .error reason => .inl (lineReason line reason)
+        | .ok block => answer true block.text
+
+def firstMeasurement : FrameContent :=
+  firstParagraphProbe (fun _ value => (measuredIssue .spec value).map measuredMessage)"#;
+
 fn measured_fields(model: &Definitions, production: &str) -> Result<(), Error> {
+    model.check(REQUIRED_FIELDS)?;
     for (gate, test) in [("<=", "≤"), ("<", "<")] {
         let fields = MEASURED.replace("POSITIVE", gate);
         for start in ["!=", "=="] {

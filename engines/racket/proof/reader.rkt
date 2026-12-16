@@ -4,6 +4,7 @@
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
 
 (require (only-in '#%kernel [exn:fail kernel-failure] [apply kernel-apply])
+         (only-in racket/match/runtime match:error syntax-srclocs)
          racket/match racket/list (only-in '#%paramz break-enabled-key parameterization-key extend-parameterization) (prefix-in base: racket/base)
          (only-in racket/unsafe/ops unsafe-fx- unsafe-fx+ unsafe-fx= unsafe-string-length unsafe-bytes-length unsafe-vector-length unsafe-struct-ref unsafe-car unsafe-cdr
                   unsafe-fx< unsafe-fxmax unsafe-fx* unsafe-vector-set! unsafe-vector-ref unsafe-vector*-length unsafe-vector*-ref)
@@ -111,6 +112,20 @@
        (define test (if heading? `(app ,#'base:zero? start) `(app ,#'base:null? spreads)))
        (visit actual (if reversed? `(app ,#'base:not ,test) test))
        (hash-set! limits (if heading? 'heading 'spread) (if reversed? 1 0))]
+      [(list 'paragraph-options (? list? names) body)
+       (match (nodes actual)
+         [(list head bindings result)
+          (visit head #'base:letrec-values)
+          (define values
+            (append-map (lambda ([binding : Node])
+                          (match (nodes binding)
+                            [(list ids _) (nodes ids)]
+                            [_ (reject 'paragraph-bindings)]))
+                        (nodes bindings)))
+          (unless (= (length values) (length names)) (reject 'paragraph-settings))
+          (for ([value (in-list values)] [name (in-list names)]) (visit value name))
+          (visit result body)]
+         [_ (reject 'paragraph-options)])]
       [(list 'document-arrays signature reader blocks)
        (match (nodes actual)
          [(list* head bindings _ _)
@@ -122,6 +137,11 @@
              (visit content blocks)]
             [_ (reject 'document-arrays)])]
          [_ (reject 'document-scope)])]
+      ['match-location
+       (match (nodes actual)
+         [(list head label)
+          (unless (and (builtin? head #'base:quote-syntax) (eq? (syntax-e label) 'srcloc)) (reject pattern))]
+         [_ (reject pattern)])]
       [(list 'signature type)
        (match (nodes actual)
          [(list head declaration scope)
@@ -1114,6 +1134,7 @@
                ,(page-unless `(app (external ,arithmetic-path i32?) result) "page dimension exceeds i32")
                result)))
   (define-values (_size extent _extent?) (request-record model 'extent #f '(inline block) model-path))
+  (verify 'input-size (input-dimensions extent))
   (define (dimension [key : Symbol] [description : String])
     `(app (local want-positive) (app ,#'base:format (literal ,description) what) ,key))
   (define size
@@ -1489,10 +1510,98 @@
     (,#'base:let-values (((vec len) ,input)) (app ,#'base:void)
      (app (,#'base:letrec-values (((walk) ,visit)) walk) initial (literal 0)))))
 
+;;; Match resolves the pair destructuring before either offset is converted.
+(: offset-reader (-> Any))
+(define (offset-reader)
+  (define invalid '(app (local fail-input) (literal "~a is not a pair of offsets") what))
+  (define failure
+    `(,#'base:#%plain-lambda ()
+      (app ,#'match:error input (app ,#'syntax-srclocs match-location) (literal match))))
+  (define wrong `(,#'base:let-values () (app reject-pair)))
+  (define reject-pair
+    `(,#'base:#%plain-lambda ()
+       (,#'base:let-values () (,#'base:let-values () (,#'base:let-values () ,invalid)))))
+  (define order
+    (page-when `(app ,#'base:> start end)
+               '(app (local fail-input) (literal "~a runs backwards") what)))
+  (define within
+    (page-when `(app ,#'base:> end limit)
+               '(app (local fail-input) (literal "~a ends at ~a, past the ~a byte(s) of source") what end limit)))
+  (define pair
+    `(,#'base:let-values (((last-value) second-byte))
+      (,#'base:let-values (((first-value) first-byte))
+       (,#'base:let-values ()
+        (,#'base:let-values (((start) (app (local want-offset) what first-value)))
+         (,#'base:let-values (((end) (app (local want-offset) what last-value)))
+          ,order ,within (app ,#'base:values start end)))))))
+  (define (take-one [input : Symbol] [item : Symbol] [remaining : Symbol] [next : Any])
+    `(,#'base:if (app ,#'base:pair? ,input)
+       (,#'base:let-values ()
+        (,#'base:let-values (((,item) (app ,#'unsafe-car ,input)))
+         (,#'base:let-values (((,remaining) (app ,#'unsafe-cdr ,input))) ,next)))
+       ,wrong))
+  (define done
+    `(,#'base:if (app ,#'base:null? tail)
+       (,#'base:let-values () (,#'base:let-values () (,#'base:let-values () ,pair))) ,wrong))
+  (define second (take-one 'rest 'second-byte 'tail done))
+  (define first (take-one 'input 'first-byte 'rest second))
+  `(,#'base:#%plain-lambda (what value limit)
+    (,#'base:let-values (((input) (app (local want-array) what value)))
+     (,#'base:let-values (((unmatched) ,failure))
+      (,#'base:let-values (((next) (,#'base:#%plain-lambda ()
+                                    (,#'base:let-values (((reject-pair) ,reject-pair)) ,first))))
+       (,#'base:begin input (,#'base:let-values () (app next))))))))
+
+;;; Keep each optional measurement tied to its own lexical binding.
+(: cluster-measurements (-> Node Any))
+(define (cluster-measurements constructor)
+  (define (label [text : String]) `(app ,#'base:format (literal ,text) index))
+  (define (optional [key : Symbol] [name : Symbol] [decode : Any])
+    `(,#'base:let-values (((,name) (app (local field) object (literal ,key))))
+      (,#'base:if (app (local present?) ,name) ,decode (literal #f))))
+  (define size (optional 'size 's `(app (local parse-size) ,(label "cluster ~a size") s)))
+  (define frame (optional 'frame 'f `(app (local want-enum) ,(label "cluster ~a frame") f (local frames))))
+  (define role (optional 'role 'r `(app (local want-enum) ,(label "cluster ~a role") r (local roles))))
+  (define closed `(app (local closed!) ,(label "cluster ~a") object (datum (range advance size frame role))))
+  (define bytes `(app (local parse-range) ,(label "cluster ~a range")
+                      (app (local require-cluster) object (literal range) index) limit))
+  (define advance `(app (local want-non-negative) ,(label "cluster ~a advance")
+                        (app (local require-cluster) object (literal advance) index)))
+  (define body
+    `(,#'base:let-values (((start end) ,bytes))
+      (,#'base:let-values (((advance) ,advance))
+       (,#'base:let-values (((size) ,size))
+        (,#'base:let-values (((frame) ,frame))
+         (,#'base:let-values (((role) ,role)) (app ,constructor start end advance size frame role)))))))
+  `(,#'base:#%plain-lambda (index value limit)
+    (,#'base:let-values (((object) (app (local want-object) ,(label "cluster ~a") value)))
+     ,(side-effect closed body))))
+
+(: cluster-fields (-> Node Node Void))
+(define (cluster-fields model constructor)
+  (define-values (_missing _make missing?) (request-record model 'missing #f '() model-path))
+  (define (verify [name : Symbol] [pattern : Any])
+    (check model model-path (cdr (definition model name)) pattern))
+  (verify 'frames '(datum (("full-em" . full-em) ("proportional" . proportional) ("half-em" . half-em))))
+  (verify 'roles '(datum (("text" . text) ("decimal-point" . decimal-point)
+                          ("digit-group-separator" . digit-group-separator) ("sentence-medial" . sentence-medial)
+                          ("sentence-terminator" . sentence-terminator) ("grouped-numeral" . grouped-numeral)
+                          ("unit-symbol" . unit-symbol) ("quantity-symbol" . quantity-symbol)
+                          ("formula" . formula) ("warichu-bracket" . warichu-bracket))))
+  (verify 'require-cluster
+          `(,#'base:#%plain-lambda (object name index)
+            (,#'base:let-values (((found) (app (local field) object name)))
+             ,(page-when `(app ,missing? found)
+                         '(app (local fail-input) (literal "cluster ~a does not state ~a") index name))
+             found)))
+  (verify 'parse-range (offset-reader))
+  (verify 'parse-cluster (cluster-measurements constructor)))
+
 (: cluster-reader (-> Node Void))
 (define (cluster-reader model)
-  (define-values (_cluster _constructor _test)
+  (define-values (_cluster constructor _test)
     (request-record model 'cluster #f '(start end advance size frame role) model-path))
+  (cluster-fields model constructor)
   (define prefix `(app ,#'base:bytes->string/utf-8 (app ,#'base:subbytes source (literal 0) offset)))
   (check model model-path (cdr (definition model 'utf8-boundary?))
          `(,#'base:#%plain-lambda (source offset)
@@ -1503,6 +1612,70 @@
            (,#'base:let-values (((limit) (app ,#'unsafe-bytes-length source)))
             (,#'base:letrec-values (((entries) ,(cluster-vector)) ((end) ,(cluster-vector-end)))
              ,full entries)))))
+
+;;; Both size dimensions have their own diagnostic before the common extent constructor.
+(: input-dimensions (-> Node Any))
+(define (input-dimensions extent)
+  (define dimensions
+    (block-field "invalid request size"
+      `(,#'base:let-values (((size) (app (local want-object) (literal "size") (app (local require-field) body (literal size)))))
+        (app (local closed!) (literal "size") size (datum (inline block)))
+        size)))
+  (define read
+    `(,#'base:#%plain-lambda (name reason)
+      (app (local measured-field) line reason
+           (,#'base:#%plain-lambda () (app (local want-positive) reason (app (local require-field) dimensions name))))))
+  `(,#'base:#%plain-lambda (body line)
+    (,#'base:let-values (((dimensions) ,dimensions))
+     (,#'base:letrec-values
+      ((() (,#'base:begin (signature (:-internal read (Symbol String -> Positive-Integer))) (app ,#'base:values)))
+       ((read) ,read))
+      (app ,extent (app read (literal inline) (literal "invalid size inline"))
+           (app read (literal block) (literal "invalid size block")))))))
+
+;;; Trace required values through the bindings of the optional settings to the final paragraph.
+(: paragraph-input (-> Node Any))
+(define (paragraph-input constructor)
+  (define keys '(source size frame clusters line_extent breaks constructs tab_stops first_line_indent
+                        alignment widow_minimum_clusters writing_mode style))
+  (define closed (block-field "unexpected request field" `(app (local closed!) (literal "the request") body (datum ,keys))))
+  (define source
+    (block-field "request source must be a string"
+      `(app ,#'base:string->bytes/utf-8
+        (app (local want-string) (literal "source") (app (local require-field) body (literal source))))))
+  (define frame
+    (block-field "invalid request frame"
+      '(app (local want-enum) (literal "frame") (app (local require-field) body (literal frame)) (local frames))))
+  (define clusters (block-field "invalid request clusters" '(app (local measured-clusters) body source)))
+  (define width
+    (block-field "invalid line_extent"
+      '(app (local want-positive) (literal "line_extent") (app (local require-field) body (literal line_extent)))))
+  (define options
+    `(paragraph-options (breaks constructs stops indent alignment widow stated-mode mode style)
+      (app ,constructor source size frame clusters measure breaks constructs stops indent alignment widow mode style)))
+  (define body
+    `(,#'base:let-values (((source) ,source))
+      (,#'base:let-values (((limit) (app ,#'unsafe-bytes-length source)))
+       (,#'base:let-values (((size) (app (local input-size) body line)))
+        (,#'base:let-values (((frame) ,frame))
+         (,#'base:let-values (((clusters) ,clusters))
+          (,#'base:let-values (((measure) ,width)) ,options)))))))
+  `(,#'base:#%plain-lambda (body line check-style document?) ,(side-effect closed body)))
+
+(: standalone-request (-> Any))
+(define (standalone-request)
+  (define implementation
+    `(,#'base:#%plain-lambda (input number style)
+      (,#'base:let-values (((body) input))
+       (,#'base:let-values (((line) (,#'base:if (literal #f) (literal #f) number)))
+        (,#'base:let-values (((check-style) (,#'base:if (literal #f) ,#'base:void style)))
+         (,#'base:let-values ()
+          (app (local validate-paragraph) (app (local paragraph-fields) body line check-style (literal #f)))))))))
+  `(,#'base:let-values (((read) ,implementation))
+    (,#'base:case-lambda
+     ((a) (app read a (literal #f) ,#'base:void))
+     ((b n f) (app read b n f))
+     ((c l) (app read c l ,#'base:void)))))
 
 (: document-block-reader (-> Node Void))
 (define (document-block-reader model)
@@ -1518,8 +1691,10 @@
   (define request `(app ,#'base:hash-set (app ,#'base:hash-set text (literal line_extent) measure) (literal writing_mode) mode))
   (define empty `(app ,#'unsafe-fx= (app ,#'unsafe-bytes-length (app ,#'unsafe-struct-ref content (literal 0))) (literal 0)))
   (define gap (page-when (conjunction 'note empty) '(app (local bad-field) line (literal "invalid endnote"))))
-  (void (record 'paragraph '(source size frame clusters line-extent breaks constructs tab-stops first-line-indent
-                                   alignment widow-minimum writing-mode style)))
+  (define paragraph (record 'paragraph '(source size frame clusters line-extent breaks constructs tab-stops
+                                       first-line-indent alignment widow-minimum writing-mode style)))
+  (check model model-path (cdr (definition model 'paragraph-fields)) (paragraph-input paragraph))
+  (check model model-path (cdr (definition model 'parse-request)) (standalone-request))
   (check model model-path (cdr (definition model 'bad-field))
          `(,#'base:#%plain-lambda (line reason)
            (,#'base:if line (app (local fail-input) (literal "line ~a: ~a") line reason)
@@ -1539,8 +1714,8 @@
               ,gap (app ,make-block id content heading note)))))))
 
 ;;; The version branch passes the original identifier, request body and line number to the document reader.
-(: document-dispatch (-> Node Node Void))
-(define (document-dispatch root document?)
+(: document-dispatch (-> Node Node Node Void))
+(define (document-dispatch root document? wire?)
   (define resolve
     `(,#'base:#%plain-lambda (style) (app ,#'base:void (app (external "engines/racket/style.rkt" resolve-style) style))))
   (define read
@@ -1548,6 +1723,18 @@
           (app ,#'unsafe-struct-ref one (literal 1))
           (app ,#'unsafe-struct-ref one (literal 2))
           ,resolve (external "engines/racket/compose.rkt" check-page-tabs)))
+  (define paragraph
+    `(app (external ,model-path parse-request) (app ,#'unsafe-struct-ref one (literal 1)) number ,resolve))
+  (define refusal? '(external "engines/racket/refusal.rkt" refusal?))
+  (check root protocol-path (cdr (definition root 'paragraph-answer))
+         `(,#'base:#%plain-lambda (one)
+           (,#'base:let-values (((number) (,#'base:if (app ,wire? one) (app ,#'unsafe-struct-ref one (literal 2)) (literal #f))))
+            (,#'base:let-values (((para) ,paragraph))
+             (,#'base:let-values (((result) (app (local compose-paragraph) para)))
+              (app (local response-envelope) (app ,#'unsafe-struct-ref one (literal 0))
+                   (,#'base:if (app ,refusal? result)
+                    (app (local refusal->json) result)
+                    (app (local layout->json) (app ,#'unsafe-car result) (app ,#'unsafe-cdr result)))))))))
   (check root protocol-path (cdr (definition root 'answer))
          `(,#'base:#%plain-lambda (one)
            (,#'base:if (app ,document? one)
@@ -1822,7 +2009,7 @@
   (define-values (request _ctor _test) (request-record root 'request #f '(id body)))
   (define-values (wire make-wire _wire?) (request-record root 'wire-request request '(number)))
   (define-values (_doc make-document document?) (request-record root 'document-request wire '()))
-  (document-dispatch root document?)
+  (document-dispatch root document? _wire?)
   (define-values (_none missing missing?) (request-record root 'missing #f '()))
   (check root protocol-path (cdr (definition root 'absent)) `(app ,missing))
   (check root protocol-path (cdr (definition root 'member*))

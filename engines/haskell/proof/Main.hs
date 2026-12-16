@@ -77,7 +77,8 @@ extract output readInput = do
       case mode of
         _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit","page-direction"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
-          liftIO (either (fail . ("reader: " ++)) putStrLn (jsonChecks mode group))
+          spacing <- selected summaries "Spacing" >>= parseModule >>= typecheckModule >>= renamed
+          liftIO (either (fail . ("reader: " ++)) putStrLn (spacingEnd spacing >> jsonChecks mode group))
         _ -> pure ()
     Nothing -> extractClassification modelGroup summaries
 
@@ -786,6 +787,120 @@ clusterCoverage group = do
       expectRead "complete coverage" complete (guardTerm lengthCheck "Clusters must cover the entire source.")
     _ -> Left "unexpected cluster traversal"
 
+-- | The endnote emptiness test uses the final covered byte or zero on an empty list.
+spacingEnd :: HsGroup GhcRn -> Either String ()
+spacingEnd group = do
+  (args,body) <- functionBodyNamed group "Spacing.sourceEnd" 1
+  case args of
+    [request] -> do
+      let field key value = Primitive ("Model." ++ key) [value]
+          items = field "shapedClusters" (field "requestText" (variable request))
+          step = IgnoreAccumulator (field "rangeEnd" (field "clusterRange" (readParameter 0)))
+      expectRead "source endpoint" body (Primitive "GHC.Internal.Data.Foldable.foldl" [step,Decimal "0",items])
+    _ -> Left "missing source argument"
+
+-- | Check the native conversion and the exact order of the two decoded offsets.
+clusterRangeReader :: HsGroup GhcRn -> Either String ()
+clusterRangeReader group = do
+  (params,offset) <- functionBodyNamed group "Protocol.offset" 1
+  case params of
+    [argument] -> do
+      let bound = Primitive "GHC.Internal.Real.toInteger" [IntMaximum]
+      expectRead "native offset" offset (readMap (numberTerm "fromInteger" [])
+        (protocolTerm "integer" [Decimal "0",bound,variable argument]))
+    _ -> Left "missing offset input"
+  (patterns,rhs) <- recordedEquation group "range" 1
+    (Primitive "GHC.Internal.Data.Either.Left" [Message "Expected a two-element range."])
+  case patterns of
+    [pat] -> do
+      pair <- constructorField "Protocol.Array" pat
+      steps <- readerStatements <$> unguarded rhs
+      case (unLoc pair,steps) of
+        (ListPat _ [a,b],[convert,BodyStmt _ guardExpr _ _,LastStmt _ result _ _]) -> do
+          first <- pageVariable a
+          lastByte <- pageVariable b
+          let endpoint value = protocolTerm "offset" [value]
+              start = readMap (Primitive "Model.Range" []) (endpoint first)
+          bounds <- pageBind convert (baseTerm "<*>" [start,endpoint lastByte])
+          let less = comparisonTerm "<" [Primitive "Model.rangeStart" [bounds],Primitive "Model.rangeEnd" [bounds]]
+          expectRead "ordered range" guardExpr (protocolTerm "ensure" [less,Message "Reversed range."])
+          expectRead "checked range" result (readPure bounds)
+        _ -> Left "expected a pair of cluster offsets"
+    _ -> Left "missing cluster range"
+
+-- | The cluster constructor receives the checked range, advance, overrides and resolved role.
+clusterReader :: HsGroup GhcRn -> Either String ()
+clusterReader group = do
+  clusterRangeReader group
+  (args,body) <- functionBodyNamed group "Protocol.cluster" 1
+  case (args,readerStatements body) of
+    ([value],[object,LastStmt _ result _ _]) -> do
+      let keys = ReadList (map Message ["range","advance","size","frame","role"])
+      fields <- pageBind object (protocolTerm "object" [keys,variable value])
+      let make key = Primitive ("Model." ++ key) []
+          role key tag = ReadPair (Message key) (make tag)
+          choices = [role "text" "TextRole",role "decimal-point" "DecimalPoint",
+            role "digit-group-separator" "DigitGroupSeparator",role "sentence-medial" "SentenceMedial",
+            role "sentence-terminator" "SentenceTerminator",role "grouped-numeral" "GroupedNumeral",
+            role "unit-symbol" "UnitSymbol",role "quantity-symbol" "QuantitySymbol",
+            role "formula" "FormulaRole",role "warichu-bracket" "WarichuBracket"]
+          readRole = protocolTerm "defaulted"
+            [Message "role",make "TextRole",protocolTerm "enum" [ReadList choices],fields]
+          start = readMap (make "Cluster") (blockRequired "range" (recordedName "range") fields)
+          stated key = protocolTerm "optional" [Message key,recordedName key,fields]
+          values = [blockRequired "advance" (recordedName "nonNegative") fields,stated "size",stated "frame",readRole]
+      expectRead "cluster measurements" result (foldl (\f x -> baseTerm "<*>" [f,x]) start values)
+    _ -> Left "unexpected cluster constructor"
+
+-- | The standalone request uses the same decoder without enabling document-only constructs.
+standaloneReader :: HsGroup GhcRn -> Either String ()
+standaloneReader group = do
+  (args,body) <- functionBodyNamed group "Protocol.paragraphAt" 2
+  case (args,readerStatements body) of
+    ([describe,value],[parse,BodyStmt _ check _ _,LastStmt _ result _ _]) -> do
+      paragraph <- pageBind parse (protocolTerm "requestValue" [readBoolean False,variable describe,variable value])
+      expectRead "paragraph preflight" check (protocolTerm "validateRequest" [paragraph])
+      expectRead "validated request" result (readPure paragraph)
+    _ -> Left "unexpected standalone request"
+
+-- | Match each measured field to its own diagnostic before optional settings can run.
+measuredReader :: HsGroup GhcRn -> Either String ()
+measuredReader group = do
+  standaloneReader group
+  (args,body) <- functionBodyNamed group "Protocol.requestValue" 3
+  case (args,readerStatements body) of
+    ([_,describe,value],local : object : text : size : width : depth : frame : clusters :
+        shaped : BodyStmt _ coverage _ _ : extent : _) -> do
+      (field,params,report) <- pageLocal local "field"
+      case params of
+        [reason] -> do
+          let failure = Primitive "GHC.Internal.Data.Either.Left" [Bound describe [variable reason]]
+          expectRead "paragraph diagnostic" report (Primitive "GHC.Internal.Data.Either.either"
+            [baseTerm "const" [failure],Primitive "GHC.Internal.Data.Either.Right" []])
+        _ -> Left "missing paragraph diagnostic"
+      let keys = blockKeys ["source","size","frame","clusters","line_extent","breaks","constructs",
+            "tab_stops","first_line_indent","alignment","widow_minimum_clusters","writing_mode","style"]
+          convert step message key decoder fields =
+            pageBind step (Bound field [Message message,blockRequired key decoder fields])
+          positive = recordedName "positive"
+      fields <- pageBind object (baseTerm "$" [Bound field [Message "unexpected request field"],
+        protocolTerm "object" [keys,variable value]])
+      source <- convert text "request source must be a string" "source" (recordedName "stringValue") fields
+      dimensions <- convert size "invalid request size" "size" (protocolTerm "object" [blockKeys ["inline","block"]]) fields
+      inline <- convert width "invalid size inline" "inline" positive dimensions
+      block <- convert depth "invalid size block" "block" positive dimensions
+      metrics <- convert frame "invalid request frame" "frame" (recordedName "frame") fields
+      items <- convert clusters "invalid request clusters" "clusters" (protocolTerm "array" [recordedName "cluster"]) fields
+      (measured,parameters,make) <- pageLocal shaped "measured"
+      unless (null parameters) (Left "unexpected paragraph parameters")
+      expectRead "shaped paragraph" make (Primitive "Model.ShapedText"
+        [Primitive "Data.Text.Internal.pack" [source],Primitive "Model.Size" [inline,block],metrics,items])
+      expectRead "measurement coverage" coverage (Bound field
+        [Message "invalid request clusters",protocolTerm "validateCoverage" [variable measured]])
+      _ <- convert extent "invalid line_extent" "line_extent" positive fields
+      pure ()
+    _ -> Left "unexpected measurement order"
+
 -- | Follow the caller's line and payload into the checks on the single complete parse.
 jsonChecks :: String -> HsGroup GhcRn -> Either String String
 jsonChecks mode group = do
@@ -794,6 +909,8 @@ jsonChecks mode group = do
   documentInputs group
   blockInput group
   clusterCoverage group
+  clusterReader group
+  measuredReader group
   stringGrammar group
   rulePredicates group
   lower <- recordedParagraph group
@@ -2781,7 +2898,7 @@ data ReadTerm
   | ReadChar Char | ReadPair ReadTerm ReadTerm | ReadList [ReadTerm] | ReadSection ReadTerm
   | ReadLambda Int ReadTerm | ReadParameter Int [ReadTerm] | StringItems ReadTerm
   | RecordTuple [ReadTerm] | Indices ReadTerm | RightOperand String ReadTerm
-  | ReadPairLambda ReadTerm | PartLambda Int ReadTerm
+  | ReadPairLambda ReadTerm | PartLambda Int ReadTerm | IgnoreAccumulator ReadTerm | IntMaximum
   deriving Eq
 
 readTerm :: LHsExpr GhcRn -> Either String ReadTerm
@@ -2795,6 +2912,9 @@ readWithin scope value
   | Just (callee,args) <- applicationView body = apply callee <$> traverse nested args
   | otherwise = case body of
       HsLit _ (HsChar _ c) -> pure (ReadChar c)
+      ExprWithTySig _ bound (HsWC [] (L _ (HsSig _ (HsOuterImplicit []) (L _ (HsTyVar _ _ native)))))
+        | refers "GHC.Internal.Enum.maxBound" bound
+        , qualified (unWithUserRdr (unLoc native)) == "GHC.Internal.Types.Int" -> pure IntMaximum
       HsOverLit _ OverLit {ol_ext=OverLitRn False from,ol_val=HsIntegral literal}
         | unLoc from == fromIntegerName, il_value literal `elem` [2147483648,9223372036854775807,9223372036854775808] ->
             pure (Decimal (show (il_value literal)))
@@ -2816,6 +2936,9 @@ readWithin scope value
         | [L _ Match {m_pats=parameters,m_grhss=rhs}] <- unLoc alternatives -> do
             expression <- unguarded rhs
             case unLoc parameters of
+              [L _ (WildPat _),parameter] -> do
+                name <- patternVariable parameter
+                IgnoreAccumulator <$> readWithin (name:scope) expression
               [L _ (TuplePat _ [a,b] Boxed)] -> do
                 left <- patternVariable a
                 right <- patternVariable b

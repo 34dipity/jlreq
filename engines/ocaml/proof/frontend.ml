@@ -2788,6 +2788,22 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
             read ctx (bind ctx local head branch.c_lhs) result branch.c_rhs) choices cases
       | _ -> refuse "reader writing modes differ"
 
+    (** The standalone paragraph prefixes the first measurement failure with the original line number. *)
+    let paragraph_dispatch ctx info env field expr =
+      match expr.exp_desc with
+      | Texp_sequence ({exp_desc=Texp_try (call,[handler],[]);_},_) ->
+          read ctx env (Measured_call ("measured_fields",falsehood,[field "body"])) call;
+          let reason = exception_arg (local_invalid info) handler in
+          (match handler.c_rhs.exp_desc with
+          | Texp_apply (callee,[Nolabel,Arg {exp_desc=Texp_construct (_,tag,[fmt;literal]);_};
+                                Nolabel,Arg number;Nolabel,Arg message]) when tag.cstr_name = "Format" ->
+              same env "fail" callee;
+              check (constant_string literal = "line %d: %s" && format_text fmt = "line %d: %s");
+              read ctx env (field "number") number;
+              check (references reason message)
+          | _ -> refuse "reader paragraph diagnostic differs")
+      | _ -> refuse "reader paragraph measurements differ"
+
     (** Match the document branch reached by the answer function in the stream loop. *)
     let document_dispatch ctx info definitions env =
       match function_parts (named_binding definitions "answer") with
@@ -2795,9 +2811,10 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           let local = ("request",request) :: env in
           let field key = Project (type_path info "request",key,Name "request") in
           (match response.vb_expr.exp_desc with
-          | Texp_ifthenelse (condition,yes,Some _) ->
+          | Texp_ifthenelse (condition,yes,Some paragraph) ->
               read ctx local (string_equal (field "version") (Name "document_protocol")) condition;
-              read ctx local (Local ("document_response",[field "number";field "body"])) yes
+              read ctx local (Local ("document_response",[field "number";field "body"])) yes;
+              paragraph_dispatch ctx info local field paragraph
           | _ -> refuse "reader document dispatch differs")
       | _ -> refuse "reader answer differs"
 
@@ -2811,6 +2828,66 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let inside = Let ("byte",Standard (["Char";"code"],[read]),leader) in
       let result = choose outside falsehood (choose (eq at size) truth inside) in
       inspect ctx [] decoding "is_boundary" (Closure ([source;at],result))
+
+    (** A cluster offset pair uses the same checked narrowing as the other signed measurements. *)
+    let cluster_intervals verify =
+      let kind = Name "what" and value = Name "value" and key = Name "name" in
+      let first = Name "first" and last = Name "last" in
+      let offset ending item = Local ("non_negative",[binary "^" kind (Text ending);item]) in
+      let endpoints = Pair (offset "'s start" first,offset "'s end" last) in
+      let invalid = Syntax_error [kind] in
+      let pairs = [case (some (entries [first;last] empty)) endpoints;case (some Any) invalid;case none invalid] in
+      verify "range_of_json" (Closure ([kind;value],Cases (member "array_value" [value],pairs)));
+      let args = [kind;value;key] in
+      let range = Local ("range_of_json",[Field_title (kind,key);Local ("required",args)]) in
+      verify "range_field" (Closure (args,range))
+
+    (** Match the spelling, constructor identity and failure fallback for each string conversion. *)
+    let cluster_table ctx env definitions model name values =
+      let kind = Name "what" and other = Name "other" in
+      let choice (text,tag) = Text text,Label_edge (Path.Pdot (model,name),tag) in
+      let choices = List.map choice values @ [other,Syntax_error [kind;other]] in
+      match (named_binding definitions (name ^ "_of_string")).vb_expr.exp_desc with
+      | Texp_function (params,Tfunction_cases {cases;partial=Total;_}) ->
+          let local = parameters ctx env [kind] params in
+          check (List.length choices = List.length cases);
+          List.iter2 (fun (head,result) branch ->
+            check (Option.is_none branch.c_guard);
+            read ctx (bind ctx local head branch.c_lhs) result branch.c_rhs) choices cases
+      | _ -> refuse ("reader " ^ name ^ " table differs")
+
+    (** Every checked field must reach the corresponding projection in the cluster record. *)
+    let cluster_reader ctx definitions =
+      let names = ["closed";"required";"fail";"non_negative";"object_field";"range_of_json";
+                   "range_field";"size_of_json";"frame_of_string";"role_of_string"] in
+      let env = bindings_for definitions names in
+      let verify = inspect ctx env definitions in
+      let model = Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Model") in
+      let table = cluster_table ctx env definitions model in
+      table "frame" ["full-em","Full_em";"half-em","Half_em";"proportional","Proportional"];
+      table "role" ["text","Text";"decimal-point","Decimal_point";"digit-group-separator","Digit_group_separator";
+                    "sentence-medial","Sentence_medial";"sentence-terminator","Sentence_terminator";
+                    "grouped-numeral","Grouped_numeral";"unit-symbol","Unit_symbol";
+                    "quantity-symbol","Quantity_symbol";"formula","Formula";"warichu-bracket","Warichu_bracket"];
+      cluster_intervals verify;
+      let value = Name "value" and item = Name "item" in
+      let first = Name "first" and last = Name "last" in
+      let read function_ key = Local (function_,[Text "cluster";value;Text key]) in
+      let field = read "object_field" in
+      let advance = Local ("non_negative",[Text "a cluster's advance";read "required" "advance"]) in
+      let dimensions = some (Local ("size_of_json",[Text "a cluster's";item])) in
+      let size = Cases (field "size",[case (some item) dimensions;case none none]) in
+      let override key =
+        let text = Name "text" in
+        let accept = some (Local (key ^ "_of_string",[Text "a cluster";text])) in
+        let failure = Failure_text ("a cluster's " ^ key ^ " is not a string") in
+        let parsed = Cases (member "string_value" [item],[case (some text) accept;case none failure]) in
+        Cases (field key,[case none none;case (some item) parsed]) in
+      let output = Output (Path.Pdot (model,"cluster"),["first",first;"last",last;"advance",advance;
+        "size_override",size;"frame_override",override "frame";"role",override "role"]) in
+      let keys = object_keys "cluster" value ["range";"advance";"size";"frame";"role"] in
+      let body = Unpack (Tuple [first;last],read "range_field" "range",output) in
+      verify "cluster_of_json" (Closure ([value],keys >> body))
 
     (** Resolve the running offset, each projection and the complete source check. *)
     let cluster_coverage =
@@ -2835,6 +2912,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
 
     (** The paragraph and document call the same coverage check with the actual source and fields. *)
     let measured_reader ctx info definitions =
+      cluster_reader ctx definitions;
       let modules = List.filter_map (fun item -> match item.str_desc with
         | Tstr_module {mb_id=Some id;_} when Ident.name id = "Expected" -> Some id
         | _ -> None) (implementation info).str_items in
@@ -2874,7 +2952,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
 
     (** Resolve each binding before reading the next field, including both measure alternatives. *)
     let document_inputs ctx info definitions =
-      let names = ["fail";"document_protocol";"document_response";"closed";"required";"measured_field";
+      let names = ["fail";"document_protocol";"document_response";"measured_fields";"closed";"required";"measured_field";
                    "document_field";"string_field";"writing_mode_of_string";"integer_field";"page_geometry";
                    "array_field";"optional_array";"document_block"] in
       let env = bindings_for definitions names in

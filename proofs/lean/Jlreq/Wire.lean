@@ -10048,4 +10048,411 @@ private theorem recorded_domain_witness :
       recordedRun .spec domainName [invalidBlock ++ [255]] :=
   recorded_domain .ocaml _ _ (by intro n v i fields ok; simp [domainName,ok]) _ _ (by simp)
 
+/-- Decoding a nonnegative offset pair precedes the coverage check.
+OCaml narrows both endpoints to the signed layout unit. -/
+def nativeBounds (reader : SavedReader) (limit a b : Nat) : Bool :=
+  match reader with
+  | .rust => decide (a < b ∧ b ≤ 18446744073709551615)
+  | .haskell => decide (a ≤ 9223372036854775807 ∧ b ≤ 9223372036854775807 ∧ a < b)
+  | .ocaml => decide (a ≤ 2147483647 ∧ b ≤ 2147483647)
+  | .racket => decide (a ≤ b ∧ b ≤ limit)
+  | .spec => true
+
+/-- Coverage within a bounded source makes every native offset conversion exact. -/
+theorem native_bounds (reader : SavedReader) (limit a b : Nat) (bounded : limit ≤ 4194304)
+    (ordered : a < b) (fits : b ≤ limit) :
+    nativeBounds reader limit a b = true := by
+  cases reader <;> simp [nativeBounds] <;> omega
+
+/-- A cluster ending at the inclusive upper bound still fits. -/
+private theorem native_bounds_witness :
+    nativeBounds .ocaml 4194304 4194303 4194304 = true :=
+  native_bounds .ocaml _ _ _ (by decide) (by decide) (by decide)
+
+/-- Each offset has a numeric type and a nonnegative sign before conversion. -/
+def inputOffsets (reader : SavedReader) (limit : Nat) : SavedCheck
+  | .array [.number a,.number b] =>
+    decide (0 ≤ a ∧ 0 ≤ b) && nativeBounds reader limit a.toNat b.toNat
+  | _ => false
+
+/-- Malformed ranges remain invalid even if their default endpoints agree. -/
+private theorem checked_offsets (reader : SavedReader) (limit : Nat) (range : JsonDatum)
+    (bounded : limit ≤ 4194304)
+    (fits : let pair := (notePair range).getD (0,0); pair.1 < pair.2 ∧ pair.2 ≤ limit) :
+    inputOffsets reader limit range = inputOffsets .spec limit range := by
+  unfold inputOffsets
+  split
+  · rename_i a b
+    change a.toNat < b.toNat ∧ b.toNat ≤ limit at fits
+    rw [native_bounds reader limit _ _ bounded fits.1 fits.2]
+    rfl
+  · rfl
+
+/-- An absent override inherits the paragraph setting.
+Explicit null must pass the same decoder as every other present value. -/
+def inputOverride (check : SavedCheck) (value : JsonDatum) (key : String) : Bool :=
+  match noteMember key value with
+  | some item => check item
+  | none => true
+
+/-- All ten role spellings are distinct, including the two numeric punctuation roles. -/
+def inputClusterRole : SavedCheck :=
+  savedChoice ["text","decimal-point","digit-group-separator","sentence-medial","sentence-terminator",
+    "grouped-numeral","unit-symbol","quantity-symbol","formula","warichu-bracket"]
+
+/-- Validate individual measurements independently of the adjacent ranges. -/
+def clusterFields (reader : SavedReader) (limit : Nat) (value : JsonDatum) : Bool :=
+  closedInput ["range","advance","size","frame","role"] value &&
+    inputOffsets reader limit (noteField "range" value) &&
+    savedMeasure reader .extent (noteField "advance" value) &&
+    inputOverride (savedSize reader) value "size" && inputOverride (savedFrame reader) value "frame" &&
+    inputOverride inputClusterRole value "role"
+
+/-- A range that passed the coverage check has no remaining platform-dependent failure. -/
+theorem cluster_fields (reader : SavedReader) (limit : Nat) (item : JsonDatum)
+    (bounded : limit ≤ 4194304)
+    (fits : (noteInterval item).1 < (noteInterval item).2 ∧ (noteInterval item).2 ≤ limit) :
+    clusterFields reader limit item = clusterFields .spec limit item := by
+  unfold clusterFields
+  rw [same_size reader,same_frame reader,same_measure reader,checked_offsets reader limit _ bounded fits]
+
+/-- An explicit zero advance remains valid for a positive-length source range. -/
+private def zeroWidthItem : JsonDatum :=
+  .object [("range".toList,.array [.number 0,.number 2]),("advance".toList,.number 0)]
+
+/-- Force the nonnegative conversion at its lower endpoint. -/
+private theorem cluster_fields_witness :
+    clusterFields .haskell 2 zeroWidthItem = clusterFields .spec 2 zeroWidthItem :=
+  cluster_fields .haskell 2 zeroWidthItem (by decide) (by decide +kernel)
+
+/-- All cluster errors share one diagnostic, so coverage and field checks can be grouped. -/
+def inputClusters (reader : SavedReader) (chars : List Char) : SavedCheck
+  | .array items => sourceCoverage reader chars (items.map noteInterval) &&
+    items.all (clusterFields reader (String.ofList chars).utf8ByteSize)
+  | _ => false
+
+/-- Ordered coverage gives a nonempty in-bounds interval for each item in the original array. -/
+theorem input_clusters (reader : SavedReader) (chars : List Char) (value : JsonDatum)
+    (bounded : (String.ofList chars).utf8ByteSize ≤ 4194304) :
+    inputClusters reader chars value = inputClusters .spec chars value := by
+  cases value <;> try rfl
+  rename_i items
+  simp only [inputClusters,source_coverage reader]
+  cases h : sourceCoverage .spec chars (items.map noteInterval) with
+  | false => rfl
+  | true =>
+    have all := (cluster_partition (haskellEdges chars) _ 0 (items.map noteInterval) h).2
+    have eq : ∀ item ∈ items, clusterFields reader (String.ofList chars).utf8ByteSize item =
+        clusterFields .spec (String.ofList chars).utf8ByteSize item := by
+      intro item member
+      have info := of_decide_eq_true (List.all_eq_true.mp all _ (List.mem_map_of_mem member))
+      exact cluster_fields reader _ item bounded ⟨info.2.1,info.2.2.1⟩
+    apply Bool.eq_iff_iff.mpr
+    simp only [Bool.and_eq_true,true_and,List.all_eq_true]
+    constructor <;> intro ok item member <;> specialize ok item member
+    · rwa [← eq item member]
+    · rwa [eq item member]
+
+/-- One two-byte scalar is covered by the entire range. -/
+private theorem input_clusters_witness :
+    inputClusters .rust ['Ā'] (.array [zeroWidthItem]) = inputClusters .spec ['Ā'] (.array [zeroWidthItem]) :=
+  input_clusters .rust _ _ (by decide +kernel)
+
+/-- The initial paragraph diagnostics are ordered by their checks in each reader. -/
+def measuredMessage : Nat → String
+  | 0 => "unexpected request field"
+  | 1 => "request source must be a string"
+  | 2 => "invalid request size"
+  | 3 => "invalid size inline"
+  | 4 => "invalid size block"
+  | 5 => "invalid request frame"
+  | 6 => "invalid request clusters"
+  | _ => "invalid line_extent"
+
+/-- Retrieve the original scalar sequence without normalizing embedded controls. -/
+def inputChars (value : JsonDatum) : List Char :=
+  match noteField "source" value with
+  | .text chars => chars
+  | _ => []
+
+/-- Required measurements precede optional settings, including when a source is empty. -/
+def measuredIssue (reader : SavedReader) (value : JsonDatum) : Option Nat :=
+  let size := noteField "size" value
+  measuredFault (closedInput ["source","size","frame","clusters","line_extent","breaks","constructs",
+      "tab_stops","first_line_indent","alignment","widow_minimum_clusters","writing_mode","style"] value)
+    (ruleString (noteField "source" value)).isSome (closedInput ["inline","block"] size)
+    (signedField size "inline") (signedField size "block")
+    (savedFrame reader (noteField "frame" value))
+    (inputClusters reader (inputChars value) (noteField "clusters" value)) (signedField value "line_extent")
+
+/-- A field error is fatal before layout and keeps the diagnostic of the first failed check. -/
+def measuredCheck (reader : SavedReader) (settings : TextCheck) (value : JsonDatum) : Except String JsonDatum :=
+  match measuredIssue reader value with
+  | none => settings value
+  | some code => .error (measuredMessage code)
+
+/-- Equality of the ordered check also preserves the exact input passed to the settings reader. -/
+theorem measured_check (reader : SavedReader) (settings : TextCheck) (value : JsonDatum)
+    (bounded : (String.ofList (inputChars value)).utf8ByteSize ≤ 4194304) :
+    measuredCheck reader settings value = measuredCheck .spec settings value := by
+  simp only [measuredCheck,measuredIssue,same_frame reader,input_clusters reader _ _ bounded]
+
+/-- Both dimensions are bad, so the inline failure must take precedence. -/
+private def invalidDimensions : JsonDatum :=
+  .object [("source".toList,.text ['Ā']),("size".toList,.object [("inline".toList,.number 0)])]
+
+/-- The invalid frame, clusters and line extent cannot change the earlier error. -/
+private theorem measured_check_witness :
+    measuredCheck .racket Except.ok invalidDimensions = measuredCheck .spec Except.ok invalidDimensions :=
+  measured_check .racket _ _ (by decide +kernel)
+
+/-- The first dimension wins even if the downstream settings reader accepts the paragraph. -/
+private theorem inline_precedence :
+    measuredCheck .spec Except.ok invalidDimensions = .error (measuredMessage 3) := by rfl
+
+/-- A missing or inaccessible key defaults to null and cannot violate the input bounds. -/
+private theorem lookup_domain (key : String) (value : JsonDatum) (valid : wireDomain value = true) :
+    wireDomain (noteField key value) = true := by
+  have fallback : wireDomain .null = true := by simp [wireDomain,boundedDatum,uniqueKeys,integerValues]
+  cases value <;> try exact fallback
+  rename_i fields
+  simp only [noteField,noteMember]
+  cases h : memberValue key fields with
+  | none => exact fallback
+  | some item => exact field_domain fields key item valid h
+
+/-- Project the source budget through the paragraph object, including a malformed source. -/
+private theorem input_budget (value : JsonDatum) (valid : wireDomain value = true) :
+    (String.ofList (inputChars value)).utf8ByteSize ≤ 4194304 := by
+  have info := lookup_domain "source" value valid
+  simp only [wireDomain,Bool.and_eq_true] at info
+  have bound := info.1.1
+  unfold inputChars
+  have empty : (String.ofList []).utf8ByteSize ≤ 4194304 := by decide
+  cases source : noteField "source" value <;> try exact empty
+  rw [source,boundedDatum] at bound
+  exact of_decide_eq_true bound
+
+/-- Inserting the two inherited dimensions does not increase the size of the source. -/
+private theorem prepared_budget (frame : DocumentFrame) (item : JsonDatum) (block : PreparedBlock)
+    (valid : wireDomain item = true) (success : prepareBlock .spec frame item = .ok block) :
+    (String.ofList (inputChars block.text)).utf8ByteSize ≤ 4194304 := by
+  have bound := input_budget _ (lookup_domain "text" item valid)
+  unfold prepareBlock at success
+  repeat' split at success
+  all_goals try contradiction
+  all_goals
+    simp only [pure,Except.pure] at success
+    cases success
+    rename_i fields h _
+    rw [h] at bound
+    exact bound
+
+/-- All document paragraphs inherit the source bound through the original block array. -/
+theorem measured_blocks (reader : SavedReader) (settings : TextCheck) (frame : DocumentFrame)
+    (items : List JsonDatum) (good : ∀ item ∈ items, wireDomain item = true) :
+    readBlocks .spec (measuredCheck reader settings) frame items =
+      readBlocks .spec (measuredCheck .spec settings) frame items := by
+  induction items with
+  | nil => rfl
+  | cons item tail ih =>
+    have suffix := ih (fun entry member => good _ (List.mem_cons_of_mem _ member))
+    simp only [readBlocks,readBlock,suffix]
+    cases h : prepareBlock .spec frame item with
+    | error => rfl
+    | ok block =>
+      have bound := prepared_budget frame item block (good _ (by simp)) h
+      simp only [bind,Except.bind,measured_check reader settings _ bound]
+
+/-- The original request has one paragraph and no inherited fields. -/
+private theorem measured_blocks_witness :
+    readBlocks .spec (measuredCheck .ocaml Except.ok) sampleFrame [bodyInput] =
+      readBlocks .spec (measuredCheck .spec Except.ok) sampleFrame [bodyInput] :=
+  measured_blocks .ocaml _ _ _ (by
+    intro item member
+    simp at member
+    subst item
+    simp [bodyInput,wireDomain,boundedDatum,integerValues,uniqueKeys,keyCount] <;> decide +kernel)
+
+/-- A decoded frame points to the exact block array in the input. -/
+private theorem original_blocks (request : JsonDatum) (frame : DocumentFrame)
+    (success : readFrame .spec request = .ok frame) :
+    noteField "blocks" request = .array frame.blocks := by
+  simp only [readFrame,bind,Except.bind,pure,Except.pure] at success
+  repeat' split at success
+  all_goals try contradiction
+  all_goals cases success; assumption
+
+/-- Only version one reaches the paragraph decoder outside the document loop. -/
+def paragraphChecker (check : TextCheck) (next : BlockContent) : BlockContent :=
+  fun line id input =>
+    match input with
+    | .document .. => next line id input
+    | .paragraph value =>
+      match check value with
+      | .error reason => .inl (lineReason line reason)
+      | .ok paragraph => next line id (.paragraph paragraph)
+
+/-- Block text has document settings and the standalone form has paragraph settings. -/
+def measuredRun (reader : SavedReader) (settings : Bool → TextCheck) (next : BlockContent) :
+    List (List UInt8) → Transcript :=
+  blockRun reader (measuredCheck reader (settings true)) (paragraphChecker (measuredCheck reader (settings false)) next)
+
+/-- The byte-stream bound reaches every required measurement in both protocol versions. -/
+theorem measured_run (reader : SavedReader) (settings : Bool → TextCheck) (next : BlockContent)
+    (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) :
+    measuredRun reader settings next chunks = measuredRun .spec settings next parts := by
+  unfold measuredRun
+  rw [block_run reader _ _ _ _ bytes]
+  apply recorded_domain .spec _ _ _ parts parts rfl
+  intro line version name fields valid
+  unfold frameAnswer
+  by_cases doc : (version == documentProtocol) = true
+  · rw [ite_eq_left doc,ite_eq_left doc]
+    cases h : readFrame .spec (.object fields) with
+    | error => rfl
+    | ok frame =>
+      have domain := lookup_domain "blocks" _ valid
+      rw [original_blocks _ _ h] at domain
+      have ok := fun item member => item_domain frame.blocks item domain member
+      simp only [blockAnswer,measured_blocks reader _ frame frame.blocks ok]
+      cases readBlocks .spec (measuredCheck .spec (settings true)) frame frame.blocks <;> rfl
+  · rw [ite_eq_right doc,ite_eq_right doc]
+    simp only [blockAnswer,paragraphChecker,measured_check reader _ _ (input_budget _ valid)]
+
+/-- An original line with an invalid size and no later fields. -/
+private def badWidth : List UInt8 :=
+  "{\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"p\",\"request\":{\"source\":\"Ā\",\"size\":{\"inline\":0}}}\n".toUTF8.data.toList
+
+/-- Delivery may end at a newline or be followed by an empty chunk. -/
+private theorem measured_run_witness :
+    measuredRun .ocaml (fun _ => Except.ok) blockMarker [badWidth,[]] =
+      measuredRun .spec (fun _ => Except.ok) blockMarker [badWidth] :=
+  measured_run .ocaml _ _ _ _ (by simp)
+
+/-- All six pairs preserve every transcript when the remaining readers and placement agree. -/
+theorem measured_pairs (settings : Bool → TextCheck) (next : BlockContent) (r h o k : List (List UInt8))
+    (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) :
+    sixTranscripts (measuredRun .rust settings next r) (measuredRun .haskell settings next h)
+      (measuredRun .ocaml settings next o) (measuredRun .racket settings next k) := by
+  rw [measured_run .rust _ _ r r rfl,measured_run .haskell _ _ h r hsBytes.symm,
+    measured_run .ocaml _ _ o r mlBytes.symm,measured_run .racket _ _ k r rkBytes.symm]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- Empty input buffers do not change the first invalid dimension. -/
+private theorem measured_pairs_witness :
+    sixTranscripts (measuredRun .rust (fun _ => Except.ok) blockMarker [badWidth])
+      (measuredRun .haskell (fun _ => Except.ok) blockMarker [[],badWidth])
+      (measuredRun .ocaml (fun _ => Except.ok) blockMarker [badWidth,[]])
+      (measuredRun .racket (fun _ => Except.ok) blockMarker [[],badWidth,[]]) :=
+  measured_pairs (fun _ => Except.ok) blockMarker [badWidth] [[],badWidth] [badWidth,[]] [[],badWidth,[]]
+    (by simp) (by simp) (by simp)
+
+/-- A failure probe stops before any paragraph settings, references or placement can be read. -/
+def firstParagraphProbe (fault : Bool → JsonDatum → Option String) : FrameContent :=
+  fun line id input =>
+    let answer := fun doc value =>
+      match fault doc value with
+      | none => Sum.inr id
+      | some reason => Sum.inl (lineReason line reason)
+    match input with
+    | .paragraph value => answer false value
+    | .document _ frame =>
+      match frame.blocks with
+      | [] => .inr id
+      | item :: _ =>
+        match prepareBlock .spec frame item with
+        | .error reason => .inl (lineReason line reason)
+        | .ok block => answer true block.text
+
+/-- The probe and the two real paragraph entry points preserve the same early failures. -/
+private theorem first_paragraph_error (fault : Bool → JsonDatum → Option String)
+    (check : Bool → TextCheck) (next : BlockContent)
+    (keep : ∀ doc value reason, fault doc value = some reason → check doc value = .error reason)
+    (n : Nat) (id : String) (input : FramedRequest) (error : String)
+    (failed : firstParagraphProbe fault n id input = .inl error) :
+    blockAnswer .spec (check true) (paragraphChecker (check false) next) n id input = .inl error := by
+  cases input with
+  | paragraph value =>
+    simp only [firstParagraphProbe] at failed
+    cases h : fault false value with
+    | none => rw [h] at failed; contradiction
+    | some reason =>
+      rw [h] at failed
+      simp only [blockAnswer,paragraphChecker,keep _ _ _ h]
+      exact failed
+  | document value frame =>
+    simp only [firstParagraphProbe,blockAnswer] at failed ⊢
+    cases items : frame.blocks with
+    | nil => rw [items] at failed; contradiction
+    | cons head tail =>
+      simp only [items] at failed
+      cases h : prepareBlock .spec frame head with
+      | error reason =>
+        rw [h] at failed
+        have first : readBlock .spec (check true) frame head = .error reason := by
+          rw [readBlock,h]
+          rfl
+        rw [block_failure .spec _ _ _ _ reason first]
+        exact failed
+      | ok block =>
+        simp only [h] at failed
+        cases issue : fault true block.text with
+        | none => rw [issue] at failed; contradiction
+        | some reason =>
+          rw [issue] at failed
+          have first : readBlock .spec (check true) frame head = .error reason := by
+            simp only [readBlock,h,bind,Except.bind,keep _ _ _ issue]
+          rw [block_failure .spec _ _ _ _ reason first]
+          exact failed
+
+/-- Stop at the first paragraph with a missing or invalid measurement. -/
+def firstMeasurement : FrameContent :=
+  firstParagraphProbe (fun _ value => (measuredIssue .spec value).map measuredMessage)
+
+/-- No settings reader or layout implementation can alter a failure before the first optional field. -/
+theorem measured_independence (reader : SavedReader) (settings : Bool → TextCheck) (next : BlockContent)
+    (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten)
+    (early : (frameRun .spec firstMeasurement parts).1 = []) :
+    measuredRun reader settings next chunks = frameRun .spec firstMeasurement parts := by
+  rw [measured_run reader _ _ _ _ bytes]
+  apply frame_preserves firstMeasurement _ _ parts early
+  apply first_paragraph_error _ (fun doc => measuredCheck .spec (settings doc)) next
+  intro doc item reason failed
+  cases issue : measuredIssue .spec item <;> simp [issue,measuredCheck] at failed ⊢
+  exact failed
+
+/-- Missing block and cluster fields do not displace the earlier width diagnostic. -/
+private theorem bad_width_result :
+    frameRun .spec firstMeasurement [badWidth] = ([],diagnostic "line 1: invalid size inline",2) := by
+  decide +kernel
+
+/-- Even a reader that rejects every optional field must preserve the width error. -/
+private theorem measured_independence_witness :
+    measuredRun .haskell (fun _ => differentText .haskell) blockMarker [badWidth,[]] =
+      frameRun .spec firstMeasurement [badWidth] :=
+  measured_independence .haskell _ _ [badWidth,[]] [badWidth] (by simp) (by rw [bad_width_result])
+
+/-- Each engine may have different remaining code on all inputs that fail before the first optional field. -/
+theorem measured_error_pairs (settings : SavedReader → Bool → TextCheck) (next : SavedReader → BlockContent)
+    (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten)
+    (rkBytes : r.flatten = k.flatten) (early : (frameRun .spec firstMeasurement r).1 = []) :
+    sixTranscripts (measuredRun .rust (settings .rust) (next .rust) r)
+      (measuredRun .haskell (settings .haskell) (next .haskell) h)
+      (measuredRun .ocaml (settings .ocaml) (next .ocaml) o)
+      (measuredRun .racket (settings .racket) (next .racket) k) := by
+  rw [measured_independence .rust _ _ r r rfl early,measured_independence .haskell _ _ h r hsBytes.symm early,
+    measured_independence .ocaml _ _ o r mlBytes.symm early,measured_independence .racket _ _ k r rkBytes.symm early]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- Four different settings readers cannot change the line, diagnostic or exit code. -/
+private theorem measured_error_pairs_witness :
+    sixTranscripts (measuredRun .rust (fun _ => differentText .rust) blockMarker [badWidth])
+      (measuredRun .haskell (fun _ => differentText .haskell) blockMarker [[],badWidth])
+      (measuredRun .ocaml (fun _ => differentText .ocaml) blockMarker [badWidth,[]])
+      (measuredRun .racket (fun _ => differentText .racket) blockMarker [[],badWidth,[]]) :=
+  measured_error_pairs (fun reader _ => differentText reader) (fun _ => blockMarker)
+    [badWidth] [[],badWidth] [badWidth,[]] [[],badWidth,[]]
+    (by simp) (by simp) (by simp) (by rw [bad_width_result])
+
 end Jlreq.Wire
