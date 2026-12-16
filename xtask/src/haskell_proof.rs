@@ -3128,7 +3128,7 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
-    fn renamed_documents_select_one_measure_before_reading_the_blocks() {
+    fn renamed_documents_pass_the_selected_measure_through_the_block_readers() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-document-measure").expect("fixture");
         let project = scratch.path();
@@ -3141,6 +3141,23 @@ mod tests {
         let original = extract("json").expect("production decoder");
         assert_eq!(original, "json\t127\t1\t2\n");
         for (before, after) in [
+            (
+                "slots <- required \"line_span\" positive block",
+                "slots <- required \"line_span\" nonNegative block",
+            ),
+            (
+                "indent <= 2) \"Invalid endnote indent.\"",
+                "indent < 2) \"Invalid endnote indent.\"",
+            ),
+            ("readInlineTitle True input", "readInlineTitle False input"),
+            (
+                "(\"line_extent\", Number measure) : fields",
+                "(\"line_extent\", Number 1) : fields",
+            ),
+            (
+                "\"invalid block id\" (required \"id\" stringValue block)",
+                "\"invalid block id\" (required \"kind\" stringValue block)",
+            ),
             (
                 "(lookup \"page\" document, lookup \"line_extent\" document)",
                 "(lookup \"page\" document, lookup \"blocks\" document)",

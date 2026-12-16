@@ -4906,6 +4906,63 @@ mod tests {
     }
 
     #[test]
+    fn block_readers_preserve_heading_options_endnote_anchors_and_inherited_measures() {
+        wire_rejects(&[
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "rustEndnoteIndent : Nat := 2",
+                        "rustEndnoteIndent : Nat := 3",
+                    ),
+                    (
+                        "if cut then [\"spacing\",\"compact_foot\"] else []",
+                        "if cut then [] else [\"spacing\",\"compact_foot\"]",
+                    ),
+                    (
+                        "if !validBlockSpan reader columns first then",
+                        "if validBlockSpan reader columns first then",
+                    ),
+                    (
+                        "if !freshGeometry reader fields then",
+                        "if freshGeometry reader fields then",
+                    ),
+                    (
+                        "readBlocks reader check frame rest",
+                        "readBlocks reader check frame []",
+                    ),
+                    ("let text ← check prepared.text", "let text ← check .null"),
+                    (
+                        "if prepared.endnote && emptySource prepared.text then",
+                        "if prepared.endnote && !emptySource prepared.text then",
+                    ),
+                    (
+                        "frameRun reader (blockAnswer reader check next)",
+                        "frameRun reader (blockAnswer .spec check next)",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "2 => {},\n            _ => return Err(\"invalid endnote indent\".into()),",
+                        "3 => {},\n            _ => return Err(\"invalid endnote indent\".into()),",
+                    ),
+                    (
+                        "if fields.contains_key(\"line_extent\") || fields.contains_key(\"writing_mode\")",
+                        "if fields.contains_key(\"line_extent\") && fields.contains_key(\"writing_mode\")",
+                    ),
+                    (
+                        "paragraph.insert(\"writing_mode\".to_owned(), Value::from(mode))",
+                        "paragraph.insert(\"writing_mode\".to_owned(), Value::Null)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn document_fields_select_one_grid_or_line_extent_before_the_first_block() {
         wire_rejects(&[
             (

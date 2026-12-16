@@ -3365,7 +3365,7 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
-    fn typed_documents_select_one_measure_before_reading_the_blocks() {
+    fn typed_documents_pass_the_selected_measure_through_the_block_readers() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-document-measure").expect("fixture");
         let project = scratch.path();
@@ -3377,6 +3377,23 @@ mod tests {
         let original = extract("json").expect("production decoder");
         assert_eq!(original, "json\t127\t1\t2\n");
         for (before, after) in [
+            (
+                "if width < 2 then fail \"invalid column span\"",
+                "if width < 1 then fail \"invalid column span\"",
+            ),
+            ("indent <> 1 && indent <> 2", "indent <> 1 && indent <> 3"),
+            (
+                "let cut = String.equal kind \"cut-in-heading\"",
+                "let cut = String.equal kind \"run-in-heading\"",
+            ),
+            (
+                "(\"line_extent\", Json.of_int measure) :: (\"writing_mode\", Json.String mode) :: fields",
+                "(\"line_extent\", Json.of_int 1) :: (\"writing_mode\", Json.String mode) :: fields",
+            ),
+            (
+                "let key = string_field \"block\" value \"id\"",
+                "let key = string_field \"block\" value \"kind\"",
+            ),
             (
                 "Json.has \"page\" body, Json.has \"line_extent\" body",
                 "Json.has \"page\" body, Json.has \"blocks\" body",
@@ -4935,7 +4952,7 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned Racket compiler"]
-    fn expanded_documents_select_one_measure_before_reading_the_blocks() {
+    fn expanded_documents_pass_the_selected_measure_through_the_block_readers() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("racket-document-measure").expect("fixture");
         let project = scratch.path();
@@ -4953,6 +4970,23 @@ mod tests {
         let original = extract("json").expect("expanded decoder");
         assert_eq!(original, "json\t127\t1\t2\n");
         for (before, after) in [
+            ("(and columns (< columns 2))", "(and columns (< columns 1))"),
+            (
+                "(when (> indent 2) (fail-input \"invalid endnote indent\"))",
+                "(when (>= indent 2) (fail-input \"invalid endnote indent\"))",
+            ),
+            (
+                "(define cut? (equal? (require-field body 'kind) \"cut-in-heading\"))",
+                "(define cut? (equal? (require-field body 'kind) \"run-in-heading\"))",
+            ),
+            (
+                "(hash-set (hash-set text 'line_extent measure) 'writing_mode mode)",
+                "(hash-set (hash-set text 'line_extent 1) 'writing_mode mode)",
+            ),
+            (
+                "(identifier body 'id))))\n  (define text",
+                "(identifier body 'kind))))\n  (define text",
+            ),
             (
                 "(equal? (hash-has-key? request 'page) (hash-has-key? request 'line_extent))",
                 "(equal? (hash-has-key? request 'page) (hash-has-key? request 'blocks))",
