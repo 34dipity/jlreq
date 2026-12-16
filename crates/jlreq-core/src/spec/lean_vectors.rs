@@ -187,6 +187,29 @@ fn absent(table: u8, before: u8, after: u8) -> bool {
 }
 
 #[test]
+fn malformed_vector_numbers_distinguish_bad_digits_from_overflow() {
+    for (bad_digit, overflow) in [
+        (
+            spacing(5, 5, "pair:x,0", "B.2#3"),
+            spacing(5, 5, "pair:2147483648,0", "B.2#3"),
+        ),
+        (
+            spacing(5, 5, "pair:0,x", "B.2#3"),
+            spacing(5, 5, "pair:0,2147483648", "B.2#3"),
+        ),
+        (
+            check_cell(6, 8, 8, "0-1/4 stage x"),
+            check_cell(6, 8, 8, "0-1/4 stage 256"),
+        ),
+    ] {
+        let first = bad_digit.expect_err("invalid digit");
+        let second = overflow.expect_err("overflow");
+        assert_ne!(first, second);
+        assert_ne!(first, Difference::MalformedVector);
+    }
+}
+
+#[test]
 fn lean_appendix_covers_every_table_coordinate() {
     let mut rows = TABLES.lines();
     assert_eq!(
