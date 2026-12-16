@@ -3728,6 +3728,62 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_refusals_take_the_least_strictly_internal_break() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-construct-refusal").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Core"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            ("refusals = sortOn id", "refusals = sortOn negate"),
+            ("refused:_ <- refusals", "refused:_ <- reverse refusals"),
+            (
+                "Refusal (Range refused refused)",
+                "Refusal (Range refused (refused + 1))",
+            ),
+            ("o > 0, k <-", "o > 1, k <-"),
+            (
+                "k <- requestConstructs req, inside o",
+                "k <- drop 1 (requestConstructs req), inside o",
+            ),
+            (
+                "inside o (constructRange k), refuses k o",
+                "inside (o+1) (constructRange k), refuses k o",
+            ),
+            ("refuses k o]", "refuses k (o+1)]"),
+            (
+                "refuses Furiwake {} _ = False",
+                "refuses Furiwake {} _ = True",
+            ),
+            (
+                "refuses k o = not (canSplitConstruct atoms k o)",
+                "refuses k o = canSplitConstruct atoms k o",
+            ),
+            (
+                "    atoms = normalize req\n    end",
+                "    atoms = drop 1 (normalize req)\n    end",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified construct refusal");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");

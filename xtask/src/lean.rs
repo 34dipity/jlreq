@@ -5458,6 +5458,48 @@ mod tests {
     }
 
     #[test]
+    fn refusal_masks_preserve_nested_spans_and_the_math_exception() {
+        wire_rejects(&[(
+            "crates/jlreq-core/src/paragraph.rs",
+            &[
+                (
+                    "let first = start.max(reached);",
+                    "let first = start.min(reached);",
+                ),
+                (
+                    "skip(usize::from(first == start))",
+                    "skip(usize::from(first != start))",
+                ),
+                (
+                    "reached = reached.max(end);\n    }\n    inside",
+                    "reached = end;\n    }\n    inside",
+                ),
+                ("inside.get_mut(boundary)", "inside.get_mut(start)"),
+                (
+                    ".filter_map(|run| cluster_span(text, &run.base())),",
+                    ".filter_map(|run| cluster_span(text, &run.annotation())),",
+                ),
+                (
+                    "formulae.extend(cluster_span(text, range))",
+                    "indivisible.extend(cluster_span(text, range))",
+                ),
+                (
+                    "held || (in_formula && !boundary_touches_math_token",
+                    "held || (in_formula && boundary_touches_math_token",
+                ),
+                (
+                    ".checked_sub(1)\n        .and_then(|ordinal| text.clusters()",
+                    ".checked_sub(2)\n        .and_then(|ordinal| text.clusters()",
+                ),
+                (
+                    "characters.next().is_none().then_some(character)",
+                    "characters.next().is_some().then_some(character)",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

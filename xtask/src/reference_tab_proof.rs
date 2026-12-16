@@ -3935,6 +3935,74 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_refusals_observe_construct_kinds_and_the_minimum_offset() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-construct-refusal").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/lib/paragraph.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "min least opportunity.offset",
+                "max least opportunity.offset",
+            ),
+            ("first.offset rest)", "(first.offset + 1) rest)"),
+            (
+                "construct_blocks_break text opportunity.offset",
+                "construct_blocks_break text (opportunity.offset + 1)",
+            ),
+            (
+                "first < offset && offset < last in\n  match construct",
+                "first <= offset && offset < last in\n  match construct",
+            ),
+            (
+                "inside run.Construct.run_base) runs",
+                "not (inside run.Construct.run_base)) runs",
+            ),
+            (
+                "inside construct.Construct.range && not (beside",
+                "inside construct.Construct.range && (beside",
+            ),
+            (
+                "Construct.Furiwake _ -> false\n\nlet break_blocked",
+                "Construct.Furiwake _ -> true\n\nlet break_blocked",
+            ),
+            (
+                "cluster.Model.last = offset || cluster.Model.first = offset",
+                "cluster.Model.last = offset && cluster.Model.first = offset",
+            ),
+            (
+                "is_math_token_cluster text cluster)",
+                "not (is_math_token_cluster text cluster))",
+            ),
+            (
+                "Some scalar -> Construct.is_math_token scalar",
+                "Some scalar -> not (Construct.is_math_token scalar)",
+            ),
+            (
+                "None -> false\n\nlet beside_a_math_token",
+                "None -> true\n\nlet beside_a_math_token",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified construct refusal");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -6210,6 +6278,87 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked tab validation");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_refusals_keep_the_least_internal_blocked_break() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-construct-refusal").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/refusal.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(min least (brk-offset one))",
+                "(max least (brk-offset one))",
+            ),
+            ("(< start offset end)", "(<= start offset end)"),
+            (
+                "(refused-at? para (brk-offset one))",
+                "(refused-at? para (add1 (brk-offset one)))",
+            ),
+            (
+                "(row-refuses? para (car rest) offset)",
+                "(row-refuses? para (car rest) (add1 offset))",
+            ),
+            (
+                "[(tate-chu-yoko script reference-mark jidori) #t]",
+                "[(tate-chu-yoko script reference-mark jidori) #f]",
+            ),
+            (
+                "[(ruby) (inside-a-run? one offset)]",
+                "[(ruby) (inside-a-run? one (add1 offset))]",
+            ),
+            (
+                "(ruby-run-input-base-end (car runs))",
+                "(ruby-run-input-base-start (car runs))",
+            ),
+            (
+                "(not (beside-math-token? para offset))",
+                "(beside-math-token? para offset)",
+            ),
+            ("(cluster-end one) offset", "(cluster-start one) offset"),
+            (
+                "(math-token-class (cluster-text para one))",
+                "(not (math-token-class (cluster-text para one)))",
+            ),
+            (
+                "[(emphasis-dots warichu furiwake) #f]",
+                "[(emphasis-dots warichu furiwake) #t]",
+            ),
+            (
+                "(define found (least-refused-offset para))",
+                "(define found (or (least-refused-offset para) 0))",
+            ),
+            (
+                "\"input.break-inside-construct\"",
+                "\"input.break-inside-constructs\"",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked construct refusal");
             assert!(
                 failure
                     .to_string()
