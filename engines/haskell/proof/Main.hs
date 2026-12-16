@@ -81,6 +81,7 @@ extract output readInput = do
         _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit","page-direction"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
           core <- selected summaries "Core" >>= parseModule >>= typecheckModule >>= renamed
+          costModule <- selected summaries "Arithmetic" >>= parseModule >>= typecheckModule >>= renamed
           normalize <- selected summaries "Normalize" >>= parseModule >>= typecheckModule >>= renamed
           spacing <- selected summaries "Spacing" >>= parseModule >>= typecheckModule >>= renamed
           spec <- selected summaries "Spec" >>= parseModule >>= typecheckModule >>= renamed
@@ -88,6 +89,7 @@ extract output readInput = do
           liftIO (either (fail . ("reader: " ++)) putStrLn
             (spacingEnd spacing >> profileSource spec questions >> profileSetting spec >> styleVocabulary group questions >>
              styleExclusions group >> styleEquations group >> modelTabChecks modelGroup >> refusalChecks core >>
+             searchCeiling costModule >> searchChecks core >>
              mathClassChecks spec >> splitChecks normalize >> replyEnvelope group >> jsonChecks mode group))
         _ -> pure ()
     Nothing -> extractClassification modelGroup summaries
@@ -1927,6 +1929,291 @@ outputEquation group key tag count position =
           fields <- modelPattern tag pat
           (,) <$> traverse pageVariable fields <*> unguarded rhs
     _ -> Left ("unexpected equations for " ++ key)
+
+-- | Read one local equation by its renamed identity, including the guards and any nested bindings.
+searchLocal :: HsGroup GhcRn -> Name -> Either String ([LPat GhcRn],GRHSs GhcRn (LHsExpr GhcRn))
+searchLocal group key =
+  case [unLoc ms | FunBind {fun_id=name,fun_matches=MG _ ms} <- renamedBindings group, unLoc name == key] of
+    [[L _ Match {m_pats=patterns,m_grhss=rhs}]] -> pure (unLoc patterns,rhs)
+    _ -> Left ("expected a single equation for " ++ occurrence key)
+
+lineTerm :: String -> [ReadTerm] -> ReadTerm
+lineTerm key = Primitive ("Core." ++ key)
+
+-- | The sorted map is allowed to have arbitrary earlier keys, but its final insertion must be mandatory.
+candidateOrder :: HsGroup GhcRn -> Either String ()
+candidateOrder group = do
+  let entry = "Core.choices"
+      local = namedOuter group entry
+  (args,body,_) <- scopedEquation group entry
+  records <- local "candidates"
+  permit <- local "permitted"
+  convert <- local "makeCandidate"
+  positions <- local "positions"
+  stop <- local "end"
+  case args of
+    [request,_] -> bindingBody group stop >>= \value ->
+      expectRead "choice endpoint" value (Primitive "Spacing.sourceEnd" [variable request])
+    _ -> Left "unexpected candidate inputs"
+  expectRead "permitted candidates" body (Primitive "GHC.Internal.List.filter" [variable permit,variable records])
+  values <- bindingBody group positions
+  case applicationView (unLoc values) of
+    Just (insert,[key,kind,_]) | qualified insert == "Data.Map.Strict.Internal.insert" -> do
+      expectRead "mandatory endpoint" key (variable stop)
+      expectRead "mandatory insertion" kind (modelTerm "Mandatory" [])
+    _ -> Left "missing mandatory insertion"
+  let origin = lineTerm "Candidate" [Decimal "0",modelTerm "Mandatory" [],readBoolean False]
+      ordered = Primitive "Data.Map.Internal.toAscList" [variable positions]
+  bindingBody group records >>= \value -> expectRead "candidate order" value
+    (Primitive "GHC.Internal.Types.:" [origin,baseTerm "map" [variable convert,ordered]])
+  (params,conversion) <- searchLocal group convert
+  make <- unguarded conversion
+  case (params,applicationView (unLoc make)) of
+    ([L _ (TuplePat _ [key,kind] Boxed)],Just (constructor,[offset,tag,_]))
+      | qualified constructor == "Core.Candidate" -> do
+        pageVariable key >>= expectRead "ordered byte offset" offset
+        pageVariable kind >>= expectRead "ordered break kind" tag
+    _ -> Left "changed ordered candidate"
+  (filters,conditions) <- searchLocal group permit
+  case (filters,NonEmpty.toList (grhssGRHSs conditions)) of
+    ([input],[L _ (GRHS _ [L _ (BodyStmt _ test _ _)] result),_]) -> do
+      item <- pageVariable input
+      let required = comparisonTerm "==" [lineTerm "candidateKind" [item],modelTerm "Mandatory" []]
+      expectRead "mandatory filter" test (comparisonTerm "||" [required,lineTerm "candidateTab" [item]])
+      expectRead "mandatory decision" result (readBoolean True)
+    _ -> Left "missing mandatory filter"
+
+-- | Follow the validated request into the exact candidate producer.
+searchChecks :: HsGroup GhcRn -> Either String ()
+searchChecks group = do
+  candidateOrder group
+  let entry = "Core.layoutValidated"
+  args <- functionArguments group entry
+  atoms <- namedOuter group entry "atoms"
+  records <- namedOuter group entry "candidates"
+  stop <- namedOuter group entry "end"
+  case args of
+    [request] -> do
+      bindingBody group records >>= \value ->
+        expectRead "visited candidates" value (lineTerm "choices" [variable request,variable atoms])
+      bindingBody group stop >>= \value ->
+        expectRead "search endpoint" value (Primitive "Spacing.sourceEnd" [variable request])
+      searchFold group request atoms records stop
+    _ -> Left "unexpected layout arguments"
+
+-- | Match the search table, its initial entry and both outcomes of the final lookup.
+searchFold :: HsGroup GhcRn -> Name -> Name -> Name -> Name -> Either String ()
+searchFold group request atoms records stop = do
+  search <- namedOuter group "Core.layoutValidated" "search"
+  searchCalls group search (variable request) (variable atoms)
+  (params,body) <- searchLocal group search
+  widow <- case params of
+    [input] -> pageVariable input
+    _ -> Left "missing widow parameter"
+  let local = grhssLocalBinds body
+  visit <- searchName local "visit"
+  let empty = lineTerm "Kept" [Decimal "0",Decimal "0",emptyListTerm]
+      initial = Primitive "Data.Map.Strict.Internal.singleton" [Decimal "0",empty]
+      endpoints = Primitive "GHC.Internal.List.drop" [Decimal "1",variable records]
+      table = Primitive "GHC.Internal.Data.Foldable.foldl" [variable visit,initial,endpoints]
+  dispatch <- directResult body
+  arms <- envelopeCase (Primitive "Data.Map.Internal.lookup" [variable stop,table]) dispatch
+  case arms of
+    [(success,ok),(L _ ConPat {pat_con=ctor,pat_args=PrefixCon []},bad)]
+      | qualified (unWithUserRdr (unLoc ctor)) == "GHC.Internal.Maybe.Nothing" -> do
+        answer <- constructorField "GHC.Internal.Maybe.Just" success >>= pageVariable
+        unguarded ok >>= \value ->
+          expectRead "complete line search" value (Primitive "GHC.Internal.Data.Either.Right" [answer])
+        let failure = modelTerm "EngineError" [Message "no admissible arrangement"]
+        unguarded bad >>= \value ->
+          expectRead "missing endpoint" value (Primitive "GHC.Internal.Data.Either.Left" [failure])
+    _ -> Left "changed line search outcomes"
+  searchVisit group (variable request) (variable atoms) (variable records) widow visit
+
+searchName :: HsLocalBinds GhcRn -> String -> Either String Name
+searchName (HsValBinds _ (XValBindsLR (NValBinds binds _))) key =
+  case [unLoc name | (NonRecursive,values) <- binds, L _ FunBind {fun_id=name} <- values, occurrence (unLoc name) == key] of
+    [keyName] -> pure keyName
+    _ -> Left ("missing local search function " ++ key)
+searchName _ _ = Left "missing search bindings"
+
+-- | A visit may skip insertion only if the ordered predecessor list is empty.
+searchVisit :: HsGroup GhcRn -> ReadTerm -> ReadTerm -> ReadTerm -> ReadTerm -> Name -> Either String ()
+searchVisit group request atoms records widow visit = do
+  (params,body) <- searchLocal group visit
+  let local = grhssLocalBinds body
+  (stop,noArgs,endpoint) <- documentHelper local "e"
+  (previous,noParams,edges) <- documentHelper local "contenders"
+  case (params,noArgs,noParams,NonEmpty.toList (grhssGRHSs body)) of
+    ([before,current],[],[],[L _ (GRHS _ [L _ (BodyStmt _ missing _ _)] skip),
+                             L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] winner)])
+      | refers "GHC.Internal.Base.otherwise" fallback -> do
+        kept <- pageVariable before
+        item <- pageVariable current
+        expectRead "visited offset" endpoint (lineTerm "candidateOffset" [item])
+        expectRead "empty predecessor test" missing (pageNull (variable previous))
+        expectRead "empty predecessor result" skip kept
+        searchEdges (request,atoms,widow) (kept,records,item,variable stop) edges
+        searchWinner (variable stop) kept (variable previous) winner
+    _ -> Left "changed search step"
+
+-- | The ordering key is accumulated overrun, badness and then the byte offset of the earlier break.
+searchWinner :: ReadTerm -> ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String ()
+searchWinner stop kept earlier result = case stripExpression (unLoc result) of
+  HsLet _ (HsValBinds _ (XValBindsLR (NValBinds [(NonRecursive,[binding])] []))) answer
+    | L _ PatBind {pat_lhs=L _ (TuplePat _ [L _ WildPat {},L _ WildPat {},L _ WildPat {},lastField] Boxed),
+                   pat_rhs=value} <- binding -> do
+        best <- pageVariable lastField
+        expectRead "new search entry" answer (Primitive "Data.Map.Strict.Internal.insert" [stop,best,kept])
+        selection <- unguarded value
+        case applicationView (unLoc selection) of
+          Just (choose,[order,items]) | qualified choose == "GHC.Internal.Data.Foldable.minimumBy"
+            , Just (compareKey,[key]) <- applicationView (unLoc order)
+            , qualified compareKey == "GHC.Internal.Data.Ord.comparing"
+            , HsLam _ LamSingle (MG _ alternatives) <- stripExpression (unLoc key)
+            , [L _ Match {m_pats=parameters,m_grhss=rhs}] <- unLoc alternatives
+            , [L _ (TuplePat _ [v,r,s,L _ WildPat {}] Boxed)] <- unLoc parameters -> do
+                expectRead "line choices" items earlier
+                triple <- Triple <$> pageVariable v <*> pageVariable r <*> pageVariable s
+                unguarded rhs >>= \expr -> expectRead "line ordering key" expr triple
+          _ -> Left "changed line comparison"
+  _ -> Left "missing minimum entry"
+
+-- | The line cost stays abstract, with all inputs resolved to their original bindings.
+searchEdges :: (ReadTerm,ReadTerm,ReadTerm) -> (ReadTerm,ReadTerm,ReadTerm,ReadTerm) -> LHsExpr GhcRn -> Either String ()
+searchEdges (request,atoms,widow) (kept,records,item,stop) expression = case stripExpression (unLoc expression) of
+  HsDo _ ListComp statements
+    | [BindStmt _ (L _ (TuplePat _ [start,entry] Boxed)) table,BodyStmt _ advancing _ _,
+       BodyStmt _ free _ _,LastStmt _ result _ _] <- map unLoc (unLoc statements) -> do
+        s <- pageVariable start
+        prefix <- pageVariable entry
+        let lt a b = comparisonTerm "<" [a,b]
+            kind c = lineTerm "candidateKind" [c]
+            point = ReadParameter 0 []
+            offset = lineTerm "candidateOffset" [point]
+            forced = comparisonTerm "==" [kind point,modelTerm "Mandatory" []]
+            inside = pageBoth forced (pageBoth (lt s offset) (lt offset stop))
+            blocked = Primitive "GHC.Internal.Data.Foldable.any" [ReadLambda 1 inside,records]
+        expectRead "ordered prefixes" table (Primitive "Data.Map.Internal.toAscList" [kept])
+        expectRead "forward line edge" advancing (lt s stop)
+        expectRead "mandatory line interior" free (pageNot blocked)
+        case stripExpression (unLoc result) of
+          HsLet _ local@(HsValBinds _ (XValBindsLR (NValBinds bindings []))) answer
+            | [L _ PatBind {pat_lhs=L _ (TuplePat _ [v,r] Boxed),pat_rhs=cost}] <-
+                [b | (NonRecursive,values) <- bindings,b@(L _ PatBind {}) <- values] -> do
+              let check key expected = do
+                    (name,args,body) <- documentHelper local key
+                    unless (null args) (Left ("changed line input " ++ key))
+                    expectRead key body expected
+                    pure (variable name)
+                  total key addition = Primitive "Arithmetic.costBound"
+                    [numberTerm "+" [lineTerm key [prefix],addition]]
+                  extended = baseTerm "++" [lineTerm "keptLines" [prefix],ReadList [ReadPair s stop]]
+              segment <- check "selected" (lineTerm "slice" [atoms,s,stop])
+              geometry <- check "geometry" (lineTerm "measure" [request,atoms,segment,s,stop,readBoolean False])
+              let price = lineTerm "lineCost" [request,atoms,segment,geometry,stop,kind item,widow]
+              unguarded cost >>= \value -> expectRead "line cost" value price
+              overflow <- pageVariable v >>= check "totalV" . total "keptOverrun"
+              badness <- pageVariable r >>= check "totalR" . total "keptBadness"
+              let value = lineTerm "Kept" [overflow,badness,extended]
+              expectRead "extended line path" answer (RecordTuple [overflow,badness,s,value])
+          _ -> Left "missing line score"
+  _ -> Left "missing ordered line choices"
+
+-- | Only a short final line can request a second pass, and both calls use the same search.
+searchCalls :: HsGroup GhcRn -> Name -> ReadTerm -> ReadTerm -> Either String ()
+searchCalls group search request atoms = do
+  let key = "Core.layoutValidated"
+  count <- namedOuter group key "lastCount"
+  lastLineCount group atoms count
+  draw <- namedOuter group key "renderLines"
+  case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == key] of
+    [[L _ Match {m_grhss=GRHSs {grhssGRHSs=branches}}]]
+      | [_,L _ (GRHS _ [L _ (BodyStmt _ empty _ _)] blank),
+          L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] action)] <- NonEmpty.toList branches
+      , refers "GHC.Internal.Base.otherwise" fallback -> do
+          expectRead "empty layout test" empty (pageNull atoms)
+          expectRead "empty layout" blank (Primitive "GHC.Internal.Data.Either.Right"
+            [modelTerm "Layout" [emptyListTerm,emptyListTerm]])
+          steps <- parserSteps action
+          case steps of
+            [BindStmt _ natural initial,BindStmt _ choice retry,LetStmt _ local,LastStmt _ result _ _] -> do
+              first <- pageVariable natural
+              chosen <- pageVariable choice
+              expectRead "ordinary line search" initial (Bound search [readBoolean False])
+              retrySearch search count request first retry
+              renderSearch draw chosen local result
+            _ -> Left "unexpected line search sequence"
+    _ -> Left "changed layout guards"
+
+retrySearch :: Name -> Name -> ReadTerm -> ReadTerm -> LHsExpr GhcRn -> Either String ()
+retrySearch search count request first retry = do
+  arms <- envelopeCase (modelTerm "requestWidowMinimum" [request]) retry
+  let inject output = baseTerm "pure" [output]
+      lineCount item = pageLength (lineTerm "keptLines" [item])
+  case arms of
+    [(present,condition),(L _ WildPat {},other)]
+      | EmptyLocalBinds _ <- grhssLocalBinds condition
+      , [L _ (GRHS _ [L _ (BodyStmt _ short _ _)] action)] <- NonEmpty.toList (grhssGRHSs condition) -> do
+          limit <- constructorField "GHC.Internal.Maybe.Just" present >>= pageVariable
+          expectRead "widow trigger" short (comparisonTerm "<" [Bound count [first],limit])
+          unguarded other >>= \value -> expectRead "no widow" value (inject first)
+          steps <- parserSteps action
+          case steps of
+            [BindStmt _ candidate next,LastStmt _ result _ _] -> do
+              second <- pageVariable candidate
+              expectRead "widow search" next (Bound search [readBoolean True])
+              let same = comparisonTerm "==" [lineCount second,lineCount first]
+                  enough = comparisonTerm ">=" [Bound count [second],limit]
+              expectRead "widow replacement" result (inject (Branch (pageBoth same enough) second first))
+            _ -> Left "unexpected widow sequence"
+    _ -> Left "changed widow condition"
+
+renderSearch :: Name -> ReadTerm -> HsLocalBinds GhcRn -> LHsExpr GhcRn -> Either String ()
+renderSearch draw chosen local@(HsValBinds _ (XValBindsLR (NValBinds groups []))) result
+  | [L _ PatBind {pat_lhs=L _ (TuplePat _ [rows,reports] Boxed),pat_rhs=rhs}] <-
+      [b | (NonRecursive,values) <- groups,b@(L _ PatBind {}) <- values] = do
+      linesOut <- pageVariable rows
+      diagnostics <- pageVariable reports
+      warning <- searchName local "widow"
+      unguarded rhs >>= \value -> expectRead "rendered line path" value
+        (Bound draw [lineTerm "keptLines" [chosen]])
+      let messages = baseTerm "++" [diagnostics,variable warning]
+      expectRead "rendered layout" result (baseTerm "pure" [modelTerm "Layout" [linesOut,messages]])
+renderSearch _ _ _ _ = Left "changed layout result"
+
+-- | The last line uses the full half-open interval of the selected path.
+lastLineCount :: HsGroup GhcRn -> ReadTerm -> Name -> Either String ()
+lastLineCount group atoms count = do
+  (params,rhs) <- searchLocal group count
+  case params of
+    [input] -> do
+      kept <- pageVariable input
+      let backwards = Primitive "GHC.Internal.List.reverse" [lineTerm "keptLines" [kept]]
+      arms <- unguarded rhs >>= envelopeCase backwards
+      case arms of
+        [(nonempty,number),(empty,zero)] | emptyListPattern empty -> do
+          pair <- consPattern nonempty
+          case pair of
+            (L _ (TuplePat _ [left,right] Boxed),L _ WildPat {}) -> do
+              first <- pageVariable left
+              stop <- pageVariable right
+              unguarded number >>= \value -> expectRead "last line size" value
+                (pageLength (lineTerm "slice" [atoms,first,stop]))
+              unguarded zero >>= \value -> expectRead "empty last line" value (Decimal "0")
+            _ -> Left "different last line endpoints"
+        _ -> Left "changed last line alternatives"
+    _ -> Left "changed last line parameter"
+
+-- | Both components use the same cost ceiling before lexicographic comparison.
+searchCeiling :: HsGroup GhcRn -> Either String ()
+searchCeiling costModule = do
+  (_,body) <- functionBodyNamed costModule "Arithmetic.costBound" 0
+  case applicationView (unLoc body) of
+    Just (limit,[value]) | qualified limit == "GHC.Internal.Classes.min"
+      , HsOverLit _ OverLit {ol_ext=OverLitRn False from,ol_val=HsIntegral literal} <- stripExpression (unLoc value)
+      , unLoc from == fromIntegerName, il_value literal == 4611686018427387903 -> pure ()
+    _ -> Left "changed line cost limit"
 
 -- | Read the first guard and the exact comprehension that supplies its ordered offsets.
 refusalChecks :: HsGroup GhcRn -> Either String ()

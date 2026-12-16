@@ -25,6 +25,7 @@ const PREFLIGHT: &str = "proofs/lean/Jlreq/Wire/Preflight.lean";
 const CONTINUOUS: &str = "proofs/lean/Jlreq/Wire/Continuous.lean";
 const LAYOUT_ROWS: &str = "proofs/lean/Jlreq/Wire/LayoutRows.lean";
 const ILLUSTRATION_PRIORITY: &str = "proofs/lean/Jlreq/Wire/IllustrationPriority.lean";
+const LINE_SEARCH: &str = "proofs/lean/Jlreq/Wire/LineSearch.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -111,6 +112,21 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn pagination_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("line_sum", "cost_sum"),
+        ("tuple_before", "search_candidate_precedes"),
+        ("rank_winner", "search_candidate_precedes"),
+        ("partition_floor", "search"),
+        ("line_open", "search"),
+        ("search_rank", "search_edge"),
+        ("line_keys", "prepare_candidates"),
+        ("line_table", "search"),
+        ("line_path", "backtrack"),
+        ("replace_lines", "buy_off_a_widow"),
+        ("line_passes", "buy_off_a_widow"),
+        ("searched_paragraph", "compose_inner"),
+        ("line_search_calls", "run_stream"),
+        ("line_search_run", "run_stream"),
+        ("line_search_pairs", "run_stream"),
         ("picture_target", "paginate"),
         ("picture_depth", "first_oversize_illustration"),
         ("picture_flag", "first_oversize_illustration"),
@@ -8984,6 +9000,152 @@ fn illustration_priority(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, ILLUSTRATION_PRIORITY, "Wire")?.check(PICTURE_ORDER)
 }
 
+const LINE_RECURRENCE: &str = r#"def lineCeiling : Nat := 4611686018427387903
+
+def lineSum (reader : SavedReader) (a b : Nat) : Nat :=
+  match reader with
+  | .rust => min (min (a + b) 18446744073709551615) lineCeiling
+  | _ => min (a + b) lineCeiling
+
+def tupleBefore (a b : LineRank) : Bool :=
+  if a.1 != b.1 then decide (a.1 < b.1)
+  else if a.2.1 != b.2.1 then decide (a.2.1 < b.2.1)
+  else decide (a.2.2 < b.2.2)
+
+def costBefore (a b : LineRank) : Bool :=
+  decide (a.1 < b.1 ∨ a.1 = b.1 ∧ a.2.1 < b.2.1)
+
+def bestRank : List LineRank → Option LineRank
+  | [] => none
+  | a :: tail => some (Search.best a tail)
+
+def rankWinner (reader : SavedReader) (ranks : List LineRank) : Option LineRank :=
+  match reader with
+  | .rust => bestRank ranks.reverse
+  | .spec => bestRank ranks
+  | .haskell =>
+    match ranks with
+    | [] => none
+    | a :: rest => some (rest.foldl (fun kept next => if tupleBefore next kept then next else kept) a)
+  | .ocaml | .racket =>
+    match ranks with
+    | [] => none
+    | a :: rest => some (rest.foldl (fun kept next => if costBefore next kept then next else kept) a)
+
+def partitionFloor (mandatory : List Nat) (stop : Nat) : Nat :=
+  (mandatory.filter (· < stop)).foldr max 0
+
+def lineOpen (reader : SavedReader) (mandatory : List Nat) (start stop : Nat) : Bool :=
+  decide (start < stop) &&
+    match reader with
+    | .rust | .racket => decide (partitionFloor mandatory stop ≤ start)
+    | .haskell => !(mandatory.any fun m => decide (start < m) && decide (m < stop))
+    | .ocaml => mandatory.all (fun m => !(decide (start < m ∧ m < stop)))
+    | .spec => !(mandatory.any fun m => decide (start < m ∧ m < stop))
+
+def extendLine (reader : SavedReader) (price : EdgePrice) (stop : Nat) (entry : LineEntry) : LineRank :=
+  let cost := price entry.1 stop
+  (lineSum reader entry.2.1 cost.1,lineSum reader entry.2.2.1 cost.2,entry.1)
+
+def lineRanks (reader : SavedReader) (price : EdgePrice) (mandatory : List Nat)
+    (table : List LineEntry) (stop : Nat) : List LineRank :=
+  (table.filter fun item => lineOpen reader mandatory item.1 stop).map (extendLine reader price stop)
+
+def searchRank (reader : SavedReader) (price : EdgePrice) (mandatory : List Nat)
+    (table : List LineEntry) (stop : Nat) : Option LineRank :=
+  rankWinner reader (lineRanks reader price mandatory table stop)
+
+def visitLine (reader : SavedReader) (price : EdgePrice) (mandatory : List Nat)
+    (table : List LineEntry) (stop : Nat) : List LineEntry :=
+  match searchRank reader price mandatory table stop with
+  | none => table
+  | some rank => table ++ [(stop,rank)]
+
+def lineKeys (stop : Nat) (forced permitted : Nat → Bool) : List Nat :=
+  ((List.range stop).filter (fun k => k != 0 && (forced k || permitted k))) ++ [stop]
+
+def lineBarriers (stop : Nat) (forced permitted : Nat → Bool) : List Nat :=
+  (lineKeys stop forced permitted).filter (fun k => k == stop || forced k)
+
+def lineTable (reader : SavedReader) (price : EdgePrice) (stop : Nat)
+    (forced permitted : Nat → Bool) : List LineEntry :=
+  let initial := [(0,0,0,0)]
+  if stop = 0 then initial else
+    (lineKeys stop forced permitted).foldl (visitLine reader price (lineBarriers stop forced permitted)) initial
+
+def zeroPrice : EdgePrice := fun _ _ => (0,0)
+
+def linkedLines (table : List LineEntry) : Prop :=
+  ∀ e ∈ table, e.1 = 0 ∨ (e.2.2.2 < e.1 ∧ e.2.2.2 ∈ table.map Prod.fst)
+
+def lineLink (table : List LineEntry) (stop : Nat) : Option Nat :=
+  (table.find? (fun e => e.1 == stop)).map (·.2.2.2)
+
+def linePath (reader : SavedReader) (price : EdgePrice) (stop : Nat) (forced permitted : Nat → Bool) :
+    Option (List Nat) :=
+  Search.backtrack (lineLink (lineTable reader price stop forced permitted)) (stop + 1)
+
+def lastClusters (problem : BreakProblem) (path : List Nat) : Nat :=
+  match path.reverse with
+  | stop :: start :: _ => problem.clusters start stop
+  | _ => 0
+
+def replaceLines (reader : SavedReader) (natural alternate : List Nat) (wanted held : Nat) : Bool :=
+  let same := decide (alternate.length = natural.length)
+  let intervals := decide (alternate.length - 1 = natural.length - 1)
+  match reader with
+  | .rust | .ocaml => same && decide (held ≥ wanted)
+  | .haskell => intervals && decide (held ≥ wanted)
+  | .racket => decide (held ≥ wanted) && intervals
+  | .spec => Search.replace natural.length alternate.length wanted held
+
+def selectLines (reader : SavedReader) (problem : BreakProblem) (natural alternate : List Nat) : List Nat × Bool :=
+  match problem.minimum with
+  | none => (natural,false)
+  | some wanted =>
+    if problem.stop = 0 ∨ lastClusters problem natural ≥ wanted then (natural,false)
+    else if replaceLines reader natural alternate wanted (lastClusters problem alternate) then (alternate,false)
+    else (natural,true)
+
+def linePasses (reader : SavedReader) (problem : BreakProblem) : Option (List Nat × Bool) := do
+  let pass := fun retry => linePath reader (problem.price retry) problem.stop problem.forced problem.permitted
+  let natural ← pass false
+  let retry := problem.minimum.any fun wanted =>
+    decide (problem.stop ≠ 0 ∧ lastClusters problem natural < wanted)
+  let alternate ← if retry then pass true else some natural
+  return selectLines reader problem natural alternate
+
+def widowChoice : BreakProblem :=
+  ⟨9,(fun _ => false),(fun k => k == 3 || k == 6),
+    (fun retry a b => (if a = 0 ∧ b = 9 then 1 else 0,
+      if b = 9 ∧ a = (if retry then 6 else 3) then 7 else 0)),
+    (fun a b => (b - a) / 3),some 2⟩
+
+def searchedParagraph (reader : SavedReader) (prepare : LinePreparation)
+    (place : LinePlacement) : ParagraphEngine := fun input => do
+  let problem ← prepare input
+  let some (path,warning) := linePasses reader problem
+    | .error "no admissible arrangement"
+  place input path warning
+
+def chosenLines (prepare : LinePreparation) (input : JsonDatum) (path : List Nat) (warning : Bool) : Prop :=
+  ∃ problem, prepare input = .ok problem ∧ linePasses .spec problem = some (path,warning)
+
+def exampleBreaks : LinePreparation := fun _ => .ok widowChoice
+
+def examplePlacement : LinePlacement := fun _ _ warning =>
+  .ok (if warning then composedExample else ⟨[outputLineExample],[]⟩)
+
+def lineSearchRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement)
+    (pages : LayoutContent) : List (List UInt8) → Transcript :=
+  illustrationRun reader rows width ideograph (searchedParagraph reader prepare place) pages"#;
+
+fn line_search(tree: &Tree) -> Result<(), Error> {
+    super::search::check_line_search(tree)?;
+    Definitions::read(tree, LINE_SEARCH, "Wire")?.check(LINE_RECURRENCE)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -9025,7 +9187,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     document_dispatch(tree)?;
     continuous_layout(tree)?;
     paragraph_output(tree)?;
-    illustration_priority(tree)
+    illustration_priority(tree)?;
+    line_search(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

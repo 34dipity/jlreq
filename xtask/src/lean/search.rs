@@ -79,6 +79,231 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     Err(Error::Unsupported("candidate comparison or overrun bound"))
 }
 
+/// Check both passes of the paragraph search, including the stored predecessor and both cost components.
+pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
+    let composer = required(tree, COMPOSER)?;
+    primitives(composer, LINE_SEARCH)?;
+    primitives(composer, WIDOW)?;
+    primitives(required(tree, TRACE)?, ORDER)?;
+    primitives(required(tree, COST)?, OVERRUN)?;
+    primitives(required(tree, COST)?, PREFIX_COST)?;
+    primitives(required(tree, "crates/jlreq-core/src/arith.rs")?, ADD_COST)?;
+    primitives(required(tree, SEARCH)?, &CANDIDATES.replace("COMPARE", "<"))
+}
+
+const ADD_COST: &str = r"
+/// `first + second`, or `ceiling` where the sum is greater.
+///
+/// Over non-negative operands the result is the exact sum clamped once, so a chain of these reaches `min(total, ceiling)` whatever order it adds in.
+pub(crate) fn add_up_to(first: u64, second: u64, ceiling: u64) -> u64 {
+    first.saturating_add(second).min(ceiling)
+}
+";
+
+const PREFIX_COST: &str = r"
+pub(super) const UNREACHED: SearchCost = SearchCost {
+    overrun: u64::MAX,
+    rest: u64::MAX,
+};
+
+pub(super) const NOTHING: SearchCost = SearchCost {
+    overrun: 0,
+    rest: 0,
+};
+
+pub(super) fn component_sum(first: u64, second: u64) -> u64 {
+    add_up_to(first, second, COST_CEILING)
+}
+
+pub(super) fn cost_sum(first: SearchCost, second: SearchCost) -> SearchCost {
+    SearchCost {
+        overrun: component_sum(first.overrun, second.overrun),
+        rest: component_sum(first.rest, second.rest),
+    }
+}
+";
+
+const LINE_SEARCH: &str = r"
+impl Composer {
+    pub fn compose(
+        &mut self,
+        paragraph: &Paragraph,
+        style: &Style,
+    ) -> Result<Layout, ComposeError> {
+        let mut trace = Trace::off();
+        self.compose_inner(paragraph, style, &mut trace)
+    }
+
+    fn compose_inner(
+        &mut self,
+        paragraph: &Paragraph,
+        style: &Style,
+        trace: &mut Trace,
+    ) -> Result<Layout, ComposeError> {
+        self.reset_for_call();
+        if !paragraph.text.clusters().is_empty() {
+            self.check_static_limits(paragraph)?;
+        }
+        super::ruby::validate_ruby_sources(paragraph)?;
+        if paragraph.text.clusters().is_empty() {
+            return Ok(Layout::empty());
+        }
+        self.prepare_candidates(paragraph);
+        trace.enter(Phase::Prepare);
+        self.prepare_indexes(paragraph, style);
+        self.trace_paragraph(paragraph, style, trace);
+        trace.enter(Phase::Search);
+        if let Err(refusal) = self.search(ParagraphInput { paragraph, style }, trace, Widow::Allow)
+        {
+            self.trace_refusal(paragraph, &refusal, trace);
+            return Err(refusal);
+        }
+        self.backtrack()?;
+        if let Err(refusal) = self.buy_off_a_widow(paragraph, style, trace) {
+            self.trace_refusal(paragraph, &refusal, trace);
+            return Err(refusal);
+        }
+        trace.enter(Phase::Placement);
+        self.place(paragraph, style, trace)
+    }
+
+    fn search(
+        &mut self,
+        input: ParagraphInput<'_>,
+        trace: &mut Trace,
+        widow: Widow,
+    ) -> Result<(), ComposeError> {
+        let ParagraphInput { paragraph, .. } = input;
+        self.initialize_search()?;
+        #[cfg(not(test))]
+        let prunes = self.prepared.regular;
+        #[cfg(test)]
+        let prunes = self.prepared.regular && !self.exhaustive;
+        let pass = SearchPass {
+            input,
+            widow,
+            em: paragraph_em(paragraph),
+            prunes,
+        };
+
+        let mut mandatory_partition_start = 0_usize;
+        for end in 1..self.candidates.len() {
+            let candidate = *self.candidates.get(end).ok_or_else(missing_origin)?;
+            if !self
+                .prepared
+                .legal_candidates
+                .get(end)
+                .copied()
+                .ok_or_else(missing_origin)?
+            {
+                if trace.wants(Categories::KINSOKU) {
+                    let ordinal = *self
+                        .prepared
+                        .candidate_ordinals
+                        .get(end)
+                        .ok_or_else(missing_origin)?;
+                    trace.push(
+                        Site::paragraph(ordinal..ordinal, candidate.offset..candidate.offset),
+                        Fact::SearchCandidateRefused { candidate: end },
+                    );
+                }
+                continue;
+            }
+            for start in (mandatory_partition_start..end).rev() {
+                if self.search_edge(&pass, CandidateEdge { start, end }, trace)? {
+                    break;
+                }
+            }
+            if candidate.mandatory {
+                mandatory_partition_start = end;
+            }
+        }
+        Ok(())
+    }
+
+    fn initialize_search(&mut self) -> Result<(), ComposeError> {
+        self.nodes.clear();
+        self.nodes.resize(
+            self.candidates.len(),
+            Node {
+                cost: UNREACHED,
+                edge: NOTHING,
+                previous: 0,
+                line_count: 0,
+            },
+        );
+        let Some(origin) = self.nodes.first_mut() else {
+            return Err(ComposeError::invariant(InvariantId::SearchOriginMissing));
+        };
+        *origin = Node {
+            cost: NOTHING,
+            edge: NOTHING,
+            previous: 0,
+            line_count: 0,
+        };
+        Ok(())
+    }
+
+    fn search_edge(
+        &mut self,
+        pass: &SearchPass<'_>,
+        edge: CandidateEdge,
+        trace: &mut Trace,
+    ) -> Result<bool, ComposeError> {
+        self.charge_transitions(1)?;
+        let start = *self.nodes.get(edge.start).ok_or_else(missing_origin)?;
+        if start.cost == UNREACHED {
+            return Ok(false);
+        }
+        let line = self.candidate_line(edge, start.line_count)?;
+        if !self.prepared.regular {
+            let clusters = line
+                .context
+                .end
+                .checked_sub(line.context.start)
+                .ok_or_else(missing_origin)?;
+            let work = clusters
+                .checked_add(pass.input.paragraph.constructs.len())
+                .ok_or_else(|| {
+                    ComposeError::new(
+                        CompositionResource::SearchTransitions,
+                        self.limits.max_search_transitions(),
+                        usize::MAX,
+                    )
+                })?;
+            self.charge_transitions(work)?;
+        }
+        let measurement = self.measure_candidate_line(pass.input, line)?;
+        let charges = Self::candidate_charges(pass, line, &measurement);
+        let total_cost = cost_sum(start.cost, charges.edge_cost);
+        let current = self.nodes.get_mut(edge.end).ok_or_else(missing_origin)?;
+        let accepted = search_candidate_precedes(total_cost, edge.start, *current);
+        if accepted {
+            *current = Node {
+                cost: total_cost,
+                edge: charges.edge_cost,
+                previous: edge.start,
+                line_count: line
+                    .context
+                    .index
+                    .checked_add(1)
+                    .ok_or_else(missing_origin)?,
+            };
+        }
+        let evaluation = CandidateEvaluation {
+            line,
+            measurement,
+            charges,
+            total_cost,
+            best_cost: current.cost,
+            accepted,
+        };
+        Self::record_candidate(&evaluation, trace);
+        Ok(self.search_bound_stops(pass, &evaluation, trace))
+    }
+}
+";
+
 const TERMS: &str = "def follow (prev : Nat → Option Nat) : Nat → Nat → Option (List Nat)
   | 0, _ => none
   | fuel + 1, cursor =>

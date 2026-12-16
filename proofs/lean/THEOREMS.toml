@@ -8913,6 +8913,186 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.line_sum"
+module = "Jlreq.Wire.LineSearch"
+statement = "(reader : SavedReader) (a b : Nat) : lineSum reader a b = min (a + b) lineCeiling"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (a b : Nat), @Eq.{1} Nat (Jlreq.Wire.lineSum reader a b) (@Min.min.{0} Nat instMinNat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) a b) Jlreq.Wire.lineCeiling)"
+model = "Jlreq.Wire.lineSum"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_sum_witness"
+rust = "cost_sum"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.tuple_before"
+module = "Jlreq.Wire.LineSearch"
+statement = "(a b : LineRank) : tupleBefore a b = Search.precedes a b"
+type = "∀ (a b : Jlreq.Wire.LineRank), @Eq.{1} Bool (Jlreq.Wire.tupleBefore a b) (Jlreq.Search.precedes a b)"
+model = "Jlreq.Wire.tupleBefore"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.tuple_before_witness"
+rust = "search_candidate_precedes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.rank_winner"
+module = "Jlreq.Wire.LineSearch"
+statement = "(reader : SavedReader) (ranks : List LineRank) (ordered : ranks.Pairwise (fun a b => a.2.2 < b.2.2)) : rankWinner reader ranks = bestRank ranks"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (ranks : List.{0} Jlreq.Wire.LineRank) (ordered : @List.Pairwise.{0} Jlreq.Wire.LineRank (fun (a b : Jlreq.Wire.LineRank) => @LT.lt.{0} Nat instLTNat (@Prod.snd.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) a)) (@Prod.snd.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) b))) ranks), @Eq.{1} (Option.{0} Jlreq.Wire.LineRank) (Jlreq.Wire.rankWinner reader ranks) (Jlreq.Wire.bestRank ranks)"
+model = "Jlreq.Wire.rankWinner"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.rank_winner_witness"
+rust = "search_candidate_precedes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.partition_floor"
+module = "Jlreq.Wire.LineSearch"
+statement = "(mandatory : List Nat) (start stop : Nat) : partitionFloor mandatory stop ≤ start ↔ mandatory.any (fun m => decide (start < m ∧ m < stop)) = false"
+type = "∀ (mandatory : List.{0} Nat) (start stop : Nat), Iff (@LE.le.{0} Nat instLENat (Jlreq.Wire.partitionFloor mandatory stop) start) (@Eq.{1} Bool (@List.any.{0} Nat mandatory fun (m : Nat) => @Decidable.decide (And (@LT.lt.{0} Nat instLTNat start m) (@LT.lt.{0} Nat instLTNat m stop)) (@instDecidableAnd (@LT.lt.{0} Nat instLTNat start m) (@LT.lt.{0} Nat instLTNat m stop) (Nat.decLt start m) (Nat.decLt m stop))) Bool.false)"
+model = "Jlreq.Wire.partitionFloor"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.partition_floor_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_open"
+module = "Jlreq.Wire.LineSearch"
+statement = "(reader : SavedReader) (mandatory : List Nat) (start stop : Nat) : lineOpen reader mandatory start stop = lineOpen .spec mandatory start stop"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (mandatory : List.{0} Nat) (start stop : Nat), @Eq.{1} Bool (Jlreq.Wire.lineOpen reader mandatory start stop) (Jlreq.Wire.lineOpen Jlreq.Wire.SavedReader.spec mandatory start stop)"
+model = "Jlreq.Wire.lineOpen"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_open_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.search_rank"
+module = "Jlreq.Wire.LineSearch"
+statement = "(reader : SavedReader) (price : EdgePrice) (mandatory : List Nat) (table : List LineEntry) (stop : Nat) (ordered : (table.map Prod.fst).Pairwise (· < ·)) : searchRank reader price mandatory table stop = searchRank .spec price mandatory table stop"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (price : Jlreq.Wire.EdgePrice) (mandatory : List.{0} Nat) (table : List.{0} Jlreq.Wire.LineEntry) (stop : Nat) (ordered : @List.Pairwise.{0} Nat (fun (x1 x2 : Nat) => @LT.lt.{0} Nat instLTNat x1 x2) (@List.map.{0, 0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank) Nat (@Prod.fst.{0, 0} Nat Jlreq.Wire.LineRank) table)), @Eq.{1} (Option.{0} Jlreq.Wire.LineRank) (Jlreq.Wire.searchRank reader price mandatory table stop) (Jlreq.Wire.searchRank Jlreq.Wire.SavedReader.spec price mandatory table stop)"
+model = "Jlreq.Wire.searchRank"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.search_rank_witness"
+rust = "search_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_keys"
+module = "Jlreq.Wire.LineSearch"
+statement = "(stop : Nat) (positive : 0 < stop) (forced permitted : Nat → Bool) : (0 :: lineKeys stop forced permitted).Pairwise (· < ·) ∧ stop ∈ lineKeys stop forced permitted"
+type = "∀ (stop : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) stop) (forced permitted : Nat → Bool), And (@List.Pairwise.{0} Nat (fun (x1 x2 : Nat) => @LT.lt.{0} Nat instLTNat x1 x2) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (Jlreq.Wire.lineKeys stop forced permitted))) (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) (Jlreq.Wire.lineKeys stop forced permitted) stop)"
+model = "Jlreq.Wire.lineKeys"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_keys_witness"
+rust = "prepare_candidates"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_table"
+module = "Jlreq.Wire.LineSearch"
+statement = "(reader : SavedReader) (price : EdgePrice) (stop : Nat) (forced permitted : Nat → Bool) : lineTable reader price stop forced permitted = lineTable .spec price stop forced permitted ∧ (lineTable reader price stop forced permitted).map Prod.fst = if stop = 0 then [0] else 0 :: lineKeys stop forced permitted"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (price : Jlreq.Wire.EdgePrice) (stop : Nat) (forced permitted : Nat → Bool), And (@Eq.{1} (List.{0} Jlreq.Wire.LineEntry) (Jlreq.Wire.lineTable reader price stop forced permitted) (Jlreq.Wire.lineTable Jlreq.Wire.SavedReader.spec price stop forced permitted)) (@Eq.{1} (List.{0} Nat) (@List.map.{0, 0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank) Nat (@Prod.fst.{0, 0} Nat Jlreq.Wire.LineRank) (Jlreq.Wire.lineTable reader price stop forced permitted)) (@ite.{1} (List.{0} Nat) (@Eq.{1} Nat stop (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (instDecidableEqNat stop (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@List.nil.{0} Nat)) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (Jlreq.Wire.lineKeys stop forced permitted))))"
+model = "Jlreq.Wire.lineTable"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_table_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_path"
+module = "Jlreq.Wire.LineSearch"
+statement = "(reader : SavedReader) (price : EdgePrice) (stop : Nat) (forced permitted : Nat → Bool) : linePath reader price stop forced permitted = linePath .spec price stop forced permitted ∧ (linePath reader price stop forced permitted).isSome = true"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (price : Jlreq.Wire.EdgePrice) (stop : Nat) (forced permitted : Nat → Bool), And (@Eq.{1} (Option.{0} (List.{0} Nat)) (Jlreq.Wire.linePath reader price stop forced permitted) (Jlreq.Wire.linePath Jlreq.Wire.SavedReader.spec price stop forced permitted)) (@Eq.{1} Bool (@Option.isSome.{0} (List.{0} Nat) (Jlreq.Wire.linePath reader price stop forced permitted)) Bool.true)"
+model = "Jlreq.Wire.linePath"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_path_witness"
+rust = "backtrack"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.replace_lines"
+module = "Jlreq.Wire.LineSearch"
+statement = "(reader : SavedReader) (natural alternate : List Nat) (wanted held : Nat) (first : natural ≠ []) (second : alternate ≠ []) : replaceLines reader natural alternate wanted held = decide (alternate.length = natural.length ∧ held ≥ wanted)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (natural alternate : List.{0} Nat) (wanted held : Nat) (first : @Ne.{1} (List.{0} Nat) natural (@List.nil.{0} Nat)) (second : @Ne.{1} (List.{0} Nat) alternate (@List.nil.{0} Nat)), @Eq.{1} Bool (Jlreq.Wire.replaceLines reader natural alternate wanted held) (@Decidable.decide (And (@Eq.{1} Nat (@List.length.{0} Nat alternate) (@List.length.{0} Nat natural)) (@GE.ge.{0} Nat instLENat held wanted)) (@instDecidableAnd (@Eq.{1} Nat (@List.length.{0} Nat alternate) (@List.length.{0} Nat natural)) (@GE.ge.{0} Nat instLENat held wanted) (instDecidableEqNat (@List.length.{0} Nat alternate) (@List.length.{0} Nat natural)) (Nat.decLe wanted held)))"
+model = "Jlreq.Wire.replaceLines"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.replace_lines_witness"
+rust = "buy_off_a_widow"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_passes"
+module = "Jlreq.Wire.LineSearch"
+statement = "(reader : SavedReader) (problem : BreakProblem) : linePasses reader problem = linePasses .spec problem ∧ (linePasses reader problem).isSome = true"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (problem : Jlreq.Wire.BreakProblem), And (@Eq.{1} (Option.{0} (Prod.{0, 0} (List.{0} Nat) Bool)) (Jlreq.Wire.linePasses reader problem) (Jlreq.Wire.linePasses Jlreq.Wire.SavedReader.spec problem)) (@Eq.{1} Bool (@Option.isSome.{0} (Prod.{0, 0} (List.{0} Nat) Bool) (Jlreq.Wire.linePasses reader problem)) Bool.true)"
+model = "Jlreq.Wire.linePasses"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_passes_witness"
+rust = "buy_off_a_widow"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.searched_paragraph"
+module = "Jlreq.Wire.LineSearch"
+statement = "(reader : SavedReader) (first second : LinePreparation) (left right : LinePlacement) (input : JsonDatum) (prepared : first input = second input) (placed : ∀ path warning, chosenLines second input path warning → left input path warning = right input path warning) : searchedParagraph reader first left input = searchedParagraph .spec second right input"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (first second : Jlreq.Wire.LinePreparation) (left right : Jlreq.Wire.LinePlacement) (input : Jlreq.Wire.JsonDatum) (prepared : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.BreakProblem) (first input) (second input)) (placed : ∀ (path : List.{0} Nat) (warning : Bool), Jlreq.Wire.chosenLines second input path warning → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (left input path warning) (right input path warning)), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (Jlreq.Wire.searchedParagraph reader first left input) (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec second right input)"
+model = "Jlreq.Wire.searchedParagraph"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.searched_paragraph_witness"
+rust = "compose_inner"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_search_calls"
+module = "Jlreq.Wire.LineSearch"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (first second : LinePreparation) (left right : LinePlacement) (inputs : ∀ value, compositionDomain rows width value → first value = second value) (placed : ∀ value path warning, compositionDomain rows width value → chosenLines second value path warning → left value path warning = right value path warning) (before after : LayoutContent) (pages : ∀ geometry columns points assets line id request, fittingDomain rows width geometry columns points assets line request → before (.paginated geometry columns) points assets (blockStyles .spec request) line id request = after (.paginated geometry columns) points assets (blockStyles .spec request) line id request) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : lineSearchRun reader rows width ideograph first left before chunks = lineSearchRun .spec rows width (fun _ => false) second right after parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (first second : Jlreq.Wire.LinePreparation) (left right : Jlreq.Wire.LinePlacement) (inputs : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.compositionDomain rows width value → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.BreakProblem) (first value) (second value)) (placed : ∀ (value : Jlreq.Wire.JsonDatum) (path : List.{0} Nat) (warning : Bool), Jlreq.Wire.compositionDomain rows width value → Jlreq.Wire.chosenLines second value path warning → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (left value path warning) (right value path warning)) (before after : Jlreq.Wire.LayoutContent) (pages : ∀ (geometry : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (request : Jlreq.Wire.BlockRequest), Jlreq.Wire.fittingDomain rows width geometry columns points assets line request → @Eq.{1} (Sum.{0, 0} String String) (before (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request) (after (Jlreq.Wire.LayoutRoute.paginated geometry columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.lineSearchRun reader rows width ideograph first left before chunks) (Jlreq.Wire.lineSearchRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) second right after parts)"
+model = "Jlreq.Wire.lineSearchRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_search_calls_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_search_run"
+module = "Jlreq.Wire.LineSearch"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement) (pages : LayoutContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : lineSearchRun reader rows width ideograph prepare place pages chunks = lineSearchRun .spec rows width (fun _ => false) prepare place pages parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (prepare : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (pages : Jlreq.Wire.LayoutContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.lineSearchRun reader rows width ideograph prepare place pages chunks) (Jlreq.Wire.lineSearchRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) prepare place pages parts)"
+model = "Jlreq.Wire.lineSearchRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_search_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_search_pairs"
+module = "Jlreq.Wire.LineSearch"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement) (next : LayoutContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (lineSearchRun .rust rows width ideograph prepare place next r) (lineSearchRun .haskell rows width ideograph prepare place next h) (lineSearchRun .ocaml rows width ideograph prepare place next o) (lineSearchRun .racket rows width ideograph prepare place next k)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (prepare : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (next : Jlreq.Wire.LayoutContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.lineSearchRun Jlreq.Wire.SavedReader.rust rows width ideograph prepare place next r) (Jlreq.Wire.lineSearchRun Jlreq.Wire.SavedReader.haskell rows width ideograph prepare place next h) (Jlreq.Wire.lineSearchRun Jlreq.Wire.SavedReader.ocaml rows width ideograph prepare place next o) (Jlreq.Wire.lineSearchRun Jlreq.Wire.SavedReader.racket rows width ideograph prepare place next k)"
+model = "Jlreq.Wire.lineSearchRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_search_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
