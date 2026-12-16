@@ -18,6 +18,7 @@ import Jlreq.NativeCenter
 import Jlreq.NativeLevel
 import Jlreq.NativeStep
 import Jlreq.NativeSum
+import Jlreq.Occurrence
 import Jlreq.PageGrid
 import Jlreq.Partition
 import Jlreq.Remainder

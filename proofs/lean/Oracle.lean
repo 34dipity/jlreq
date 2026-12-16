@@ -1065,6 +1065,41 @@ def kinsokuVectors : List String :=
         if Jlreq.LineComposition.exception level direct permit same a b x y then '1' else '0'
     s!"{a}\t{b}\t{x}\t{y}\t{protected_}\t{String.ofList flags}"
 
+/-- The row and column permission is independent of the break mechanism. -/
+def expansionClassVectors : List String :=
+  let all := Jlreq.Appendix.classes.map fun c => (c, 0x3005, false)
+  let cases := all ++ [(9, 0x303B, false), (9, 0x309D, true), (10, 0x30FC, false),
+    (10, 0xFF70, false), (11, 0x3041, true), (11, 0x3096, true), (11, 0x30A1, false),
+    (11, 0x31FF, false), (11, 0xFF67, false), (11, 0, false)]
+  "class\tkey\tresolved" :: cases.map fun (c, key, hira) =>
+    let results := levels.flatMap fun level =>
+      iterations.map fun policy => Jlreq.Occurrence.expansionClass level policy c key hira
+    s!"{c}\t{key}\t{numbersField results}"
+
+/-- Zero as the first key supplies a multi-character Western cluster.
+Only the two expected kinds of movement and a rigid gap have a stage code. -/
+def occurrenceExpansionVectors : List String :=
+  let marks : List Nat := [0x2014, 0x2025, 0x2026, 0x3033, 0x3034, 0x3035]
+  let pairs := marks.flatMap fun x => marks.map fun y => (8, 8, x, y, false)
+  let suffixes := [0x25, 0xFF05, 0x2103]
+  let western := ([0, 65, 0xFF11] ++ (List.range 10).map (· + 48)).flatMap fun x =>
+    suffixes.flatMap fun y => [false, true].map fun quantity => (27, 13, x, y, quantity)
+  let leads := [(9, 0x3005), (9, 0x303B), (10, 0x30FC), (11, 0x3041), (11, 0x30A1)]
+  let rows := leads.flatMap fun (c, key) => [(c, 8, key, 0x2014, false), (6, c, 0x3002, key, false)]
+  let cases := pairs ++ western ++ rows ++ [(27, 27, 65, 66, false), (27, 27, 65, 65, false)]
+  "before\tafter\tfirst\tsecond\tquantity\tstages" :: cases.map fun (a, b, x, y, quantity) =>
+    let codes := levels.flatMap fun level =>
+      iterations.flatMap fun policy =>
+      [false, true].flatMap fun family =>
+      [false, true].map fun alternative =>
+        match Jlreq.Occurrence.occurrenceExpansion level policy family quantity alternative
+          a b x y (x == 0x3041) (y == 0x3041) with
+        | .blank => '0'
+        | .move 0 2 3 false => '3'
+        | .residual => '4'
+        | _ => '?'
+    s!"{a}\t{b}\t{x}\t{y}\t{quantity}\t{String.ofList codes}"
+
 /-- Compare whole decisions, including the C.2 exceptions after the C.3 test.
 The Western cases include both endpoints of the digit range and their immediate neighbors. -/
 def occurrenceVectors : List String :=
@@ -1213,6 +1248,7 @@ def files : List (String × List String) :=
     ("book_comma_gap", bookCommaVectors), ("break_class", breakClassVectors),
     ("tab_positions", tabPositionVectors), ("tab_restart", tabRestartVectors),
     ("occurrence_breaks", occurrenceVectors),
+    ("expansion_classes", expansionClassVectors), ("occurrence_expansion", occurrenceExpansionVectors),
     ("kinsoku", kinsokuVectors), ("warichu_split", warichuVectors),
     ("warichu_prohibitions", warichuProhibitionVectors), ("tcy_edges", tcyVectors)]
 

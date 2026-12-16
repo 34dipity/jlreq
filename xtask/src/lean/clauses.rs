@@ -354,6 +354,8 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "resolveOccurrence" => ("class_of", "none"),
         "layoutUnits" => ("scale_spec_units", "appendix_tables.tsv"),
         "breakClass" => ("reclassified_break_class", "break_class.tsv"),
+        "expansionClass" => ("expansion_class", "expansion_classes.tsv"),
+        "occurrenceExpansion" => ("boundary_expansion_site", "occurrence_expansion.tsv"),
         "occurrenceBreak" => ("class_pair_allows_break", "occurrence_breaks.tsv"),
         "exception" => match theorem {
             "Jlreq.LineComposition.same_kind_scope" => ("c_3_relaxes_boundary", "kinsoku.tsv"),
@@ -505,6 +507,87 @@ fn individual_breaks(mut require: impl FnMut(&str, &str, &str, Premise)) {
                 && ja.contains("同一の種類の分離禁止文字（cl-08）")
                 && ja.contains("と三点リーダ[…] (HORIZONTAL ELLIPSIS)の字間，及び二点リーダ[‥]")
                 && ja.contains("パーセント[%] (PERCENT SIGN)")
+        },
+    );
+}
+
+fn expansion_classes(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "E.2#1",
+        "Jlreq.Occurrence.iteration_expansion",
+        "expansionClass",
+        |en, ja| {
+            en.contains("IDEOGRAPHIC ITERATION MARK \"々\" is allowed to appear at the head of a line or that of inline cutting note")
+                && en.contains("member of the ideographic character (cl-19) class")
+                && ja.contains("行頭又は割注行頭に配置することを許容する場合")
+                && ja.contains("繰返し記号[々]")
+                && ja.contains("漢字等（cl-19）の文字クラスに含める")
+        },
+    );
+    require(
+        "E.2#2",
+        "Jlreq.Occurrence.sound_expansion",
+        "expansionClass",
+        |en, ja| {
+            en.contains("prolonged sound mark (cl-10) is allowed to appear at the line head or that of inline cutting note")
+                && en.contains("member of the katakana (cl-16) class")
+                && ja.contains("片仮名（cl-16）の文字クラスに含める")
+                && ja.contains("長音記号（cl-10）を行頭又は割注行頭に配置することを許容する場合")
+        },
+    );
+    require(
+        "E.2#3",
+        "Jlreq.Occurrence.kana_expansion",
+        "expansionClass",
+        |en, ja| {
+            en.contains("depending on the script type of the character")
+                && en.contains("small kana (cl-11) are allowed to appear at the head of a line or that of inline cutting note")
+                && en.contains("hiragana (cl-15) or katakana (cl-16) class")
+                && ja.contains("小書きの平仮名は平仮名（cl-15）の文字クラスに含め")
+                && ja.contains("小書きの仮名（cl-11）を行頭又は割注行頭に配置することを許容する場合")
+                && ja.contains("小書きの片仮名は片仮名（cl-16）の文字クラスに含める")
+        },
+    );
+}
+
+fn expansion_notes(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "E.2#4",
+        "Jlreq.Occurrence.mark_expansion",
+        "occurrenceExpansion",
+        |en, ja| {
+            en.contains("inseparable characters (cl-08) which are of different kinds")
+                && en.contains("third order opportunity")
+                && en.contains("maximum of a quarter em space, with respect to the corresponding character size")
+                && ja.contains("別の種類の文字の場合")
+                && ja.contains("分離禁止文字（cl-08）")
+                && ja.contains("優先順位が第3段階の最大で四分アキまで文字サイズ比で均等に空ける処理は可")
+        },
+    );
+    require(
+        "E.2#10",
+        "Jlreq.Occurrence.postfix_expansion",
+        "occurrenceExpansion",
+        |en, ja| {
+            en.contains("symbol of a quantity or a European numeral")
+                && en.contains("third order opportunity")
+                && en.contains("preceding Western character (cl-27) and a trailing postfixed abbreviation (cl-13)")
+                && en.contains("no inter-character spacing expansion is allowed")
+                && ja.contains("量を示す記号（量記号）又はアラビア数字の場合")
+                && ja.contains("前に配置する欧文用文字（cl-27）と後ろに配置する後置省略記号（cl-13）")
+                && ja.contains("優先順位は第3段階")
+                && ja.contains("空ける調整箇所としてはならない")
+        },
+    );
+    require(
+        "E.2#11",
+        "Jlreq.Occurrence.western_expansion",
+        "occurrenceExpansion",
+        |en, ja| {
+            en.contains("alternative way to give a fourth order opportunity")
+                && en.contains("with respect to the corresponding character size, between two consecutive Western characters (cl-27)")
+                && ja.contains("優先順位が第4段階の文字サイズ比で均等に空ける処理は可とする方法もある")
+                && ja.contains("前に配置する欧文用文字（cl-27）と後ろに配置する欧文用文字（cl-27）")
         },
     );
 }
@@ -2403,6 +2486,8 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     table_edges(&mut require);
     dot_notes(&mut require);
     head_and_space_notes(&mut require);
+    expansion_classes(&mut require);
+    expansion_notes(&mut require);
     individual_breaks(&mut require);
     break_classes(&mut require);
     kinsoku(&mut require);
@@ -4073,7 +4158,7 @@ mod tests {
         for entry in entries.iter().filter(|entry| {
             matches!(
                 entry.module.as_str(),
-                "Jlreq.LineComposition" | "Jlreq.Appendix"
+                "Jlreq.LineComposition" | "Jlreq.Appendix" | "Jlreq.Occurrence"
             )
         }) {
             let mut incomplete = entries.clone();

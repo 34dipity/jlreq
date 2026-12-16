@@ -42,6 +42,130 @@ fn reduction_table(input: VectorLine<'_>, table: &str) -> Result<ReductionTable,
     }
 }
 
+fn expansion_styles() -> impl Iterator<Item = crate::style::Style> {
+    use crate::style::{IterationMarkAtLineHead, KinsokuLevel, Style};
+
+    KinsokuLevel::ALL.into_iter().flat_map(|level| {
+        IterationMarkAtLineHead::ALL
+            .into_iter()
+            .map(move |answer| Style {
+                kinsoku_level: level,
+                iteration_mark_at_line_head: answer,
+                ..Style::jlreq_2020()
+            })
+    })
+}
+
+#[test]
+fn expansion_class_uses_the_script_and_line_head_permission() -> Result<(), VectorError> {
+    const CLASSES: &str = include_str!("../../../../../proofs/lean/vectors/expansion_classes.tsv");
+    for input in rows(CLASSES, "class\tkey\tresolved", 37)? {
+        let [class, key, expected] = input.fields()?;
+        let class = input.number::<u8>("class", class)?;
+        let key = input.number::<u32>("key", key)?;
+        let character = input.require("key", char::from_u32(key), "invalid scalar")?;
+        let actual = expansion_styles()
+            .map(|style| super::expansion_class(&style, class, (key != 0).then_some(character)))
+            .collect::<Vec<_>>();
+        input.equal(
+            &actual,
+            &input.numbers::<u8>("resolved", expected)?,
+            "E.2 class",
+        )?;
+    }
+    Ok(())
+}
+
+fn expansion_pair(input: VectorLine<'_>) -> Result<crate::paragraph::Paragraph, VectorError> {
+    use crate::model::{Cluster, ClusterRole, Frame, ShapedText, Size};
+    use crate::paragraph::Paragraph;
+
+    let [before, after, first, second, quantity, _] = input.fields()?;
+    let scalar = |value| {
+        let point = input.number::<u32>("scalar", value)?;
+        input.require("scalar", char::from_u32(point), "invalid scalar")
+    };
+    let mut source = if first == "0" {
+        alloc::string::String::from("1x")
+    } else {
+        alloc::string::String::from(scalar(first)?)
+    };
+    let boundary = source.len();
+    source.push(scalar(second)?);
+    let frame = |class: &str| {
+        if class == "27" {
+            Frame::Proportional
+        } else {
+            Frame::FullEm
+        }
+    };
+    let size = Size::square(1_000).map_err(|error| input.error("em", input.text, error))?;
+    let left = Cluster::new(0..boundary, size.inline()).with_frame(frame(before));
+    let right = Cluster::new(boundary..source.len(), size.inline()).with_frame(frame(after));
+    let start = if input.flag("quantity", quantity)? {
+        left.with_role(ClusterRole::QuantitySymbol)
+    } else {
+        left
+    };
+    let text = ShapedText::new(source, size, Frame::FullEm, [start, right])
+        .map_err(|error| input.error("clusters", input.text, error))?;
+    Paragraph::builder(text, size.inline())
+        .build()
+        .map_err(|error| input.error("paragraph", input.text, error))
+}
+
+#[test]
+fn boundary_expansion_site_keeps_the_exceptions_and_the_third_stage_limit()
+-> Result<(), VectorError> {
+    use super::ExpansionSite;
+    use crate::style::{ExpansionOrder, InseparableKind, Style};
+
+    const SITES: &str = include_str!("../../../../../proofs/lean/vectors/occurrence_expansion.tsv");
+    const HEADER: &str = "before\tafter\tfirst\tsecond\tquantity\tstages";
+    for input in rows(SITES, HEADER, 125)? {
+        let [before, after, _, _, _, expected] = input.fields()?;
+        let pair = expansion_pair(input)?;
+        for (ordinal, field) in [before, after].into_iter().enumerate() {
+            let class = super::class_of_cluster_with_style(&pair, &Style::default(), ordinal);
+            input.equal(&class, &input.number("class", field)?, "input class")?;
+        }
+        let mut actual = alloc::string::String::new();
+        for base in expansion_styles() {
+            for kind in InseparableKind::ALL {
+                for order in ExpansionOrder::ALL {
+                    let style = Style {
+                        inseparable_kind: kind,
+                        expansion_order: order,
+                        ..base
+                    };
+                    actual.push(match super::boundary_expansion_site(&pair, &style, 0) {
+                        ExpansionSite::None => '0',
+                        ExpansionSite::Site {
+                            weight: 1_000_i32,
+                            bounded: Some((250_i32, 3)),
+                            residual: false,
+                        } => '3',
+                        ExpansionSite::Site {
+                            weight: 1_000_i32,
+                            bounded: None,
+                            residual: true,
+                        } => '4',
+                        ExpansionSite::Site { .. } => {
+                            return Err(input.error(
+                                "stages",
+                                input.text,
+                                "unexpected expansion site",
+                            ));
+                        },
+                    });
+                }
+            }
+        }
+        input.equal(&actual.as_str(), &expected, "E.2 stage and limit")?;
+    }
+    Ok(())
+}
+
 #[test]
 fn append_table_reduction_sites_preserves_the_two_punctuation_sizes() -> Result<(), VectorError> {
     use crate::axis::InlineExtent;

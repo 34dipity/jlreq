@@ -11,16 +11,23 @@ use crate::syntax;
 const PLACEMENT: &str = "crates/jlreq-core/src/pipeline/placement.rs";
 const RUBY: &str = "crates/jlreq-core/src/pipeline/ruby.rs";
 const MODEL: &str = "proofs/lean/Jlreq/LineComposition.lean";
+const ADJUSTMENT: &str = "crates/jlreq-core/src/pipeline/adjustment.rs";
+const OCCURRENCE: &str = "proofs/lean/Jlreq/Occurrence.lean";
 const APPENDIX: &str = "proofs/lean/Jlreq/Appendix.lean";
 
 pub(super) fn check(tree: &Tree) -> Result<(), Error> {
-    if !tree.paths.contains(PLACEMENT) && !tree.paths.contains(MODEL) {
+    if [PLACEMENT, MODEL, OCCURRENCE, ADJUSTMENT]
+        .iter()
+        .all(|path| !tree.paths.contains(*path))
+    {
         return Ok(());
     }
     functions(required(tree, PLACEMENT)?, BREAKS)?;
     functions(required(tree, RUBY)?, SENTENCE)?;
     definitions(tree, APPENDIX, "Appendix", TABLE)?;
-    definitions(tree, MODEL, "LineComposition", OCCURRENCES)
+    definitions(tree, MODEL, "LineComposition", OCCURRENCES)?;
+    functions(required(tree, ADJUSTMENT)?, EXPANSION)?;
+    definitions(tree, OCCURRENCE, "Occurrence", EXPANSION_MODEL)
 }
 
 /// Match each complete function by name and syntax, including the order of its guards.
@@ -339,7 +346,29 @@ def tableTwo (a b : Nat) : Break :=
       (a == 24 && (b == 13 || b == 24)) ||
       (a == 25 && (b == 25 || b == 27)) ||
       (a == 27 && (b == 24 || b == 25 || b == 27)) then .joined
-  else .opportunity";
+  else .opportunity
+
+def expansion (a b : Nat) : Adjustment :=
+  let second := Adjustment.move 2 4 2 false
+  let third := Adjustment.move 0 2 3 false
+  if tableTwo a b == .impossible then .impossible
+  else if cannotEnd a || b == 2 || b == 29 then .blank
+  else if a == 26 || b == 26 then .residual
+  else if [3, 4, 5, 6, 7, 20].contains b then .blank
+  else if [2, 3, 4, 5, 6, 7, 14].contains a then
+    if [9, 10, 11].contains b then .blank
+    else if a == 4 && western b then second else .residual
+  else if a == 12 then
+    if [1, 14, 24].contains b then .blank else third
+  else if b == 1 || b == 14 then .residual
+  else if (a == 24 && [13, 24, 27].contains b) ||
+      ((a == 25 || a == 27) && (b == 25 || b == 27)) ||
+      (a == 27 && b == 24) then .blank
+  else if (a == 8 && (b == 24 || b == 25)) || ([9, 10, 11].contains a && b == 8) ||
+      (a == 24 && b == 25) || (a == 25 && b == 24) then .residual
+  else if ((japanese a || a == 29) && western b) ||
+      (western a && (japanese b || (b == 28 && a != 21))) then second
+  else third";
 
 const OCCURRENCES: &str = r"def protectedPair (a b : Nat) : Bool :=
   Jlreq.Appendix.cannotEnd a || [2, 6, 7, 29].contains b
@@ -397,3 +426,223 @@ def occurrenceBreak (level : Level) (matrix family grouped quantity : Bool)
     | 24, 27 => grouped
     | 27, 13 => !quantity && !decide (0x30 ≤ x ∧ x < 0x3A)
     | _, _ => decide (cell = .opportunity)";
+
+const EXPANSION_MODEL: &str = r"def expansionClass (level : Level) (policy : Iteration) (c key : Nat) (hiragana : Bool) : Nat :=
+  if level = .veryStrict then c
+  else if c = 9 ∧ key = 0x3005 ∧ (level = .veryLoose ∨ policy ≠ .prohibited) then 19
+  else if c = 10 then 16
+  else if c = 11 then (if hiragana then 15 else 16)
+  else c
+
+def occurrenceExpansion (level : Level) (policy : Iteration) (family quantity western : Bool)
+    (before after x y : Nat) (leftHira rightHira : Bool) : Adjustment :=
+  let a := expansionClass level policy before x leftHira
+  let b := expansionClass level policy after y rightHira
+  if a = 8 ∧ b = 8 ∧ markKind family x y then .blank
+  else if a = 27 ∧ b = 13 ∧ (quantity = true ∨ 0x30 ≤ x ∧ x < 0x3A) then .blank
+  else if a = 27 ∧ b = 27 ∧ western then .residual
+  else expansion a b";
+
+const EXPANSION: &str = r"fn expansion_class(style: &Style, class: u8, character: Option<char>) -> u8 {
+    use crate::style::{IterationMarkAtLineHead, KinsokuLevel};
+
+    match (style.kinsoku_level(), class) {
+        (KinsokuLevel::VeryStrict, _) => class,
+        (level, crate::spec::ITERATION_MARK)
+            if character == Some('々')
+                && (level == KinsokuLevel::VeryLoose
+                    || style.iteration_mark_at_line_head()
+                        != IterationMarkAtLineHead::Prohibited) =>
+        {
+            crate::spec::IDEOGRAPH
+        },
+        (_, crate::spec::PROLONGED_SOUND_MARK) => 16,
+        (_, crate::spec::SMALL_KANA) => {
+            if character.is_some_and(crate::spec::is_hiragana) {
+                15
+            } else {
+                16
+            }
+        },
+        _ => class,
+    }
+}
+
+pub(super) fn boundary_expansion_site(
+    paragraph: &Paragraph,
+    style: &Style,
+    before: usize,
+) -> ExpansionSite {
+    let Some(cluster) = paragraph.text.clusters().get(before) else {
+        return ExpansionSite::None;
+    };
+    let Some(after) = before.checked_add(1) else {
+        return ExpansionSite::None;
+    };
+    let Some(after_cluster) = paragraph.text.clusters().get(after) else {
+        return ExpansionSite::None;
+    };
+    if is_western_word_space(paragraph, before) {
+        return western_space_expansion_site(
+            ParagraphInput { paragraph, style },
+            before,
+            after,
+            cluster,
+        );
+    }
+    if expansion_inside_complex(paragraph, before, after, cluster.range().end) {
+        return ExpansionSite::None;
+    }
+
+    let before_character = single_cluster_character(paragraph, cluster);
+    let after_character = single_cluster_character(paragraph, after_cluster);
+    let before_class = expansion_class(
+        style,
+        class_of_cluster_with_style(paragraph, style, before),
+        before_character,
+    );
+    let after_class = expansion_class(
+        style,
+        class_of_cluster_with_style(paragraph, style, after),
+        after_character,
+    );
+    if before_class == 8
+        && after_class == 8
+        && cl_08_same_kind(style, before_character, after_character)
+    {
+        return ExpansionSite::None;
+    }
+    if before_class == 27 && after_class == 13 {
+        let role = cluster.role();
+        if role == Some(ClusterRole::QuantitySymbol)
+            || before_character.is_some_and(|character| character.is_ascii_digit())
+        {
+            return ExpansionSite::None;
+        }
+    }
+    let Some(cell) = crate::spec::expansion_cell(before_class, after_class) else {
+        return ExpansionSite::None;
+    };
+    let before_size = cluster
+        .size_override()
+        .unwrap_or_else(|| paragraph.text.size());
+    let after_size = after_cluster
+        .size_override()
+        .unwrap_or_else(|| paragraph.text.size());
+    let before_solid = before_character
+        .is_some_and(|character| contextual_punctuation_is_solid(paragraph, cluster, character));
+    let after_solid = after_character.is_some_and(|character| {
+        contextual_punctuation_is_solid(paragraph, after_cluster, character)
+    });
+    let boundary = crate::spec::TableOneBoundary {
+        order: style.reduction_table(),
+        classes: crate::spec::ClassPair {
+            before: before_class,
+            after: after_class,
+        },
+        before_size,
+        after_size,
+        solid: crate::spec::SolidSides {
+            before: before_solid,
+            after: after_solid,
+        },
+    };
+    table_expansion_site(ParagraphInput { paragraph, style }, before, boundary, cell)
+}
+
+fn table_expansion_site(
+    input: ParagraphInput<'_>,
+    before: usize,
+    boundary: crate::spec::TableOneBoundary,
+    cell: &crate::generated::RawRangedCell,
+) -> ExpansionSite {
+    let ParagraphInput { paragraph, style } = input;
+    let crate::spec::TableOneBoundary {
+        classes:
+            crate::spec::ClassPair {
+                before: before_class,
+                after: after_class,
+            },
+        before_size,
+        after_size,
+        ..
+    } = boundary;
+    let components = crate::spec::table_one_space_components(boundary);
+    let weight = match components {
+        [0_i32, amount] if amount > 0_i32 => segment_units(after_size.inline()),
+        _ => segment_units(before_size.inline()),
+    };
+    if before_class == crate::spec::WESTERN_CHARACTER
+        && after_class == crate::spec::WESTERN_CHARACTER
+        && style.expansion_order() == ExpansionOrder::Implementation
+    {
+        return ExpansionSite::Site {
+            weight,
+            bounded: None,
+            residual: true,
+        };
+    }
+    if cell.residual {
+        return ExpansionSite::Site {
+            weight,
+            bounded: None,
+            residual: true,
+        };
+    }
+    let Some(limit) = cell.limit else {
+        return ExpansionSite::None;
+    };
+    let current = placed_boundary_space_after_with_style(paragraph, style, before);
+    let ceiling = table_five_withholds_expansion(
+        style,
+        weight,
+        expansion_ceiling(
+            style,
+            crate::spec::ClassPair::new(before_class, after_class),
+            weight,
+            crate::spec::scale_spec_units(weight, limit),
+        ),
+    );
+    let cap = clamped_metric_difference(ceiling, current).max(0_i32);
+    if cap == 0 {
+        ExpansionSite::None
+    } else {
+        ExpansionSite::Site {
+            weight,
+            bounded: Some((cap, cell.stage)),
+            residual: false,
+        }
+    }
+}
+
+fn table_five_withholds_expansion(style: &Style, weight: i32, ceiling: i32) -> i32 {
+    const QUARTERS_PER_WHOLE: i32 = 4;
+    if style.reduction_table() == ReductionTable::Table5 {
+        return ceiling.min(crate::spec::scale_spec_units(
+            weight,
+            crate::generated::UNITS_PER_EM
+                .checked_div(QUARTERS_PER_WHOLE)
+                .unwrap_or_default(),
+        ));
+    }
+    ceiling
+}
+
+pub(super) fn expansion_ceiling(
+    style: &Style,
+    classes: crate::spec::ClassPair,
+    weight: i32,
+    table: i32,
+) -> i32 {
+    let crate::spec::ClassPair { before, after } = classes;
+    if !matches!((before, after), (19, 27) | (27, 19)) {
+        return table;
+    }
+    match style.japanese_latin_expansion_ceiling() {
+        JapaneseLatinExpansionCeiling::HalfEm => half_rounded_up(weight),
+        JapaneseLatinExpansionCeiling::ThirdEm => {
+            crate::arith::Em720::new(240).resolve_units(weight)
+        },
+        JapaneseLatinExpansionCeiling::Rigid => quarter_rounded_up(weight),
+    }
+}";

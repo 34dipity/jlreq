@@ -573,6 +573,9 @@ impl InseparableKind {
 }
 
 impl ExpansionOrder {
+    #[cfg(jlreq_lean_vectors)]
+    test_unit_variants!(pub(crate) const ALL = [Jis, Implementation]);
+
     const fn answer(self) -> &'static str {
         match self {
             Self::Jis => "jis",

@@ -4395,6 +4395,7 @@ mod tests {
         let root = workspace_root().expect("workspace");
         let files = [
             "crates/jlreq-core/src/pipeline/placement.rs",
+            "proofs/lean/Jlreq/Occurrence.lean",
             "proofs/lean/Jlreq/LineComposition.lean",
             "proofs/lean/Jlreq/Appendix.lean",
             "crates/jlreq-core/src/pipeline/adjustment.rs",
