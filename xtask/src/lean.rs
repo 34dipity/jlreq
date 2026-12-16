@@ -5697,9 +5697,14 @@ mod tests {
                     "0x0c => output.write_all(b\"\\\\t\")?",
                 ),
                 ("0..=0x1f =>", "0..=0x20 =>"),
+                ("b\"0123456789abcdef\"", "b\"0123456789ABCDEF\""),
                 (
-                    "write!(output, \"\\\\u{byte:04x}\")",
-                    "write!(output, \"\\\\u{byte:04X}\")",
+                    "digits[usize::from(byte / 16)]",
+                    "digits[usize::from(byte % 16)]",
+                ),
+                (
+                    "digits[usize::from(byte % 16)]",
+                    "digits[usize::from(byte / 16)]",
                 ),
                 (
                     "output.write_all(&[byte])?",
@@ -5707,7 +5712,7 @@ mod tests {
                 ),
                 (
                     "write!(output, \"{integer}\")",
-                    "write!(output, \"{integer:x}\")",
+                    "write!(output, \"0{integer}\")",
                 ),
                 (
                     "Value::Bool(false) => output.write_all(b\"false\")",
