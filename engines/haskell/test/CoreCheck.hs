@@ -96,6 +96,27 @@ tateChuYokoMetricChecks = do
       (lineInlineExtent line == 2000 && map placementInline (lineClusters line) == [0,0])
     other -> fail ("Unexpected annotated tate-chu-yoko layout: " ++ show other)
 
+groupedSignChecks :: IO ()
+groupedSignChecks = do
+  forM_ ["%","％","℃"] $ \sign ->
+    forM_ ["strict","loose","very-loose"] $ \level ->
+      forM_ ["table-3","table-4","table-5"] $ \table ->
+        forM_ [(Start,2000,750),(Justify,1600,625),(Justify,2000,1000)] $ \(alignment,extent,adjusted) -> do
+          let end = 1 + Bytes.length (Encoding.encodeUtf8 sign)
+              shape = ShapedText ("1" <> sign <> "末") (Size 1000 1000) FullEm
+                [ Cluster (Range 0 1) 500 Nothing (Just HalfEm) GroupedNumeral
+                , Cluster (Range 1 end) 1000 Nothing Nothing TextRole
+                , Cluster (Range end (end+3)) 1000 Nothing Nothing TextRole ]
+              style = Style "jlreq-2020" (Map.fromList [("kinsoku.level",level),("adjustment.reduction_table",table)])
+              input = Request shape extent [Break end Mandatory] [] [] 0 alignment Nothing HorizontalTb style
+              expected | level == "strict" || sign == "℃" = 500
+                       | table == "table-5" = 750
+                       | otherwise = adjusted
+          case layout input of
+            Right (Layout [line,_] _) -> check (show (sign,level,table,alignment,extent))
+              (map placementInline (lineClusters line) == [0,expected])
+            other -> fail ("Unexpected grouped numeral layout " ++ show other)
+
 lineHeadExpansionChecks :: IO ()
 lineHeadExpansionChecks = do
   forM_ ["reclassify","matrix"] $ \method ->
@@ -145,6 +166,7 @@ postfixChecks = do
 
 coreChecks :: IO ()
 coreChecks = do
+  groupedSignChecks
   lineHeadExpansionChecks
   postfixChecks
   constructPriorityChecks

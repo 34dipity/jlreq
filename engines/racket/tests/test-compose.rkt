@@ -922,6 +922,27 @@
                                     #:breaks (list (break* 1 "allowed"))))
                 '(((0 4) 0 2000 ((0 0 1000) (1 1000 1000)))))
 
+  (for* ([sign : String (in-list '("%" "％" "℃"))]
+         [level : String (in-list '("strict" "loose" "very-loose"))]
+         [table : String (in-list '("table-3" "table-4" "table-5"))]
+         [case : (List String Integer Integer)
+               (in-list '(("start" 2000 750) ("justify" 1600 625) ("justify" 2000 1000)))])
+    (define end (add1 (bytes-length (string->bytes/utf-8 sign))))
+    (define style (hasheq 'profile "jlreq-2020" 'kinsoku.level level 'adjustment.reduction_table table))
+    (define lines
+      (layout-of (request (string-append "1" sign "末")
+                          (list (cluster* 0 1 500 #:frame "half-em" #:role "grouped-numeral")
+                                (cluster* 1 end 1000) (cluster* end (+ end 3) 1000))
+                          (second case) #:alignment (first case) #:style style
+                          #:breaks (list (break* end "mandatory")))))
+    (define expected
+      (cond [(or (string=? level "strict") (string=? sign "℃")) 500]
+            [(string=? table "table-5") 750]
+            [else (third case)]))
+    (check-equal? (map (lambda ([entry : PlacementView]) (second entry)) (fourth (first lines)))
+                  (list 0 expected)
+                  (format "1~a ~a ~a ~a" sign level table case)))
+
   (for ([prefix : String (in-list '("0" "9" "１" "９" "A" "1x"))])
     (define offset (bytes-length (string->bytes/utf-8 prefix)))
     (define end (+ offset 3))

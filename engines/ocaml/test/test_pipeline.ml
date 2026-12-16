@@ -1426,6 +1426,31 @@ let annotation_declaration_order () : unit =
       [[0; 1; 2; 3]; [1; 0; 3; 2]; [3; 2; 1; 0]; [2; 1; 0; 3]])
     [Model.Horizontal_tb; Model.Vertical_rl]
 
+let grouped_signs () =
+  List.iter
+    (fun sign ->
+      List.iter
+        (fun level ->
+          List.iter
+            (fun table ->
+              let style = Style.build [ ("kinsoku.level", level); ("adjustment.reduction_table", table) ] in
+              List.iter
+                (fun (alignment, extent, adjusted) ->
+                  let expected =
+                    if level = "strict" || sign = celsius then 500
+                    else if table = "table-5" then 750
+                    else adjusted
+                  in
+                  let digit = p ~advance:500 ~frame:Model.Half_em ~role:Model.Grouped_numeral "1" in
+                  Check.equal_string (Printf.sprintf "1%s at %s %s %d" sign level table extent)
+                    ~expected:(Printf.sprintf "0 %d" expected)
+                    ~actual:(first_line (placed ~style ~extent ~alignment ~break_after:2
+                                          [ digit; p sign; p ideograph ])))
+                [ (Paragraph.Start, 2000, 750); (Paragraph.Justify, 1600, 625); (Paragraph.Justify, 2000, 1000) ])
+            [ "table-3"; "table-4"; "table-5" ])
+        [ "strict"; "loose"; "very-loose" ])
+    [ "%"; fullwidth_percent; celsius ]
+
 let expansion_classes () =
   List.iter
     (fun (level, mechanism, iteration) ->
@@ -1450,6 +1475,7 @@ let expansion_classes () =
     kinsoku_combinations
 
 let run () =
+  grouped_signs ();
   expansion_classes ();
   annotation_declaration_order ();
   western_ruby_solid_setting ();

@@ -842,6 +842,70 @@ fn formula_and_inseparable_interiors_withhold_expansion() {
 }
 
 #[test]
+fn grouped_numerals_space_only_permitted_percent_signs() -> Result<(), AdjustmentFixtureError> {
+    use crate::axis::InlineExtent;
+    use crate::style::{KinsokuLevel, ReductionTable};
+
+    for sign in ["%", "％", "℃"] {
+        let pair = mapped_text(&format!("1{sign}"), Frame::FullEm, |index, cluster| {
+            if index == 0 {
+                cluster
+                    .with_frame(Frame::HalfEm)
+                    .with_role(ClusterRole::GroupedNumeral)
+            } else {
+                cluster
+            }
+        })?;
+        let paragraph = Paragraph::builder(pair, InlineExtent::from_units(3_000)).build()?;
+        for level in [
+            KinsokuLevel::Strict,
+            KinsokuLevel::Loose,
+            KinsokuLevel::VeryLoose,
+        ] {
+            let permitted = level != KinsokuLevel::Strict && sign != "℃";
+            for (table, stage) in [
+                (ReductionTable::Table3, 6_u8),
+                (ReductionTable::Table4, 4),
+                (ReductionTable::Table5, 0),
+            ] {
+                let style = Style::builder()
+                    .kinsoku_level(level)
+                    .reduction_table(table)
+                    .build()?;
+                matching(
+                    &ordinary_boundary_space_after_with_style(&paragraph, &style, 0),
+                    &if permitted { 250_i32 } else { 0_i32 },
+                )?;
+                let adjustable = permitted && stage > 0;
+                let reductions = reduction_sites(&paragraph, &style, 0, 2)
+                    .into_iter()
+                    .map(|site| (site.capacity, site.stage))
+                    .collect::<Vec<_>>();
+                matching(
+                    &reductions,
+                    &if adjustable {
+                        vec![(125_i32, stage)]
+                    } else {
+                        Vec::new()
+                    },
+                )?;
+                let expansion = if adjustable {
+                    ExpansionSite::Site {
+                        weight: 1_000_i32,
+                        bounded: Some((250_i32, 2)),
+                        residual: false,
+                    }
+                } else {
+                    ExpansionSite::None
+                };
+                matching(&boundary_expansion_site(&paragraph, &style, 0), &expansion)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn permitted_line_heads_select_expansion_rows_and_columns() -> Result<(), AdjustmentFixtureError> {
     use crate::style::{
         GroupedNumeralBeforeWestern, IterationMarkAtLineHead, KinsokuLevel, RelaxationMechanism,
