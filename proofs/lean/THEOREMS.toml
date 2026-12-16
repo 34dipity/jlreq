@@ -4221,6 +4221,66 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.recorded_checks"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) : recordedChecks reader = recordedChecks .spec"
+type = "∀ (reader : Jlreq.Wire.SavedReader), @Eq.{1} Jlreq.Wire.RecordedCheck (Jlreq.Wire.recordedChecks reader) (Jlreq.Wire.recordedChecks Jlreq.Wire.SavedReader.spec)"
+model = "Jlreq.Wire.recordedChecks"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.recorded_checks_witness"
+rust = "request_header"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.recorded_run"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (next : RequestContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : recordedRun reader next chunks = recordedRun .spec next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (next : Jlreq.Wire.RequestContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.recordedRun reader next chunks) (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.spec next parts)"
+model = "Jlreq.Wire.recordedRun"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.recorded_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.recorded_independence"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (next : RequestContent) (chunks : List (List UInt8)) (early : (recordedStream chunks).1 = []) : readStream (send (jsonResponse (requestSpec (recordedChecks reader) next))) chunks = recordedStream chunks"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (next : Jlreq.Wire.RequestContent) (chunks : List.{0} (List.{0} UInt8)) (early : @Eq.{1} (List.{0} (List.{0} UInt8)) (@Prod.fst.{0, 0} (List.{0} (List.{0} UInt8)) (Prod.{0, 0} (List.{0} UInt8) Nat) (Jlreq.Wire.recordedStream chunks)) (@List.nil.{0} (List.{0} UInt8))), @Eq.{1} (Prod.{0, 0} (List.{0} (List.{0} UInt8)) (Prod.{0, 0} (List.{0} UInt8) Nat)) (Jlreq.Wire.readStream (Jlreq.Wire.send (Jlreq.Wire.jsonResponse (Jlreq.Wire.requestSpec (Jlreq.Wire.recordedChecks reader) next))) chunks) (Jlreq.Wire.recordedStream chunks)"
+model = "Jlreq.Wire.recordedStream"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.recorded_independence_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.recorded_delivery_pairs"
+module = "Jlreq.Wire"
+statement = "(next : RequestContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : recordedRun .rust next r = recordedRun .haskell next h ∧ recordedRun .rust next r = recordedRun .ocaml next o ∧ recordedRun .rust next r = recordedRun .racket next k ∧ recordedRun .haskell next h = recordedRun .ocaml next o ∧ recordedRun .haskell next h = recordedRun .racket next k ∧ recordedRun .ocaml next o = recordedRun .racket next k"
+type = "∀ (next : Jlreq.Wire.RequestContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.rust next r) (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.haskell next h)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.rust next r) (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.ocaml next o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.rust next r) (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.racket next k)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.haskell next h) (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.ocaml next o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.haskell next h) (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.racket next k)) (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.ocaml next o) (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.racket next k))))))"
+model = "Jlreq.Wire.recordedRun"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.recorded_delivery_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.recorded_error_pairs"
+module = "Jlreq.Wire"
+statement = "(rust hs ml rk : RequestContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) (early : (recordedStream r).1 = []) : recordedRun .rust rust r = recordedRun .haskell hs h ∧ recordedRun .rust rust r = recordedRun .ocaml ml o ∧ recordedRun .rust rust r = recordedRun .racket rk k ∧ recordedRun .haskell hs h = recordedRun .ocaml ml o ∧ recordedRun .haskell hs h = recordedRun .racket rk k ∧ recordedRun .ocaml ml o = recordedRun .racket rk k"
+type = "∀ (rust hs ml rk : Jlreq.Wire.RequestContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)) (early : @Eq.{1} (List.{0} (List.{0} UInt8)) (@Prod.fst.{0, 0} (List.{0} (List.{0} UInt8)) (Prod.{0, 0} (List.{0} UInt8) Nat) (Jlreq.Wire.recordedStream r)) (@List.nil.{0} (List.{0} UInt8))), And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.rust rust r) (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.haskell hs h)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.rust rust r) (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.ocaml ml o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.rust rust r) (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.racket rk k)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.haskell hs h) (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.ocaml ml o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.haskell hs h) (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.racket rk k)) (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.ocaml ml o) (Jlreq.Wire.recordedRun Jlreq.Wire.SavedReader.racket rk k))))))"
+model = "Jlreq.Wire.recordedRun"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.recorded_error_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

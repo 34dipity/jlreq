@@ -108,6 +108,11 @@ const fn request_bindings() -> &'static [(&'static str, &'static str)] {
         ("requested_axes", "page_grid"),
         ("requested_grid", "read_document_grid"),
         ("request_geometry", "expected_grid"),
+        ("recorded_checks", "request_header"),
+        ("recorded_run", "run_stream"),
+        ("recorded_independence", "run_stream"),
+        ("recorded_delivery_pairs", "run_stream"),
+        ("recorded_error_pairs", "run_stream"),
     ]
 }
 
@@ -918,7 +923,24 @@ fn envelope(root: &str, model: &Definitions) -> Result<(), Error> {
     Err(Error::Unsupported("request envelope"))
 }
 
-const ENVELOPE: &str = r#"def headerProbe : JsonContent := fun line input =>
+const ENVELOPE: &str = r#"def recordedChecks (reader : SavedReader) : RecordedCheck :=
+  (savedParagraph reader, requestGeometry reader)
+
+def recordedProbe : JsonContent :=
+  requestSpec (recordedChecks .spec) (fun _ _ _ _ => .inr "accepted")
+
+def recordedStream (chunks : List (List UInt8)) : Transcript :=
+  readStream (send (jsonResponse recordedProbe)) chunks
+
+def recordedRun (reader : SavedReader) (next : RequestContent) : List (List UInt8) → Transcript :=
+  match reader with
+  | .rust => rustWire (recordedChecks .rust,next)
+  | .haskell => haskellWire (recordedChecks .haskell,next)
+  | .ocaml => ocamlWire (recordedChecks .ocaml,next)
+  | .racket => racketWire (recordedChecks .racket,next)
+  | .spec => readStream (send (jsonResponse (requestSpec (recordedChecks .spec) next)))
+
+def headerProbe : JsonContent := fun line input =>
   match earliest (envelopeChecks (fun _ _ => true) input) with
   | some code => .inl (lineReason line (headerMessage code))
   | none => .inr "accepted"

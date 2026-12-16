@@ -7976,4 +7976,188 @@ private theorem request_geometry_witness :
     requestGeometry .racket verticalRequest refusedTable = requestGeometry .spec verticalRequest refusedTable :=
   request_geometry .racket verticalRequest refusedTable
 
+/-- Each engine checks paragraph records and document geometry with its own validators. -/
+def recordedChecks (reader : SavedReader) : RecordedCheck :=
+  (savedParagraph reader, requestGeometry reader)
+
+/-- Neither protocol version requires agreement about saved responses as a hypothesis. -/
+theorem recorded_checks (reader : SavedReader) :
+    recordedChecks reader = recordedChecks .spec := by
+  refine Prod.ext ?_ ?_
+  · change savedParagraph reader = savedParagraph .spec
+    funext value
+    obtain ⟨rust,hs,ml,rk⟩ := saved_paragraph value
+    cases reader
+    · rfl
+    · exact rust
+    · exact hs
+    · exact ml
+    · exact rk
+  · funext request expected
+    exact request_geometry reader request expected
+
+/-- The OCaml validators cover both measured document and paragraph answers. -/
+private theorem recorded_checks_witness :
+    recordedChecks .ocaml = recordedChecks .spec :=
+  recorded_checks .ocaml
+
+/-- Mark only requests that pass both the envelope and any saved response. -/
+def recordedProbe : JsonContent :=
+  requestSpec (recordedChecks .spec) (fun _ _ _ _ => .inr "accepted")
+
+/-- The marker counts handoffs after checking recorded responses, including the requested grid. -/
+def recordedStream (chunks : List (List UInt8)) : Transcript :=
+  readStream (send (jsonResponse recordedProbe)) chunks
+
+/-- A suite entry with a complete envelope, a rule name and an invalid saved response. -/
+private def badExpected : List UInt8 :=
+  "{\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"x\",\"request\":{},\"rules\":[\"2.4.2\"],\"expected\":null}\n".toUTF8.data.toList
+
+/-- Supply each native stream with its own two checks before passing control to the request reader. -/
+def recordedRun (reader : SavedReader) (next : RequestContent) : List (List UInt8) → Transcript :=
+  match reader with
+  | .rust => rustWire (recordedChecks .rust,next)
+  | .haskell => haskellWire (recordedChecks .haskell,next)
+  | .ocaml => ocamlWire (recordedChecks .ocaml,next)
+  | .racket => racketWire (recordedChecks .racket,next)
+  | .spec => readStream (send (jsonResponse (requestSpec (recordedChecks .spec) next)))
+
+/-- The complete prefix through recorded response validation agrees with the specification. -/
+theorem recorded_run (reader : SavedReader) (next : RequestContent)
+    (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) :
+    recordedRun reader next chunks = recordedRun .spec next parts := by
+  have common := stream_partition (send (jsonResponse (requestSpec (recordedChecks .spec) next))) chunks parts bytes
+  cases reader with
+  | spec => exact common
+  | rust =>
+    rw [recordedRun,recorded_checks .rust,rustWire,rust_messages,(reader_answers _).1,(request_answers _ _).1]
+    exact common
+  | haskell =>
+    rw [recordedRun,recorded_checks .haskell,haskellWire,haskell_messages,(reader_answers _).2.1,(request_answers _ _).2.1]
+    exact common
+  | ocaml =>
+    rw [recordedRun,recorded_checks .ocaml,ocamlWire,ocaml_messages,(reader_answers _).2.2.1,(request_answers _ _).2.2.1]
+    exact common
+  | racket =>
+    rw [recordedRun,recorded_checks .racket,racketWire,racket_messages,(reader_answers _).2.2.2,(request_answers _ _).2.2.2]
+    exact common
+
+/-- A valid header reaches the body reader before the invalid suffix is diagnosed. -/
+private theorem recorded_run_witness :
+    recordedRun .haskell keepName [headerBytes,[255],[10]] =
+      recordedRun .spec keepName [headerBytes,[255,10]] :=
+  recorded_run .haskell keepName [headerBytes,[255],[10]] [headerBytes,[255,10]] rfl
+
+/-- A rejection by the suite reader precedes any possible reply from the body reader. -/
+private theorem recorded_failure (next : RequestContent) (line : Nat) (value : JsonDatum)
+    (error : String) (failed : recordedProbe line value = .inl error) :
+    requestSpec (recordedChecks .spec) next line value = .inl error := by
+  unfold recordedProbe requestSpec requestAnswer at failed
+  split at failed
+  · next index rejected => exact (request_diagnostic _ _ _ _ rejected next).trans failed
+  · contradiction
+
+/-- JSON syntax, duplicate keys, numeric range and suite checks all run before the body. -/
+private theorem recorded_json (next : RequestContent) (line : Nat) (chars : List Char)
+    (error : String) (failed : jsonResponse recordedProbe line chars = .inl error) :
+    jsonResponse (requestSpec (recordedChecks .spec) next) line chars = .inl error := by
+  unfold jsonResponse at failed ⊢
+  split at failed
+  · exact failed
+  · simp only [jsonLine] at failed ⊢
+    split at failed
+    · exact recorded_failure next _ _ _ failed
+    all_goals exact failed
+
+/-- If no request passes recorded validation, the body reader cannot affect any transcript component. -/
+theorem recorded_independence (reader : SavedReader) (next : RequestContent)
+    (chunks : List (List UInt8)) (early : (recordedStream chunks).1 = []) :
+    readStream (send (jsonResponse (requestSpec (recordedChecks reader) next))) chunks =
+      recordedStream chunks := by
+  rw [recorded_checks reader]
+  refine failure_prefix _ _ chunks ?_ early
+  intro line chars error failed
+  unfold send at failed ⊢
+  split at failed
+  · next message rejected => rw [recorded_json next _ _ _ rejected]; exact failed
+  · contradiction
+
+/-- The suite record fails on the saved answer and returns the exact diagnostic and status. -/
+private theorem bad_recording :
+    recordedStream [badExpected] = ([],diagnostic "line 1: invalid expected response",2) := by
+  decide +kernel
+
+/-- A null document response cannot pass validation even though the envelope is complete. -/
+private theorem recorded_independence_witness :
+    readStream (send (jsonResponse (requestSpec (recordedChecks .racket) keepName))) [badExpected] =
+      recordedStream [badExpected] :=
+  recorded_independence .racket keepName [badExpected] (by rw [bad_recording])
+
+/-- For every input and a common body handler, all six pairs agree through saved answer validation. -/
+theorem recorded_delivery_pairs (next : RequestContent) (r h o k : List (List UInt8))
+    (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten)
+    (rkBytes : r.flatten = k.flatten) :
+    recordedRun .rust next r = recordedRun .haskell next h ∧
+    recordedRun .rust next r = recordedRun .ocaml next o ∧
+    recordedRun .rust next r = recordedRun .racket next k ∧
+    recordedRun .haskell next h = recordedRun .ocaml next o ∧
+    recordedRun .haskell next h = recordedRun .racket next k ∧
+    recordedRun .ocaml next o = recordedRun .racket next k := by
+  rw [recorded_run .rust _ r r rfl,recorded_run .haskell _ h r hsBytes.symm,
+    recorded_run .ocaml _ o r mlBytes.symm,recorded_run .racket _ k r rkBytes.symm]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- A second record is split at each byte after a complete header. -/
+private theorem recorded_delivery_pairs_witness :
+    recordedRun .rust keepName [headerBytes,[123,125,10]] =
+      recordedRun .haskell keepName [headerBytes,[123],[125,10]] ∧
+    recordedRun .rust keepName [headerBytes,[123,125,10]] =
+      recordedRun .ocaml keepName [headerBytes,[123,125],[10]] ∧
+    recordedRun .rust keepName [headerBytes,[123,125,10]] =
+      recordedRun .racket keepName [headerBytes,[123],[125],[10]] ∧
+    recordedRun .haskell keepName [headerBytes,[123],[125,10]] =
+      recordedRun .ocaml keepName [headerBytes,[123,125],[10]] ∧
+    recordedRun .haskell keepName [headerBytes,[123],[125,10]] =
+      recordedRun .racket keepName [headerBytes,[123],[125],[10]] ∧
+    recordedRun .ocaml keepName [headerBytes,[123,125],[10]] =
+      recordedRun .racket keepName [headerBytes,[123],[125],[10]] :=
+  recorded_delivery_pairs keepName
+    [headerBytes,[123,125,10]] [headerBytes,[123],[125,10]]
+    [headerBytes,[123,125],[10]] [headerBytes,[123],[125],[10]] rfl rfl rfl
+
+/-- Even unrelated body readers agree when the input cannot reach them after recorded validation. -/
+theorem recorded_error_pairs (rust hs ml rk : RequestContent) (r h o k : List (List UInt8))
+    (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten)
+    (rkBytes : r.flatten = k.flatten) (early : (recordedStream r).1 = []) :
+    recordedRun .rust rust r = recordedRun .haskell hs h ∧
+    recordedRun .rust rust r = recordedRun .ocaml ml o ∧
+    recordedRun .rust rust r = recordedRun .racket rk k ∧
+    recordedRun .haskell hs h = recordedRun .ocaml ml o ∧
+    recordedRun .haskell hs h = recordedRun .racket rk k ∧
+    recordedRun .ocaml ml o = recordedRun .racket rk k := by
+  rw [recorded_run .rust _ r r rfl,recorded_run .haskell _ h r hsBytes.symm,
+    recorded_run .ocaml _ o r mlBytes.symm,recorded_run .racket _ k r rkBytes.symm]
+  simp only [recordedRun]
+  rw [recorded_independence .spec rust r early,recorded_independence .spec hs r early,
+    recorded_independence .spec ml r early,recorded_independence .spec rk r early]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- A complete envelope with a malformed saved answer keeps all four distinct handlers idle. -/
+private theorem recorded_error_pairs_witness :
+    recordedRun .rust (distinctReaders 1).2 [badExpected] =
+      recordedRun .haskell (distinctReaders 2).2 [[],badExpected] ∧
+    recordedRun .rust (distinctReaders 1).2 [badExpected] =
+      recordedRun .ocaml (distinctReaders 3).2 [badExpected,[]] ∧
+    recordedRun .rust (distinctReaders 1).2 [badExpected] =
+      recordedRun .racket (distinctReaders 4).2 [[],badExpected,[]] ∧
+    recordedRun .haskell (distinctReaders 2).2 [[],badExpected] =
+      recordedRun .ocaml (distinctReaders 3).2 [badExpected,[]] ∧
+    recordedRun .haskell (distinctReaders 2).2 [[],badExpected] =
+      recordedRun .racket (distinctReaders 4).2 [[],badExpected,[]] ∧
+    recordedRun .ocaml (distinctReaders 3).2 [badExpected,[]] =
+      recordedRun .racket (distinctReaders 4).2 [[],badExpected,[]] :=
+  recorded_error_pairs (distinctReaders 1).2 (distinctReaders 2).2 (distinctReaders 3).2 (distinctReaders 4).2
+    [badExpected] [[],badExpected]
+    [badExpected,[]] [[],badExpected,[]] (by simp) (by simp) (by simp) (by rw [bad_recording])
+
 end Jlreq.Wire
