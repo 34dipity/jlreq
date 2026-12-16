@@ -59,6 +59,8 @@ fn page_modules(tree: &Tree) -> Result<(), Error> {
         (GRID, "parallel"),
         (NOTE_LINES, "area"),
         (NOTE_AREA, "placement"),
+        ("crates/jlreq/src/pages.rs", "parallel"),
+        ("crates/jlreq/src/replay.rs", "parallel"),
         (GRID, "spanning"),
     ] {
         smt::core_module_link(required(tree, file)?, module)
@@ -120,6 +122,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         required(tree, "crates/jlreq/src/engine/preparation.rs")?,
         SCALE,
     )?;
+    saved_areas(tree)?;
     parallel_area(tree)?;
     parallel_positions(tree)?;
     parallel_notes(tree)?;
@@ -128,6 +131,445 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     folded_prefix(tree)?;
     page_coordinates(tree, edge)
 }
+
+fn saved_areas(tree: &Tree) -> Result<(), Error> {
+    primitives(
+        required(tree, "crates/jlreq/src/replay/parallel.rs")?,
+        AREA_CODEC,
+    )?;
+    primitives(
+        required(tree, "crates/jlreq/src/pages/parallel.rs")?,
+        AREA_FORMAT,
+    )?;
+    primitives(required(tree, "crates/jlreq/src/replay.rs")?, AREA_RECORD)?;
+    let options = required(tree, "crates/jlreq/src/options.rs")?;
+    for (conflict, same) in [("!=", "=="), ("==", "!=")] {
+        if primitives(options, &AREA_OPTIONS.replace("CONFLICT", conflict)).is_ok() {
+            let model = AREA_FIELDS.replace("MATCH", same);
+            return definitions(tree, MODEL, "PageGrid", &model);
+        }
+    }
+    Err(Error::Unsupported("replay of parallel note areas"))
+}
+
+const AREA_FIELDS: &str = r"def parallelCharacters (noteCell measure : Nat) : Nat :=
+  measure / noteCell
+
+def parallelMode (expected vertical spread : Bool) : Bool :=
+  (vertical MATCH expected) && (!spread || vertical)
+
+def savedParallelArea (cell measure line gap : Nat) (clearance : Option Nat) :
+    Nat × Nat × Nat × Nat × Option Nat :=
+  (cell,parallelCharacters cell measure,line,gap,clearance)";
+
+const AREA_OPTIONS: &str = r#"impl LayoutOptions {
+    #[must_use]
+    pub fn for_pages(format: crate::PageFormat) -> Self {
+        let mut options = Self::from_dimensions(format.measure, format.em);
+        options.line_gap = crate::units::raw_block_extent(format.grid.line_gap());
+        if let Some(area) = format.parallel_area() {
+            options.writing_mode = area.writing_mode();
+        }
+        options.page_format = Some(format);
+        options
+    }
+
+    pub(crate) fn check_parallel_area(&self) -> Result<(), LayoutError> {
+        if self
+            .page_format
+            .and_then(crate::PageFormat::parallel_area)
+            .is_some_and(|area| area.writing_mode() CONFLICT self.writing_mode)
+        {
+            return Err(LayoutError::invalid_option(
+                OptionKind::PageFormat,
+                "the writing mode must match the parallel note edge",
+            ));
+        }
+        Ok(())
+    }
+}"#;
+
+const AREA_FORMAT: &str = r"use super::PageFormat;
+use crate::units::{
+    block_extent, inline_extent, non_negative, positive, raw_inline_extent, to_f32,
+};
+use crate::{LayoutError, OptionKind, ParallelNoteEdge, WritingMode};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParallelNoteArea {
+    pub(crate) core: jlreq_core::ParallelNoteArea,
+}
+
+impl ParallelNoteArea {
+    pub fn try_new(
+        edge: ParallelNoteEdge,
+        font_size: f32,
+        characters: i32,
+    ) -> Result<Self, LayoutError> {
+        let cell = positive(font_size, OptionKind::FontSize)?;
+        Ok(Self {
+            core: jlreq_core::ParallelNoteArea::new(edge, cell.raw(), characters)?,
+        })
+    }
+
+    pub fn with_gaps(self, line: f32, between: Option<f32>) -> Result<Self, LayoutError> {
+        let gap = |n| non_negative(n, OptionKind::LineGap).map(block_extent);
+        Ok(Self {
+            core: self
+                .core
+                .with_gaps(gap(line)?, between.map(gap).transpose()?)?,
+        })
+    }
+
+    pub fn with_clearance(self, distance: f32) -> Result<Self, LayoutError> {
+        let units = non_negative(distance, OptionKind::ColumnGap)?;
+        Ok(Self {
+            core: self.core.with_clearance(inline_extent(units))?,
+        })
+    }
+
+    pub fn by_spread(self) -> Result<Self, LayoutError> {
+        Ok(Self {
+            core: self.core.by_spread()?,
+        })
+    }
+
+    #[must_use]
+    pub const fn edge(self) -> ParallelNoteEdge {
+        self.core.edge()
+    }
+
+    #[must_use]
+    pub fn font_size(self) -> f32 {
+        to_f32(self.core.cell())
+    }
+
+    #[must_use]
+    pub const fn characters_per_line(self) -> i32 {
+        raw_inline_extent(self.core.line_extent()).div_euclid(self.core.cell())
+    }
+
+    #[must_use]
+    pub fn writing_mode(self) -> WritingMode {
+        if self.core.writing_mode() == WritingMode::VerticalRl.core() {
+            WritingMode::VerticalRl
+        } else {
+            WritingMode::HorizontalTb
+        }
+    }
+}
+
+impl PageFormat {
+    pub fn with_parallel_area(mut self, area: ParallelNoteArea) -> Result<Self, LayoutError> {
+        self.grid = self.grid.with_parallel_area(area.core)?;
+        self.checked()
+    }
+
+    #[must_use]
+    pub fn parallel_area(self) -> Option<ParallelNoteArea> {
+        self.grid
+            .parallel_area()
+            .map(|core| ParallelNoteArea { core })
+    }
+}";
+
+const AREA_CODEC: &str = r#"use super::{
+    Fields, OptionField as Key, field_i32, field_name, malformed, non_negative_units, number,
+    positive_units, unknown_field,
+};
+use crate::units::{block_extent, inline_extent, raw_block_extent, raw_inline_extent};
+use crate::{LayoutError, OptionKind, PageFormat, ParallelNoteArea, ParallelNoteEdge};
+
+pub(super) fn write(out: &mut String, area: ParallelNoteArea) {
+    let core = area.core;
+    field_name(out, Key::ParallelEdge, area.edge().name());
+    field_i32(out, Key::ParallelCell, core.cell());
+    field_i32(out, Key::ParallelCharacters, area.characters_per_line());
+    field_i32(out, Key::ParallelLineGap, raw_block_extent(core.line_gap()));
+    field_i32(out, Key::ParallelNoteGap, raw_block_extent(core.note_gap()));
+    if let Some(gap) = core.clearance() {
+        field_i32(out, Key::ParallelClearance, raw_inline_extent(gap));
+    }
+    if core.uses_spread() {
+        field_name(out, Key::ParallelAdjustment, "spread");
+    }
+}
+
+pub(super) fn present(fields: &Fields<'_, Key>) -> bool {
+    [
+        Key::ParallelEdge,
+        Key::ParallelCell,
+        Key::ParallelCharacters,
+        Key::ParallelLineGap,
+        Key::ParallelNoteGap,
+        Key::ParallelClearance,
+        Key::ParallelAdjustment,
+    ]
+    .into_iter()
+    .any(|key| fields.get(key).is_some())
+}
+
+pub(super) fn read(fields: &Fields<'_, Key>, grid: PageFormat) -> Result<PageFormat, LayoutError> {
+    use ParallelNoteEdge::{Foot, ForeEdge, Head, Right};
+    if !present(fields) {
+        return Ok(grid);
+    }
+    let need = |key| {
+        fields.get(key).ok_or_else(|| {
+            malformed("a parallel note area needs an edge, cell size and character count")
+        })
+    };
+    let name = need(Key::ParallelEdge)?;
+    let edge = [Head, Foot, Right, ForeEdge]
+        .into_iter()
+        .find(|p| p.name() == name)
+        .ok_or_else(unknown_field)?;
+    let cell = positive_units(need(Key::ParallelCell)?, OptionKind::FontSize)?;
+    let count = number(need(Key::ParallelCharacters)?)?;
+    let mut area = jlreq_core::ParallelNoteArea::new(edge, cell.raw(), count)?;
+    let spacing = |key| {
+        fields
+            .get(key)
+            .map(|v| non_negative_units(v, OptionKind::LineGap).map(block_extent))
+            .transpose()
+    };
+    let line = spacing(Key::ParallelLineGap)?.unwrap_or_else(|| area.line_gap());
+    area = area.with_gaps(line, spacing(Key::ParallelNoteGap)?)?;
+    if let Some(gap) = fields.get(Key::ParallelClearance) {
+        area = area.with_clearance(inline_extent(non_negative_units(
+            gap,
+            OptionKind::ColumnGap,
+        )?))?;
+    }
+    let core = match fields.get(Key::ParallelAdjustment) {
+        Some("spread") => area.by_spread()?,
+        None | Some("page") => area,
+        _ => return Err(unknown_field()),
+    };
+    grid.with_parallel_area(ParallelNoteArea { core })
+}"#;
+
+const AREA_RECORD: &str = r#"named!(OptionField {
+    Characters => "characters-per-line",
+    Lines => "lines-per-column",
+    Columns => "columns",
+    ColumnGap => "column-gap",
+    OrphanLines => "orphan-minimum-lines",
+    WidowLines => "widow-minimum-lines",
+    ParallelEdge => "parallel-edge",
+    ParallelCell => "parallel-cell",
+    ParallelCharacters => "parallel-characters",
+    ParallelLineGap => "parallel-line-gap",
+    ParallelNoteGap => "parallel-note-gap",
+    ParallelClearance => "parallel-clearance",
+    ParallelAdjustment => "parallel-adjustment",
+    LineExtent => "line-extent",
+    FontSize => "font-size",
+    WritingMode => "writing-mode",
+    Alignment => "alignment",
+    BaseDirection => "base-direction",
+    LineGap => "line-gap",
+    TabWidth => "tab-width",
+    FirstLineIndent => "first-line-indent",
+    Widow => "widow",
+    RubyInline => "ruby-inline",
+    RubyBlock => "ruby-block",
+    Language => "language",
+});
+
+fn write_options(out: &mut String, options: &LayoutOptions) {
+    out.push_str(RecordKind::Option.name());
+    if let Some(format) = options.page_format {
+        field_i32(out, OptionField::Characters, format.characters_per_line());
+        field_i32(out, OptionField::Lines, format.lines_per_column());
+        field_i32(out, OptionField::Columns, format.columns());
+        field_i32(
+            out,
+            OptionField::ColumnGap,
+            crate::units::raw_inline_extent(format.grid.column_gap()),
+        );
+        write_line_minima(out, format);
+        if let Some(area) = format.parallel_area() {
+            parallel::write(out, area);
+        }
+    } else {
+        field_i32(out, OptionField::LineExtent, options.line_extent.raw());
+    }
+    field_i32(out, OptionField::FontSize, options.font_size.raw());
+    field_name(
+        out,
+        OptionField::WritingMode,
+        writing_mode_name(options.writing_mode),
+    );
+    field_name(
+        out,
+        OptionField::Alignment,
+        alignment_name(options.alignment),
+    );
+    field_name(
+        out,
+        OptionField::BaseDirection,
+        base_direction_name(options.base_direction),
+    );
+    field_i32(out, OptionField::LineGap, options.line_gap);
+    field_usize(out, OptionField::TabWidth, usize::from(options.tab_width));
+    field_i32(out, OptionField::FirstLineIndent, options.first_line_indent);
+    write_widow(out, OptionField::Widow, options.widow);
+    field_usize(
+        out,
+        OptionField::RubyInline,
+        usize::from(options.ruby_scale.inline),
+    );
+    field_usize(
+        out,
+        OptionField::RubyBlock,
+        usize::from(options.ruby_scale.block),
+    );
+    field_quoted(out, OptionField::Language, &options.language);
+    out.push('\n');
+
+    for feature in &options.features {
+        out.push_str(RecordKind::Feature.name());
+        out.push(' ');
+        out.push_str(&tag_text(feature.tag));
+        out.push('=');
+        out.push_str(&feature.value.to_string());
+        out.push('\n');
+    }
+    for variation in &options.variations {
+        out.push_str(RecordKind::Variation.name());
+        out.push(' ');
+        out.push_str(&tag_text(variation.tag));
+        out.push('=');
+        out.push_str(&variation.value.to_string());
+        out.push('\n');
+    }
+    for stop in &options.tab_stops {
+        out.push_str(RecordKind::TabStop.name());
+        field_i32(out, TabStopField::Position, stop.position.raw());
+        field_name(
+            out,
+            TabStopField::Alignment,
+            &tab_alignment_name(stop.alignment),
+        );
+        out.push('\n');
+    }
+
+    write_limits(out, options.limits);
+    write_policy(out, options);
+}
+
+impl Reader {
+    fn dimensions(&self, fields: &Fields<'_, OptionField>) -> Result<LayoutOptions, LayoutError> {
+        let page = [
+            OptionField::Characters,
+            OptionField::Lines,
+            OptionField::Columns,
+            OptionField::ColumnGap,
+        ]
+        .map(|key| fields.get(key));
+        let has_page = page.iter().any(Option::is_some)
+            || fields.get(OptionField::OrphanLines).is_some()
+            || fields.get(OptionField::WidowLines).is_some()
+            || parallel::present(fields);
+        if has_page && !self.document_format {
+            return Err(unknown_field());
+        }
+        let size = fields
+            .get(OptionField::FontSize)
+            .ok_or_else(|| malformed("an option record needs a font size"))?;
+        let em = positive_units(size, OptionKind::FontSize)?;
+        let line_gap = fields
+            .get(OptionField::LineGap)
+            .map(|value| non_negative_units(value, OptionKind::LineGap))
+            .transpose()?
+            .unwrap_or_default();
+        if let Some(extent) = fields.get(OptionField::LineExtent) {
+            if has_page {
+                return Err(malformed("a page grid already determines the line extent"));
+            }
+            let mut options =
+                LayoutOptions::from_dimensions(positive_units(extent, OptionKind::LineExtent)?, em);
+            options.line_gap = line_gap;
+            return Ok(options);
+        }
+        let [Some(chars), Some(lines), Some(columns), Some(gap)] = page else {
+            return Err(malformed(
+                "an option record needs a line extent or a complete page grid",
+            ));
+        };
+        let grid =
+            crate::PageFormat::from_cell(em, number(chars)?, number(lines)?, number(columns)?)?
+                .gaps(
+                    crate::units::block_extent(line_gap),
+                    crate::units::inline_extent(non_negative_units(gap, OptionKind::ColumnGap)?),
+                )?;
+        let grid = parallel::read(fields, grid)?;
+        let minimum = |key| {
+            fields
+                .get(key)
+                .map_or(Ok(std::num::NonZeroU16::MIN), number)
+        };
+        Ok(LayoutOptions::for_pages(grid.with_line_minima(
+            minimum(OptionField::OrphanLines)?,
+            minimum(OptionField::WidowLines)?,
+        )))
+    }
+
+    fn read_option(&mut self, rest: &str) -> Result<(), LayoutError> {
+        let fields = fields_of::<OptionField>(rest)?;
+        let mut options = self.dimensions(&fields)?;
+        for field in &fields {
+            match field.key {
+                OptionField::WritingMode => {
+                    options.writing_mode =
+                        writing_mode_of(&field.value).ok_or_else(unknown_field)?;
+                },
+                OptionField::Alignment => {
+                    options.alignment = alignment_of(&field.value).ok_or_else(unknown_field)?;
+                },
+                OptionField::BaseDirection => {
+                    options.base_direction =
+                        base_direction_of(&field.value).ok_or_else(unknown_field)?;
+                },
+                OptionField::LineExtent
+                | OptionField::FontSize
+                | OptionField::LineGap
+                | OptionField::Characters
+                | OptionField::Lines
+                | OptionField::Columns
+                | OptionField::ColumnGap
+                | OptionField::OrphanLines
+                | OptionField::WidowLines
+                | OptionField::ParallelEdge
+                | OptionField::ParallelCell
+                | OptionField::ParallelCharacters
+                | OptionField::ParallelLineGap
+                | OptionField::ParallelNoteGap
+                | OptionField::ParallelClearance
+                | OptionField::ParallelAdjustment => {},
+                OptionField::TabWidth => options.tab_width = number(&field.value)?,
+                OptionField::FirstLineIndent => {
+                    options.first_line_indent =
+                        non_negative_units(&field.value, OptionKind::FirstLineIndent)?;
+                },
+                OptionField::Widow => options.widow = widow_of(&field.value)?,
+                OptionField::RubyInline => {
+                    options.ruby_scale.inline = EmFraction::new(number(&field.value)?);
+                },
+                OptionField::RubyBlock => {
+                    options.ruby_scale.block = EmFraction::new(number(&field.value)?);
+                },
+                OptionField::Language => field.value.clone_into(&mut options.language),
+            }
+        }
+        options.check_parallel_area()?;
+        self.options.set(
+            options,
+            malformed("a bundle states its options more than once"),
+        )
+    }
+}"#;
 
 fn parallel_positions(tree: &Tree) -> Result<(), Error> {
     let source = required(tree, NOTE_PLACEMENT)?;
@@ -287,6 +729,18 @@ pub enum ParallelNoteEdge {
     ForeEdge,
 }
 
+impl ParallelNoteEdge {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Head => "head",
+            Self::Foot => "foot",
+            Self::Right => "right",
+            Self::ForeEdge => "fore-edge",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ParallelNoteArea {
     edge: ParallelNoteEdge,
@@ -393,6 +847,11 @@ impl ParallelNoteArea {
     #[must_use]
     pub const fn note_gap(self) -> BlockExtent {
         self.note_gap
+    }
+
+    #[must_use]
+    pub const fn clearance(self) -> Option<InlineExtent> {
+        self.clearance
     }
 
     #[must_use]
@@ -6986,6 +7445,7 @@ pub(super) fn validate_call(
     if fonts.is_empty() {
         return Err(LayoutError::NoFonts);
     }
+    options.check_parallel_area()?;
     let input_limit = options.limits.input_bytes;
     let mut bytes = document.text.len();
     if let Some(copy) = document.page_labels() {

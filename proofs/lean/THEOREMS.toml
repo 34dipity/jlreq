@@ -3261,6 +3261,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.parallel_characters"
+module = "Jlreq.PageGrid"
+statement = "(limit cell count measure : Nat) (recorded : parallelMeasure limit cell count = some measure) : parallelCharacters cell measure = count"
+type = "∀ (limit cell count measure : Nat) (recorded : @Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.parallelMeasure limit cell count) (@Option.some.{0} Nat measure)), @Eq.{1} Nat (Jlreq.PageGrid.parallelCharacters cell measure) count"
+model = "Jlreq.PageGrid.parallelCharacters"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_characters_witness"
+rust = "characters_per_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_mode"
+module = "Jlreq.PageGrid"
+statement = "(expected vertical spread : Bool) : parallelMode expected vertical spread = true ↔ vertical = expected ∧ (spread = false ∨ expected = true)"
+type = "∀ (expected vertical spread : Bool), Iff (@Eq.{1} Bool (Jlreq.PageGrid.parallelMode expected vertical spread) Bool.true) (And (@Eq.{1} Bool vertical expected) (Or (@Eq.{1} Bool spread Bool.false) (@Eq.{1} Bool expected Bool.true)))"
+model = "Jlreq.PageGrid.parallelMode"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_mode_witness"
+rust = "check_parallel_area"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.parallel_replay"
+module = "Jlreq.PageGrid"
+statement = "(limit cell count measure line gap : Nat) (clearance : Option Nat) (recorded : parallelMeasure limit cell count = some measure) : (let fields := savedParallelArea cell measure line gap clearance parallelMeasure limit fields.1 fields.2.1 = some measure ∧ parallelSpacing fields.2.2.1 (some fields.2.2.2.1) = gap ∧ fields.2.2.1 = line ∧ fields.2.2.2.2 = clearance)"
+type = "∀ (limit cell count measure line gap : Nat) (clearance : Option.{0} Nat) (recorded : @Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.parallelMeasure limit cell count) (@Option.some.{0} Nat measure)), have fields : Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat)))) := Jlreq.PageGrid.savedParallelArea cell measure line gap clearance; And (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.parallelMeasure limit (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat)))) fields) (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat))) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat)))) fields))) (@Option.some.{0} Nat measure)) (And (@Eq.{1} Nat (Jlreq.PageGrid.parallelSpacing (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat)) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat))) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat)))) fields))) (@Option.some.{0} Nat (@Prod.fst.{0, 0} Nat (Option.{0} Nat) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat)) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat))) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat)))) fields)))))) gap) (And (@Eq.{1} Nat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat)) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat))) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat)))) fields))) line) (@Eq.{1} (Option.{0} Nat) (@Prod.snd.{0, 0} Nat (Option.{0} Nat) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat)) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat))) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Option.{0} Nat)))) fields)))) clearance)))"
+model = "Jlreq.PageGrid.savedParallelArea"
+spec = "4.2.7"
+witness = "Jlreq.PageGrid.parallel_replay_witness"
+rust = "write"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.PageGrid.sidenote_column"
 module = "Jlreq.PageGrid"
 statement = "(limit cols mark dest : Nat) (h : 0 < cols) : sideColumn limit cols mark = some dest ↔ dest ≤ limit ∧ dest % cols = cols - 1 ∧ (dest / cols) % 2 = 0 ∧ mark / cols ≤ dest / cols ∧ dest / cols ≤ mark / cols + 1"

@@ -213,6 +213,9 @@ fn figure_75(en: &str, ja: &str) -> bool {
 fn parallel_method(theorem: &str, model: &str) -> Option<&'static str> {
     Some(match model {
         "parallelMeasure" | "parallelGap" => "new",
+        "parallelCharacters" => "characters_per_line",
+        "parallelMode" => "check_parallel_area",
+        "savedParallelArea" => "write",
         "parallelFrame" => "combined",
         "parallelBefore" => "leading",
         "parallelBands" => "column_origin",
@@ -1505,6 +1508,9 @@ fn section_sidenote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
 fn parallel_area_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for (name, model) in [
         ("Jlreq.PageGrid.parallel_measure", "parallelMeasure"),
+        ("Jlreq.PageGrid.parallel_characters", "parallelCharacters"),
+        ("Jlreq.PageGrid.parallel_mode", "parallelMode"),
+        ("Jlreq.PageGrid.parallel_replay", "savedParallelArea"),
         ("Jlreq.PageGrid.parallel_gap", "parallelGap"),
         ("Jlreq.PageGrid.parallel_spacing", "parallelSpacing"),
         ("Jlreq.PageGrid.parallel_default", "parallelReservation"),

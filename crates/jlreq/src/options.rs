@@ -693,8 +693,25 @@ impl LayoutOptions {
     pub fn for_pages(format: crate::PageFormat) -> Self {
         let mut options = Self::from_dimensions(format.measure, format.em);
         options.line_gap = crate::units::raw_block_extent(format.grid.line_gap());
+        if let Some(area) = format.parallel_area() {
+            options.writing_mode = area.writing_mode();
+        }
         options.page_format = Some(format);
         options
+    }
+
+    pub(crate) fn check_parallel_area(&self) -> Result<(), LayoutError> {
+        if self
+            .page_format
+            .and_then(crate::PageFormat::parallel_area)
+            .is_some_and(|area| area.writing_mode() != self.writing_mode)
+        {
+            return Err(LayoutError::invalid_option(
+                OptionKind::PageFormat,
+                "the writing mode must match the parallel note edge",
+            ));
+        }
+        Ok(())
     }
 
     /// The selected grid, or `None` for continuous text.

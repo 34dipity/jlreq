@@ -3037,4 +3037,59 @@ private theorem parallel_alignment_witness :
     (if true then 12 + 8 = 15 + 5 else 12 = 15) :=
   parallel_alignment true 20 0 8 5 12 15 (by decide) (by decide)
 
+/-- Write a cell count instead of the product of count and size. -/
+def parallelCharacters (noteCell measure : Nat) : Nat :=
+  measure / noteCell
+
+/-- A successful grid measurement recovers its original count in a replay. -/
+theorem parallel_characters (limit cell count measure : Nat)
+    (recorded : parallelMeasure limit cell count = some measure) :
+    parallelCharacters cell measure = count := by
+  obtain ⟨positive,_,rfl,_⟩ := (parallel_measure limit cell count measure).mp recorded
+  exact Nat.mul_div_cancel_left count positive
+
+/-- A size of 328 units is 5.125 in caller units. -/
+private theorem parallel_characters_witness :
+    parallelCharacters 328 984 = 3 :=
+  parallel_characters 1000 328 3 984 (by decide)
+
+/-- Check the selected mode against the edge and restrict spread adjustment to vertical text. -/
+def parallelMode (expected vertical spread : Bool) : Bool :=
+  (vertical == expected) && (!spread || vertical)
+
+/-- The explicit mode can neither move an area to another axis nor allow a horizontal spread. -/
+theorem parallel_mode (expected vertical spread : Bool) :
+    parallelMode expected vertical spread = true ↔
+      vertical = expected ∧ (spread = false ∨ expected = true) := by
+  cases expected <;> cases vertical <;> cases spread <;> decide
+
+/-- A horizontal sidenote cannot request spread adjustment. -/
+private theorem parallel_mode_witness :
+    parallelMode false false true = true ↔
+      false = false ∧ (true = false ∨ false = true) :=
+  parallel_mode false false true
+
+/-- The writer keeps both gaps and leaves the default clearance absent. -/
+def savedParallelArea (cell measure line gap : Nat) (clearance : Option Nat) :
+    Nat × Nat × Nat × Nat × Option Nat :=
+  (cell,parallelCharacters cell measure,line,gap,clearance)
+
+/-- Reading the saved values preserves both dimensions and every explicit zero. -/
+theorem parallel_replay (limit cell count measure line gap : Nat) (clearance : Option Nat)
+    (recorded : parallelMeasure limit cell count = some measure) :
+    (let fields := savedParallelArea cell measure line gap clearance
+     parallelMeasure limit fields.1 fields.2.1 = some measure ∧
+       parallelSpacing fields.2.2.1 (some fields.2.2.2.1) = gap ∧
+       fields.2.2.1 = line ∧ fields.2.2.2.2 = clearance) := by
+  simp [savedParallelArea,parallel_characters limit cell count measure recorded,
+    parallelSpacing,recorded]
+
+/-- Zero distance is a choice distinct from default clearance. -/
+private theorem parallel_replay_witness :
+    (let fields := savedParallelArea 328 984 96 176 (some 0)
+     parallelMeasure 1000 fields.1 fields.2.1 = some 984 ∧
+       parallelSpacing fields.2.2.1 (some fields.2.2.2.1) = 176 ∧
+       fields.2.2.1 = 96 ∧ fields.2.2.2.2 = some 0) :=
+  parallel_replay 1000 328 3 984 96 176 (some 0) (by decide)
+
 end Jlreq.PageGrid

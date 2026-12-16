@@ -53,6 +53,7 @@
 //! construct ruby kind=mono base=0..6 annotation="ほんとう" runs=0..6:0..12
 //! ```
 
+mod parallel;
 mod shrink;
 
 pub use shrink::{DEFAULT_ATTEMPTS, Shrunk, shrink, shrink_within};
@@ -301,6 +302,9 @@ fn write_options(out: &mut String, options: &LayoutOptions) {
             crate::units::raw_inline_extent(format.grid.column_gap()),
         );
         write_line_minima(out, format);
+        if let Some(area) = format.parallel_area() {
+            parallel::write(out, area);
+        }
     } else {
         field_i32(out, OptionField::LineExtent, options.line_extent.raw());
     }
@@ -1222,6 +1226,13 @@ named!(OptionField {
     ColumnGap => "column-gap",
     OrphanLines => "orphan-minimum-lines",
     WidowLines => "widow-minimum-lines",
+    ParallelEdge => "parallel-edge",
+    ParallelCell => "parallel-cell",
+    ParallelCharacters => "parallel-characters",
+    ParallelLineGap => "parallel-line-gap",
+    ParallelNoteGap => "parallel-note-gap",
+    ParallelClearance => "parallel-clearance",
+    ParallelAdjustment => "parallel-adjustment",
     LineExtent => "line-extent",
     FontSize => "font-size",
     WritingMode => "writing-mode",
@@ -1657,7 +1668,8 @@ impl Reader {
         .map(|key| fields.get(key));
         let has_page = page.iter().any(Option::is_some)
             || fields.get(OptionField::OrphanLines).is_some()
-            || fields.get(OptionField::WidowLines).is_some();
+            || fields.get(OptionField::WidowLines).is_some()
+            || parallel::present(fields);
         if has_page && !self.document_format {
             return Err(unknown_field());
         }
@@ -1690,6 +1702,7 @@ impl Reader {
                     crate::units::block_extent(line_gap),
                     crate::units::inline_extent(non_negative_units(gap, OptionKind::ColumnGap)?),
                 )?;
+        let grid = parallel::read(fields, grid)?;
         let minimum = |key| {
             fields
                 .get(key)
@@ -1725,7 +1738,14 @@ impl Reader {
                 | OptionField::Columns
                 | OptionField::ColumnGap
                 | OptionField::OrphanLines
-                | OptionField::WidowLines => {},
+                | OptionField::WidowLines
+                | OptionField::ParallelEdge
+                | OptionField::ParallelCell
+                | OptionField::ParallelCharacters
+                | OptionField::ParallelLineGap
+                | OptionField::ParallelNoteGap
+                | OptionField::ParallelClearance
+                | OptionField::ParallelAdjustment => {},
                 OptionField::TabWidth => options.tab_width = number(&field.value)?,
                 OptionField::FirstLineIndent => {
                     options.first_line_indent =
@@ -1741,6 +1761,7 @@ impl Reader {
                 OptionField::Language => field.value.clone_into(&mut options.language),
             }
         }
+        options.check_parallel_area()?;
         self.options.set(
             options,
             malformed("a bundle states its options more than once"),

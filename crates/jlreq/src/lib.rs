@@ -37,7 +37,8 @@ pub use jlreq_core as core;
 pub use jlreq_core::style;
 pub use jlreq_core::{
     BlockExtent, BlockHeading, HeadingStart, IllustrationPosition, IllustrationSide, InlineExtent,
-    InlineHeading, LabelPosition, SpanningHeading, Style, StyleBuilder, StyleError, TrimSide,
+    InlineHeading, LabelPosition, ParallelNoteEdge, SpanningHeading, Style, StyleBuilder,
+    StyleError, TrimSide,
 };
 
 mod document;
@@ -75,7 +76,7 @@ pub use options::{
 };
 pub use pages::{
     Endnote, FootnoteFragment, NoteFragment, Page, PageColumn, PageFormat, PageLabel, PageLabels,
-    Spread,
+    ParallelNoteArea, Spread,
 };
 pub use result::{
     Affinity, AnnotationSource, Diagnostic, DiagnosticSeverity, GlyphPlacement, GlyphTransform,

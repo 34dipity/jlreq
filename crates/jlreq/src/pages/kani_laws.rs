@@ -141,6 +141,55 @@ fn page_exceptions_affect_only_the_chosen_leaves() {
 }
 
 #[kani::proof]
+fn parallel_area_replay_preserves_cells_and_edges() {
+    use crate::{ParallelNoteArea, ParallelNoteEdge};
+    let first: bool = kani::any();
+    let vertical: bool = kani::any();
+    let count: u16 = kani::any();
+    kani::assume(count > 0);
+    let edge = match (vertical, first) {
+        (true, true) => ParallelNoteEdge::Head,
+        (true, false) => ParallelNoteEdge::Foot,
+        (false, true) => ParallelNoteEdge::ForeEdge,
+        (false, false) => ParallelNoteEdge::Right,
+    };
+    let cell = crate::units::to_f32(328);
+    let area = ParallelNoteArea::try_new(edge, cell, i32::from(count)).expect("positive cell");
+    let area = if vertical {
+        area.by_spread().expect("vertical")
+    } else {
+        area
+    };
+    let em = super::Positive26_6::from_raw(512).expect("body cell");
+    let base = super::PageFormat::from_cell(em, 2, 1, 1).expect("page grid");
+    let grid = base.with_parallel_area(area).expect("room for all cells");
+    let restored = grid.parallel_area().expect("reserved area");
+    kani::assert(
+        restored.characters_per_line() == i32::from(count),
+        "jlreq-law-assertion:whole-cells",
+    );
+    kani::assert(
+        restored.edge() == edge
+            && restored.core.uses_spread() == vertical
+            && restored.core.cell() == 328,
+        "jlreq-law-assertion:replay-area",
+    );
+    kani::assert(
+        restored.writing_mode().core() == restored.core.writing_mode()
+            && grid.measure == base.measure,
+        "jlreq-law-assertion:mode-and-measure",
+    );
+    kani::cover!(vertical && first, "jlreq-law-branch:head");
+    kani::cover!(vertical && !first, "jlreq-law-branch:foot");
+    kani::cover!(
+        !vertical && first && count == u16::MAX,
+        "jlreq-law-branch:fore"
+    );
+    kani::cover!(!vertical && !first && count == 1, "jlreq-law-branch:right");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn page_minima_preserve_order_and_dimensions() {
     use std::num::NonZeroU16;
     let first: NonZeroU16 = kani::any();

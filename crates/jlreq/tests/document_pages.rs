@@ -28,6 +28,24 @@ fn fonts() -> Result<FontLibrary, FixtureError> {
     Ok(fonts)
 }
 
+fn check_saved_area(saved: &str, name: &str, mode: WritingMode) -> Result<(), FixtureError> {
+    ensure!(saved.contains(&format!("parallel-edge={name} ")));
+    for field in [
+        "parallel-cell=328",
+        "parallel-characters=3",
+        "parallel-line-gap=96",
+        "parallel-note-gap=176",
+        "parallel-clearance=80",
+    ] {
+        ensure!(saved.contains(field));
+    }
+    ensure_eq!(
+        saved.contains("parallel-adjustment=spread"),
+        mode == WritingMode::VerticalRl
+    );
+    Ok(())
+}
+
 #[test]
 fn parallel_area_replay_preserves_fractional_cells_and_the_chosen_edge() -> Result<(), FixtureError>
 {
@@ -76,20 +94,7 @@ fn parallel_area_replay_preserves_fractional_cells_and_the_chosen_edge() -> Resu
             .collect::<Vec<_>>();
         ensure_eq!(points, [first, second]);
         let saved = jlreq::replay::write(&document, &options, &fonts);
-        ensure!(saved.contains(&format!("parallel-edge={name} ")));
-        for field in [
-            "parallel-cell=328",
-            "parallel-characters=3",
-            "parallel-line-gap=96",
-            "parallel-note-gap=176",
-            "parallel-clearance=80",
-        ] {
-            ensure!(saved.contains(field));
-        }
-        ensure_eq!(
-            saved.contains("parallel-adjustment=spread"),
-            mode == VerticalRl
-        );
+        check_saved_area(&saved, name, mode)?;
         let bundle = jlreq::replay::read(&saved)?;
         ensure_eq!(bundle.options(), &options);
         ensure_eq!(bundle.replay(&fonts)?, layout);
@@ -142,7 +147,7 @@ fn parallel_area_replay_requires_a_complete_compatible_page_grid() {
     let prefix = format!("jlreq.replay/2\ntext \"あ\"\noption font-size=512 {page}");
     let side = "parallel-edge=right parallel-cell=320 parallel-characters=3";
     let valid = format!("{prefix} {side}\n");
-    assert!(jlreq::replay::read(&valid).is_ok());
+    jlreq::replay::read(&valid).expect("complete horizontal grid");
     for bad in [
         valid.replace(page, "line-extent=1024"),
         valid.replace("replay/2", "replay/1"),

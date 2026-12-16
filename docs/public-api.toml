@@ -72,6 +72,8 @@ items = [
   "PageLabel",
   "PageLabels",
   "ParagraphStyle",
+  "ParallelNoteArea",
+  "ParallelNoteEdge",
   "PlacedIllustration",
   "Point",
   "Rect",

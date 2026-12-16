@@ -630,6 +630,7 @@ pub(super) fn validate_call(
     if fonts.is_empty() {
         return Err(LayoutError::NoFonts);
     }
+    options.check_parallel_area()?;
     let input_limit = options.limits.input_bytes;
     let mut bytes = document.text.len();
     if let Some(copy) = document.page_labels() {

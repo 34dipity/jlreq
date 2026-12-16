@@ -36,6 +36,19 @@ pub enum ParallelNoteEdge {
     ForeEdge,
 }
 
+impl ParallelNoteEdge {
+    /// Stable name in a measured document or replay record.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Head => "head",
+            Self::Foot => "foot",
+            Self::Right => "right",
+            Self::ForeEdge => "fore-edge",
+        }
+    }
+}
+
 /// A band of parallel notes sharing the block extent of the main text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ParallelNoteArea {
@@ -170,6 +183,12 @@ impl ParallelNoteArea {
     #[must_use]
     pub const fn note_gap(self) -> BlockExtent {
         self.note_gap
+    }
+
+    /// Explicit clearance from the main text, or `None` for two body ems.
+    #[must_use]
+    pub const fn clearance(self) -> Option<InlineExtent> {
+        self.clearance
     }
 
     /// Combined measure and clearance for notes smaller than the body cell.

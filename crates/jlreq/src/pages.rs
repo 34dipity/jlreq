@@ -12,6 +12,10 @@ use crate::units::{
 };
 use crate::{LayoutError, OptionKind, Rect, WritingMode};
 
+mod parallel;
+
+pub use parallel::ParallelNoteArea;
+
 #[cfg(kani)]
 mod kani_laws;
 
