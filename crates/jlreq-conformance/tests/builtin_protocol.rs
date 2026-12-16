@@ -22,8 +22,9 @@ use serde_json::{Value, json};
 
 fn temporary_suite(label: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
-        "jlreq-conformance-{label}-{}.ndjson",
-        std::process::id()
+        "jlreq-conformance-{label}-{}-{:?}.ndjson",
+        std::process::id(),
+        std::thread::current().id()
     ))
 }
 
@@ -2903,25 +2904,36 @@ fn annotated_paragraph(kind: &str, annotation: &Value) -> Value {
     })
 }
 
-fn annotation_inputs(text: &Value) -> [Value; 2] {
-    let document = json!({"writing_mode":"horizontal-tb","line_extent":32,"blocks":[measured_block("p",text)]});
+fn paragraph_inputs(text: &Value) -> io::Result<[Value; 2]> {
+    let mut legacy = parse_json(&utf8(&empty_request(b"ok")))?;
     let mut paragraph = text.clone();
-    paragraph["line_extent"] = json!(32);
-    let mut line = document_message("p", "request", &paragraph);
-    line["protocol"] = json!("jlreq.conformance/1");
-    [line, document_message("p", "request", &document)]
+    paragraph
+        .as_object_mut()
+        .ok_or_else(|| io::Error::other("missing text object"))?
+        .insert("line_extent".into(), json!(32));
+    legacy
+        .as_object_mut()
+        .ok_or_else(|| io::Error::other("missing envelope"))?
+        .insert("request".into(), paragraph);
+    let document = json!({"writing_mode":"horizontal-tb","line_extent":32,"blocks":[measured_block("p",text)]});
+    Ok([legacy, document_message("p", "request", &document)])
 }
 
 #[test]
-fn wire_document_accepts_empty_mark_and_script_annotations() -> io::Result<()> {
+fn wire_document_accepts_empty_mark_and_script_annotations() {
     let mark = json!({"source":"","size":{"inline":4,"block":4},"frame":"full-em","clusters":[]});
     for kind in ["reference-mark", "script"] {
         let text = annotated_paragraph(kind, &mark);
-        for (index, request) in annotation_inputs(&text).iter().enumerate() {
-            let output = document_exchange("empty-annotation", format!("{request}\n").as_bytes())?;
+        for (index, request) in paragraph_inputs(&text)
+            .expect("valid envelopes")
+            .iter()
+            .enumerate()
+        {
+            let output = document_exchange("empty-annotation", format!("{request}\n").as_bytes())
+                .expect("matching responses");
             assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
             assert!(output.stderr.is_empty());
-            let answer = parse_json(&utf8(&output.stdout))?;
+            let answer = parse_json(&utf8(&output.stdout)).expect("one line of output");
             let row = &answer["response"]["lines"][0];
             let line = if index == 0 { row } else { &row["line"] };
             assert_eq!(line["range"], json!([0, 3]));
@@ -2929,7 +2941,6 @@ fn wire_document_accepts_empty_mark_and_script_annotations() -> io::Result<()> {
             assert_eq!(line["clusters"][0]["advance"], 8);
         }
     }
-    Ok(())
 }
 
 #[test]
@@ -2953,7 +2964,7 @@ fn wire_document_checks_annotation_measurements_before_key_membership() -> io::R
         ] {
             let mut text = annotated(value);
             text["alignment"] = Value::Null;
-            for request in annotation_inputs(&text) {
+            for request in paragraph_inputs(&text)? {
                 check_record_failure("annotation-fields", &request.to_string(), reason)?;
             }
         }
@@ -3019,18 +3030,7 @@ fn wire_document_checks_paragraph_settings_before_builder_constraints() -> io::R
 fn check_input_error(text: &Value, reason: &str) -> io::Result<()> {
     let first = empty_request(b"ok");
     let before = document_exchange("constraint-prefix", &first)?;
-    let mut legacy = parse_json(&utf8(&first))?;
-    let mut paragraph = text.clone();
-    paragraph
-        .as_object_mut()
-        .ok_or_else(|| io::Error::other("missing text object"))?
-        .insert("line_extent".into(), json!(32));
-    legacy
-        .as_object_mut()
-        .ok_or_else(|| io::Error::other("missing envelope"))?
-        .insert("request".into(), paragraph);
-    let document = json!({"writing_mode":"horizontal-tb","line_extent":32,"blocks":[measured_block("p",text)]});
-    for message in [legacy, document_message("p", "request", &document)] {
+    for message in paragraph_inputs(text)? {
         let input = [&first[..], format!("{message}\n").as_bytes(), &first].concat();
         let output = document_exchange("paragraph-constraints", &input)?;
         if before.status.code() != Some(0)

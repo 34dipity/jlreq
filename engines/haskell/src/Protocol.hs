@@ -2205,7 +2205,6 @@ validateRequest request = do
     mandatoryEdges = 0 : sort [breakOffset b | b <- requestBreaks request, breakKind b == Mandatory, breakOffset b > 0]
     mandatorySpans = zip mandatoryEdges (drop 1 mandatoryEdges ++ [sum (map utf8Width (Text.unpack (shapedSource text)))])
     within allowed (Range start end) = ensure (start < end && start `elem` allowed && end `elem` allowed) "Range must have nonempty shaped-cluster coverage."
-    annotation value = validateShaped value >> ensure (not (null (shapedClusters value))) "Annotation must not be empty."
     uncrossed (Range a b, Range c d) = not ((a < c && c < b && b < d) || (c < a && a < d && d < b))
     covers (Range start end) ranges = and (zipWith (\previous r -> previous == rangeStart r) (start : map rangeEnd ranges) ranges) && case reverse ranges of
       [] -> start == end
@@ -2220,7 +2219,7 @@ validateRequest request = do
       ensure (rangeStart r `elem` edges && rangeEnd r `elem` edges) "input.construct-splits-cluster: construct endpoints must be shaped-cluster boundaries"
       case value of
         Ruby _ kind ruby runs -> do
-          annotation ruby
+          validateShaped ruby
           ensure (not (null runs)) "Ruby requires runs."
           mapM_ (\run -> within (filter (\edge -> rangeStart r <= edge && edge <= rangeEnd r) edges) (rubyBase run) >> within (boundaries ruby) (rubyAnnotation run)) runs
           ensure (covers r (map rubyBase runs) && covers (Range 0 (sum (map utf8Width (Text.unpack (shapedSource ruby))))) (map rubyAnnotation runs)) "Ruby runs must cover base and annotation in order."
@@ -2228,8 +2227,8 @@ validateRequest request = do
             Group -> ensure (length runs == 1) "Group ruby requires one run."
             Mono -> ensure (all (\run -> rubyBase run `elem` map clusterRange (shapedClusters text)) runs) "Mono ruby requires one base cluster per run."
             Jukugo -> pure ()
-        Script _ mark _ -> annotation mark
-        ReferenceMark _ mark -> annotation mark
+        Script _ mark _ -> validateShaped mark
+        ReferenceMark _ mark -> validateShaped mark
         _ -> pure ()
 
 encodeResponse :: String -> Response -> String

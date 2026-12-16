@@ -24,7 +24,7 @@ let check_indivisible (text : Model.shaped_text) (cluster : Model.cluster) : uni
     if Model.cluster_frame text cluster <> Model.Proportional then
       fail "input.cluster-covers-multiple-keys: a non-proportional shaped cluster may cover only one Appendix A key"
 
-let check (text : Model.shaped_text) : unit =
+let check_measurements (text : Model.shaped_text) : unit =
   ignore (Utf8.length text.Model.source);
   check_size "the text" text.Model.size;
   let length = String.length text.Model.source in
@@ -52,8 +52,11 @@ let check (text : Model.shaped_text) : unit =
       (match cluster.Model.size_override with
       | Some size -> check_size (Printf.sprintf "cluster %d" ordinal) size
       | None -> ());
-      check_indivisible text cluster;
       cursor := cluster.Model.last)
     text.Model.clusters;
   if !cursor <> length then
     fail "the clusters cover %d of the source's %d bytes" !cursor length
+
+let check (text : Model.shaped_text) : unit =
+  check_measurements text;
+  Array.iter (check_indivisible text) text.Model.clusters

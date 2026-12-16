@@ -475,7 +475,7 @@ let shaped_text_of_json (what : string) (value : Json.t) ~(extra : string list) 
         Array.of_list (List.map cluster_of_json (array_field what value "clusters"));
     }
   in
-  Normalize.check text;
+  Normalize.check_measurements text;
   text
 
 let ruby_kind_of_string = function

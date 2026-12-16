@@ -10577,4 +10577,78 @@ private theorem rejected_run_slices :
     rubySlice .spec ['𠮟'] 0 4 (.array [.number 0,.number 3]) = false := by
   decide +kernel
 
+/-- Mark, script and ruby annotations use measured text without paragraph settings. -/
+def annotationFields (reader : SavedReader) (annotation : JsonDatum) : Bool :=
+  closedInput ["source","size","frame","clusters"] annotation &&
+    (ruleString (noteField "source" annotation)).isSome &&
+    savedSize reader (noteField "size" annotation) &&
+    savedFrame reader (noteField "frame" annotation) &&
+    inputClusters reader (inputChars annotation) (noteField "clusters" annotation)
+
+/-- A bounded annotation gets the same field check before the paragraph tests key membership. -/
+theorem annotation_fields (reader : SavedReader) (annotation : JsonDatum)
+    (valid : wireDomain annotation = true) :
+    annotationFields reader annotation = annotationFields .spec annotation := by
+  unfold annotationFields
+  rw [same_size reader,same_frame reader,input_clusters reader _ _ (input_budget _ valid)]
+
+/-- A zero-length mark still records the size and frame of its font. -/
+def emptyAnnotation : JsonDatum :=
+  .object [("source".toList,.text []),("size".toList,.object [("inline".toList,.number 4),
+      ("block".toList,.number 4)]),("frame".toList,.text "full-em".toList),("clusters".toList,.array [])]
+
+/-- The empty source has a finite budget and its object has distinct keys. -/
+private theorem empty_annotation_domain : wireDomain emptyAnnotation = true := by
+  simp [emptyAnnotation,wireDomain,boundedDatum,uniqueKeys,integerValues,keyCount] <;> decide +kernel
+
+/-- Empty measurements have the same interpretation in the Haskell reader. -/
+private theorem annotation_fields_witness :
+    annotationFields .haskell emptyAnnotation = annotationFields .spec emptyAnnotation :=
+  annotation_fields .haskell _ empty_annotation_domain
+
+/-- An empty annotation is admissible for a mark or a script, independently of ruby associations. -/
+theorem annotation_empty (reader : SavedReader) : annotationFields reader emptyAnnotation = true := by
+  rw [annotation_fields reader _ empty_annotation_domain]
+  decide +kernel
+
+/-- Check the empty measurement in the Haskell reader. -/
+private theorem annotation_empty_witness : annotationFields .haskell emptyAnnotation = true :=
+  annotation_empty .haskell
+
+/-- Every measured array is empty exactly when the source has zero bytes. -/
+private theorem clusters_empty (reader : SavedReader) (chars : List Char) (value : JsonDatum)
+    (valid : inputClusters reader chars value = true) :
+    (String.ofList chars).utf8ByteSize = 0 ↔ value = .array [] := by
+  cases value <;> try contradiction
+  rename_i items
+  simp only [inputClusters,source_coverage reader,Bool.and_eq_true] at valid
+  have parts := cluster_partition _ _ _ _ valid.1
+  cases items with
+  | nil =>
+    have zero := parts.1
+    simp only [List.map_nil,List.sum_nil,Nat.zero_add] at zero
+    exact ⟨fun _ => rfl,fun _ => zero.symm⟩
+  | cons head tail =>
+    have positive := of_decide_eq_true (List.all_eq_true.mp parts.2 _ (List.mem_map_of_mem (List.mem_cons_self ..)))
+    constructor
+    · intro zero
+      omega
+    · intro h
+      cases h
+
+/-- The original cluster value is retained through the field checks. -/
+def annotationClusters (annotation : JsonDatum) : JsonDatum :=
+  noteField "clusters" annotation
+
+/-- Structural validation already excludes missing or extra measurements for empty annotations. -/
+theorem annotation_coverage (reader : SavedReader) (annotation : JsonDatum)
+    (valid : annotationFields reader annotation = true) :
+    (String.ofList (inputChars annotation)).utf8ByteSize = 0 ↔ annotationClusters annotation = .array [] := by
+  exact clusters_empty reader _ _ (Bool.and_eq_true _ _ |>.mp valid).2
+
+/-- A mark with no source bytes has exactly the empty cluster list. -/
+private theorem annotation_coverage_witness :
+    (String.ofList (inputChars emptyAnnotation)).utf8ByteSize = 0 ↔ annotationClusters emptyAnnotation = .array [] :=
+  annotation_coverage .racket _ (annotation_empty .racket)
+
 end Jlreq.Wire

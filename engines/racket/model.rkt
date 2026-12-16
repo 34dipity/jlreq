@@ -783,6 +783,20 @@
   (paragraph source size frame clusters line-extent breaks constructs stops indent alignment widow
              writing-mode style))
 
+(: validate-annotation-keys (-> construct Void))
+(define (validate-annotation-keys item)
+  (define payload (construct-payload item))
+  (define annotation
+    (cond
+      [(ruby-payload? payload) (ruby-payload-annotation payload)]
+      [(annotation-payload? payload) (annotation-payload-annotation payload)]
+      [else #f]))
+  (when annotation
+    (validate-clusters "the annotation"
+                       (shaped-value-source annotation)
+                       (shaped-value-frame annotation)
+                       (shaped-value-clusters annotation))))
+
 (: validate-paragraph (-> paragraph paragraph))
 (define (validate-paragraph para)
   (when (or (< (paragraph-first-line-indent para) 0)
@@ -792,6 +806,7 @@
                      (paragraph-source para)
                      (paragraph-frame para)
                      (paragraph-clusters para))
+  (for-each validate-annotation-keys (paragraph-constructs para))
   (validate-construct-shapes para)
   (validate-nesting para)
   (validate-break-boundaries para)
@@ -887,13 +902,7 @@
   (define source (string->bytes/utf-8 (want-string (format "~a source" what) (field-or-fail object 'source what))))
   (define size (parse-size (format "~a size" what) (field-or-fail object 'size what)))
   (define frame (want-enum (format "~a frame" what) (field-or-fail object 'frame what) frames))
-  (define clusters : (Vectorof cluster)
-    (for/vector : (Vectorof cluster)
-      ([one : Json (in-list (want-array (format "~a clusters" what)
-                                        (field-or-fail object 'clusters what)))]
-       [index : Natural (in-naturals)])
-      (parse-cluster index one (bytes-length source))))
-  (validate-clusters what source frame clusters)
+  (define clusters (measured-clusters object source))
   (shaped-value source size frame clusters))
 
 (: validate-ruby (-> paragraph construct Void))

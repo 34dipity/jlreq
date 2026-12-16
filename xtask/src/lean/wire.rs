@@ -98,6 +98,9 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn request_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("annotation_fields", "validate_annotation"),
+        ("annotation_empty", "validate_annotation"),
+        ("annotation_coverage", "validate_annotation"),
         ("span_boundary", "validate_ruby_slice"),
         ("ruby_interval", "validate_ruby_slice"),
         ("ruby_slice", "validate_ruby_slice"),
@@ -4216,7 +4219,22 @@ def rubyRunArray (reader : SavedReader) (source annotation : List Char) (lo hi :
   | .array items => items.all (rubyRunFields reader source annotation lo hi)
   | _ => false"#;
 
+const ANNOTATION_FIELDS: &str = r#"def annotationFields (reader : SavedReader) (annotation : JsonDatum) : Bool :=
+  closedInput ["source","size","frame","clusters"] annotation &&
+    (ruleString (noteField "source" annotation)).isSome &&
+    savedSize reader (noteField "size" annotation) &&
+    savedFrame reader (noteField "frame" annotation) &&
+    inputClusters reader (inputChars annotation) (noteField "clusters" annotation)
+
+def annotationClusters (annotation : JsonDatum) : JsonDatum :=
+  noteField "clusters" annotation
+
+def emptyAnnotation : JsonDatum :=
+  .object [("source".toList,.text []),("size".toList,.object [("inline".toList,.number 4),
+      ("block".toList,.number 4)]),("frame".toList,.text "full-em".toList),("clusters".toList,.array [])]"#;
+
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
+    model.check(ANNOTATION_FIELDS)?;
     for (end, test) in [(">=", "≥"), (">", ">")] {
         let settings = SETTINGS.replace("SAFETY", end);
         for (start, inside) in [("<", "≤"), ("<=", "<")] {
