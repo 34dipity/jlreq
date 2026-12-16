@@ -31,6 +31,7 @@ const HEADING_ADMISSION: &str = "proofs/lean/Jlreq/Wire/HeadingAdmission.lean";
 const NOTE_ADMISSION: &str = "proofs/lean/Jlreq/Wire/NoteAdmission.lean";
 const NOTE_ORDER: &str = "proofs/lean/Jlreq/Wire/NoteOrder.lean";
 const NOTE_OVERFLOW: &str = "proofs/lean/Jlreq/Wire/NoteOverflow.lean";
+const TABLE_ADMISSION: &str = "proofs/lean/Jlreq/Wire/TableAdmission.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -177,6 +178,29 @@ const fn note_bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn pagination_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("reserve_lines", "reserve"),
+        ("take_rows", "data_rows"),
+        ("table_cells", "covering_cells"),
+        ("reserve_groups", "reserve"),
+        ("first_fragment", "fragment"),
+        ("table_input", "table_input"),
+        ("table_inputs", "table_input"),
+        ("table_target", "check_table"),
+        ("located_tables", "check_tables"),
+        ("table_rejected", "check_table"),
+        ("table_fits", "check_table"),
+        ("table_order", "with_table"),
+        ("failed_registration", "check_tables"),
+        ("registration_lookup", "check_tables"),
+        ("failed_table", "check_tables"),
+        ("first_failed_table", "check_tables"),
+        ("tables_clear", "check_tables"),
+        ("table_problem", "page_failure"),
+        ("table_answer", "paginate"),
+        ("table_domain", "paginate"),
+        ("table_calls", "run_stream"),
+        ("table_run", "run_stream"),
+        ("table_pairs", "run_stream"),
         ("heading_grid", "paginate"),
         ("span_fits_grid", "measure"),
         ("span_last_start", "last_start"),
@@ -9929,6 +9953,140 @@ fn note_overflow(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, NOTE_OVERFLOW, "Wire")?.check(NOTE_OVERFLOW_CHECKS)
 }
 
+const TABLE_ADMISSION_CHECKS: &str = r#"def reserveLines (room : Nat) : List Nat → Option Nat
+  | [] => some room
+  | line :: rest => if line > room then none else reserveLines (room - line) rest
+
+def takeRows (free : Nat) : List Nat → Nat × Nat
+  | [] => (0,free)
+  | row :: rest =>
+    if row > free then (0,free)
+    else
+      let later := takeRows (free - row) rest
+      (later.1 + 1,later.2)
+
+def tableCells (used em gap : Nat) : Nat :=
+  (used + gap - 1) / (em + gap) + 1
+
+def tableStart (room : Nat) (table : PreparedTable) : Option (Nat × Nat) := do
+  let free ← reserveLines room [table.caption,table.header]
+  let result := takeRows free table.rows
+  guard (0 < result.1)
+  return (result.1,room - result.2)
+
+def tableInput (table : PreparedTable) : Prop :=
+  0 < table.inline ∧ table.inline ≤ 2147483647 ∧ table.rows ≠ [] ∧
+  table.rows.all (fun n => decide (0 < n ∧ n ≤ 2147483647)) = true
+
+def measuredTable : PreparedTable :=
+  ⟨⟨"t","p",0⟩,8,6,5,[9,7],some 0,true,true⟩
+
+def tableOnTitle (blocks : List PreparedBlock) (table : PreparedTable) : Bool :=
+  blocks.any fun block =>
+    block.id == table.mark.target && match block.role with
+      | .body => false
+      | _ => true
+
+def locatedTable (blocks : List PreparedBlock) (table : PreparedTable) : Prop :=
+  tableInput table ∧ markPair table.mark ∈ bodyIndex blocks ∧ tableOnTitle blocks table = false
+
+def tableRequest : JsonDatum := .object [("tables".toList,.array [anchoredTable])]
+
+def tableRejected (reader : SavedReader) (blocks : List PreparedBlock)
+    (measure room : Nat) (table : PreparedTable) : Bool :=
+  let title := tableOnTitle blocks table
+  let wide := decide (table.inline > measure)
+  let deep := table.rows.any (fun depth => decide (depth > room))
+  let excess := fun row => decide (table.caption + table.header + row > room)
+  match reader with
+  | .rust =>
+    let valid := decide (0 < table.inline) && decide (table.inline ≤ measure) &&
+      !table.rows.isEmpty && table.rows.all (fun d => decide (0 < d))
+    decide (markPair table.mark ∉ bodyIndex blocks) || title || !valid || deep || !(tableStart room table).isSome
+  | .haskell => title || wide || deep || excess (table.rows.take 1).sum
+  | .ocaml => title || wide || deep || match table.rows with
+    | [] => true
+    | first :: _ => excess first
+  | .racket => title || wide || deep || table.rows.isEmpty || excess (table.rows.headD 0)
+  | .spec => wide || deep || table.rows.isEmpty || excess (table.rows.headD 0)
+
+def tableFits (measure room : Nat) (table : PreparedTable) : Prop :=
+  table.inline ≤ measure ∧ table.rows.all (fun row => decide (row ≤ room)) = true ∧
+    ∃ first rest, table.rows = first :: rest ∧ table.caption + table.header + first ≤ room
+
+def tablePosition (ids : List String) (entry : TableEntry) : Nat × Nat :=
+  (ids.idxOf entry.1.mark.target,entry.1.mark.byte)
+
+def tableBefore (ids : List String) (earlier later : TableEntry) : Bool :=
+  let slot := tablePosition ids earlier
+  let key := tablePosition ids later
+  decide (slot.1 < key.1 ∨ slot.1 = key.1 ∧ slot.2 ≤ key.2)
+
+def insertTable (ids : List String) (entry : TableEntry) : List TableEntry → List TableEntry
+  | [] => [entry]
+  | head :: tail =>
+    if tableBefore ids head entry then head :: insertTable ids entry tail
+    else entry :: head :: tail
+
+def tablePlan (ids : List String) (tables : List PreparedTable) : List TableEntry :=
+  tables.zipIdx.foldl (fun plan entry => insertTable ids entry plan) []
+
+def reversedTables : List PreparedTable :=
+  [{measuredTable with mark := ⟨"x","p",3⟩,inline := 12},measuredTable,
+    {measuredTable with mark := ⟨"y","p",0⟩}]
+
+def failedRegistration (rejected : PreparedTable → Bool) (plan : List TableEntry) : Option Nat :=
+  let bad := plan.filter fun entry => rejected entry.1
+  (bad.map Prod.snd).min?
+
+def failedTable (reader : SavedReader) (blocks : List PreparedBlock) (measure room : Nat)
+    (tables : List PreparedTable) : Option PreparedTable :=
+  let rejected := tableRejected reader blocks measure room
+  match reader with
+  | .rust => (failedRegistration rejected (tablePlan (blocks.map (·.id)) tables)).bind (fun i => tables[i]?)
+  | .haskell => (tables.filter rejected).head?
+  | _ => tables.find? rejected
+
+def tableCode : String := "layout.table-does-not-fit"
+
+def tableProblem (reader : SavedReader) (table : PreparedTable) : String × ParagraphFailure :=
+  match reader with
+  | .rust => (table.mark.id,"layout.table-does-not-fit",0,0)
+  | .haskell => (table.mark.id,tableCode,(0,0))
+  | .ocaml | .racket | .spec => (table.mark.id,tableCode,0,0)
+
+def tableAnswer (reader : SavedReader) (next : OrderedContent) : OrderedContent :=
+  fun areas reports route points assets styles line id input =>
+    let proceed := fun (_ : Unit) => next areas reports route points assets styles line id input
+    match route,input with
+    | .paginated size _,.document body frame blocks =>
+      let depth := columnRoom reader body frame.vertical size
+      match failedTable reader blocks frame.measure depth assets.tables with
+      | some table =>
+        let problem := tableProblem reader table
+        .inr (documentFailure reader id problem.1 problem.2)
+      | none => proceed ()
+    | _,_ => proceed ()
+
+def tablePage : JsonDatum :=
+  .object [("writing_mode".toList,.text "vertical-rl".toList),("page".toList,noteField "page" noteDocument),
+    ("blocks".toList,.array [notedBlock]),("tables".toList,.array [anchoredTable])]
+
+def tableMessages : List UInt8 :=
+  (compactJson .spec (.object [
+    ("id".toList,.text ['n']),("protocol".toList,.text "jlreq.conformance/2".toList),
+    ("spec".toList,.text "jlreq-2020-08-11+unicode-17.0.0".toList),
+    ("request".toList,tablePage)])).toUTF8.data.toList ++ [10]
+
+def tableRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement)
+    (pages : OrderedContent) : List (List UInt8) → Transcript :=
+  overflowRun reader rows width ideograph prepare place (tableAnswer reader pages)"#;
+
+fn table_admission(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, TABLE_ADMISSION, "Wire")?.check(TABLE_ADMISSION_CHECKS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -9976,7 +10134,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     heading_admission(tree)?;
     note_admission(tree)?;
     note_order(tree)?;
-    note_overflow(tree)
+    note_overflow(tree)?;
+    table_admission(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

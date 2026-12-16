@@ -10053,6 +10053,282 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.reserve_lines"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(lines : List Nat) (room : Nat) : reserveLines room lines = if lines.sum ≤ room then some (room - lines.sum) else none"
+type = "∀ (lines : List.{0} Nat) (room : Nat), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.reserveLines room lines) (@ite.{1} (Option.{0} Nat) (@LE.le.{0} Nat instLENat (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) lines) room) (Nat.decLe (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) lines) room) (@Option.some.{0} Nat (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) room (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) lines))) (@Option.none.{0} Nat))"
+model = "Jlreq.Wire.reserveLines"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reserve_lines_witness"
+rust = "reserve"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.take_rows"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(rows : List Nat) (free : Nat) : (0 < (takeRows free rows).1 ↔ ∃ first rest, rows = first :: rest ∧ first ≤ free) ∧ (takeRows free rows).1 ≤ rows.length ∧ (rows.take (takeRows free rows).1).sum + (takeRows free rows).2 = free ∧ (rows.drop (takeRows free rows).1).head?.all (fun row => decide ((takeRows free rows).2 < row)) = true"
+type = "∀ (rows : List.{0} Nat) (free : Nat), And (Iff (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.takeRows free rows))) (@Exists.{1} Nat fun (first : Nat) => @Exists.{1} (List.{0} Nat) fun (rest : List.{0} Nat) => And (@Eq.{1} (List.{0} Nat) rows (@List.cons.{0} Nat first rest)) (@LE.le.{0} Nat instLENat first free))) (And (@LE.le.{0} Nat instLENat (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.takeRows free rows)) (@List.length.{0} Nat rows)) (And (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (@List.take.{0} Nat (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.takeRows free rows)) rows)) (@Prod.snd.{0, 0} Nat Nat (Jlreq.Wire.takeRows free rows))) free) (@Eq.{1} Bool (@Option.all.{0} Nat (fun (row : Nat) => @Decidable.decide (@LT.lt.{0} Nat instLTNat (@Prod.snd.{0, 0} Nat Nat (Jlreq.Wire.takeRows free rows)) row) (Nat.decLt (@Prod.snd.{0, 0} Nat Nat (Jlreq.Wire.takeRows free rows)) row)) (@List.head?.{0} Nat (@List.drop.{0} Nat (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.takeRows free rows)) rows))) Bool.true)))"
+model = "Jlreq.Wire.takeRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.take_rows_witness"
+rust = "data_rows"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_cells"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(used em gap : Nat) (positive : 0 < used) (valid : 0 < em) (bounded : used ≤ 2147483647) : 0 < tableCells used em gap ∧ tableCells used em gap ≤ used ∧ tableCells used em gap ≤ 2147483647"
+type = "∀ (used em gap : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) used) (valid : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) em) (bounded : @LE.le.{0} Nat instLENat used (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))), And (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (Jlreq.Wire.tableCells used em gap)) (And (@LE.le.{0} Nat instLENat (Jlreq.Wire.tableCells used em gap) used) (@LE.le.{0} Nat instLENat (Jlreq.Wire.tableCells used em gap) (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))))"
+model = "Jlreq.Wire.tableCells"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_cells_witness"
+rust = "covering_cells"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reserve_groups"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(room : Nat) (caption header : List Nat) : reserveLines room (caption ++ header) = reserveLines room [caption.sum,header.sum]"
+type = "∀ (room : Nat) (caption header : List.{0} Nat), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.reserveLines room (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) caption header)) (Jlreq.Wire.reserveLines room (@List.cons.{0} Nat (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) caption) (@List.cons.{0} Nat (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) header) (@List.nil.{0} Nat))))"
+model = "Jlreq.Wire.reserveLines"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reserve_groups_witness"
+rust = "reserve"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.first_fragment"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(room : Nat) (table : PreparedTable) : (tableStart room table).isSome = true ↔ ∃ first rest, table.rows = first :: rest ∧ table.caption + table.header + first ≤ room"
+type = "∀ (room : Nat) (table : Jlreq.Wire.PreparedTable), Iff (@Eq.{1} Bool (@Option.isSome.{0} (Prod.{0, 0} Nat Nat) (Jlreq.Wire.tableStart room table)) Bool.true) (@Exists.{1} Nat fun (first : Nat) => @Exists.{1} (List.{0} Nat) fun (rest : List.{0} Nat) => And (@Eq.{1} (List.{0} Nat) (Jlreq.Wire.PreparedTable.rows table) (@List.cons.{0} Nat first rest)) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (Jlreq.Wire.PreparedTable.caption table) (Jlreq.Wire.PreparedTable.header table)) first) room))"
+model = "Jlreq.Wire.tableStart"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.first_fragment_witness"
+rust = "fragment"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_input"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(reader : SavedReader) (value : JsonDatum) (table : PreparedTable) (accepted : readTable reader value = some table) : tableInput table"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum) (table : Jlreq.Wire.PreparedTable) (accepted : @Eq.{1} (Option.{0} Jlreq.Wire.PreparedTable) (Jlreq.Wire.readTable reader value) (@Option.some.{0} Jlreq.Wire.PreparedTable table)), Jlreq.Wire.tableInput table"
+model = "Jlreq.Wire.tableInput"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_input_witness"
+rust = "table_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_inputs"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(body : JsonDatum) (frame : DocumentFrame) (assets : Attachments) (accepted : readAttachmentsAfterNotes .spec assets.notes body frame = .ok assets) : ∀ table ∈ assets.tables, tableInput table"
+type = "∀ (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (assets : Jlreq.Wire.Attachments) (accepted : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.Attachments) (Jlreq.Wire.readAttachmentsAfterNotes Jlreq.Wire.SavedReader.spec (Jlreq.Wire.Attachments.notes assets) body frame) (@Except.ok.{0, 0} String Jlreq.Wire.Attachments assets)) (table : Jlreq.Wire.PreparedTable), @Membership.mem.{0, 0} Jlreq.Wire.PreparedTable (List.{0} Jlreq.Wire.PreparedTable) (@List.instMembership.{0} Jlreq.Wire.PreparedTable) (Jlreq.Wire.Attachments.tables assets) table → Jlreq.Wire.tableInput table"
+model = "Jlreq.Wire.tableInput"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_inputs_witness"
+rust = "table_input"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_target"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(blocks : List PreparedBlock) (table : PreparedTable) (unique : (blocks.map (·.id)).Nodup) (present : markPair table.mark ∈ bodyIndex blocks) : tableOnTitle blocks table = false"
+type = "∀ (blocks : List.{0} Jlreq.Wire.PreparedBlock) (table : Jlreq.Wire.PreparedTable) (unique : @List.Nodup.{0} String (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) blocks)) (present : @Membership.mem.{0, 0} (Prod.{0, 0} String Nat) (List.{0} (Prod.{0, 0} String Nat)) (@List.instMembership.{0} (Prod.{0, 0} String Nat)) (Jlreq.Wire.bodyIndex blocks) (Jlreq.Wire.markPair (Jlreq.Wire.PreparedTable.mark table))), @Eq.{1} Bool (Jlreq.Wire.tableOnTitle blocks table) Bool.false"
+model = "Jlreq.Wire.tableOnTitle"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_target_witness"
+rust = "check_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.located_tables"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(body : JsonDatum) (frame : DocumentFrame) (blocks : List PreparedBlock) (assets : Attachments) (line : Nat) (accepted : readAttachmentsAfterNotes .spec assets.notes body frame = .ok assets) (marked : resolvedReferences line frame blocks assets) : ∀ table ∈ assets.tables, locatedTable blocks table"
+type = "∀ (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (assets : Jlreq.Wire.Attachments) (line : Nat) (accepted : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.Attachments) (Jlreq.Wire.readAttachmentsAfterNotes Jlreq.Wire.SavedReader.spec (Jlreq.Wire.Attachments.notes assets) body frame) (@Except.ok.{0, 0} String Jlreq.Wire.Attachments assets)) (marked : Jlreq.Wire.resolvedReferences line frame blocks assets) (table : Jlreq.Wire.PreparedTable), @Membership.mem.{0, 0} Jlreq.Wire.PreparedTable (List.{0} Jlreq.Wire.PreparedTable) (@List.instMembership.{0} Jlreq.Wire.PreparedTable) (Jlreq.Wire.Attachments.tables assets) table → Jlreq.Wire.locatedTable blocks table"
+model = "Jlreq.Wire.locatedTable"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.located_tables_witness"
+rust = "check_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_rejected"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (measure room : Nat) (table : PreparedTable) (valid : locatedTable blocks table) : tableRejected reader blocks measure room table = tableRejected .spec blocks measure room table"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (measure room : Nat) (table : Jlreq.Wire.PreparedTable) (valid : Jlreq.Wire.locatedTable blocks table), @Eq.{1} Bool (Jlreq.Wire.tableRejected reader blocks measure room table) (Jlreq.Wire.tableRejected Jlreq.Wire.SavedReader.spec blocks measure room table)"
+model = "Jlreq.Wire.tableRejected"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_rejected_witness"
+rust = "check_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_fits"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (measure room : Nat) (table : PreparedTable) (valid : locatedTable blocks table) : tableRejected reader blocks measure room table = false ↔ tableFits measure room table"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (measure room : Nat) (table : Jlreq.Wire.PreparedTable) (valid : Jlreq.Wire.locatedTable blocks table), Iff (@Eq.{1} Bool (Jlreq.Wire.tableRejected reader blocks measure room table) Bool.false) (Jlreq.Wire.tableFits measure room table)"
+model = "Jlreq.Wire.tableFits"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_fits_witness"
+rust = "check_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_order"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(ids : List String) (tables : List PreparedTable) (key : Nat × Nat) : (tablePlan ids tables).Perm tables.zipIdx ∧ (tablePlan ids tables).Pairwise (fun a b => tableBefore ids a b = true) ∧ (tablePlan ids tables).filter (fun t => tablePosition ids t == key) = tables.zipIdx.filter (fun t => tablePosition ids t == key)"
+type = "∀ (ids : List.{0} String) (tables : List.{0} Jlreq.Wire.PreparedTable) (key : Prod.{0, 0} Nat Nat), And (@List.Perm.{0} Jlreq.Wire.TableEntry (Jlreq.Wire.tablePlan ids tables) (@List.zipIdx.{0} Jlreq.Wire.PreparedTable tables (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))) (And (@List.Pairwise.{0} Jlreq.Wire.TableEntry (fun (a b : Jlreq.Wire.TableEntry) => @Eq.{1} Bool (Jlreq.Wire.tableBefore ids a b) Bool.true) (Jlreq.Wire.tablePlan ids tables)) (@Eq.{1} (List.{0} Jlreq.Wire.TableEntry) (@List.filter.{0} Jlreq.Wire.TableEntry (fun (t : Jlreq.Wire.TableEntry) => @BEq.beq.{0} (Prod.{0, 0} Nat Nat) (@instBEqProd.{0, 0} Nat Nat (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat)) (Jlreq.Wire.tablePosition ids t) key) (Jlreq.Wire.tablePlan ids tables)) (@List.filter.{0} Jlreq.Wire.TableEntry (fun (t : Jlreq.Wire.TableEntry) => @BEq.beq.{0} (Prod.{0, 0} Nat Nat) (@instBEqProd.{0, 0} Nat Nat (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat)) (Jlreq.Wire.tablePosition ids t) key) (@List.zipIdx.{0} Jlreq.Wire.PreparedTable tables (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))))))"
+model = "Jlreq.Wire.tablePlan"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_order_witness"
+rust = "with_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.failed_registration"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(ids : List String) (tables : List PreparedTable) (rejected : PreparedTable → Bool) : failedRegistration rejected (tablePlan ids tables) = failedRegistration rejected tables.zipIdx"
+type = "∀ (ids : List.{0} String) (tables : List.{0} Jlreq.Wire.PreparedTable) (rejected : Jlreq.Wire.PreparedTable → Bool), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.failedRegistration rejected (Jlreq.Wire.tablePlan ids tables)) (Jlreq.Wire.failedRegistration rejected (@List.zipIdx.{0} Jlreq.Wire.PreparedTable tables (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))))"
+model = "Jlreq.Wire.failedRegistration"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.failed_registration_witness"
+rust = "check_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.registration_lookup"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(ids : List String) (tables : List PreparedTable) (rejected : PreparedTable → Bool) : (failedRegistration rejected (tablePlan ids tables)).bind (fun i => tables[i]?) = tables.find? rejected"
+type = "∀ (ids : List.{0} String) (tables : List.{0} Jlreq.Wire.PreparedTable) (rejected : Jlreq.Wire.PreparedTable → Bool), @Eq.{1} (Option.{0} Jlreq.Wire.PreparedTable) (@Option.bind.{0, 0} Nat Jlreq.Wire.PreparedTable (Jlreq.Wire.failedRegistration rejected (Jlreq.Wire.tablePlan ids tables)) fun (i : Nat) => @GetElem?.getElem?.{0, 0, 0} (List.{0} Jlreq.Wire.PreparedTable) Nat Jlreq.Wire.PreparedTable (fun (as : List.{0} Jlreq.Wire.PreparedTable) (i : Nat) => @LT.lt.{0} Nat instLTNat i (@List.length.{0} Jlreq.Wire.PreparedTable as)) (@List.instGetElem?NatLtLength.{0} Jlreq.Wire.PreparedTable) tables i) (@List.find?.{0} Jlreq.Wire.PreparedTable rejected tables)"
+model = "Jlreq.Wire.failedRegistration"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.registration_lookup_witness"
+rust = "check_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.failed_table"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (measure room : Nat) (tables : List PreparedTable) (valid : ∀ entry ∈ tables, locatedTable blocks entry) : failedTable reader blocks measure room tables = tables.find? (tableRejected .spec blocks measure room)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (measure room : Nat) (tables : List.{0} Jlreq.Wire.PreparedTable) (valid : ∀ (entry : Jlreq.Wire.PreparedTable), @Membership.mem.{0, 0} Jlreq.Wire.PreparedTable (List.{0} Jlreq.Wire.PreparedTable) (@List.instMembership.{0} Jlreq.Wire.PreparedTable) tables entry → Jlreq.Wire.locatedTable blocks entry), @Eq.{1} (Option.{0} Jlreq.Wire.PreparedTable) (Jlreq.Wire.failedTable reader blocks measure room tables) (@List.find?.{0} Jlreq.Wire.PreparedTable (Jlreq.Wire.tableRejected Jlreq.Wire.SavedReader.spec blocks measure room) tables)"
+model = "Jlreq.Wire.failedTable"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.failed_table_witness"
+rust = "check_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.first_failed_table"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (measure room : Nat) (tables : List PreparedTable) (valid : ∀ entry ∈ tables, locatedTable blocks entry) (table : PreparedTable) : failedTable reader blocks measure room tables = some table ↔ ∃ prior later, tables = prior ++ table :: later ∧ prior.all (fun item => !tableRejected .spec blocks measure room item) = true ∧ ¬ tableFits measure room table"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (measure room : Nat) (tables : List.{0} Jlreq.Wire.PreparedTable) (valid : ∀ (entry : Jlreq.Wire.PreparedTable), @Membership.mem.{0, 0} Jlreq.Wire.PreparedTable (List.{0} Jlreq.Wire.PreparedTable) (@List.instMembership.{0} Jlreq.Wire.PreparedTable) tables entry → Jlreq.Wire.locatedTable blocks entry) (table : Jlreq.Wire.PreparedTable), Iff (@Eq.{1} (Option.{0} Jlreq.Wire.PreparedTable) (Jlreq.Wire.failedTable reader blocks measure room tables) (@Option.some.{0} Jlreq.Wire.PreparedTable table)) (@Exists.{1} (List.{0} Jlreq.Wire.PreparedTable) fun (prior : List.{0} Jlreq.Wire.PreparedTable) => @Exists.{1} (List.{0} Jlreq.Wire.PreparedTable) fun (later : List.{0} Jlreq.Wire.PreparedTable) => And (@Eq.{1} (List.{0} Jlreq.Wire.PreparedTable) tables (@HAppend.hAppend.{0, 0, 0} (List.{0} Jlreq.Wire.PreparedTable) (List.{0} Jlreq.Wire.PreparedTable) (List.{0} Jlreq.Wire.PreparedTable) (@instHAppendOfAppend.{0} (List.{0} Jlreq.Wire.PreparedTable) (@List.instAppend.{0} Jlreq.Wire.PreparedTable)) prior (@List.cons.{0} Jlreq.Wire.PreparedTable table later))) (And (@Eq.{1} Bool (@List.all.{0} Jlreq.Wire.PreparedTable prior fun (item : Jlreq.Wire.PreparedTable) => Bool.not (Jlreq.Wire.tableRejected Jlreq.Wire.SavedReader.spec blocks measure room item)) Bool.true) (Not (Jlreq.Wire.tableFits measure room table))))"
+model = "Jlreq.Wire.failedTable"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.first_failed_table_witness"
+rust = "check_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.tables_clear"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(reader : SavedReader) (blocks : List PreparedBlock) (measure room : Nat) (tables : List PreparedTable) (valid : ∀ entry ∈ tables, locatedTable blocks entry) : failedTable reader blocks measure room tables = none ↔ tables.all (fun table => !tableRejected .spec blocks measure room table) = true"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (measure room : Nat) (tables : List.{0} Jlreq.Wire.PreparedTable) (valid : ∀ (entry : Jlreq.Wire.PreparedTable), @Membership.mem.{0, 0} Jlreq.Wire.PreparedTable (List.{0} Jlreq.Wire.PreparedTable) (@List.instMembership.{0} Jlreq.Wire.PreparedTable) tables entry → Jlreq.Wire.locatedTable blocks entry), Iff (@Eq.{1} (Option.{0} Jlreq.Wire.PreparedTable) (Jlreq.Wire.failedTable reader blocks measure room tables) (@Option.none.{0} Jlreq.Wire.PreparedTable)) (@Eq.{1} Bool (@List.all.{0} Jlreq.Wire.PreparedTable tables fun (table : Jlreq.Wire.PreparedTable) => Bool.not (Jlreq.Wire.tableRejected Jlreq.Wire.SavedReader.spec blocks measure room table)) Bool.true)"
+model = "Jlreq.Wire.failedTable"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.tables_clear_witness"
+rust = "check_tables"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_problem"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(reader : SavedReader) (table : PreparedTable) : tableProblem reader table = (table.mark.id,tableCode,0,0)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (table : Jlreq.Wire.PreparedTable), @Eq.{1} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure) (Jlreq.Wire.tableProblem reader table) (@Prod.mk.{0, 0} String (Prod.{0, 0} String (Prod.{0, 0} Nat Nat)) (Jlreq.Wire.AttachmentMark.id (Jlreq.Wire.PreparedTable.mark table)) (@Prod.mk.{0, 0} String (Prod.{0, 0} Nat Nat) Jlreq.Wire.tableCode (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))))"
+model = "Jlreq.Wire.tableProblem"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_problem_witness"
+rust = "page_failure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_answer"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(reader : SavedReader) (body : JsonDatum) (frame : DocumentFrame) (size : GridSize) (columns : Fin 2147483648) (blocks : List PreparedBlock) (areas : OrderedNotes) (reports : List JsonDatum) (points : List (Option Nat)) (assets : Attachments) (line : Nat) (id : String) (before after : OrderedContent) (fields : readFrame .spec body = .ok frame) (page : frame.grid = .page size columns) (valid : ∀ table ∈ assets.tables, locatedTable blocks table) (pages : (∀ table ∈ assets.tables, tableFits size.2.2 (bodyExtent frame.vertical size) table) → before areas reports (.paginated size columns) points assets (blockStyles .spec (.document body frame blocks)) line id (.document body frame blocks) = after areas reports (.paginated size columns) points assets (blockStyles .spec (.document body frame blocks)) line id (.document body frame blocks)) : tableAnswer reader before areas reports (.paginated size columns) points assets (blockStyles .spec (.document body frame blocks)) line id (.document body frame blocks) = tableAnswer .spec after areas reports (.paginated size columns) points assets (blockStyles .spec (.document body frame blocks)) line id (.document body frame blocks)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (size : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (areas : Jlreq.Wire.OrderedNotes) (reports : List.{0} Jlreq.Wire.JsonDatum) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (before after : Jlreq.Wire.OrderedContent) (fields : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.DocumentFrame) (Jlreq.Wire.readFrame Jlreq.Wire.SavedReader.spec body) (@Except.ok.{0, 0} String Jlreq.Wire.DocumentFrame frame)) (page : @Eq.{1} Jlreq.Wire.RequestedGrid (Jlreq.Wire.DocumentFrame.grid frame) (Jlreq.Wire.RequestedGrid.page size columns)) (valid : ∀ (table : Jlreq.Wire.PreparedTable), @Membership.mem.{0, 0} Jlreq.Wire.PreparedTable (List.{0} Jlreq.Wire.PreparedTable) (@List.instMembership.{0} Jlreq.Wire.PreparedTable) (Jlreq.Wire.Attachments.tables assets) table → Jlreq.Wire.locatedTable blocks table) (pages : (∀ (table : Jlreq.Wire.PreparedTable), @Membership.mem.{0, 0} Jlreq.Wire.PreparedTable (List.{0} Jlreq.Wire.PreparedTable) (@List.instMembership.{0} Jlreq.Wire.PreparedTable) (Jlreq.Wire.Attachments.tables assets) table → Jlreq.Wire.tableFits (@Prod.snd.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) size)) (Jlreq.Wire.bodyExtent (Jlreq.Wire.DocumentFrame.vertical frame) size) table) → @Eq.{1} (Sum.{0, 0} String String) (before areas reports (Jlreq.Wire.LayoutRoute.paginated size columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document body frame blocks)) line id (Jlreq.Wire.BlockRequest.document body frame blocks)) (after areas reports (Jlreq.Wire.LayoutRoute.paginated size columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document body frame blocks)) line id (Jlreq.Wire.BlockRequest.document body frame blocks))), @Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.tableAnswer reader before areas reports (Jlreq.Wire.LayoutRoute.paginated size columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document body frame blocks)) line id (Jlreq.Wire.BlockRequest.document body frame blocks)) (Jlreq.Wire.tableAnswer Jlreq.Wire.SavedReader.spec after areas reports (Jlreq.Wire.LayoutRoute.paginated size columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document body frame blocks)) line id (Jlreq.Wire.BlockRequest.document body frame blocks))"
+model = "Jlreq.Wire.tableAnswer"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_answer_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_domain"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(compose : ParagraphEngine) : registeredDomain [] (fun _ => none) compose (8,47,32) ⟨1,by decide⟩ [none] ⟨[],[],[measuredTable]⟩ 1 (.document tablePage overflowFrame [overflowBody]) []"
+type = "∀ (compose : Jlreq.Wire.ParagraphEngine), Jlreq.Wire.registeredDomain (@List.nil.{0} (Prod.{0, 0} (List.{0} Char) Nat)) (fun (x : Char) => @Option.none.{0} Char) compose (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@OfNat.ofNat.{0} Nat (nat_lit 8) (instOfNatNat (nat_lit 8))) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 47) (instOfNatNat (nat_lit 47))) (@OfNat.ofNat.{0} Nat (nat_lit 32) (instOfNatNat (nat_lit 32))))) (@Fin.mk (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@of_decide_eq_true (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (Nat.decLt (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (@id.{0} (@Eq.{1} Bool (@Decidable.decide (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (Nat.decLt (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648))))) Bool.true) (@Eq.refl.{1} Bool Bool.true)))) (@List.cons.{0} (Option.{0} Nat) (@Option.none.{0} Nat) (@List.nil.{0} (Option.{0} Nat))) (Jlreq.Wire.Attachments.mk (@List.nil.{0} Jlreq.Wire.PreparedNote) (@List.nil.{0} Jlreq.Wire.PreparedPicture) (@List.cons.{0} Jlreq.Wire.PreparedTable Jlreq.Wire.measuredTable (@List.nil.{0} Jlreq.Wire.PreparedTable))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (Jlreq.Wire.BlockRequest.document Jlreq.Wire.tablePage Jlreq.Wire.overflowFrame (@List.cons.{0} Jlreq.Wire.PreparedBlock Jlreq.Wire.overflowBody (@List.nil.{0} Jlreq.Wire.PreparedBlock))) (@List.nil.{0} Jlreq.Wire.ComposedNote)"
+model = "Jlreq.Wire.tablePage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_domain_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_calls"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (first second : LinePreparation) (left right : LinePlacement) (inputs : ∀ value, registrationInput rows width value → first value = second value) (placed : ∀ value path warning, registrationInput rows width value → chosenLines second value path warning → left value path warning = right value path warning) (depths : placedHeights (searchedParagraph .spec second right) rows width) (before after : OrderedContent) (pages : ∀ size columns points assets line id body frame blocks notes, registeredDomain rows width (searchedParagraph .spec second right) size columns points assets line (.document body frame blocks) notes → fittingNotes body frame size (orderNotes .spec (blocks.map (·.id)) notes) → (∀ table ∈ assets.tables, tableFits size.2.2 (bodyExtent frame.vertical size) table) → before (orderNotes .spec (blocks.map (·.id)) notes) (noteReports .spec notes) (.paginated size columns) points assets (blockStyles .spec (.document body frame blocks)) line id (.document body frame blocks) = after (orderNotes .spec (blocks.map (·.id)) notes) (noteReports .spec notes) (.paginated size columns) points assets (blockStyles .spec (.document body frame blocks)) line id (.document body frame blocks)) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : tableRun reader rows width ideograph first left before chunks = tableRun .spec rows width (fun _ => false) second right after parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (first second : Jlreq.Wire.LinePreparation) (left right : Jlreq.Wire.LinePlacement) (inputs : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.registrationInput rows width value → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.BreakProblem) (first value) (second value)) (placed : ∀ (value : Jlreq.Wire.JsonDatum) (path : List.{0} Nat) (warning : Bool), Jlreq.Wire.registrationInput rows width value → Jlreq.Wire.chosenLines second value path warning → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (left value path warning) (right value path warning)) (depths : Jlreq.Wire.placedHeights (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec second right) rows width) (before after : Jlreq.Wire.OrderedContent) (pages : ∀ (size : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (notes : List.{0} Jlreq.Wire.ComposedNote), Jlreq.Wire.registeredDomain rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec second right) size columns points assets line (Jlreq.Wire.BlockRequest.document body frame blocks) notes → Jlreq.Wire.fittingNotes body frame size (Jlreq.Wire.orderNotes Jlreq.Wire.SavedReader.spec (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) blocks) notes) → (∀ (table : Jlreq.Wire.PreparedTable), @Membership.mem.{0, 0} Jlreq.Wire.PreparedTable (List.{0} Jlreq.Wire.PreparedTable) (@List.instMembership.{0} Jlreq.Wire.PreparedTable) (Jlreq.Wire.Attachments.tables assets) table → Jlreq.Wire.tableFits (@Prod.snd.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) size)) (Jlreq.Wire.bodyExtent (Jlreq.Wire.DocumentFrame.vertical frame) size) table) → @Eq.{1} (Sum.{0, 0} String String) (before (Jlreq.Wire.orderNotes Jlreq.Wire.SavedReader.spec (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) blocks) notes) (Jlreq.Wire.noteReports Jlreq.Wire.SavedReader.spec notes) (Jlreq.Wire.LayoutRoute.paginated size columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document body frame blocks)) line id (Jlreq.Wire.BlockRequest.document body frame blocks)) (after (Jlreq.Wire.orderNotes Jlreq.Wire.SavedReader.spec (@List.map.{0, 0} Jlreq.Wire.PreparedBlock String (fun (x : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.PreparedBlock.id x) blocks) notes) (Jlreq.Wire.noteReports Jlreq.Wire.SavedReader.spec notes) (Jlreq.Wire.LayoutRoute.paginated size columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document body frame blocks)) line id (Jlreq.Wire.BlockRequest.document body frame blocks))) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.tableRun reader rows width ideograph first left before chunks) (Jlreq.Wire.tableRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) second right after parts)"
+model = "Jlreq.Wire.tableRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_calls_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_run"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement) (depths : placedHeights (searchedParagraph .spec prepare place) rows width) (pages : OrderedContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : tableRun reader rows width ideograph prepare place pages chunks = tableRun .spec rows width (fun _ => false) prepare place pages parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (prepare : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (depths : Jlreq.Wire.placedHeights (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec prepare place) rows width) (pages : Jlreq.Wire.OrderedContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.tableRun reader rows width ideograph prepare place pages chunks) (Jlreq.Wire.tableRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) prepare place pages parts)"
+model = "Jlreq.Wire.tableRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.table_pairs"
+module = "Jlreq.Wire.TableAdmission"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (prepare : LinePreparation) (place : LinePlacement) (depths : placedHeights (searchedParagraph .spec prepare place) rows width) (next : OrderedContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (tableRun .rust rows width ideograph prepare place next r) (tableRun .haskell rows width ideograph prepare place next h) (tableRun .ocaml rows width ideograph prepare place next o) (tableRun .racket rows width ideograph prepare place next k)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (prepare : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (depths : Jlreq.Wire.placedHeights (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec prepare place) rows width) (next : Jlreq.Wire.OrderedContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.tableRun Jlreq.Wire.SavedReader.rust rows width ideograph prepare place next r) (Jlreq.Wire.tableRun Jlreq.Wire.SavedReader.haskell rows width ideograph prepare place next h) (Jlreq.Wire.tableRun Jlreq.Wire.SavedReader.ocaml rows width ideograph prepare place next o) (Jlreq.Wire.tableRun Jlreq.Wire.SavedReader.racket rows width ideograph prepare place next k)"
+model = "Jlreq.Wire.tableRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.table_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
