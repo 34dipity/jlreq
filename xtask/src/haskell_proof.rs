@@ -4450,6 +4450,20 @@ mod tests {
         let original = extract("json").expect("production decoder");
         assert_eq!(original, "json\t127\t1\t2\n");
         for (before, after) in [
+            ("first <- search False", "first <- search True"),
+            ("second <- search True", "second <- search False"),
+            (
+                "lastCount first < minimumClusters",
+                "lastCount first <= minimumClusters",
+            ),
+            (
+                "== length (keptLines first) && lastCount second >= minimumClusters",
+                "== length (keptLines first) && lastCount second > minimumClusters",
+            ),
+            (
+                "renderLines (keptLines chosen)",
+                "renderLines (keptLines first)",
+            ),
             (
                 "positions = Map.insert end Mandatory",
                 "positions = Map.insert end Allowed",
