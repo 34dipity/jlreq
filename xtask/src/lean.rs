@@ -5805,6 +5805,84 @@ mod tests {
     }
 
     #[test]
+    fn attachment_readers_keep_the_weight_clearance_and_table_builders() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/region/grid/illustration.rs",
+                &[
+                    (
+                        "inside: 2,\n            outside: 1,",
+                        "inside: 1,\n            outside: 2,",
+                    ),
+                    (
+                        "if inside <= 0_i32 || outside <= 0_i32",
+                        "if inside < 0_i32 || outside <= 0_i32",
+                    ),
+                    ("self.inside = inside;", "self.inside = outside;"),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/wrapping.rs",
+                &[
+                    (
+                        "if gap.is_negative() || least <= 0_i32",
+                        "if gap.is_negative() || least < 0_i32",
+                    ),
+                    (
+                        "self.clearance = Some((gap, least));",
+                        "self.clearance = Some((gap, 1));",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/region/grid.rs",
+                &[(
+                    "pub const fn em(self) -> i32 {\n        self.em",
+                    "pub const fn em(self) -> i32 {\n        1",
+                )],
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/cursor/table.rs",
+                &[
+                    ("self.caption = lines;", "self.header = lines;"),
+                    ("self.header = rows;", "self.caption = rows;"),
+                    ("self.gap = Some(gap);", "self.gap = None;"),
+                    ("self.repeat = true;", "self.repeat = false;"),
+                    ("self.both = true;", "self.both = false;"),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        ".with_caption(&input.caption);",
+                        ".with_caption(&input.header);",
+                    ),
+                    ("if input.every {", "if input.both {"),
+                    ("if input.both {", "if !input.both {"),
+                    (
+                        ".map_or(Ok(9), |n| positive_i32(Some(n), \"minimum_cells\"))?;",
+                        ".map_or(Ok(8), |n| positive_i32(Some(n), \"minimum_cells\"))?;",
+                    ),
+                    ("if rows.is_empty() {", "if !rows.is_empty() {"),
+                    (
+                        "caption: heights(\"caption\")?,",
+                        "caption: heights(\"header\")?,",
+                    ),
+                    (
+                        "let [inside, outside] = array(ratio, \"illustration weight\")?",
+                        "let [outside, inside] = array(ratio, \"illustration weight\")?",
+                    ),
+                    (
+                        "for picture in document_items(document, \"illustrations\", \"invalid illustrations\")? {",
+                        "for picture in document_items(document, \"tables\", \"invalid illustrations\")? {",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn measured_paragraphs_read_ordered_fields_and_preserve_the_cluster_domain() {
         wire_rejects(&[
             (

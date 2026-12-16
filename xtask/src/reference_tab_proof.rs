@@ -4309,6 +4309,70 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_document_attachments_require_valid_marks_weights_and_row_groups() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-document-attachments").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "| None -> 2, 1\n    | Some pair -> range_of_json",
+                "| None -> 1, 2\n    | Some pair -> range_of_json",
+            ),
+            (
+                "let pictures = List.map (fun picture ->",
+                "let pictures = List.rev_map (fun picture ->",
+            ),
+            (
+                "Option.is_none plan then fail \"line %d: a table requires a page\"",
+                "Option.is_some plan then fail \"line %d: a table requires a page\"",
+            ),
+            ("min inside outside <= 0", "min inside outside < 0"),
+            (
+                "~default:9 (Option.map (integer \"minimum_cells\")",
+                "~default:8 (Option.map (integer \"minimum_cells\")",
+            ),
+            (
+                "\"gap\") (object_field \"wrap\" opts \"gap\")",
+                "\"gap\") (object_field \"wrap\" opts \"side\")",
+            ),
+            (
+                "List.fold_left (fun depth item -> depth + positive item)",
+                "List.fold_left (fun depth item -> depth - positive item)",
+            ),
+            (
+                "if List.is_empty data_rows then",
+                "if not (List.is_empty data_rows) then",
+            ),
+            (
+                "choice \"repeat_header\" \"page\" \"every\"",
+                "choice \"repeat_header\" \"every\" \"page\"",
+            ),
+            (
+                "choice \"split_rule\" \"continuation\" \"both\"",
+                "choice \"split_rule\" \"both\" \"continuation\"",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified illustration and table fields");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
     fn typed_measurements_keep_the_ranges_overrides_and_role_table() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-measured-clusters").expect("fixture");
@@ -6996,6 +7060,69 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
             let failure = extract("json").expect_err("unchecked note inputs");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_document_attachments_preserve_weights_rows_and_repeat_choices() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-document-attachments").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/model.rkt");
+        let source = fs::read_to_string(&file).expect("input");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "(hash-ref obj 'weight (lambda () '(2 1)))",
+                "(hash-ref obj 'weight (lambda () '(1 2)))",
+            ),
+            ("(items 'illustrations)", "(items 'tables)"),
+            (
+                "(unless grid (bad-field line \"a table requires a page\"))",
+                "(when grid (bad-field line \"a table requires a page\"))",
+            ),
+            (
+                "(want-positive \"outside\" (cadr weights))",
+                "(want-positive \"outside\" (car weights))",
+            ),
+            (
+                "(hash-ref opts 'minimum_cells (lambda () 9))",
+                "(hash-ref opts 'minimum_cells (lambda () 8))",
+            ),
+            ("(hash-has-key? opts 'gap)", "(hash-has-key? opts 'side)"),
+            ("(apply + (depths 'caption))", "(apply + (depths 'header))"),
+            ("(when (null? row-depths)", "(when (pair? row-depths)"),
+            (
+                "(alternative? 'repeat_header \"page\" \"every\")",
+                "(alternative? 'repeat_header \"every\" \"page\")",
+            ),
+            (
+                "(alternative? 'split_rule \"continuation\" \"both\")",
+                "(alternative? 'split_rule \"both\" \"continuation\")",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked illustration and table fields");
             assert!(
                 failure
                     .to_string()
