@@ -4437,6 +4437,72 @@ mod tests {
 
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_line_search_reaches_the_end_from_adjacent_candidates() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-adjacent-endpoints").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Core"));
+        let source = fs::read_to_string(&file).expect("input");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "positions = Map.insert end Mandatory",
+                "positions = Map.insert end Allowed",
+            ),
+            (
+                "candidateKind c == Mandatory || candidateTab c",
+                "candidateKind c == Mandatory && candidateTab c",
+            ),
+            (
+                "map makeCandidate (Map.toAscList positions)",
+                "map makeCandidate (reverse (Map.toAscList positions))",
+            ),
+            (
+                "candidates = choices req atoms",
+                "candidates = tail (choices req atoms)",
+            ),
+            ("Map.lookup end (foldl visit", "Map.lookup 0 (foldl visit"),
+            (
+                "Map.singleton 0 (Kept 0 0 [])",
+                "Map.singleton 1 (Kept 0 0 [])",
+            ),
+            ("drop 1 candidates", "drop 2 candidates"),
+            ("null contenders = kept", "not (null contenders) = kept"),
+            ("Map.insert e answer kept", "Map.insert 0 answer kept"),
+            (
+                "(s,prefix) <- Map.toAscList kept, s < e",
+                "(s,prefix) <- Map.toAscList kept, s > e",
+            ),
+            (
+                "candidateOffset m < e) candidates",
+                "candidateOffset m <= e) candidates",
+            ),
+            ("s < candidateOffset m &&", "s <= candidateOffset m &&"),
+            ("(v,r,s,_) -> (v,r,s)", "(v,r,s,_) -> (r,v,s)"),
+            (
+                "Kept totalV totalR (keptLines prefix ++ [(s,e)])",
+                "Kept totalV totalR (keptLines prefix ++ [(e,s)])",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+            let failure = extract("json").expect_err("unverified line search path");
+            assert!(
+                failure.to_string().contains("reader:"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore input");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_measurements_check_every_cluster_before_reading_options() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-measured-clusters").expect("fixture");
