@@ -4176,6 +4176,38 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
            | _ -> refuse "reader block exception differs")
       | _ -> refuse "reader block validation differs"
 
+    (** Match each constructor of a measured block and preserve the two independent accumulators. *)
+    let continuous_rows ctx env tag compose =
+      let layout = Path.Pdot (Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Layout"),"t") in
+      let result = Path.Pdot (Path.Pident (Ident.create_persistent "Stdlib"),"result") in
+      let id = Name "id" and key = Name "key" and item = Name "item" and point = Name "offset" in
+      let str s = Tag ("String",[s]) and array xs = Tag ("Array",[xs]) in
+      let block = Pair (Text "block_id",str id) in
+      let tagger = Closure ([id;key;item],entries [block;Pair (key,item)] empty) in
+      read ctx env tagger tag.vb_expr;
+      let local = ("continuous",variable compose.vb_pat) :: ("tag",variable tag.vb_pat) :: env in
+      let object_ fields = Tag ("Object",[entries fields empty]) in
+      let restore name = Pair (Text name,array (Standard (["List";"rev"],[Name name]))) in
+      let finish = object_ [Pair (Text "grid",Name "grid");restore "diagnostics";restore "lines";
+                            Pair (Text "spreads",array empty)] in
+      let range = Local ("json_of_range",[Pair (point,point)]) in
+      let stop = object_ [block;Pair (Text "code",str (Name "break_inside_construct"));Pair (Text "range",range)] in
+      let pattern kind payload rest =
+        let status = Typed_pattern (result,Tag (kind,[payload])) in
+        Tag ("::",[Tuple [id;Tuple [Any;Any;status]];rest]) in
+      let group field code =
+        let fields = Local ("tag",[id;Text code;Local ("json_of_" ^ code,[item])]) in
+        let acc = Name "acc" in
+        let step = Closure ([acc;item],Tag ("::",[Tag ("Object",[fields]);acc])) in
+        Standard (["List";"fold_left"],[step;Name field;Project (layout,field,Name "layout")]) in
+      let recur = Local ("continuous",[Name "rows";Name "reports";Name "rest"]) in
+      let pass = Let ("layout",Local ("compose_paragraph",[Name "measured"]),
+        Let ("rows",group "lines" "line",Let ("reports",group "diagnostics" "diagnostic",recur))) in
+      let choices = [empty,finish;pattern "Error" point Any,object_ [Pair (Text "refusal",stop)];
+                     pattern "Ok" (Name "measured") (Name "rest"),pass] in
+      read ctx local (Parameter_cases ([Name "lines";Name "diagnostics"],choices)) compose.vb_expr;
+      local
+
     (** Both eager maps precede layout, including the case of a page with an empty body. *)
     let document_layout ctx scope body =
       let id = Name "id" and heading = Name "heading" and length = Name "length" in
@@ -4194,8 +4226,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let single = case (Patterns [none;some Any]) (Local ("continuous",[empty;empty;paragraphs])) in
       let output = Local ("label_pages",[plan;Name "response"]) in
       match helpers.exp_desc with
-      | Texp_let (Nonrecursive,[_],{exp_desc=Texp_let (Recursive,[compose],dispatch);_}) ->
-          let local = ("continuous",variable compose.vb_pat) :: env in
+      | Texp_let (Nonrecursive,[tag],{exp_desc=Texp_let (Recursive,[compose],dispatch);_}) ->
+          let local = continuous_rows ctx env tag compose in
           read ctx local (Let ("response",Cases (plan,[paged;single]),output)) dispatch
       | _ -> refuse "reader layout helpers differ"
 
@@ -4212,7 +4244,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       note_reader ctx info definitions env;
       inspect ctx env definitions "read_picture" (picture_reader info);
       inspect ctx env definitions "read_table" (table_reader info);
-      let layout = ["paragraph_of_json";"build_block";"paginated_response";"label_pages"] in
+      let layout = ["paragraph_of_json";"build_block";"paginated_response";"label_pages";"json_of_line";
+                    "json_of_diagnostic";"compose_paragraph";"json_of_range";"break_inside_construct"] in
       let env = bindings_for definitions layout @ reference_reader ctx info definitions env in
       block_validation ctx env definitions;
       let pictures = paged_array "illustrations" "read_picture" "line %d: an illustration requires a page" "invalid illustration" in

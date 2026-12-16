@@ -8313,6 +8313,246 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.tag_item"
+module = "Jlreq.Wire.Continuous"
+statement = "(id key : String) (value : JsonDatum) (different : key ≠ blockIdField) : noteField blockIdField (tagItem id key value) = .text id.toList ∧ noteField key (tagItem id key value) = value"
+type = "∀ (id key : String) (value : Jlreq.Wire.JsonDatum) (different : @Ne.{1} String key Jlreq.Wire.blockIdField), And (@Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.noteField Jlreq.Wire.blockIdField (Jlreq.Wire.tagItem id key value)) (Jlreq.Wire.JsonDatum.text (String.toList id))) (@Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.noteField key (Jlreq.Wire.tagItem id key value)) value)"
+model = "Jlreq.Wire.tagItem"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.tag_item_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.store_items"
+module = "Jlreq.Wire.Continuous"
+statement = "(reader : SavedReader) (id key : String) (prior items : List JsonDatum) : restoreItems reader (storeItems reader id key prior items) = restoreItems reader prior ++ items.map (tagItem id key)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (id key : String) (prior items : List.{0} Jlreq.Wire.JsonDatum), @Eq.{1} (List.{0} Jlreq.Wire.JsonDatum) (Jlreq.Wire.restoreItems reader (Jlreq.Wire.storeItems reader id key prior items)) (@HAppend.hAppend.{0, 0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (@instHAppendOfAppend.{0} (List.{0} Jlreq.Wire.JsonDatum) (@List.instAppend.{0} Jlreq.Wire.JsonDatum)) (Jlreq.Wire.restoreItems reader prior) (@List.map.{0, 0} Jlreq.Wire.JsonDatum Jlreq.Wire.JsonDatum (Jlreq.Wire.tagItem id key) items))"
+model = "Jlreq.Wire.storeItems"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.store_items_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.store_rows"
+module = "Jlreq.Wire.Continuous"
+statement = "(reader : SavedReader) (id : String) (prior output : ParagraphRows) : restoreRows reader (storeRows reader id prior output) = storeRows .spec id (restoreRows reader prior) output ∧ (storeRows reader id prior output).1.length = prior.1.length + output.1.length ∧ (storeRows reader id prior output).2.length = prior.2.length + output.2.length"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (id : String) (prior output : Jlreq.Wire.ParagraphRows), And (@Eq.{1} Jlreq.Wire.ParagraphRows (Jlreq.Wire.restoreRows reader (Jlreq.Wire.storeRows reader id prior output)) (Jlreq.Wire.storeRows Jlreq.Wire.SavedReader.spec id (Jlreq.Wire.restoreRows reader prior) output)) (And (@Eq.{1} Nat (@List.length.{0} Jlreq.Wire.JsonDatum (@Prod.fst.{0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (Jlreq.Wire.storeRows reader id prior output))) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@List.length.{0} Jlreq.Wire.JsonDatum (@Prod.fst.{0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) prior)) (@List.length.{0} Jlreq.Wire.JsonDatum (@Prod.fst.{0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) output)))) (@Eq.{1} Nat (@List.length.{0} Jlreq.Wire.JsonDatum (@Prod.snd.{0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (Jlreq.Wire.storeRows reader id prior output))) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@List.length.{0} Jlreq.Wire.JsonDatum (@Prod.snd.{0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) prior)) (@List.length.{0} Jlreq.Wire.JsonDatum (@Prod.snd.{0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) output)))))"
+model = "Jlreq.Wire.storeRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.store_rows_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.collect_rows"
+module = "Jlreq.Wire.Continuous"
+statement = "(reader : SavedReader) (compose : RowComposer) (prior : ParagraphRows) (jobs : List ContinuousJob) : collectRows reader compose prior jobs = collectRows .spec compose (restoreRows reader prior) jobs"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (compose : Jlreq.Wire.RowComposer) (prior : Jlreq.Wire.ParagraphRows) (jobs : List.{0} Jlreq.Wire.ContinuousJob), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ContinuousResult) (Jlreq.Wire.collectRows reader compose prior jobs) (Jlreq.Wire.collectRows Jlreq.Wire.SavedReader.spec compose (Jlreq.Wire.restoreRows reader prior) jobs)"
+model = "Jlreq.Wire.collectRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.collect_rows_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.continuous_refusal"
+module = "Jlreq.Wire.Continuous"
+statement = "(reader : SavedReader) (compose : RowComposer) (prior : ParagraphRows) (prefixJobs : List ContinuousJob) (block : PreparedBlock) (point : Nat) (tail : List ContinuousJob) (complete : composedPrefix compose prefixJobs = true) : collectRows reader compose prior (prefixJobs ++ (block,some point) :: tail) = .ok (.inl (block.id,point))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (compose : Jlreq.Wire.RowComposer) (prior : Jlreq.Wire.ParagraphRows) (prefixJobs : List.{0} Jlreq.Wire.ContinuousJob) (block : Jlreq.Wire.PreparedBlock) (point : Nat) (tail : List.{0} Jlreq.Wire.ContinuousJob) (complete : @Eq.{1} Bool (Jlreq.Wire.composedPrefix compose prefixJobs) Bool.true), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ContinuousResult) (Jlreq.Wire.collectRows reader compose prior (@HAppend.hAppend.{0, 0, 0} (List.{0} Jlreq.Wire.ContinuousJob) (List.{0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat))) (List.{0} Jlreq.Wire.ContinuousJob) (@instHAppendOfAppend.{0} (List.{0} Jlreq.Wire.ContinuousJob) (@List.instAppend.{0} Jlreq.Wire.ContinuousJob)) prefixJobs (@List.cons.{0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat)) (@Prod.mk.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) block (@Option.some.{0} Nat point)) tail))) (@Except.ok.{0, 0} String Jlreq.Wire.ContinuousResult (@Sum.inl.{0, 0} (Prod.{0, 0} String Nat) Jlreq.Wire.ParagraphRows (@Prod.mk.{0, 0} String Nat (Jlreq.Wire.PreparedBlock.id block) point)))"
+model = "Jlreq.Wire.collectRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.continuous_refusal_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.continuous_failure"
+module = "Jlreq.Wire.Continuous"
+statement = "(reader : SavedReader) (compose : RowComposer) (prior : ParagraphRows) (block : PreparedBlock) (tail : List ContinuousJob) (reason : String) (failed : compose block.text = .error reason) : collectRows reader compose prior ((block,none) :: tail) = .error reason"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (compose : Jlreq.Wire.RowComposer) (prior : Jlreq.Wire.ParagraphRows) (block : Jlreq.Wire.PreparedBlock) (tail : List.{0} Jlreq.Wire.ContinuousJob) (reason : String) (failed : @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ParagraphRows) (compose (Jlreq.Wire.PreparedBlock.text block)) (@Except.error.{0, 0} String Jlreq.Wire.ParagraphRows reason)), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ContinuousResult) (Jlreq.Wire.collectRows reader compose prior (@List.cons.{0} Jlreq.Wire.ContinuousJob (@Prod.mk.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) block (@Option.none.{0} Nat)) tail)) (@Except.error.{0, 0} String Jlreq.Wire.ContinuousResult reason)"
+model = "Jlreq.Wire.collectRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.continuous_failure_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.assembled_groups"
+module = "Jlreq.Wire.Continuous"
+statement = "(reader : SavedReader) (compose : RowComposer) (groups : List (PreparedBlock × ParagraphRows)) (success : ∀ group ∈ groups, compose group.1.text = .ok group.2) : collectRows reader compose ([],[]) (groups.map fun group => (group.1,none)) = .ok (.inr (assembledGroups (groups.map fun group => (group.1.id,group.2))))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (compose : Jlreq.Wire.RowComposer) (groups : List.{0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock Jlreq.Wire.ParagraphRows)) (success : ∀ (group : Prod.{0, 0} Jlreq.Wire.PreparedBlock Jlreq.Wire.ParagraphRows), @Membership.mem.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock Jlreq.Wire.ParagraphRows) (List.{0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock Jlreq.Wire.ParagraphRows)) (@List.instMembership.{0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock Jlreq.Wire.ParagraphRows)) groups group → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ParagraphRows) (compose (Jlreq.Wire.PreparedBlock.text (@Prod.fst.{0, 0} Jlreq.Wire.PreparedBlock Jlreq.Wire.ParagraphRows group))) (@Except.ok.{0, 0} String Jlreq.Wire.ParagraphRows (@Prod.snd.{0, 0} Jlreq.Wire.PreparedBlock Jlreq.Wire.ParagraphRows group))), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ContinuousResult) (Jlreq.Wire.collectRows reader compose (@Prod.mk.{0, 0} (List.{0} Jlreq.Wire.JsonDatum) (List.{0} Jlreq.Wire.JsonDatum) (@List.nil.{0} Jlreq.Wire.JsonDatum) (@List.nil.{0} Jlreq.Wire.JsonDatum)) (@List.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock Jlreq.Wire.ParagraphRows) Jlreq.Wire.ContinuousJob (fun (group : Prod.{0, 0} Jlreq.Wire.PreparedBlock Jlreq.Wire.ParagraphRows) => @Prod.mk.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) (@Prod.fst.{0, 0} Jlreq.Wire.PreparedBlock Jlreq.Wire.ParagraphRows group) (@Option.none.{0} Nat)) groups)) (@Except.ok.{0, 0} String Jlreq.Wire.ContinuousResult (@Sum.inr.{0, 0} (Prod.{0, 0} String Nat) Jlreq.Wire.ParagraphRows (Jlreq.Wire.assembledGroups (@List.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock Jlreq.Wire.ParagraphRows) (Prod.{0, 0} String Jlreq.Wire.ParagraphRows) (fun (group : Prod.{0, 0} Jlreq.Wire.PreparedBlock Jlreq.Wire.ParagraphRows) => @Prod.mk.{0, 0} String Jlreq.Wire.ParagraphRows (Jlreq.Wire.PreparedBlock.id (@Prod.fst.{0, 0} Jlreq.Wire.PreparedBlock Jlreq.Wire.ParagraphRows group)) (@Prod.snd.{0, 0} Jlreq.Wire.PreparedBlock Jlreq.Wire.ParagraphRows group)) groups))))"
+model = "Jlreq.Wire.assembledGroups"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.assembled_groups_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.continuous_inputs"
+module = "Jlreq.Wire.Continuous"
+statement = "(assets : Attachments) (line : Nat) (body : JsonDatum) (frame : DocumentFrame) (blocks : List PreparedBlock) (geometry : Option GridSize) (valid : referenceDomain assets line (.document body frame blocks)) (selected : routeLayout .spec frame.grid blocks = .continuous geometry) : assets = emptyAssets ∧ ((frame.grid = .continuous ∧ geometry = none) ∨ (blocks = [] ∧ ∃ size count, frame.grid = .page size count ∧ geometry = some size))"
+type = "∀ (assets : Jlreq.Wire.Attachments) (line : Nat) (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (geometry : Option.{0} Jlreq.Wire.GridSize) (valid : Jlreq.Wire.referenceDomain assets line (Jlreq.Wire.BlockRequest.document body frame blocks)) (selected : @Eq.{1} Jlreq.Wire.LayoutRoute (Jlreq.Wire.routeLayout Jlreq.Wire.SavedReader.spec (Jlreq.Wire.DocumentFrame.grid frame) blocks) (Jlreq.Wire.LayoutRoute.continuous geometry)), And (@Eq.{1} Jlreq.Wire.Attachments assets Jlreq.Wire.emptyAssets) (Or (And (@Eq.{1} Jlreq.Wire.RequestedGrid (Jlreq.Wire.DocumentFrame.grid frame) Jlreq.Wire.RequestedGrid.continuous) (@Eq.{1} (Option.{0} Jlreq.Wire.GridSize) geometry (@Option.none.{0} Jlreq.Wire.GridSize))) (And (@Eq.{1} (List.{0} Jlreq.Wire.PreparedBlock) blocks (@List.nil.{0} Jlreq.Wire.PreparedBlock)) (@Exists.{1} Jlreq.Wire.GridSize fun (size : Jlreq.Wire.GridSize) => @Exists.{1} (Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) fun (count : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) => And (@Eq.{1} Jlreq.Wire.RequestedGrid (Jlreq.Wire.DocumentFrame.grid frame) (Jlreq.Wire.RequestedGrid.page size count)) (@Eq.{1} (Option.{0} Jlreq.Wire.GridSize) geometry (@Option.some.{0} Jlreq.Wire.GridSize size)))))"
+model = "Jlreq.Wire.routeLayout"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.continuous_inputs_witness"
+rust = "place_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.continuous_jobs"
+module = "Jlreq.Wire.Continuous"
+statement = "(rows : ClassRows) (width : Char → Option Char) (geometry : Option GridSize) (points : List (Option Nat)) (assets : Attachments) (line : Nat) (body : JsonDatum) (frame : DocumentFrame) (blocks : List PreparedBlock) (valid : layoutDomain rows width (.continuous geometry) points assets line (.document body frame blocks)) : assets = emptyAssets ∧ points.length = blocks.length ∧ (blocks.zip points).map Prod.fst = blocks ∧ (blocks.zip points).map Prod.snd = points ∧ points = blocks.map (fun block => callerOffset .spec rows width (fun _ => false) block.text)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (geometry : Option.{0} Jlreq.Wire.GridSize) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (valid : Jlreq.Wire.layoutDomain rows width (Jlreq.Wire.LayoutRoute.continuous geometry) points assets line (Jlreq.Wire.BlockRequest.document body frame blocks)), And (@Eq.{1} Jlreq.Wire.Attachments assets Jlreq.Wire.emptyAssets) (And (@Eq.{1} Nat (@List.length.{0} (Option.{0} Nat) points) (@List.length.{0} Jlreq.Wire.PreparedBlock blocks)) (And (@Eq.{1} (List.{0} Jlreq.Wire.PreparedBlock) (@List.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat)) Jlreq.Wire.PreparedBlock (@Prod.fst.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat)) (@List.zip.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) blocks points)) blocks) (And (@Eq.{1} (List.{0} (Option.{0} Nat)) (@List.map.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat)) (Option.{0} Nat) (@Prod.snd.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat)) (@List.zip.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) blocks points)) points) (@Eq.{1} (List.{0} (Option.{0} Nat)) points (@List.map.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) (fun (block : Jlreq.Wire.PreparedBlock) => Jlreq.Wire.callerOffset Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) (Jlreq.Wire.PreparedBlock.text block)) blocks)))))"
+model = "Jlreq.Wire.layoutDomain"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.continuous_jobs_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.reply_grid"
+module = "Jlreq.Wire.Continuous"
+statement = "(geometry : GridSize) : shownSize (replyGrid (some geometry)) = geometry"
+type = "∀ (geometry : Jlreq.Wire.GridSize), @Eq.{1} Jlreq.Wire.GridSize (Jlreq.Wire.shownSize (Jlreq.Wire.replyGrid (@Option.some.{0} Jlreq.Wire.GridSize geometry))) geometry"
+model = "Jlreq.Wire.replyGrid"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.reply_grid_witness"
+rust = "place_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.continuous_fields"
+module = "Jlreq.Wire.Continuous"
+statement = "(reader : SavedReader) (geometry : Option GridSize) (rows : ParagraphRows) : (continuousFields .spec geometry rows).Perm (continuousFields reader geometry rows) ∧ ((continuousFields .spec geometry rows).map Prod.fst).Nodup"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (geometry : Option.{0} Jlreq.Wire.GridSize) (rows : Jlreq.Wire.ParagraphRows), And (@List.Perm.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) (Jlreq.Wire.continuousFields Jlreq.Wire.SavedReader.spec geometry rows) (Jlreq.Wire.continuousFields reader geometry rows)) (@List.Nodup.{0} (List.{0} Char) (@List.map.{0, 0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) (List.{0} Char) (@Prod.fst.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) (Jlreq.Wire.continuousFields Jlreq.Wire.SavedReader.spec geometry rows)))"
+model = "Jlreq.Wire.continuousFields"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.continuous_fields_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.compact_members"
+module = "Jlreq.Wire.Continuous"
+statement = "(reader : SavedReader) (fields other : List (List Char × JsonDatum)) (keys : (fields.map Prod.fst).Nodup) (perm : fields.Perm other) : compactChars reader (.object other) = compactChars .spec (.object fields)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (fields other : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) (keys : @List.Nodup.{0} (List.{0} Char) (@List.map.{0, 0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) (List.{0} Char) (@Prod.fst.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) fields)) (perm : @List.Perm.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum) fields other), @Eq.{1} (List.{0} Char) (Jlreq.Wire.compactChars reader (Jlreq.Wire.JsonDatum.object other)) (Jlreq.Wire.compactChars Jlreq.Wire.SavedReader.spec (Jlreq.Wire.JsonDatum.object fields))"
+model = "Jlreq.Wire.compactChars"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.compact_members_witness"
+rust = "write_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.document_envelope_bytes"
+module = "Jlreq.Wire.Continuous"
+statement = "(reader : SavedReader) (id : String) (body expected : JsonDatum) (same : compactChars reader body = compactChars .spec expected) : compactJson reader (replyEnvelope reader documentProtocol id body) = compactJson .spec (replyEnvelope .spec documentProtocol id expected)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (id : String) (body expected : Jlreq.Wire.JsonDatum) (same : @Eq.{1} (List.{0} Char) (Jlreq.Wire.compactChars reader body) (Jlreq.Wire.compactChars Jlreq.Wire.SavedReader.spec expected)), @Eq.{1} String (Jlreq.Wire.compactJson reader (Jlreq.Wire.replyEnvelope reader Jlreq.Wire.documentProtocol id body)) (Jlreq.Wire.compactJson Jlreq.Wire.SavedReader.spec (Jlreq.Wire.replyEnvelope Jlreq.Wire.SavedReader.spec Jlreq.Wire.documentProtocol id expected))"
+model = "Jlreq.Wire.replyEnvelope"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.document_envelope_bytes_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.block_refusal"
+module = "Jlreq.Wire.Continuous"
+statement = "(reader : SavedReader) (id : String) (point : Nat) : blockRefusal reader id point = blockRefusal .spec id point"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (id : String) (point : Nat), @Eq.{1} Jlreq.Wire.JsonDatum (Jlreq.Wire.blockRefusal reader id point) (Jlreq.Wire.blockRefusal Jlreq.Wire.SavedReader.spec id point)"
+model = "Jlreq.Wire.blockRefusal"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.block_refusal_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.continuous_record"
+module = "Jlreq.Wire.Continuous"
+statement = "(reader : SavedReader) (id : String) (geometry : Option GridSize) (result : ContinuousResult) : documentRecord reader id (continuousBody reader geometry result) = documentRecord .spec id (continuousBody .spec geometry result)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (id : String) (geometry : Option.{0} Jlreq.Wire.GridSize) (result : Jlreq.Wire.ContinuousResult), @Eq.{1} String (Jlreq.Wire.documentRecord reader id (Jlreq.Wire.continuousBody reader geometry result)) (Jlreq.Wire.documentRecord Jlreq.Wire.SavedReader.spec id (Jlreq.Wire.continuousBody Jlreq.Wire.SavedReader.spec geometry result))"
+model = "Jlreq.Wire.documentRecord"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.continuous_record_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.continuous_domain"
+module = "Jlreq.Wire.Continuous"
+statement = "(rows : ClassRows) (width : Char → Option Char) (geometry : Option GridSize) (points : List (Option Nat)) (assets : Attachments) (line : Nat) (body : JsonDatum) (frame : DocumentFrame) (blocks : List PreparedBlock) (block : PreparedBlock) (valid : layoutDomain rows width (.continuous geometry) points assets line (.document body frame blocks)) (listed : (block,none) ∈ blocks.zip points) : continuousDomain rows width block.text"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (geometry : Option.{0} Jlreq.Wire.GridSize) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (block : Jlreq.Wire.PreparedBlock) (valid : Jlreq.Wire.layoutDomain rows width (Jlreq.Wire.LayoutRoute.continuous geometry) points assets line (Jlreq.Wire.BlockRequest.document body frame blocks)) (listed : @Membership.mem.{0, 0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat)) (List.{0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat))) (@List.instMembership.{0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat))) (@List.zip.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) blocks points) (@Prod.mk.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) block (@Option.none.{0} Nat))), Jlreq.Wire.continuousDomain rows width (Jlreq.Wire.PreparedBlock.text block)"
+model = "Jlreq.Wire.continuousDomain"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.continuous_domain_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.continuous_output"
+module = "Jlreq.Wire.Continuous"
+statement = "(reader : SavedReader) (rows : ClassRows) (width : Char → Option Char) (left right : RowComposer) (id : String) (geometry : Option GridSize) (points : List (Option Nat)) (assets : Attachments) (line : Nat) (body : JsonDatum) (frame : DocumentFrame) (blocks : List PreparedBlock) (valid : layoutDomain rows width (.continuous geometry) points assets line (.document body frame blocks)) (agree : ∀ value, continuousDomain rows width value → left value = right value) : continuousOutput reader left id geometry (blocks.zip points) = continuousOutput .spec right id geometry (blocks.zip points)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (left right : Jlreq.Wire.RowComposer) (id : String) (geometry : Option.{0} Jlreq.Wire.GridSize) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (valid : Jlreq.Wire.layoutDomain rows width (Jlreq.Wire.LayoutRoute.continuous geometry) points assets line (Jlreq.Wire.BlockRequest.document body frame blocks)) (agree : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.continuousDomain rows width value → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ParagraphRows) (left value) (right value)), @Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.continuousOutput reader left id geometry (@List.zip.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) blocks points)) (Jlreq.Wire.continuousOutput Jlreq.Wire.SavedReader.spec right id geometry (@List.zip.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) blocks points))"
+model = "Jlreq.Wire.continuousOutput"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.continuous_output_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.continuous_calls"
+module = "Jlreq.Wire.Continuous"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (first second : RowComposer) (agree : ∀ value, continuousDomain rows width value → first value = second value) (left right : LayoutContent) (rest : ∀ route points assets line id request, remainingLayout rows width route points assets line request → left route points assets (blockStyles .spec request) line id request = right route points assets (blockStyles .spec request) line id request) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : continuousRun reader rows width ideograph first left chunks = continuousRun .spec rows width (fun _ => false) second right parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (first second : Jlreq.Wire.RowComposer) (agree : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.continuousDomain rows width value → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ParagraphRows) (first value) (second value)) (left right : Jlreq.Wire.LayoutContent) (rest : ∀ (route : Jlreq.Wire.LayoutRoute) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (request : Jlreq.Wire.BlockRequest), Jlreq.Wire.remainingLayout rows width route points assets line request → @Eq.{1} (Sum.{0, 0} String String) (left route points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request) (right route points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec request) line id request)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.continuousRun reader rows width ideograph first left chunks) (Jlreq.Wire.continuousRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) second right parts)"
+model = "Jlreq.Wire.continuousRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.continuous_calls_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.continuous_run"
+module = "Jlreq.Wire.Continuous"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (compose : RowComposer) (next : LayoutContent) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : continuousRun reader rows width ideograph compose next chunks = continuousRun .spec rows width (fun _ => false) compose next parts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (compose : Jlreq.Wire.RowComposer) (next : Jlreq.Wire.LayoutContent) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.continuousRun reader rows width ideograph compose next chunks) (Jlreq.Wire.continuousRun Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) compose next parts)"
+model = "Jlreq.Wire.continuousRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.continuous_run_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.continuous_pairs"
+module = "Jlreq.Wire.Continuous"
+statement = "(rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (compose : RowComposer) (next : LayoutContent) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (continuousRun .rust rows width ideograph compose next r) (continuousRun .haskell rows width ideograph compose next h) (continuousRun .ocaml rows width ideograph compose next o) (continuousRun .racket rows width ideograph compose next k)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (compose : Jlreq.Wire.RowComposer) (next : Jlreq.Wire.LayoutContent) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (Jlreq.Wire.continuousRun Jlreq.Wire.SavedReader.rust rows width ideograph compose next r) (Jlreq.Wire.continuousRun Jlreq.Wire.SavedReader.haskell rows width ideograph compose next h) (Jlreq.Wire.continuousRun Jlreq.Wire.SavedReader.ocaml rows width ideograph compose next o) (Jlreq.Wire.continuousRun Jlreq.Wire.SavedReader.racket rows width ideograph compose next k)"
+model = "Jlreq.Wire.continuousRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.continuous_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

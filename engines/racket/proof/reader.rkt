@@ -3021,6 +3021,40 @@
        (app ,#'base:hasheq (literal protocol) (local protocol) (literal spec) (local specification)
          (literal id) id (literal response) response))))
 
+;;; Both folds prepend items for the current block and reverse the complete sequence at the end.
+(: continuous-layout (-> Node Void))
+(define (continuous-layout root)
+  (define (placed [field : Symbol] [encoder : Symbol] [seed : Symbol] [pick : Any])
+    (define one (gensym 'item))
+    (define prior (gensym 'prior))
+    (define item `(app ,#'base:hasheq (literal block_id) id (literal ,field) (app (local ,encoder) ,one)))
+    (fold-items `(app ,pick result) one (list prior) (list seed) `(app ,#'base:cons ,item ,prior) #:list? #t))
+  (define failed
+    `(,#'base:let-values (((at) (app ,#'unsafe-struct-ref result (literal 3))))
+      (app ,#'base:hasheq (literal refusal)
+        (app ,#'base:hasheq (literal block_id) id (literal code) (app ,#'unsafe-struct-ref result (literal 2))
+             (literal range) (app ,#'base:list at at)))))
+  (define next
+    `(app loop (app ,#'unsafe-cdr remaining)
+          ,(placed 'line 'line->json 'rows #'unsafe-car)
+          ,(placed 'diagnostic 'diagnostic->json 'notes #'unsafe-cdr)))
+  (define present
+    `(,#'base:let-values (((block) (app ,#'unsafe-car remaining)))
+       (,#'base:let-values (((id) (app ,#'unsafe-struct-ref block (literal 0))))
+        (,#'base:let-values (((result) (app (local compose-paragraph) (app ,#'unsafe-struct-ref block (literal 1)))))
+         (,#'base:if (app (external "engines/racket/refusal.rkt" refusal?) result)
+          (,#'base:let-values () ,failed) (,#'base:let-values () ,next))))))
+  (define complete
+    `(app ,#'base:hasheq (literal grid) geometry (literal diagnostics) (app ,#'base:reverse notes)
+          (literal lines) (app ,#'base:reverse rows) (literal spreads) (literal ())))
+  (define iteration
+    `(,#'base:#%plain-lambda (remaining rows notes)
+      (,#'base:if (app ,#'base:null? remaining)
+        (,#'base:let-values () ,complete) (,#'base:let-values () ,present))))
+  (check root protocol-path (cdr (definition root 'continuous-answer))
+         `(,#'base:#%plain-lambda (blocks geometry)
+           (app (,#'base:letrec-values (((loop) ,iteration)) loop) blocks (literal ()) (literal ())))))
+
 ;;; A page grid supplies dimensions even when no body block reaches pagination.
 (: document-layout (-> Node Void))
 (define (document-layout root)
@@ -3051,6 +3085,7 @@
 (: document-dispatch (-> Node Node Node Void))
 (define (document-dispatch root document? wire?)
   (document-layout root)
+  (continuous-layout root)
   (reply-fields root)
   (define resolve
     `(,#'base:#%plain-lambda (style) (app ,#'base:void (app (external "engines/racket/style.rkt" resolve-style) style))))

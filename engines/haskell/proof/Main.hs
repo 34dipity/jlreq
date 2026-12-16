@@ -32,7 +32,7 @@ import GHC.Types.Id (setIdInfo)
 import GHC.Types.Id.Info (vanillaIdInfo)
 import GHC.Types.Var (varType)
 import GHC.Types.SourceText (il_value)
-import GHC.Types.Basic (RecFlag (NonRecursive), Boxity (Boxed))
+import GHC.Types.Basic (RecFlag (NonRecursive, Recursive), Boxity (Boxed))
 import GHC.Types.Name.Reader (WithUserRdr (..), rdrNameOcc)
 import GHC.Types.Name (nameModule_maybe, nameOccName)
 import GHC.Types.Name.Occurrence (occNameString, isTcOcc)
@@ -505,11 +505,11 @@ documentMeasure _ _ _ = Left "missing document measure"
 -- | Check the ordered request fields and pass the selected measure to each block.
 documentInputs :: HsGroup GhcRn -> Either String ()
 documentInputs group = do
-  (args,helperName,body) <- case [unLoc ms | (name,MG _ ms) <- functions group, qualified name == "Protocol.documentResponse"] of
+  (args,helperName,steps,body) <- case [unLoc ms | (name,MG _ ms) <- functions group, qualified name == "Protocol.documentResponse"] of
     [[L _ Match {m_pats=patterns,m_grhss=rhs}]]
-      | HsValBinds _ (XValBindsLR (NValBinds [(_, [L _ FunBind {fun_id=helper}])] [])) <- grhssLocalBinds rhs
+      | HsValBinds _ (XValBindsLR (NValBinds [(Recursive, [L _ FunBind {fun_id=helper,fun_matches=MG _ clauses}])] [])) <- grhssLocalBinds rhs
       , occurrence (unLoc helper) == "continuous" ->
-          (,,) <$> traverse patternVariable (unLoc patterns) <*> pure (unLoc helper) <*> directResult rhs
+          (,,,) <$> traverse patternVariable (unLoc patterns) <*> pure (unLoc helper) <*> pure (unLoc clauses) <*> directResult rhs
     _ -> Left "missing document response"
   case (args,readerStatements body) of
     ([composer,line,input],LetStmt _ local : members : direction : BodyStmt _ validate _ _ :
@@ -545,6 +545,7 @@ documentInputs group = do
       let contentFields = (prepared,preparedNotes,figures,rows)
       layout <- referenceInputs (explain,mode,plan) contentFields checks
       documentLayout (composer,helperName,plan,grid) contentFields layout
+      continuousLayout composer helperName steps
       pictureInput group
       tableInput group
     _ -> Left "unexpected document fields"
@@ -721,6 +722,74 @@ documentLayout (composer,continuous,plan,grid) (blocks,notes,pictures,tables) st
         response <- pageVariable result
         expectRead "page labels" label (readPure (protocolTerm "labelDocument" [plan,response]))
   _ -> Left "missing document validation"
+
+-- | Each comprehension attaches the current identifier and preserves the order of its input.
+continuousItems :: ReadTerm -> (String,String,ReadTerm) -> ParserBinding -> Either String ReadTerm
+continuousItems key (field,encode,items) (name,[],expression) = case stripExpression (unLoc expression) of
+  HsDo _ ListComp statements
+    | [BindStmt _ item source,LastStmt _ tagged _ _] <- map unLoc (unLoc statements) -> do
+        value <- pageVariable item
+        expectRead "layout items" source items
+        expectRead "tagged item" tagged (replyObject
+          [("block_id",protocolTerm "StringValue" [key]),(field,protocolTerm encode [value])])
+        pure (variable name)
+  _ -> Left "missing layout comprehension"
+continuousItems _ _ _ = Left "unexpected layout comprehension arguments"
+
+-- | The result of composition is either an error, an immediate refusal or two groups to prepend.
+continuousResult :: Name -> (ReadTerm,ReadTerm,ReadTerm,ReadTerm,ReadTerm) -> [EnvelopeArm] -> Either String ()
+continuousResult recur (grid,rows,notes,key,rest) [(failure,bad),(refusal,stop),(success,placed)] = do
+  message <- constructorField "GHC.Internal.Data.Either.Left" failure >>=
+    constructorField "Model.EngineError" >>= pageVariable
+  errorBody <- unguarded bad
+  expectRead "composition error" errorBody (Primitive "GHC.Internal.Data.Either.Left"
+    [Primitive "Data.Text.Show.unpack" [message]])
+  point <- constructorField "GHC.Internal.Data.Either.Right" refusal >>=
+    constructorField "Model.Refusal" >>= pageVariable
+  refusalBody <- unguarded stop
+  let record = replyObject [("block_id",protocolTerm "StringValue" [key]),
+        ("code",protocolTerm "StringValue" [Message "input.break-inside-construct"]),
+        ("range",protocolTerm "rangeJson" [point])]
+  expectRead "document refusal" refusalBody (Primitive "GHC.Internal.Data.Either.Right"
+    [replyObject [("refusal",record)]])
+  payload <- constructorField "GHC.Internal.Data.Either.Right" success >>= modelPattern "Layout"
+  result <- unguarded placed
+  case (payload,stripExpression (unLoc result)) of
+    ([ls,ds],HsLet _ local call) -> do
+      helpers <- parserBindings local
+      unless (length helpers == 2) (Left "unexpected layout helpers")
+      placedLines <- pageVariable ls
+      diagnostics <- pageVariable ds
+      tagged <- parserHelper helpers "placed" >>= continuousItems key ("line","lineJson",placedLines)
+      reported <- parserHelper helpers "reported" >>= continuousItems key ("diagnostic","diagnosticJson",diagnostics)
+      let prepend group prior = baseTerm "++" [Primitive "GHC.Internal.List.reverse" [group],prior]
+      expectRead "accumulated document rows" call (Bound recur
+        [grid,prepend tagged rows,prepend reported notes,rest])
+    _ -> Left "missing tagged layout"
+continuousResult _ _ _ = Left "unexpected continuous layout result"
+
+-- | The base case reverses both accumulators once and leaves the spread list empty.
+continuousLayout :: Name -> Name -> [LMatch GhcRn (LHsExpr GhcRn)] -> Either String ()
+continuousLayout composer recur [L _ Match {m_pats=first,m_grhss=end},L _ Match {m_pats=second,m_grhss=step}]
+  | [geometry,output,reported,done] <- unLoc first, emptyListPattern done
+  , [grid,rows,notes,remaining] <- unLoc second = do
+      size <- pageVariable geometry
+      lineItems <- pageVariable output
+      messages <- pageVariable reported
+      let restore items = protocolTerm "Array" [Primitive "GHC.Internal.List.reverse" [items]]
+          fields = replyObject [("grid",size),("lines",restore lineItems),("spreads",protocolTerm "Array" [emptyListTerm]),
+            ("diagnostics",restore messages)]
+      result <- unguarded end
+      expectRead "continuous response" result (Primitive "GHC.Internal.Data.Either.Right" [fields])
+      (block,tailItems) <- consPattern remaining
+      case unLoc block of
+        TuplePat _ [idPat,L _ (WildPat _),input] Boxed -> do
+          args <- (,,,,) <$> pageVariable grid <*> pageVariable rows <*> pageVariable notes <*>
+            pageVariable idPat <*> pageVariable tailItems
+          request <- pageVariable input
+          unguarded step >>= envelopeCase (Bound composer [request]) >>= continuousResult recur args
+        _ -> Left "unexpected continuous block"
+continuousLayout _ _ _ = Left "missing continuous layout equations"
 
 -- | A malformed array takes priority over the page requirement on its first element.
 pagedInputs :: (Name,Name,Name,ReadTerm) -> [ParserStmt] -> Either String (ReadTerm,ReadTerm,[ParserStmt])

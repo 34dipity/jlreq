@@ -22,6 +22,7 @@ const NOTES: &str = "proofs/lean/Jlreq/Wire/Notes.lean";
 const ATTACHMENTS: &str = "proofs/lean/Jlreq/Wire/Attachments.lean";
 const REFERENCES: &str = "proofs/lean/Jlreq/Wire/References.lean";
 const PREFLIGHT: &str = "proofs/lean/Jlreq/Wire/Preflight.lean";
+const CONTINUOUS: &str = "proofs/lean/Jlreq/Wire/Continuous.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -108,6 +109,26 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn layout_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("tag_item", "text_response"),
+        ("store_items", "text_response"),
+        ("store_rows", "text_response"),
+        ("collect_rows", "text_response"),
+        ("continuous_refusal", "text_response"),
+        ("continuous_failure", "text_response"),
+        ("assembled_groups", "text_response"),
+        ("continuous_inputs", "place_document"),
+        ("continuous_jobs", "text_response"),
+        ("reply_grid", "place_document"),
+        ("continuous_fields", "text_response"),
+        ("compact_members", "write_json"),
+        ("document_envelope_bytes", "run_stream"),
+        ("block_refusal", "text_response"),
+        ("continuous_record", "text_response"),
+        ("continuous_domain", "text_response"),
+        ("continuous_output", "text_response"),
+        ("continuous_calls", "run_stream"),
+        ("continuous_run", "run_stream"),
+        ("continuous_pairs", "run_stream"),
         ("body_page_fields", "read_document"),
         ("note_page_fields", "note_input"),
         ("page_build", "parse_request"),
@@ -8387,6 +8408,193 @@ fn document_dispatch(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, PREFLIGHT, "Wire")?.check(PREFLIGHT_FIELDS)
 }
 
+const CONTINUOUS_DOCUMENT: &str = r#"fn spreads_json(positions: &[PagePosition]) -> Result<Vec<Value>, RunError> {
+    let mut spreads = Vec::new();
+    let mut cursor = 0_usize;
+    let mut leaves = Vec::new();
+    let mut next = 1_usize;
+    for rows in positions.chunk_by(|a, b| a.page() == b.page()) {
+        let position = rows.first().ok_or("empty page")?;
+        for number in next..position.page() {
+            let same_side = number % 2 == position.page() % 2;
+            let side = if same_side == position.is_left() {
+                "left"
+            } else {
+                "right"
+            };
+            let blank = json!({"number":number,"side":side,"columns":[]});
+            leaves.push((number.div_euclid(2), blank));
+        }
+        leaves.push((position.spread(), page_json(rows, &mut cursor)?));
+        next = position.page().checked_add(1).ok_or("too many pages")?;
+    }
+    for spread in leaves.chunk_by(|a, b| a.0 == b.0) {
+        let (index, _) = spread.first().ok_or("empty spread")?;
+        let pages = spread.iter().map(|(_, page)| page).collect::<Vec<_>>();
+        spreads.push(json!({"index":index, "pages":pages}));
+    }
+    Ok(spreads)
+}
+
+fn text_response(
+    input: validation::DocumentInput<'_>,
+    grid: Option<&Value>,
+) -> Result<Value, RunError> {
+    let mut rows = Vec::new();
+    let mut diagnostics = Vec::new();
+
+    for block in input.blocks {
+        let id = block.id;
+        let layout = match compose_block(&block.paragraph) {
+            Ok(layout) => layout,
+            Err(Unanswered::Refused { code, range }) => {
+                return Ok(
+                    json!({"refusal":{"block_id":id, "code":code, "range":[range.start,range.end]}}),
+                );
+            },
+            Err(Unanswered::Invalid(error)) => return Err(error.into()),
+        };
+
+        let answer = layout_json(&layout);
+        let lines = answer
+            .get("lines")
+            .and_then(Value::as_array)
+            .ok_or("missing lines")?;
+        rows.extend(
+            lines
+                .iter()
+                .map(|line| json!({"block_id": id, "line": line})),
+        );
+        let notes = answer
+            .get("diagnostics")
+            .and_then(Value::as_array)
+            .ok_or("missing diagnostics")?;
+        diagnostics.extend(
+            notes
+                .iter()
+                .map(|note| json!({"block_id": id, "diagnostic": note})),
+        );
+    }
+    let spreads = spreads_json(&[])?;
+    Ok(json!({"grid": grid, "lines": rows, "spreads": spreads, "diagnostics": diagnostics}))
+}"#;
+
+const CONTINUOUS_FIELDS: &str = r#"def blockIdField : String := "block_id"
+
+def tagItem (id key : String) (value : JsonDatum) : JsonDatum :=
+  .object [(blockIdField.toList,.text id.toList),(key.toList,value)]
+
+def storeItems (reader : SavedReader) (id key : String) (prior items : List JsonDatum) : List JsonDatum :=
+  let tag := tagItem id key
+  match reader with
+  | .rust | .spec => prior ++ items.map tag
+  | .haskell => (items.map tag).reverse ++ prior
+  | .ocaml | .racket => items.foldl (fun acc item => tag item :: acc) prior
+
+def restoreItems (reader : SavedReader) (items : List JsonDatum) : List JsonDatum :=
+  match reader with
+  | .rust | .spec => items
+  | .haskell | .ocaml | .racket => items.reverse
+
+def storeRows (reader : SavedReader) (id : String) (prior output : ParagraphRows) : ParagraphRows :=
+  (storeItems reader id "line" prior.1 output.1,storeItems reader id "diagnostic" prior.2 output.2)
+
+def restoreRows (reader : SavedReader) (state : ParagraphRows) : ParagraphRows :=
+  (restoreItems reader state.1,restoreItems reader state.2)
+
+def collectRows (reader : SavedReader) (compose : RowComposer) (prior : ParagraphRows) :
+    List ContinuousJob → Except String ContinuousResult
+  | [] => .ok (.inr (restoreRows reader prior))
+  | (block,some point) :: _ => .ok (.inl (block.id,point))
+  | (block,none) :: rest => do
+    let output ← compose block.text
+    collectRows reader compose (storeRows reader block.id prior output) rest
+
+def exampleRows : RowComposer := fun value => .ok ([value,.number 2],[.number 3])
+
+def composedPrefix (compose : RowComposer) (jobs : List ContinuousJob) : Bool :=
+  jobs.all fun (block,point) => point.isNone && (compose block.text).isOk
+
+def assembledGroups (outputs : List (String × ParagraphRows)) : ParagraphRows :=
+  (outputs.flatMap fun output => output.2.1.map (tagItem output.1 "line"),
+   outputs.flatMap fun output => output.2.2.map (tagItem output.1 "diagnostic"))
+
+def pairedGroups : List (PreparedBlock × ParagraphRows) :=
+  [ (markedParagraph,([markedParagraph.text,.number 2],[.number 3])),
+    (markedEnding,([markedEnding.text,.number 2],[.number 3])) ]
+
+def continuousExample : JsonDatum :=
+  .object [("writing_mode".toList,.text "vertical-rl".toList),("line_extent".toList,.number 30),
+    ("blocks".toList,.array [noteParagraph markedNote])]
+
+def continuousFrame : DocumentFrame := ⟨true,.continuous,30,[noteParagraph markedNote]⟩
+
+def replyGrid : Option GridSize → JsonDatum
+  | none => .null
+  | some (width,height,extent) => .object [("width".toList,.number width),
+    ("height".toList,.number height),("line_extent".toList,.number extent)]
+
+def continuousFields (reader : SavedReader) (geometry : Option GridSize) (rows : ParagraphRows) :
+    List (List Char × JsonDatum) :=
+  let grid := ("grid".toList,replyGrid geometry)
+  let lines := ("lines".toList,JsonDatum.array rows.1)
+  let spreads := ("spreads".toList,JsonDatum.array [])
+  let reports := ("diagnostics".toList,JsonDatum.array rows.2)
+  match reader with
+  | .ocaml | .racket => [grid,reports,lines,spreads]
+  | _ => [grid,lines,spreads,reports]
+
+def blockRefusal (reader : SavedReader) (id : String) (point : Nat) : JsonDatum :=
+  let bounds := match reader with
+    | .rust | .haskell => rangeReply (point,point)
+    | .ocaml | .racket | .spec => JsonDatum.array [.number point,.number point]
+  .object [("refusal".toList,.object [(blockIdField.toList,.text id.toList),
+    ("code".toList,.text refusedCode.toList),("range".toList,bounds)])]
+
+def continuousBody (reader : SavedReader) (geometry : Option GridSize) : ContinuousResult → JsonDatum
+  | .inl (id,point) => blockRefusal reader id point
+  | .inr rows => .object (continuousFields reader geometry rows)
+
+def documentRecord (reader : SavedReader) (id : String) (response : JsonDatum) : String :=
+  compactJson reader (replyEnvelope reader documentProtocol id response)
+
+def continuousDomain (rows : ClassRows) (width : Char → Option Char) (value : JsonDatum) : Prop :=
+  (∃ frame item block, frame.grid = RequestedGrid.continuous ∧
+    readBlock .spec (paragraphFields .spec (readStyle .spec) true) frame item = .ok block ∧
+    block.text = value) ∧ pageBuild .spec rows width (fun _ => false) value = .ok none
+
+def continuousOutput (reader : SavedReader) (compose : RowComposer) (id : String) (geometry : Option GridSize)
+    (jobs : List ContinuousJob) : String ⊕ String :=
+  match collectRows reader compose ([],[]) jobs with
+  | .error reason => .inl reason
+  | .ok result => .inr (documentRecord reader id (continuousBody reader geometry result))
+
+def remainingLayout (rows : ClassRows) (width : Char → Option Char) (route : LayoutRoute)
+    (points : List (Option Nat)) (assets : Attachments) (line : Nat) (input : BlockRequest) : Prop :=
+  layoutDomain rows width route points assets line input ∧
+    match route with
+    | .continuous _ => False
+    | _ => True
+
+def continuousAnswer (reader : SavedReader) (compose : RowComposer) (next : LayoutContent) : LayoutContent :=
+  fun route points assets styles line id input =>
+    match route,input with
+    | .continuous geometry,.document _ _ blocks => continuousOutput reader compose id geometry (blocks.zip points)
+    | _,_ => next route points assets styles line id input
+
+def continuousRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (compose : RowComposer) (next : LayoutContent) : List (List UInt8) → Transcript :=
+  preflightRun reader rows width ideograph (continuousAnswer reader compose next)
+
+def continuousMessage : List UInt8 :=
+  ("{\"id\":\"文\",\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"line_extent\":30," ++
+   "\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"n\",\"text\":{\"source\":\"注\",\"frame\":\"full-em\",\"size\":{\"inline\":6,\"block\":6},\"clusters\":[{\"range\":[0,3],\"advance\":6}]}}]}}\n").toUTF8.data.toList"#;
+
+fn continuous_layout(tree: &Tree) -> Result<(), Error> {
+    primitives(required(tree, ROOT)?, CONTINUOUS_DOCUMENT)?;
+    Definitions::read(tree, CONTINUOUS, "Wire")?.check(CONTINUOUS_FIELDS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -8425,7 +8633,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     note_inputs(tree)?;
     attachment_inputs(tree)?;
     document_references(tree, production)?;
-    document_dispatch(tree)
+    document_dispatch(tree)?;
+    continuous_layout(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
