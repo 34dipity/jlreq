@@ -3746,6 +3746,47 @@ mod tests {
     }
 
     #[test]
+    fn consensus_cannot_reverse_a_boundary_or_the_reduction_policy() {
+        let root = shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let source = suite.protocol_cases.take().expect("protocol cases");
+        for (first, second) in [
+            (
+                "3.1.6/sentence-terminator-space-is-withdrawn-at-wrap",
+                "3.1.6/sentence-terminator-keeps-one-em-when-it-fits",
+            ),
+            (
+                "D/line-end-full-stop-table-3-reduces",
+                "D/line-end-full-stop-table-4-is-rigid",
+            ),
+        ] {
+            let mut reversed = source.clone();
+            for (id, opposite) in [(first, second), (second, first)] {
+                let (prefix, _) = published_case(id)
+                    .split_once(r#""expected":"#)
+                    .expect("case");
+                let (_, wrong) = published_case(opposite)
+                    .split_once(r#""expected":"#)
+                    .expect("answer");
+                reversed = reversed.replace(
+                    published_case(id),
+                    &format!(r#"{prefix}"expected":{wrong}"#),
+                );
+            }
+            suite.protocol_cases = Some(reversed);
+            let (_, found) = suite.examine();
+            for id in [first, second] {
+                assert!(
+                    found
+                        .iter()
+                        .any(|problem| problem.contains(id) && problem.contains("outcome")),
+                    "a shared wrong outcome was credited to {id}: {found:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn protocol_suite_rules_enter_the_same_coverage_set() {
         let source = published_case("3.3.9/emphasis-horizontal-mixed-size");
         {
