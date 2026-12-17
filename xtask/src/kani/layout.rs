@@ -1,0 +1,197 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Layout laws that must remain present when a harness or a branch disappears.
+
+use super::{ASSERTION, BRANCH, Package};
+
+struct LayoutLaw {
+    harness: &'static str,
+    assertions: &'static [&'static str],
+    covers: &'static [&'static str],
+}
+
+const LAYOUT_LAWS: &[LayoutLaw] = &[
+    LayoutLaw {
+        harness: "pipeline::search::kani_laws::search_candidate_order_is_strict_total_and_overrun_first",
+        assertions: &[
+            "search-order-is-irreflexive",
+            "distinct-search-ranks-have-one-order",
+            "search-order-is-asymmetric",
+            "search-order-is-transitive",
+            "any-positive-overrun-loses-before-rest",
+        ],
+        covers: &[
+            "start-breaks-equal-cost",
+            "overrun-breaks-rank",
+            "rest-breaks-equal-overrun",
+            "strict-search-chain",
+        ],
+    },
+    LayoutLaw {
+        harness: "pipeline::search::kani_laws::search_pruning_threshold_matches_exact_wide_difference",
+        assertions: &[
+            "search-pruning-matches-exact-wide-threshold",
+            "equal-overrun-remains-searchable",
+            "fitting-lower-bound-remains-searchable",
+        ],
+        covers: &[
+            "strictly-worse-lower-bound",
+            "searchable-lower-bound",
+            "exactly-fitting-lower-bound",
+            "equal-overrun-lower-bound",
+            "pruning-difference-underflows-i64",
+            "pruning-overrun-reaches-cost-ceiling",
+            "unreached-cost-remains-searchable",
+        ],
+    },
+    LayoutLaw {
+        harness: "pipeline::search::kani_laws::pruned_width_lower_bound_cannot_improve_accumulated_search_cost",
+        assertions: &[
+            "pruned-width-has-strictly-worse-accumulated-overrun",
+            "pruned-width-cannot-improve-search-rank",
+        ],
+        covers: &[
+            "pruned-actual-width",
+            "retained-actual-width",
+            "pruned-width-attains-lower-bound",
+            "pruned-width-exceeds-lower-bound",
+            "pruned-width-with-zero-prefix-overrun",
+            "pruned-width-with-saturated-prefix-overrun",
+            "pruned-actual-difference-underflows-i64",
+        ],
+    },
+    LayoutLaw {
+        harness: "pipeline::cost::kani_laws::line_badness_is_locally_monotone_and_exact_at_operational_limit",
+        assertions: &[
+            "bounded-line-badness-is-monotone",
+            "bounded-line-badness-is-exact",
+            "maximum-operational-line-badness-is-exact",
+            "line-badness-saturates-at-the-ceiling",
+        ],
+        covers: &[
+            "zero-line-shortfall",
+            "maximum-symbolic-line-shortfall",
+            "last-line-weight",
+            "non-last-line-weight",
+            "even-texture-weight",
+            "least-adjustment-weight",
+        ],
+    },
+    LayoutLaw {
+        harness: "pipeline::cost::kani_laws::default_composition_cost_bound_fits_wide_accumulation",
+        assertions: &["default-composition-cost-fits-u128"],
+        covers: &["wide-cost-exceeds-u64"],
+    },
+    LayoutLaw {
+        harness: "limits::kani_laws::transition_charges_match_exact_sums_and_preserve_progress",
+        assertions: &[
+            "native-transition-counts-fit-the-wide-oracle",
+            "transition-admission-is-the-inclusive-exact-limit",
+            "successful-transition-charge-is-exact",
+            "positive-transition-charge-strictly-progresses",
+            "transition-refusal-preserves-resource-and-bounded-observation",
+        ],
+        covers: &[
+            "zero-charge-at-inclusive-limit",
+            "positive-charge-reaches-exact-limit",
+            "maximum-native-limit-is-admitted",
+            "overflow-refused-even-with-maximum-limit",
+            "representable-over-limit-charge-is-refused",
+            "zero-charge-refuses-an-already-excessive-state",
+        ],
+    },
+    LayoutLaw {
+        harness: "pipeline::composition::pagination::kani_laws::a_retained_order_stays_optimal_for_a_common_suffix",
+        assertions: &["preserve-the-optimum-at-the-cost-ceiling"],
+        covers: &["uncapped", "overrun", "texture", "slack"],
+    },
+    LayoutLaw {
+        harness: "region::kani_laws::three_line_region_geometry_matches_two_region_brute_force",
+        assertions: &[
+            "three-line-region-geometry-stays-within-budget",
+            "three-line-region-geometry-matches-brute-force",
+        ],
+        covers: &[
+            "geometry-first-boundary",
+            "geometry-second-boundary",
+            "geometry-earlier-boundary-wins-tie",
+        ],
+    },
+    LayoutLaw {
+        harness: "region::kani_laws::three_line_region_break_rules_match_two_region_brute_force",
+        assertions: &[
+            "region-break-penalties-match-independent-model",
+            "three-line-region-breaks-stay-within-budget",
+            "three-line-region-breaks-match-brute-force",
+        ],
+        covers: &[
+            "first-break-costs-less",
+            "second-break-costs-less",
+            "break-tie-goes-to-earlier-boundary",
+        ],
+    },
+    LayoutLaw {
+        harness: "region::kani_laws::forced_region_boundaries_match_two_region_brute_force",
+        assertions: &[
+            "forced-region-boundaries-stay-within-budget",
+            "forced-region-boundaries-match-brute-force",
+            "forced-region-boundaries-have-no-avoidable-penalty",
+        ],
+        covers: &[
+            "forced-boundary-after-first-line",
+            "forced-boundary-after-second-line",
+        ],
+    },
+    LayoutLaw {
+        harness: "pipeline::placement::kani_laws::proportional_shares_preserve_total_quota_and_direction",
+        assertions: &[
+            "proportional-shares-preserve-the-eligible-total",
+            "proportional-shares-stay-within-one-of-exact",
+            "proportional-remainder-follows-the-chosen-direction",
+            "fractional-sites-round-up-in-remainder-order",
+        ],
+        covers: &[
+            "unequal-weights-leading",
+            "unequal-weights-trailing",
+            "no-positive-weight",
+            "ignored-weight",
+            "proportional-division-is-exact",
+            "proportional-remainder",
+            "proportional-trailing",
+            "proportional-leading",
+        ],
+    },
+];
+
+pub(super) fn check(packages: &[Package], findings: &mut Vec<String>) {
+    let core = packages.iter().find(|package| package.name == "jlreq-core");
+    for law in LAYOUT_LAWS {
+        let Some(proof) = core.and_then(|package| {
+            package
+                .harnesses
+                .iter()
+                .find(|proof| proof.id == law.harness)
+        }) else {
+            findings.push(format!(
+                "jlreq-core lacks the required Kani proof `{}`",
+                law.harness
+            ));
+            continue;
+        };
+        for (prefix, required, actual) in [
+            (ASSERTION, law.assertions, &proof.assertions),
+            (BRANCH, law.covers, &proof.covers),
+        ] {
+            for name in required {
+                if !actual
+                    .iter()
+                    .any(|label| label.strip_prefix(prefix) == Some(*name))
+                {
+                    findings.push(format!("Kani proof `{}` lacks `{prefix}{name}`", proof.id));
+                }
+            }
+        }
+    }
+}
