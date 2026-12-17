@@ -4404,7 +4404,7 @@ mod tests {
             ("Ok(None) => continue", "Ok(None) => break"),
             ("*count <= max_messages", "*count < max_messages"),
             ("decode_line(&line)", "decode_line(&[])"),
-            ("parse_json(line)", "parse_json(\"\")"),
+            ("parse_json(line).map_err(", "parse_json(\"\").map_err("),
             (
                 "validate_envelope(&envelope, false).map_err",
                 "validate_envelope(&envelope, true).map_err",
