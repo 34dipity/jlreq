@@ -5898,6 +5898,60 @@ mod tests {
     }
 
     #[test]
+    fn search_refusals_retain_the_inclusive_budget_and_the_complete_byte_range() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/limits.rs",
+                &[
+                    ("if next > limit {", "if next >= limit {"),
+                    (
+                        "observed.checked_add(amount)",
+                        "observed.checked_sub(amount)",
+                    ),
+                    (
+                        "Self::SearchTransitions => \"compose.transition-limit\",",
+                        "Self::SearchTransitions => \"compose.tab-stop-limit\",",
+                    ),
+                    (
+                        "} => Some((resource, limit, observed)),",
+                        "} => Some((CompositionResource::SearchTransitions, limit, observed)),",
+                    ),
+                    (
+                        "Self::ResourceLimit { resource, .. } => resource.error_code(),",
+                        "Self::ResourceLimit { resource, .. } => \"compose.transition-limit\",",
+                    ),
+                    (
+                        "DEFAULT_MAX_SEARCH_TRANSITIONS: usize = 8_000_000",
+                        "DEFAULT_MAX_SEARCH_TRANSITIONS: usize = 8_000_001",
+                    ),
+                    (
+                        "charged_search_transitions(observed, amount, self.search_transitions)",
+                        "charged_search_transitions(observed, amount, self.constructs)",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                &[
+                    (
+                        "Some((jlreq_core::CompositionResource::SearchTransitions, _, _))",
+                        "Some((jlreq_core::CompositionResource::TabStops, _, _))",
+                    ),
+                    ("code: error.code(),", "code: \"compose.tab-stop-limit\","),
+                    (
+                        "range: 0..paragraph.text().source().len(),",
+                        "range: 0..paragraph.text().source().chars().count(),",
+                    ),
+                    (
+                        "format!(\"{}: {}\", error.code(), error).into()",
+                        "Unanswered::Refused { code: error.code(), range: 0..0 }",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn paragraph_refusals_keep_the_accepted_code_range_and_response_channel() {
         wire_rejects(&[
             (

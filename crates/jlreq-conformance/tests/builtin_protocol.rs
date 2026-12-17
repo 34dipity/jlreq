@@ -3122,6 +3122,53 @@ fn measured_formulas(count: usize, end: usize) -> Value {
     Value::Array(vec![json!({"kind":"formula","range":[0,end]}); count])
 }
 
+/// With 67 possible ends, the 2,278 pairs cost 3,488 units each plus the span in clusters.
+/// The omitted breaks add 1,942 or 1,943 clusters to the base sum of 52,394.
+fn search_budget_inputs(omitted: [usize; 2]) -> io::Result<[Value; 2]> {
+    let mut block = wrap_paragraph(69);
+    let text = block
+        .get_mut("text")
+        .ok_or_else(|| io::Error::other("missing paragraph"))?;
+    text["constructs"] = measured_formulas(3487, 3);
+    text["breaks"]
+        .as_array_mut()
+        .ok_or_else(|| io::Error::other("missing break positions"))?
+        .retain(|item| !omitted.iter().any(|&at| item["offset"] == at));
+    paragraph_inputs(text)
+}
+
+#[test]
+fn wire_document_refuses_only_work_above_the_paragraph_budget_and_continues() {
+    let [at, document] = search_budget_inputs([45, 96]).expect("8,000,000 units");
+    let [over, flow] = search_budget_inputs([57, 69]).expect("8,000,001 units");
+    let following = empty_request(b"after");
+    let input = format!("{at}\n{over}\n{flow}\n{document}\n{}", utf8(&following));
+    let output = document_exchange("search-budget", input.as_bytes())
+        .expect("paragraphs at and over the limit");
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    assert!(output.stderr.is_empty());
+    let source = utf8(&output.stdout);
+    let mut rows = source.lines();
+    let mut read = || parse_json(rows.next().expect("one reply per request")).expect("response");
+    let first = read();
+    assert_eq!(first["response"]["lines"][0]["range"][0], 0);
+    let refusal = json!({"refusal":{"code":"compose.transition-limit","range":[0,207]}});
+    assert_eq!(read()["response"], refusal);
+    assert_eq!(
+        read(),
+        document_message("p", "response", &migrated_response(&refusal))
+    );
+    assert_eq!(read()["response"], migrated_response(&first["response"]));
+    assert_eq!(read()["id"], "after");
+    assert!(rows.next().is_none());
+    assert!(source.ends_with('\n'));
+    let mut check = conformance();
+    check.arg("validate");
+    let validated =
+        output_with_stdin(check, "search-budget", &output.stdout).expect("validate replies");
+    assert!(validated.status.success(), "{}", utf8(&validated.stderr));
+}
+
 fn check_paragraph_limit(text: &Value, code: &str, end: usize) -> io::Result<()> {
     let [mut single, _] = paragraph_inputs(text)?;
     *single
