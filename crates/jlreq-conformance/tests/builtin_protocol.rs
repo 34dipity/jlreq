@@ -890,29 +890,80 @@ fn a_repeated_engine_cannot_supply_six_pairs() -> io::Result<()> {
     Ok(())
 }
 
+fn document_difference(
+    label: &str,
+    input: &[u8],
+    (left, previous): (&str, &Output),
+    (right, peer): (&str, &Output),
+) -> io::Error {
+    io::Error::other(format!(
+        "{label} {left} and {right} differ for {input:?} with {previous:?} and {peer:?}"
+    ))
+}
+
+#[test]
+fn a_document_difference_names_only_the_first_disagreeing_input() {
+    let reply = |value: &[u8]| Output {
+        status: std::process::ExitStatus::default(),
+        stdout: value.to_vec(),
+        stderr: Vec::new(),
+    };
+    let input = b"unrelated\n3.1.2/vertical-rl/999\nother-rule\n";
+    let first = reply(b"same\n1000\nlast\n");
+    for (bytes, actual) in [
+        (b"same\n998\nchanged\n".as_slice(), "998"),
+        (b"same\n".as_slice(), "missing"),
+    ] {
+        let message = document_difference(
+            "measurements",
+            input,
+            ("Rust", &first),
+            ("OCaml", &reply(bytes)),
+        )
+        .to_string();
+        for required in [
+            "3.1.2/vertical-rl/999",
+            "Rust",
+            "OCaml",
+            "1000",
+            actual,
+            "just conform-documents",
+        ] {
+            assert!(
+                message.contains(required),
+                "missing {required} in {message}"
+            );
+        }
+        assert!(!message.contains("unrelated") && !message.contains("other-rule"));
+    }
+}
+
 fn document_exchange(label: &str, input: &[u8]) -> io::Result<Output> {
     let Some(paths) = option_env!("JLREQ_DOCUMENT_PEERS") else {
         return output_with_stdin(wire_engine(), label, input);
     };
     let paths = document_peers(paths.as_ref())?;
     let output = output_with_stdin(sample_engine(), label, input)?;
-    let mut earlier = vec![&output];
+    let mut earlier = vec![("Rust", &output)];
     let peers = paths
         .into_iter()
         .map(|path| output_with_stdin(fixture_process::executable(&path), label, input))
         .collect::<io::Result<Vec<_>>>()?;
-    for peer in &peers {
-        for previous in &earlier {
+    for (engine, peer) in ["Haskell", "OCaml", "Racket"].into_iter().zip(&peers) {
+        for &(name, previous) in &earlier {
             if previous.status.code() != peer.status.code()
                 || previous.stdout != peer.stdout
                 || previous.stderr != peer.stderr
             {
-                return Err(io::Error::other(format!(
-                    "{label} differs: {previous:?} and {peer:?}"
-                )));
+                return Err(document_difference(
+                    label,
+                    input,
+                    (name, previous),
+                    (engine, peer),
+                ));
             }
         }
-        earlier.push(peer);
+        earlier.push((engine, peer));
     }
     Ok(output)
 }
