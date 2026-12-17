@@ -466,6 +466,10 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ("deny", "cargo run --quiet -p xtask -- deny"),
     ("conform", "cargo run --quiet -p xtask -- conform --check"),
     (
+        "conform",
+        "cargo nextest run --locked --no-tests=fail -p jlreq-conformance --bin jlreq-conformance -- --exact tests::suite_limits_never_turn_a_prefix_into_a_complete_run",
+    ),
+    (
         "conform-ruby",
         "cargo nextest run --release --no-tests=fail -p jlreq-core --test group_ruby -- --ignored --exact all_group_positions",
     ),
