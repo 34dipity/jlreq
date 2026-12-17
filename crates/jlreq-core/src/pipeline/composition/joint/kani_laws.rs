@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use alloc::collections::BTreeMap;
 use core::cmp::Ordering;
 
 use crate::axis::{Inline, WideExtent, WideOffset};
@@ -212,16 +211,19 @@ fn positive_source_keys([first, second, third]: &[Demand; REPAIR_COUNT]) -> usiz
     usize::from(first_positive) + usize::from(second_positive) + usize::from(third_positive)
 }
 
-/// This finite check trusts the standard `BTreeMap` invariant that keys are unique and `get` membership agrees with `len`.
-/// All positive source keys being present with their exact maxima and the exact cardinality excludes every additional key, including the former arbitrary query.
-fn exact_map(
-    demands: &[Demand; REPAIR_COUNT],
-    joined: &BTreeMap<PressureSite, WideExtent<Inline>>,
-) -> bool {
+/// Strict order and exact cardinality exclude duplicate, missing, and extra sites.
+fn exact_map(demands: &[Demand; REPAIR_COUNT], joined: &[Repair]) -> bool {
+    let present = |item: &Repair| expected_demand(demands, item.site) == Some(item.amount);
     joined.len() == positive_source_keys(demands)
-        && demands
-            .iter()
-            .all(|(site, _)| joined.get(site).copied() == expected_demand(demands, *site))
+        && match joined {
+            [] => true,
+            [a] => present(a),
+            [a, b] => a.site < b.site && present(a) && present(b),
+            [a, b, c] => {
+                a.site < b.site && b.site < c.site && present(a) && present(b) && present(c)
+            },
+            _ => false,
+        }
 }
 
 #[kani::proof]

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use alloc::{collections::BTreeMap, vec, vec::Vec};
+use alloc::{vec, vec::Vec};
 use core::ops::Range;
 
 use crate::index::TypedIndex as _;
@@ -114,21 +114,24 @@ struct Repair {
     amount: WideExtent<Inline>,
 }
 
-fn join_repairs(
-    repairs: Vec<Repair>,
-) -> Result<BTreeMap<PressureSite, WideExtent<Inline>>, ComposeError> {
-    let mut demands = BTreeMap::new();
-    for repair in repairs {
-        let previous = demands
-            .get(&repair.site)
-            .copied()
-            .unwrap_or(WideExtent::zero());
-        let joined = join_pressure_demand(previous, repair.amount)?;
-        if joined > WideExtent::zero() {
-            demands.insert(repair.site, joined);
+fn join_repairs(mut repairs: Vec<Repair>) -> Result<Vec<Repair>, ComposeError> {
+    repairs.sort_unstable_by_key(|repair| repair.site);
+    let mut used = 0_usize;
+    for read in 0..repairs.len() {
+        let Repair { site, amount } = *repairs.get(read).ok_or_else(invalid)?;
+        let previous = repairs
+            .get_mut(..used)
+            .and_then(<[_]>::last_mut)
+            .filter(|repair| repair.site == site);
+        if let Some(last) = previous {
+            last.amount = join_pressure_demand(last.amount, amount)?;
+        } else if join_pressure_demand(WideExtent::zero(), amount)? > WideExtent::zero() {
+            *repairs.get_mut(used).ok_or_else(invalid)? = Repair { site, amount };
+            used = used.checked_add(1).ok_or_else(invalid)?;
         }
     }
-    Ok(demands)
+    repairs.truncate(used);
+    Ok(repairs)
 }
 
 fn join_pressure_demand(
@@ -436,9 +439,9 @@ fn settle(
         if repairs.is_empty() {
             return Ok(CheckedJointPass { pass });
         }
-        for (site, amount) in repairs {
+        for repair in repairs {
             composer.charge_transitions(REPAIR_TRANSITION)?;
-            add_pressure(state, &Repair { site, amount })?;
+            add_pressure(state, &repair)?;
         }
     }
 }
@@ -1145,11 +1148,7 @@ mod tests {
         ];
         let address = input.as_ptr();
         let capacity = input.capacity();
-        let joined = join_repairs(input).expect("nonnegative repairs");
-        let storage: &dyn core::any::Any = &joined;
-        let joined = storage
-            .downcast_ref::<Vec<Repair>>()
-            .expect("compact the input buffer");
+        let joined: Vec<Repair> = join_repairs(input).expect("nonnegative repairs");
         assert_eq!(joined.as_ptr(), address);
         assert_eq!(joined.capacity(), capacity);
         let actual = joined
