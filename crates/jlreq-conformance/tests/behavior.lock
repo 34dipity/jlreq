@@ -64,6 +64,7 @@ suite/3.3.8/any-overhang-stops-at-the-trimmed-bracket d2de4ee0874f613a25cb9c9831
 suite/3.3.8/ruby-overhang-into-space-stops-at-one-ruby-em b7a9c00725eaff41148798902b97d4de27988d437e82600a327f35c05aa515f3
 suite/3.3.8/ruby-overhangs-an-inseparable-character 207ddffd1fe0d48fcd9cf56b0b80f714e69801015b80e9441a893e30087d0f27
 suite/3.3.9/dot-centers-on-the-vertical-cell 73dbdf72c41237b2636807fcca28f140dd0ab9005ddaa63e6c151bb6fc1ea638
+suite/3.3.9/dot-half-sizes-round-up-on-both-axes 528df2607ef5e4b5ca28c437538a6990a332e51e10dc8983b30d5edfe0fac250
 suite/3.3.9/emphasis-horizontal-mixed-size e0ef35348dc2b2f5859f387e1fe639bca40b55ca296a03fe6b8e64cd7d684028
 suite/3.3.9/emphasis-vertical-mixed-size fe98e59414e7b4aa6c49e81bbf35fa211b224a792d03153786d354fdbf0f971e
 suite/3.3.9/one-dot-for-each-turned-member d686df60a454069b4b61134a3e9d1802ff0c5d597b113436d6d143065afd80bb

@@ -19,7 +19,7 @@ sha256 = "594d2a2116bc8cf111e34546d3263c13296d58b09de9d5c475ddc7fb9083c989"
 
 [[file]]
 path = "crates/jlreq-conformance/suite.ndjson"
-sha256 = "a9fa1460ac13b4c12a2baefdce98e4f2f746ceee077e792261eb66b8e18bd922"
+sha256 = "9eba0f210e9457b0c2ddae6bc1ad7ba5d7e247ba157cb33d905dc738b73c03b1"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/appendix_a.rs"

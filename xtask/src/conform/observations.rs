@@ -217,11 +217,14 @@ fn reading(placed: &Json, original: &Json, annotation: &Json) -> Option<()> {
 }
 
 fn dot(placed: &Json, size: &Json, symbol: &Json) -> Option<()> {
-    (span(placed)? == (0, 0)
-        && number(placed, "advance")? == 0
-        && placed.get("symbol")? == symbol
-        && number(placed.get("size")?, "block")? == number(size, "block")?.checked_div(2)?)
-    .then_some(())
+    for axis in ["inline", "block"] {
+        let half = number(size, axis)?.checked_add(1)?.checked_div(2)?;
+        if number(placed.get("size")?, axis)? != half {
+            return None;
+        }
+    }
+    (span(placed)? == (0, 0) && number(placed, "advance")? == 0 && placed.get("symbol")? == symbol)
+        .then_some(())
 }
 
 /// Published readings and marks follow their base text in declaration order.
