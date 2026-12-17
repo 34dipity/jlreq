@@ -180,4 +180,7 @@ The [choice for two Western letters](../decisions/western-character-fourth-order
 All 3,110,400 lines have checks on the source break, the six positions and advances, and the line width.
 
 The [Rust operation index](public-operations.tsv) links each public name and member to a contract test.
+The check follows public type aliases and matches explicit type names in paths, constructors, and field access.
+For a receiver whose type Rust infers, the check matches the member name.
+Review the receiver type when assigning a test to an operation.
 Run `just api` to check the links and `just ci` to run the tests.

@@ -14,10 +14,15 @@ use jlreq_core::{
 
 #[test]
 fn extents_report_subtraction_overflow_and_clamp_sums() {
-    for units in [i32::MIN, -1, 0, 1, i32::MAX] {
-        for delta in [-1, 0, 1] {
+    for (units, sums) in [
+        (i32::MIN, [i32::MIN, i32::MIN, -2_147_483_647]),
+        (-1, [-2, -1, 0]),
+        (0, [-1, 0, 1]),
+        (1, [0, 1, 2]),
+        (i32::MAX, [2_147_483_646, i32::MAX, i32::MAX]),
+    ] {
+        for (delta, sum) in [-1, 0, 1].into_iter().zip(sums) {
             let difference = units.checked_sub(delta);
-            let sum = units.saturating_add(delta);
             let inline = InlineExtent::from_units(units);
             let block = BlockExtent::from_units(units);
             let width = InlineExtent::from_units(delta);

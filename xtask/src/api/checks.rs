@@ -55,6 +55,15 @@ fn identifiers(tokens: TokenStream, names: &mut Names) {
 }
 
 impl Body {
+    fn member(&mut self, base: &syn::Expr, name: &syn::Ident) {
+        self.names.insert(name.to_string());
+        let key = match explicit_receiver(base) {
+            Some(receiver) => format!("{receiver}::{name}"),
+            None => format!(".{name}"),
+        };
+        self.names.insert(key);
+    }
+
     // A method can change a receiver that a later assertion reads.
     fn discarded(&self, expr: &syn::Expr) -> bool {
         if let syn::Expr::MethodCall(call) = expr {
@@ -163,22 +172,26 @@ impl Visit<'_> for Shadows<'_> {
 }
 
 fn explicit_receiver(expression: &syn::Expr) -> Option<&syn::Ident> {
-    let path = match expression {
-        syn::Expr::Path(value) => &value.path,
-        syn::Expr::Struct(value) => &value.path,
-        syn::Expr::Paren(group) => return explicit_receiver(&group.expr),
-        syn::Expr::Reference(reference) => return explicit_receiver(&reference.expr),
-        syn::Expr::Call(call) => {
-            let syn::Expr::Path(constructor) = call.func.as_ref() else {
-                return None;
-            };
-            let mut segments = constructor.path.segments.iter().rev();
-            if segments.next()?.ident != "new" {
-                return None;
-            }
-            return Some(&segments.next()?.ident);
-        },
-        _ => return None,
+    if let syn::Expr::Paren(group) = expression {
+        return explicit_receiver(&group.expr);
+    }
+    if let syn::Expr::Reference(reference) = expression {
+        return explicit_receiver(&reference.expr);
+    }
+    if let syn::Expr::Call(call) = expression {
+        let syn::Expr::Path(constructor) = call.func.as_ref() else {
+            return None;
+        };
+        let mut segments = constructor.path.segments.iter().rev();
+        if segments.next()?.ident != "new" {
+            return None;
+        }
+        return Some(&segments.next()?.ident);
+    }
+    let (syn::Expr::Path(syn::ExprPath { path, .. })
+    | syn::Expr::Struct(syn::ExprStruct { path, .. })) = expression
+    else {
+        return None;
     };
     let mut segments = path.segments.iter().rev();
     let name = &segments.next()?.ident;
@@ -295,19 +308,13 @@ impl Visit<'_> for Body {
     }
 
     fn visit_expr_method_call(&mut self, call: &syn::ExprMethodCall) {
-        self.names.insert(call.method.to_string());
-        if let Some(receiver) = explicit_receiver(&call.receiver) {
-            self.names.insert(format!("{receiver}::{}", call.method));
-        } else {
-            self.names.insert(format!(".{}", call.method));
-        }
+        self.member(&call.receiver, &call.method);
         visit::visit_expr_method_call(self, call);
     }
 
     fn visit_expr_field(&mut self, field: &syn::ExprField) {
         if let syn::Member::Named(name) = &field.member {
-            self.names.insert(name.to_string());
-            self.names.insert(format!(".{name}"));
+            self.member(&field.base, name);
         }
         visit::visit_expr_field(self, field);
     }

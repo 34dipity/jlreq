@@ -122,6 +122,20 @@ impl Library {
         }
     }
 
+    fn link_aliases(&self, checks: &mut Checks) {
+        let mut aliases = BTreeMap::<&str, BTreeSet<String>>::new();
+        for name in self.targets.keys() {
+            if let Some(receiver) = self.receiver(name) {
+                let names = aliases.entry(receiver).or_default();
+                names.insert(receiver.to_owned());
+                names.insert(name.clone());
+            }
+        }
+        for names in aliases.values() {
+            checks.aliases(names);
+        }
+    }
+
     fn get(&self, name: &str) -> Option<&BTreeSet<String>> {
         self.members.get(self.receiver(name)?)
     }
@@ -148,17 +162,7 @@ fn operations(
     let core = Library::read(sources, "jlreq_core", None)?;
     let facade = Library::read(sources, "jlreq", Some(&core))?;
     for (package, members) in [("jlreq", facade), ("jlreq_core", core)] {
-        let mut aliases = BTreeMap::<&str, BTreeSet<String>>::new();
-        for name in members.targets.keys() {
-            if let Some(receiver) = members.receiver(name) {
-                let names = aliases.entry(receiver).or_default();
-                names.insert(receiver.to_owned());
-                names.insert(name.clone());
-            }
-        }
-        for names in aliases.values() {
-            checks.aliases(names);
-        }
+        members.link_aliases(checks);
         for module in modules {
             if module.path.split("::").next() != Some(package) {
                 continue;
