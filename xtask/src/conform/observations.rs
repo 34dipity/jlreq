@@ -36,15 +36,14 @@ struct Measurements {
     diagnostics: Vec<String>,
 }
 
+struct Cursor<'a> {
+    inline: i64,
+    block: i64,
+    mode: &'a str,
+}
+
 impl Measurements {
-    fn cluster(
-        &mut self,
-        original: &Json,
-        placed: &Json,
-        inline: i64,
-        block: i64,
-        mode: &str,
-    ) -> Option<i64> {
+    fn cluster(&mut self, original: &Json, placed: &Json, cursor: &mut Cursor<'_>) -> Option<()> {
         let index = number(placed.get("origin")?, "cluster")?;
         if usize::try_from(index) != Ok(self.orientations.len()) || span(placed)? != span(original)?
         {
@@ -52,8 +51,8 @@ impl Measurements {
         }
         let transform = placed.get("transform")?.as_text()?;
         let (orientation, direction) = match transform {
-            "identity" => ('I', mode),
-            "rotate-clockwise" => ('R', mode),
+            "identity" => ('I', cursor.mode),
+            "rotate-clockwise" => ('R', cursor.mode),
             "tate-chu-yoko" => ('T', "horizontal-tb"),
             _ => return None,
         };
@@ -64,14 +63,15 @@ impl Measurements {
         let advance = number(placed, "advance")?;
         for (list, value, default) in [
             (&mut self.advances, advance, number(original, "advance")?),
-            (&mut self.inline, number(placed, "inline")?, inline),
-            (&mut self.block, number(placed, "block")?, block),
+            (&mut self.inline, number(placed, "inline")?, cursor.inline),
+            (&mut self.block, number(placed, "block")?, cursor.block),
         ] {
             if value != default {
                 list.push(format!("{index}:{value}"));
             }
         }
-        number(placed, "inline")?.checked_add(advance)
+        cursor.inline = number(placed, "inline")?.checked_add(advance)?;
+        Some(())
     }
 
     fn attachments(&mut self, line: &Json, mode: &str) -> Option<()> {
@@ -84,9 +84,11 @@ impl Measurements {
             let x = number(attachment, "inline")?;
             let y = number(attachment, "block")?;
             let width = number(attachment.get("size")?, "inline")?;
-            let mark = match attachment.get("symbol")? {
-                Json::Nothing => "",
-                symbol => symbol.as_text()?,
+            let symbol = attachment.get("symbol")?;
+            let mark = if symbol == &Json::Nothing {
+                ""
+            } else {
+                symbol.as_text()?
             };
             self.attachments.push(format!("{mark}{x}:{y}:{width}"));
         }
@@ -147,6 +149,23 @@ impl Measurements {
     }
 }
 
+fn geometry(line: &Json, em: i64) -> Option<String> {
+    let (_, end) = span(line)?;
+    let width = number(line, "inline_extent")?;
+    let height = number(line, "block_extent")?;
+    let origin = number(line, "inline_origin")?;
+    let extent = if height == em {
+        format!("{end}@{width}")
+    } else {
+        format!("{end}@{width}x{height}")
+    };
+    Some(if origin == 0 {
+        extent
+    } else {
+        format!("{extent}+{origin}")
+    })
+}
+
 pub(super) fn observe(input: &Json, result: &Json) -> Option<String> {
     if let Some(refusal) = result.get("refusal") {
         let (start, end) = span(refusal)?;
@@ -157,34 +176,35 @@ pub(super) fn observe(input: &Json, result: &Json) -> Option<String> {
     let mode = input
         .get("writing_mode")
         .map_or(Some("horizontal-tb"), Json::as_text)?;
+    placements(input, result, mode)
+}
+
+fn contiguous_end(value: &Json, next: i64) -> Option<i64> {
+    let (start, end) = span(value)?;
+    (start == next && end > start).then_some(end)
+}
+
+fn placements(input: &Json, result: &Json, mode: &str) -> Option<String> {
     let em = number(input.get("size")?, "block")?;
     let mut originals = entries(input, "clusters")?.iter();
     let mut data = Measurements::default();
     let mut next = 0;
     let mut block = 0;
     for line in entries(result, "lines")? {
-        let (start, end) = span(line)?;
-        if start != next || end <= start || number(line, "block_origin")? != block {
+        let end = contiguous_end(line, next)?;
+        if number(line, "block_origin")? != block {
             return None;
         }
-        let mut inline = number(line, "inline_origin")?;
+        let mut cursor = Cursor {
+            inline: number(line, "inline_origin")?,
+            block,
+            mode,
+        };
         let height = number(line, "block_extent")?;
-        let width = number(line, "inline_extent")?;
-        let mut geometry = format!("{end}@{width}");
-        if height != em {
-            geometry.push_str(&format!("x{height}"));
-        }
-        if inline != 0 {
-            geometry.push_str(&format!("+{inline}"));
-        }
-        data.lines.push(geometry);
+        data.lines.push(geometry(line, em)?);
         for cluster in entries(line, "clusters")? {
-            let (from, to) = span(cluster)?;
-            if from != next || to <= from {
-                return None;
-            }
-            inline = data.cluster(originals.next()?, cluster, inline, block, mode)?;
-            next = to;
+            next = contiguous_end(cluster, next)?;
+            data.cluster(originals.next()?, cluster, &mut cursor)?;
         }
         if next != end {
             return None;

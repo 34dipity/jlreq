@@ -5,22 +5,28 @@
 //! Match the published examples to their rule assignments before crediting them.
 
 use std::collections::BTreeMap;
+use std::io;
 
 use super::{Case, Json, difference_between};
 
 const ASSIGNMENTS: &str = include_str!("../../../docs/design/rule-cases.tsv");
 
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.into())
+}
+
 /// The common fixture gives each Unicode scalar one full-em cluster at 1,000 units.
 /// Any deviation, including the absence of an optional break or role, matters.
-fn request(row: &str) -> Result<Json, String> {
-    let Json::Object(mut fields) = Json::parse(row).map_err(|error| error.message())? else {
-        return Err("request conditions must be an object".into());
+fn request(row: &str) -> io::Result<Json> {
+    let Json::Object(mut fields) = Json::parse(row).map_err(|error| invalid(error.message()))?
+    else {
+        return Err(invalid("request conditions must be an object"));
     };
     let source = fields
         .iter()
         .find(|(key, _)| key == "source")
         .and_then(|(_, value)| value.as_text())
-        .ok_or("missing source text")?;
+        .ok_or_else(|| invalid("missing source text"))?;
     if !fields.iter().any(|(key, _)| key == "clusters") {
         let offsets = source
             .char_indices()
@@ -28,8 +34,9 @@ fn request(row: &str) -> Result<Json, String> {
             .chain([source.len()]);
         let mut entries = Vec::new();
         for (start, end) in offsets.clone().zip(offsets.skip(1)) {
-            let offset =
-                |at| i64::try_from(at).map_err(|error| format!("byte offset {at}: {error}"));
+            let offset = |at| {
+                i64::try_from(at).map_err(|error| invalid(format!("byte offset {at}: {error}")))
+            };
             let range = [offset(start)?, offset(end)?];
             entries.push(Json::Object(vec![
                 (
@@ -49,7 +56,7 @@ fn request(row: &str) -> Result<Json, String> {
         if !fields.iter().any(|(name, _)| name == key) {
             fields.push((
                 key.into(),
-                Json::parse(value).map_err(|error| error.message())?,
+                Json::parse(value).map_err(|error| invalid(error.message()))?,
             ));
         }
     }
@@ -114,12 +121,18 @@ fn boundary(input: &Json) -> Option<(&'static str, i64)> {
 }
 
 impl<'a> Obligation<'a> {
-    fn read(row: &'a str) -> Result<(&'a str, Self), String> {
-        let (id, rest) = row.split_once('\t').ok_or("missing case ID")?;
-        let (rules, rest) = rest.split_once('\t').ok_or("missing outcome")?;
-        let (outcome, conditions) = rest.split_once('\t').ok_or("missing request conditions")?;
+    fn read(row: &'a str) -> io::Result<(&'a str, Self)> {
+        let (id, rest) = row
+            .split_once('\t')
+            .ok_or_else(|| invalid("missing case ID"))?;
+        let (rules, rest) = rest
+            .split_once('\t')
+            .ok_or_else(|| invalid("missing outcome"))?;
+        let (outcome, conditions) = rest
+            .split_once('\t')
+            .ok_or_else(|| invalid("missing request conditions"))?;
         if rules.is_empty() || id.is_empty() || outcome.is_empty() {
-            return Err("missing rules, case ID or outcome".into());
+            return Err(invalid("missing rules, case ID or outcome"));
         }
         let input = request(conditions)?;
         Ok((
