@@ -59,6 +59,7 @@ suite/3.3.6/group-ruby-flush-distributes-only-interior-space db3e9c758bde0d37efe
 suite/3.3.6/group-ruby-single-character-flush-start-aligned 269a6b4a3ab5fecbcc4845a28650ac9abfdf497858555dd75927f572f6324952
 suite/3.3.6/long-group-ruby-flush-distributes-only-the-base-interior 02eb62efd6dd29febe85a77a6e51b30a689bbacc3badfde657be979a99dd1dbf
 suite/3.3.6/long-group-ruby-jis-distributes-the-base 5544a3f57564c3b0598e9a91372421cba0aeb377bf6dbe0ea0cf5fcd6e06ed86
+suite/3.3.7/short-phonetic-readings-center-in-horizontal-text a2996381989303375ffedaa45e5852bad0101bb49af864037176366d3b429fda
 suite/3.3.8/any-overhang-stops-at-the-trimmed-bracket d2de4ee0874f613a25cb9c9831e97deb974cc96e22a874d509cdf0960f466519
 suite/3.3.8/ruby-overhang-into-space-stops-at-one-ruby-em b7a9c00725eaff41148798902b97d4de27988d437e82600a327f35c05aa515f3
 suite/3.3.8/ruby-overhangs-an-inseparable-character 207ddffd1fe0d48fcd9cf56b0b80f714e69801015b80e9441a893e30087d0f27
@@ -178,7 +179,7 @@ suite/E.2-note-4/different-inseparable-pair-expands 887450144b9cc3159c6c25cb49f7
 suite/E.2-note-4/kunojiten-pair-is-one-kind-and-stays-solid bed053bd6eb5f681bc24e0113509a881728ca1ffa26761002fe29152ca21ba7a
 suite/E.2-note-4/kunojiten-pair-is-two-kinds-and-opens 20402590f104c44b2c36024d73e87e1bd659d6806e86209a67355af2bea5b39f
 suite/E.2-note-6/simple-ruby-complex-run-aware-expansion 2817628a65865958e08fdbcb189f2da322f5e3402b1acb099a2d1dcb800b9c98
-suite/F.1/two-or-fewer-stay-with-base c2c433c46eb24550338c0e6870e163fc9ed3aa0d8694c5533a5f88a4890e7fb4
+suite/F.1/two-or-fewer-stay-with-base a44ca1ed079bb1e3d2346d26c8af3503d8b00eaf0c8d4d25192fe0d92f1b4b84
 suite/F.2/following-overhang-precedes-expansion 74d49beac641c67130aa5d33c80bd326393c35032e983a5b1bf60c92af2bc6ad
 suite/F.3/expansion-is-proportional-to-reading-length f4eb6c703102569e1e311633fad23cbfd7525db5b87563fdbdffd070615853e8
 suite/F.4/four-ruby-run-expands-only-eligible-base 16f520ddd287e7d88395f5659a8d59e10d654723970bc913c2c1a3cd09135a53

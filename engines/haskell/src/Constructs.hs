@@ -352,6 +352,13 @@ rubyRuns req atoms kind shape runs
   | otherwise = present
   where present = filter (\r -> any (contains (rubyBase r) . atomRange) atoms) runs
 
+phoneticJukugo :: Request -> RubyKind -> ShapedText -> [RubyRun] -> Bool
+phoneticJukugo req kind shape runs =
+  kind == Jukugo && setting (requestStyle req) "ruby.jukugo_layout" == "phonetic" && any needsPlan runs
+  where
+    needsPlan r = length (annotationClusters (requestText req) (rubyBase r)) /= 1
+               || length (annotationClusters shape (rubyAnnotation r)) > 2
+
 rubySpacing :: Request -> [Atom] -> [(Int,Unit,Unit)]
 rubySpacing req atoms = fst (rubyPlan req atoms)
 
@@ -373,7 +380,7 @@ rubyPlan req atoms = (concatMap fst others ++ mergedMono,concatMap snd others)
     mergedMono = [(atomIndex a,before,after) | (n,a) <- zip [0 :: Int ..] atoms, let before = if n == 0 then Map.findWithDefault 0 (rangeStart (atomRange a)) boundaries else 0, let after = Map.findWithDefault 0 (rangeEnd (atomRange a)) boundaries, before > 0 || after > 0]
     lower :: Construct -> [RubyPlan Range]
     lower (Ruby _ kind shape runs)
-      | kind == Jukugo && setting (requestStyle req) "ruby.jukugo_layout" == "phonetic" = [(phoneticSpacing req atoms shape (rubyRuns req atoms kind shape runs),[])]
+      | phoneticJukugo req kind shape runs = [(phoneticSpacing req atoms shape (rubyRuns req atoms kind shape runs),[])]
       | otherwise = map (lowerRun kind shape) (rubyRuns req atoms kind shape runs)
     lower _ = []
     lowerRun :: RubyKind -> ShapedText -> RubyRun -> RubyPlan Range
@@ -570,7 +577,7 @@ annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeig
       Script range shape _ -> centered i range shape
       ReferenceMark range shape -> centered i range shape
       Ruby _ kind shape runs
-        | kind == Jukugo && setting (requestStyle req) "ruby.jukugo_layout" == "phonetic" -> phoneticAttachments req atoms placements i shape (rubyRuns req atoms kind shape runs)
+        | phoneticJukugo req kind shape runs -> phoneticAttachments req atoms placements i shape (rubyRuns req atoms kind shape runs)
         | otherwise -> let source = prepareSource (shapedSource shape)
                        in concatMap (ruby i kind shape source) (rubyRuns req atoms kind shape runs)
       _ -> []

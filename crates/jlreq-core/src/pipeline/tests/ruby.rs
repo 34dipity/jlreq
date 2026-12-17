@@ -1604,6 +1604,10 @@ fn ruby_span_visitation_switches_between_runs_groups_and_phonetic_layout() {
         spans.push((base, annotation));
     });
     assert!(spans.is_empty());
+    visit_ruby_spans(&paragraph, &phonetic, |_, base, annotation| {
+        spans.push((base, annotation));
+    });
+    assert_eq!(spans, [(0..3, 0..6), (3..6, 6..12)]);
 }
 
 #[test]
@@ -2196,33 +2200,33 @@ fn phonetic_jukugo_plan_is_present_only_for_complete_runs() {
         .build()
         .expect("valid phonetic style");
 
-    let compact_ruby = ruby(
+    let compound = ruby(
         RubyKind::Jukugo,
         0..6,
-        "にほ",
-        vec![RubyRun::new(0..3, 0..3), RubyRun::new(3..6, 3..6)],
+        "にほんごくご",
+        vec![RubyRun::new(0..3, 0..9), RubyRun::new(3..6, 9..18)],
     )
     .expect("fixture ruby has valid base and reading associations");
-    let compact = Paragraph::builder(
+    let paragraph = Paragraph::builder(
         text("日本").expect("fixture text has complete source clusters"),
         crate::axis::InlineExtent::from_units(6_000),
     )
-    .constructs([Construct::ruby(compact_ruby.clone())])
+    .constructs([Construct::ruby(compound.clone())])
     .build()
-    .expect("valid compact phonetic jukugo");
+    .expect("valid phonetic jukugo");
     let right = phonetic_jukugo_plan(
         LineContext {
             start: 1,
             end: 2,
             index: 1,
         }
-        .with_style(&compact, &phonetic),
-        &compact_ruby,
+        .with_style(&paragraph, &phonetic),
+        &compound,
     )
     .expect("right run is complete");
     assert_eq!(right.runs.len(), 1);
     assert_eq!(right.runs[0].base, 1..2);
-    let left = phonetic_jukugo_plan(styled_line(&compact, &phonetic, &(0..1)), &compact_ruby)
+    let left = phonetic_jukugo_plan(styled_line(&paragraph, &phonetic, &(0..1)), &compound)
         .expect("left run is complete");
     assert_eq!(left.runs.len(), 1);
     assert_eq!(left.runs[0].base, 0..1);

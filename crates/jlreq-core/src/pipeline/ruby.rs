@@ -155,9 +155,7 @@ fn visit_ruby_spans_for<E>(
             }
         },
         RubyKind::Jukugo => {
-            if ruby_topology(paragraph, ruby)
-                .uses_phonetic_solver(ruby.kind(), style.jukugo_ruby_layout())
-            {
+            if uses_actual_phonetic_placement(paragraph, style, ruby) {
                 return Ok(());
             }
             let per_base = ruby.runs().iter().all(|run| {
@@ -223,8 +221,7 @@ pub(super) fn phonetic_jukugo_plan(
         index: line_index,
     } = context;
 
-    if !ruby_topology(paragraph, ruby).uses_phonetic_solver(ruby.kind(), style.jukugo_ruby_layout())
-    {
+    if !uses_actual_phonetic_placement(paragraph, style, ruby) {
         return None;
     }
 
@@ -1233,9 +1230,14 @@ pub(super) fn uses_actual_phonetic_placement(
     style: &Style,
     ruby: &Ruby,
 ) -> bool {
-    let base = cluster_index_at_or_after(paragraph, ruby.base().start)
-        ..cluster_index_at_or_after(paragraph, ruby.base().end);
-    base_topology(paragraph, &base).uses_phonetic_solver(ruby.kind(), style.jukugo_ruby_layout())
+    ruby_topology(paragraph, ruby).uses_phonetic_solver(ruby.kind(), style.jukugo_ruby_layout())
+        && ruby.runs().iter().any(|run| {
+            let base = run.base();
+            cluster_index_at_or_after(paragraph, base.start).checked_add(1)
+                != Some(cluster_index_at_or_after(paragraph, base.end))
+                || annotation_cluster_count(ruby.annotation(), &run.annotation())
+                    > MAXIMUM_INDEPENDENT_JUKUGO_READING
+        })
 }
 
 struct ParallelRubyBody {
