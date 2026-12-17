@@ -4,7 +4,11 @@
 
 //! Match one distinguishing observation per rule to its passage and tested input.
 
-use std::{collections::BTreeSet, io, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io,
+    path::Path,
+};
 
 use super::{Case, Json, Suite, is_skippable, read_if_present};
 
@@ -126,7 +130,12 @@ impl<'a> Binding<'a> {
             && resolves(self.case, self.when, self.observe, self.before).is_some()
     }
 
-    fn measures(&self, row: &str) -> Option<()> {
+    fn measures(
+        &self,
+        row: &str,
+        readings: &mut BTreeMap<(Json, String), (String, Json)>,
+        problems: &mut Vec<String>,
+    ) -> Option<()> {
         let data = row.split('\t').collect::<Vec<_>>();
         let &[address, family, case, width, pointer, ref values @ ..] = data.as_slice() else {
             return None;
@@ -147,6 +156,34 @@ impl<'a> Binding<'a> {
             || *values.get(center)? != value
         {
             return None;
+        }
+        for (mode, triple) in ["horizontal-tb", "vertical-rl"]
+            .into_iter()
+            .zip(values.chunks_exact(3))
+        {
+            for (delta, term) in (-1..=1).zip(triple) {
+                let measure = stated.checked_add(delta)?;
+                let (path, text) = term.split_once('=').unwrap_or((pointer, term));
+                let Ok(reading) = Json::parse(text) else {
+                    return None;
+                };
+                let Json::Object(mut fields) = input.clone() else {
+                    return None;
+                };
+                fields.retain(|(name, _)| !matches!(name.as_str(), "line_extent" | "writing_mode"));
+                fields.push(("writing_mode".to_owned(), Json::Text(mode.to_owned())));
+                fields.push(("line_extent".to_owned(), Json::Integer(measure)));
+                let key = (super::request_key(Json::Object(fields)), path.to_owned());
+                if let Some((other, expected)) = readings.get(&key) {
+                    if expected != &reading {
+                        problems.push(format!(
+                            "conflicting measurements for {other} and {address} at {mode} width {measure}, {case} {path} expected {expected:?}, got {reading:?} (just conform-exhaustive '{address}')"
+                        ));
+                    }
+                } else {
+                    readings.insert(key, (address.to_owned(), reading));
+                }
+            }
         }
         if self.rule == "3.1.6" {
             for (delta, expected) in (-1..=1).cycle().zip(values) {
@@ -206,6 +243,7 @@ impl Domains {
             return vec![format!("missing rule domain header in {FILE}")];
         }
         let mut problems = Vec::new();
+        let mut readings = BTreeMap::new();
         let mut checks = self.measurements.lines().filter(|line| !is_skippable(line));
         if checks.next() != Some(COLUMNS) {
             problems.push(format!("missing measurements header in {MEASUREMENTS}"));
@@ -216,7 +254,10 @@ impl Domains {
                 problems.push(format!("invalid rule domain in {FILE}: {row}"));
                 continue;
             };
-            if check.and_then(|values| binding.measures(values)).is_none() {
+            if check
+                .and_then(|values| binding.measures(values, &mut readings, &mut problems))
+                .is_none()
+            {
                 problems.push(format!("missing or incorrect measurements for {row}"));
             }
             if !binding.applies(self) || !required.remove(binding.rule) {
