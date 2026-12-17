@@ -62,31 +62,26 @@ impl Body {
         self.reads.remove(&binding.ident.to_string())
     }
 
-    fn initializers<'a>(
+    // Resolve every binding before reading the right side of a simultaneous assignment.
+    fn live_initializers<'a>(
         &mut self,
         pattern: &syn::Pat,
         value: &'a syn::Expr,
         live: &mut Vec<&'a syn::Expr>,
     ) {
-        if let syn::Pat::Type(typed) = pattern {
-            return self.initializers(&typed.pat, value, live);
-        }
-        if let syn::Pat::Paren(group) = pattern {
-            return self.initializers(&group.pat, value, live);
-        }
-        if let syn::Expr::Paren(group) = value {
-            return self.initializers(pattern, &group.expr, live);
-        }
-        if let (syn::Pat::Tuple(bindings), syn::Expr::Tuple(values)) = (pattern, value) {
-            if bindings.elems.len() == values.elems.len() {
+        match (pattern, value) {
+            (syn::Pat::Type(typed), _) => self.live_initializers(&typed.pat, value, live),
+            (syn::Pat::Paren(group), _) => self.live_initializers(&group.pat, value, live),
+            (_, syn::Expr::Paren(group)) => self.live_initializers(pattern, &group.expr, live),
+            (syn::Pat::Tuple(bindings), syn::Expr::Tuple(values))
+                if bindings.elems.len() == values.elems.len() =>
+            {
                 for (binding, expr) in bindings.elems.iter().zip(&values.elems) {
-                    self.initializers(binding, expr, live);
+                    self.live_initializers(binding, expr, live);
                 }
-                return;
-            }
-        }
-        if self.reads_binding(pattern) {
-            live.push(value);
+            },
+            _ if self.reads_binding(pattern) => live.push(value),
+            _ => {},
         }
     }
 
@@ -138,7 +133,7 @@ impl Visit<'_> for Body {
             return;
         }
         let mut live = Vec::new();
-        self.initializers(&local.pat, &init.expr, &mut live);
+        self.live_initializers(&local.pat, &init.expr, &mut live);
         for expr in live {
             self.visit_expr(expr);
         }

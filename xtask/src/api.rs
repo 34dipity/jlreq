@@ -2933,7 +2933,7 @@ mod tests {
         }
         crate::write::file(
             &path,
-            b"fn measure() -> u8 { jlreq::Existing.units() } #[test] fn width() { let value = measure(); assert_eq!(value, 7); }",
+            b"fn measure() -> u8 { jlreq::Existing.units() } #[test] fn width() { let value: u8 = measure(); let (width, value) = (value, 1); assert_eq!(width, 7); assert_eq!(value, 1); }",
         )?;
         let accepted = fixture_violations(root)?;
         if !accepted.is_empty() {
