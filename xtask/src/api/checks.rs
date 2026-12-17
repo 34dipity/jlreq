@@ -13,6 +13,7 @@ use proc_macro2::{TokenStream, TokenTree};
 use syn::visit::{self, Visit};
 
 use super::source::{Sources, test_build};
+use crate::syntax::{constant, same_binding};
 
 type Names = BTreeSet<String>;
 
@@ -135,8 +136,6 @@ impl Body {
         self.reads.extend(checked.reads);
     }
 }
-
-use crate::syntax::{constant, same_binding};
 
 struct Shadows<'a>(&'a mut Names);
 

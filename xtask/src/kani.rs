@@ -727,27 +727,37 @@ struct Statements {
     unreadable: Vec<String>,
 }
 
+fn labeled_condition(arguments: &Punctuated<Expr, syn::Token![,]>) -> Option<(&Expr, String)> {
+    let mut expressions = arguments.iter();
+    let (Some(condition), Some(label), None) =
+        (expressions.next(), expressions.next(), expressions.next())
+    else {
+        return None;
+    };
+    Some((condition, string_literal(label)?))
+}
+
+fn vacuous_assertion(condition: &Expr) -> bool {
+    syntax::constant(condition, true)
+        || matches!(condition, Expr::Binary(compare)
+        if matches!(compare.op, syn::BinOp::Eq(_) | syn::BinOp::Le(_) | syn::BinOp::Ge(_))
+            && syntax::same_binding(&compare.left, &compare.right))
+}
+
 impl<'ast> Visit<'ast> for Statements {
     fn visit_expr_call(&mut self, call: &'ast ExprCall) {
         if matches!(&*call.func, Expr::Path(called) if path_is(&called.path, &["kani", "assert"])) {
-            let arguments: Vec<&Expr> = call.args.iter().collect();
-            match arguments.as_slice() {
-                [condition, label] if string_literal(label).is_some() => {
-                    if syntax::constant(condition, true)
-                        || matches!(condition, Expr::Binary(compare)
-                            if matches!(compare.op, syn::BinOp::Eq(_) | syn::BinOp::Le(_) | syn::BinOp::Ge(_))
-                                && syntax::same_binding(&compare.left, &compare.right))
-                    {
-                        self.unreadable.push(format!(
-                            "assertion `{}` is always true or compares a binding with itself",
-                            string_literal(label).unwrap_or_default()
-                        ));
-                    }
-                    self.assertions.extend(string_literal(label));
-                },
-                _ => self.unreadable.push(
+            if let Some((condition, label)) = labeled_condition(&call.args) {
+                if vacuous_assertion(condition) {
+                    self.unreadable.push(format!(
+                        "assertion `{label}` is always true or compares a binding with itself"
+                    ));
+                }
+                self.assertions.push(label);
+            } else {
+                self.unreadable.push(
                     "calls `kani::assert` with a label that is not a string literal".to_owned(),
-                ),
+                );
             }
         }
         visit::visit_expr_call(self, call);
@@ -757,18 +767,11 @@ impl<'ast> Visit<'ast> for Statements {
         if path_is(&invoked.path, &["kani", "cover"]) {
             let arguments =
                 invoked.parse_body_with(Punctuated::<Expr, syn::Token![,]>::parse_terminated);
-            match arguments
-                .as_ref()
-                .map(|each| each.iter().collect::<Vec<_>>())
-            {
-                Ok(read) if matches!(read.as_slice(), [_, label] if string_literal(label).is_some()) =>
-                {
-                    self.covers
-                        .extend(read.last().and_then(|label| string_literal(label)));
-                },
-                _ => self
-                    .unreadable
-                    .push("invokes `kani::cover!` without a string literal label".to_owned()),
+            if let Ok(Some((_, label))) = arguments.as_ref().map(labeled_condition) {
+                self.covers.push(label);
+            } else {
+                self.unreadable
+                    .push("invokes `kani::cover!` without a string literal label".to_owned());
             }
         } else if let Some(name) = UNLABELED
             .iter()
