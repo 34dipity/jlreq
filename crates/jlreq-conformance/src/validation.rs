@@ -2581,15 +2581,15 @@ pub(crate) fn check_field_types(
     for path in pointers {
         let missing = || std::io::Error::other(format!("{id} missing {path}"));
         let field = case.pointer_mut(&path).ok_or_else(missing)?;
-        if field.is_boolean() {
-            return Err(std::io::Error::other(format!(
-                "unexpected boolean at {id} {path}"
-            )));
-        }
-        let saved = std::mem::replace(field, Value::Bool(false));
+        let wrong_type = if field.is_boolean() {
+            Value::from(0)
+        } else {
+            Value::Bool(false)
+        };
+        let saved = std::mem::replace(field, wrong_type);
         if !rejects(&case) {
             return Err(std::io::Error::other(format!(
-                "{id} {path} accepted false in place of {saved}"
+                "{id} {path} accepted a wrong type in place of {saved}"
             )));
         }
         *case.pointer_mut(&path).ok_or_else(missing)? = saved;
