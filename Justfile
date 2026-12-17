@@ -879,6 +879,8 @@ ocaml-reader-proof:
 
 # Check the Racket reader and the hexadecimal digits in Unicode escapes.
 racket-reader-proof:
+    cargo test --locked -p xtask --lib reference_tab_proof::tests::group_ruby_dispatch_rejects_an_inverted_width_guard -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib reference_tab_proof::tests::line_depth_uses_the_expanded_paragraph_and_maximum -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_reader_consumes_only_the_leading_whitespace_of_the_decoded_line -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_byte_loop_preserves_each_record_and_counter -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_json_reader_rejects_non_hexadecimal_escapes -- --ignored --exact --nocapture
