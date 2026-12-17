@@ -75,6 +75,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     let suite = Suite::read(&root)?;
     let (census, mut violations) = suite.examine();
     crate::kani::check_layout_sources(&root, &mut violations)?;
+    crate::lean::check_layout_sources(&root, &mut violations)?;
     for line in &census {
         println!("{name}: {line}", name = GATE.name);
     }

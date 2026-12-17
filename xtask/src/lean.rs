@@ -167,6 +167,19 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     Ok(findings)
 }
 
+pub(crate) fn check_layout_sources(root: &Path, findings: &mut Vec<String>) -> io::Result<()> {
+    let tree = Tree::load(root)?;
+    let Some(text) = tree.text(CATALOGUE) else {
+        findings.push(format!("missing Lean catalogue `{CATALOGUE}`"));
+        return Ok(());
+    };
+    let entries = catalogue::entries(text, findings);
+    findings.extend(Projection::findings(&tree, &entries, |projection| {
+        matches!(projection, Projection::Search | Projection::Wire)
+    }));
+    Ok(())
+}
+
 /// How the gate is invoked, as the error it answers any other invocation with.
 fn usage() -> io::Error {
     io::Error::new(
@@ -601,6 +614,20 @@ enum Projection {
 
 impl Projection {
     fn findings(tree: &Tree, entries: &[Entry], selected: impl Fn(Self) -> bool) -> Vec<String> {
+        let mut problems = Vec::new();
+        let declarations = sources(tree, &mut problems);
+        let index = index(&declarations, &mut problems);
+        problems.extend(unlisted_findings(&index, entries));
+        for entry in entries {
+            problems.extend(entry_findings(entry, &index));
+        }
+        if problems.is_empty() {
+            problems.extend(Self::definitions(tree, entries, selected));
+        }
+        problems
+    }
+
+    fn definitions(tree: &Tree, entries: &[Entry], selected: impl Fn(Self) -> bool) -> Vec<String> {
         fn failure(result: Result<(), impl std::fmt::Display>) -> Option<String> {
             match result {
                 Ok(()) => None,
@@ -641,7 +668,7 @@ impl Projection {
 
     #[cfg(test)]
     fn finding(self, tree: &Tree, entries: &[Entry]) -> Option<String> {
-        Self::findings(tree, entries, |projection| projection == self).pop()
+        Self::definitions(tree, entries, |projection| projection == self).pop()
     }
 }
 
@@ -651,7 +678,7 @@ fn rust_findings(
     entries: &[Entry],
     tests: &BTreeMap<String, Vec<(&str, &str)>>,
 ) -> Vec<String> {
-    let mut findings = Projection::findings(tree, entries, |_| true);
+    let mut findings = Projection::definitions(tree, entries, |_| true);
     let functions = implementations(tree, &mut findings);
     for entry in entries {
         let at = format!("{CATALOGUE}:{}", entry.line);
