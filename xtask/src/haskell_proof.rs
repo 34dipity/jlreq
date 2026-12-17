@@ -685,7 +685,7 @@ fn extract(root: &Path) -> io::Result<process::Finished> {
     )
 }
 
-const REJECTIONS: [(&str, &str, &str, &str); 92] = [
+const REJECTIONS: [(&str, &str, &str, &str); 93] = [
     (
         CONSTRUCTS,
         "tateChuYokoRightMargin (max 0 (baseHeight-sum",
@@ -990,6 +990,12 @@ const REJECTIONS: [(&str, &str, &str, &str); 92] = [
         "engines/haskell/src/Core.hs",
         "placementInline = clamp32 (placementInline p+origin)",
         "placementInline = clamp32 (placementInline p)",
+        "Core source outside the authenticated cost and layout functions changed",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "                   | requestWritingMode req == VerticalRl &&\n                     (placementFrame q == Proportional || or [contains r (placementRange q) | Script r _ _ <- requestConstructs req]) = RotateClockwise",
+        "                   | requestWritingMode req == VerticalRl && placementFrame q == Proportional = RotateClockwise",
         "Core source outside the authenticated cost and layout functions changed",
     ),
     (
@@ -2078,6 +2084,10 @@ mod tests {
         let root = shared::workspace_root().expect("workspace root");
         let before = fs::read_to_string(root.join(super::COST_BASELINE)).expect("cost baseline");
         let current = fs::read_to_string(root.join(super::module_path("Core"))).expect("Core");
+        let archived = "                   | requestWritingMode req == VerticalRl && placementFrame q == Proportional = RotateClockwise";
+        let rotated = "                   | requestWritingMode req == VerticalRl &&\n                     (placementFrame q == Proportional || or [contains r (placementRange q) | Script r _ _ <- requestConstructs req]) = RotateClockwise";
+        assert_eq!(before.matches(archived).count(), 1);
+        assert_eq!(current.matches(rotated).count(), 1);
         let measurement = |source: &str| {
             let (_, body) = source.split_once("\nmeasure ::").expect("measurement");
             super::sha256(body.as_bytes())
