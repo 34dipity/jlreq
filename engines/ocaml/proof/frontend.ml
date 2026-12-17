@@ -766,6 +766,21 @@ let cluster_owner body bindings text cluster =
     | _ -> false) (applications body) in
   if not (indexed || iterated) then refuse "annotation frame text must own the actual output cluster"
 
+let ornament_output helper paragraph body fields transform output =
+  match output.exp_desc with
+  | Texp_apply (callee, [(Nolabel,Arg parent);(Nolabel,Arg owner);(Nolabel,Arg frame_turn)])
+      when local_call helper callee && references paragraph parent && references transform frame_turn ->
+    List.exists (fun (call,args) -> match call.exp_desc,args with
+      | Texp_ident (iterate,_,_), [(Nolabel,Arg callback);(Nolabel,Arg array)]
+        when resolved iterate ["Stdlib";"Array";"iteri"] && record_field "constructs" paragraph array ->
+        (match callback.exp_desc with
+         | Texp_function ([{fp_kind=Tparam_pat index;_};{fp_kind=Tparam_pat item;_}],_) ->
+           references (variable index) (record_value "attachment_construct" fields)
+             && references (variable item) owner
+         | _ -> false)
+      | _ -> false) (applications body)
+  | _ -> false
+
 let annotation_callers pipeline helper model_path =
   let top = native_bindings pipeline in
   let orientation = named_binding top "annotation_orientation" in
@@ -790,8 +805,14 @@ let annotation_callers pipeline helper model_path =
       | _ -> None) bindings in
     match paired, records with
     | [(mode,transform,frame)], [fields] ->
-      if not (references mode (record_value "attachment_writing_mode" fields)
-              && references transform (record_value "attachment_transform" fields)) then
+      let output = record_value "attachment_transform" fields in
+      let carried =
+        if name = "ruby_attachments" then references transform output
+        else
+          let turn = variable (named_binding top "ornament_transform").vb_pat in
+          ornament_output turn paragraph body fields transform output
+      in
+      if not (references mode (record_value "attachment_writing_mode" fields) && carried) then
         refuse "annotation output must carry the actual orientation result";
       let binding = match List.filter (fun binding -> match binding.vb_pat.pat_desc with
         | Tpat_var (identity,_,_) -> Ident.same identity frame

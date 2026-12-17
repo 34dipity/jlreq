@@ -24,6 +24,25 @@ fn entries<'a>(value: &'a Json, name: &str) -> Option<&'a [Json]> {
     value.get(name)?.as_array()
 }
 
+fn expected_turn(input: &Json, attachment: &Json, mode: &str) -> Option<&'static str> {
+    let Ok(index) = usize::try_from(number(attachment, "construct")?) else {
+        return None;
+    };
+    let constructs = entries(input, "constructs")?;
+    let owner = constructs.get(index)?;
+    let (first, last) = span(owner)?;
+    let upright = constructs.iter().any(|other| {
+        other.get("kind").and_then(Json::as_text) == Some("tate-chu-yoko")
+            && span(other).is_some_and(|(start, end)| start <= first && last <= end)
+    });
+    let turn = if mode == "vertical-rl" && owner.get("kind")?.as_text()? == "script" && !upright {
+        "rotate-clockwise"
+    } else {
+        "identity"
+    };
+    Some(turn)
+}
+
 #[derive(Default)]
 struct Measurements {
     lines: Vec<String>,
@@ -81,10 +100,11 @@ impl Measurements {
         Some(())
     }
 
-    fn attachments(&mut self, line: &Json, mode: &str) -> Option<()> {
+    fn attachments(&mut self, line: &Json, mode: &str, input: &Json) -> Option<()> {
         for attachment in entries(line, "attachments")? {
+            let turn = expected_turn(input, attachment, mode)?;
             if attachment.get("writing_mode")?.as_text()? != mode
-                || attachment.get("transform")?.as_text()? != "identity"
+                || attachment.get("transform")?.as_text()? != turn
             {
                 return None;
             }
@@ -274,7 +294,7 @@ fn placements(input: &Json, result: &Json, mode: &str) -> Option<String> {
         if next != end {
             return None;
         }
-        data.attachments(line, mode)?;
+        data.attachments(line, mode, input)?;
         block = if mode == "vertical-rl" {
             block.checked_sub(height)?
         } else {

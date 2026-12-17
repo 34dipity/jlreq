@@ -944,7 +944,7 @@ fn prepare_source_refusal(root: &Path) -> io::Result<()> {
     )))
 }
 
-const SOURCE_REFUSALS: [(&str, &str, &str, &str); 63] = [
+const SOURCE_REFUSALS: [(&str, &str, &str, &str); 64] = [
     (
         "engines/racket/compose.rkt",
         "place para style items first last found origin block-origin body-depth",
@@ -1250,6 +1250,12 @@ const SOURCE_REFUSALS: [(&str, &str, &str, &str); 63] = [
         "         WritingMode\n         Alignment",
         "         (rename-out [WritingMode WritingMode])\n         Alignment",
         "annotation model must directly export its actual type aliases",
+    ),
+    (
+        "engines/ocaml/lib/pipeline.ml",
+        "Layout.attachment_transform = ornament_transform paragraph construct transform;",
+        "Layout.attachment_transform = transform;",
+        "annotation output must carry the actual orientation result",
     ),
     (
         "engines/ocaml/lib/pipeline.ml",

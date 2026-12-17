@@ -86,6 +86,8 @@ suite/3.6.2/start-tab-follows-the-reduced-cursor 4952522792e22e56d6710bdf4ea45fe
 suite/3.6.3/exhausted-stop-continues-at-next-line-first-stop 956b5e6894e4a94dff2383afe8f2952ca1733312454fe348edc48cbcb2fb4b95
 suite/3.6.3/exhausted-tab-splits-an-emphasis-run 5096272d897d91d51ae918d9068f5a1862c25dde47fce8cfeed27277bc0ea601
 suite/3.6.3/zero-advance-prefix-still-precedes-an-exhausted-tab 343db7d3838da566aaef8bc95fcd52c50b833b8e081f656cf76b2f9c42c0b0d9
+suite/3.7.1/explicit-horizontal-base-keeps-a-script-upright c3b733ff3b91165cef5f98c2fbc4a84d399969f2be0cc87aab9e7bc60e1b8179
+suite/3.7.1/vertical-script-turns-with-the-full-em-base 472dc51f1506ef479ca5e546dcf91ed8b20b86b9503078d2281133144ee7df89
 suite/3.7.2/furiwake-centered-within-a-deeper-line eca5199f3b936af40892a89fafe9f407e35a8bd4cb784613af1fc10b26c5d046
 suite/3.7.2/furiwake-declared-sublines-horizontal 9cfc1b207555625b3b91f9a750bcb072f1e506f5e111d1a02b1b0bcc86d9b2af
 suite/3.7.2/furiwake-declared-sublines-vertical 772def876c3f2ea3863a0858f1e58e8430d57074b8cdc2f8f2fa0b5e3fd4528c

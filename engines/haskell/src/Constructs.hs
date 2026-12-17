@@ -583,13 +583,17 @@ annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeig
     annotation :: (Int,Construct) -> [Attachment]
     annotation (i,k) = case k of
       EmphasisDots range mark -> [Attachment i (Range 0 0) (placementInline p+(placementAdvance p-sizeInline size) `quot` 2) 0 0 size (requestWritingMode req) Identity (Just mark) | p <- selected range, let size = Size (parts (sizeInline (placementSize p)) 360) (parts (sizeBlock (placementSize p)) 360)]
-      Script range shape _ -> centered i range shape
+      Script range shape _ -> map (\a -> a { attachmentTransform = scriptTurn range }) (centered i range shape)
       ReferenceMark range shape -> centered i range shape
       Ruby _ kind shape runs
         | phoneticJukugo req kind shape runs -> phoneticAttachments req atoms placements i shape (rubyRuns req atoms kind shape runs)
         | otherwise -> let source = prepareSource (shapedSource shape)
                        in concatMap (ruby i kind shape source) (rubyRuns req atoms kind shape runs)
       _ -> []
+    scriptTurn :: Range -> Transform
+    scriptTurn range
+      | requestWritingMode req == VerticalRl && not (or [contains r range | TateChuYoko r <- requestConstructs req]) = RotateClockwise
+      | otherwise = Identity
     centered :: Int -> Range -> ShapedText -> [Attachment]
     centered i range shape = case selected range of
       [] -> []

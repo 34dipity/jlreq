@@ -2010,6 +2010,16 @@ fn place_attached_run(
                 .half_trunc(),
         )
     };
+    let turn = match kind {
+        OrnamentKind::Reference => None,
+        OrnamentKind::Script(_) => {
+            let horizontal = paragraph.constructs.iter().any(|construct| {
+                matches!(construct.structure(), ConstructKind::TateChuYoko(span)
+                    if span.start <= range.start && range.end <= span.end)
+            });
+            Some(inline_turn(paragraph.writing_mode, !horizontal))
+        },
+    };
     let mut extent = BlockExtent::zero();
     for cluster in mark.clusters() {
         let size = cluster.size_override().unwrap_or_else(|| mark.size());
@@ -2027,10 +2037,12 @@ fn place_attached_run(
             advance: cluster.advance(),
             size,
             writing_mode: paragraph.writing_mode,
-            transform: annotation_transform(
-                paragraph.writing_mode,
-                cluster.frame_override().unwrap_or_else(|| mark.frame()),
-            ),
+            transform: turn.unwrap_or_else(|| {
+                annotation_transform(
+                    paragraph.writing_mode,
+                    cluster.frame_override().unwrap_or_else(|| mark.frame()),
+                )
+            }),
             symbol: None,
         });
         extent = extent.max(size.block());

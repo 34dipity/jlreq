@@ -2489,6 +2489,23 @@ let emphasis_attachments (paragraph : Paragraph.t) ~(line_start : int) ~(line_en
     paragraph.Paragraph.constructs;
   List.rev !out
 
+let ornament_transform (paragraph : Paragraph.t) (construct : Construct.t)
+    (fallback : Layout.transform) : Layout.transform =
+  match construct.Construct.kind with
+  | Construct.Script _ ->
+    let first, last = construct.Construct.range in
+    let horizontal =
+      Array.exists
+        (fun (other : Construct.t) ->
+          let start, stop = other.Construct.range in
+          other.Construct.kind = Construct.Tate_chu_yoko && start <= first && last <= stop)
+        paragraph.Paragraph.constructs
+    in
+    if paragraph.Paragraph.writing_mode = Vertical_rl && not horizontal then Layout.Rotate_clockwise
+    else Layout.Identity
+  | Construct.Reference_mark _ | Construct.Ruby _ | Construct.Tate_chu_yoko | Construct.Warichu
+  | Construct.Formula | Construct.Emphasis_dots _ | Construct.Furiwake _ | Construct.Jidori _ -> fallback
+
 (** §3.7.1's superscripts and subscripts, and the reference marks §3.9.2 classes beside them: the annotation set solid and centered across the whole complex.
     §3.7.1 leaves the geometry open -- "JIS X 4051 specifies the character size and the block direction positioning of superscripts and subscripts alongside the base character to be implementation definable parameters" -- and the caller states the size, so what is left for the engine is where along the line the annotation sits.
     The reference engine centers it on the complex, the way §3.3.5 centers a reading on its base character, and lets it hang over both neighbors where it is longer than the complex without opening the line at all.
@@ -2551,7 +2568,7 @@ let ornamented_attachments (paragraph : Paragraph.t) ~(line_start : int) ~(line_
                   Layout.attachment_advance = cluster.advance;
                   Layout.attachment_size = size;
                   Layout.attachment_writing_mode = writing_mode;
-                  Layout.attachment_transform = transform;
+                  Layout.attachment_transform = ornament_transform paragraph construct transform;
                   Layout.attachment_symbol = None;
                 }
                 :: !out;
@@ -2985,7 +3002,13 @@ let local_orientation (paragraph : Paragraph.t) (ordinal : int) (frame : Model.f
   if paragraph.Paragraph.writing_mode = Horizontal_tb then (Horizontal_tb, Layout.Identity)
   else if tate_chu_yoko_range paragraph ordinal <> None then
     (Horizontal_tb, Layout.Tate_chu_yoko)
-  else if frame = Proportional then (Vertical_rl, Layout.Rotate_clockwise)
+  else if frame = Proportional
+          || enclosing paragraph ordinal (function
+               | Construct.Script _ -> true
+               | Construct.Ruby _ | Construct.Tate_chu_yoko | Construct.Warichu | Construct.Formula
+               | Construct.Emphasis_dots _ | Construct.Furiwake _ | Construct.Jidori _
+               | Construct.Reference_mark _ -> false) <> None
+  then (Vertical_rl, Layout.Rotate_clockwise)
   else (Vertical_rl, Layout.Identity)
 
 (** Where every ruby character of the line ends up.

@@ -1299,7 +1299,13 @@ pub(super) fn local_orientation(
     {
         return (WritingMode::HorizontalTb, CoordinateTransform::TateChuYoko);
     }
-    if frame == Frame::Proportional {
+    if frame == Frame::Proportional
+        || paragraph
+            .find_construct_containing(ordinal, |construct| {
+                matches!(construct.structure(), ConstructKind::Script { .. })
+            })
+            .is_some()
+    {
         (
             WritingMode::VerticalRl,
             CoordinateTransform::RotateClockwise,
@@ -1310,10 +1316,15 @@ pub(super) fn local_orientation(
 }
 
 pub(super) const fn annotation_transform(mode: WritingMode, frame: Frame) -> CoordinateTransform {
-    match (mode, frame) {
-        (WritingMode::HorizontalTb, Frame::FullEm | Frame::HalfEm | Frame::Proportional)
-        | (WritingMode::VerticalRl, Frame::FullEm | Frame::HalfEm) => CoordinateTransform::Identity,
-        (WritingMode::VerticalRl, Frame::Proportional) => CoordinateTransform::RotateClockwise,
+    inline_turn(mode, matches!(frame, Frame::Proportional))
+}
+
+const fn inline_turn(mode: WritingMode, horizontal_run: bool) -> CoordinateTransform {
+    match (mode, horizontal_run) {
+        (WritingMode::HorizontalTb, _) | (WritingMode::VerticalRl, false) => {
+            CoordinateTransform::Identity
+        },
+        (WritingMode::VerticalRl, true) => CoordinateTransform::RotateClockwise,
     }
 }
 
@@ -2298,6 +2309,16 @@ fn place_attached_run(
                 .half_trunc(),
         )
     };
+    let turn = match kind {
+        OrnamentKind::Reference => None,
+        OrnamentKind::Script(_) => {
+            let horizontal = paragraph.constructs.iter().any(|construct| {
+                matches!(construct.structure(), ConstructKind::TateChuYoko(span)
+                    if span.start <= range.start && range.end <= span.end)
+            });
+            Some(inline_turn(paragraph.writing_mode, !horizontal))
+        },
+    };
     let mut extent = BlockExtent::zero();
     for cluster in mark.clusters() {
         let size = cluster.size_override().unwrap_or_else(|| mark.size());
@@ -2315,10 +2336,12 @@ fn place_attached_run(
             advance: cluster.advance(),
             size,
             writing_mode: paragraph.writing_mode,
-            transform: annotation_transform(
-                paragraph.writing_mode,
-                cluster.frame_override().unwrap_or_else(|| mark.frame()),
-            ),
+            transform: turn.unwrap_or_else(|| {
+                annotation_transform(
+                    paragraph.writing_mode,
+                    cluster.frame_override().unwrap_or_else(|| mark.frame()),
+                )
+            }),
             symbol: None,
         });
         extent = extent.max(size.block());

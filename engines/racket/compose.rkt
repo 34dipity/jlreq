@@ -123,7 +123,11 @@
 (define (transform-of para one)
   (cond
     [(not (eq? (paragraph-writing-mode para) 'vertical-rl)) 'identity]
-    [(eq? (cluster-frame-of para one) 'proportional) 'rotate-clockwise]
+    [(or (eq? (cluster-frame-of para one) 'proportional)
+         (for/or : Boolean ([owner : construct (in-list (paragraph-constructs para))])
+           (and (eq? (construct-kind owner) 'script)
+                (<= (construct-start owner) (cluster-start one) (cluster-end one) (construct-end owner)))))
+     'rotate-clockwise]
     [else 'identity]))
 
 (: piece-of

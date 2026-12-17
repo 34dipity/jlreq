@@ -362,7 +362,8 @@ measure req allAtoms original start end expanding = Measured annotated occupiedW
           | Just (Jidori {},_) <- pieceStructure p = placementAdvance q+gapNatural g+padAfter p
           | otherwise = placementAdvance q
         rotation q | placementTransform q /= Identity = placementTransform q
-                   | requestWritingMode req == VerticalRl && placementFrame q == Proportional = RotateClockwise
+                   | requestWritingMode req == VerticalRl &&
+                     (placementFrame q == Proportional || or [contains r (placementRange q) | Script r _ _ <- requestConstructs req]) = RotateClockwise
                    | otherwise = Identity
     (annotated,attachments,annotationHeight) = annotate req atoms placed
     occupiedWidth

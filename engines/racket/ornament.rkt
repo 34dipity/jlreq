@@ -41,6 +41,16 @@
                     (annotation-transform writing-mode
                                           (or (cluster-frame held) (shaped-value-frame shaped))))))
 
+(: script-transform (-> paragraph construct Transform))
+(define (script-transform para one)
+  (cond
+    [(eq? (paragraph-writing-mode para) 'horizontal-tb) 'identity]
+    [(for/or : Boolean ([other : construct (in-list (paragraph-constructs para))])
+       (and (eq? (construct-kind other) 'tate-chu-yoko)
+            (<= (construct-start other) (construct-start one) (construct-end one) (construct-end other))))
+     'identity]
+    [else 'rotate-clockwise]))
+
 (: ornament-constructs (-> paragraph (Listof ornament)))
 (define (ornament-constructs para)
   (for/list : (Listof ornament) ([one : construct (in-list (paragraph-constructs para))]
@@ -49,6 +59,10 @@
                                               '(emphasis-dots script reference-mark)))
     (define payload (construct-payload one))
     (define kind (construct-kind one))
+    (define pieces
+      (if (annotation-payload? payload)
+          (shaped-pieces (annotation-payload-annotation payload) (paragraph-writing-mode para))
+          '()))
     (ornament index
               (cond
                 [(eq? kind 'emphasis-dots) 'emphasis-dots]
@@ -57,9 +71,11 @@
               (construct-start one)
               (construct-end one)
               (if (mark-payload? payload) (mark-payload-mark payload) #f)
-              (if (annotation-payload? payload)
-                  (shaped-pieces (annotation-payload-annotation payload) (paragraph-writing-mode para))
-                  '()))))
+              (if (eq? kind 'script)
+                  (let ([turn (script-transform para one)])
+                    (for/list : (Listof ornament-piece) ([part : ornament-piece (in-list pieces)])
+                      (struct-copy ornament-piece part [transform turn])))
+                  pieces))))
 
 (: plan-ornament (-> ornament (Vectorof ornament-base) (Listof attachment)))
 (define (plan-ornament one bases)
