@@ -2860,6 +2860,61 @@ mod tests {
     }
 
     #[test]
+    fn a_member_list_without_a_live_check_cannot_cover_an_operation() -> std::io::Result<()> {
+        let fixture = redirected_fixture("api-witness", true)?;
+        let root = fixture.path();
+        crate::write::file(
+            &root.join("crates/jlreq/src/actual.rs"),
+            b"pub struct Existing; impl Existing { pub fn units(self) -> u8 { 7 } }\n",
+        )?;
+        let index = root.join("docs/design/public-operations.tsv");
+        crate::write::file(&index, b"jlreq::Existing\tunits\n")?;
+        let missing = fixture_violations(root)?;
+        if !missing
+            .iter()
+            .any(|problem| problem.contains("jlreq::Existing::units"))
+        {
+            return Err(std::io::Error::other(format!(
+                "unbound member passed: {missing:?}"
+            )));
+        }
+
+        crate::write::file(&index, b"jlreq::Existing\tunits\tjlreq/contract#width\n")?;
+        let path = root.join("crates/jlreq/tests/contract.rs");
+        for body in [
+            "#[test] fn removed() { assert_eq!(jlreq::Existing.units(), 7); }",
+            "#[test] #[ignore] fn width() { assert_eq!(jlreq::Existing.units(), 7); }",
+            "#[cfg(any())] #[test] fn width() { assert_eq!(jlreq::Existing.units(), 7); }",
+            "fn width() { assert_eq!(jlreq::Existing.units(), 7); }",
+            "#[test] fn width() { assert_eq!(\"jlreq::Existing.units()\", \"unrelated\"); }",
+            "#[test] fn width() { let _ = jlreq::Existing.units(); }",
+            "#[test] fn width() { let _ = jlreq::Existing.units(); assert!(true); }",
+        ] {
+            crate::write::file(&path, body.as_bytes())?;
+            let rejected = fixture_violations(root)?;
+            if !rejected
+                .iter()
+                .any(|problem| problem.contains("jlreq::Existing::units"))
+            {
+                return Err(std::io::Error::other(format!(
+                    "inactive check passed: {body}"
+                )));
+            }
+        }
+        crate::write::file(
+            &path,
+            b"fn measure() -> u8 { jlreq::Existing.units() } #[test] fn width() { let value = measure(); assert_eq!(value, 7); }",
+        )?;
+        let accepted = fixture_violations(root)?;
+        if !accepted.is_empty() {
+            return Err(std::io::Error::other(format!(
+                "live check rejected: {accepted:?}"
+            )));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn cargo_library_entrypoint_cannot_leave_a_passing_decoy() -> std::io::Result<()> {
         check_redirected_fixture("api-root-decoy", true)
     }
