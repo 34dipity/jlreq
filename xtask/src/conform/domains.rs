@@ -234,3 +234,33 @@ impl Domains {
         problems
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Suite;
+
+    #[test]
+    fn rules_that_share_an_adjacent_input_must_agree_on_the_same_field() {
+        let root = crate::shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let input = suite.domains.measurements.clone();
+        let row = input
+            .lines()
+            .find(|line| line.starts_with("3.1.12\t"))
+            .expect("reduction");
+        for wrong in ["1499", "null", r#""1500""#, "/lines/0/inline_extent=2000"] {
+            let changed = row.replacen("\t1500", &format!("\t{wrong}"), 1);
+            assert_ne!(row, changed);
+            suite.domains.measurements = input.replace(row, &changed);
+            let (_, errors) = suite.examine();
+            assert!(
+                errors.iter().any(|error| error.contains("3.1.12")
+                    && error.contains("1699")
+                    && error.contains("inline_extent")
+                    && error.contains("horizontal-tb")
+                    && error.contains("1500")),
+                "missed incompatible reading {wrong} for rules 3.1.9 and 3.1.12: {errors:?}"
+            );
+        }
+    }
+}
