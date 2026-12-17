@@ -937,10 +937,30 @@ impl<'ast> syn::visit::Visit<'ast> for LetChains {
     }
 }
 
-#[test]
-fn rust_185_crates_avoid_let_chains() -> Result<(), TestError> {
+fn let_chain_lines(source: &str) -> io::Result<Vec<usize>> {
     use syn::visit::Visit as _;
 
+    let syntax = xtask::syntax::parse_file(source).map_err(io::Error::other)?;
+    let mut chains = LetChains::default();
+    chains.visit_file(&syntax);
+    chains.0.sort_unstable();
+    Ok(chains.0)
+}
+
+#[test]
+fn a_let_chain_can_start_or_end_with_a_condition() -> Result<(), TestError> {
+    let source = "fn f() {
+        if let Some(n) = read() && n > 0 {}
+        if ready && let Ok(x) = parse() {}
+        if let Some(n) = read() { if n > 0 {} }
+        if ready && available() {}
+    }";
+    ensure!(let_chain_lines(source)? == [2, 3], "missed a let chain");
+    Ok(())
+}
+
+#[test]
+fn rust_185_crates_avoid_let_chains() -> Result<(), TestError> {
     let mut sources = Vec::new();
     for package in ["crates/jlreq-core", "crates/jlreq-conformance", "xtask"] {
         rust_sources(&root().join(package).join("src"), &mut sources)?;
@@ -948,12 +968,14 @@ fn rust_185_crates_avoid_let_chains() -> Result<(), TestError> {
     sources.sort();
     let mut violations = Vec::new();
     for path in sources {
-        let syntax = xtask::syntax::parse_file(&fs::read_to_string(&path)?)
-            .map_err(|error| format!("{}: {error}", path.display()))?;
-        let mut chains = LetChains::default();
-        chains.visit_file(&syntax);
-        for line in chains.0 {
-            violations.push(format!("{}:{line}", path.display()));
+        let name = path
+            .strip_prefix(root())
+            .map_err(io::Error::other)?
+            .display();
+        let lines = let_chain_lines(&fs::read_to_string(&path)?)
+            .map_err(|error| format!("{name}: {error}"))?;
+        for line in lines {
+            violations.push(format!("{name}:{line}"));
         }
     }
     ensure!(
