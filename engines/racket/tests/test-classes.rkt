@@ -26,7 +26,7 @@
   (check-equal? (class-of "A" 'half-em) 19)
   (check-equal? (class-of "A" 'proportional) 27)
   (check-equal? (class-of "1" 'full-em) 19)
-  (check-equal? (class-of "1" 'half-em) 19 "the half em is §3.2.4's fixed width, not §A.24's construct")
+  (check-equal? (class-of "1" 'half-em) 24 "A half-em digit qualifies by width in section 3.2.6.")
   (check-equal? (class-of "1" 'proportional) 27)
 
   (check-equal? (class-of "!" 'proportional) 4)

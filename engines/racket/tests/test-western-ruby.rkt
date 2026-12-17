@@ -121,10 +121,16 @@
    (spacing-fixture "Japanese singleton flush" "日日" "あ" 500 '(0)
                     #:reading-frame "full-em" #:style (hasheq 'ruby.group_distribution "flush"))
    (spacing-fixture "captured non-ASCII word" "日日" "λβ" 500 '(500 1000))
-   (spacing-fixture "half-em ordinary Japanese numeral reading" "日日" "12" 500 '(250 1250)
+   (spacing-fixture "half-em grouped numeral reading" "日日" "12" 500 '(500 1000)
                     #:reading-frame "half-em")
-   (spacing-fixture "half-em ordinary Japanese numeral base" "12" "あいうえ" 500 '(0 500 1000 1500)
+   (spacing-fixture "half-em unit reading" "日日" "12" 500 '(250 1250)
+                    #:reading-frame "half-em" #:style (hasheq 'classification.ambiguous_context "highest-class"))
+   (spacing-fixture "half-em grouped numeral base" "12" "あいうえ" 500 '(0 500 1000 1500)
                     #:base-frame "half-em" #:reading-frame "full-em" #:base-advance 500
+                    #:base-positions '(500 1000) #:extent 2000)
+   (spacing-fixture "half-em unit base" "12" "あいうえ" 500 '(0 500 1000 1500)
+                    #:base-frame "half-em" #:reading-frame "full-em" #:base-advance 500
+                    #:style (hasheq 'classification.ambiguous_context "highest-class")
                     #:base-positions '(250 1250) #:extent 2000)
    (spacing-fixture "proportional European numeral reading" "日日" "12" 500 '(500 1000))
    (spacing-fixture "ordinary classification style" "日日" "𐐀𐐁" 500 '(250 1250)

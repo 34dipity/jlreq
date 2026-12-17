@@ -1271,10 +1271,10 @@ let western_ruby_solid_setting () : unit =
         ~actual:(positions (line (Style.default ()) base
           (reading_frame Model.Full_em (letters ["a"; "b"]))));
       List.iter (fun (style, expected) ->
-          Check.equal_string "half-em numerals use the actual ordinary classification policy"
+          Check.equal_string "half-em digit spacing follows the selected numeral or unit class"
             ~expected ~actual:(positions (line style base
               (reading_frame Model.Half_em (letters ["1"; "2"])))))
-        [Style.default (), "250 1250";
+        [Style.default (), "500 1000";
          Style.build ["classification.grouped_numeral_qualification", "by-role"], "500 1000";
          Style.build ["classification.ambiguous_context", "highest-class"], "250 1250"];
       Check.equal_string "a proportional cluster override protects a word in a full-em reading"

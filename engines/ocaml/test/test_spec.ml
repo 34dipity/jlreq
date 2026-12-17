@@ -58,8 +58,10 @@ let run () =
     ~actual:(classify (scalar 0x2194));
   Check.equal_int "and the highest when the style says so" ~expected:19
     ~actual:(classify ~highest_ambiguous_class:true (scalar 0x2194));
-  Check.equal_int "a half-width digit is a grouped numeral's by width" ~expected:19
+  Check.equal_int "a half-em digit qualifies as a grouped numeral by width" ~expected:24
     ~actual:(classify ~frame:Model.Half_em "1");
+  Check.equal_int "the higher eligible class for a half-em one is a unit symbol" ~expected:25
+    ~actual:(classify ~frame:Model.Half_em ~highest_ambiguous_class:true "1");
   Check.equal_int "and Western when a grouped numeral needs the role" ~expected:27
     ~actual:(classify ~frame:Model.Half_em ~grouped_numeral_requires_role:true "1");
   Check.equal_int "the role names the class the caller means" ~expected:24
