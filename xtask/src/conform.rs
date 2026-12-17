@@ -71,8 +71,10 @@ const UNIT_CRATE: &str = "crates/jlreq-core/src";
 /// Validate the conformance suite and report one message per malformed thing.
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     accept_arguments(arguments)?;
-    let suite = Suite::read(&shared::workspace_root()?)?;
-    let (census, violations) = suite.examine();
+    let root = shared::workspace_root()?;
+    let suite = Suite::read(&root)?;
+    let (census, mut violations) = suite.examine();
+    crate::kani::check_layout_sources(&root, &mut violations)?;
     for line in &census {
         println!("{name}: {line}", name = GATE.name);
     }
