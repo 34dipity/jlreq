@@ -70,6 +70,19 @@ Each width counts the bytes between consecutive candidates.
 The theorem covers empty input and any finite number of candidates, including candidates that the selected path skips.
 It assumes that the widths describe the source intervals.
 
+The theorem `Jlreq.Wire.line_search_minimum` compares each selected final rank with every legal arrangement of an arbitrary paragraph.
+The `Arrangement` relation adds exact charges as each step advances to a later candidate.
+A step may end at any permitted or forced candidate and may cross no forced candidate.
+Both components of the selected rank must fall below the [cost ceiling](../../docs/decisions/line-break-cost.md).
+The proof places no limit on the total cost of a competing arrangement.
+At the ceiling the search still compares the available prefixes at each endpoint.
+A comparison of complete arrangements after saturation can select a different path.
+
+The candidates and edge charges are parameters of the theorem.
+The source checks cover the recurrence, the mandatory partition, the tie rule, and the pruning predicate.
+The arithmetic checks and the bounded Rust tests have their own domains.
+The theorem makes no claim about all possible implementations of measurement or shaping.
+
 `Jlreq.Bisect.bisect` is `search_phonetic_expansion` in `crates/jlreq-core/src/pipeline/ruby.rs`, the search `phonetic_jukugo_plan` runs for the total a jukugo compound is opened by, over the integers from `lo` to `hi` and of a predicate `p` that answers whether the compound fits at a total, and `Jlreq.Bisect.probes` lists every point it asks `p` about.
 The module's documentation sets the model beside the Rust search question for question.
 Each theorem holds of every predicate and every interval.

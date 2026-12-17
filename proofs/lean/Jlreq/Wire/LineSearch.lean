@@ -376,18 +376,26 @@ inductive Arrangement (price : EdgePrice) (keys mandatory : List Nat) : Nat → 
       Arrangement price keys mandatory b
         (prior.1 + (price a b).1,prior.2.1 + (price a b).2,a)
 
+/-- A stored rank comes from a legal offer and no legal offer beats it. -/
+private theorem selected_minimum (price : EdgePrice) (mandatory : List Nat) (table : List LineEntry)
+    (stop : Nat) (rank : LineRank) (selected : searchRank .spec price mandatory table stop = some rank) :
+    rank ∈ lineRanks .spec price mandatory table stop ∧
+      ∀ rival ∈ lineRanks .spec price mandatory table stop, Search.precedes rival rank = false := by
+  unfold searchRank rankWinner at selected
+  cases h : lineRanks .spec price mandatory table stop with
+  | nil => simp [h,bestRank] at selected
+  | cons a xs =>
+    simp [h,bestRank] at selected
+    rw [← selected]
+    obtain ⟨mem,least⟩ := Search.minimum a xs
+    refine ⟨mem, fun x hx => ?_⟩
+    simpa only [Bool.not_eq_true'] using List.all_eq_true.mp least x hx
+
 /-- Each selected predecessor is an eligible start already present in the table. -/
 private theorem rank_parent (price : EdgePrice) (mandatory : List Nat) (table : List LineEntry)
     (stop : Nat) (rank : LineRank) (selected : searchRank .spec price mandatory table stop = some rank) :
     rank.2.2 < stop ∧ rank.2.2 ∈ table.map Prod.fst := by
-  have inside : rank ∈ lineRanks .spec price mandatory table stop := by
-    unfold searchRank rankWinner at selected
-    cases h : lineRanks .spec price mandatory table stop with
-    | nil => simp [h,bestRank] at selected
-    | cons a xs =>
-      simp [h,bestRank] at selected
-      rw [← selected]
-      exact (Search.minimum a xs).1
+  have inside := (selected_minimum price mandatory table stop rank selected).1
   obtain ⟨entry,valid,rfl⟩ := List.mem_map.mp inside
   obtain ⟨mem,legal⟩ := List.mem_filter.mp valid
   simp only [lineOpen,Bool.and_eq_true,decide_eq_true_eq] at legal
@@ -408,21 +416,6 @@ private theorem optimal_origin (price : EdgePrice) (keys mandatory : List Nat) :
   cases path with
   | origin => rfl
   | step _ legal _ => simp [lineOpen] at legal
-
-/-- A stored rank comes from a legal offer and no legal offer beats it. -/
-private theorem selected_minimum (price : EdgePrice) (mandatory : List Nat) (table : List LineEntry)
-    (stop : Nat) (rank : LineRank) (selected : searchRank .spec price mandatory table stop = some rank) :
-    rank ∈ lineRanks .spec price mandatory table stop ∧
-      ∀ rival ∈ lineRanks .spec price mandatory table stop, Search.precedes rival rank = false := by
-  unfold searchRank rankWinner at selected
-  cases h : lineRanks .spec price mandatory table stop with
-  | nil => simp [h,bestRank] at selected
-  | cons a xs =>
-    simp [h,bestRank] at selected
-    rw [← selected]
-    obtain ⟨mem,least⟩ := Search.minimum a xs
-    refine ⟨mem, fun x hx => ?_⟩
-    simpa only [Bool.not_eq_true'] using List.all_eq_true.mp least x hx
 
 /-- The two charges of an uncapped offer determine the exact totals of its prefix. -/
 private theorem exact_offer (price : EdgePrice) (keys mandatory : List Nat) (table : List LineEntry)
