@@ -853,15 +853,28 @@ fn document_peers(paths: &std::ffi::OsStr) -> io::Result<[PathBuf; 3]> {
                 format!("expected three reference engines, got {}", found.len()),
             )
         })?;
-    let mut engines = std::collections::BTreeSet::new();
-    engines.insert(fs::canonicalize(sample_engine().get_program())?);
+    let mut engines = vec![fs::canonicalize(sample_engine().get_program())?];
     for peer in &peers {
-        if !engines.insert(fs::canonicalize(peer)?) {
+        let path = fs::canonicalize(peer)?;
+        let meta = fs::metadata(&path)?;
+        if !meta.is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("duplicate document engine {}", peer.display()),
+                format!("invalid document engine {}", peer.display()),
             ));
         }
+        for first in &engines {
+            if first == &path
+                || (fs::metadata(first)?.len() == meta.len()
+                    && fs::read(first)? == fs::read(&path)?)
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("duplicate document engine {}", peer.display()),
+                ));
+            }
+        }
+        engines.push(path);
     }
     Ok(peers)
 }

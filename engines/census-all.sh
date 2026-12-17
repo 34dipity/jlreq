@@ -48,6 +48,18 @@ for engine in "$@"; do
 	*) ;;
 	esac
 	seen="${seen}${name} "
+	for earlier in "$@"; do
+		if [ "${earlier}" = "${engine}" ]; then
+			break
+		fi
+		if cmp -s "${earlier#*=}" "${engine#*=}"; then
+			echo "census-all: ${label} duplicates ${earlier%%=*}" >&2
+			exit 2
+		elif [ "$?" -ne 1 ]; then
+			echo "census-all: cannot compare ${label} with ${earlier%%=*}" >&2
+			exit 2
+		fi
+	done
 done
 
 mkdir -p "${output_dir}"
