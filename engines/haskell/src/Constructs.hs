@@ -58,6 +58,10 @@ extentResidual target measured = max 0 (target-measured)
 centeredBlockOffset :: Unit -> Unit -> Unit
 centeredBlockOffset lineDepth blockDepth = (lineDepth-blockDepth) `quot` 2
 
+blockStartMargin :: WritingMode -> Unit -> Unit -> Unit
+blockStartMargin HorizontalTb _ low = low
+blockStartMargin VerticalRl surplus low = surplus - low
+
 tateChuYokoRightMargin :: Unit -> Unit
 tateChuYokoRightMargin surplus = surplus - surplus `quot` 2
 
@@ -267,7 +271,7 @@ renderJidoriPlan req cursor following reservedExtent plan = (snd (foldl place (0
     place (x,ps) (piece,w) = (x+w,ps ++ local)
       where
         local | plainPiece piece = [(plainPlacement req (pieceFirst piece)) { placementInline=x, placementAdvance=w }]
-              | otherwise = map (movePlacement x 0) (centeredPiecePlacements depth piece)
+              | otherwise = map (movePlacement x 0) (centeredPiecePlacements (requestWritingMode req) depth piece)
 
 parallelAtom :: Request -> Atom -> Bool
 parallelAtom req = any (offLineConstruct (requestWritingMode req) . snd) . atomConstructs
@@ -288,16 +292,19 @@ row req atoms = foldl place ([],0,0) (zip pieces (drop 1 (map Just pieces) ++ [N
     place (ps,x,h) (p,next) = (ps ++ map (movePlacement x 0) added,x+pieceWidth p+gap,max h (pieceHeight p))
       where
         gap = if isWordSpace (pieceLast p) && atomOwn (pieceLast p) == 0 then 0 else maybe 0 (\n -> naturalGap req (pieceLast p) (Just (pieceFirst n))) next
-        added = case reverse (centeredPiecePlacements rowDepth p) of
+        centered = centeredPiecePlacements (requestWritingMode req) rowDepth p
+        added = case reverse centered of
           z:zs | plainPiece p -> reverse (z { placementAdvance=placementAdvance z+gap }:zs)
-          _ -> centeredPiecePlacements rowDepth p
+          _ -> centered
 
-centeredPiecePlacements :: Unit -> Piece -> [Placement]
-centeredPiecePlacements lineDepth piece = map shift (piecePlacements piece)
+centeredPiecePlacements :: WritingMode -> Unit -> Piece -> [Placement]
+centeredPiecePlacements mode lineDepth piece = map shift (piecePlacements piece)
   where
     shift placement = movePlacement 0 (offsetFor placement) placement
     offsetFor placement = case pieceBlockCentering piece of
-      Just centering | placementRange placement `elem` centeredMembers centering -> centeredBlockOffset lineDepth (centeredDepth centering)
+      Just centering | placementRange placement `elem` centeredMembers centering ->
+        let depth = centeredDepth centering
+        in blockStartMargin mode (lineDepth-depth) (centeredBlockOffset lineDepth depth)
       _ -> 0
 
 splitNote :: Request -> [Atom] -> ([Atom],[Atom])
@@ -563,8 +570,8 @@ annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeig
     shiftBase p = movePlacement 0 (room+centering+noteCentering) p
       where
         noteCentering = case find ((placementRange p `elem`) . centeredMembers) noteCenters of
-          Just note -> let low = centeredBlockOffset baseHeight (centeredDepth note)
-                       in if requestWritingMode req == VerticalRl then baseHeight - centeredDepth note - low else low
+          Just note -> let depth = centeredDepth note
+                       in blockStartMargin (requestWritingMode req) (baseHeight-depth) (centeredBlockOffset baseHeight depth)
           Nothing -> 0
         tcy = find (\k -> case k of TateChuYoko r -> contains r (placementRange p); _ -> False) (requestConstructs req)
         centering = case tcy of

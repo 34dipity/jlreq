@@ -265,6 +265,29 @@ The horizontal readings start at 1 and 5.
 Vertical katatsuki puts them at 0 and 4.
 A run across two or more base clusters falls outside the single-base condition.
 
+## Margins of a warichu or furiwake
+
+[Section 3.4.2](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#character_size_for_inline_cutting_notes_and_line_gaps) compares the lengths of the two sublines.
+The Japanese text at snapshot line 5484 refers to the midpoint of the string.
+With advances 3, 1, and 1, two characters on the first subline give widths 4 and 1.
+Splitting after one gives widths 3 and 2.
+The English reading selects the closest widths with the longer subline first.
+
+[Section 3.7.2](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#furiwake_processing) aligns the center of the furiwake with the center of the main text.
+The English text at line 6124 also recommends one block per line.
+The Japanese text requires each block to stay together.
+A mandatory break between two blocks gives each a line even when both fit.
+Breaks inside either block divide its sublines only.
+
+[ADR 0030](../adr/0030-a-construct-is-centered-in-its-line.md) centers both constructs in the line.
+The specification leaves a choice when the two margins differ by one unit.
+Subtract the depth of the sublines and gaps from the depth of the line.
+Halve the difference and round toward zero at the physical top or left, as for tate-chu-yoko.
+The other margin takes the rest.
+In a line of depth 3, two vertical sublines of depth 1 start at −1 and −2.
+Two sublines of depth 2 start at 1 and −1.
+The first extends one unit past the right edge.
+
 ## The step between two cells is not an advance
 
 Two of the three defects lived here, so it is stated rather than left to be inferred.
@@ -343,19 +366,21 @@ The two agree when every cell of a construct has one level, and differ when its 
 
 ## Constructs that are not plain body text
 
-A warichu, a furiwake and a tate-chu-yoko each occupy their line differently from a run of ordinary clusters, and each was wrong until [ADR 0030](../adr/0030-a-construct-is-centered-in-its-line.md).
-The rule they now share is one sentence: **a construct is centered in the block extent of the line that holds it.** The line is as wide as its widest construct, so that extent is settled before anything is placed rather than accumulated while placing.
+[ADR 0030](../adr/0030-a-construct-is-centered-in-its-line.md) fixes the center of each construct.
+The composer measures the whole line before placing its members.
 
-- **A warichu is set at half the paragraph's size.** JLReq §3.4 sets a 割注 in characters smaller than the text around it, two lanes inside the space one line takes, and the composer reserves exactly one em for the pair.
-  The facade halves the size, the advance and each glyph's own metrics for the clusters in a warichu before handing them over.
-- **A furiwake fills the columns its line reserved**, one em per column, its lanes flush and side by side rather than end to end.
-- **A tate-chu-yoko run is centered across its column** at every member count.
-  The line's block extent is `max(em, members × advance)` — a run wider than the em widens its line,
-  which §3.2.5 permits and `docs/conformance-deferrals.toml` records as owned behavior —
-  and the run stands centered in whatever that comes to.
+- **Warichu** fits two sublines into one em.
+  The `jlreq` crate halves each character size, advance, and offset before composition.
+- **Furiwake** places sublines side by side, each as deep as its deepest member.
+  Gaps count only between sublines.
+- **Tate-chu-yoko** centers the group across the column.
+  The sum of the advances can exceed one em.
+  In that case the line grows to fit the whole group.
 
-The reading order is a separate statement and was never disturbed: in `VerticalRl` a warichu's first lane is the right-hand one, as vertical reading order requires, and each lane runs along the inline axis in source order.
-`a_warichu_reads_the_way_its_writing_mode_does` in [`crates/jlreq/tests/geometry.rs`](../../crates/jlreq/tests/geometry.rs) holds that with four characters, because two put one character in each lane and look the same either way round.
+In `VerticalRl` the first warichu subline lies on the right.
+Each subline follows source order.
+The [reading order test](../../crates/jlreq/tests/geometry.rs) checks four characters.
+With only two characters, each subline holds just one.
 
 Exact coordinates are in [`crates/jlreq/tests/construct_geometry.rs`](../../crates/jlreq/tests/construct_geometry.rs);
 [`crates/jlreq/tests/construct_matrix.rs`](../../crates/jlreq/tests/construct_matrix.rs) sweeps every construct the builder offers at every length from one cluster to five in both writing modes and pins the set of unsound combinations exactly.
