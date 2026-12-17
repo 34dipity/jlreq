@@ -4,6 +4,7 @@
 
 D/line-end-full-stop-table-3-reduces
 3.8.3/terminator-reduction-stops-at-the-table-capacity
+3.8.3/western-spaces-take-equal-amounts-at-mixed-sizes
 D/line-end-full-stop-table-4-is-rigid
 3.8.2/hanging-closes-the-post-reduction-shortfall
 3.1.4/middle-dot-pair-reduces
