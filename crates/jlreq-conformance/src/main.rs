@@ -546,17 +546,19 @@ mod tests {
         assert_eq!(run_suite.as_deref(), Some("suite.ndjson"));
     }
 
+    const LIMIT_OPTIONS: [&str; 4] = [
+        "--timeout-seconds",
+        "--max-message-bytes",
+        "--max-suite-bytes",
+        "--max-cases",
+    ];
+
     #[test]
     fn suite_limits_never_turn_a_prefix_into_a_complete_run() {
         use crate::runner::{cli::run_command, suite::read_cases};
         use std::process::ExitCode;
 
-        for option in [
-            "--timeout-seconds",
-            "--max-message-bytes",
-            "--max-suite-bytes",
-            "--max-cases",
-        ] {
+        for option in LIMIT_OPTIONS {
             for missing in [option.to_owned(), format!("{option}=")] {
                 assert_eq!(
                     parse_invocation(["list".to_owned(), missing]).expect_err("missing value"),
@@ -620,12 +622,7 @@ mod tests {
 
     #[test]
     fn cli_rejects_zero_limits_and_wrong_positional_counts() {
-        for option in [
-            "--timeout-seconds",
-            "--max-message-bytes",
-            "--max-suite-bytes",
-            "--max-cases",
-        ] {
+        for option in LIMIT_OPTIONS {
             assert!(
                 parse_invocation([option.to_owned(), "0".to_owned(), "list".to_owned()]).is_err(),
                 "{option}"
