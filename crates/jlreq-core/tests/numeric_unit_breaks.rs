@@ -303,6 +303,45 @@ fn pairs() -> impl Iterator<Item = Pair> {
 }
 
 #[test]
+fn a_digit_before_a_unit_breaks_only_when_its_class_allows_it() {
+    let pair = Pair {
+        mode: WritingMode::HorizontalTb,
+        alignment: Alignment::Start,
+        frame: Frame::HalfEm,
+        role: None,
+        unit_first: false,
+        digit: 0,
+        left: 8,
+        right: 8,
+    };
+    for (qualify, expected) in [
+        (
+            GroupedNumeralQualification::ByWidth,
+            Lines::Apart {
+                first: 4,
+                second: 4,
+            },
+        ),
+        (
+            GroupedNumeralQualification::ByRole,
+            Lines::Together {
+                second: 5,
+                extent: 9,
+            },
+        ),
+    ] {
+        let policy = Policy {
+            table: ReductionTable::Table3,
+            qualify,
+            tie: AmbiguousContext::LowestClass,
+        };
+        let style = policy.style().expect("style");
+        assert_eq!(pair.expected(policy, 8).as_ref(), Some(&expected));
+        assert_eq!(pair.observe(8, &style).expect("digit and unit"), expected);
+    }
+}
+
+#[test]
 #[ignore = "just conform-tables checks all 6,531,840 boundaries in both orders"]
 fn all_digit_unit_pairs() {
     let mut seen = 0_usize;

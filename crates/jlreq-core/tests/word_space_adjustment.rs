@@ -227,6 +227,33 @@ fn rows(order: ReductionTable, remainder: Remainder) -> impl Iterator<Item = Row
 }
 
 #[test]
+fn unequal_em_sizes_take_equal_reductions_before_rounding() {
+    for remainder in [Remainder::Leading, Remainder::Trailing] {
+        let row = Row {
+            left: Space { em: 4, advance: 4 },
+            right: Space { em: 12, advance: 6 },
+            mode: WritingMode::HorizontalTb,
+            order: ReductionTable::Table3,
+            remainder,
+        };
+        let style = Style::builder()
+            .reduction_table(row.order)
+            .remainder(remainder)
+            .build()
+            .expect("style");
+        let odd = if remainder == Remainder::Leading {
+            [0, 2, 4, 6, 11, 13]
+        } else {
+            [0, 2, 5, 7, 11, 13]
+        };
+        for (width, expected) in [(12, [0, 2, 4, 6, 10, 12]), (13, odd)] {
+            assert_eq!(row.positions(width), Some(expected));
+            assert_eq!(row.compose(width, &style).expect("word spaces"), expected);
+        }
+    }
+}
+
+#[test]
 #[ignore = "just conform-tables checks all 1,000,188 two-space lines"]
 fn all_two_space_lines() {
     let mut index = 0_usize;
