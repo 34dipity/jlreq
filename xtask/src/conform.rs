@@ -29,6 +29,7 @@ use crate::shared::{self, Gate};
 mod kani_laws;
 
 pub(crate) mod census;
+mod obligations;
 
 /// The `conform` gate, as the dispatcher sees it.
 pub(crate) const GATE: Gate = Gate {
@@ -163,31 +164,7 @@ impl Suite {
         if let Some(source) = &self.protocol_cases {
             let (found, read) = examine_protocol_suite(PROTOCOL_CASES_FILE, source);
             violations.extend(found);
-            let mut required = BTreeMap::new();
-            for row in include_str!("../../docs/design/rule-cases.tsv").lines() {
-                if row.starts_with('#') {
-                    continue;
-                }
-                if let Some((id, rules)) = row.split_once('\t')
-                    && !rules.is_empty()
-                    && required.insert(id, rules).is_none()
-                {
-                    continue;
-                }
-                violations.push(format!("invalid or duplicate rule assignment: {row}"));
-            }
-            for case in read {
-                match required.remove(case.id.as_str()) {
-                    Some(rules) if rules.split_whitespace().eq(case.rules()) => cases.push(case),
-                    expected => violations.push(format!(
-                        "{}: {} expected rules {expected:?}, got {:?}",
-                        case.file,
-                        case.id,
-                        case.rules()
-                    )),
-                }
-            }
-            violations.extend(required.keys().map(|id| format!("missing rule case {id}")));
+            cases.extend(obligations::assigned(read, &mut violations));
         } else {
             violations.push(format!("missing published suite {PROTOCOL_CASES_FILE}"));
         }
