@@ -7742,6 +7742,14 @@ mod tests {
         assert_eq!(extract("json").expect("restored decoder"), original);
     }
 
+    #[test]
+    fn paragraph_limit_controls_leave_the_transition_limit_unchanged() -> std::io::Result<()> {
+        crate::reader_proof::check_targets(
+            "engines/racket/refusal.rkt",
+            &racket_paragraph_limit_changes(),
+        )
+    }
+
     fn racket_paragraph_limit_changes() -> [(&'static str, &'static str); 4] {
         [
             (
