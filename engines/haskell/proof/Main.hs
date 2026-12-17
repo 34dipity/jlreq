@@ -85,11 +85,12 @@ extract output readInput = do
           normalize <- selected summaries "Normalize" >>= parseModule >>= typecheckModule >>= renamed
           spacing <- selected summaries "Spacing" >>= parseModule >>= typecheckModule >>= renamed
           spec <- selected summaries "Spec" >>= parseModule >>= typecheckModule >>= renamed
+          checkWorkType normalize
           questions <- liftIO (SourceBytes.readFile "spec/derived/questions.tsv")
           liftIO (either (fail . ("reader: " ++)) putStrLn
             (spacingEnd spacing >> profileSource spec questions >> profileSetting spec >> styleVocabulary group questions >>
              styleExclusions group >> styleEquations group >> modelTabChecks modelGroup >> refusalChecks core >>
-             searchCeiling costModule >> searchChecks core >>
+             searchCeiling costModule >> workChecks normalize >> searchChecks core >>
              mathClassChecks spec >> splitChecks normalize >> replyEnvelope group >> jsonChecks mode group))
         _ -> pure ()
     Nothing -> extractClassification modelGroup summaries
@@ -2868,6 +2869,119 @@ candidateOrder group = do
       expectRead "mandatory decision" result (readBoolean True)
     _ -> Left "missing mandatory filter"
 
+-- | The counters must retain arbitrary precision in their declared constructor order.
+checkWorkType :: HsGroup GhcRn -> Ghc ()
+checkWorkType group = do
+  name <- declaredType group "Normalize.SearchWork"
+  found <- lookupName name
+  let selectors = ["workUsed","rawStarts","activeStarts","spanTotal","tabStarts","tabSpanTotal"]
+  case found of
+    Just (ATyCon ty) | [ctor] <- tyConDataCons ty
+      , qualified (getName ctor) == "Normalize.SearchWork"
+      , map (qualified . flSelector) (dataConFieldLabels ctor) == map ("Normalize." ++) selectors
+      , length (dataConOrigArgTys ctor) == length selectors
+      , all ((`eqType` integerTy) . scaledThing) (dataConOrigArgTys ctor) -> pure ()
+    _ -> liftIO (fail "reader: incorrect search counters")
+
+workTerm :: String -> [ReadTerm] -> ReadTerm
+workTerm name = Primitive ("Normalize." ++ name)
+
+-- | Match a value to its local declaration and retain the renamed identifier.
+workValue :: HsGroup GhcRn -> HsLocalBinds GhcRn -> String -> ReadTerm -> Either String ReadTerm
+workValue group local key expected = do
+  binder <- searchName local key
+  bindingBody group binder >>= \value -> expectRead ("search work " ++ key) value expected
+  pure (variable binder)
+
+-- | An admitted end charges raw starts, both span sums and the extra tab inspection.
+chargeChecks :: HsGroup GhcRn -> Either String ()
+chargeChecks group = do
+  (params,initial) <- functionBodyNamed group "Normalize.startPartition" 1
+  let zero = Decimal "0"
+      one = Decimal "1"
+      stats = workTerm "SearchWork"
+  case params of
+    [spent] -> expectRead "mandatory partition" initial (stats [variable spent,zero,one,zero,zero,zero])
+    _ -> Left "missing partition cost"
+  (args,body,local) <- scopedEquation group "Normalize.chargeCluster"
+  case map variable args of
+    [constructs,declared,admitted,forced,tab,work] -> do
+      let check = workValue group local
+          field key = workTerm key [work]
+          before = field "activeStarts"
+          total = field "workUsed"
+          starts = field "rawStarts"
+          extra = numberTerm "*" [before,constructs]
+      raw <- check "raw" (Branch (comparisonTerm "||" [admitted,declared]) (pagePlus starts one) starts)
+      spanSum <- check "spans" (pagePlus (field "spanTotal") before)
+      tagged <- check "tagged" (Branch tab before (field "tabStarts"))
+      tabSpans <- check "tabSpans" (Branch tab spanSum (pagePlus (field "tabSpanTotal") tagged))
+      active <- check "active" (Branch admitted (pagePlus before one) before)
+      charge <- check "charge" (foldl pagePlus raw [spanSum,extra,tabSpans,tagged])
+      used <- check "used" (Branch admitted (pagePlus total charge) total)
+      expectRead "work after a cluster" body (Branch forced (workTerm "startPartition" [used])
+        (stats [used,raw,active,spanSum,tagged,tabSpans]))
+    _ -> Left "incorrect cluster work inputs"
+
+-- | Only strict interiors of furiwake disappear from the list of raw starts.
+workInterior :: HsGroup GhcRn -> Name -> Either String ()
+workInterior group key = do
+  bindings <- outerBindings group "Normalize.specialSearchWork"
+  case [unLoc ms | FunBind {fun_id=name,fun_matches=MG _ ms} <- bindings,unLoc name == key] of
+    [[L _ Match {m_pats=first,m_grhss=yes},L _ Match {m_pats=second,m_grhss=no}]]
+      | [point,tag] <- unLoc first,[L _ WildPat {},L _ WildPat {}] <- unLoc second -> do
+          fields <- modelPattern "Furiwake" tag
+          case fields of
+            [spanPat,L _ WildPat {},L _ WildPat {}] -> do
+              offset <- pageVariable point
+              area <- pageVariable spanPat
+              unguarded yes >>= \e -> expectRead "furiwake subline" e (workTerm "inside" [offset,area])
+              unguarded no >>= \e -> expectRead "ordinary start" e (readBoolean False)
+            _ -> Left "unexpected furiwake fields"
+    _ -> Left "missing furiwake interior checks"
+
+-- | Check the strict left fold and its input maps against the normalized source.
+workChecks :: HsGroup GhcRn -> Either String ()
+workChecks group = do
+  chargeChecks group
+  (args,body,local) <- scopedEquation group "Normalize.specialSearchWork"
+  case map variable args of
+    [request,atoms,ends] -> do
+      let get = workValue group local
+          each = Primitive "GHC.Internal.Data.Foldable.any"
+          lineTab = workTerm "lineTabAtom"
+          pair = ReadLambda 1 (ReadPair (modelTerm "breakOffset" [readParameter 0]) (modelTerm "breakKind" [readParameter 0]))
+      structures <- get "structures" (modelTerm "requestConstructs" [request])
+      count <- get "count" (Primitive "GHC.Internal.Real.toInteger" [pageLength structures])
+      permitted <- get "permitted" (Primitive "Data.Set.Internal.fromList" [ends])
+      declared <- get "declared" (Primitive "Data.Map.Strict.Internal.fromList"
+        [baseTerm "map" [pair,modelTerm "requestBreaks" [request]]])
+      internal <- searchName local "internal"
+      workInterior group internal
+      visit <- searchName local "visit"
+      let initial = workTerm "startPartition" [Decimal "0"]
+          ordinary = pageBoth (pageNull structures) (pageNot (each [lineTab [request],atoms]))
+          accumulated = Primitive "GHC.Internal.Data.Foldable.foldl'" [variable visit,initial,atoms]
+      expectRead "special paragraph work" body (Branch ordinary (Decimal "0") (workTerm "workUsed" [accumulated]))
+      (params,rhs) <- searchLocal group visit
+      let check = workValue group (grhssLocalBinds rhs)
+      case params of
+        [prior,cluster] -> do
+          work <- pageVariable prior
+          atom <- pageVariable cluster
+          offset <- check "offset" (modelTerm "rangeEnd" [workTerm "atomRange" [atom]])
+          admitted <- check "admitted" (Primitive "Data.Set.Internal.member" [offset,permitted])
+          let kind = Primitive "Data.Map.Internal.lookup" [offset,declared]
+              mandatory = Primitive "GHC.Internal.Maybe.Just" [modelTerm "Mandatory" []]
+          forced <- check "forced" (pageBoth (pageEq kind mandatory) admitted)
+          stated <- check "stated" (pageBoth (Primitive "Data.Map.Internal.member" [offset,declared])
+            (pageNot (each [Bound internal [offset],structures])))
+          step <- directResult rhs
+          expectRead "charge cluster inputs" step (workTerm "chargeCluster"
+            [count,stated,admitted,forced,lineTab [request,atom],work])
+        _ -> Left "incorrect work accumulator"
+    _ -> Left "incorrect work inputs"
+
 -- | Follow the validated request into the exact candidate producer.
 searchChecks :: HsGroup GhcRn -> Either String ()
 searchChecks group = do
@@ -3014,10 +3128,23 @@ searchCalls group search request atoms = do
   count <- namedOuter group key "lastCount"
   lastLineCount group atoms count
   draw <- namedOuter group key "renderLines"
+  candidates <- namedOuter group key "candidates"
+  work <- namedOuter group key "work"
+  refused <- namedOuter group key "exhausted"
+  end <- namedOuter group key "end"
+  let offsets = baseTerm "map" [lineTerm "candidateOffset" [],variable candidates]
+      exceeds units = comparisonTerm ">" [units,Decimal "8000000"]
+      source = modelTerm "Range" [Decimal "0",variable end]
+      failure = modelTerm "Refusal" [Message "compose.transition-limit",source]
+  bindingBody group work >>= \value ->
+    expectRead "work for selected candidates" value (workTerm "specialSearchWork" [request,atoms,offsets])
+  bindingBody group refused >>= \value ->
+    expectRead "search limit response" value (Primitive "GHC.Internal.Data.Either.Right" [failure])
   case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == key] of
     [[L _ Match {m_grhss=GRHSs {grhssGRHSs=branches}}]]
       | [L _ (GRHS _ [L _ (BindStmt _ reason test)] refusal),
           L _ (GRHS _ [L _ (BodyStmt _ empty _ _)] blank),
+          L _ (GRHS _ [L _ (BodyStmt _ excess _ _)] limit),
           L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] action)] <- NonEmpty.toList branches
       , refers "GHC.Internal.Base.otherwise" fallback -> do
           expectRead "line admission" test (lineTerm "paragraphRefusal" [request,atoms])
@@ -3026,14 +3153,27 @@ searchCalls group search request atoms = do
           expectRead "empty layout test" empty (pageNull atoms)
           expectRead "empty layout" blank (Primitive "GHC.Internal.Data.Either.Right"
             [modelTerm "Layout" [emptyListTerm,emptyListTerm]])
+          expectRead "work for the first search" excess (exceeds (variable work))
+          expectRead "first search limit" limit (variable refused)
           steps <- parserSteps action
           case steps of
-            [BindStmt _ natural initial,BindStmt _ choice retry,LetStmt _ local,LastStmt _ result _ _] -> do
-              first <- pageVariable natural
-              chosen <- pageVariable choice
-              expectRead "ordinary line search" initial (Bound search [readBoolean False])
-              retrySearch search count request first retry
-              renderSearch draw chosen local result
+            [BindStmt _ natural initial,LastStmt _ follow _ _]
+              | HsIf _ retryLimit stop proceed <- stripExpression (unLoc follow) -> do
+                  first <- pageVariable natural
+                  expectRead "ordinary line search" initial (Bound search [readBoolean False])
+                  let twice = pagePlus (variable work) (variable work)
+                      short = ReadLambda 1 (comparisonTerm "<" [Bound count [first],readParameter 0])
+                      needed = Primitive "GHC.Internal.Data.Maybe.maybe"
+                        [readBoolean False,short,modelTerm "requestWidowMinimum" [request]]
+                  expectRead "widow search cost" retryLimit (pageBoth (exceeds twice) needed)
+                  expectRead "widow search limit" stop (variable refused)
+                  remaining <- parserSteps proceed
+                  case remaining of
+                    [BindStmt _ choice retry,LetStmt _ local,LastStmt _ result _ _] -> do
+                      chosen <- pageVariable choice
+                      retrySearch search count request first retry
+                      renderSearch draw chosen local result
+                    _ -> Left "unexpected second search sequence"
             _ -> Left "unexpected line search sequence"
     _ -> Left "changed layout guards"
 
@@ -6320,6 +6460,8 @@ extractClassification modelGroup summaries = do
 pairContext :: SourceBytes.ByteString -> Either String SourceBytes.ByteString
 pairContext archived = do
   let original = lines (SourceBytes.unpack archived)
+      (beforeSearch,searchTail) = break (== "      chosen <- case requestWidowMinimum req of") original
+      (selection,afterSearch) = break (== "  where") searchTail
       tests = take 4 (dropWhile (not . isPrefixOf "    refusals = ") original)
       admission =
         [ "paragraphRefusal :: Request -> [Atom] -> Maybe (String,Range)"
@@ -6336,6 +6478,9 @@ pairContext archived = do
         , ("  | splitPair = Left (EngineError \"a shaped boundary splits an Appendix A pair\")",["  | splitPair = Left (EngineError \"a shaped boundary splits an Appendix A pair\")","  | otherwise = layoutValidated req","  where","    splitPair = any (or . pairedEdges) (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation _ -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])",""] ++ admission)
         , ("    splitPair = any shapedPairSplit (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation _ -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])",[])
         , ("  | refused:_ <- refusals = Right (Refusal (Range refused refused))",["  | Just (code,range) <- paragraphRefusal req atoms = Right (Refusal code range)"])
+        , ("  | null atoms = Right (Layout [] [])",["  | null atoms = Right (Layout [] [])","  | work > 8000000 = exhausted"])
+        , ("      first <- search False",["      first <- search False","      if work + work > 8000000 && maybe False (\\limit -> lastCount first < limit) (requestWidowMinimum req)","        then exhausted","        else do"])
+        , ("    candidates = choices req atoms",["    candidates = choices req atoms","    work = specialSearchWork req atoms (map candidateOffset candidates)","    exhausted = Right (Refusal \"compose.transition-limit\" (Range 0 end))"])
         , ("shapedPairSplit :: ShapedText -> Bool",["pairedEdges :: ShapedText -> [Bool]"])
         , ("shapedPairSplit shape = any splits (zip texts (drop 1 texts))",["pairedEdges shape = map splits (zip texts (drop 1 texts))"])
         ]
@@ -6343,8 +6488,8 @@ pairContext archived = do
       adjust line
         | line `elem` tests = []
         | otherwise = maybe [line] id (lookup line edits)
-  unless (length tests == 4 && all uniqueLine edits) (Left "archived pair declarations differ")
-  pure (SourceBytes.pack (unlines (concatMap adjust original)))
+  unless (length selection == 10 && length tests == 4 && all uniqueLine edits) (Left "archived pair declarations differ")
+  pure (SourceBytes.pack (unlines (concatMap adjust beforeSearch ++ map ("    " ++) selection ++ concatMap adjust afterSearch)))
 
 costSharing :: ModSummary -> Ghc ()
 costSharing summary = do

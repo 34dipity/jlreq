@@ -58,22 +58,28 @@ layoutValidated :: Request -> Either EngineError Response
 layoutValidated req
   | Just (code,range) <- paragraphRefusal req atoms = Right (Refusal code range)
   | null atoms = Right (Layout [] [])
+  | work > 8000000 = exhausted
   | otherwise = do
       first <- search False
-      chosen <- case requestWidowMinimum req of
-        Just minimumClusters | lastCount first < minimumClusters -> do
-          second <- search True
-          pure (if length (keptLines second) == length (keptLines first) && lastCount second >= minimumClusters then second else first)
-        _ -> pure first
-      let (lines',diagnostics) = renderLines (keptLines chosen)
-          widow = case (requestWidowMinimum req,reverse lines') of
-            (Just n,l:_) | lastCount chosen < n -> [Diagnostic "layout.widow" Warning (Just (lineRange l)) "3.5.4"]
-            _ -> []
-      pure (Layout lines' (diagnostics ++ widow))
+      if work + work > 8000000 && maybe False (\limit -> lastCount first < limit) (requestWidowMinimum req)
+        then exhausted
+        else do
+          chosen <- case requestWidowMinimum req of
+            Just minimumClusters | lastCount first < minimumClusters -> do
+              second <- search True
+              pure (if length (keptLines second) == length (keptLines first) && lastCount second >= minimumClusters then second else first)
+            _ -> pure first
+          let (lines',diagnostics) = renderLines (keptLines chosen)
+              widow = case (requestWidowMinimum req,reverse lines') of
+                (Just n,l:_) | lastCount chosen < n -> [Diagnostic "layout.widow" Warning (Just (lineRange l)) "3.5.4"]
+                _ -> []
+          pure (Layout lines' (diagnostics ++ widow))
   where
     atoms = normalize req
     end = sourceEnd req
     candidates = choices req atoms
+    work = specialSearchWork req atoms (map candidateOffset candidates)
+    exhausted = Right (Refusal "compose.transition-limit" (Range 0 end))
     search :: Bool -> Either EngineError Kept
     search widow = case Map.lookup end (foldl visit (Map.singleton 0 (Kept 0 0 [])) (drop 1 candidates)) of
       Just answer -> Right answer

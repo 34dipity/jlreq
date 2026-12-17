@@ -6,12 +6,14 @@ module Normalize
   ( Atom (..), PreparedSource, prepareSource, preparedSlice
   , contains, inside, sourceSlice, normalize, sameKind
   , reclassified, sharedConstruct, canSplitConstruct, breakLegal, isWordSpace, quantityOrNumeral
-  , lineTabAtom, middleDotTrimBefore, middleDotTrimAfter
+  , lineTabAtom, specialSearchWork, middleDotTrimBefore, middleDotTrimAfter
   ) where
 
 import qualified Data.ByteString as BS
 import Data.List (find)
+import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe)
+import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as Encoding
@@ -53,6 +55,54 @@ quantityOrNumeral a = atomRole a == QuantitySymbol || case Text.uncons (atomText
 
 lineTabAtom :: Request -> Atom -> Bool
 lineTabAtom req atom = atomText atom == "\t" && not (offLineAt req (rangeStart (atomRange atom)))
+
+-- | The four totals describe every reachable start and the subset whose line contains a tab.
+-- The raw count also includes forbidden starts since the previous mandatory break.
+data SearchWork = SearchWork
+  { workUsed :: !Integer, rawStarts :: !Integer
+  , activeStarts :: !Integer, spanTotal :: !Integer
+  , tabStarts :: !Integer, tabSpanTotal :: !Integer
+  }
+
+startPartition :: Integer -> SearchWork
+startPartition used = SearchWork used 0 1 0 0 0
+
+-- | Charge an admitted end after extending each pending span by one cluster.
+-- A tab in the current cluster reaches every active start.
+chargeCluster :: Integer -> Bool -> Bool -> Bool -> Bool -> SearchWork -> SearchWork
+chargeCluster constructs declared admitted forced tab work =
+  if forced then startPartition used else SearchWork used raw active spans tagged tabSpans
+  where
+    raw = if admitted || declared then rawStarts work + 1 else rawStarts work
+    spans = spanTotal work + activeStarts work
+    tagged = if tab then activeStarts work else tabStarts work
+    tabSpans = if tab then spans else tabSpanTotal work + tagged
+    active = if admitted then activeStarts work + 1 else activeStarts work
+    charge = raw + spans + activeStarts work * constructs + tabSpans + tagged
+    used = if admitted then workUsed work + charge else workUsed work
+
+-- | Count the unpruned search for paragraphs with inline constructs or line tabs.
+specialSearchWork :: Request -> [Atom] -> [Int] -> Integer
+specialSearchWork req atoms ends =
+  if null structures && not (any (lineTabAtom req) atoms)
+  then 0
+  else workUsed (foldl' visit (startPartition 0) atoms)
+  where
+    structures = requestConstructs req
+    count = toInteger (length structures)
+    permitted = Set.fromList ends
+    declared = Map.fromList (map (\b -> (breakOffset b,breakKind b)) (requestBreaks req))
+    visit :: SearchWork -> Atom -> SearchWork
+    visit work atom =
+      chargeCluster count stated admitted forced (lineTabAtom req atom) work
+      where
+        offset = rangeEnd (atomRange atom)
+        admitted = Set.member offset permitted
+        forced = Map.lookup offset declared == Just Mandatory && admitted
+        stated = Map.member offset declared && not (any (internal offset) structures)
+    internal :: Int -> Construct -> Bool
+    internal offset (Furiwake r _ _) = inside offset r
+    internal _ _ = False
 
 middleDotTrimBefore :: Unit -> Unit
 middleDotTrimBefore surplus = surplus `quot` 2
