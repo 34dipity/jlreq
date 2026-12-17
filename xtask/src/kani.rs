@@ -2113,6 +2113,28 @@ fn helper() -> bool { true }
     }
 
     #[test]
+    fn an_assertion_label_cannot_stand_in_for_a_check() {
+        for replacement in [
+            "true",
+            "!false",
+            "(value) == value",
+            "value <= value",
+            "double(value) == value + value || true",
+            "!(false && value != 0)",
+        ] {
+            let source = WELL_FORMED.replace("double(value) == value + value", replacement);
+            let (_, findings) = read(&source);
+            assert!(
+                findings
+                    .iter()
+                    .any(|issue| issue.contains("doubling-is-adding")
+                        && issue.contains("always true")),
+                "accepted {replacement} with {findings:?}"
+            );
+        }
+    }
+
+    #[test]
     fn proportional_remainders_require_both_directions_with_unequal_weights() {
         let root = workspace_root().expect("workspace");
         let mut findings = Vec::new();
