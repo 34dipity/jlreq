@@ -200,7 +200,7 @@ impl Checks {
         let Some((module, name)) = path.rsplit_once("::") else {
             return false;
         };
-        if member == "-" {
+        if member == super::operations::WHOLE_ITEM {
             return module
                 .rsplit("::")
                 .next()

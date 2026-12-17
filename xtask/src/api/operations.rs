@@ -17,6 +17,7 @@ use super::{
 };
 
 const FILE: &str = "docs/design/public-operations.tsv";
+pub(super) const WHOLE_ITEM: &str = "-";
 
 type Members = BTreeMap<String, BTreeSet<String>>;
 
@@ -153,7 +154,7 @@ fn operations(
                         required.insert((path.clone(), operation.clone()));
                     }
                 } else {
-                    required.insert((path, "-".to_owned()));
+                    required.insert((path, WHOLE_ITEM.to_owned()));
                 }
             }
         }
@@ -167,6 +168,8 @@ pub(super) fn check(
     modules: &[AllowedModule],
 ) -> io::Result<Vec<String>> {
     let mut required = operations(sources, modules)?;
+    let count = required.len();
+    let mut tests = BTreeSet::new();
     let checks = Checks::read(sources)?;
     let mut problems = Vec::new();
     let source = match fs::read_to_string(root.join(FILE)) {
@@ -176,10 +179,11 @@ pub(super) fn check(
     };
     for row in source.lines().filter(|row| !row.starts_with('#')) {
         let fields: Vec<_> = row.split('\t').collect();
-        let [paths, members, test] = fields.as_slice() else {
+        let &[paths, members, test] = fields.as_slice() else {
             problems.push(format!("invalid operation group: {row}"));
             continue;
         };
+        tests.insert(test);
         for path in paths.split_whitespace() {
             for member in members.split_whitespace() {
                 let name = label(path, member);
@@ -197,11 +201,17 @@ pub(super) fn check(
             .into_iter()
             .map(|(path, member)| format!("untested operation {}", label(&path, &member))),
     );
+    if problems.is_empty() {
+        println!(
+            "api: {FILE} links {count} public items and members to {} active Rust tests",
+            tests.len()
+        );
+    }
     Ok(problems)
 }
 
 fn label(path: &str, member: &str) -> String {
-    if member == "-" {
+    if member == WHOLE_ITEM {
         path.to_owned()
     } else {
         format!("{path}::{member}")

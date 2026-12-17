@@ -294,11 +294,11 @@ fn the_trace_keeps_both_class_numbers_of_a_spacing_rule() {
     assert!(addresses.contains(&("B.1", 19, 19)), "{addresses:?}");
 }
 
-fn offset<A: jlreq_core::Axis>(value: jlreq_core::Offset<A>) -> i32 {
+const fn offset<A: jlreq_core::Axis>(value: jlreq_core::Offset<A>) -> i32 {
     value.units()
 }
 
-fn length<A: jlreq_core::axis::Axis>(value: jlreq_core::Extent<A>) -> i32 {
+const fn length<A: jlreq_core::axis::Axis>(value: jlreq_core::Extent<A>) -> i32 {
     value.units()
 }
 
