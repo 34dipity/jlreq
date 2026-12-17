@@ -37,6 +37,7 @@ struct Measurements {
 }
 
 struct Cursor<'a> {
+    input: &'a Json,
     inline: i64,
     block: i64,
     mode: &'a str,
@@ -44,6 +45,12 @@ struct Cursor<'a> {
 
 impl Measurements {
     fn cluster(&mut self, original: &Json, placed: &Json, cursor: &mut Cursor<'_>) -> Option<()> {
+        if !["size", "frame"]
+            .iter()
+            .all(|field| matches_field(placed, original, cursor.input, field))
+        {
+            return None;
+        }
         let index = number(placed.get("origin")?, "cluster")?;
         if usize::try_from(index) != Ok(self.orientations.len()) || span(placed)? != span(original)?
         {
@@ -176,6 +183,7 @@ pub(super) fn observe(input: &Json, result: &Json) -> Option<String> {
     let mode = input
         .get("writing_mode")
         .map_or(Some("horizontal-tb"), Json::as_text)?;
+    check_sources(input, result)?;
     placements(input, result, mode)
 }
 
@@ -184,9 +192,30 @@ fn contiguous_end(value: &Json, next: i64) -> Option<i64> {
     (start == next && end > start).then_some(end)
 }
 
+fn matches_field(placed: &Json, original: &Json, defaults: &Json, name: &str) -> bool {
+    let value = original.get(name).or_else(|| defaults.get(name));
+    difference_between(value, placed.get(name), &[], name).is_none()
+}
+
+fn reading(placed: &Json, original: &Json, annotation: &Json) -> Option<()> {
+    (span(placed)? == span(original)?
+        && number(placed, "advance")? == number(original, "advance")?
+        && placed.get("symbol")? == &Json::Nothing
+        && matches_field(placed, original, annotation, "size"))
+    .then_some(())
+}
+
+fn dot(placed: &Json, size: &Json, symbol: &Json) -> Option<()> {
+    (span(placed)? == (0, 0)
+        && number(placed, "advance")? == 0
+        && placed.get("symbol")? == symbol
+        && number(placed.get("size")?, "block")? == number(size, "block")?.checked_div(2)?)
+    .then_some(())
+}
+
+/// Published readings and marks follow their base text in declaration order.
 fn check_sources(input: &Json, result: &Json) -> Option<()> {
-    let lines = entries(result, "lines")?;
-    let mut attachments = lines
+    let mut attachments = entries(result, "lines")?
         .iter()
         .flat_map(|line| entries(line, "attachments").unwrap_or_default());
     for (index, construct) in entries(input, "constructs")
@@ -194,43 +223,24 @@ fn check_sources(input: &Json, result: &Json) -> Option<()> {
         .iter()
         .enumerate()
     {
-        let Ok(index) = i64::try_from(index) else {
-            return None;
+        let mut next = || {
+            let placed = attachments.next()?;
+            (usize::try_from(number(placed, "construct")?) == Ok(index)).then_some(placed)
         };
         if let Some(annotation) = construct.get("annotation") {
             for original in entries(annotation, "clusters")? {
-                let placed = attachments.next()?;
-                if number(placed, "construct")? != index
-                    || span(placed)? != span(original)?
-                    || number(placed, "advance")? != number(original, "advance")?
-                    || placed.get("symbol")? != &Json::Nothing
-                    || difference_between(
-                        placed.get("size"),
-                        original.get("size").or_else(|| annotation.get("size")),
-                        &[],
-                        "size",
-                    )
-                    .is_some()
-                {
-                    return None;
-                }
+                reading(next()?, original, annotation)?;
             }
         } else if let Some(symbol) = construct.get("mark") {
             let (first, last) = span(construct)?;
             for original in entries(input, "clusters")? {
                 let (start, end) = span(original)?;
                 if first <= start && end <= last {
-                    let placed = attachments.next()?;
-                    let size = original.get("size").or_else(|| input.get("size"))?;
-                    if number(placed, "construct")? != index
-                        || span(placed)? != (0, 0)
-                        || number(placed, "advance")? != 0
-                        || placed.get("symbol")? != symbol
-                        || number(placed.get("size")?, "block")?
-                            != number(size, "block")?.checked_div(2)?
-                    {
-                        return None;
-                    }
+                    dot(
+                        next()?,
+                        original.get("size").or_else(|| input.get("size"))?,
+                        symbol,
+                    )?;
                 }
             }
         }
@@ -239,7 +249,6 @@ fn check_sources(input: &Json, result: &Json) -> Option<()> {
 }
 
 fn placements(input: &Json, result: &Json, mode: &str) -> Option<String> {
-    check_sources(input, result)?;
     let em = number(input.get("size")?, "block")?;
     let mut originals = entries(input, "clusters")?.iter();
     let mut data = Measurements::default();
@@ -251,6 +260,7 @@ fn placements(input: &Json, result: &Json, mode: &str) -> Option<String> {
             return None;
         }
         let mut cursor = Cursor {
+            input,
             inline: number(line, "inline_origin")?,
             block,
             mode,
@@ -259,14 +269,7 @@ fn placements(input: &Json, result: &Json, mode: &str) -> Option<String> {
         data.lines.push(geometry(line, em)?);
         for cluster in entries(line, "clusters")? {
             next = contiguous_end(cluster, next)?;
-            let original = originals.next()?;
-            for field in ["size", "frame"] {
-                let value = original.get(field).or_else(|| input.get(field));
-                if difference_between(value, cluster.get(field), &[], field).is_some() {
-                    return None;
-                }
-            }
-            data.cluster(original, cluster, &mut cursor)?;
+            data.cluster(originals.next()?, cluster, &mut cursor)?;
         }
         if next != end {
             return None;
