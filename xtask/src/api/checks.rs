@@ -54,6 +54,31 @@ fn identifiers(tokens: TokenStream, names: &mut Names) {
 }
 
 impl Body {
+    // A method can change a receiver that a later assertion reads.
+    fn discarded(&self, expr: &syn::Expr) -> bool {
+        if let syn::Expr::MethodCall(call) = expr {
+            if matches!(
+                call.method.to_string().as_str(),
+                "unwrap" | "expect" | "unwrap_err" | "expect_err"
+            ) {
+                return false;
+            }
+            let mut receiver = Self::default();
+            receiver.visit_expr(&call.receiver);
+            return receiver.reads.is_disjoint(&self.reads);
+        }
+        let syn::Expr::Call(call) = expr else {
+            return false;
+        };
+        let syn::Expr::Path(path) = &*call.func else {
+            return false;
+        };
+        path.path
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "drop")
+    }
+
     // Walk backwards so each read reaches only the nearest binding in scope.
     fn reads_binding(&mut self, pattern: &syn::Pat) -> bool {
         let syn::Pat::Ident(binding) = pattern else {
@@ -143,28 +168,8 @@ impl Visit<'_> for Body {
 
     fn visit_stmt(&mut self, statement: &syn::Stmt) {
         if let syn::Stmt::Expr(expr, Some(_)) = statement {
-            if let syn::Expr::MethodCall(call) = expr {
-                let mut receiver = Body::default();
-                receiver.visit_expr(&call.receiver);
-                if !matches!(
-                    call.method.to_string().as_str(),
-                    "unwrap" | "expect" | "unwrap_err" | "expect_err"
-                ) && receiver.reads.is_disjoint(&self.reads)
-                {
-                    return;
-                }
-            }
-            if let syn::Expr::Call(call) = expr {
-                if let syn::Expr::Path(path) = &*call.func {
-                    if path
-                        .path
-                        .segments
-                        .last()
-                        .is_some_and(|segment| segment.ident == "drop")
-                    {
-                        return;
-                    }
-                }
+            if self.discarded(expr) {
+                return;
             }
         }
         visit::visit_stmt(self, statement);

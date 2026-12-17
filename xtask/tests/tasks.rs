@@ -458,88 +458,90 @@ fn every_recipe_an_aggregate_names_is_one_a_required_job_runs() -> Result<(), Te
     Ok(())
 }
 
+const REQUIRED_COMMANDS: &[(&str, &str)] = &[
+    (
+        "test-ci",
+        "cargo nextest run --profile ci --workspace --all-features",
+    ),
+    ("deny", "cargo run --quiet -p xtask -- deny"),
+    ("conform", "cargo run --quiet -p xtask -- conform --check"),
+    (
+        "conform-ruby",
+        "cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::checked_ruby_routes_agree_and_propagate_errors",
+    ),
+    (
+        "conform",
+        "cargo nextest run --locked --no-tests=fail -p jlreq-conformance --bin jlreq-conformance -- --exact tests::each_suite_field_rejects_a_wrong_json_type",
+    ),
+    (
+        "conform-sublines",
+        "cargo nextest run --release --no-tests=fail -p jlreq-core --test parallel_sublines -- --ignored --exact all_sublines",
+    ),
+    (
+        "conform-ruby",
+        "cargo nextest run --release --no-tests=fail -p jlreq-core --test ruby_runs -- --ignored --exact all_ruby_runs",
+    ),
+    (
+        "conform-orientation",
+        "cargo nextest run --release --no-tests=fail -p jlreq-core --test western_orientation -- --ignored --exact all_western_runs",
+    ),
+    (
+        "conform-tabs",
+        "cargo nextest run --release --no-tests=fail -p jlreq-core --test tab_fields -- --ignored --exact all_tab_fields",
+    ),
+    (
+        "conform-sentences",
+        "cargo nextest run --release --no-tests=fail -p jlreq-core --test sentence_spacing -- --ignored --exact all_sentence_boundaries",
+    ),
+    (
+        "conform-tables",
+        "cargo nextest run --release --no-tests=fail -p jlreq-core --test numeric_unit_breaks -- --ignored --exact all_digit_unit_pairs",
+    ),
+    (
+        "conform-tables",
+        "cargo nextest run --release --no-tests=fail -p jlreq-core --test word_space_adjustment -- --ignored --exact all_two_space_lines",
+    ),
+    (
+        "conform-tables",
+        "cargo nextest run --release --no-tests=fail -p jlreq-core --test line_end_reduction -- --ignored --exact all_final_dot_pairs",
+    ),
+    (
+        "conform-exhaustive",
+        "cargo run --quiet -p xtask -- conform --exhaustive {{ quote(rule) }}",
+    ),
+    (
+        "conform",
+        "cargo run --quiet -p jlreq-conformance -- run --verbose {{ sample_engine }} crates/jlreq-conformance/suite.ndjson",
+    ),
+    (
+        "haskell-test",
+        "target/haskell/jlreq-haskell-tests {{ haskell_engine }}",
+    ),
+    ("ocaml-test", "dune runtest engines/ocaml"),
+    ("test-engine-racket", "raco test engines/racket/tests"),
+    ("_engine-milestone", r#"test -s "$directory/ids.txt""#),
+    (
+        "census-all",
+        "cargo run --quiet -p xtask -- engines --census-args {{ census_dir }}/engines.txt",
+    ),
+    (
+        "census-all",
+        "sh engines/census-all.sh {{ census_probe }} {{ census_summary }} $(cut -d ' ' -f 2 {{ census_dir }}/engines.txt)",
+    ),
+    (
+        "haskell-proof",
+        "cargo run --quiet -p xtask -- haskell-proof",
+    ),
+    (
+        "reference-tab-proof",
+        "cargo run --quiet -p xtask -- reference-tab-proof",
+    ),
+];
+
 #[test]
 fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestError> {
     let recipes = recipes(&read("Justfile")?);
-    for (name, command) in [
-        (
-            "test-ci",
-            "cargo nextest run --profile ci --workspace --all-features",
-        ),
-        ("deny", "cargo run --quiet -p xtask -- deny"),
-        ("conform", "cargo run --quiet -p xtask -- conform --check"),
-        (
-            "conform-ruby",
-            "cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::checked_ruby_routes_agree_and_propagate_errors",
-        ),
-        (
-            "conform",
-            "cargo nextest run --locked --no-tests=fail -p jlreq-conformance --bin jlreq-conformance -- --exact tests::each_suite_field_rejects_a_wrong_json_type",
-        ),
-        (
-            "conform-sublines",
-            "cargo nextest run --release --no-tests=fail -p jlreq-core --test parallel_sublines -- --ignored --exact all_sublines",
-        ),
-        (
-            "conform-ruby",
-            "cargo nextest run --release --no-tests=fail -p jlreq-core --test ruby_runs -- --ignored --exact all_ruby_runs",
-        ),
-        (
-            "conform-orientation",
-            "cargo nextest run --release --no-tests=fail -p jlreq-core --test western_orientation -- --ignored --exact all_western_runs",
-        ),
-        (
-            "conform-tabs",
-            "cargo nextest run --release --no-tests=fail -p jlreq-core --test tab_fields -- --ignored --exact all_tab_fields",
-        ),
-        (
-            "conform-sentences",
-            "cargo nextest run --release --no-tests=fail -p jlreq-core --test sentence_spacing -- --ignored --exact all_sentence_boundaries",
-        ),
-        (
-            "conform-tables",
-            "cargo nextest run --release --no-tests=fail -p jlreq-core --test numeric_unit_breaks -- --ignored --exact all_digit_unit_pairs",
-        ),
-        (
-            "conform-tables",
-            "cargo nextest run --release --no-tests=fail -p jlreq-core --test word_space_adjustment -- --ignored --exact all_two_space_lines",
-        ),
-        (
-            "conform-tables",
-            "cargo nextest run --release --no-tests=fail -p jlreq-core --test line_end_reduction -- --ignored --exact all_final_dot_pairs",
-        ),
-        (
-            "conform-exhaustive",
-            "cargo run --quiet -p xtask -- conform --exhaustive {{ quote(rule) }}",
-        ),
-        (
-            "conform",
-            "cargo run --quiet -p jlreq-conformance -- run --verbose {{ sample_engine }} crates/jlreq-conformance/suite.ndjson",
-        ),
-        (
-            "haskell-test",
-            "target/haskell/jlreq-haskell-tests {{ haskell_engine }}",
-        ),
-        ("ocaml-test", "dune runtest engines/ocaml"),
-        ("test-engine-racket", "raco test engines/racket/tests"),
-        ("_engine-milestone", r#"test -s "$directory/ids.txt""#),
-        (
-            "census-all",
-            "cargo run --quiet -p xtask -- engines --census-args {{ census_dir }}/engines.txt",
-        ),
-        (
-            "census-all",
-            "sh engines/census-all.sh {{ census_probe }} {{ census_summary }} $(cut -d ' ' -f 2 {{ census_dir }}/engines.txt)",
-        ),
-        (
-            "haskell-proof",
-            "cargo run --quiet -p xtask -- haskell-proof",
-        ),
-        (
-            "reference-tab-proof",
-            "cargo run --quiet -p xtask -- reference-tab-proof",
-        ),
-    ] {
+    for &(name, command) in REQUIRED_COMMANDS {
         let recipe = recipes.get(name).ok_or_else(|| format!("missing {name}"))?;
         ensure!(
             recipe.body.iter().any(|line| line == command)
