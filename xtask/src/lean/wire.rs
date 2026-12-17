@@ -15337,10 +15337,9 @@ pub(super) fn number_syntax(token: &[u8]) -> bool {
 
 impl JsonReader<'_> {
     fn space(&mut self) {
-        while self
+        while let Some(_space) = self
             .input
             .next_if(|ch| matches!(ch, ' ' | '\n' | '\t' | '\r'))
-            .is_some()
         {}
     }
 
