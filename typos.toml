@@ -27,6 +27,8 @@ clreq = "clreq"       # the W3C Requirements for Chinese Text Layout
 Nd = "Nd" # General_Category=Nd, the decimal digits
 
 [default.extend-identifiers]
+# The passage inventory quotes the anchor of JLReq section 4.4.4 verbatim.
+kinds_of_tables_from_alocation_to_page_position = "kinds_of_tables_from_alocation_to_page_position"
 # The 7-Zip bare-output switch used when auditing Windows release archives.
 ba = "ba"
 # Registered OpenType variation axis tag (width).

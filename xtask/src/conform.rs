@@ -31,6 +31,7 @@ mod kani_laws;
 pub(crate) mod census;
 mod obligations;
 mod observations;
+mod passages;
 mod style_product;
 
 /// The `conform` gate, as the dispatcher sees it.
@@ -95,6 +96,7 @@ fn accept_arguments(arguments: &[String]) -> io::Result<()> {
 /// Everything the gate reads before it checks anything.
 #[derive(Debug)]
 struct Suite {
+    passage_violations: Vec<String>,
     /// Whether the cases directory exists at all.
     /// The empty set is valid; its absence is reported rather than silently treated as an empty directory.
     directory_exists: bool,
@@ -130,6 +132,7 @@ impl Suite {
             files.push((name, fs::read_to_string(&path)?));
         }
         Ok(Self {
+            passage_violations: passages::check(root)?,
             directory_exists: fs::metadata(directory).is_ok_and(|metadata| metadata.is_dir()),
             files,
             protocol_cases: read_if_present(&root.join(PROTOCOL_CASES_FILE))?,
@@ -155,6 +158,7 @@ impl Suite {
     /// Run every check, and say what was examined either way.
     fn examine(&self) -> (Vec<String>, Vec<String>) {
         let mut violations = style_product::check(self.questions.as_ref());
+        violations.extend_from_slice(&self.passage_violations);
         let mut cases = Vec::new();
         for (name, source) in &self.files {
             let (found, read) = examine_file(name, source, self.reference());
@@ -3600,6 +3604,7 @@ mod tests {
     /// A suite with nothing generated behind it and nothing deferred.
     fn bare_suite() -> Suite {
         Suite {
+            passage_violations: Vec::new(),
             directory_exists: false,
             files: Vec::new(),
             protocol_cases: None,
