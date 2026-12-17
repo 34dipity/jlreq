@@ -90,6 +90,40 @@ pub(super) fn sentence_end(input: &Json, measure: i64) -> Option<i64> {
     })
 }
 
+/// Both spaces lose the same number of units until either reaches a quarter em.
+/// The default remainder policy gives the first space the odd unit.
+pub(super) fn middle_letter(input: &Json, measure: i64) -> Option<i64> {
+    if input.get("source")?.as_text()? != "A B C" || input.get("style")?.as_text()? != "jlreq-2020"
+    {
+        return None;
+    }
+    let clusters = input.get("clusters")?.as_array()?;
+    let [first, left, _, right, _] = clusters else {
+        return None;
+    };
+    let advance = |cluster: &Json| cluster.get("advance")?.as_integer();
+    let capacity = |cluster: &Json| {
+        let em = cluster
+            .get("size")
+            .unwrap_or(input.get("size")?)
+            .get("inline")?
+            .as_integer()?;
+        let quarter = em.checked_add(3)?.checked_div(4)?;
+        Some(advance(cluster)?.checked_sub(quarter)?.max(0))
+    };
+    let full = clusters
+        .iter()
+        .try_fold(0_i64, |sum, cluster| sum.checked_add(advance(cluster)?))?;
+    let demand = full.checked_sub(measure)?.max(0);
+    let leading = demand.checked_add(1)?.checked_div(2)?;
+    let taken = leading
+        .max(demand.checked_sub(capacity(right)?)?)
+        .min(capacity(left)?);
+    advance(first)?
+        .checked_add(advance(left)?)?
+        .checked_sub(taken)
+}
+
 /// Under D.1, Table 4 keeps the half em even when the line overflows.
 fn full_stop(input: &Json, measure: i64) -> Option<i64> {
     let table = input

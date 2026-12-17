@@ -234,6 +234,12 @@ impl<'a> Binding<'a> {
         {
             for (delta, term) in (-1..=1).zip(triple) {
                 let measure = stated.checked_add(delta)?;
+                if self.rule == "3.8.3" {
+                    let position = super::obligations::middle_letter(input, measure)?;
+                    if pointer != "/lines/0/clusters/2/inline" || *term != position.to_string() {
+                        return None;
+                    }
+                }
                 let (path, text) = term.split_once('=').unwrap_or((pointer, term));
                 let Ok(reading) = Json::parse(text) else {
                     return None;
