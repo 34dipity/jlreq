@@ -2778,6 +2778,37 @@ mod tests {
     }
 
     #[test]
+    fn a_frozen_name_cannot_hide_an_untested_operation_or_variant() -> std::io::Result<()> {
+        let fixture = redirected_fixture("api-members", true)?;
+        let root = fixture.path();
+        crate::write::file(
+            &root.join("crates/jlreq/src/actual.rs"),
+            b"pub enum Existing { Nearest, Both }\nimpl Existing { pub fn units(&self) -> u8 { 0 } fn local(&self) {} }\n",
+        )?;
+        let checked = crate::process::cargo(
+            root,
+            &["check", "--workspace", "--offline"].map(std::ffi::OsStr::new),
+            &[],
+        )?;
+        assert!(checked.succeeded(), "{}", checked.stderr_text()?);
+        let mut sources = super::source::Sources::read(root)?;
+        let mut violations = Vec::new();
+        super::check_zero_one_zero_allowlist(root, &mut sources, &mut violations)?;
+        for member in [
+            "jlreq::Existing::units",
+            "jlreq::Existing::Nearest",
+            "jlreq::Existing::Both",
+        ] {
+            assert!(
+                violations.iter().any(|problem| problem.contains(member)),
+                "missing {member}: {violations:?}"
+            );
+        }
+        assert!(!violations.iter().any(|problem| problem.contains("::local")));
+        Ok(())
+    }
+
+    #[test]
     fn cargo_library_entrypoint_cannot_leave_a_passing_decoy() -> std::io::Result<()> {
         check_redirected_fixture("api-root-decoy", true)
     }
