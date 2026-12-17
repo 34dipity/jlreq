@@ -109,6 +109,59 @@ fn matches<'a>(value: &'a Json, condition: &str) -> Option<&'a Json> {
         .then_some(observed)
 }
 
+fn condition_path(rule: &str) -> Option<&'static str> {
+    let path = match rule {
+        "3.1.2" | "3.1.4" | "3.2.4" | "3.2.6" | "3.3.8" | "B.2#1" | "B.2#3" | "B.2#15"
+        | "B.2#16" | "C.2#5" | "E.2#1" | "E.2#2" | "E.2#3" => "source",
+        "3.1.3" | "B.2#12" | "C.2#9" | "C.2#11" | "E.2#9" => "clusters/0/role",
+        "3.1.5" | "B.2#17" => "style/spacing.line_head_opening_bracket",
+        "3.1.6" | "3.1.9" | "3.4.3" | "3.8.1" | "B.2#4" | "D.2#5" | "E" | "E.2#8" => "line_extent",
+        "3.1.7" | "3.1.10" | "B.2#2" | "C" | "C.2#12" => "breaks/0/offset",
+        "3.1.8" | "C.2#4" => "clusters/1/role",
+        "3.1.11" | "3.5.3" | "3.8.4" | "E.2#10" => "alignment",
+        "3.1.12" | "D" | "D.1" | "D.2#1" | "D.2#2" => "style/adjustment.reduction_table",
+        "3.2.2" => "frame",
+        "3.2.3" | "3.3.4" => "writing_mode",
+        "3.2.5" | "3.4.1" | "3.7.1" | "3.7.2" | "B.2#9" | "B.2#13" => "constructs/0/kind",
+        "3.3.1" | "3.3.7" | "B.2#10" | "B.2#11" | "C.2#7" => "constructs/0/ruby_kind",
+        "3.3.5" => "style/ruby.alignment",
+        "3.3.6" => "style/ruby.group_distribution",
+        "3.3.9" => "constructs/0/mark",
+        "3.4.2" | "C.2#3" | "C.3" => "style/kinsoku.level",
+        "3.5.1" | "3.5.2" => "first_line_indent",
+        "3.5.4" => "widow_minimum_clusters",
+        "3.6.1" | "3.6.3" => "tab_stops/0/position",
+        "3.6.2" => "tab_stops/0/character",
+        "3.7.3" => "constructs/0/cells",
+        "3.7.4" => "clusters/2/role",
+        "3.8.2" => "style/adjustment.preference",
+        "3.8.3" => "clusters/3/size/inline",
+        "3.9.1" => "style/classification.unlisted_code_point",
+        "3.9.2" => "style/classification.ambiguous_context",
+        "B" => "clusters/1/advance",
+        "B.2#5" | "D.2#3" => "style",
+        "B.2#6" => "style/spacing.line_end_punctuation",
+        "B.2#7" => "style/ruby.overhang_kana",
+        "B.2#8" => "constructs/0/range/0",
+        "B.2#14" => "style/kinsoku.iteration_mark_at_line_head",
+        "C.2#1" | "C.2#2" => "style/kinsoku.relaxation_mechanism",
+        "C.2#6" => "constructs/0/range/1",
+        "C.2#8" => "constructs/0/runs/0/base/1",
+        "C.2#10" => "style/kinsoku.grouped_numeral_before_western",
+        "C.2#13" => "breaks/1/offset",
+        "D.2#4" => "clusters/0/advance",
+        "E.2#4" => "style/spacing.inseparable_kind",
+        "E.2#5" | "E.2#12" => "constructs/1/kind",
+        "E.2#6" | "E.2#7" => "constructs/1/ruby_kind",
+        "E.2#11" => "style/adjustment.expansion_order",
+        "F" | "F.3" => "style/ruby.jukugo_layout",
+        "F.1" | "F.2" => "constructs/0/runs/0/annotation/1",
+        "F.4" => "constructs/0/runs/1/annotation/1",
+        _ => return None,
+    };
+    Some(path)
+}
+
 fn resolves(case: &Case, when: &str, observe: &str, before: &str) -> Option<()> {
     matches(case.supplied()?, when)?;
     let answer = matches(case.expected()?.1, observe)?;
@@ -231,6 +284,10 @@ impl<'a> Binding<'a> {
             .contains(&(self.rule.to_owned(), self.line.to_owned()))
             && Product::required(self.rule) == Some(self.product)
             && self.case.credited().contains(&self.rule)
+            && self
+                .when
+                .split_once('=')
+                .is_some_and(|(path, _)| condition_path(self.rule) == Some(path))
             && resolves(self.case, self.when, self.observe, self.before).is_some()
     }
 
