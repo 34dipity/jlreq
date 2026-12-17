@@ -3122,6 +3122,21 @@ fn measured_formulas(count: usize, end: usize) -> Value {
     Value::Array(vec![json!({"kind":"formula","range":[0,end]}); count])
 }
 
+#[test]
+fn wire_document_applies_table_two_at_formula_endpoints() {
+    let left = json!({"kind":"formula","range":[0,3]});
+    let right = json!({"kind":"formula","range":[3,6]});
+    for declarations in [json!([left]), json!([right]), json!([left, right])] {
+        let mut block = wrap_paragraph(2);
+        block["text"]["constructs"] = declarations;
+        let request = json!({"writing_mode":"horizontal-tb","line_extent":8,"blocks":[block]});
+        let layout = document_body("formula-edge", &request).expect("two ideographs");
+        assert_eq!(layout["lines"][0]["line"]["range"], json!([0, 3]));
+        assert_eq!(layout["lines"][1]["line"]["range"], json!([3, 6]));
+        assert_eq!(layout["diagnostics"], json!([]));
+    }
+}
+
 fn search_budget_inputs(
     count: usize,
     formulas: usize,

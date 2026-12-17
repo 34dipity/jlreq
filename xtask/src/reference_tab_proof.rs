@@ -7723,6 +7723,39 @@ mod tests {
         assert_eq!(extract("json").expect("restored decoder"), original);
     }
 
+    fn racket_candidate_charges() -> [(&'static str, &'static str); 10] {
+        [
+            (
+                "(breakable? para style\n                                    (vector-ref items (sub1 index))",
+                "(breakable? para style\n                                    (vector-ref items index)",
+            ),
+            (
+                "(define work (special-search-work para items permitted kinds held))",
+                "(define work (special-search-work para items kinds permitted held))",
+            ),
+            (
+                "(or kind (hash-has-key? kinds end))",
+                "(or kind (hash-has-key? permitted end))",
+            ),
+            ("(held index index)", "(held 0 index)"),
+            ("(if tab? active tagged)", "(if tab? tagged active)"),
+            ("(* active constructs)", "(+ active constructs)"),
+            (
+                "(visit end 0 1 0 0 0 total seen?)",
+                "(visit end 0 1 0 0 0 used seen?)",
+            ),
+            (
+                "(refuse-search-work para amount)",
+                "(refuse-search-work para 0)",
+            ),
+            ("(attempt wanted (+ work work))", "(attempt wanted work)"),
+            (
+                "(not (widow-satisfied? natural wanted held))",
+                "(widow-satisfied? natural wanted held)",
+            ),
+        ]
+    }
+
     #[test]
     #[ignore = "requires the pinned Racket compiler"]
     fn expanded_paragraph_search_charges_raw_starts_tabs_and_both_attempts() {
@@ -7742,33 +7775,22 @@ mod tests {
         assert_eq!(original, "json\t127\t1\t2\n");
         for (path, changes) in [
             (
-                "engines/racket/compose.rkt",
+                "engines/racket/kinsoku.rkt",
                 &[
+                    ("[(not cell) #t]", "[(not cell) #f]"),
                     (
-                        "(define work (special-search-work para items permitted kinds held))",
-                        "(define work (special-search-work para items kinds permitted held))",
+                        "(define table2 (tables:matrix-of 2))",
+                        "(define table2 (tables:matrix-of 1))",
                     ),
                     (
-                        "(or kind (hash-has-key? kinds end))",
-                        "(or kind (hash-has-key? permitted end))",
-                    ),
-                    ("(held index index)", "(held 0 index)"),
-                    ("(if tab? active tagged)", "(if tab? tagged active)"),
-                    ("(* active constructs)", "(+ active constructs)"),
-                    (
-                        "(visit end 0 1 0 0 0 total seen?)",
-                        "(visit end 0 1 0 0 0 used seen?)",
-                    ),
-                    (
-                        "(refuse-search-work para amount)",
-                        "(refuse-search-work para 0)",
-                    ),
-                    ("(attempt wanted (+ work work))", "(attempt wanted work)"),
-                    (
-                        "(not (widow-satisfied? natural wanted held))",
-                        "(widow-satisfied? natural wanted held)",
+                        "(or base (relaxed? para style before after))",
+                        "(and base (relaxed? para style before after))",
                     ),
                 ][..],
+            ),
+            (
+                "engines/racket/compose.rkt",
+                &racket_candidate_charges()[..],
             ),
             (
                 "engines/racket/refusal.rkt",
