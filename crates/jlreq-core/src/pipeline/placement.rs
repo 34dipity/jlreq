@@ -31,12 +31,11 @@ use super::composition::{
 use super::cost::{WIDOW_SHORTFALL_CHARGE, repeated_charge};
 use super::distribution::{RemainderRule, proportional_distribution};
 use super::ruby::{
-    BaseDistributionOnLine, GroupRubyBasePlan, MAXIMUM_INDEPENDENT_JUKUGO_READING, RubyBodyContext,
-    RubyBodyInterval, RubyOverhang, RubySide, base_distribution_plan_on_line,
-    class_of_cluster_with_style, is_western_word_space, phonetic_jukugo_plan,
-    ruby_annotation_metrics, ruby_base_width, ruby_body_context, ruby_line_leading_separation,
-    ruby_neighbor_overhang_allowance, ruby_span_overhang, uses_actual_phonetic_placement,
-    visit_ruby_spans_overlapping,
+    BaseDistributionOnLine, GroupRubyBasePlan, RubyBodyContext, RubyBodyInterval, RubyOverhang,
+    RubySide, base_distribution_plan_on_line, class_of_cluster_with_style, is_western_word_space,
+    phonetic_jukugo_plan, ruby_annotation_metrics, ruby_base_width, ruby_body_context,
+    ruby_line_leading_separation, ruby_neighbor_overhang_allowance, ruby_span_overhang,
+    short_jukugo_readings, uses_actual_phonetic_placement, visit_ruby_spans_overlapping,
 };
 use super::search::cluster_index_at_or_after;
 use super::special::single_cluster_character;
@@ -1767,10 +1766,7 @@ fn collect_ruby_spans(
                     return Ok(phonetic);
                 }
             }
-            let per_base = ruby.runs().iter().all(|run| {
-                annotation_cluster_count(ruby.annotation(), &run.annotation())
-                    <= MAXIMUM_INDEPENDENT_JUKUGO_READING
-            });
+            let per_base = short_jukugo_readings(ruby);
             if !per_base && ruby_range_fits_view(&ruby.base(), &input.input.line) {
                 add_ruby_span(
                     input,
@@ -2402,10 +2398,7 @@ fn place_ruby_attachments(
                     return Ok(());
                 }
             }
-            let per_base = ruby.runs().iter().all(|run| {
-                annotation_cluster_count(ruby.annotation(), &run.annotation())
-                    <= MAXIMUM_INDEPENDENT_JUKUGO_READING
-            });
+            let per_base = short_jukugo_readings(ruby);
             if !per_base && range_fits_line(&ruby.base(), line) {
                 *attachment_extent = (*attachment_extent).max(place_ruby_span(
                     line,

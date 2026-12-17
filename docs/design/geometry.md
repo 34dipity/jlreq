@@ -252,6 +252,19 @@ At a measure of 9, a half-em `4` and a four-unit `k` in cl-25 need two lines.
 Table 3 permits a one-unit reduction for a proportional `4` of the same width.
 The pair then fits on one line.
 
+## Short readings of a compound
+
+[Section 3.3.7](../../spec/snapshot/index.html#positioning_of_jukugoruby_with_respect_to_base_characters) refers each reading to the mono-ruby rule when all readings have at most two characters.
+[Appendix F](../../spec/snapshot/index.html#positioning_of_jukugoruby) assumes vertical katatsuki.
+The examples show top alignment in a vertical column.
+[Section 3.3.5](../../spec/snapshot/index.html#positioning_of_monoruby_with_respect_to_base_characters) centers a single reading in horizontal text.
+The choice of jukugo layout leaves that rule in force.
+
+Give each character of `地図` four units and each character of `ちず` two.
+The horizontal readings start at 1 and 5.
+Vertical katatsuki puts them at 0 and 4.
+A run across two or more base clusters falls outside the single-base condition.
+
 ## The step between two cells is not an advance
 
 Two of the three defects lived here, so it is stated rather than left to be inferred.

@@ -158,10 +158,7 @@ fn visit_ruby_spans_for<E>(
             if uses_actual_phonetic_placement(paragraph, style, ruby) {
                 return Ok(());
             }
-            let per_base = ruby.runs().iter().all(|run| {
-                annotation_cluster_count(ruby.annotation(), &run.annotation())
-                    <= MAXIMUM_INDEPENDENT_JUKUGO_READING
-            });
+            let per_base = short_jukugo_readings(ruby);
             if per_base {
                 for run in ruby.runs() {
                     visit(ruby, run.base(), run.annotation())?;
@@ -1225,19 +1222,26 @@ fn base_topology(paragraph: &Paragraph, base: &Range<usize>) -> RubyBaseTopology
     }
 }
 
+// Section 3.3.7 applies the mono rule to each single base with at most two reading clusters.
+pub(super) fn short_jukugo_readings(ruby: &Ruby) -> bool {
+    ruby.runs().iter().all(|run| {
+        annotation_cluster_count(ruby.annotation(), &run.annotation())
+            <= MAXIMUM_INDEPENDENT_JUKUGO_READING
+    })
+}
+
 pub(super) fn uses_actual_phonetic_placement(
     paragraph: &Paragraph,
     style: &Style,
     ruby: &Ruby,
 ) -> bool {
     ruby_topology(paragraph, ruby).uses_phonetic_solver(ruby.kind(), style.jukugo_ruby_layout())
-        && ruby.runs().iter().any(|run| {
-            let base = run.base();
-            cluster_index_at_or_after(paragraph, base.start).checked_add(1)
-                != Some(cluster_index_at_or_after(paragraph, base.end))
-                || annotation_cluster_count(ruby.annotation(), &run.annotation())
-                    > MAXIMUM_INDEPENDENT_JUKUGO_READING
-        })
+        && (!short_jukugo_readings(ruby)
+            || ruby.runs().iter().any(|run| {
+                let base = run.base();
+                cluster_index_at_or_after(paragraph, base.start).checked_add(1)
+                    != Some(cluster_index_at_or_after(paragraph, base.end))
+            }))
 }
 
 struct ParallelRubyBody {
@@ -1483,7 +1487,7 @@ fn serial_ruby_base_width(
 }
 
 const GROUPED_NUMERAL_CLASS: u8 = 24;
-pub(super) const MAXIMUM_INDEPENDENT_JUKUGO_READING: usize = 2;
+const MAXIMUM_INDEPENDENT_JUKUGO_READING: usize = 2;
 pub(super) const RUBY_EDGE_WEIGHT: i32 = 1;
 pub(super) const RUBY_JIS_INTERNAL_WEIGHT: i32 = 2;
 pub(super) const RUBY_FLUSH_INTERNAL_WEIGHT: i32 = 1;
@@ -1900,11 +1904,7 @@ fn ruby_span_distribution(style: &Style, ruby: &Ruby) -> Option<GroupRubyDistrib
     match ruby.kind() {
         RubyKind::Group => Some(style.group_ruby_distribution()),
         RubyKind::Mono => None,
-        RubyKind::Jukugo => (!ruby.runs().iter().all(|run| {
-            annotation_cluster_count(ruby.annotation(), &run.annotation())
-                <= MAXIMUM_INDEPENDENT_JUKUGO_READING
-        }))
-        .then_some(GroupRubyDistribution::Jis),
+        RubyKind::Jukugo => (!short_jukugo_readings(ruby)).then_some(GroupRubyDistribution::Jis),
     }
 }
 
