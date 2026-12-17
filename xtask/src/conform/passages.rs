@@ -18,25 +18,55 @@ const HEADER: &str = "address\tkind\tanchor\tfirst\tlast\tparent\trule\ten\tja";
 
 struct Passage<'a> {
     key: [&'a str; 5],
+    japanese: &'a str,
 }
 
 impl<'a> Passage<'a> {
     fn parse(line: &'a str) -> Option<Self> {
         let fields: Vec<_> = line.split('\t').collect();
-        let &[address, kind, anchor, first, last, _, _, _] = fields.as_slice() else {
+        let &[address, kind, anchor, first, last, _, japanese, _] = fields.as_slice() else {
             return None;
         };
         Some(Self {
             key: [address, kind, anchor, first, last],
+            japanese,
         })
     }
 
-    fn matches(&self, reading: &str, parent: &str, rule: &str) -> bool {
+    fn roles<'b>(&self, reading: &'b str, parent: &str, rule: &str) -> Option<[&'b str; 2]> {
         let fields: Vec<_> = reading.split('\t').collect();
-        fields.len() == 9
-            && !fields.contains(&"")
+        let &[_, _, _, _, _, enclosing, assigned, en, ja] = fields.as_slice() else {
+            return None;
+        };
+        (!fields.contains(&"")
             && fields.get(..5) == Some(&self.key)
-            && fields.get(5..7) == Some(&[parent, rule])
+            && (enclosing, assigned) == (parent, rule))
+            .then_some([en, ja])
+    }
+
+    fn complete(&self, lines: &[&str], [en, ja]: [&str; 2]) -> bool {
+        let [address, kind, _, first, last] = self.key;
+        match kind {
+            "paragraph" => {
+                paragraph(lines, first, last).is_some_and(|[a, b]| spans(en, a) && spans(ja, b))
+            },
+            "english" => (en, ja) == ("reference", "-"),
+            "japanese" => (en, ja) == ("-", "caption"),
+            "note" | "item" | "example" => en == kind && ja == kind,
+            "table" => {
+                let tag = match address {
+                    "3.1.9" => "alternative",
+                    _ if address.starts_with("A.") => "class-map",
+                    _ => "example",
+                };
+                en == tag && ja == tag
+            },
+            "figure" => {
+                matches!(en, "illustration" | "comparison" | "counterexample")
+                    && ja == if self.japanese == "-" { "-" } else { en }
+            },
+            _ => false,
+        }
     }
 
     fn label(&self) -> String {
@@ -61,8 +91,9 @@ pub(super) fn check(root: &Path) -> io::Result<Vec<String>> {
     let Some(roles) = read_if_present(&root.join(ROLES))? else {
         return Ok(vec![format!("missing passage roles {ROLES}")]);
     };
-    let mut errors = compare(&index, &roles);
-    let Some(html) = read_if_present(&root.join(HTML))? else {
+    let snapshot = read_if_present(&root.join(HTML))?;
+    let mut errors = compare(&index, &roles, snapshot.as_deref());
+    let Some(html) = snapshot else {
         errors.push(format!("missing snapshot {HTML}"));
         return Ok(errors);
     };
@@ -79,50 +110,7 @@ pub(super) fn check(root: &Path) -> io::Result<Vec<String>> {
         &index,
         &statements,
     ));
-    errors.extend(check_roles(&html, &index, &roles));
     Ok(errors)
-}
-
-fn check_roles(html: &str, index: &str, roles: &str) -> Vec<String> {
-    let mut errors = Vec::new();
-    let lines: Vec<_> = html.lines().collect();
-    for (line, reading) in rows(index).skip(1).zip(rows(roles).skip(1)) {
-        let record: Vec<_> = line.split('\t').collect();
-        let fields: Vec<_> = reading.split('\t').collect();
-        let (&[address, kind, anchor, first, last, _, japanese, _], &[.., en, ja]) =
-            (record.as_slice(), fields.as_slice())
-        else {
-            errors.push(format!("invalid role record {reading}"));
-            continue;
-        };
-        let valid = match kind {
-            "paragraph" => {
-                paragraph(&lines, first, last).is_some_and(|[a, b]| spans(en, a) && spans(ja, b))
-            },
-            "english" => (en, ja) == ("reference", "-"),
-            "japanese" => (en, ja) == ("-", "caption"),
-            "note" | "item" | "example" => en == kind && ja == kind,
-            "table" => {
-                let tag = match address {
-                    "3.1.9" => "alternative",
-                    _ if address.starts_with("A.") => "class-map",
-                    _ => "example",
-                };
-                en == tag && ja == tag
-            },
-            "figure" => {
-                matches!(en, "illustration" | "comparison" | "counterexample")
-                    && ja == if japanese == "-" { "-" } else { en }
-            },
-            _ => false,
-        };
-        if !valid {
-            errors.push(format!(
-                "incomplete roles for {address} {kind} {anchor} {first}-{last}: {en} / {ja}"
-            ));
-        }
-    }
-    errors
 }
 
 fn paragraph(lines: &[&str], first: &str, last: &str) -> Option<[usize; 2]> {
@@ -259,7 +247,8 @@ impl<'a> Outline<'a> {
     }
 }
 
-fn compare(index: &str, roles: &str) -> Vec<String> {
+fn compare(index: &str, roles: &str, snapshot: Option<&str>) -> Vec<String> {
+    let lines = snapshot.map(|html| html.lines().collect::<Vec<_>>());
     let mut errors = Vec::new();
     let mut outline = Outline::default();
     let mut readings = rows(roles);
@@ -278,11 +267,21 @@ fn compare(index: &str, roles: &str) -> Vec<String> {
                 continue;
             },
         };
-        if !readings
+        let Some(tags) = readings
             .next()
-            .is_some_and(|reading| passage.matches(reading, parent, &rule))
-        {
+            .and_then(|reading| passage.roles(reading, parent, &rule))
+        else {
             errors.push(format!("unclassified passage {}", passage.label()));
+            continue;
+        };
+        if lines
+            .as_ref()
+            .is_some_and(|source| !passage.complete(source, tags))
+        {
+            errors.push(format!(
+                "incomplete roles for {}: {tags:?}",
+                passage.label()
+            ));
         }
     }
     if let Some(extra) = readings.next() {
@@ -397,14 +396,17 @@ mod tests {
     #[test]
     fn a_nested_paragraph_inherits_its_nearest_parent_and_numbered_rule() {
         let (index, readings) = readings();
-        assert!(compare(&index, &readings).is_empty());
+        assert!(compare(&index, &readings, None).is_empty());
         for (original, edited) in [
             ("2840\t2841\t2839", "2840\t2841\t2835"),
             ("23143\t23144\t23142\tB.2#1", "23143\t23144\t23142\tB.2#2"),
         ] {
             let changed = readings.replacen(original, edited, 1);
             assert_ne!(readings, changed);
-            assert!(!compare(&index, &changed).is_empty(), "accepted {edited}");
+            assert!(
+                !compare(&index, &changed, None).is_empty(),
+                "accepted {edited}"
+            );
         }
     }
 }
