@@ -6865,6 +6865,7 @@ mod tests {
     }
 
     const RACKET_PROTOCOL: &str = "engines/racket/protocol.rkt";
+    const RACKET_REFUSAL: &str = "engines/racket/refusal.rkt";
 
     #[test]
     fn each_object_control_changes_one_expression() -> std::io::Result<()> {
@@ -7744,10 +7745,7 @@ mod tests {
 
     #[test]
     fn paragraph_limit_controls_leave_the_transition_limit_unchanged() -> std::io::Result<()> {
-        crate::reader_proof::check_targets(
-            "engines/racket/refusal.rkt",
-            &racket_paragraph_limit_changes(),
-        )
+        crate::reader_proof::check_targets(RACKET_REFUSAL, &racket_paragraph_limit_changes())
     }
 
     fn racket_paragraph_limit_changes() -> [(&'static str, &'static str); 4] {
@@ -7782,7 +7780,7 @@ mod tests {
             &["make", frontend, "engines/racket/main.rkt"],
         )
         .expect("typed modules");
-        let file = project.join("engines/racket/refusal.rkt");
+        let file = project.join(RACKET_REFUSAL);
         let source = fs::read_to_string(&file).expect("input");
         let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
         let original = extract("json").expect("expanded decoder");
