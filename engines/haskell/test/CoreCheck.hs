@@ -117,6 +117,24 @@ groupedSignChecks = do
               (map placementInline (lineClusters line) == [0,expected])
             other -> fail ("Unexpected grouped numeral layout " ++ show other)
 
+unitDigitChecks :: IO ()
+unitDigitChecks =
+  forM_ [HorizontalTb, VerticalRl] $ \mode ->
+    forM_ ["lowest-class","highest-class"] $ \tie ->
+      forM_ ['0'..'9'] $ \digit ->
+        forM_ [False,True] $ \unitFirst -> do
+          let source = Text.pack (if unitFirst then ['k',digit] else [digit,'k'])
+              glyph i c = Cluster (Range i (i+1)) 4 Nothing (Just (if c == 'k' then Proportional else HalfEm)) UnitSymbol
+              shape = ShapedText source (Size 8 8) Proportional (zipWith glyph [0..] (Text.unpack source))
+              style = Style "jlreq-2020" (Map.fromList
+                [("classification.ambiguous_context",tie),("classification.grouped_numeral_qualification","by-role")])
+              input = Request shape 8 [Break 1 Allowed] [] [] 0 Start Nothing mode style
+              expected = if digit `elem` ['1'..'4'] then [8] else [4,4]
+          case layout input of
+            Right (Layout actual warnings) ->
+              check (show (source,mode,tie,expected,map lineInlineExtent actual)) (null warnings && map lineInlineExtent actual == expected)
+            other -> fail ("Unexpected unit symbol layout " ++ show other)
+
 commaDotChecks :: IO ()
 commaDotChecks =
   forM_ [VerticalRl, HorizontalTb] $ \mode ->
@@ -207,6 +225,7 @@ coreChecks :: IO ()
 coreChecks = do
   regularWorkChecks
   groupedSignChecks
+  unitDigitChecks
   commaDotChecks
   lineHeadExpansionChecks
   postfixChecks
