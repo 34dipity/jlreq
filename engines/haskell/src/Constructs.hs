@@ -155,7 +155,10 @@ structuralPieces req sourceAtoms = go sourceAtoms
       Nothing -> Piece [a] [plainPlacement req a] (atomOwn a) (sizeBlock (atomSize a)) a a Nothing Nothing [0] Nothing : go rest
       Just (index,k) ->
         let (members,remaining) = span (any ((==index) . fst) . atomConstructs) allAtoms
-            stripped = map (\x -> x { atomConstructs = filter ((/=index) . fst) (atomConstructs x) }) members
+            keepInRow (i,child) = i /= index && case (k,child) of
+              (Warichu {},Warichu {}) -> False
+              _ -> True
+            stripped = map (\x -> x { atomConstructs = filter keepInRow (atomConstructs x) }) members
             lastAtom = foldl (\_ x -> x) a members
             pressure = interior members
             (ps,w,h,centering) = renderStructure req k stripped pressure

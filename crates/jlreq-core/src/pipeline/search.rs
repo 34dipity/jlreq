@@ -179,14 +179,17 @@ pub(super) fn tate_chu_yoko_cluster_range(
     )
 }
 
+/// A line consumes the outermost note once, even when a nested note was declared first.
+/// The parent chain visits the innermost construct first.
 pub(super) fn warichu_cluster_range(paragraph: &Paragraph, ordinal: usize) -> Option<Range<usize>> {
     paragraph.text.clusters().get(ordinal)?;
-    let (_, construct) = paragraph.find_construct_containing(ordinal, |construct| {
-        matches!(construct.structure(), ConstructKind::Warichu(_))
-    })?;
-    let ConstructKind::Warichu(range) = construct.structure() else {
-        return None;
-    };
+    let mut outer = None;
+    paragraph.visit_constructs_containing(ordinal, |_, construct| {
+        if let ConstructKind::Warichu(range) = construct.structure() {
+            outer = Some(range.clone());
+        }
+    });
+    let range = outer?;
     Some(
         cluster_index_at_or_after(paragraph, range.start)
             ..cluster_index_at_or_after(paragraph, range.end),

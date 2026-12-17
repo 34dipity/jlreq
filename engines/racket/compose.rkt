@@ -267,14 +267,17 @@
 
 (: warichu-containing (-> paragraph Natural (Option (Pairof construct Natural))))
 (define (warichu-containing para offset)
-  (let walk ([rest : (Listof construct) (paragraph-constructs para)] [index : Natural 0])
-    (cond
-      [(null? rest) #f]
-      [(and (eq? (construct-kind (car rest)) 'warichu)
-            (>= offset (construct-start (car rest)))
-            (< offset (construct-end (car rest))))
-       (cons (car rest) index)]
-      [else (walk (cdr rest) (add1 index))])))
+  (for/fold ([outer : (Option (Pairof construct Natural)) #f])
+            ([one : construct (in-list (paragraph-constructs para))]
+             [index : Natural (in-naturals)]
+             #:when (and (eq? (construct-kind one) 'warichu)
+                         (<= (construct-start one) offset)
+                         (< offset (construct-end one))))
+    (if (or (not outer)
+            (< (construct-start one) (construct-start (car outer)))
+            (> (construct-end one) (construct-end (car outer))))
+        (cons one index)
+        outer)))
 
 (: plain-item (-> paragraph Style cluster Natural (Listof construct) item))
 (define (plain-item para style one index formulae)

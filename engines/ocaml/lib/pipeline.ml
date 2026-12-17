@@ -871,11 +871,32 @@ let furiwake_sublines (paragraph : Paragraph.t) ~(first : int) ~(last : int) : (
   in
   Array.of_list (List.filter (fun (left, right) -> right > left) (pairs edges))
 
+(** Process outer ranges first so a nested note never overwrites the steps of its parent.
+    Validated ranges can meet or nest but may never cross. *)
+let outer_warichu (constructs : Construct.t array) : bool array =
+  let selected = Array.make (Array.length constructs) false in
+  let notes = ref [] in
+  Array.iteri
+    (fun index (one : Construct.t) ->
+      if one.Construct.kind = Construct.Warichu then notes := (one.Construct.range, index) :: !notes)
+    constructs;
+  let order ((a, b), _) ((c, d), _) = if a = c then compare d b else compare a c in
+  let stop = ref 0 in
+  List.iter
+    (fun ((first, last), index) ->
+      if first >= !stop then begin
+        selected.(index) <- true;
+        stop := last
+      end)
+    (List.sort order !notes);
+  selected
+
 let line_stacks (paragraph : Paragraph.t) (style : Style.t) ~(permitted : int -> bool)
     ~(line_start : int) ~(line_end : int) : stack list =
+  let selected = outer_warichu paragraph.Paragraph.constructs in
   let out = ref [] in
-  Array.iter
-    (fun (construct : Construct.t) ->
+  Array.iteri
+    (fun index (construct : Construct.t) ->
       let add ~trim_brackets ~sublines ~gap ~in_extent =
         match stacked_body paragraph ~line_start ~line_end ~trim_brackets construct.Construct.range
         with
@@ -895,8 +916,9 @@ let line_stacks (paragraph : Paragraph.t) (style : Style.t) ~(permitted : int ->
       in
       match construct.Construct.kind with
       | Construct.Warichu ->
-        add ~trim_brackets:true ~sublines:(warichu_sublines paragraph style ~permitted)
-          ~gap:0 ~in_extent:false
+        if selected.(index) then
+          add ~trim_brackets:true ~sublines:(warichu_sublines paragraph style ~permitted)
+            ~gap:0 ~in_extent:false
       | Construct.Furiwake { line_gap; _ } ->
         add ~trim_brackets:false ~sublines:(furiwake_sublines paragraph) ~gap:line_gap
           ~in_extent:true
