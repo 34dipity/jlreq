@@ -3897,6 +3897,46 @@ mod tests {
     }
 
     #[test]
+    fn a_reversed_guard_or_an_unrelated_passage_cannot_credit_a_rule() {
+        let id = "3.1.6/sentence-terminator-space-is-withdrawn-at-wrap";
+        let roles = "3.1.6\tparagraph\tid169\t3344\t3347\t3343\t3.1.6\tcondition@41 outcome@343\tcondition@26 outcome@96\n";
+        let row = format!(
+            "3.1.6\t3344\tsentence\t{id}\tline_extent=2999\tlines/0/inline_extent=2000\t3000"
+        );
+        for (edited, valid) in [
+            (row.clone(), true),
+            (row.replace("3344", "3340"), false),
+            (row.replace("2999", "3000"), false),
+            (row.replace("2000", "3000"), false),
+            (row.replace("2000", "1999"), false),
+            (format!("{row}\n{row}"), false),
+            (String::new(), false),
+        ] {
+            let header = "rule\tline\tproduct\tcase\twhen\tobserve\tbefore";
+            let scratch = crate::write::Scratch::new(
+                "rule-guard",
+                &[
+                    (
+                        "docs/design/rule-domains.tsv",
+                        &format!("{header}\n{edited}\n"),
+                    ),
+                    ("docs/design/passage-roles.tsv", roles),
+                    (RULES_INVENTORY, "address\n3.1.6\n"),
+                    (super::PROTOCOL_CASES_FILE, published_case(id)),
+                ],
+            )
+            .expect("domain fixture");
+            let suite = Suite::read(scratch.path()).expect("domain");
+            let (_, problems) = suite.examine();
+            let found = problems
+                .iter()
+                .filter(|message| message.contains("rule domain"))
+                .collect::<Vec<_>>();
+            assert_eq!(found.is_empty(), valid, "{edited}: {found:?}");
+        }
+    }
+
+    #[test]
     fn a_duplicate_request_cannot_hide_the_missing_side_of_a_boundary() {
         let root = shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
