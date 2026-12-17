@@ -2434,6 +2434,11 @@ let annotation_orientation (paragraph : Paragraph.t) (frame : Model.frame) :
   (paragraph.Paragraph.writing_mode,
    Ruby_rules.annotation_transform paragraph.Paragraph.writing_mode frame)
 
+let ornament_span (paragraph : Paragraph.t) (ordinal : int) (advance : int) : int =
+  match tate_chu_yoko_range paragraph ordinal with
+  | None -> advance
+  | Some _ -> (size_of paragraph paragraph.Paragraph.text.clusters.(ordinal)).Model.block
+
 (** §3.3.9's emphasis dots: one mark per base character, half its size, centered on it.
     "The character size of emphasis dots is the half size of the base characters to be emphasized.
     Emphasis dots are attached to the right of the base characters in vertical writing mode, or above them in horizontal writing mode.
@@ -2460,9 +2465,10 @@ let emphasis_attachments (paragraph : Paragraph.t) ~(line_start : int) ~(line_en
                 Model.block = Model.half_of base.Model.block }
             in
             let local = ordinal - line_start in
+            let width = ornament_span paragraph ordinal advances.(local) in
             let inline =
               Num.clamp_i32
-                (inlines.(local) +| i64 (Num.i32_sub advances.(local) size.Model.inline / 2))
+                (inlines.(local) +| i64 (Num.i32_sub width size.Model.inline / 2))
             in
             out :=
               {
@@ -2535,10 +2541,13 @@ let ornamented_attachments (paragraph : Paragraph.t) ~(line_start : int) ~(line_
         let low = max line_start (Paragraph.cluster_index_at_or_after paragraph first) in
         let high = min line_end (Paragraph.cluster_index_at_or_after paragraph last) in
         if high > low then begin
-          let base =
-            inlines.(high - 1 - line_start) +| i64 advances.(high - 1 - line_start)
-            -| inlines.(low - line_start)
-          in
+          let edge = ref inlines.(low - line_start) in
+          for ordinal = low to high - 1 do
+            let local = ordinal - line_start in
+            let width = ornament_span paragraph ordinal advances.(local) in
+            edge := Int64.max !edge (inlines.(local) +| i64 width)
+          done;
+          let base = !edge -| inlines.(low - line_start) in
           let reading =
             Array.fold_left
               (fun total (cluster : Model.cluster) -> total +| i64 cluster.advance)
@@ -2546,7 +2555,7 @@ let ornamented_attachments (paragraph : Paragraph.t) ~(line_start : int) ~(line_
           in
           let start =
             if align_end then
-              Int64.max 0L (inlines.(high - 1 - line_start) +| i64 advances.(high - 1 - line_start) -| reading)
+              Int64.max 0L (!edge -| reading)
             else inlines.(low - line_start) +| Num.div_trunc (base -| reading) 2L
           in
           let cursor = ref start in

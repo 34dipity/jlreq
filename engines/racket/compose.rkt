@@ -1763,6 +1763,18 @@
   (lambda ([first : Natural] [last : Natural])
     (max 0 (- (vector-ref before (add1 last)) (vector-ref before first)))))
 
+(: ornament-members (-> ornament item Natural (Listof ornament-base)))
+(define (ornament-members one found index)
+  (cond
+    [(and (eq? (item-kind found) 'tate-chu-yoko) (eq? (ornament-kind one) 'emphasis-dots))
+     (for/list : (Listof ornament-base)
+       ([part : piece (in-list (item-members found))]
+        #:when (<= (ornament-start one) (piece-start part) (piece-end part) (ornament-end one)))
+       (ornament-base index (piece-start part) (item-advance found) (piece-size part)))]
+    [(and (< (item-start found) (ornament-end one)) (< (ornament-start one) (item-end found)))
+     (list (ornament-base index (item-start found) (item-advance found) (item-size found)))]
+    [else '()]))
+
 (: ornament-containing (-> (Listof ornament) Natural (Option ornament)))
 (define (ornament-containing ornaments offset)
   (let walk ([rest : (Listof ornament) ornaments])
@@ -1867,13 +1879,10 @@
      (define attachments : (HashTable Natural (Listof attachment)) (make-hasheqv))
      (for ([one : ornament (in-list ornaments)])
        (define bases : (Vectorof ornament-base)
-         (for/vector : (Vectorof ornament-base)
+         (for*/vector : (Vectorof ornament-base)
            ([index : Natural (in-range count)]
-            #:when (let ([found (vector-ref ornamented index)])
-                     (and (>= (item-start found) (ornament-start one))
-                          (< (item-start found) (ornament-end one)))))
-           (define found (vector-ref ornamented index))
-           (ornament-base index (item-start found) (item-advance found) (item-size found))))
+            [base : ornament-base (in-list (ornament-members one (vector-ref ornamented index) index))])
+           base))
        (when (positive? (vector-length bases))
          (for ([piece : attachment (in-list (plan-ornament one bases))])
            (hash-update! attachments (attachment-anchor piece)
