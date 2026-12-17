@@ -10078,6 +10078,22 @@ mod tests {
     }
 
     #[test]
+    fn the_orientation_control_discards_the_result_but_still_calls_the_helper() {
+        let (_, before, after, _) = super::SOURCE_REFUSALS
+            .iter()
+            .find(|(_, _, _, reason)| {
+                *reason == "annotation output must carry the actual orientation result"
+            })
+            .expect("orientation control");
+        let term = before
+            .strip_prefix("Layout.attachment_transform = ")
+            .and_then(|field| field.strip_suffix(';'))
+            .expect("attachment transform expression");
+        assert_ne!(before, after);
+        assert_eq!(after.matches(term).count(), 1, "{term}");
+    }
+
+    #[test]
     fn annotation_inventory_requires_every_option_and_grouping_case() {
         let mut report = String::new();
         for state in ["ordinary", "tcy"] {
