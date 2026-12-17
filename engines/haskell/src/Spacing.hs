@@ -55,6 +55,15 @@ trailingClass st before classifyAfter b
     setting st "kinsoku.level" `elem` ["loose","very-loose"] = 19
   | otherwise = classifyAfter b
 
+spacingEm :: Request -> Atom -> Unit
+spacingEm req x
+  | requestWritingMode req == VerticalRl && verticalDigitMark = 0
+  | atomClass x == 5 && atomRole x `elem` [UnitSymbol,GroupedNumeral,FormulaRole] = 0
+  | atomRole x == WarichuBracket && atomClass x `elem` [1,2,28,29] = 0
+  | otherwise = sizeInline (atomSize x)
+  where
+    verticalDigitMark = (atomClass x,atomRole x) `elem` [(5,DecimalPoint),(7,DigitGroupSeparator)]
+
 naturalGap :: Request -> Atom -> Maybe Atom -> Unit
 naturalGap req a next
   | lineTabAtom req a || maybe False (lineTabAtom req) next = 0
@@ -74,10 +83,7 @@ naturalGap req a next
     cb = maybe 31 (trailingClass st ca atomClass) next
     ea = sizeInline (atomSize a)
     eb = maybe ea (sizeInline . atomSize) next
-    tableEm x
-      | verticalDigitMark x || specialMiddle x = 0
-      | atomRole x == WarichuBracket && atomClass x `elem` [1,2,28,29] = 0
-      | otherwise = sizeInline (atomSize x)
+    tableEm = spacingEm req
     tableAmount = tokenSpace (tableEm a) (maybe ea tableEm next) (cell 1 ca cb)
     medial = (if ca == 4 && atomRole a == SentenceMedial && cb /= 31 then parts ea 180 else 0) + (if maybe False (\b -> atomClass b == 4 && atomRole b == SentenceMedial) next then parts eb 180 else 0)
     displayFormula = any (\k -> case k of Formula r -> r == Range 0 (sourceEnd req); _ -> False) (requestConstructs req)
@@ -88,10 +94,6 @@ naturalGap req a next
       | otherwise = 0
     mathBoundary :: Atom -> Atom -> Bool
     mathBoundary x y = case sharedConstruct x y of Just Formula {} -> True; _ -> False
-    verticalDigitMark :: Atom -> Bool
-    verticalDigitMark x = requestWritingMode req == VerticalRl && (atomClass x == 5 && atomRole x == DecimalPoint || atomClass x == 7 && atomRole x == DigitGroupSeparator)
-    specialMiddle :: Atom -> Bool
-    specialMiddle x = atomClass x == 5 && atomRole x `elem` [UnitSymbol,GroupedNumeral,FormulaRole]
 
 sourceEnd :: Request -> Int
 sourceEnd req = foldl (\_ c -> rangeEnd (clusterRange c)) 0 (shapedClusters (requestText req))
@@ -128,8 +130,7 @@ spacing req a next
     stage = case reverse (Text.words token) of s:_ -> fromMaybe 0 (readMaybe (Text.unpack s)); _ -> 0
     reductions
       | ca == 7 && cb == 5 && table == 3 =
-          let comma = if requestWritingMode req == VerticalRl && atomRole a == DigitGroupSeparator
-                then 0 else min natural (parts beforeEm 360)
+          let comma = min natural (parts (spacingEm req a) 360)
           in [(4,natural - comma,False),(5,comma,False)]
       | ca == 7 && cb == 5 && table == 5 =
           let comma = min natural (parts beforeEm 360)
