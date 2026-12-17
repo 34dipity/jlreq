@@ -478,8 +478,24 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
         "cargo nextest run --release --no-tests=fail -p jlreq-core --test jidori_spacing -- --ignored --exact all_jidori_runs",
     ),
     (
+        "conform-styles",
+        "cargo nextest run --release --locked --no-tests=fail -p jlreq-core --lib -- --ignored --exact style::tests::product::every_style_has_the_required_outcome",
+    ),
+    (
+        "conform-tables",
+        "cargo nextest run --locked --no-tests=fail -p jlreq-core --lib -- --ignored --exact spec::tests::tables::every_lookup_matches_both_transcriptions",
+    ),
+    (
         "conform-documents",
-        "JLREQ_DOCUMENT_PEERS=\"$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}\" cargo test --quiet -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_measurements_match_all_six_pairs",
+        "JLREQ_DOCUMENT_PEERS=\"$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}\" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_measurements_match_all_six_pairs",
+    ),
+    (
+        "conform-documents",
+        "JLREQ_DOCUMENT_PEERS=\"$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}\" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_",
+    ),
+    (
+        "conform-documents",
+        "JLREQ_DOCUMENT_PEERS=\"$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections",
     ),
     (
         "conform",
