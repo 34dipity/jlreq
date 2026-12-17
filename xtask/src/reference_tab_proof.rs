@@ -4209,7 +4209,7 @@ mod tests {
         ),
         (
             "Num.usub (Num.usub before minimum) available",
-            "Num.usub (Num.usub before minimum) 0",
+            "Num.usub (Num.usub before minimum) (available + 1)",
         ),
         (
             "~line_index:(if start.candidate_offset = 0 then 0 else 1)",

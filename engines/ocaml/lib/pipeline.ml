@@ -3625,10 +3625,60 @@ let render_measures (source : Paragraph.t) (style : Style.t) (cuts : (int * int 
 
 exception Transition_limit
 
+(** Inspect raw starts in reverse order.
+    The first cost component alone determines the stopping point, even on the widow pass.
+    An unreachable slot costs one inspection and cannot end the scan. *)
+let regular_search_work (paragraph : Paragraph.t) (style : Style.t) (candidates : candidate array) =
+  let available = paragraph.Paragraph.line_extent in
+  let count = Array.length candidates in
+  let rec lower first stop width =
+    if first >= stop then width
+    else
+      let own =
+        if sets_nothing_at_line_head paragraph style first then 0
+        else cluster_body_advance paragraph first
+      in
+      lower (first + 1) stop (width + own)
+  in
+  let rec inspect item before slots best seen =
+    match slots with
+    | [] -> (seen, best)
+    | None :: rest -> inspect item before rest best (seen + 1)
+    | Some (start, minimum, prior) :: rest ->
+      let bound = Num.usub (Num.usub before minimum) available in
+      let next =
+        if best = 0 then 0
+        else
+          let edge =
+            line_cost paragraph style Paragraph.No_widow ~start ~finish:item
+              ~line_index:(if start.candidate_offset = 0 then 0 else 1) ~is_last:false
+          in
+          min best (Num.cadd prior edge.overrun)
+      in
+      if next < bound then (seen + 1, next)
+      else inspect item before rest next (seen + 1)
+  in
+  let rec visit index previous width slots used =
+    if used > 8_000_000 || index = count then used
+    else
+      let item = candidates.(index) in
+      let offset = item.candidate_offset in
+      let ordinal = Paragraph.cluster_index_at_or_after paragraph offset in
+      let before = lower previous (ordinal - 1) width in
+      let through = lower (ordinal - 1) ordinal before in
+      if item.candidate_mandatory || break_is_legal paragraph style item.candidate_offset then
+        let charge, cost = inspect item before slots max_int 0 in
+        let start = Some (item, through, cost) in
+        let retained = if item.candidate_mandatory then [ start ] else start :: slots in
+        visit (index + 1) ordinal through retained (used + charge)
+      else visit (index + 1) ordinal through (None :: slots) used
+  in
+  visit 1 0 0 [ Some (candidates.(0), 0, 0) ] 0
+
 (** Count reachable starts and sum their cluster ordinals.
     The most recent line tab fixes the subset whose spans include a tab.
     Every raw start since the last mandatory break also costs one inspection. *)
-let special_search_work (paragraph : Paragraph.t) (style : Style.t) (candidates : candidate array) =
+let paragraph_search_work (paragraph : Paragraph.t) (style : Style.t) (candidates : candidate array) =
   let constructs = Array.length paragraph.Paragraph.constructs in
   let rec covers_tab first stop =
     first < stop && (is_line_tab paragraph first || covers_tab (first + 1) stop)
@@ -3651,7 +3701,8 @@ let special_search_work (paragraph : Paragraph.t) (style : Style.t) (candidates 
         else visit (finish + 1) ordinal partition (reached + 1) (origins + ordinal) tabs tab_origins total
       else visit (finish + 1) ordinal partition reached origins tabs tab_origins used
   in
-  if constructs = 0 && not (covers_tab 0 (Array.length paragraph.Paragraph.text.clusters)) then 0
+  if constructs = 0 && not (covers_tab 0 (Array.length paragraph.Paragraph.text.clusters))
+  then regular_search_work paragraph style candidates
   else visit 1 0 0 1 0 0 0 0
 
 (** Compose one validated paragraph. *)
@@ -3673,7 +3724,7 @@ let compose (paragraph : Paragraph.t) (style : Style.t) : Layout.t =
           (Paragraph.cluster_index_at_or_after paragraph start)
         >= minimum
     in
-    let work = special_search_work paragraph style candidates in
+    let work = paragraph_search_work paragraph style candidates in
     let spend amount = if amount > 8_000_000 then raise Transition_limit in
     spend work;
     let natural = backtrack (search paragraph style Paragraph.No_widow candidates) in

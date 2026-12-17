@@ -1483,7 +1483,7 @@ let regular_search_charges () =
           (point, if point = forced then Paragraph.Mandatory else Paragraph.Allowed))
     in
     let paragraph, _ = built_paragraph ~extent ~breaks ~constructs:[] pieces in
-    Pipeline.special_search_work paragraph (Style.default ()) (Pipeline.prepare_candidates paragraph)
+    Pipeline.paragraph_search_work paragraph (Style.default ()) (Pipeline.prepare_candidates paragraph)
   in
   let plain = List.init 6 (fun _ -> p ideograph) in
   let blocked = List.mapi (fun i item -> if i = 3 then p closing_bracket else item) plain in

@@ -4241,6 +4241,62 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
            | _ -> refuse "reader block exception differs")
       | _ -> refuse "reader block validation differs"
 
+    (** Compute the first overrun component in reverse order and include the stopping slot. *)
+    let regular_search_work info =
+      let paragraph = Name "paragraph" and style = Name "style" and candidates = Name "candidates" in
+      let available = Name "available" and count = Name "count" in
+      let first = Name "first" and stop = Name "stop" and width = Name "width" in
+      let zero = Number 0 and one = Number 1 in
+      let component name args = Exposed (exported (page_module "Num") name,args) in
+      let get index = Standard (["Array";"get"],[candidates;index]) in
+      let field row key = Project (type_path info "candidate",key,row) in
+      let point row = field row "candidate_offset" in
+      let lower a b c = Local ("lower",[a;b;c]) in
+      let collapsed = Local ("sets_nothing_at_line_head",[paragraph;style;first]) in
+      let own = choose collapsed zero (Local ("cluster_body_advance",[paragraph;first])) in
+      let add = lower (plus first one) stop (plus width (Name "own")) in
+      let sum = choose (binary ">=" first stop) width (Let ("own",own,add)) in
+      let item = Name "item" and before = Name "before" and slots = Name "slots" in
+      let best = Name "best" and seen = Name "seen" and rest = Name "rest" in
+      let start = Name "start" and minimum = Name "minimum" and prior = Name "prior" in
+      let next = Name "next" and through = Name "through" and index = Name "index" in
+      let previous = Name "previous" and used = Name "used" and ordinal = Name "ordinal" in
+      let inspect list value n = Local ("inspect",[item;before;list;value;n]) in
+      let edge = Named_call ("line_cost",[Nolabel,paragraph;Nolabel,style;Nolabel,Tag ("No_widow",[]);
+          Labelled "start",start;Labelled "finish",item;
+          Labelled "line_index",choose (eq (point start) zero) zero one;Labelled "is_last",falsehood]) in
+      let overrun = Project (type_path info "cost","overrun",Name "edge") in
+      let charged = binary "min" best (component "cadd" [prior;overrun]) in
+      let value = choose (eq best zero) zero (Let ("edge",edge,charged)) in
+      let bound = component "usub" [component "usub" [before;minimum];available] in
+      let examined = plus seen one and cons head tail = Tag ("::",[head;tail]) in
+      let found = note_lets ["bound",bound;"next",value]
+          (choose (less next (Name "bound")) (Pair (examined,next)) (inspect rest next examined)) in
+      let scan = Cases (slots,[
+        case empty (Pair (seen,best));
+        case (cons none rest) (inspect rest best examined);
+        case (cons (some (Tuple [start;minimum;prior])) rest) found]) in
+      let advance retained amount = Local ("visit",[plus index one;ordinal;through;retained;amount]) in
+      let forced = field item "candidate_mandatory" in
+      let permitted = binary "||" forced (Local ("break_is_legal",[paragraph;style;point item])) in
+      let rank = some (Tuple [item;through;Name "cost"]) in
+      let retained = choose forced (cons start empty) (cons start slots) in
+      let reached = note_lets ["start",rank;"retained",retained] (advance (Name "retained") (plus used (Name "charge"))) in
+      let extend = Unpack (Tuple [Name "charge";Name "cost"],inspect slots (Primitive ["max_int"]) zero,reached) in
+      let position = Exposed (exported (page_module "Paragraph") "cluster_index_at_or_after",[paragraph;Name "offset"]) in
+      let last = subtract ordinal one in
+      let step = note_lets ["item",get index;"offset",point item;"ordinal",position;
+        "before",lower previous last width;"through",lower last ordinal before]
+        (choose permitted extend (advance (cons none slots) used)) in
+      let finish = binary "||" (binary ">" used (Number 8000000)) (eq index count) in
+      let initial = cons (some (Tuple [get zero;zero;zero])) empty in
+      let loop = Recursion ("visit",[index;previous;width;slots;used],choose finish used step,
+          Local ("visit",[one;zero;zero;initial;zero])) in
+      let visits = Recursion ("inspect",[item;before;slots;best;seen],scan,loop) in
+      let setup = ["available",Project (paragraph_path "t","line_extent",paragraph);
+                   "count",Standard (["Array";"length"],[candidates])] in
+      Closure ([paragraph;style;candidates],note_lets setup (Recursion ("lower",[first;stop;width],sum,visits)))
+
     (** Inspect the counts and ordinal sums in the search loop, including unreachable starts. *)
     let search_work info =
       let paragraph = Name "paragraph" and style = Name "style" and candidates = Name "candidates" in
@@ -4276,7 +4332,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let clusters = Project (model_path "shaped_text","clusters",arg "text") in
       let plain = both (eq (Name "constructs") zero) (Standard (["not"],[covers zero (length clusters)])) in
       let initial = Local ("visit",[one;zero;zero;one;zero;zero;zero;zero]) in
-      let loop = Recursion ("visit",inputs,choose done_ used body,choose plain zero initial) in
+      let regular = Local ("regular_search_work",[paragraph;style;candidates]) in
+      let loop = Recursion ("visit",inputs,choose done_ used body,choose plain regular initial) in
       Closure ([paragraph;style;candidates],Let ("constructs",length (arg "constructs"),
         Recursion ("covers_tab",[first;stop],test,loop)))
 
@@ -4284,13 +4341,15 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     let paragraph_search ctx =
       let info = annotation (page_module "Pipeline") "engines/ocaml/lib/pipeline.ml" in
       let definitions = native_bindings info in
-      let names = ["prepare_candidates";"special_search_work";"break_is_legal";"is_line_tab";
+      let names = ["prepare_candidates";"paragraph_search_work";"break_is_legal";"is_line_tab";
+                   "regular_search_work";"line_cost";"sets_nothing_at_line_head";"cluster_body_advance";
                    "search";"backtrack";"render_measures"] in
       let verify = inspect {ctx with datum = paragraph_path "widow"} (bindings_for definitions names) definitions in
       let paragraph = Name "paragraph" and style = Name "style" and ordinal = Name "ordinal" in
       let external_call kind name args = Exposed (exported (page_module kind) name,args) in
       verify "is_line_tab" (Closure ([paragraph;ordinal],external_call "Paragraph" "is_line_tab" [paragraph;ordinal]));
-      verify "special_search_work" (search_work info);
+      verify "regular_search_work" (regular_search_work info);
+      verify "paragraph_search_work" (search_work info);
       let field key = Project (paragraph_path "t",key,paragraph) in
       let clusters = Project (model_path "shaped_text","clusters",field "text") in
       let candidates = Name "candidates" and chosen = Name "chosen" and last = Name "last" in
@@ -4317,7 +4376,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let output = Local ("render_measures",[paragraph;style;Name "cuts"]) in
       let render = note_lets ["natural",search plain;"chosen",choose (enough natural) natural retry;"cuts",cuts] output in
       let prepare = ["candidates",Local ("prepare_candidates",[paragraph]);"satisfied",satisfied;
-                     "work",Local ("special_search_work",[paragraph;style;candidates]);"spend",spend] in
+                     "work",Local ("paragraph_search_work",[paragraph;style;candidates]);"spend",spend] in
       let body = note_lets prepare (Local ("spend",[work]) >> render) in
       let blank = External (exported (page_module "Layout") "empty") in
       verify "compose" (Closure ([paragraph;style],choose (eq (length clusters) zero) blank body))

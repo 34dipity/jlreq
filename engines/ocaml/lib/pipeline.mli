@@ -32,7 +32,7 @@ type candidate = {
 }
 
 val prepare_candidates : Paragraph.t -> candidate array
-val special_search_work : Paragraph.t -> Style.t -> candidate array -> int
+val paragraph_search_work : Paragraph.t -> Style.t -> candidate array -> int
 val line_cost :
   Paragraph.t ->
   Style.t ->
