@@ -5,11 +5,14 @@
 //! Check section 3.1.6 and C.2 note 4 on both sides of a line break.
 
 mod composition_support;
+mod line_readings;
+
+use line_readings::Line;
 
 use composition_support::FixtureError;
 use jlreq_core::{
     Alignment, Break, Cluster, ClusterRole, Frame, InlineExtent, Paragraph, ShapedText, Size,
-    Style, WritingMode, compose, style::SentenceMedialDividingMark,
+    Style, WritingMode, style::SentenceMedialDividingMark,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -38,19 +41,6 @@ struct Sentence {
     before: bool,
     after: Offer,
     em: u8,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct Line {
-    advances: Vec<i32>,
-    extent: i32,
-}
-
-impl Line {
-    fn new(advances: Vec<i32>) -> Option<Self> {
-        let extent = advances.iter().copied().try_fold(0_i32, i32::checked_add)?;
-        Some(Self { advances, extent })
-    }
 }
 
 impl Sentence {
@@ -137,43 +127,7 @@ impl Sentence {
     }
 
     fn observed(self, width: i32, style: &Style) -> Result<Vec<Line>, FixtureError> {
-        let input = self.input(width)?;
-        let layout = compose(&input, style)?;
-        let mut remaining = input.text().clusters().iter();
-        let mut lines = Vec::new();
-        let mut at = 0;
-        for line in layout.lines() {
-            let start = at;
-            let mut inline = 0_i32;
-            let mut advances = Vec::new();
-            for glyph in line.clusters() {
-                let source = remaining.next().ok_or_else(|| "extra cluster".to_owned())?;
-                if glyph.range() != source.range() || glyph.inline().units() != inline {
-                    return Err(format!(
-                        "expected {:?} at {inline}, got {glyph:?}",
-                        source.range()
-                    )
-                    .into());
-                }
-                at = glyph.range().end;
-                let advance = glyph.advance().units();
-                inline = inline
-                    .checked_add(advance)
-                    .ok_or_else(|| "position".to_owned())?;
-                advances.push(advance);
-            }
-            if line.range() != (start..at) || line.inline_origin().units() != 0 {
-                return Err(format!("expected {start}..{at} at the origin, got {line:?}").into());
-            }
-            lines.push(Line {
-                advances,
-                extent: line.inline_extent().units(),
-            });
-        }
-        if remaining.next().is_some() {
-            return Err("missing source cluster".to_owned().into());
-        }
-        Ok(lines)
+        line_readings::observed(&self.input(width)?, style)
     }
 
     fn index(self, width: u8) -> Option<usize> {

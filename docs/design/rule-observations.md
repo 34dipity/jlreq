@@ -67,5 +67,13 @@ The checks vary the space in the source, the breaks on both sides, the writing m
 Mark sizes run from 4 to 12 units and line widths from 1 to 41.
 After a break, a full space in the source keeps its bytes even when it takes no room.
 
+For sections 3.6.1 through 3.6.3, a tab precedes two letters from `B` and `C`.
+Each letter advances by 0 to 3 units.
+The [anchor](../decisions/specified-character-tab-alignment.md) can be the start, center, end, or the first occurrence of either letter.
+The prefix spans 0 to 8 units and the first stop lies 1 to 9 units from the line head.
+A second stop can lie 1 to 3 units farther on.
+Both writing modes meet each line width from 13 to 15 units.
+The [break before the tab](../decisions/tab-line-correspondence.md) lets the field start again at the first stop when the line runs out of stops or a break reduces the overrun.
+
 The [Rust operation index](public-operations.tsv) links each public name and member to a contract test.
 Run `just api` to check the links and `just ci` to run the tests.
