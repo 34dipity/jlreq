@@ -114,6 +114,7 @@ struct Repair {
     amount: WideExtent<Inline>,
 }
 
+/// The written prefix holds one positive maximum per site and never reaches past the current item.
 fn join_repairs(mut repairs: Vec<Repair>) -> Result<Vec<Repair>, ComposeError> {
     repairs.sort_unstable_by_key(|repair| repair.site);
     let mut used = 0_usize;
@@ -1160,6 +1161,42 @@ mod tests {
             (same_head, 1),
             (same_tail, 4)
         ]));
+    }
+
+    #[test]
+    fn ordered_maxima_match_independent_site_scans_for_every_triple() {
+        let sites = [
+            PressureSite::Leading,
+            PressureSite::After { head: 2, tail: 5 },
+            PressureSite::After { head: 2, tail: 7 },
+            PressureSite::After { head: 3, tail: 5 },
+        ];
+        let requests = || {
+            sites.into_iter().flat_map(|site| {
+                [0, 1, 2, i64::MAX]
+                    .into_iter()
+                    .map(move |amount| (site, amount))
+            })
+        };
+        for first in requests() {
+            for second in requests() {
+                for third in requests() {
+                    let demands = [first, second, third];
+                    let input = demands.map(|(site, amount)| request(site, amount));
+                    let joined = join_repairs(Vec::from(input)).expect("nonnegative demands");
+                    let expected = sites.into_iter().filter_map(|site| {
+                        demands
+                            .into_iter()
+                            .filter(|&(key, amount)| key == site && amount > 0)
+                            .max_by_key(|&(_, amount)| amount)
+                    });
+                    let actual = joined
+                        .iter()
+                        .map(|repair| (repair.site, repair.amount.units()));
+                    assert!(actual.eq(expected));
+                }
+            }
+        }
     }
 
     #[test]

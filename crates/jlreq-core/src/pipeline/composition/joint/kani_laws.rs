@@ -212,7 +212,7 @@ fn positive_source_keys([first, second, third]: &[Demand; REPAIR_COUNT]) -> usiz
 }
 
 /// Strict order and exact cardinality exclude duplicate, missing, and extra sites.
-fn exact_map(demands: &[Demand; REPAIR_COUNT], joined: &[Repair]) -> bool {
+fn exact_demands(demands: &[Demand; REPAIR_COUNT], joined: &[Repair]) -> bool {
     let present = |item: &Repair| expected_demand(demands, item.site) == Some(item.amount);
     joined.len() == positive_source_keys(demands)
         && match joined {
@@ -429,7 +429,7 @@ fn three_repairs_join_equal_sites_by_the_exact_positive_maximum() {
     kani::assert(
         actual
             .as_ref()
-            .is_ok_and(|joined| exact_map(&demands, joined)),
+            .is_ok_and(|joined| exact_demands(&demands, joined)),
         "jlreq-law-assertion:equal-sites-have-exact-maxima-and-cardinality",
     );
     kani::assert(
@@ -462,7 +462,7 @@ fn three_repairs_join_the_first_two_equal_sites_exactly() {
     kani::assert(
         actual
             .as_ref()
-            .is_ok_and(|joined| exact_map(&demands, joined)),
+            .is_ok_and(|joined| exact_demands(&demands, joined)),
         "jlreq-law-assertion:first-two-equal-sites-have-exact-maxima-and-cardinality",
     );
     kani::assert(
@@ -488,7 +488,7 @@ fn three_repairs_join_the_outer_equal_sites_exactly() {
     kani::assert(
         actual
             .as_ref()
-            .is_ok_and(|joined| exact_map(&demands, joined)),
+            .is_ok_and(|joined| exact_demands(&demands, joined)),
         "jlreq-law-assertion:outer-equal-sites-have-exact-maxima-and-cardinality",
     );
     kani::assert(
@@ -514,7 +514,7 @@ fn three_repairs_join_the_last_two_equal_sites_exactly() {
     kani::assert(
         actual
             .as_ref()
-            .is_ok_and(|joined| exact_map(&demands, joined)),
+            .is_ok_and(|joined| exact_demands(&demands, joined)),
         "jlreq-law-assertion:last-two-equal-sites-have-exact-maxima-and-cardinality",
     );
     kani::assert(
@@ -540,7 +540,7 @@ fn three_repairs_join_distinct_complete_sites_exactly() {
     kani::assert(
         actual
             .as_ref()
-            .is_ok_and(|joined| exact_map(&demands, joined)),
+            .is_ok_and(|joined| exact_demands(&demands, joined)),
         "jlreq-law-assertion:distinct-sites-have-exact-maxima-and-cardinality",
     );
     kani::assert(
