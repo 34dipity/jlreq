@@ -1116,6 +1116,16 @@ mod tests {
     }
 
     #[test]
+    fn references_to_the_published_heading_anchors_keep_their_spelling() -> std::io::Result<()> {
+        let violations = super::run(&[])?;
+        assert!(
+            !violations.iter().any(|error| error.contains("gyoudori")),
+            "{violations:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn a_near_miss_is_reported_and_a_declaration_settles_it() {
         let glossary = one("furiwake", "furiwake", "振分け", "furiwake");
         let corpus = [(
