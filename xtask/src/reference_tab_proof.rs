@@ -6912,8 +6912,8 @@ mod tests {
                 "(recorded-picture (result-value row 'table))",
             ),
             (
-                "(recorded-picture (result-value row 'illustration))) (values margin ending)",
-                "(recorded-picture (result-value row 'illustration))) (values ending margin)",
+                "(recorded-picture (result-value row 'illustration))) (values margin ending parallel)",
+                "(recorded-picture (result-value row 'illustration))) (values ending margin parallel)",
             ),
             (
                 "(result-count row 6)\n         (check-record (recorded-table",
