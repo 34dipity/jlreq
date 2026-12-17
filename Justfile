@@ -1045,7 +1045,7 @@ ci: check test-ci deny haskell-gate
     @echo "local CI passed"
 
 # Run the complete verification suite with every reference toolchain present.
-local-check: ci feature-matrix verify doc examples package no-std wasm wasm-run fuzz-clippy fuzz-check coverage kani smt smt-selftest miri-check lean-gate lean-selftest-gate haskell-proof rust-reader-proof haskell-reader-proof ocaml-reader-proof racket-reader-proof reference-tab-proof semver msrv ocaml-gate racket-gate census-all mutants
+local-check: ci feature-matrix verify doc examples package no-std wasm wasm-run fuzz-clippy fuzz-check coverage kani smt smt-selftest miri-check lean-gate lean-selftest-gate haskell-proof rust-reader-proof haskell-reader-proof ocaml-reader-proof racket-reader-proof reference-tab-proof semver msrv ocaml-gate racket-gate census-all conform-documents mutants
     @echo "full local checks passed"
 
 # Verify a clean candidate without publishing or tagging it.
