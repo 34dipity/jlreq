@@ -13,6 +13,30 @@ use jlreq_core::{
 };
 
 #[test]
+fn extents_report_subtraction_overflow_and_clamp_sums() {
+    for units in [i32::MIN, -1, 0, 1, i32::MAX] {
+        for delta in [-1, 0, 1] {
+            let difference = units.checked_sub(delta);
+            let sum = units.saturating_add(delta);
+            let inline = InlineExtent::from_units(units);
+            let block = BlockExtent::from_units(units);
+            let width = InlineExtent::from_units(delta);
+            let height = BlockExtent::from_units(delta);
+            assert_eq!(
+                InlineExtent::checked_sub(inline, width),
+                difference.map(InlineExtent::from_units)
+            );
+            assert_eq!(
+                BlockExtent::checked_sub(block, height),
+                difference.map(BlockExtent::from_units)
+            );
+            assert_eq!(InlineExtent::clamped_add(inline, width).units(), sum);
+            assert_eq!(BlockExtent::clamped_add(block, height).units(), sum);
+        }
+    }
+}
+
+#[test]
 fn page_composition_propagates_the_specific_budget_failure() {
     assert_eq!(jlreq_core::SPECIFICATION, "jlreq-2020-08-11+unicode-17.0.0");
     let limits = CompositionLimits::DEFAULT;

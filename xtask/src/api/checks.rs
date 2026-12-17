@@ -35,7 +35,7 @@ fn identifiers(tokens: TokenStream, names: &mut Names) {
                 continue;
             },
             TokenTree::Ident(name) if name != "true" && name != "false" => {
-                if separator == "." || separator == "::" {
+                if separator == "." {
                     names.insert(format!(".{name}"));
                 }
                 if let (Some(prefix), "::") = (&qualifier, separator.as_str()) {
@@ -162,6 +162,36 @@ impl Visit<'_> for Shadows<'_> {
     }
 }
 
+fn explicit_receiver(expression: &syn::Expr) -> Option<&syn::Ident> {
+    let path = match expression {
+        syn::Expr::Path(value) => &value.path,
+        syn::Expr::Struct(value) => &value.path,
+        syn::Expr::Paren(group) => return explicit_receiver(&group.expr),
+        syn::Expr::Reference(reference) => return explicit_receiver(&reference.expr),
+        syn::Expr::Call(call) => {
+            let syn::Expr::Path(constructor) = call.func.as_ref() else {
+                return None;
+            };
+            let mut segments = constructor.path.segments.iter().rev();
+            if segments.next()?.ident != "new" {
+                return None;
+            }
+            return Some(&segments.next()?.ident);
+        },
+        _ => return None,
+    };
+    let mut segments = path.segments.iter().rev();
+    let name = &segments.next()?.ident;
+    if let Some(parent) = segments.next() {
+        if parent.ident.to_string().starts_with(char::is_uppercase) {
+            return Some(&parent.ident);
+        }
+    }
+    name.to_string()
+        .starts_with(char::is_uppercase)
+        .then_some(name)
+}
+
 impl Visit<'_> for Body {
     fn visit_item(&mut self, _: &syn::Item) {}
 
@@ -213,7 +243,6 @@ impl Visit<'_> for Body {
         for (parent, child) in path.segments.iter().zip(path.segments.iter().skip(1)) {
             self.names
                 .insert(format!("{}::{}", parent.ident, child.ident));
-            self.names.insert(format!(".{}", child.ident));
         }
         self.names.extend(
             path.segments
@@ -267,7 +296,11 @@ impl Visit<'_> for Body {
 
     fn visit_expr_method_call(&mut self, call: &syn::ExprMethodCall) {
         self.names.insert(call.method.to_string());
-        self.names.insert(format!(".{}", call.method));
+        if let Some(receiver) = explicit_receiver(&call.receiver) {
+            self.names.insert(format!("{receiver}::{}", call.method));
+        } else {
+            self.names.insert(format!(".{}", call.method));
+        }
         visit::visit_expr_method_call(self, call);
     }
 
@@ -379,6 +412,18 @@ impl Checks {
         Ok(Self(checks))
     }
 
+    pub(super) fn aliases(&mut self, receivers: &BTreeSet<String>) {
+        for names in self.0.values_mut() {
+            let mut extra = Names::new();
+            for (parent, member) in names.iter().filter_map(|name| name.split_once("::")) {
+                if receivers.contains(parent) {
+                    extra.extend(receivers.iter().map(|name| format!("{name}::{member}")));
+                }
+            }
+            names.append(&mut extra);
+        }
+    }
+
     pub(super) fn observes(&self, test: &str, path: &str, member: &str) -> bool {
         let Some(names) = self.0.get(test) else {
             return false;
@@ -392,9 +437,7 @@ impl Checks {
                 .next()
                 .is_some_and(|parent| names.contains(&format!("{parent}::{name}")));
         }
-        if member.starts_with(char::is_uppercase) {
-            return names.contains(&format!("{name}::{member}"));
-        }
-        names.contains(&format!(".{member}"))
+        names.contains(&format!("{name}::{member}"))
+            || (!member.starts_with(char::is_uppercase) && names.contains(&format!(".{member}")))
     }
 }

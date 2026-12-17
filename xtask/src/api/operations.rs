@@ -123,12 +123,16 @@ impl Library {
     }
 
     fn get(&self, name: &str) -> Option<&BTreeSet<String>> {
+        self.members.get(self.receiver(name)?)
+    }
+
+    fn receiver<'a>(&'a self, name: &'a str) -> Option<&'a str> {
         let mut current = name;
         for _ in 0..=self.targets.len() {
             if let Some(target) = self.targets.get(current) {
                 current = target;
             } else {
-                return self.members.get(current);
+                return Some(current);
             }
         }
         None
@@ -138,11 +142,23 @@ impl Library {
 fn operations(
     sources: &Sources,
     modules: &[AllowedModule],
+    checks: &mut Checks,
 ) -> io::Result<BTreeSet<(String, String)>> {
     let mut required = BTreeSet::new();
     let core = Library::read(sources, "jlreq_core", None)?;
     let facade = Library::read(sources, "jlreq", Some(&core))?;
     for (package, members) in [("jlreq", facade), ("jlreq_core", core)] {
+        let mut aliases = BTreeMap::<&str, BTreeSet<String>>::new();
+        for name in members.targets.keys() {
+            if let Some(receiver) = members.receiver(name) {
+                let names = aliases.entry(receiver).or_default();
+                names.insert(receiver.to_owned());
+                names.insert(name.clone());
+            }
+        }
+        for names in aliases.values() {
+            checks.aliases(names);
+        }
         for module in modules {
             if module.path.split("::").next() != Some(package) {
                 continue;
@@ -167,10 +183,11 @@ pub(super) fn check(
     sources: &Sources,
     modules: &[AllowedModule],
 ) -> io::Result<Vec<String>> {
-    let mut required = operations(sources, modules)?;
+    let mut checks = Checks::read(sources)?;
+    let mut required = operations(sources, modules, &mut checks)?;
     let count = required.len();
     let mut tests = BTreeSet::new();
-    let checks = Checks::read(sources)?;
+
     let mut problems = Vec::new();
     let source = match fs::read_to_string(root.join(FILE)) {
         Ok(text) => text,
