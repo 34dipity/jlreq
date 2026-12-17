@@ -41,6 +41,8 @@ haskell_engine := "target/haskell/jlreq-engine-haskell"
 # The manual release workflow installs the same version and the build collections.
 racket_engine := "engines" / "racket/bin/jlreq-engine-racket"
 
+document_peers := "$PWD/" + haskell_engine + ":$PWD/" + ocaml_engine + ":$PWD/" + racket_engine
+
 # The OCaml probes explain individual differences and generate census requests.
 diffcase_probe := dune_build_dir / "default/engines/ocaml/probe/diffcase.exe"
 census_probe := dune_build_dir / "default/engines/ocaml/probe/census.exe"
@@ -466,9 +468,9 @@ conform-expansion:
 
 # Compare each measure and document across all six pairs of built engines.
 conform-documents:
-    JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_measurements_match_all_six_pairs
-    JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_
-    JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_measurements_match_all_six_pairs
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections
 
 # Hold every Japanese term this repository writes to the specification's own spelling of it,
 # every coinage to a declaration naming what it stands for, and the construct vocabulary to

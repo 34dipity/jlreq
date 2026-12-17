@@ -487,15 +487,15 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "conform-documents",
-        "JLREQ_DOCUMENT_PEERS=\"$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}\" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_measurements_match_all_six_pairs",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_measurements_match_all_six_pairs",
     ),
     (
         "conform-documents",
-        "JLREQ_DOCUMENT_PEERS=\"$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}\" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_",
     ),
     (
         "conform-documents",
-        "JLREQ_DOCUMENT_PEERS=\"$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections",
     ),
     (
         "conform",
@@ -608,7 +608,12 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
 
 #[test]
 fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestError> {
-    let recipes = recipes(&read("Justfile")?);
+    let justfile = read("Justfile")?;
+    ensure!(
+        justfile.lines().any(|line| line == r#"document_peers := "$PWD/" + haskell_engine + ":$PWD/" + ocaml_engine + ":$PWD/" + racket_engine"#),
+        "the document checks must compare all three reference engines"
+    );
+    let recipes = recipes(&justfile);
     for &(name, command) in REQUIRED_COMMANDS {
         let recipe = recipes.get(name).ok_or_else(|| format!("missing {name}"))?;
         ensure!(
