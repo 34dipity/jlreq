@@ -94,6 +94,11 @@ fn check_spacing(
     }
     let mut measured = 0_usize;
     for (ordinal, input) in inputs.enumerate() {
+        if input.rank() != Some(ordinal) {
+            return Err(FixtureError::Difference(format!(
+                "{rule} {key:?}: expected measurement #{ordinal}, got {input:?}, rerun just conform-tables"
+            )));
+        }
         let Measurement {
             order,
             left,
@@ -130,6 +135,28 @@ struct Measurement {
 }
 
 impl Measurement {
+    fn rank(self) -> Option<usize> {
+        let (Ok(left), Ok(right)) = (
+            SIZES.binary_search(&self.left),
+            SIZES.binary_search(&self.right),
+        ) else {
+            return None;
+        };
+        let table = match self.order {
+            ReductionTable::Table3 => 0,
+            ReductionTable::Table4 => 1,
+            ReductionTable::Table5 => 2,
+        };
+        left.checked_mul(SIZES.len())?
+            .checked_add(right)?
+            .checked_mul(3)?
+            .checked_add(table)?
+            .checked_mul(2)?
+            .checked_add(usize::from(self.before))?
+            .checked_mul(2)?
+            .checked_add(usize::from(self.after))
+    }
+
     fn boundary(self, key: Key) -> Result<TableOneBoundary, FixtureError> {
         Ok(TableOneBoundary {
             order: self.order,
