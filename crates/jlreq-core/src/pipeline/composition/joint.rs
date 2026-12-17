@@ -1114,3 +1114,81 @@ fn indent(input: &LinePreparation<'_>) -> WideOffset<Inline> {
 const fn invalid() -> ComposeError {
     ComposeError::invariant(InvariantId::ClusterSourceInvalid)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        ComposeError, InvariantId, PressureSite, Repair, Vec, WideExtent, join_repairs, vec,
+    };
+
+    const fn request(site: PressureSite, amount: i64) -> Repair {
+        Repair {
+            site,
+            amount: WideExtent::from_wide(amount),
+        }
+    }
+
+    #[test]
+    fn positive_repairs_share_the_input_buffer_in_site_order() {
+        let head = PressureSite::After { head: 2, tail: 5 };
+        let same_head = PressureSite::After { head: 2, tail: 7 };
+        let same_tail = PressureSite::After { head: 3, tail: 5 };
+        let input = vec![
+            request(same_tail, 4),
+            request(head, 2),
+            request(PressureSite::Leading, 0),
+            request(same_head, 1),
+            request(head, i64::MAX),
+            request(PressureSite::Leading, 3),
+            request(same_head, 0),
+            request(head, 9),
+        ];
+        let address = input.as_ptr();
+        let capacity = input.capacity();
+        let joined = join_repairs(input).expect("nonnegative repairs");
+        let storage: &dyn core::any::Any = &joined;
+        let joined = storage
+            .downcast_ref::<Vec<Repair>>()
+            .expect("compact the input buffer");
+        assert_eq!(joined.as_ptr(), address);
+        assert_eq!(joined.capacity(), capacity);
+        let actual = joined
+            .iter()
+            .map(|repair| (repair.site, repair.amount.units()));
+        assert!(actual.eq([
+            (PressureSite::Leading, 3),
+            (head, i64::MAX),
+            (same_head, 1),
+            (same_tail, 4)
+        ]));
+    }
+
+    #[test]
+    fn a_negative_repair_never_disappears_behind_a_positive_request() {
+        let site = PressureSite::After { head: 0, tail: 1 };
+        for index in 0..=3 {
+            let mut requests = vec![
+                request(site, 1),
+                request(PressureSite::Leading, 2),
+                request(site, 4),
+            ];
+            requests.insert(index, request(site, i64::MIN));
+            assert!(matches!(
+                join_repairs(requests),
+                Err(ComposeError::Invariant(InvariantId::ClusterSourceInvalid))
+            ));
+        }
+    }
+
+    #[test]
+    fn zero_requests_never_create_pressure_sites() {
+        let empty = join_repairs(Vec::new()).expect("empty repairs");
+        assert!(empty.is_empty());
+        let zero = join_repairs(vec![
+            request(PressureSite::Leading, 0),
+            request(PressureSite::After { head: 1, tail: 2 }, 0),
+        ])
+        .expect("zero repairs");
+        assert!(zero.is_empty());
+    }
+}
