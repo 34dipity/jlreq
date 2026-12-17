@@ -27,6 +27,8 @@ C.2-note-11/quantity-symbol-is-unbreakable
 3.1.6/sentence-terminator-one-em-is-the-authors-ideographic-space
 3.1.6/sentence-terminator-one-em-is-not-carried-to-the-next-line-head
 3.5.3/end-alignment-shifts-origin-without-changing-extent
+3.5.3/end-alignment-keeps-an-overfull-line-at-the-head
+3.5.3/center-alignment-keeps-an-overfull-line-at-the-head
 B.2-note-12/unit-symbol-before-middle-dot
 B.2-note-2/closing-bracket-at-line-end
 C.2-note-5/same-inseparable-pair-refuses-break

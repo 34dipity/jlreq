@@ -123,7 +123,7 @@ mod tests {
             assert_eq!(case, original, "restored fields of {id}");
             checked = checked.checked_add(seen.len()).expect("field count");
         }
-        assert_eq!(checked, 27_727);
+        assert_eq!(checked, 27_843);
     }
 
     #[test]
