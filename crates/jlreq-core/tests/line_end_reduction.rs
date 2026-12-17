@@ -219,6 +219,37 @@ fn ordinal(pair: Pair, width: i32) -> Option<usize> {
         key.checked_mul(base)?.checked_add(index)
     })
 }
+fn pairs(order: ReductionTable) -> impl Iterator<Item = (Pair, &'static str)> {
+    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
+        .into_iter()
+        .flat_map(move |mode| {
+            glyphs(&[
+                Mark::Dot,
+                Mark::Decimal,
+                Mark::Stop,
+                Mark::Comma,
+                Mark::Group,
+            ])
+            .flat_map(move |first| {
+                let rule = match first.mark {
+                    Mark::Dot | Mark::Decimal => "D.2#1",
+                    Mark::Stop => "D.2#2",
+                    Mark::Comma | Mark::Group => "D.2#3",
+                };
+                glyphs(&[Mark::Dot, Mark::Decimal]).map(move |last| {
+                    (
+                        Pair {
+                            first,
+                            last,
+                            mode,
+                            order,
+                        },
+                        rule,
+                    )
+                })
+            })
+        })
+}
 
 #[test]
 #[ignore = "just conform-tables checks all 1,749,600 two-mark lines"]
@@ -233,41 +264,20 @@ fn all_final_dot_pairs() {
             .reduction_table(order)
             .build()
             .expect("reduction order");
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-            for first in glyphs(&[
-                Mark::Dot,
-                Mark::Decimal,
-                Mark::Stop,
-                Mark::Comma,
-                Mark::Group,
-            ]) {
-                let rule = match first.mark {
-                    Mark::Dot | Mark::Decimal => "D.2#1",
-                    Mark::Stop => "D.2#2",
-                    Mark::Comma | Mark::Group => "D.2#3",
-                };
-                for last in glyphs(&[Mark::Dot, Mark::Decimal]) {
-                    let pair = Pair {
-                        first,
-                        last,
-                        mode,
-                        order,
-                    };
-                    for width in 1..=40 {
-                        assert_eq!(
-                            ordinal(pair, width),
-                            Some(next),
-                            "missing input before {pair:?}, width {width}"
-                        );
-                        let expected = pair.expected(width).expect("small integer geometry");
-                        let observed = pair.measure(width, &style);
-                        assert!(
-                            matches!(&observed, Ok(value) if *value == expected),
-                            "{rule} and D.2#5 input #{next}: {pair:?}, width {width}, expected {expected:?}, got {observed:?}, rerun just conform-exhaustive '{rule}'"
-                        );
-                        next = next.checked_add(1).expect("finite domain");
-                    }
-                }
+        for (pair, rule) in pairs(order) {
+            for width in 1..=40 {
+                assert_eq!(
+                    ordinal(pair, width),
+                    Some(next),
+                    "missing input before {pair:?}, width {width}"
+                );
+                let expected = pair.expected(width).expect("small integer geometry");
+                let observed = pair.measure(width, &style);
+                assert!(
+                    matches!(&observed, Ok(value) if *value == expected),
+                    "{rule} and D.2#5 input #{next}: {pair:?}, width {width}, expected {expected:?}, got {observed:?}, rerun just conform-exhaustive '{rule}'"
+                );
+                next = next.checked_add(1).expect("finite domain");
             }
         }
     }

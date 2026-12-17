@@ -171,6 +171,46 @@ Two consequences are worth stating because they are the ones that move geometry 
 [ADR 0017](../adr/0017-normalized-line-geometry.md) decides this and [one-geometry-and-the-widow](../decisions/one-geometry-and-the-widow.md) publishes the reading.
 [frame-normalization](../decisions/frame-normalization.md) records what the behavior replaced.
 
+### The two sides of a final middle dot
+
+The [frame decision](../decisions/frame-normalization.md) fixes the starting geometry.
+The [English edition](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#sotd) governs the [reviewed passages](passage-roles.tsv).
+The English parenthesis at snapshot line 23779 gives Table 4 a reducible half em after a comma.
+The paragraph assigns the comma to stage five of Table 3 and stage three of Table 5.
+The [Table 4 cell](../../spec/captured/table4.en.tsv) gives the pair only the following dot's quarter em.
+The Japanese paragraph confirms the cell.
+The Table 3 reading assigns each side its own reduction stage.
+
+Set two marks on half-em frames with eight units per em and align them at the start.
+Each body occupies four units.
+The positions count units from the start of the line.
+
+Set `。・` to a measure of 15 under Table 3.
+One unit of pressure removes both quarters around the final dot at stage three.
+Removing only one unit would give an extent of 15.
+The dot starts at 8 and the line ends at 12.
+The half em after the full stop survives, as D.2 note 2 requires.
+Lines 3121 and 6572 conflate interior and final full stops or repeat the comma class.
+Section 3.1.9 and the D.2 cells distinguish the full stop from the comma.
+At a measure of 8 under Table 3, `、・` loses the comma's half em too.
+The dot starts at 4 and the line fits.
+Table 4 at a measure of 10 places the dot at 6.
+An extra half em after the comma would move the dot to 10 before reduction.
+
+Table 5 keeps a quarter em after the comma and both quarters around the dot.
+At a measure of 13, the dot starts at 8 and the line overflows by one unit.
+Now reduce the second em to four units and set its body to two.
+The comma contributes four units and the dot contributes one unit on each side.
+At a measure of 10, the comma can give back two units.
+The result places the dot at 7 and ends at 10.
+Charging either quarter at the comma's size would change the result.
+
+A vertical `、・` with an explicit digit group separator suppresses only the comma's space.
+The dot keeps both quarters until Table 3 removes them together.
+Lines 3068 and 3105 differ across languages on numeric roles and writing mode.
+The [published cases](rule-cases.tsv) name the role on each cluster.
+The [pair test](../../crates/jlreq-core/tests/line_end_reduction.rs) covers both modes and all combinations of the separator and decimal point roles.
+
 ## The step between two cells is not an advance
 
 Two of the three defects lived here, so it is stated rather than left to be inferred.
