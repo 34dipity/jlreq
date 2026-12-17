@@ -162,10 +162,12 @@ annotationOrientationChecks = forM_ [HorizontalTb,VerticalRl] $ \mode ->
           base = (sample 1 []) { requestStyle=Style "jlreq-2020" (Map.singleton "ruby.jukugo_layout" "phonetic") }
       forM_ [Ruby (Range 0 3) Group reading [RubyRun (Range 0 3) (Range 0 1)],Ruby (Range 0 3) Jukugo reading [RubyRun (Range 0 3) (Range 0 1)],Script (Range 0 3) reading Superscript,ReferenceMark (Range 0 3) reading] $ \construct -> do
         let (placements,marks,height) = renderAnnotations (base { requestWritingMode=mode,requestConstructs=[construct] })
-        check "Shaped annotation orientation uses its effective frame and the paragraph mode." (map attachmentTransform marks == [expected] && map attachmentWritingMode marks == [mode])
+        let turn = case construct of Script {} | mode == VerticalRl -> RotateClockwise; _ -> expected
+        check "A vertical script turns with its base." (map attachmentTransform marks == [turn] && map attachmentWritingMode marks == [mode])
         check "Centered shaped annotations retain the half-em reading position." (case construct of Ruby _ Jukugo _ _ -> True; _ -> map attachmentInline marks == [250])
         check "Shaped annotations preserve their source and reserved band." (map attachmentRange marks == [Range 0 1] && map attachmentBlock marks == [0] && map placementBlock placements == [if mode == VerticalRl then -500 else 500] && height == 1500)
         let (_,nested,_) = renderAnnotations (base { requestWritingMode=mode,requestConstructs=[construct,TateChuYoko (Range 0 3)] })
-        check "Annotation orientation retains the paragraph mode over a tate-chu-yoko base." (map attachmentTransform nested == [expected] && map attachmentWritingMode nested == [mode])
+        let upright = case construct of Script {} -> Identity; _ -> expected
+        check "An explicit horizontal base keeps the script upright." (map attachmentTransform nested == [upright] && map attachmentWritingMode nested == [mode])
       let (_,dots,_) = renderAnnotations (base { requestWritingMode=mode,requestConstructs=[EmphasisDots (Range 0 3) '•'] })
       check "Decorative emphasis dots remain upright." (map attachmentTransform dots == [Identity])

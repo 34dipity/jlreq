@@ -294,7 +294,7 @@ fn phonetic_readings_rotate_while_emphasis_marks_stay_upright() {
 }
 
 #[test]
-fn shaped_annotations_follow_each_effective_frame_and_parent_mode() {
+fn shaped_annotations_follow_their_frame_or_the_turn_of_the_script_complex() {
     for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
         let annotation = ShapedText::new(
             "abc",
@@ -319,6 +319,7 @@ fn shaped_annotations_follow_each_effective_frame_and_parent_mode() {
             Construct::script(0..3, annotation.clone()),
             Construct::reference_mark(0..3, annotation),
         ] {
+            let script = construct.kind() == "script";
             let paragraph = Paragraph::builder(
                 shape!("日", Frame::FullEm, 1_000, 1_000),
                 InlineExtent::from_units(5_000),
@@ -341,11 +342,15 @@ fn shaped_annotations_follow_each_effective_frame_and_parent_mode() {
                     .iter()
                     .map(jlreq_core::Attachment::transform)
                     .collect::<Vec<_>>(),
-                [
-                    rotated,
-                    CoordinateTransform::Identity,
-                    CoordinateTransform::Identity
-                ]
+                if script {
+                    [rotated; 3]
+                } else {
+                    [
+                        rotated,
+                        CoordinateTransform::Identity,
+                        CoordinateTransform::Identity,
+                    ]
+                }
             );
         }
     }

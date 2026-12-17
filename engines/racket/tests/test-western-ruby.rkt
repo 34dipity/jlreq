@@ -151,7 +151,8 @@
            (body source (clusters source 1000) (list construct) #:mode mode)
            (list (cons 'annotation-inlines '(250))
                  (cons 'transforms (list (if (and (string=? mode "vertical-rl")
-                                                 (string=? effective "proportional"))
+                                                 (or (string=? kind "script")
+                                                     (string=? effective "proportional")))
                                             "rotate-clockwise" "identity")))
                  (cons 'ranges '((0 1))) (cons 'constructs '(0))
                  (cons 'annotation-blocks '(0))
@@ -200,12 +201,12 @@
                  (cons 'ranges '((0 1) (1 2) (2 3))))))
 
 (define tcy : fixture
-  (fixture "annotation follows parent mode over tate-chu-yoko"
+  (fixture "script stays upright over tate-chu-yoko"
            (body "a" (clusters "a" 1000)
                  (list (hasheq 'kind "tate-chu-yoko" 'range '(0 1))
                        (hasheq 'kind "script" 'range '(0 1) 'annotation (shaped "a" 500 "proportional")))
                  #:mode "vertical-rl" #:frame "proportional")
-           (list (cons 'transforms '("rotate-clockwise")) (cons 'constructs '(1)))))
+           (list (cons 'transforms '("identity")) (cons 'constructs '(1)))))
 
 (define collapsed-edges : (Listof fixture)
   (list

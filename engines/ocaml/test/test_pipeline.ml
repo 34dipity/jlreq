@@ -1334,9 +1334,10 @@ let annotation_orientation_domain () : unit =
               (pieces None) in
           let line = annotated_pieces mode style kind [p "日"] reading in
           let expected = match mode, frame with
+            | Model.Vertical_rl, _ when kind = "script" -> "rotate-clockwise"
             | Model.Vertical_rl, Model.Proportional -> "rotate-clockwise"
             | Model.Horizontal_tb, _ | Model.Vertical_rl, (Model.Full_em | Model.Half_em) -> "identity" in
-          Check.equal_string "every shaped annotation follows its effective frame and parent mode"
+          Check.equal_string "a vertical script turns with its base"
             ~expected ~actual:(Layout.transform_name (List.hd line.Layout.attachments).Layout.attachment_transform);
           let overridden = shaped_pieces { Model.inline = 500; block = 500 } Model.Full_em
               (pieces (Some frame)) in
@@ -1367,7 +1368,8 @@ let annotation_native_geometry () : unit =
       let line = annotated_pieces Model.Vertical_rl
           (Style.build ["ruby.jukugo_layout", "phonetic"]) kind [p "日"] reading in
       Check.equal_string "mixed-frame annotations resolve every individual orientation"
-        ~expected:"rotate-clockwise identity identity"
+        ~expected:(if kind = "script" then "rotate-clockwise rotate-clockwise rotate-clockwise"
+                   else "rotate-clockwise identity identity")
         ~actual:(String.concat " " (List.map (fun attachment ->
           Layout.transform_name attachment.Layout.attachment_transform) line.Layout.attachments));
       Check.equal_string "mixed-size annotations preserve every supplied size and source range"
@@ -1380,8 +1382,8 @@ let annotation_native_geometry () : unit =
           ~extra_constructs:[{ Construct.range = (0, 2); kind = Construct.Tate_chu_yoko }]
           Model.Vertical_rl (Style.default ()) kind [p ~advance:500 "1"; p ~advance:500 "2"]
           (shaped_pieces { Model.inline = 500; block = 500 } Model.Proportional [p ~advance:500 "a"]) in
-      Check.equal_string "annotation orientation uses the parent mode over tate-chu-yoko bases"
-        ~expected:"rotate-clockwise"
+      Check.equal_string "a script on a horizontal base stays upright"
+        ~expected:(if kind = "script" then "identity" else "rotate-clockwise")
         ~actual:(Layout.transform_name (List.hd line.Layout.attachments).Layout.attachment_transform);
       Check.equal_bool "tate-chu-yoko does not replace the annotation's parent writing mode"
         ~expected:true ~actual:((List.hd line.Layout.attachments).Layout.attachment_writing_mode = Model.Vertical_rl))

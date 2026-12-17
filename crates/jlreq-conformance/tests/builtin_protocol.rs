@@ -1151,7 +1151,7 @@ fn wire_document_migrates_every_legacy_paragraph_including_refusals() {
             &migrated_response(&case["expected"]),
         ));
     }
-    assert_eq!(expected.len(), 192);
+    assert_eq!(expected.len(), 194);
     let output =
         document_exchange("paragraph-migration", input.as_bytes()).expect("document cases");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
@@ -2724,7 +2724,7 @@ fn wire_document_checks_legacy_suite_metadata_without_copying_the_answer() {
         });
         replies.extend_from_slice(format!("{answer}\n").as_bytes());
     }
-    assert_eq!(suite.lines().count(), 192);
+    assert_eq!(suite.lines().count(), 194);
     let output = document_exchange("legacy-records", suite.as_bytes()).expect("complete suite");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
     assert!(output.stderr.is_empty());
@@ -3550,7 +3550,7 @@ fn check_paragraph_limit(text: &Value, code: &str, end: usize) -> io::Result<()>
     let [mut single, _] = paragraph_inputs(text)?;
     *single
         .pointer_mut("/request/line_extent")
-        .ok_or_else(|| io::Error::other("missing line measure"))? = json!(8192);
+        .ok_or_else(|| io::Error::other("missing line measure"))? = json!(8194);
     let blocks = json!([one_cell("before"), measured_block("p", text)]);
     let body = json!({"writing_mode":"horizontal-tb","line_extent":8192,"blocks":blocks});
     let flow = document_message("p", "request", &body);
