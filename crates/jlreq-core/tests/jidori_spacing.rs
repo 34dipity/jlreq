@@ -61,14 +61,7 @@ impl Run<'_> {
         )
     }
 
-    fn expected(&self) -> Option<Outcome> {
-        if self.cells == 0 {
-            return Some(Outcome::Invalid(
-                InputErrorCode::InvalidJidoriCells,
-                Some(0..self.text.len()),
-            ));
-        }
-        let extent = self.extent()?;
+    fn advances(&self, extent: i32) -> Option<Vec<i32>> {
         let mut advances = self
             .text
             .chars()
@@ -103,6 +96,18 @@ impl Run<'_> {
             *value = value.checked_add(amount)?;
             room = room.checked_sub(share)?;
         }
+        Some(advances)
+    }
+
+    fn expected(&self) -> Option<Outcome> {
+        if self.cells == 0 {
+            return Some(Outcome::Invalid(
+                InputErrorCode::InvalidJidoriCells,
+                Some(0..self.text.len()),
+            ));
+        }
+        let extent = self.extent()?;
+        let advances = self.advances(extent)?;
         let mut inline = 0_i32;
         let mut placements = Vec::new();
         for ((start, character), advance) in self.text.char_indices().zip(advances) {
@@ -177,6 +182,7 @@ impl Run<'_> {
             warnings,
         })
     }
+
     fn index(&self) -> Option<usize> {
         let base = self.text.chars().next()?;
         let class = match base {

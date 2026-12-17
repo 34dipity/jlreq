@@ -115,5 +115,15 @@ A second stop can lie 1 to 3 units farther on.
 Both writing modes meet each line width from 13 to 15 units.
 The [break before the tab](../decisions/tab-line-correspondence.md) lets the field start again at the first stop when the line runs out of stops or a break reduces the overrun.
 
+For [section 3.7.3](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#jidori_processing), one to seven copies of `甲`, `A`, `0`, or `…` form a jidori run.
+Each interior character can also be a word space or an ideographic space.
+The [English reading](../decisions/jidori-inserted-space-locale-split.md) opens both sides of each space.
+With an em of 8 units, five cells give `甲　甲` advances of 16, 16, and 8.
+Opening only the first boundary would give 24, 8, and 8.
+A [solid run](../decisions/jidori-room-and-solid-boundaries.md) leaves any surplus after its last character.
+Both writing modes and both values of `adjustment.remainder` meet em sizes 4 to 12 and cell counts 0 to 8, 65,534, and 65,535.
+The line width differs by at most one unit from the greater of the natural and declared lengths.
+The checks cover refusals, source ranges, positions, advances, and overruns.
+
 The [Rust operation index](public-operations.tsv) links each public name and member to a contract test.
 Run `just api` to check the links and `just ci` to run the tests.
