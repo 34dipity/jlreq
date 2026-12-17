@@ -4985,6 +4985,30 @@ mod tests {
         ),
     ];
 
+    const CORE_WORK_CHANGES: &[(&str, &str)] = &[
+        (
+            "| work > 8000000 = exhausted",
+            "| work >= 8000000 = exhausted",
+        ),
+        ("work + work > 8000000", "work + work >= 8000000"),
+        (
+            "\\limit -> lastCount first < limit",
+            "\\limit -> lastCount first <= limit",
+        ),
+        (
+            "paragraphSearchWork req atoms (map candidateOffset candidates)",
+            "paragraphSearchWork req atoms (map candidateOffset (drop 2 candidates))",
+        ),
+        (
+            "slice atoms s e) s e False))",
+            "slice atoms s e) s e True))",
+        ),
+        (
+            "\"compose.transition-limit\" (Range 0 end)",
+            "\"compose.transition-limit\" (Range end end)",
+        ),
+    ];
+
     const REGULAR_WORK_CHANGES: &[(&str, &str)] = &[
         (
             "regularUsed (foldl' (chargeRegular width (requestLineExtent req) declared permitted) regularStart atoms)",
@@ -5153,32 +5177,7 @@ mod tests {
                 ),
             ],
         );
-        verify(
-            "Core",
-            &[
-                (
-                    "| work > 8000000 = exhausted",
-                    "| work >= 8000000 = exhausted",
-                ),
-                ("work + work > 8000000", "work + work >= 8000000"),
-                (
-                    "\\limit -> lastCount first < limit",
-                    "\\limit -> lastCount first <= limit",
-                ),
-                (
-                    "paragraphSearchWork req atoms (map candidateOffset candidates)",
-                    "paragraphSearchWork req atoms (map candidateOffset (drop 2 candidates))",
-                ),
-                (
-                    "slice atoms s e) s e False))",
-                    "slice atoms s e) s e True))",
-                ),
-                (
-                    "\"compose.transition-limit\" (Range 0 end)",
-                    "\"compose.transition-limit\" (Range end end)",
-                ),
-            ],
-        );
+        verify("Core", CORE_WORK_CHANGES);
         verify("Normalize", CLUSTER_WORK_CHANGES);
         verify("Normalize", REGULAR_WORK_CHANGES);
     }
