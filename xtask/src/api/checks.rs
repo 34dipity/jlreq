@@ -52,6 +52,23 @@ fn identifiers(tokens: TokenStream, names: &mut Names) {
     }
 }
 
+impl Body {
+    fn operands(&mut self, invocation: &syn::Macro, operands: usize) {
+        let Ok(expressions) = invocation.parse_body_with(
+            syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated,
+        ) else {
+            return;
+        };
+        let mut checked = Self::default();
+        for expression in expressions.iter().take(operands) {
+            checked.visit_expr(expression);
+        }
+        self.observations.extend(checked.names.iter().cloned());
+        self.names.extend(checked.names);
+        self.calls.extend(checked.calls);
+    }
+}
+
 impl Visit<'_> for Body {
     fn visit_item(&mut self, _: &syn::Item) {}
 
@@ -132,34 +149,16 @@ impl Visit<'_> for Body {
         let Some(name) = invocation.path.segments.last() else {
             return;
         };
-        let mut names = Names::new();
         let kind = name.ident.to_string();
-        if matches!(
-            kind.as_str(),
-            "stringify" | "format_args" | "format" | "println" | "eprintln"
-        ) {
-            return;
+        match kind.as_str() {
+            "stringify" | "format_args" | "format" | "println" | "eprintln" => return,
+            "assert" | "check" | "ensure" => return self.operands(invocation, 1),
+            "assert_eq" | "assert_ne" | "check_eq" | "ensure_eq" | "ensure_ne" => {
+                return self.operands(invocation, 2);
+            },
+            _ => {},
         }
-        let operands = match kind.as_str() {
-            "assert" | "check" | "ensure" => 1,
-            "assert_eq" | "assert_ne" | "check_eq" | "ensure_eq" | "ensure_ne" => 2,
-            _ => 0,
-        };
-        if operands > 0 {
-            let Ok(expressions) = invocation.parse_body_with(
-                syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated,
-            ) else {
-                return;
-            };
-            let mut checked = Self::default();
-            for expression in expressions.iter().take(operands) {
-                checked.visit_expr(expression);
-            }
-            self.observations.extend(checked.names.iter().cloned());
-            self.names.extend(checked.names);
-            self.calls.extend(checked.calls);
-            return;
-        }
+        let mut names = Names::new();
         identifiers(invocation.tokens.clone(), &mut names);
         self.calls.extend(names.iter().cloned());
         self.names.extend(names);
