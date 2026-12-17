@@ -102,6 +102,29 @@ impl Body {
     }
 }
 
+fn constant(expr: &syn::Expr, value: bool) -> bool {
+    match expr {
+        syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Bool(literal),
+            ..
+        }) => literal.value == value,
+        syn::Expr::Paren(paren) => constant(&paren.expr, value),
+        syn::Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Not(_)) => {
+            constant(&unary.expr, !value)
+        },
+        syn::Expr::Binary(binary) => match (&binary.op, value) {
+            (syn::BinOp::And(_), true) | (syn::BinOp::Or(_), false) => {
+                constant(&binary.left, value) && constant(&binary.right, value)
+            },
+            (syn::BinOp::And(_), false) | (syn::BinOp::Or(_), true) => {
+                constant(&binary.left, value) || constant(&binary.right, value)
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 impl Visit<'_> for Body {
     fn visit_item(&mut self, _: &syn::Item) {}
 
@@ -156,6 +179,17 @@ impl Visit<'_> for Body {
     fn visit_stmt_macro(&mut self, statement: &syn::StmtMacro) {
         if test_build(&statement.attrs) {
             self.visit_macro(&statement.mac);
+        }
+    }
+
+    fn visit_expr_binary(&mut self, expr: &syn::ExprBinary) {
+        let value = match expr.op {
+            syn::BinOp::And(_) => false,
+            syn::BinOp::Or(_) => true,
+            _ => return visit::visit_expr_binary(self, expr),
+        };
+        if !(constant(&expr.left, value) || constant(&expr.right, value)) {
+            visit::visit_expr_binary(self, expr);
         }
     }
 
