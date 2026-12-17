@@ -22,15 +22,16 @@ struct Rank {
 }
 
 /// A ternary digit at each seam joins characters, breaks a line, or breaks a column.
-fn candidate(mut choices: usize, count: usize, forced: Option<usize>) -> Option<Cuts> {
+fn candidate(mut choices: usize, count: usize, mut forced: usize) -> Option<Cuts> {
     let mut cuts = Vec::new();
     let mut col = 0_usize;
     for end in 1..count {
         let split = choices.checked_rem(3)?;
         choices = choices.checked_div(3)?;
-        if forced == Some(end) && split == 0 {
+        if forced & 1 != 0 && split == 0 {
             return None;
         }
+        forced >>= 1;
         if split > 0 {
             cuts.push((end, Reverse(col)));
         }
@@ -50,7 +51,7 @@ fn penalty(slot: usize, head: usize, tail: usize) -> Option<usize> {
         .checked_add(charges.checked_mul(1_000_000_000)?)
 }
 
-fn score(choices: usize, count: usize, cells: [usize; 3], forced: Option<usize>) -> Option<Rank> {
+fn score(choices: usize, count: usize, cells: [usize; 3], forced: usize) -> Option<Rank> {
     let cuts = candidate(choices, count, forced)?;
     let mut overrun = 0_usize;
     let mut charge = 0_usize;
@@ -127,19 +128,17 @@ fn every_short_page_prefers_the_minimal_score_then_the_earliest_cuts() {
                     assert!(missing.insert((vertical, offsets)));
                 }
             }
-            for forced in [None, Some(2).filter(|n| *n < count)] {
-                let seams = count.checked_sub(1).expect("nonempty");
-                let n = 3_usize
-                    .checked_pow(u32::try_from(seams).expect("short"))
-                    .expect("bounded");
+            let seams = u32::try_from(count.checked_sub(1).expect("nonempty")).expect("short");
+            for forced in 0..2_usize.checked_pow(seams).expect("bounded") {
+                let n = 3_usize.checked_pow(seams).expect("bounded");
                 let oracle = (0..n)
                     .filter_map(|code| score(code, count, cells, forced))
                     .min()
                     .expect("a legal path");
                 for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-                    let breaks = (1..count).map(|i| {
+                    let breaks = (1..count).enumerate().map(|(bit, i)| {
                         let at = i.checked_mul(3).expect("short");
-                        if forced == Some(i) {
+                        if forced & (1 << bit) != 0 {
                             Break::mandatory(at)
                         } else {
                             Break::allowed(at)
