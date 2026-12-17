@@ -765,6 +765,31 @@ fn collector_trace_body(paragraph: &Paragraph) -> Result<RubyTraceBody, NestedFi
     })
 }
 
+fn collector_plan(
+    paragraph: &Paragraph,
+    style: &Style,
+    body: &RubyTraceBody,
+    limit: usize,
+) -> Result<crate::pipeline::placement::PlannedRubyAttachments, crate::ComposeError> {
+    crate::pipeline::placement::plan_ruby_attachments(
+        &crate::pipeline::placement::RubyAttachmentsInput {
+            paragraph,
+            style,
+            context: body.context,
+            line: crate::pipeline::placement::RubyLineView {
+                source_range: body.line.range.clone(),
+                clusters: &body.line.clusters,
+                exact_inline: &body.positions,
+            },
+        },
+        &crate::pipeline::placement::RubyTraceBudget {
+            categories: crate::trace::Categories::RUBY,
+            max_events: limit,
+        },
+        None,
+    )
+}
+
 fn collector_trace_matches_legacy(
     paragraph: &Paragraph,
     body: &RubyTraceBody,
@@ -774,23 +799,7 @@ fn collector_trace_matches_legacy(
 
     let style = Style::default();
     let categories = Categories::RUBY.with(Categories::ORNAMENT);
-    let planned = crate::pipeline::placement::plan_ruby_attachments(
-        &crate::pipeline::placement::RubyAttachmentsInput {
-            paragraph,
-            style: &style,
-            context: body.context,
-            line: crate::pipeline::placement::RubyLineView {
-                source_range: body.line.range.clone(),
-                clusters: &body.line.clusters,
-                exact_inline: &body.positions,
-            },
-        },
-        &crate::pipeline::placement::RubyTraceBudget {
-            categories: Categories::RUBY,
-            max_events: limit,
-        },
-        None,
-    )?;
+    let planned = collector_plan(paragraph, &style, body, limit)?;
     let mut legacy_line = body.line.clone();
     let mut saved_line = body.line.clone();
     let mut legacy_trace = Trace::with_categories(categories);
@@ -833,9 +842,6 @@ fn collector_trace_matches_legacy(
 
 #[test]
 fn checked_ruby_routes_agree_and_propagate_errors() -> Result<(), NestedFixtureError> {
-    use crate::pipeline::placement::{
-        RubyAttachmentsInput, RubyLineView, RubyTraceBudget, plan_ruby_attachments,
-    };
     use crate::pipeline::ruby::visit_ruby_spans_overlapping;
     use crate::style::JukugoRubyLayout;
     for (kind, reading, split) in [
@@ -851,7 +857,7 @@ fn checked_ruby_routes_agree_and_propagate_errors() -> Result<(), NestedFixtureE
         let paragraph = Paragraph::builder(text("日本")?, crate::InlineExtent::from_units(10_000))
             .constructs([Construct::ruby(annotation)])
             .build()?;
-        let body = collector_trace_body(&paragraph)?;
+        let mut body = collector_trace_body(&paragraph)?;
         collector_trace_matches_legacy(&paragraph, &body, 8)?;
         let mut seen = Vec::new();
         let outcome = visit_ruby_spans_overlapping(
@@ -875,32 +881,17 @@ fn checked_ruby_routes_agree_and_propagate_errors() -> Result<(), NestedFixtureE
             let phonetic = Style::builder()
                 .jukugo_ruby_layout(JukugoRubyLayout::Phonetic)
                 .build()?;
-            let result = plan_ruby_attachments(
-                &RubyAttachmentsInput {
-                    paragraph: &paragraph,
-                    style: &phonetic,
-                    context: LineContext {
-                        end: 1,
-                        ..body.context
-                    },
-                    line: RubyLineView {
-                        source_range: body.line.range.clone(),
-                        clusters: &body.line.clusters,
-                        exact_inline: &body.positions,
-                    },
-                },
-                &RubyTraceBudget {
-                    categories: crate::trace::Categories::RUBY,
-                    max_events: 8,
-                },
-                None,
-            );
-            match result {
+            body.context.end = 1;
+            match collector_plan(&paragraph, &phonetic, &body, 8) {
                 Err(error) => matching(
                     &error,
                     &crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid),
                 )?,
-                Ok(_) => return Err(NestedFixtureError::Missing("missing second base refusal")),
+                Ok(_) => {
+                    return Err(NestedFixtureError::Missing(
+                        "refusal for a base outside the line",
+                    ));
+                },
             }
         }
     }
