@@ -220,6 +220,11 @@ impl<'a> Binding<'a> {
         })
     }
 
+    fn observation(&self) -> Option<(&'a str, &'a Json)> {
+        let (path, _) = self.observe.split_once('=')?;
+        Some((path, matches(self.case.expected()?.1, self.observe)?))
+    }
+
     fn applies(&self, domains: &Domains) -> bool {
         domains
             .passages
@@ -283,23 +288,24 @@ impl<'a> Binding<'a> {
 }
 
 impl Reading<'_> {
-    fn check_boundary(&self, binding: &Binding<'_>, problems: &mut Vec<String>) -> Option<()> {
+    fn delta(&self, input: &Json) -> Option<i64> {
+        let offset = self
+            .measure
+            .checked_sub(input.get("line_extent")?.as_integer()?)?;
+        (-1..=1).contains(&offset).then_some(offset)
+    }
+
+    fn expected<'a>(&self, binding: &Binding<'a>) -> Option<(&'a str, Json)> {
         let Self {
             rule,
-            case,
             mode,
             measure,
-            path,
-            ref value,
+            ..
         } = *self;
         let input = binding.case.supplied()?;
-        let (column, _) = binding.observe.split_once('=')?;
-        let original = matches(binding.case.expected()?.1, binding.observe)?;
-        let delta = measure.checked_sub(input.get("line_extent")?.as_integer()?)?;
-        if !(-1..=1).contains(&delta) {
-            return None;
-        }
-        let em = input.get("size")?.get("inline")?.as_integer()?;
+        let (column, original) = binding.observation()?;
+        let delta = self.delta(input)?;
+        let em = field(input, "size/inline")?.as_integer()?;
         let vertical = mode == "vertical-rl";
         let mut required = column;
         let expected = match rule {
@@ -321,16 +327,35 @@ impl Reading<'_> {
             "3.3.4" | "3.4.1" | "3.7.2" if vertical => {
                 Json::Integer(original.as_integer()?.checked_neg()?)
             },
+            _ => self.at_width(original, em, delta)?,
+        };
+        Some((required, expected))
+    }
+
+    fn at_width(&self, original: &Json, em: i64, delta: i64) -> Option<Json> {
+        Some(match self.rule {
             "B.2#2" | "B.2#4" | "B.2#6" if delta < 0 => {
                 Json::Integer(original.as_integer()?.checked_sub(em.checked_div(2)?)?)
             },
             "3.1.4" | "D.2#1" => Json::Integer(original.as_integer()?.checked_add(delta.max(0))?),
-            "E.2#12" if !vertical => Json::Integer(em.checked_mul(2)?),
+            "E.2#12" if self.mode == "horizontal-tb" => Json::Integer(em.checked_mul(2)?),
             "3.5.3" | "3.8.4" | "B.2#14" | "B.2#15" | "B.2#16" | "D.2#3" | "E" | "E.2#1"
             | "E.2#2" | "E.2#3" | "E.2#4" | "E.2#5" | "E.2#6" | "E.2#7" | "E.2#10" | "E.2#11"
             | "E.2#12" => Json::Integer(original.as_integer()?.checked_add(delta)?),
             _ => original.clone(),
-        };
+        })
+    }
+
+    fn check_boundary(&self, binding: &Binding<'_>, problems: &mut Vec<String>) -> Option<()> {
+        let Self {
+            rule,
+            case,
+            mode,
+            measure,
+            path,
+            ref value,
+        } = *self;
+        let (required, expected) = self.expected(binding)?;
         if path.strip_prefix('/') != Some(required) || value != &expected {
             problems.push(format!(
                 "{rule} {case} at {mode} width {measure}, expected /{required}={expected:?}, got {path}={value:?} (just conform-exhaustive '{rule}')"

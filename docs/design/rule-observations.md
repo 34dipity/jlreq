@@ -42,6 +42,12 @@ The [measurements](../../crates/jlreq-conformance/tests/products/measurements.ts
 A response may name a different field when the input changes which line or refusal exists.
 The published cases also check all other fields in the original response.
 
+`just conform` checks each of the 606 fields and values from the stated case and its rule.
+For example, a line one unit shorter moves an end-aligned pair one unit toward the start.
+In the warichu case in section 3.4.1, a narrower line forces a break at byte 3.
+The first line then has no fourth character, so the check reads the break offset.
+`just conform-documents` compares the complete replies for all six pairs of engines and checks each selected value independently.
+
 A missing paragraph setting means the default in `Paragraph::builder`.
 For example, omitting `writing_mode` gives the same request as stating `horizontal-tb`.
 Reordering object fields leaves the request unchanged.
