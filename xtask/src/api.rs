@@ -2816,6 +2816,55 @@ mod tests {
     }
 
     #[test]
+    fn aliases_and_core_exports_carry_the_operations_of_their_target() -> std::io::Result<()> {
+        let fixture = redirected_fixture("api-aliases", true)?;
+        let root = fixture.path();
+        crate::write::file(
+            &root.join("crates/jlreq-core/src/lib.rs"),
+            b"pub enum Choice { Start, End }\n",
+        )?;
+        crate::write::file(
+            &root.join("crates/jlreq/Cargo.toml"),
+            b"[package]\nname='jlreq'\nversion='0.1.0'\nedition='2024'\n[lib]\npath='src/actual.rs'\n[dependencies]\njlreq-core={path='../jlreq-core'}\n",
+        )?;
+        crate::write::file(
+            &root.join("crates/jlreq/src/actual.rs"),
+            b"mod detail;\npub use jlreq_core::{Choice};\npub type Existing = detail::Value;\n",
+        )?;
+        crate::write::file(
+            &root.join("crates/jlreq/src/detail.rs"),
+            b"pub struct Value; impl Value { pub fn get(self) -> u8 { 1 } }\n",
+        )?;
+        crate::write::file(
+            &root.join("docs/public-api.toml"),
+            b"[[module]]\npath = \"jlreq\"\nitems = [\"Existing\", \"Choice\"]\n",
+        )?;
+        let checked = crate::process::cargo(
+            root,
+            &["check", "--workspace", "--offline"].map(std::ffi::OsStr::new),
+            &[],
+        )?;
+        if !checked.succeeded() {
+            return Err(std::io::Error::other(checked.stderr_text()?.to_owned()));
+        }
+        let mut sources = super::source::Sources::read(root)?;
+        let mut violations = Vec::new();
+        super::check_zero_one_zero_allowlist(root, &mut sources, &mut violations)?;
+        for member in [
+            "jlreq::Existing::get",
+            "jlreq::Choice::Start",
+            "jlreq::Choice::End",
+        ] {
+            if !violations.iter().any(|problem| problem.contains(member)) {
+                return Err(std::io::Error::other(format!(
+                    "missing {member}: {violations:?}"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn cargo_library_entrypoint_cannot_leave_a_passing_decoy() -> std::io::Result<()> {
         check_redirected_fixture("api-root-decoy", true)
     }
