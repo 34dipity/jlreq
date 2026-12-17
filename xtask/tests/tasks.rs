@@ -459,6 +459,11 @@ fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestEr
             "cargo nextest run --profile ci --workspace --all-features",
         ),
         ("deny", "cargo run --quiet -p xtask -- deny"),
+        ("conform", "cargo run --quiet -p xtask -- conform --check"),
+        (
+            "conform",
+            "cargo run --quiet -p jlreq-conformance -- run {{ sample_engine }} crates/jlreq-conformance/suite.ndjson",
+        ),
         (
             "haskell-test",
             "target/haskell/jlreq-haskell-tests {{ haskell_engine }}",
