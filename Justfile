@@ -421,6 +421,10 @@ conform-tables:
 conform-sentences:
     cargo nextest run --release --no-tests=fail -p jlreq-core --test sentence_spacing -- --ignored --exact all_sentence_boundaries
 
+# Check the first unused stop and the anchor of each field.
+conform-tabs:
+    cargo nextest run --release --no-tests=fail -p jlreq-core --test tab_fields -- --ignored --exact all_tab_fields
+
 # Compare each document fixture across all six pairs of built engines.
 conform-documents:
     JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo test --quiet -p jlreq-conformance --test builtin_protocol wire_document_
