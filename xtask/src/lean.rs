@@ -2001,6 +2001,19 @@ mod tests {
     }
 
     #[test]
+    fn search_requires_a_byte_partition_for_every_recovered_path() {
+        let root = workspace_root().expect("workspace");
+        let tree = Tree::load(&root).expect("tracked sources");
+        let mut errors = Vec::new();
+        let mut catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        let search = super::Projection::Search;
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(search.finding(&tree, &catalogue).is_none());
+        catalogue.retain(|entry| entry.name != "Jlreq.Search.backtrack_partition");
+        assert!(search.finding(&tree, &catalogue).is_some());
+    }
+
+    #[test]
     fn search_rejects_reversed_ties_unsafe_pruning_and_widow_replacement() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

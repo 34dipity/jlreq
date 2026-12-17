@@ -345,6 +345,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Search.backtrack_partition"
+module = "Jlreq.Search"
+statement = "(prev : Nat → Option Nat) (last : Nat) (breaks widths : List Nat) (found : backtrack prev (last + 1) = some breaks) (count : widths.length = last) : ((Partition.lines breaks).map (Partition.byteRange widths)).flatMap Partition.span = List.range widths.sum"
+type = "(prev : Nat → Option Nat) (last : Nat) (breaks widths : List Nat) (found : backtrack prev (last + 1) = some breaks) (count : widths.length = last) : ((Partition.lines breaks).map (Partition.byteRange widths)).flatMap Partition.span = List.range widths.sum"
+model = "Jlreq.Search.backtrack"
+spec = "docs/design/invariants.md#what-it-checks"
+witness = "Jlreq.Search.backtrack_partition_witness"
+rust = "backtrack"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Search.tie"
 module = "Jlreq.Search"
 statement = "(overrun rest a b : Nat) : precedes (overrun, rest, a) (overrun, rest, b) = true ↔ a < b"
