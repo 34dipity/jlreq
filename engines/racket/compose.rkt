@@ -1203,7 +1203,7 @@
                   (< offset (sub1 count))
                   (> (vector-ref raw-advances offset) 0)))
      (define em (item-em (vector-ref items (+ first offset))))
-     (opening 'advance offset (max 0 (- (vector-ref raw-advances offset) (word-space-floor em))) 1 #f em))
+     (opening 'advance offset (max 0 (- (vector-ref raw-advances offset) (word-space-floor em))) 1 #f 1))
    (append*
     (for/list : (Listof (Listof opening))
       ([index : Positive-Integer (in-range 1 (add1 count))]

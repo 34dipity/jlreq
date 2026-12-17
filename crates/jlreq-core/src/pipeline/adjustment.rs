@@ -1188,12 +1188,7 @@ pub(super) fn append_word_space_reduction_site(
         sites,
         ReductionSite {
             boundary,
-            weight: segment_units(
-                cluster
-                    .size_override()
-                    .unwrap_or_else(|| paragraph.text.size())
-                    .inline(),
-            ),
+            weight: 1,
             capacity,
             stage: 1,
             discrete: false,

@@ -1161,7 +1161,7 @@ let reduction_sites (paragraph : Paragraph.t) (style : Style.t) ~(line_start : i
         let minimum = Model.quarter_inline_size paragraph.Paragraph.text cluster in
         let capacity = max 0 (Num.i32_sub (cluster_body_advance paragraph ordinal) minimum) in
         push_site sites ~boundary:(ordinal - line_start)
-          ~weight:(size_of paragraph cluster).inline ~capacity ~stage:1 ~discrete:false
+          ~weight:1 ~capacity ~stage:1 ~discrete:false
       end;
       append_table_reduction_sites paragraph style ordinal (ordinal - line_start) sites
     end

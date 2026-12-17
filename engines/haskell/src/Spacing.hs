@@ -176,7 +176,7 @@ reduceGaps st excess original = snd (foldl stage (excess,replicate (length gaps)
       where
         caps = [sum [cap | (order,cap,_) <- gapReductions g, order == n] | g <- gaps]
         discrete = [any (\(order,_,d) -> order == n && d) (gapReductions g) | g <- gaps]
-        taken = if or discrete then caps else distribute trailing left (zip (map gapWeight gaps) caps)
+        taken = if or discrete then caps else distribute trailing left (zip (map (if n == 1 then const 1 else gapWeight) gaps) caps)
     trailing = setting st "adjustment.remainder" == "trailing"
 
 expandGaps :: Style -> Unit -> [Gap] -> [Unit]
