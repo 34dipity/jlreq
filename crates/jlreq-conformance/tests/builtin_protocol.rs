@@ -7283,7 +7283,7 @@ fn runner_returns_one_when_an_engine_differs() {
         "{diagnostic}"
     );
     assert!(
-        utf8(&output.stderr).contains("1 conformance case(s) differed"),
+        diagnostic.contains("1 conformance case(s) differed"),
         "stderr reports the mismatch count"
     );
 }

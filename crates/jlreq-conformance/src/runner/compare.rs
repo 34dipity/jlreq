@@ -217,9 +217,8 @@ mod tests {
 
     #[test]
     fn a_shared_prefix_is_not_the_location_of_a_difference() {
-        let expected = json!({"diagnostics": [], "lines": [{"inline_extent": 3999}]});
-        let actual = json!({"diagnostics": [], "lines": [{"inline_extent": 4000}]});
-        let difference = first_difference(&expected, &actual);
+        let answer = |width: i32| json!({"diagnostics": [], "lines": [{"inline_extent": width}]});
+        let difference = first_difference(&answer(3999), &answer(4000));
         assert_eq!(difference.path, r#"$["lines"][0]["inline_extent"]"#);
         assert_eq!(difference.expected, "3999");
         assert_eq!(difference.actual, "4000");
