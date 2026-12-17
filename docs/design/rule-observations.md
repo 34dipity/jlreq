@@ -52,6 +52,9 @@ Each number gives the exclusive end after stripping tags and collapsing whitespa
 A change to the snapshot requires a fresh review of the spans.
 
 The [rule domains](rule-domains.tsv) name the source line, input condition, observable field, and a competing value for each testable rule.
+Each rule requires a particular request field and group of tests.
+For example, the condition for section 3.1.2 names the source with its punctuation.
+Checking the size alone would also admit a line without punctuation.
 The [measurements](../../crates/jlreq-conformance/tests/products/measurements.tsv) give both writing modes at the stated measure and one unit on either side.
 A response may name a different field when the input changes which line or refusal exists.
 The published cases also check all other fields in the original response.

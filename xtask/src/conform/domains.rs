@@ -34,31 +34,105 @@ pub(super) enum Product {
 }
 
 impl Product {
-    fn required(rule: &str) -> Option<Self> {
-        let product = match rule {
-            "3.1.2" | "3.1.3" | "3.1.4" | "3.1.5" | "3.2.2" | "3.2.6" | "B" | "B.2#2" | "B.2#3"
-            | "B.2#4" | "B.2#5" | "B.2#6" | "B.2#12" | "B.2#13" | "B.2#17" => Self::Spacing,
-            "3.1.6" | "C.2#4" => Self::Sentence,
-            "3.1.7" | "3.1.8" | "3.1.10" | "C" | "C.2#1" | "C.2#2" | "C.2#3" | "C.2#5"
-            | "C.2#6" | "C.2#7" | "C.2#9" | "C.2#10" | "C.2#11" | "C.2#12" | "C.2#13" | "C.3" => {
-                Self::Breaks
+    fn requirement(rule: &str) -> Option<(Self, &'static str)> {
+        Some(match rule {
+            "3.1.2" | "3.1.4" | "3.2.6" => (Self::Spacing, "source"),
+            "3.1.3" => (Self::Spacing, "clusters/0/role"),
+            "3.1.5" => (Self::Spacing, "style/spacing.line_head_opening_bracket"),
+            "3.1.6" => (Self::Sentence, "line_extent"),
+            "3.1.7" | "3.1.10" => (Self::Breaks, "breaks/0/offset"),
+            "3.1.8" => (Self::Breaks, "clusters/1/role"),
+            "3.1.9" => (Self::Adjustment, "line_extent"),
+            "3.1.11" => (Self::Ruby, "alignment"),
+            "3.1.12" => (Self::Adjustment, "style/adjustment.reduction_table"),
+            "3.2.2" => (Self::Spacing, "frame"),
+            "3.2.3" => (Self::Orientation, "writing_mode"),
+            "3.2.4" => (Self::Orientation, "source"),
+            "3.2.5" => (Self::Orientation, "constructs/0/kind"),
+            "3.3.1" | "3.3.7" => (Self::Ruby, "constructs/0/ruby_kind"),
+            "3.3.4" => (Self::Ruby, "writing_mode"),
+            "3.3.5" => (Self::Ruby, "style/ruby.alignment"),
+            "3.3.6" => (Self::Ruby, "style/ruby.group_distribution"),
+            "3.3.8" => (Self::Ruby, "source"),
+            "3.3.9" => (Self::Ruby, "constructs/0/mark"),
+            "3.4.1" | "3.7.2" => (Self::Constructs, "constructs/0/kind"),
+            "3.4.2" => (Self::Constructs, "style/kinsoku.level"),
+            "3.4.3" => (Self::Constructs, "line_extent"),
+            "3.5.1" | "3.5.2" => (Self::Paragraph, "first_line_indent"),
+            "3.5.3" => (Self::Paragraph, "alignment"),
+            "3.5.4" => (Self::Search, "widow_minimum_clusters"),
+            "3.6.1" | "3.6.3" => (Self::Tab, "tab_stops/0/position"),
+            "3.6.2" => (Self::Tab, "tab_stops/0/character"),
+            "3.7.1" => (Self::Ruby, "constructs/0/kind"),
+            "3.7.3" => (Self::Paragraph, "constructs/0/cells"),
+            "3.7.4" => (Self::Constructs, "clusters/2/role"),
+            "3.8.1" => (Self::Search, "line_extent"),
+            "3.8.2" => (Self::Search, "style/adjustment.preference"),
+            "3.8.3" => (Self::Adjustment, "clusters/3/size/inline"),
+            "3.8.4" => (Self::Expansion, "alignment"),
+            "3.9.1" => (
+                Self::Classification,
+                "style/classification.unlisted_code_point",
+            ),
+            "3.9.2" => (
+                Self::Classification,
+                "style/classification.ambiguous_context",
+            ),
+            _ => return Self::appendix(rule),
+        })
+    }
+
+    fn appendix(rule: &str) -> Option<(Self, &'static str)> {
+        Some(match rule {
+            "B.2#3" => (Self::Spacing, "source"),
+            "B.2#12" => (Self::Spacing, "clusters/0/role"),
+            "B.2#17" => (Self::Spacing, "style/spacing.line_head_opening_bracket"),
+            "C" | "C.2#12" => (Self::Breaks, "breaks/0/offset"),
+            "D.2#5" => (Self::Adjustment, "line_extent"),
+            "D" | "D.1" | "D.2#1" | "D.2#2" => {
+                (Self::Adjustment, "style/adjustment.reduction_table")
             },
-            "3.1.9" | "3.1.12" | "3.8.3" | "D" | "D.1" | "D.2#1" | "D.2#2" | "D.2#3" | "D.2#4"
-            | "D.2#5" => Self::Adjustment,
-            "3.1.11" | "3.3.1" | "3.3.4" | "3.3.5" | "3.3.6" | "3.3.7" | "3.3.8" | "3.3.9"
-            | "3.7.1" | "B.2#1" | "B.2#7" | "B.2#8" | "B.2#9" | "B.2#10" | "B.2#11" | "C.2#8"
-            | "F" | "F.1" | "F.2" | "F.3" | "F.4" => Self::Ruby,
-            "3.2.3" | "3.2.4" | "3.2.5" => Self::Orientation,
-            "3.4.1" | "3.4.2" | "3.4.3" | "3.7.2" | "3.7.4" => Self::Constructs,
-            "3.5.1" | "3.5.2" | "3.5.3" | "3.7.3" => Self::Paragraph,
-            "3.5.4" | "3.8.1" | "3.8.2" => Self::Search,
-            "3.6.1" | "3.6.2" | "3.6.3" => Self::Tab,
-            "3.8.4" | "E" | "E.2#1" | "E.2#2" | "E.2#3" | "E.2#4" | "E.2#5" | "E.2#6" | "E.2#7"
-            | "E.2#8" | "E.2#9" | "E.2#10" | "E.2#11" | "E.2#12" => Self::Expansion,
-            "3.9.1" | "3.9.2" | "B.2#14" | "B.2#15" | "B.2#16" => Self::Classification,
+            "B.2#10" | "B.2#11" => (Self::Ruby, "constructs/0/ruby_kind"),
+            "B.2#1" => (Self::Ruby, "source"),
+            "B.2#9" => (Self::Ruby, "constructs/0/kind"),
+            "E.2#10" => (Self::Expansion, "alignment"),
+            "B" => (Self::Spacing, "clusters/1/advance"),
+            "B.2#2" => (Self::Spacing, "breaks/0/offset"),
+            "B.2#4" => (Self::Spacing, "line_extent"),
+            "B.2#5" => (Self::Spacing, "style"),
+            "B.2#6" => (Self::Spacing, "style/spacing.line_end_punctuation"),
+            "B.2#7" => (Self::Ruby, "style/ruby.overhang_kana"),
+            "B.2#8" => (Self::Ruby, "constructs/0/range/0"),
+            "B.2#13" => (Self::Spacing, "constructs/0/kind"),
+            "B.2#14" => (
+                Self::Classification,
+                "style/kinsoku.iteration_mark_at_line_head",
+            ),
+            "B.2#15" | "B.2#16" => (Self::Classification, "source"),
+            "C.2#1" | "C.2#2" => (Self::Breaks, "style/kinsoku.relaxation_mechanism"),
+            "C.2#3" | "C.3" => (Self::Breaks, "style/kinsoku.level"),
+            "C.2#4" => (Self::Sentence, "clusters/1/role"),
+            "C.2#5" => (Self::Breaks, "source"),
+            "C.2#6" => (Self::Breaks, "constructs/0/range/1"),
+            "C.2#7" => (Self::Breaks, "constructs/0/ruby_kind"),
+            "C.2#8" => (Self::Ruby, "constructs/0/runs/0/base/1"),
+            "C.2#9" | "C.2#11" => (Self::Breaks, "clusters/0/role"),
+            "C.2#10" => (Self::Breaks, "style/kinsoku.grouped_numeral_before_western"),
+            "C.2#13" => (Self::Breaks, "breaks/1/offset"),
+            "D.2#3" => (Self::Adjustment, "style"),
+            "D.2#4" => (Self::Adjustment, "clusters/0/advance"),
+            "E" | "E.2#8" => (Self::Expansion, "line_extent"),
+            "E.2#1" | "E.2#2" | "E.2#3" => (Self::Expansion, "source"),
+            "E.2#4" => (Self::Expansion, "style/spacing.inseparable_kind"),
+            "E.2#5" | "E.2#12" => (Self::Expansion, "constructs/1/kind"),
+            "E.2#6" | "E.2#7" => (Self::Expansion, "constructs/1/ruby_kind"),
+            "E.2#9" => (Self::Expansion, "clusters/0/role"),
+            "E.2#11" => (Self::Expansion, "style/adjustment.expansion_order"),
+            "F" | "F.3" => (Self::Ruby, "style/ruby.jukugo_layout"),
+            "F.1" | "F.2" => (Self::Ruby, "constructs/0/runs/0/annotation/1"),
+            "F.4" => (Self::Ruby, "constructs/0/runs/1/annotation/1"),
             _ => return None,
-        };
-        Some(product)
+        })
     }
 
     fn parse(name: &str) -> Option<Self> {
@@ -107,59 +181,6 @@ fn matches<'a>(value: &'a Json, condition: &str) -> Option<&'a Json> {
     Json::parse(term)
         .is_ok_and(|expected| &expected == observed)
         .then_some(observed)
-}
-
-fn condition_path(rule: &str) -> Option<&'static str> {
-    let path = match rule {
-        "3.1.2" | "3.1.4" | "3.2.4" | "3.2.6" | "3.3.8" | "B.2#1" | "B.2#3" | "B.2#15"
-        | "B.2#16" | "C.2#5" | "E.2#1" | "E.2#2" | "E.2#3" => "source",
-        "3.1.3" | "B.2#12" | "C.2#9" | "C.2#11" | "E.2#9" => "clusters/0/role",
-        "3.1.5" | "B.2#17" => "style/spacing.line_head_opening_bracket",
-        "3.1.6" | "3.1.9" | "3.4.3" | "3.8.1" | "B.2#4" | "D.2#5" | "E" | "E.2#8" => "line_extent",
-        "3.1.7" | "3.1.10" | "B.2#2" | "C" | "C.2#12" => "breaks/0/offset",
-        "3.1.8" | "C.2#4" => "clusters/1/role",
-        "3.1.11" | "3.5.3" | "3.8.4" | "E.2#10" => "alignment",
-        "3.1.12" | "D" | "D.1" | "D.2#1" | "D.2#2" => "style/adjustment.reduction_table",
-        "3.2.2" => "frame",
-        "3.2.3" | "3.3.4" => "writing_mode",
-        "3.2.5" | "3.4.1" | "3.7.1" | "3.7.2" | "B.2#9" | "B.2#13" => "constructs/0/kind",
-        "3.3.1" | "3.3.7" | "B.2#10" | "B.2#11" | "C.2#7" => "constructs/0/ruby_kind",
-        "3.3.5" => "style/ruby.alignment",
-        "3.3.6" => "style/ruby.group_distribution",
-        "3.3.9" => "constructs/0/mark",
-        "3.4.2" | "C.2#3" | "C.3" => "style/kinsoku.level",
-        "3.5.1" | "3.5.2" => "first_line_indent",
-        "3.5.4" => "widow_minimum_clusters",
-        "3.6.1" | "3.6.3" => "tab_stops/0/position",
-        "3.6.2" => "tab_stops/0/character",
-        "3.7.3" => "constructs/0/cells",
-        "3.7.4" => "clusters/2/role",
-        "3.8.2" => "style/adjustment.preference",
-        "3.8.3" => "clusters/3/size/inline",
-        "3.9.1" => "style/classification.unlisted_code_point",
-        "3.9.2" => "style/classification.ambiguous_context",
-        "B" => "clusters/1/advance",
-        "B.2#5" | "D.2#3" => "style",
-        "B.2#6" => "style/spacing.line_end_punctuation",
-        "B.2#7" => "style/ruby.overhang_kana",
-        "B.2#8" => "constructs/0/range/0",
-        "B.2#14" => "style/kinsoku.iteration_mark_at_line_head",
-        "C.2#1" | "C.2#2" => "style/kinsoku.relaxation_mechanism",
-        "C.2#6" => "constructs/0/range/1",
-        "C.2#8" => "constructs/0/runs/0/base/1",
-        "C.2#10" => "style/kinsoku.grouped_numeral_before_western",
-        "C.2#13" => "breaks/1/offset",
-        "D.2#4" => "clusters/0/advance",
-        "E.2#4" => "style/spacing.inseparable_kind",
-        "E.2#5" | "E.2#12" => "constructs/1/kind",
-        "E.2#6" | "E.2#7" => "constructs/1/ruby_kind",
-        "E.2#11" => "style/adjustment.expansion_order",
-        "F" | "F.3" => "style/ruby.jukugo_layout",
-        "F.1" | "F.2" => "constructs/0/runs/0/annotation/1",
-        "F.4" => "constructs/0/runs/1/annotation/1",
-        _ => return None,
-    };
-    Some(path)
 }
 
 fn resolves(case: &Case, when: &str, observe: &str, before: &str) -> Option<()> {
@@ -282,12 +303,10 @@ impl<'a> Binding<'a> {
         domains
             .passages
             .contains(&(self.rule.to_owned(), self.line.to_owned()))
-            && Product::required(self.rule) == Some(self.product)
             && self.case.credited().contains(&self.rule)
-            && self
-                .when
-                .split_once('=')
-                .is_some_and(|(path, _)| condition_path(self.rule) == Some(path))
+            && self.when.split_once('=').is_some_and(|(path, _)| {
+                Product::requirement(self.rule) == Some((self.product, path))
+            })
             && resolves(self.case, self.when, self.observe, self.before).is_some()
     }
 
@@ -424,7 +443,7 @@ impl Reading<'_> {
 
 impl Domains {
     pub(super) fn product(&self, selected: &str) -> Option<Product> {
-        let required = Product::required(selected)?;
+        let (required, _) = Product::requirement(selected)?;
         self.source
             .lines()
             .any(|row| {
