@@ -3894,7 +3894,7 @@ mod tests {
     }
 
     #[test]
-    fn four_equal_answers_with_a_wrong_reading_or_script_turn_still_fail() {
+    fn four_equal_answers_with_a_wrong_annotation_still_fail() {
         let root = shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
         let source = suite.protocol_cases.take().expect("protocol cases");
@@ -3944,6 +3944,10 @@ mod tests {
             upright,
             turned,
         );
+        let dot = "3.3.9/dot-half-sizes-round-up-on-both-axes";
+        let size = r#""inline":3,"block":2"#;
+        reject(dot, size, r#""inline":2,"block":2"#);
+        reject(dot, size, r#""inline":3,"block":1"#);
     }
 
     #[test]

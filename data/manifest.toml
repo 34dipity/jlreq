@@ -211,7 +211,7 @@ sha256 = "5dc799e65eef269f42ff6da7c5c2bc2a64e504326feb4b682af46e233218ac91"
 
 [[file]]
 path = "xtask/src/conform.rs"
-sha256 = "f1dad0377dd575791d2ea503be0c6d448915a01e92a434abeb6d1145387b51c7"
+sha256 = "d3671a61a7b18f1c84d68ae9f15edeba1f0c0dee8ac743f7d2cb24d9edefc7af"
 
 [[file]]
 path = "xtask/src/defects.rs"

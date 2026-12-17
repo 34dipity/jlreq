@@ -217,9 +217,10 @@ fn reading(placed: &Json, original: &Json, annotation: &Json) -> Option<()> {
 }
 
 fn dot(placed: &Json, size: &Json, symbol: &Json) -> Option<()> {
+    let mark = placed.get("size")?;
     for axis in ["inline", "block"] {
         let half = number(size, axis)?.checked_add(1)?.checked_div(2)?;
-        if number(placed.get("size")?, axis)? != half {
+        if number(mark, axis)? != half {
             return None;
         }
     }

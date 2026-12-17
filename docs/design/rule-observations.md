@@ -32,6 +32,9 @@ Center the script on the same span and round the offset toward zero.
 If two members share a cell, each still has its own byte range and size.
 An emphasis run over both members yields two dots, even when the dots share a center.
 A script can cover either member.
+For [emphasis dots](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#composition_of_emphasis_dots), halve each dimension of the base.
+The integer layout rounds each fraction up.
+A base of 5 by 3 units takes a dot of 3 by 2.
 The `trim` list records the cluster index, side, and amount.
 `<` marks the preceding space and `>` marks the following space.
 The `warn` list records diagnostic codes and ranges.
