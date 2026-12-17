@@ -17,6 +17,7 @@ use std::error::Error;
 
 mod check_support;
 mod common;
+mod measurements;
 
 use check_support::check;
 

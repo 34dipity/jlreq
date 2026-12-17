@@ -14,6 +14,8 @@ use std::{
 
 mod common;
 mod fixture_process;
+mod measurements;
+mod published;
 
 use fixture_process::conformance;
 
@@ -780,6 +782,62 @@ fn wire_escapes_controls_and_preserves_the_scalars_of_an_id() {
         "\n"
     );
     assert_eq!(utf8(&output.stdout), expected);
+}
+
+#[test]
+#[ignore = "just conform-documents supplies three reference engines"]
+fn wire_measurements_match_all_six_pairs() -> io::Result<()> {
+    if option_env!("JLREQ_DOCUMENT_PEERS").is_none() {
+        return Err(io::Error::other("run just conform-documents"));
+    }
+    measurements::exercise("", |probes| {
+        let mut input = Vec::new();
+        for probe in probes {
+            let message = json!({
+                "protocol": "jlreq.conformance/1",
+                "spec": "jlreq-2020-08-11+unicode-17.0.0",
+                "id": probe.id(),
+                "request": probe.request,
+            });
+            writeln!(input, "{message}")?;
+        }
+        let output = document_exchange("measurements", &input)?;
+        if !output.status.success() || !output.stderr.is_empty() {
+            return Err(io::Error::other(format!(
+                "measurements: {}: {}",
+                output.status,
+                utf8(&output.stderr)
+            )));
+        }
+        let mut replies = Vec::new();
+        for (index, line) in std::str::from_utf8(&output.stdout)
+            .map_err(io::Error::other)?
+            .lines()
+            .enumerate()
+        {
+            let probe = probes
+                .get(index)
+                .ok_or_else(|| io::Error::other("extra reply"))?;
+            let reply = parse_json(line)?;
+            let response = reply
+                .get("response")
+                .ok_or_else(|| io::Error::other("missing response"))?;
+            let expected = json!({
+                "protocol": "jlreq.conformance/1",
+                "spec": "jlreq-2020-08-11+unicode-17.0.0",
+                "id": probe.id(),
+                "response": response,
+            });
+            let canonical = expected.to_string();
+            if line != canonical {
+                return Err(io::Error::other(format!(
+                    "expected {expected}, got {line}, rerun just conform-documents"
+                )));
+            }
+            replies.push(response.clone());
+        }
+        Ok(replies)
+    })
 }
 
 fn document_message(id: &str, field: &str, body: &Value) -> Value {
