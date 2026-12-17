@@ -469,6 +469,10 @@ fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestEr
         ("deny", "cargo run --quiet -p xtask -- deny"),
         ("conform", "cargo run --quiet -p xtask -- conform --check"),
         (
+            "conform-tabs",
+            "cargo nextest run --release --no-tests=fail -p jlreq-core --test tab_fields -- --ignored --exact all_tab_fields",
+        ),
+        (
             "conform-sentences",
             "cargo nextest run --release --no-tests=fail -p jlreq-core --test sentence_spacing -- --ignored --exact all_sentence_boundaries",
         ),
