@@ -2055,6 +2055,14 @@ fn helper() -> bool { true }
         assert!(findings.is_empty(), "{findings:?}");
         for missing in [
             "search_pruning_threshold_matches_exact_wide_difference",
+            "ordered_prefixes_price_every_start_before_the_terminal_cluster",
+            "minimum-width-excludes-the-terminal-advance",
+            "moving-the-start-forward-cannot-increase-the-width-floor",
+            "empty-and-singleton-width-floors-are-zero",
+            "an-empty-internal-advance-preserves-the-bound",
+            "an-earlier-start-can-increase-the-bound",
+            "an-excluded-terminal-can-reach-the-signed-limit",
+            "a-zero-origin-can-retain-the-largest-interior-bound",
             "pruned-width-cannot-improve-search-rank",
             "equal-overrun-lower-bound",
             "start-breaks-equal-cost",
@@ -2077,7 +2085,7 @@ fn helper() -> bool { true }
                     proof.covers.retain(|name| !name.ends_with(missing));
                 }
             }
-            assert_ne!(reduced, packages, "{missing}");
+            assert!(reduced != packages, "source lacks {missing}");
             let mut errors = Vec::new();
             super::check_inventory(&reduced, &mut errors);
             assert!(
