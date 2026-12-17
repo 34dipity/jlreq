@@ -2000,17 +2000,23 @@ mod tests {
         }
     }
 
-    #[test]
-    fn search_requires_a_byte_partition_for_every_recovered_path() {
+    fn requires_theorem(projection: super::Projection, name: &str) {
         let root = workspace_root().expect("workspace");
         let tree = Tree::load(&root).expect("tracked sources");
         let mut errors = Vec::new();
         let mut catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
-        let search = super::Projection::Search;
         assert!(errors.is_empty(), "{errors:?}");
-        assert!(search.finding(&tree, &catalogue).is_none());
-        catalogue.retain(|entry| entry.name != "Jlreq.Search.backtrack_partition");
-        assert!(search.finding(&tree, &catalogue).is_some());
+        assert!(projection.finding(&tree, &catalogue).is_none());
+        catalogue.retain(|entry| entry.name != name);
+        assert!(projection.finding(&tree, &catalogue).is_some(), "{name}");
+    }
+
+    #[test]
+    fn search_requires_a_byte_partition_for_every_recovered_path() {
+        requires_theorem(
+            super::Projection::Search,
+            "Jlreq.Search.backtrack_partition",
+        );
     }
 
     #[test]

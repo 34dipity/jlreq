@@ -65,6 +65,11 @@ A paragraph refuses two breaks at one offset, so every break sequence the vector
 `tiles` is `check_coverage` in `crates/jlreq-core/src/verify.rs`, the coverage check `jlreq_core::verify::inspect` makes of every layout, and the test beside it requires a fault from it exactly where the model says the lines' byte ranges do not tile the source.
 `tiles_partition` says that ranges which tile the source hold its bytes once and in order, and `partition_tiles` says the converse of ranges none of which is empty, so of layouts whose every line holds a byte, `check_coverage` passes exactly those whose lines partition the source.
 
+The theorem `Jlreq.Search.backtrack_partition` applies the byte partition to each successful recovery of a predecessor chain.
+Each width counts the bytes between consecutive candidates.
+The theorem covers empty input and any finite number of candidates, including candidates that the selected path skips.
+It assumes that the widths describe the source intervals.
+
 `Jlreq.Bisect.bisect` is `search_phonetic_expansion` in `crates/jlreq-core/src/pipeline/ruby.rs`, the search `phonetic_jukugo_plan` runs for the total a jukugo compound is opened by, over the integers from `lo` to `hi` and of a predicate `p` that answers whether the compound fits at a total, and `Jlreq.Bisect.probes` lists every point it asks `p` about.
 The module's documentation sets the model beside the Rust search question for question.
 Each theorem holds of every predicate and every interval.
