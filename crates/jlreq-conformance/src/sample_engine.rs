@@ -644,8 +644,7 @@ mod tests {
         .to_string()
     }
 
-    #[test]
-    fn typed_page_records_reject_a_wrong_type_at_each_field() {
+    fn page_with_table_figure_and_note() -> Value {
         let paragraph = |id: &str| {
             json!({
                 "id": id, "kind": "paragraph", "text": {
@@ -655,7 +654,7 @@ mod tests {
             })
         };
         let anchor = json!({"block_id": "a", "offset": 0});
-        let request = json!({
+        json!({
             "writing_mode": "horizontal-tb",
             "page": {"em": 8, "characters_per_line": 4, "lines_per_column": 6, "columns": 1,
                      "line_gap": 4, "column_gap": 8},
@@ -666,7 +665,12 @@ mod tests {
             }}],
             "illustrations": [{"id": "plate", "anchor": anchor, "size": {"inline": 16, "block": 20}}],
             "tables": [{"id": "table", "anchor": anchor, "inline": 32, "rows": [12, 12, 12], "header": [4]}]
-        });
+        })
+    }
+
+    #[test]
+    fn typed_page_records_reject_a_wrong_type_at_each_field() {
+        let request = page_with_table_figure_and_note();
         let response = super::document_response(&request).expect("measured page");
         super::validate_recorded_document(&request, &response).expect("valid record");
         let outputs = super::validation::check_field_types("page result", &response, |candidate| {
@@ -679,6 +683,17 @@ mod tests {
         })
         .expect("request fields");
         assert_eq!(inputs, 82);
+        let record = json!({
+            "protocol": super::DOCUMENT_PROTOCOL, "spec": super::SPEC,
+            "id": "typed-document", "rules": ["case"],
+            "request": request, "expected": response,
+        });
+        super::validate_envelope(&record, true).expect("valid document envelope");
+        let fields = super::validation::check_field_types("document case", &record, |candidate| {
+            super::validate_envelope(candidate, true).is_err()
+        })
+        .expect("envelope fields");
+        assert_eq!(fields, 289);
     }
 
     #[test]
