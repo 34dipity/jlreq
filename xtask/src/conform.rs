@@ -534,8 +534,12 @@ fn protocol_envelope_valid(
         valid = false;
     }
     for field in ["request", "expected"] {
-        if body.get(field).and_then(Json::as_object).is_none() {
-            problems.push(format!("{location}: `{field}` must be an object"));
+        if body
+            .get(field)
+            .and_then(Json::as_object)
+            .is_none_or(<[_]>::is_empty)
+        {
+            problems.push(format!("{location}: `{field}` must be a non-empty object"));
             valid = false;
         }
     }
