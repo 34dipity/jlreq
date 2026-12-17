@@ -503,6 +503,10 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "conform-ruby",
+        "cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::ruby::source_tests::both_roles_keep_the_slots_of_each_source_in_both_modes",
+    ),
+    (
+        "conform-ruby",
         "cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::phonetic_overrides_cannot_hide_a_base_outside_the_line",
     ),
     (

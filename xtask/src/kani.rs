@@ -2082,6 +2082,18 @@ fn helper() -> bool { true }
         let packages = collect(&root, &mut findings).expect("proof sources");
         assert!(findings.is_empty(), "{findings:?}");
         for missing in [
+            "ruby_spacing_slots_use_the_actual_text_class_before_role_overrides",
+            "actual-latin-text-slots-ignore-structural-role-labels",
+            "japanese-text-keeps-a-slot-under-proportional-metrics",
+            "actual-unit-symbol-roles",
+            "actual-quantity-symbol-roles",
+            "actual-latin-text",
+            "actual-japanese-text",
+            "slot-classes-apply-to-the-exact-characters-and-context",
+            "latin-source-classes-match-the-production-classifier",
+            "ideographs-source-classes-match-the-production-classifier",
+            "horizontal-source-class",
+            "vertical-source-class",
             "search_pruning_threshold_matches_exact_wide_difference",
             "ordered_prefixes_price_every_start_before_the_terminal_cluster",
             "every_native_floor_center_has_exact_gap_and_gain_coordinates",

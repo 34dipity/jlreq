@@ -4791,6 +4791,17 @@ mod tests {
     }
 
     #[test]
+    fn slot_weights_require_the_production_character_classifier() {
+        line_rejects(&[(
+            "crates/jlreq-core/src/pipeline/ruby.rs",
+            &[(
+                "let class = crate::spec::class_of(",
+                "let class = (|_: &str, _: crate::spec::Classification| crate::spec::IDEOGRAPH)(",
+            )],
+        )]);
+    }
+
+    #[test]
     fn line_breaks_reject_different_occurrences_and_table_exceptions() {
         line_rejects(&[
             (
