@@ -105,7 +105,65 @@ fn at_measure(input: &Json, mode: &str, measure: i64) -> Option<Json> {
 
 struct Reading<'a> {
     rule: &'a str,
+    case: &'a str,
+    mode: &'a str,
+    measure: i64,
+    path: &'a str,
     value: Json,
+}
+
+struct Schedule<'a> {
+    published: BTreeMap<Json, &'a Case>,
+    readings: BTreeMap<(Json, &'a str), Reading<'a>>,
+}
+
+impl<'a> Schedule<'a> {
+    fn new(cases: &'a [Case]) -> Self {
+        let published = cases
+            .iter()
+            .filter_map(|case| Some((super::request_key(case.supplied()?.clone()), case)))
+            .collect();
+        Self {
+            published,
+            readings: BTreeMap::new(),
+        }
+    }
+
+    fn compare(
+        &mut self,
+        input: Json,
+        entry: Reading<'a>,
+        problems: &mut Vec<String>,
+    ) -> Option<()> {
+        let Reading {
+            rule: address,
+            case,
+            mode,
+            measure,
+            path,
+            value: ref reading,
+        } = entry;
+        if let Some(known) = self.published.get(&input) {
+            let (_, result) = known.expected()?;
+            let answer = field(result, path.strip_prefix('/')?);
+            if answer != Some(reading) {
+                problems.push(format!(
+                    "{address} disagrees with {} at {mode} width {measure}, {path} expected {answer:?}, got {reading:?} (just conform-exhaustive '{address}')",
+                    known.id
+                ));
+            }
+        }
+        let slot = self.readings.entry((input, path));
+        slot.and_modify(|expected| {
+            if &expected.value != reading {
+                problems.push(format!(
+                    "conflicting measurements for {} and {address} at {mode} width {measure}, {case} {path} expected {:?}, got {reading:?} (just conform-exhaustive '{address}')",
+                    expected.rule, expected.value
+                ));
+            }
+        }).or_insert(entry);
+        Some(())
+    }
 }
 
 struct Binding<'a> {
@@ -146,8 +204,7 @@ impl<'a> Binding<'a> {
     fn measures(
         &self,
         row: &'a str,
-        published: &BTreeMap<Json, &Case>,
-        readings: &mut BTreeMap<(Json, &'a str), Reading<'a>>,
+        schedule: &mut Schedule<'a>,
         problems: &mut Vec<String>,
     ) -> Option<()> {
         let data = row.split('\t').collect::<Vec<_>>();
@@ -181,27 +238,18 @@ impl<'a> Binding<'a> {
                 let Ok(reading) = Json::parse(text) else {
                     return None;
                 };
-                let key = (at_measure(input, mode, measure)?, path);
-                if let Some(known) = published.get(&key.0) {
-                    let (_, result) = known.expected()?;
-                    let answer = field(result, path.strip_prefix('/')?);
-                    if answer != Some(&reading) {
-                        problems.push(format!(
-                            "{address} disagrees with {} at {mode} width {measure}, {path} expected {answer:?}, got {reading:?} (just conform-exhaustive '{address}')",
-                            known.id
-                        ));
-                    }
-                }
-                let expected = readings.entry(key).or_insert_with(|| Reading {
-                    rule: address,
-                    value: reading.clone(),
-                });
-                if expected.value != reading {
-                    problems.push(format!(
-                        "conflicting measurements for {} and {address} at {mode} width {measure}, {case} {path} expected {:?}, got {reading:?} (just conform-exhaustive '{address}')",
-                        expected.rule, expected.value
-                    ));
-                }
+                schedule.compare(
+                    at_measure(input, mode, measure)?,
+                    Reading {
+                        rule: address,
+                        case,
+                        mode,
+                        measure,
+                        path,
+                        value: reading,
+                    },
+                    problems,
+                )?;
             }
         }
         if self.rule == "3.1.6" {
@@ -262,11 +310,7 @@ impl Domains {
             return vec![format!("missing rule domain header in {FILE}")];
         }
         let mut problems = Vec::new();
-        let published = cases
-            .iter()
-            .filter_map(|case| Some((super::request_key(case.supplied()?.clone()), case)))
-            .collect::<BTreeMap<_, _>>();
-        let mut readings = BTreeMap::new();
+        let mut schedule = Schedule::new(cases);
         let mut checks = self.measurements.lines().filter(|line| !is_skippable(line));
         if checks.next() != Some(COLUMNS) {
             problems.push(format!("missing measurements header in {MEASUREMENTS}"));
@@ -278,9 +322,7 @@ impl Domains {
                 continue;
             };
             if check
-                .and_then(|values| {
-                    binding.measures(values, &published, &mut readings, &mut problems)
-                })
+                .and_then(|values| binding.measures(values, &mut schedule, &mut problems))
                 .is_none()
             {
                 problems.push(format!("missing or incorrect measurements for {row}"));
@@ -331,13 +373,13 @@ mod tests {
             let changed = row.replacen("\t1250\t1250\t1250", &format!("\t1250\t1250\t{wrong}"), 1);
             assert_ne!(row, changed);
             suite.domains.measurements = schedule.replace(row, &changed);
-            let errors = suite.domains.check(&suite, &cases);
+            let disagreements = suite.domains.check(&suite, &cases);
             assert!(
-                errors.iter().any(|error| error.contains("3.2.6")
+                disagreements.iter().any(|error| error.contains("3.2.6")
                     && error.contains("3001")
                     && error.contains("horizontal-tb")
                     && error.contains("B/adjacent-japanese-western")),
-                "missed conflicting published answer {wrong}: {errors:?}"
+                "missed conflicting published answer {wrong}: {disagreements:?}"
             );
         }
     }
