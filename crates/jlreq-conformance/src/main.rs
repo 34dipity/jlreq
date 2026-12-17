@@ -83,30 +83,32 @@ mod tests {
         assert!(!cases.is_empty());
     }
 
-    fn fields(value: &serde_json::Value, path: &str, paths: &mut Vec<String>) {
+    fn field_pointers(value: &serde_json::Value, path: &str, paths: &mut Vec<String>) {
         paths.push(path.to_owned());
         if let Some(members) = value.as_object() {
             for (key, child) in members {
                 let key = key.replace('~', "~0").replace('/', "~1");
-                fields(child, &format!("{path}/{key}"), paths);
+                field_pointers(child, &format!("{path}/{key}"), paths);
             }
         }
         if let Some(items) = value.as_array() {
             for (index, child) in items.iter().enumerate() {
-                fields(child, &format!("{path}/{index}"), paths);
+                field_pointers(child, &format!("{path}/{index}"), paths);
             }
         }
     }
 
     #[test]
     fn each_suite_field_rejects_a_wrong_json_type() {
-        let mut seen = std::collections::BTreeSet::new();
+        let mut checked = 0_usize;
         for line in BUILTIN_SUITE.lines() {
-            let mut case = parse_json(line).expect("suite JSON");
-            validate_envelope(&case, true).expect("valid case");
-            let id = case["id"].as_str().expect("case ID").to_owned();
+            let original = parse_json(line).expect("suite JSON");
+            validate_envelope(&original, true).expect("valid case");
+            let id = original["id"].as_str().expect("case ID");
+            let mut case = original.clone();
+            let mut seen = std::collections::BTreeSet::new();
             let mut pointers = Vec::new();
-            fields(&case, "", &mut pointers);
+            field_pointers(&original, "", &mut pointers);
             for path in pointers {
                 let field = case.pointer_mut(&path).expect("original field");
                 assert!(!field.is_boolean(), "unexpected boolean at {id} {path}");
@@ -116,10 +118,12 @@ mod tests {
                     "{id} {path} accepted false in place of {saved}, rerun just conform"
                 );
                 *case.pointer_mut(&path).expect("changed field") = saved;
-                assert!(seen.insert((id.clone(), path)), "duplicate field in {id}");
+                assert!(seen.insert(path), "duplicate field in {id}");
             }
+            assert_eq!(case, original, "restored fields of {id}");
+            checked = checked.checked_add(seen.len()).expect("field count");
         }
-        assert_eq!(seen.len(), 27_727);
+        assert_eq!(checked, 27_727);
     }
 
     #[test]

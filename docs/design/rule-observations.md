@@ -2,6 +2,8 @@
 
 `just conform` checks the [rule cases](rule-cases.tsv) before sending the [published suite](../../crates/jlreq-conformance/suite.ndjson) to the Rust engine.
 The runner checks each complete response by ID.
+The runner also validates each original case and rejects `false` in place of each JSON value in turn.
+The check includes entire objects, arrays, and metadata.
 The [coverage decision](../adr/credit-rules-only-for-checked-outcomes.md) explains why matching IDs alone can't establish coverage.
 
 Each tab-separated row specifies an ID, the applicable rules, the permitted observation, and the request conditions.
