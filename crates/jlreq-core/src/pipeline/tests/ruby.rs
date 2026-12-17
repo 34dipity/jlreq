@@ -401,14 +401,20 @@ fn suppressed_spaces_keep_the_reading_clearance_for_each_ruby_kind()
         GroupRubyDistribution::{Flush, Jis},
         RubyAlignment,
     };
+    // A JIS reading assigns one share to each edge and two to each interior gap.
+    let cases: [(_, _, _, &[i32]); 5] = [
+        (RubyKind::Group, Jis, "かな", &[200, 800]),
+        (RubyKind::Group, Flush, "かな", &[0, 1_000]),
+        (RubyKind::Mono, Flush, "かな", &[400, 600]),
+        (RubyKind::Jukugo, Flush, "かな", &[400, 600]),
+        (RubyKind::Jukugo, Flush, "かなた", &[100, 500, 900]),
+    ];
     for mode in crate::WritingMode::ALL {
-        for (kind, policy, source, end) in [
-            (RubyKind::Group, Jis, "かな", 1_000_i32),
-            (RubyKind::Group, Flush, "かな", 1_200_i32),
-            (RubyKind::Mono, Flush, "かな", 800_i32),
-            (RubyKind::Jukugo, Flush, "かな", 800_i32),
-            (RubyKind::Jukugo, Flush, "かなた", 1_100_i32),
-        ] {
+        for (kind, policy, source, positions) in cases {
+            let end = positions
+                .last()
+                .and_then(|start| start.checked_add(200))
+                .ok_or(NestedFixtureError::Missing("last reading position"))?;
             let shaped = joint_shaped_text(" ", 1_200, InlineExtent::from_units(1_200))?;
             let annotation = joint_shaped_text(source, 200, InlineExtent::from_units(200))?;
             let reading = crate::Ruby::new(
@@ -438,17 +444,25 @@ fn suppressed_spaces_keep_the_reading_clearance_for_each_ruby_kind()
                 },
             )?
             .ok_or(NestedFixtureError::Missing("space at line end"))?;
+            let case = (mode, kind, policy, source);
             matching(
-                &(
-                    mode,
-                    kind,
-                    policy,
-                    source,
-                    clearance.leading,
-                    clearance.trailing,
-                ),
-                &(mode, kind, policy, source, 0_i32, end),
+                &(case, clearance.leading, clearance.trailing),
+                &(case, 0_i32, end),
             )?;
+            let layout =
+                crate::pipeline::composition::Composer::new().compose(&paragraph, &style)?;
+            let [line] = layout.lines() else {
+                return Err(NestedFixtureError::Missing(
+                    "one line with a suppressed space",
+                ));
+            };
+            matching(&(case, line.inline_extent().units()), &(case, end))?;
+            let actual = line
+                .attachments()
+                .iter()
+                .map(|a| a.inline().units())
+                .collect::<Vec<_>>();
+            matching(&(case, actual.as_slice()), &(case, positions))?;
         }
     }
     Ok(())
