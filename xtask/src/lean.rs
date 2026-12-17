@@ -1469,6 +1469,49 @@ mod tests {
     ];
 
     #[test]
+    fn a_proof_needs_a_production_function_even_without_vectors() {
+        for (path, code) in [
+            ("crates/jlreq/tests/check.rs", "fn missing() {}"),
+            ("crates/jlreq/src/tests.rs", "fn missing() {}"),
+            ("crates/jlreq/src/tests/geometry.rs", "fn missing() {}"),
+            (
+                "crates/jlreq/src/reader.rs",
+                "#[cfg(test)] mod fixtures { fn missing() {} }",
+            ),
+            ("crates/jlreq/src/reader.rs", "#[test] fn missing() {}"),
+            (
+                "crates/jlreq/src/reader.rs",
+                "#[cfg(test)] impl Reader { fn missing() {} }",
+            ),
+            ("crates/jlreq/src/reader.rs", "#[cfg(kani)] fn missing() {}"),
+        ] {
+            let findings = findings_after(
+                &[
+                    Change::Edit(
+                        CATALOGUE,
+                        "rust = \"half\"\nvectors = \"half.tsv\"",
+                        "rust = \"missing\"\nvectors = \"none\"",
+                    ),
+                    Change::Remove("proofs/lean/vectors/half.tsv"),
+                    Change::Remove(TEST),
+                    Change::Add(path, code),
+                ],
+                AUDIT,
+            );
+            assert!(
+                findings.iter().any(
+                    |finding| finding.contains("no source under crates/ declares `fn missing`")
+                ),
+                "{path} {code} received credit: {findings:?}"
+            );
+        }
+        each_is_found(&[(
+            &[Change::Add("crates/jlreq/src/broken.rs", "fn half(")],
+            "crates/jlreq/src/broken.rs: does not parse",
+        )]);
+    }
+
+    #[test]
     fn every_disagreement_on_the_rust_side_is_a_finding() {
         each_is_found(RUST_CASES);
         for spec in [
