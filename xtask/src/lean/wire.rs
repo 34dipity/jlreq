@@ -9002,13 +9002,32 @@ def storeRows (reader : SavedReader) (id : String) (prior output : ParagraphRows
 def restoreRows (reader : SavedReader) (state : ParagraphRows) : ParagraphRows :=
   (restoreItems reader state.1,restoreItems reader state.2)
 
+inductive ParagraphIssue where
+  | fatal (message : String)
+  | exhausted
+
+def transitionCode : String := "compose.transition-limit"
+
+def transitionEnd (input : JsonDatum) : Nat :=
+  (String.ofList (inputChars input)).utf8ByteSize
+
+inductive BlockStop where
+  | blocked (point : Nat)
+  | exhausted (size : Nat)
+
+abbrev ContinuousResult := (String × BlockStop) ⊕ ParagraphRows
+
+abbrev RowComposer := JsonDatum → Except ParagraphIssue ParagraphRows
+
 def collectRows (reader : SavedReader) (compose : RowComposer) (prior : ParagraphRows) :
     List ContinuousJob → Except String ContinuousResult
   | [] => .ok (.inr (restoreRows reader prior))
-  | (block,some point) :: _ => .ok (.inl (block.id,point))
-  | (block,none) :: rest => do
-    let output ← compose block.text
-    collectRows reader compose (storeRows reader block.id prior output) rest
+  | (block,some point) :: _ => .ok (.inl (block.id,.blocked point))
+  | (block,none) :: rest =>
+    match compose block.text with
+    | .error (.fatal message) => .error message
+    | .error .exhausted => .ok (.inl (block.id,.exhausted (transitionEnd block.text)))
+    | .ok output => collectRows reader compose (storeRows reader block.id prior output) rest
 
 def exampleRows : RowComposer := fun value => .ok ([value,.number 2],[.number 3])
 
@@ -9052,7 +9071,10 @@ def blockRefusal (reader : SavedReader) (id : String) (point : Nat) : JsonDatum 
     ("code".toList,.text refusedCode.toList),("range".toList,bounds)])]
 
 def continuousBody (reader : SavedReader) (geometry : Option GridSize) : ContinuousResult → JsonDatum
-  | .inl (id,point) => blockRefusal reader id point
+  | .inl (id,.blocked point) => blockRefusal reader id point
+  | .inl (id,.exhausted size) =>
+    .object [("refusal".toList,.object [(blockIdField.toList,.text id.toList),
+      ("code".toList,.text transitionCode.toList),("range".toList,rangeReply (0,size))])]
   | .inr rows => .object (continuousFields reader geometry rows)
 
 def documentRecord (reader : SavedReader) (id : String) (response : JsonDatum) : String :=
@@ -9312,10 +9334,15 @@ def composeRows (reader : SavedReader) (engine : ParagraphEngine) : RowComposer 
   | .error message => .error message
   | .ok result => .ok (paragraphRows reader result)
 
+abbrev ParagraphEngine := JsonDatum → Except ParagraphIssue ComposedParagraph
+
 def standaloneAnswer (reader : SavedReader) (engine : ParagraphEngine) (id : String) (value : JsonDatum) :
     String ⊕ String :=
   match engine value with
-  | .error message => .inl message
+  | .error (.fatal message) => .inl message
+  | .error .exhausted =>
+    .inr (compactJson reader (replyEnvelope reader paragraphProtocol id
+      (refusalBody transitionCode (rangeReply (0,transitionEnd value)))))
   | .ok result => .inr (standaloneRecord reader id result)
 
 def compositionDomain (rows : ClassRows) (width : Char → Option Char) (value : JsonDatum) : Prop :=
@@ -9567,12 +9594,16 @@ def widowChoice : BreakProblem :=
       if b = 9 ∧ a = (if retry then 6 else 3) then 7 else 0)),
     (fun a b => (b - a) / 3),some 2⟩
 
+abbrev LinePreparation := JsonDatum → Except ParagraphIssue BreakProblem
+
+abbrev LinePlacement := JsonDatum → List Nat → Bool → Except String ComposedParagraph
+
 def searchedParagraph (reader : SavedReader) (prepare : LinePreparation)
     (place : LinePlacement) : ParagraphEngine := fun input => do
   let problem ← prepare input
   let some (path,warning) := linePasses reader problem
-    | .error "no admissible arrangement"
-  place input path warning
+    | .error (.fatal "no admissible arrangement")
+  (place input path warning).mapError ParagraphIssue.fatal
 
 def chosenLines (prepare : LinePreparation) (input : JsonDatum) (path : List Nat) (warning : Bool) : Prop :=
   ∃ problem, prepare input = .ok problem ∧ linePasses .spec problem = some (path,warning)
@@ -9639,15 +9670,21 @@ def limitedParagraph (reader : SavedReader) (engine : ParagraphEngine) (id : Str
   | some failure => .inr (paragraphResponse reader id failure)
   | none => standaloneAnswer reader engine id input
 
+abbrev ParagraphFailure := String × Nat × Nat
+
+abbrev LimitedResult := (String × ParagraphFailure) ⊕ ParagraphRows
+
 def limitedRows (reader : SavedReader) (compose : RowComposer) (prior : ParagraphRows) :
     List ContinuousJob → Except String LimitedResult
   | [] => .ok (.inr (restoreRows reader prior))
   | (block,offset) :: rest =>
     match paragraphFailure reader block.text offset with
     | some reason => .ok (.inl (block.id,reason))
-    | none => do
-      let output ← compose block.text
-      limitedRows reader compose (storeRows reader block.id prior output) rest
+    | none =>
+      match compose block.text with
+      | .error (.fatal message) => .error message
+      | .error .exhausted => .ok (.inl (block.id,transitionCode,0,sourceEnd reader block.text))
+      | .ok output => limitedRows reader compose (storeRows reader block.id prior output) rest
 
 def limitedOutput (reader : SavedReader) (id : String) (geometry : Option GridSize) :
     Except String LimitedResult → String ⊕ String
@@ -9844,16 +9881,21 @@ def missingNoteRows (reader : SavedReader) (output : ComposedParagraph) : Bool :
   | .rust => (paragraphRows reader output).1.length != output.lines.length
   | _ => false
 
+abbrev NoteSelection := (String × ParagraphFailure) ⊕ List ComposedNote
+
 def registerNotes (reader : SavedReader) (compose : ParagraphEngine) :
     List ComposedNote → List NoteJob → Except String NoteSelection
   | prior,[] => .ok (.inr prior.reverse)
   | prior,job :: rest =>
     match paragraphFailure reader job.1.block.text job.2 with
     | some issue => .ok (.inl (job.1.block.id,issue))
-    | none => do
-      let output ← compose job.1.block.text
-      if missingNoteRows reader output then .error "incomplete layout"
-      else registerNotes reader compose ((job.1,output) :: prior) rest
+    | none =>
+      match compose job.1.block.text with
+      | .error (.fatal message) => .error message
+      | .error .exhausted => .ok (.inl (job.1.block.id,transitionCode,0,sourceEnd reader job.1.block.text))
+      | .ok output =>
+        if missingNoteRows reader output then .error "incomplete layout"
+        else registerNotes reader compose ((job.1,output) :: prior) rest
 
 def notePermit (rows : ClassRows) (width : Char → Option Char) (note : PreparedNote) : Prop :=
   readyNote rows width (note,none) ∧ inputLimit .spec note.block.text = none

@@ -579,7 +579,7 @@ private theorem line_passes_witness :
 private theorem widow_choice_result : linePasses .spec widowChoice = some ([0,3,9],false) := by decide
 
 /-- A checked paragraph supplies the candidates, costs, cluster counts and any early resource failure. -/
-abbrev LinePreparation := JsonDatum → Except String BreakProblem
+abbrev LinePreparation := JsonDatum → Except ParagraphIssue BreakProblem
 
 /-- Position the selected lines in source order and emit diagnostics. -/
 abbrev LinePlacement := JsonDatum → List Nat → Bool → Except String ComposedParagraph
@@ -589,8 +589,8 @@ def searchedParagraph (reader : SavedReader) (prepare : LinePreparation)
     (place : LinePlacement) : ParagraphEngine := fun input => do
   let problem ← prepare input
   let some (path,warning) := linePasses reader problem
-    | .error "no admissible arrangement"
-  place input path warning
+    | .error (.fatal "no admissible arrangement")
+  (place input path warning).mapError ParagraphIssue.fatal
 
 /-- Placement equivalence matters only for paths the search actually selects. -/
 def chosenLines (prepare : LinePreparation) (input : JsonDatum) (path : List Nat) (warning : Bool) : Prop :=
@@ -612,7 +612,7 @@ theorem searched_paragraph (reader : SavedReader) (first second : LinePreparatio
     | none => simp [result] at found
     | some pair =>
       obtain ⟨path,warning⟩ := pair
-      exact placed _ _ ⟨problem,decoded,result⟩
+      exact congrArg (Except.mapError ParagraphIssue.fatal) (placed _ _ ⟨problem,decoded,result⟩)
 
 /-- A probe that always prepares the same nontrivial widow problem. -/
 def exampleBreaks : LinePreparation := fun _ => .ok widowChoice

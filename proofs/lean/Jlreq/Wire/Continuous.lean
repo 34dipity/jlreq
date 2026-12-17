@@ -93,12 +93,32 @@ private theorem store_rows_witness :
     (storeRows .ocaml "q" ([.null],[]) ([.number 2,.number 3],[.truth true])).2.length = 0 + 1 :=
   store_rows .ocaml "q" ([.null],[]) ([.number 2,.number 3],[.truth true])
 
-/-- A refusal names a block and one source byte.
-A successful layout has two ordered lists. -/
-abbrev ContinuousResult := (String × Nat) ⊕ ParagraphRows
+/-- A resource refusal and an implementation error use separate channels. -/
+inductive ParagraphIssue where
+  /-- Terminate the stream with a diagnostic. -/
+  | fatal (message : String)
+  /-- Preserve the line budget refusal as an ordinary reply. -/
+  | exhausted
 
-/-- The paragraph engine supplies the line and diagnostic records for an accepted paragraph. -/
-abbrev RowComposer := JsonDatum → Except String ParagraphRows
+/-- The search budget covers both passes of one paragraph. -/
+def transitionCode : String := "compose.transition-limit"
+
+/-- Report the complete source range in bytes even for multibyte characters. -/
+def transitionEnd (input : JsonDatum) : Nat :=
+  (String.ofList (inputChars input)).utf8ByteSize
+
+/-- A blocked break identifies one byte and a search refusal covers the whole block. -/
+inductive BlockStop where
+  /-- A break splits an indivisible construct. -/
+  | blocked (point : Nat)
+  /-- The search budget applies to every source byte. -/
+  | exhausted (size : Nat)
+
+/-- Only a complete layout has two ordered lists. -/
+abbrev ContinuousResult := (String × BlockStop) ⊕ ParagraphRows
+
+/-- The paragraph engine supplies rows, a search refusal or a fatal error. -/
+abbrev RowComposer := JsonDatum → Except ParagraphIssue ParagraphRows
 
 /-- A job binds each validated block to its own refusal offset. -/
 abbrev ContinuousJob := PreparedBlock × Option Nat
@@ -108,10 +128,12 @@ An out-of-band error reaches the protocol handler instead. -/
 def collectRows (reader : SavedReader) (compose : RowComposer) (prior : ParagraphRows) :
     List ContinuousJob → Except String ContinuousResult
   | [] => .ok (.inr (restoreRows reader prior))
-  | (block,some point) :: _ => .ok (.inl (block.id,point))
-  | (block,none) :: rest => do
-    let output ← compose block.text
-    collectRows reader compose (storeRows reader block.id prior output) rest
+  | (block,some point) :: _ => .ok (.inl (block.id,.blocked point))
+  | (block,none) :: rest =>
+    match compose block.text with
+    | .error (.fatal message) => .error message
+    | .error .exhausted => .ok (.inl (block.id,.exhausted (transitionEnd block.text)))
+    | .ok output => collectRows reader compose (storeRows reader block.id prior output) rest
 
 /-- Accumulation order is unobservable, including when the first refusal or error appears late. -/
 theorem collect_rows (reader : SavedReader) (compose : RowComposer) (prior : ParagraphRows)
@@ -126,10 +148,9 @@ theorem collect_rows (reader : SavedReader) (compose : RowComposer) (prior : Par
     | none =>
       rw [collectRows,collectRows]
       cases result : compose block.text with
-      | error => rfl
+      | error issue => cases issue <;> rfl
       | ok rows =>
-        simp only [bind,Except.bind]
-        rw [ih,(store_rows reader block.id prior rows).1]
+        simp only [ih,(store_rows reader block.id prior rows).1]
 
 /-- A concrete output for tracing order without requiring the paragraph engine. -/
 def exampleRows : RowComposer := fun value => .ok ([value,.number 2],[.number 3])
@@ -148,7 +169,7 @@ def composedPrefix (compose : RowComposer) (jobs : List ContinuousJob) : Bool :=
 theorem continuous_refusal (reader : SavedReader) (compose : RowComposer) (prior : ParagraphRows)
     (prefixJobs : List ContinuousJob) (block : PreparedBlock) (point : Nat) (tail : List ContinuousJob)
     (complete : composedPrefix compose prefixJobs = true) :
-    collectRows reader compose prior (prefixJobs ++ (block,some point) :: tail) = .ok (.inl (block.id,point)) := by
+    collectRows reader compose prior (prefixJobs ++ (block,some point) :: tail) = .ok (.inl (block.id,.blocked point)) := by
   induction prefixJobs generalizing prior with
   | nil => rfl
   | cons first jobs ih =>
@@ -162,27 +183,26 @@ theorem continuous_refusal (reader : SavedReader) (compose : RowComposer) (prior
       rw [h] at good
       cases good
     | ok output =>
-      simp only [List.cons_append,collectRows,h,bind,Except.bind]
+      simp only [List.cons_append,collectRows,h]
       exact ih _ complete.2
 
 /-- The first paragraph succeeds and two later paragraphs would refuse at distinct byte offsets. -/
 private theorem continuous_refusal_witness :
     collectRows .rust exampleRows ([],[]) ([(markedParagraph,none)] ++
-      [(markedEnding,some 3),(markedParagraph,some 6)]) = .ok (.inl (markedEnding.id,3)) :=
+      [(markedEnding,some 3),(markedParagraph,some 6)]) = .ok (.inl (markedEnding.id,.blocked 3)) :=
   continuous_refusal .rust exampleRows ([],[]) [(markedParagraph,none)] markedEnding 3 [(markedParagraph,some 6)] rfl
 
 /-- An engine error is terminal even if a later paragraph has a blocked break. -/
 theorem continuous_failure (reader : SavedReader) (compose : RowComposer) (prior : ParagraphRows)
-    (block : PreparedBlock) (tail : List ContinuousJob) (reason : String) (failed : compose block.text = .error reason) :
+    (block : PreparedBlock) (tail : List ContinuousJob) (reason : String) (failed : compose block.text = .error (.fatal reason)) :
     collectRows reader compose prior ((block,none) :: tail) = .error reason := by
   rw [collectRows,failed]
-  rfl
 
 /-- A terminal engine error and a refusal travel through distinct branches. -/
 private theorem continuous_failure_witness :
-    collectRows .haskell (fun _ => .error "layout") ([],[]) [(markedParagraph,none),(markedEnding,some 3)] =
+    collectRows .haskell (fun _ => .error (.fatal "layout")) ([],[]) [(markedParagraph,none),(markedEnding,some 3)] =
       .error "layout" :=
-  continuous_failure .haskell (fun _ => .error "layout") _ _ _ _ rfl
+  continuous_failure .haskell (fun _ => .error (.fatal "layout")) _ _ _ _ rfl
 
 /-- An ordinary layout is exactly its ordered groups, with no suppressed empty or multirow case. -/
 def assembledGroups (outputs : List (String × ParagraphRows)) : ParagraphRows :=
@@ -201,7 +221,7 @@ private theorem assembled_suffix (reader : SavedReader) (compose : RowComposer)
   | cons first rest ih =>
     have before := success first (by simp)
     have later := fun item member => success item (List.mem_cons_of_mem first member)
-    simp only [List.map_cons,collectRows,before,bind,Except.bind,ih later,(store_rows reader _ _ _).1]
+    simp only [List.map_cons,collectRows,before,ih later,(store_rows reader _ _ _).1]
     simp [assembledGroups,storeRows,storeItems,List.append_assoc]
 
 /-- Every successfully composed group appears in the result in its original position. -/
@@ -468,7 +488,10 @@ private theorem block_refusal_witness :
 
 /-- Select the refusal or the complete arrays for an unpaginated document. -/
 def continuousBody (reader : SavedReader) (geometry : Option GridSize) : ContinuousResult → JsonDatum
-  | .inl (id,point) => blockRefusal reader id point
+  | .inl (id,.blocked point) => blockRefusal reader id point
+  | .inl (id,.exhausted size) =>
+    .object [("refusal".toList,.object [(blockIdField.toList,.text id.toList),
+      ("code".toList,.text transitionCode.toList),("range".toList,rangeReply (0,size))])]
   | .inr rows => .object (continuousFields reader geometry rows)
 
 /-- The caller supplies the envelope identifier independently of the block identifier. -/
@@ -482,9 +505,12 @@ theorem continuous_record (reader : SavedReader) (id : String) (geometry : Optio
   apply document_envelope_bytes
   cases result with
   | inl point =>
-    obtain ⟨key,atByte⟩ := point
-    rw [continuousBody,block_refusal]
-    exact compact_chars reader _
+    obtain ⟨key,stop⟩ := point
+    cases stop with
+    | blocked =>
+      rw [continuousBody,block_refusal]
+      exact compact_chars reader _
+    | exhausted => exact compact_chars reader _
   | inr rows =>
     obtain ⟨order,keys⟩ := continuous_fields reader geometry rows
     exact compact_members reader _ _ keys order
@@ -571,7 +597,7 @@ private theorem collect_agree (left right : RowComposer) (prior : ParagraphRows)
     | none =>
       rw [collectRows,collectRows,agree block (List.mem_cons_self ..)]
       cases right block.text with
-      | error => rfl
+      | error issue => cases issue <;> rfl
       | ok output => exact ih _ (fun item h => agree item (List.mem_cons_of_mem _ h))
 
 /-- Assemble the response only after the full walk or the first refusal. -/

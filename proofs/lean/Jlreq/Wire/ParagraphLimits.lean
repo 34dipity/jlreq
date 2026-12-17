@@ -181,9 +181,11 @@ def limitedRows (reader : SavedReader) (compose : RowComposer) (prior : Paragrap
   | (block,offset) :: rest =>
     match paragraphFailure reader block.text offset with
     | some reason => .ok (.inl (block.id,reason))
-    | none => do
-      let output ← compose block.text
-      limitedRows reader compose (storeRows reader block.id prior output) rest
+    | none =>
+      match compose block.text with
+      | .error (.fatal message) => .error message
+      | .error .exhausted => .ok (.inl (block.id,transitionCode,0,sourceEnd reader block.text))
+      | .ok output => limitedRows reader compose (storeRows reader block.id prior output) rest
 
 /-- A refusal discards any number of preceding lines and diagnostics without examining the suffix. -/
 theorem discard_rows (reader : SavedReader) (compose : RowComposer) (prior : ParagraphRows)
@@ -219,10 +221,12 @@ theorem limited_rows (reader : SavedReader) (left right : RowComposer) (prior : 
         simp [paragraphFailure] at failed
         rw [agree _ head failed]
         cases right block.text with
-        | error => rfl
+        | error issue =>
+          cases issue with
+          | fatal => rfl
+          | exhausted => simp only [source_end reader _ (covered block head)]
         | ok output =>
-          simp only [bind,Except.bind]
-          rw [ih _ (fun b h => covered b (List.mem_cons_of_mem _ h))
+          simp only [ih _ (fun b h => covered b (List.mem_cons_of_mem _ h))
             (fun b h => agree b (List.mem_cons_of_mem _ h)),(store_rows _ _ _ _).1]
 
 /-- A late refusal follows an accepted block. -/

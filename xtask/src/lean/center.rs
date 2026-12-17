@@ -208,12 +208,16 @@ impl Definitions {
             comments::lean_lexemes(text).map_err(|error| Error::Syntax(error.to_string()))?;
         Ok(Self {
             prefix: format!("Jlreq.{module}."),
-            items: reading.definitions,
+            items: reading
+                .definitions
+                .into_iter()
+                .chain(reading.types)
+                .collect(),
             code: source::masked(text, &[&lexemes.documentation, &lexemes.comments]),
         })
     }
 
-    /// Require exactly one public definition for each projected expression.
+    /// Require exactly one public declaration for each projected term or type.
     pub(super) fn check(&self, projected: &str) -> Result<(), Error> {
         for expected in projected.split("\n\n") {
             let name = expected
@@ -236,6 +240,7 @@ impl Definitions {
             let first = lines.next().ok_or(Error::Unsupported("definition"))?;
             let body = std::iter::once(first)
                 .chain(lines.take_while(|line| line.is_empty() || line.starts_with(' ')))
+                .filter(|line| !expected.starts_with("inductive ") || !line.trim().is_empty())
                 .collect::<Vec<_>>()
                 .join("\n");
             if body.trim_end() != expected {

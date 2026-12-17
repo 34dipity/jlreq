@@ -442,8 +442,8 @@ private theorem standalone_record_witness :
     standaloneRecord .rust "字\n" composedExample = standaloneRecord .spec "字\n" composedExample :=
   standalone_record _ _ _
 
-/-- The paragraph stage still owes a placement result or a fatal composition error. -/
-abbrev ParagraphEngine := JsonDatum → Except String ComposedParagraph
+/-- Each paragraph returns a layout, a resource refusal or a fatal error. -/
+abbrev ParagraphEngine := JsonDatum → Except ParagraphIssue ComposedParagraph
 
 /-- Convert the paragraph result into the two arrays used by a continuous document. -/
 def composeRows (reader : SavedReader) (engine : ParagraphEngine) : RowComposer := fun value =>
@@ -467,11 +467,14 @@ private theorem compose_rows_witness :
     composeRows .spec (fun _ => .ok composedExample) noteExampleText :=
   compose_rows _ _ _ _ rfl
 
-/-- The standalone path does not emit an envelope for a composition error. -/
+/-- A search refusal returns a normal standalone response with the original identifier. -/
 def standaloneAnswer (reader : SavedReader) (engine : ParagraphEngine) (id : String) (value : JsonDatum) :
     String ⊕ String :=
   match engine value with
-  | .error message => .inl message
+  | .error (.fatal message) => .inl message
+  | .error .exhausted =>
+    .inr (compactJson reader (replyEnvelope reader paragraphProtocol id
+      (refusalBody transitionCode (rangeReply (0,transitionEnd value)))))
   | .ok result => .inr (standaloneRecord reader id result)
 
 /-- The standalone path preserves both the reply channel and the fatal error channel. -/
@@ -481,13 +484,17 @@ theorem standalone_answer (reader : SavedReader) (first second : ParagraphEngine
   unfold standaloneAnswer
   rw [same]
   cases second value with
-  | error => rfl
+  | error issue =>
+    cases issue with
+    | fatal => rfl
+    | exhausted =>
+      simp only [reply_envelope reader _ _ _ (.inl rfl),compact_json reader]
   | ok result => exact congrArg Sum.inr (standalone_record reader id result)
 
-/-- A failed composition is not mistaken for an empty answer. -/
+/-- A failed placement reaches the terminal channel. -/
 private theorem standalone_answer_witness :
-    standaloneAnswer .haskell (fun _ => .error "limit") "id" noteExampleText =
-    standaloneAnswer .spec (fun _ => .error "limit") "id" noteExampleText :=
+    standaloneAnswer .haskell (fun _ => .error (.fatal "layout")) "id" noteExampleText =
+    standaloneAnswer .spec (fun _ => .error (.fatal "layout")) "id" noteExampleText :=
   standalone_answer _ _ _ _ _ rfl
 
 /-- The output functions receive only validated standalone or continuous paragraphs. -/

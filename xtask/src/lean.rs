@@ -7337,8 +7337,8 @@ mod tests {
                     ),
                     (".inl (job.1.block.id,issue)", ".inl (job.1.target,issue)"),
                     (
-                        "let output ← compose job.1.block.text",
-                        "let output ← compose blankNote",
+                        "match compose job.1.block.text with",
+                        "match compose blankNote with",
                     ),
                     ("(job.1,output) :: prior", "(job.1,output) :: []"),
                     (".ok (.inr prior.reverse)", ".ok (.inr prior)"),

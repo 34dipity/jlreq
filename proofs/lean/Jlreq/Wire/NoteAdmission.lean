@@ -191,10 +191,13 @@ def registerNotes (reader : SavedReader) (compose : ParagraphEngine) :
   | prior,job :: rest =>
     match paragraphFailure reader job.1.block.text job.2 with
     | some issue => .ok (.inl (job.1.block.id,issue))
-    | none => do
-      let output ← compose job.1.block.text
-      if missingNoteRows reader output then .error "incomplete layout"
-      else registerNotes reader compose ((job.1,output) :: prior) rest
+    | none =>
+      match compose job.1.block.text with
+      | .error (.fatal message) => .error message
+      | .error .exhausted => .ok (.inl (job.1.block.id,transitionCode,0,sourceEnd reader job.1.block.text))
+      | .ok output =>
+        if missingNoteRows reader output then .error "incomplete layout"
+        else registerNotes reader compose ((job.1,output) :: prior) rest
 
 /-- A note can reach line selection only after its own builder and both count guards succeed. -/
 def notePermit (rows : ClassRows) (width : Char → Option Char) (note : PreparedNote) : Prop :=
@@ -241,9 +244,12 @@ theorem register_notes (reader : SavedReader) (rows : ClassRows) (width : Char �
     cases found : paragraphFailure .spec job.1.block.text job.2 with
     | some => rfl
     | none =>
-      simp only [bind,Except.bind,calls job.1 (admitted_note _ _ job (ready job List.mem_cons_self) found)]
+      simp only [calls job.1 (admitted_note _ _ job (ready job List.mem_cons_self) found)]
       cases second job.1.block.text with
-      | error => rfl
+      | error issue =>
+        cases issue with
+        | fatal => rfl
+        | exhausted => simp only [source_end reader _ (ready job List.mem_cons_self).2.1]
       | ok value =>
         simp only [(note_row_count reader value).1,(note_row_count .spec value).1,Bool.false_eq_true,↓reduceIte]
         exact ih _ (fun x member => ready x (List.mem_cons_of_mem _ member))
@@ -273,7 +279,7 @@ theorem first_note_refusal (reader : SavedReader) (compose : ParagraphEngine) (p
   | nil => simp only [List.nil_append,registerNotes,stopped]
   | cons job jobs ih =>
     obtain ⟨valid,result,done⟩ := prefixOk job List.mem_cons_self
-    simp only [List.cons_append,registerNotes,valid,done,bind,Except.bind,(note_row_count reader result).1,
+    simp only [List.cons_append,registerNotes,valid,done,(note_row_count reader result).1,
       Bool.false_eq_true,↓reduceIte]
     exact ih _ (fun x used => prefixOk x (List.mem_cons_of_mem _ used))
 
@@ -305,13 +311,13 @@ private theorem scanned_results (rows : ClassRows) (width : Char → Option Char
     subst notes
     exact ⟨by simp,fun entry used => correct entry (List.mem_reverse.mp used)⟩
   | cons job jobs ih =>
-    simp only [registerNotes,bind,Except.bind] at done
+    simp only [registerNotes] at done
     cases h : paragraphFailure .spec job.1.block.text job.2 with
     | some => simp [h] at done
     | none =>
       have allowed := admitted_note _ _ job (ready job List.mem_cons_self) h
       cases composed : compose job.1.block.text with
-      | error => simp [h,composed] at done
+      | error issue => cases issue <;> simp [h,composed] at done
       | ok result =>
         simp only [h,composed,(note_row_count .spec result).1,Bool.false_eq_true,↓reduceIte] at done
         have earlier : ∀ entry ∈ (job.1,result) :: prior, composedBy rows width compose entry := by

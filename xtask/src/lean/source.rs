@@ -195,7 +195,7 @@ pub(super) struct Theorem {
     pub(super) line: usize,
 }
 
-/// One definition a source declares with `def`.
+/// One term, abbreviation or inductive type declared in a source file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Definition {
     /// Its full name, the `namespace` scopes around it included.
@@ -226,6 +226,8 @@ pub(super) struct Reading {
     pub(super) theorems: Vec<Theorem>,
     /// Every definition it declares with `def`, in source order.
     pub(super) definitions: Vec<Definition>,
+    /// Type declarations checked at protocol boundaries, separate from executable models.
+    pub(super) types: Vec<Definition>,
     /// Every string literal that is not part of an interpolated string, in source order.
     pub(super) literals: Vec<Literal>,
     /// Every module it imports, in source order.
@@ -516,6 +518,8 @@ enum Keyword {
     Theorem,
     /// `def`, followed by the definition's name.
     Def,
+    /// A type abbreviation or inductive declaration.
+    Type,
 }
 
 impl Keyword {
@@ -528,6 +532,8 @@ impl Keyword {
             ("end", Self::End),
             ("theorem", Self::Theorem),
             ("def", Self::Def),
+            ("abbrev", Self::Type),
+            ("inductive", Self::Type),
         ]
         .into_iter()
         .find_map(|(text, keyword)| word.is(text).then_some(keyword))
@@ -536,7 +542,7 @@ impl Keyword {
     /// Whether `next` is the name this keyword at `word` is followed by: the next word for a namespace, a theorem and a definition, and the next word on the same line for the others.
     fn named_by(self, code: &str, word: &Word<'_>, next: &Word<'_>) -> bool {
         match self {
-            Self::Namespace | Self::Theorem | Self::Def => true,
+            Self::Namespace | Self::Theorem | Self::Def | Self::Type => true,
             Self::Section | Self::Mutual | Self::End => same_line(code, word.end, next.start),
         }
     }
@@ -560,10 +566,15 @@ fn declarations(path: &str, texts: &Texts<'_>, words: &[Word<'_>], reading: &mut
                 reading.theorems.push(theorem(texts, &scopes, word, name));
                 None
             },
-            (Keyword::Def, Some(name)) => {
+            (Keyword::Def | Keyword::Type, Some(name)) => {
                 let (_, private) = declaration_start(&texts.code, word.start);
                 let end = next_command(&texts.code, name.end).unwrap_or(texts.code.len());
-                reading.definitions.push(Definition {
+                let target = if keyword == Keyword::Type {
+                    &mut reading.types
+                } else {
+                    &mut reading.definitions
+                };
+                target.push(Definition {
                     name: qualified(&scopes, name.text),
                     private,
                     line: line_of(&texts.code, word.start),
@@ -571,7 +582,7 @@ fn declarations(path: &str, texts: &Texts<'_>, words: &[Word<'_>], reading: &mut
                 });
                 None
             },
-            (Keyword::Namespace | Keyword::Theorem | Keyword::Def, None) => {
+            (Keyword::Namespace | Keyword::Theorem | Keyword::Def | Keyword::Type, None) => {
                 Some(format!("`{}` names nothing", word.text))
             },
             (Keyword::Section, _) | (Keyword::Mutual, None) => {
