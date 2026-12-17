@@ -28,3 +28,31 @@ For `日？日` at 1,000 units per em, the first two clusters occupy 2,000 units
 The [sentence-ending space](../decisions/sentence-final-one-em-realization.md) fits at 3,000 and disappears at 2,999.
 For `亜。` at 1,700 units, [D.1](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#legend_of_tables_4_5_6) permits Table 3 to remove 500 units.
 Table 4 retains the half em and reports an overfull line.
+
+The [passage classifications](passage-roles.tsv) cover each line range in the [bilingual index](../../spec/derived/passages.tsv).
+A parent names the opening line of the enclosing note, item, or table.
+The English and Japanese columns divide a paragraph into adjacent spans by Unicode scalar count.
+Each number gives the exclusive end after stripping tags and collapsing whitespace.
+A change to the snapshot requires a fresh review of the spans.
+
+The [rule domains](rule-domains.tsv) name the source line, input condition, observable field, and a competing value for each testable rule.
+The [measurements](../../crates/jlreq-conformance/tests/products/measurements.tsv) give both writing modes at the stated measure and one unit on either side.
+A response may name a different field when the input changes which line or refusal exists.
+The published cases also check all other fields in the original response.
+
+A missing paragraph setting means the default in `Paragraph::builder`.
+For example, omitting `writing_mode` gives the same request as stating `horizontal-tb`.
+Reordering object fields leaves the request unchanged.
+Two IDs for the same request earn no credit.
+Rules can share an input if their readings of the same field agree.
+
+Run `just conform-exhaustive` to check all the declared inputs.
+For example, `just conform-exhaustive 'D.2#3'` repeats the six readings for D.2 note 3 and the table checks.
+The complete run also checks every answer to the 23 style questions in combination.
+The construct checks vary range order, overlap, size, and measured width.
+The page checks compare each choice of mandatory breaks with an independent search over line and column boundaries.
+Each product covers its stated inputs.
+The [proof catalogue](../../proofs/lean/README.md) states which conclusions extend beyond a finite product.
+
+The [Rust operation index](public-operations.tsv) links each public name and member to a contract test.
+Run `just api` to check the links and `just ci` to run the tests.
