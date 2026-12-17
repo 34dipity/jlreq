@@ -9009,6 +9009,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.line_search_minimum"
+module = "Jlreq.Wire.LineSearch"
+statement = "(reader : SavedReader) (price : EdgePrice) (stop : Nat) (forced permitted : Nat → Bool) (rank other : LineRank) (selected : (stop,rank) ∈ lineTable reader price stop forced permitted) (overrun : rank.1 < lineCeiling) (rest : rank.2.1 < lineCeiling) (admitted : Arrangement price (lineKeys stop forced permitted) (lineBarriers stop forced permitted) stop other) : Arrangement price (lineKeys stop forced permitted) (lineBarriers stop forced permitted) stop rank ∧ Search.precedes other rank = false"
+type = "(reader : SavedReader) (price : EdgePrice) (stop : Nat) (forced permitted : Nat → Bool) (rank other : LineRank) (selected : (stop,rank) ∈ lineTable reader price stop forced permitted) (overrun : rank.1 < lineCeiling) (rest : rank.2.1 < lineCeiling) (admitted : Arrangement price (lineKeys stop forced permitted) (lineBarriers stop forced permitted) stop other) : Arrangement price (lineKeys stop forced permitted) (lineBarriers stop forced permitted) stop rank ∧ Search.precedes other rank = false"
+model = "Jlreq.Wire.lineTable"
+spec = "docs/decisions/line-break-cost.md"
+witness = "Jlreq.Wire.line_search_minimum_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Wire.line_table"
 module = "Jlreq.Wire.LineSearch"
 statement = "(reader : SavedReader) (price : EdgePrice) (stop : Nat) (forced permitted : Nat → Bool) : lineTable reader price stop forced permitted = lineTable .spec price stop forced permitted ∧ (lineTable reader price stop forced permitted).map Prod.fst = if stop = 0 then [0] else 0 :: lineKeys stop forced permitted"

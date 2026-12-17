@@ -365,6 +365,17 @@ private theorem line_table_witness :
 def linkedLines (table : List LineEntry) : Prop :=
   ∀ e ∈ table, e.1 = 0 ∨ (e.2.2.2 < e.1 ∧ e.2.2.2 ∈ table.map Prod.fst)
 
+/-- All legal line sequences accumulate exact charges independently of the search table. -/
+inductive Arrangement (price : EdgePrice) (keys mandatory : List Nat) : Nat → LineRank → Prop where
+  /-- Before the first line both totals are zero. -/
+  | origin : Arrangement price keys mandatory 0 (0,0,0)
+  /-- Every eligible edge extends every legal prefix with its full charges. -/
+  | step {a b : Nat} {prior : LineRank} :
+      b ∈ keys → lineOpen .spec mandatory a b = true →
+      Arrangement price keys mandatory a prior →
+      Arrangement price keys mandatory b
+        (prior.1 + (price a b).1,prior.2.1 + (price a b).2,a)
+
 /-- Each selected predecessor is an eligible start already present in the table. -/
 private theorem rank_parent (price : EdgePrice) (mandatory : List Nat) (table : List LineEntry)
     (stop : Nat) (rank : LineRank) (selected : searchRank .spec price mandatory table stop = some rank) :

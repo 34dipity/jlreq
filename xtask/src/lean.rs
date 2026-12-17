@@ -6646,6 +6646,28 @@ mod tests {
     }
 
     #[test]
+    fn line_search_requires_a_minimum_over_all_admissible_arrangements() {
+        requires_theorem(super::Projection::Wire, "Jlreq.Wire.line_search_minimum");
+    }
+
+    #[test]
+    fn line_search_cannot_exclude_competing_paths_or_truncate_their_costs() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire/LineSearch.lean",
+            &[
+                (
+                    "b ∈ keys → lineOpen .spec mandatory a b",
+                    "b ∈ mandatory → lineOpen .spec mandatory a b",
+                ),
+                (
+                    "prior.1 + (price a b).1",
+                    "lineSum .spec prior.1 (price a b).1",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn line_search_keeps_the_first_node_required_intervals_and_previous_costs() {
         wire_rejects(&[
             (
