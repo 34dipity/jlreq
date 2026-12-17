@@ -176,11 +176,27 @@ fn constant(expr: &syn::Expr, value: bool) -> bool {
     }
 }
 
+struct Shadows<'a>(&'a mut Names);
+
+impl Visit<'_> for Shadows<'_> {
+    fn visit_pat_ident(&mut self, binding: &syn::PatIdent) {
+        self.0.remove(&binding.ident.to_string());
+        visit::visit_pat_ident(self, binding);
+    }
+}
+
 impl Visit<'_> for Body {
     fn visit_item(&mut self, _: &syn::Item) {}
 
     fn visit_block(&mut self, block: &syn::Block) {
         let outer = self.reads.clone();
+        for statement in &block.stmts {
+            if let syn::Stmt::Local(local) = statement {
+                if test_build(&local.attrs) {
+                    Shadows(&mut self.reads).visit_pat(&local.pat);
+                }
+            }
+        }
         for statement in block.stmts.iter().rev() {
             self.visit_stmt(statement);
         }
