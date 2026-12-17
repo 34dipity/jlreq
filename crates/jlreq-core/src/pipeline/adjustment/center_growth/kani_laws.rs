@@ -1436,18 +1436,139 @@ fn positive_native_center_pinned_odd_spacing_is_minimal_for_every_smaller_amount
     kani::cover!(true, "jlreq-law-reached");
 }
 
+/// The gap and the remaining gain determine the stop and the requested measure.
+#[derive(Clone, Copy)]
+struct FloorCoordinates {
+    cursor: i64,
+    source: i64,
+    reserved: i32,
+    meaning: i64,
+    gap: i64,
+    need: i64,
+}
+
+impl FloorCoordinates {
+    fn arbitrary() -> Self {
+        Self {
+            cursor: i64::from(kani::any::<i32>()),
+            source: i64::from(kani::any::<i32>()),
+            reserved: kani::any(),
+            meaning: i64::from(kani::any::<i32>()),
+            gap: i64::from(kani::any::<i32>()),
+            need: i64::from(kani::any::<i32>()),
+        }
+    }
+
+    fn stop(self) -> i64 {
+        self.cursor + self.source / HALF_DENOMINATOR + self.gap
+    }
+
+    fn spacing(self) -> i64 {
+        self.need + self.gap
+    }
+
+    fn measure(self) -> i64 {
+        self.cursor + (self.source + self.spacing()) + i64::from(self.reserved) + self.meaning
+    }
+
+    fn admits(self, parity: i64) -> bool {
+        self.cursor >= 0
+            && self.source >= 0
+            && self.reserved >= 0
+            && self.meaning >= 0
+            && self.gap >= 0
+            && self.source % HALF_DENOMINATOR == parity
+            && self.gap + MINIMUM_POSITIVE_GAIN - parity < self.need
+            && self.stop() > 0
+            && self.measure() <= i64::from(i32::MAX)
+    }
+
+    fn field(self) -> CenterField {
+        CenterField {
+            cursor: WideOffset::from_wide(self.cursor),
+            stop: WideOffset::from_wide(self.stop()),
+            anchor_extent: WideExtent::from_wide(self.source),
+            reservation: InlineExtent::zero(),
+            charge: WideExtent::zero(),
+            terminal_reservation: WideExtent::from_wide(i64::from(self.reserved)).narrow(),
+            terminal_meaning: WideExtent::from_wide(self.meaning),
+        }
+    }
+}
+
 #[kani::proof]
-#[kani::solver(minisat)]
-fn positive_native_center_floor_even_spacing_is_minimal_for_every_smaller_amount() {
+#[kani::solver(cadical)]
+fn every_native_floor_center_has_exact_gap_and_gain_coordinates() {
     let input = FiniteCenterInputs::arbitrary_representative();
     let facts = input.facts();
     kani::assume(input.admitted(facts));
     kani::assume(facts.floor < facts.center);
-    kani::assume(i64::from(input.source_amount) % HALF_DENOMINATOR == EVEN_FIELD_PARITY);
-    let field = input.widened().field();
+    let coordinates = FloorCoordinates {
+        cursor: i64::from(input.cursor),
+        source: i64::from(input.source_amount),
+        reserved: input.terminal_reservation,
+        meaning: i64::from(input.terminal_meaning),
+        gap: facts.gap,
+        need: facts.need,
+    };
+    let parity = coordinates.source % HALF_DENOMINATOR;
+    kani::assert(
+        i32::try_from(facts.gap).is_ok()
+            && i32::try_from(facts.need).is_ok()
+            && (parity == EVEN_FIELD_PARITY || parity == ODD_FIELD_PARITY)
+            && coordinates.admits(parity),
+        "jlreq-law-assertion:every-admitted-floor-input-is-generated-with-its-source-parity",
+    );
+    kani::assert(
+        coordinates.stop() == i64::from(input.stop)
+            && coordinates.measure() == i64::from(input.measure)
+            && coordinates.spacing() == facts.floor,
+        "jlreq-law-assertion:floor-coordinates-reconstruct-the-stop-measure-and-exact-spacing",
+    );
+    let expected = input.widened().field();
+    let rebuilt = coordinates.field();
+    kani::assert(
+        expected.cursor == rebuilt.cursor
+            && expected.stop == rebuilt.stop
+            && expected.anchor_extent == rebuilt.anchor_extent
+            && expected.reservation == rebuilt.reservation
+            && expected.charge == rebuilt.charge
+            && expected.terminal_reservation == rebuilt.terminal_reservation
+            && expected.terminal_meaning == rebuilt.terminal_meaning,
+        "jlreq-law-assertion:floor-coordinates-keep-every-native-field-component",
+    );
+    kani::assert(
+        u32::try_from(facts.floor - MINIMUM_POSITIVE_GAIN).is_ok(),
+        "jlreq-law-assertion:the-predecessor-belongs-to-the-tested-unsigned-domain",
+    );
+    kani::cover!(
+        parity == EVEN_FIELD_PARITY && facts.gap > 0,
+        "jlreq-law-branch:positive-even-floor-gap"
+    );
+    kani::cover!(
+        parity == ODD_FIELD_PARITY && facts.gap == 0,
+        "jlreq-law-branch:zero-odd-floor-gap"
+    );
+    kani::cover!(
+        input.measure == i32::MAX && input.terminal_reservation > 0 && input.terminal_meaning > 0,
+        "jlreq-law-branch:floor-reconstruction-at-the-maximum-measure"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+#[kani::solver(cadical)]
+fn positive_native_center_floor_even_spacing_is_minimal_for_every_smaller_amount() {
+    let coordinates = FloorCoordinates::arbitrary();
+    kani::assume(coordinates.admits(EVEN_FIELD_PARITY));
+    let natural_gap = coordinates.gap;
+    let need = coordinates.need;
+    let spacing = coordinates.spacing();
+    let measure = coordinates.measure();
+    let field = coordinates.field();
     let gap = field.gap();
     kani::assert(
-        gap == WideExtent::from_wide(facts.gap),
+        gap == WideExtent::from_wide(natural_gap),
         "jlreq-law-assertion:floor-center-minimality-uses-the-exact-original-natural-gap",
     );
     let growth = CenterGrowth::new(field.anchor_extent, gap);
@@ -1456,24 +1577,23 @@ fn positive_native_center_floor_even_spacing_is_minimal_for_every_smaller_amount
         "jlreq-law-assertion:positive-floor-center-minimality-has-valid-inverse-geometry",
     );
     let Some(growth) = growth else { return };
-    let spacing = growth.spacing_for(facts.need);
     kani::assert(
-        spacing == facts.floor,
+        growth.spacing_for(need) == spacing,
         "jlreq-law-assertion:floor-center-minimality-uses-the-exact-original-floor-candidate",
     );
     kani::assert(
-        spacing >= MINIMUM_POSITIVE_GAIN && spacing <= i64::from(input.measure),
+        spacing >= MINIMUM_POSITIVE_GAIN && spacing <= measure,
         "jlreq-law-assertion:finite-floor-center-spacing-bounds-every-smaller-physical-candidate",
     );
+    // The predecessor lies in the same unsigned domain as every smaller distance.
+    let smaller = i64::from(kani::any::<u32>());
+    let short = smaller < spacing && field.end_after(smaller) < WideOffset::from_wide(measure);
     kani::assert(
-        field.end_after(spacing - MINIMUM_POSITIVE_GAIN)
-            < WideOffset::from_wide(i64::from(input.measure)),
+        smaller != spacing - MINIMUM_POSITIVE_GAIN || short,
         "jlreq-law-assertion:the-previous-floor-physical-spacing-cannot-fill-the-center-field",
     );
-    let smaller = i64::from(kani::any::<u32>());
     kani::assert(
-        smaller >= spacing
-            || field.end_after(smaller) < WideOffset::from_wide(i64::from(input.measure)),
+        smaller >= spacing || short,
         "jlreq-law-assertion:every-smaller-nonnegative-physical-spacing-leaves-the-floor-center-field-short",
     );
     kani::cover!(
@@ -1492,17 +1612,18 @@ fn positive_native_center_floor_even_spacing_is_minimal_for_every_smaller_amount
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
+#[kani::solver(cadical)]
 fn positive_native_center_floor_odd_spacing_is_minimal_for_every_smaller_amount() {
-    let input = FiniteCenterInputs::arbitrary_representative();
-    let facts = input.facts();
-    kani::assume(input.admitted(facts));
-    kani::assume(facts.floor < facts.center);
-    kani::assume(i64::from(input.source_amount) % HALF_DENOMINATOR == ODD_FIELD_PARITY);
-    let field = input.widened().field();
+    let coordinates = FloorCoordinates::arbitrary();
+    kani::assume(coordinates.admits(ODD_FIELD_PARITY));
+    let natural_gap = coordinates.gap;
+    let need = coordinates.need;
+    let spacing = coordinates.spacing();
+    let measure = coordinates.measure();
+    let field = coordinates.field();
     let gap = field.gap();
     kani::assert(
-        gap == WideExtent::from_wide(facts.gap),
+        gap == WideExtent::from_wide(natural_gap),
         "jlreq-law-assertion:floor-center-minimality-uses-the-exact-original-natural-gap",
     );
     let growth = CenterGrowth::new(field.anchor_extent, gap);
@@ -1511,24 +1632,23 @@ fn positive_native_center_floor_odd_spacing_is_minimal_for_every_smaller_amount(
         "jlreq-law-assertion:positive-floor-center-minimality-has-valid-inverse-geometry",
     );
     let Some(growth) = growth else { return };
-    let spacing = growth.spacing_for(facts.need);
     kani::assert(
-        spacing == facts.floor,
+        growth.spacing_for(need) == spacing,
         "jlreq-law-assertion:floor-center-minimality-uses-the-exact-original-floor-candidate",
     );
     kani::assert(
-        spacing >= MINIMUM_POSITIVE_GAIN && spacing <= i64::from(input.measure),
+        spacing >= MINIMUM_POSITIVE_GAIN && spacing <= measure,
         "jlreq-law-assertion:finite-floor-center-spacing-bounds-every-smaller-physical-candidate",
     );
+    // The predecessor lies in the same unsigned domain as every smaller distance.
+    let smaller = i64::from(kani::any::<u32>());
+    let short = smaller < spacing && field.end_after(smaller) < WideOffset::from_wide(measure);
     kani::assert(
-        field.end_after(spacing - MINIMUM_POSITIVE_GAIN)
-            < WideOffset::from_wide(i64::from(input.measure)),
+        smaller != spacing - MINIMUM_POSITIVE_GAIN || short,
         "jlreq-law-assertion:the-previous-floor-physical-spacing-cannot-fill-the-center-field",
     );
-    let smaller = i64::from(kani::any::<u32>());
     kani::assert(
-        smaller >= spacing
-            || field.end_after(smaller) < WideOffset::from_wide(i64::from(input.measure)),
+        smaller >= spacing || short,
         "jlreq-law-assertion:every-smaller-nonnegative-physical-spacing-leaves-the-floor-center-field-short",
     );
     kani::cover!(
