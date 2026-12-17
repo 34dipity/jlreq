@@ -361,10 +361,17 @@ pub(super) fn masked(source: &str, ranges: &[&[Range<usize>]]) -> String {
     mask_spans(source, ranges.iter().flat_map(|kind| kind.iter()))
 }
 
-fn mask_spans<'a>(source: &str, ranges: impl Iterator<Item = &'a Range<usize>> + Clone) -> String {
+fn mask_spans<'a>(source: &str, ranges: impl Iterator<Item = &'a Range<usize>>) -> String {
+    let mut spans: Vec<_> = ranges.collect();
+    spans.sort_unstable_by_key(|span| span.start);
+    let mut pending = spans.into_iter();
+    let mut current = pending.next();
     let mut text = String::with_capacity(source.len());
     for (at, character) in source.char_indices() {
-        let hidden = character != '\n' && ranges.clone().any(|range| range.contains(&at));
+        while current.is_some_and(|span| span.end <= at) {
+            current = pending.next();
+        }
+        let hidden = character != '\n' && current.is_some_and(|span| span.contains(&at));
         if hidden {
             text.extend(std::iter::repeat_n(' ', character.len_utf8()));
         } else {
