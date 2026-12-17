@@ -447,6 +447,43 @@ mod tests {
     use super::Suite;
 
     #[test]
+    fn an_incidental_size_cannot_stand_in_for_the_condition_of_any_rule() {
+        let root = crate::shared::workspace_root().expect("workspace");
+        let suite = Suite::read(&root).expect("published suite");
+        let source = suite.protocol_cases.as_deref().expect("cases");
+        let (errors, cases) = super::super::examine_protocol_suite("suite", source);
+        assert!(errors.is_empty(), "{errors:?}");
+        let mut checked = 0_usize;
+        for row in suite
+            .domains
+            .source
+            .lines()
+            .filter(|line| !super::is_skippable(line))
+            .skip(1)
+        {
+            let original = super::Binding::read(row, &cases).expect("binding");
+            assert!(original.applies(&suite.domains), "{row}");
+            let input = original.case.supplied().expect("request");
+            let size = super::field(input, "size/inline")
+                .and_then(super::Json::as_integer)
+                .expect("inline size");
+            let when = format!("size/inline={size}");
+            assert!(super::matches(input, &when).is_some());
+            let changed = super::Binding {
+                when: &when,
+                ..original
+            };
+            assert!(
+                !changed.applies(&suite.domains),
+                "{} accepted {when} in place of the rule condition",
+                changed.rule
+            );
+            checked = checked.checked_add(1).expect("checked count");
+        }
+        assert_eq!(checked, 101);
+    }
+
+    #[test]
     fn agreeing_files_cannot_redirect_the_rule_to_an_unrelated_product() {
         let root = crate::shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
