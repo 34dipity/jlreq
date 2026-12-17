@@ -11817,6 +11817,282 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.metered_breaks"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (limit : Nat) (measure : WorkMeasurement) (input : JsonDatum) (problem : BreakProblem) (work : WorkInput) (bound : limit ≤ 2^64 - 1) (measured : measure input = (problem,work)) : meteredBreaks reader limit measure input = if requiredWork problem work ≤ limit then .ok problem else .error .exhausted"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (limit : Nat) (measure : Jlreq.Wire.WorkMeasurement) (input : Jlreq.Wire.JsonDatum) (problem : Jlreq.Wire.BreakProblem) (work : Jlreq.Wire.WorkInput) (bound : @LE.le.{0} Nat instLENat limit (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HPow.hPow.{0, 0, 0} Nat Nat Nat (@instHPow.{0, 0} Nat Nat (@instPowNat.{0} Nat instNatPowNat)) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 64) (instOfNatNat (nat_lit 64)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (measured : @Eq.{1} (Prod.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.WorkInput) (measure input) (@Prod.mk.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.WorkInput problem work)), @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.BreakProblem) (Jlreq.Wire.meteredBreaks reader limit measure input) (@ite.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.BreakProblem) (@LE.le.{0} Nat instLENat (Jlreq.Wire.requiredWork problem work) limit) (Nat.decLe (Jlreq.Wire.requiredWork problem work) limit) (@Except.ok.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.BreakProblem problem) (@Except.error.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.BreakProblem Jlreq.Wire.ParagraphIssue.exhausted))"
+model = "Jlreq.Wire.meteredBreaks"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.metered_breaks_witness"
+rust = "compose_inner"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.metered_input"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (limit : Nat) (first second : WorkMeasurement) (input : JsonDatum) (bound : limit ≤ 2^64 - 1) (agree : first input = second input) : meteredBreaks reader limit first input = meteredBreaks .spec limit second input"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (limit : Nat) (first second : Jlreq.Wire.WorkMeasurement) (input : Jlreq.Wire.JsonDatum) (bound : @LE.le.{0} Nat instLENat limit (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HPow.hPow.{0, 0, 0} Nat Nat Nat (@instHPow.{0, 0} Nat Nat (@instPowNat.{0} Nat instNatPowNat)) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 64) (instOfNatNat (nat_lit 64)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (agree : @Eq.{1} (Prod.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.WorkInput) (first input) (second input)), @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.BreakProblem) (Jlreq.Wire.meteredBreaks reader limit first input) (Jlreq.Wire.meteredBreaks Jlreq.Wire.SavedReader.spec limit second input)"
+model = "Jlreq.Wire.meteredBreaks"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.metered_input_witness"
+rust = "compose_inner"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.metered_paragraph"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (limit : Nat) (measure : WorkMeasurement) (place : LinePlacement) (input : JsonDatum) (problem : BreakProblem) (meter : WorkInput) (bound : limit ≤ 2^64 - 1) (measured : measure input = (problem,meter)) : meteredParagraph reader limit measure place input = match chargedLines reader limit problem meter with | none => Except.error .exhausted | some (path,warning) => (place input path warning).mapError ParagraphIssue.fatal"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (limit : Nat) (measure : Jlreq.Wire.WorkMeasurement) (place : Jlreq.Wire.LinePlacement) (input : Jlreq.Wire.JsonDatum) (problem : Jlreq.Wire.BreakProblem) (meter : Jlreq.Wire.WorkInput) (bound : @LE.le.{0} Nat instLENat limit (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HPow.hPow.{0, 0, 0} Nat Nat Nat (@instHPow.{0, 0} Nat Nat (@instPowNat.{0} Nat instNatPowNat)) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 64) (instOfNatNat (nat_lit 64)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (measured : @Eq.{1} (Prod.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.WorkInput) (measure input) (@Prod.mk.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.WorkInput problem meter)), @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph) (Jlreq.Wire.meteredParagraph reader limit measure place input) (Jlreq.Wire.metered_paragraph.match_1.{1} (fun (x : Option.{0} (Prod.{0, 0} (List.{0} Nat) Bool)) => Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph) (Jlreq.Wire.chargedLines reader limit problem meter) (fun (_ : Unit) => @Except.error.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph Jlreq.Wire.ParagraphIssue.exhausted) fun (path : List.{0} Nat) (warning : Bool) => @Except.mapError.{0, 0, 0} String Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph Jlreq.Wire.ParagraphIssue.fatal (place input path warning))"
+model = "Jlreq.Wire.meteredParagraph"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.metered_paragraph_witness"
+rust = "compose_block"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.metered_exhaustion"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (limit : Nat) (measure : WorkMeasurement) (place : LinePlacement) (input : JsonDatum) (problem : BreakProblem) (work : WorkInput) (bound : limit ≤ 2^64 - 1) (measured : measure input = (problem,work)) : meteredParagraph reader limit measure place input = .error .exhausted ↔ limit < requiredWork problem work"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (limit : Nat) (measure : Jlreq.Wire.WorkMeasurement) (place : Jlreq.Wire.LinePlacement) (input : Jlreq.Wire.JsonDatum) (problem : Jlreq.Wire.BreakProblem) (work : Jlreq.Wire.WorkInput) (bound : @LE.le.{0} Nat instLENat limit (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HPow.hPow.{0, 0, 0} Nat Nat Nat (@instHPow.{0, 0} Nat Nat (@instPowNat.{0} Nat instNatPowNat)) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 64) (instOfNatNat (nat_lit 64)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (measured : @Eq.{1} (Prod.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.WorkInput) (measure input) (@Prod.mk.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.WorkInput problem work)), Iff (@Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph) (Jlreq.Wire.meteredParagraph reader limit measure place input) (@Except.error.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph Jlreq.Wire.ParagraphIssue.exhausted)) (@LT.lt.{0} Nat instLTNat limit (Jlreq.Wire.requiredWork problem work))"
+model = "Jlreq.Wire.meteredParagraph"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.metered_exhaustion_witness"
+rust = "compose_block"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.boundary_charge"
+module = "Jlreq.Wire.SearchRefusal"
+statement = ": boundaryCharge 69 3487 45 96 false = searchLimit ∧ boundaryCharge 69 3487 57 69 false = searchLimit + 1 ∧ boundaryCharge 55 2775 51 63 true = searchLimit ∧ boundaryCharge 55 2775 45 78 true = searchLimit + 2"
+type = "And (@Eq.{1} Nat (Jlreq.Wire.boundaryCharge (@OfNat.ofNat.{0} Nat (nat_lit 69) (instOfNatNat (nat_lit 69))) (@OfNat.ofNat.{0} Nat (nat_lit 3487) (instOfNatNat (nat_lit 3487))) (@OfNat.ofNat.{0} Nat (nat_lit 45) (instOfNatNat (nat_lit 45))) (@OfNat.ofNat.{0} Nat (nat_lit 96) (instOfNatNat (nat_lit 96))) Bool.false) Jlreq.Wire.searchLimit) (And (@Eq.{1} Nat (Jlreq.Wire.boundaryCharge (@OfNat.ofNat.{0} Nat (nat_lit 69) (instOfNatNat (nat_lit 69))) (@OfNat.ofNat.{0} Nat (nat_lit 3487) (instOfNatNat (nat_lit 3487))) (@OfNat.ofNat.{0} Nat (nat_lit 57) (instOfNatNat (nat_lit 57))) (@OfNat.ofNat.{0} Nat (nat_lit 69) (instOfNatNat (nat_lit 69))) Bool.false) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) Jlreq.Wire.searchLimit (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (And (@Eq.{1} Nat (Jlreq.Wire.boundaryCharge (@OfNat.ofNat.{0} Nat (nat_lit 55) (instOfNatNat (nat_lit 55))) (@OfNat.ofNat.{0} Nat (nat_lit 2775) (instOfNatNat (nat_lit 2775))) (@OfNat.ofNat.{0} Nat (nat_lit 51) (instOfNatNat (nat_lit 51))) (@OfNat.ofNat.{0} Nat (nat_lit 63) (instOfNatNat (nat_lit 63))) Bool.true) Jlreq.Wire.searchLimit) (@Eq.{1} Nat (Jlreq.Wire.boundaryCharge (@OfNat.ofNat.{0} Nat (nat_lit 55) (instOfNatNat (nat_lit 55))) (@OfNat.ofNat.{0} Nat (nat_lit 2775) (instOfNatNat (nat_lit 2775))) (@OfNat.ofNat.{0} Nat (nat_lit 45) (instOfNatNat (nat_lit 45))) (@OfNat.ofNat.{0} Nat (nat_lit 78) (instOfNatNat (nat_lit 78))) Bool.true) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) Jlreq.Wire.searchLimit (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))))))"
+model = "Jlreq.Wire.boundaryCharge"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.boundary_charge_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.excess_text"
+module = "Jlreq.Wire.SearchRefusal"
+statement = ": transitionEnd excessText = 207 ∧ completeClusters excessText = true ∧ (inputSpans excessText).length = 69 ∧ (constructItems excessText).length = 3487 ∧ (statedOffsets excessText).length = 66 ∧ paragraphFailure .spec excessText none = none"
+type = "And (@Eq.{1} Nat (Jlreq.Wire.transitionEnd Jlreq.Wire.excessText) (@OfNat.ofNat.{0} Nat (nat_lit 207) (instOfNatNat (nat_lit 207)))) (And (@Eq.{1} Bool (Jlreq.Wire.completeClusters Jlreq.Wire.excessText) Bool.true) (And (@Eq.{1} Nat (@List.length.{0} (Prod.{0, 0} Nat Nat) (Jlreq.Wire.inputSpans Jlreq.Wire.excessText)) (@OfNat.ofNat.{0} Nat (nat_lit 69) (instOfNatNat (nat_lit 69)))) (And (@Eq.{1} Nat (@List.length.{0} Jlreq.Wire.JsonDatum (Jlreq.Wire.constructItems Jlreq.Wire.excessText)) (@OfNat.ofNat.{0} Nat (nat_lit 3487) (instOfNatNat (nat_lit 3487)))) (And (@Eq.{1} Nat (@List.length.{0} Nat (Jlreq.Wire.statedOffsets Jlreq.Wire.excessText)) (@OfNat.ofNat.{0} Nat (nat_lit 66) (instOfNatNat (nat_lit 66)))) (@Eq.{1} (Option.{0} Jlreq.Wire.ParagraphFailure) (Jlreq.Wire.paragraphFailure Jlreq.Wire.SavedReader.spec Jlreq.Wire.excessText (@Option.none.{0} Nat)) (@Option.none.{0} Jlreq.Wire.ParagraphFailure))))))"
+model = "Jlreq.Wire.excessText"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.excess_text_witness"
+rust = "admit_paragraph"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.measured_work"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (keys : List (Nat × Nat)) (value : JsonDatum) (starts : Nat → Bool) (ok : measuredSlices value = true) (checked : constructIssue .spec keys value = none) : measuredWork reader value starts = measuredWork .spec value starts"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (keys : List.{0} (Prod.{0, 0} Nat Nat)) (value : Jlreq.Wire.JsonDatum) (starts : Nat → Bool) (ok : @Eq.{1} Bool (Jlreq.Wire.measuredSlices value) Bool.true) (checked : @Eq.{1} (Option.{0} String) (Jlreq.Wire.constructIssue Jlreq.Wire.SavedReader.spec keys value) (@Option.none.{0} String)), @Eq.{1} Jlreq.Wire.WorkInput (Jlreq.Wire.measuredWork reader value starts) (Jlreq.Wire.measuredWork Jlreq.Wire.SavedReader.spec value starts)"
+model = "Jlreq.Wire.measuredWork"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.measured_work_witness"
+rust = "prepare_indexes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.excess_measurement"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (place : LinePlacement) : meteredParagraph reader searchLimit excessMeasurement place excessText = .error .exhausted"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (place : Jlreq.Wire.LinePlacement), @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph) (Jlreq.Wire.meteredParagraph reader Jlreq.Wire.searchLimit Jlreq.Wire.excessMeasurement place Jlreq.Wire.excessText) (@Except.error.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph Jlreq.Wire.ParagraphIssue.exhausted)"
+model = "Jlreq.Wire.excessMeasurement"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.excess_measurement_witness"
+rust = "compose_block"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.search_failure"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (value : JsonDatum) (valid : completeClusters value = true) : (transitionCode,0,sourceEnd reader value) = searchFailure value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum) (valid : @Eq.{1} Bool (Jlreq.Wire.completeClusters value) Bool.true), @Eq.{1} (Prod.{0, 0} String (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} String (Prod.{0, 0} Nat Nat) Jlreq.Wire.transitionCode (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (Jlreq.Wire.sourceEnd reader value))) (Jlreq.Wire.searchFailure value)"
+model = "Jlreq.Wire.searchFailure"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.search_failure_witness"
+rust = "compose_block"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.standalone_exhaustion"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (engine : ParagraphEngine) (id : String) (value : JsonDatum) (clear : paragraphFailure reader value none = none) (stop : engine value = .error .exhausted) : limitedParagraph reader engine id value = .inr (paragraphResponse .spec id (searchFailure value))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (engine : Jlreq.Wire.ParagraphEngine) (id : String) (value : Jlreq.Wire.JsonDatum) (clear : @Eq.{1} (Option.{0} Jlreq.Wire.ParagraphFailure) (Jlreq.Wire.paragraphFailure reader value (@Option.none.{0} Nat)) (@Option.none.{0} Jlreq.Wire.ParagraphFailure)) (stop : @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph) (engine value) (@Except.error.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph Jlreq.Wire.ParagraphIssue.exhausted)), @Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.limitedParagraph reader engine id value) (@Sum.inr.{0, 0} String String (Jlreq.Wire.paragraphResponse Jlreq.Wire.SavedReader.spec id (Jlreq.Wire.searchFailure value)))"
+model = "Jlreq.Wire.limitedParagraph"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.standalone_exhaustion_witness"
+rust = "paragraph_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.continuous_exhaustion"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (engine : ParagraphEngine) (id : String) (geometry : Option GridSize) (jobs : List ContinuousJob) (block : PreparedBlock) (rest : List ContinuousJob) (reached : readyRows reader engine jobs) (covered : completeClusters block.text = true) (clear : paragraphFailure reader block.text none = none) (stop : engine block.text = .error .exhausted) : measuredResponse reader engine id geometry (jobs ++ (block,none) :: rest) = .inr (documentFailure .spec id block.id (searchFailure block.text))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (engine : Jlreq.Wire.ParagraphEngine) (id : String) (geometry : Option.{0} Jlreq.Wire.GridSize) (jobs : List.{0} Jlreq.Wire.ContinuousJob) (block : Jlreq.Wire.PreparedBlock) (rest : List.{0} Jlreq.Wire.ContinuousJob) (reached : Jlreq.Wire.readyRows reader engine jobs) (covered : @Eq.{1} Bool (Jlreq.Wire.completeClusters (Jlreq.Wire.PreparedBlock.text block)) Bool.true) (clear : @Eq.{1} (Option.{0} Jlreq.Wire.ParagraphFailure) (Jlreq.Wire.paragraphFailure reader (Jlreq.Wire.PreparedBlock.text block) (@Option.none.{0} Nat)) (@Option.none.{0} Jlreq.Wire.ParagraphFailure)) (stop : @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph) (engine (Jlreq.Wire.PreparedBlock.text block)) (@Except.error.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph Jlreq.Wire.ParagraphIssue.exhausted)), @Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.measuredResponse reader engine id geometry (@HAppend.hAppend.{0, 0, 0} (List.{0} Jlreq.Wire.ContinuousJob) (List.{0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat))) (List.{0} Jlreq.Wire.ContinuousJob) (@instHAppendOfAppend.{0} (List.{0} Jlreq.Wire.ContinuousJob) (@List.instAppend.{0} Jlreq.Wire.ContinuousJob)) jobs (@List.cons.{0} (Prod.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat)) (@Prod.mk.{0, 0} Jlreq.Wire.PreparedBlock (Option.{0} Nat) block (@Option.none.{0} Nat)) rest))) (@Sum.inr.{0, 0} String String (Jlreq.Wire.documentFailure Jlreq.Wire.SavedReader.spec id (Jlreq.Wire.PreparedBlock.id block) (Jlreq.Wire.searchFailure (Jlreq.Wire.PreparedBlock.text block))))"
+model = "Jlreq.Wire.measuredResponse"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.continuous_exhaustion_witness"
+rust = "text_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_exhaustion"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (engine : ParagraphEngine) (prior : List ComposedNote) (jobs : List NoteJob) (note : PreparedNote) (rest : List NoteJob) (reached : notePrefix reader engine jobs) (covered : completeClusters note.block.text = true) (clear : paragraphFailure reader note.block.text none = none) (stop : engine note.block.text = .error .exhausted) : registerNotes reader engine prior (jobs ++ (note,none) :: rest) = .ok (.inl (note.block.id,searchFailure note.block.text))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (engine : Jlreq.Wire.ParagraphEngine) (prior : List.{0} Jlreq.Wire.ComposedNote) (jobs : List.{0} Jlreq.Wire.NoteJob) (note : Jlreq.Wire.PreparedNote) (rest : List.{0} Jlreq.Wire.NoteJob) (reached : Jlreq.Wire.notePrefix reader engine jobs) (covered : @Eq.{1} Bool (Jlreq.Wire.completeClusters (Jlreq.Wire.PreparedBlock.text (Jlreq.Wire.PreparedNote.block note))) Bool.true) (clear : @Eq.{1} (Option.{0} Jlreq.Wire.ParagraphFailure) (Jlreq.Wire.paragraphFailure reader (Jlreq.Wire.PreparedBlock.text (Jlreq.Wire.PreparedNote.block note)) (@Option.none.{0} Nat)) (@Option.none.{0} Jlreq.Wire.ParagraphFailure)) (stop : @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph) (engine (Jlreq.Wire.PreparedBlock.text (Jlreq.Wire.PreparedNote.block note))) (@Except.error.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph Jlreq.Wire.ParagraphIssue.exhausted)), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.NoteSelection) (Jlreq.Wire.registerNotes reader engine prior (@HAppend.hAppend.{0, 0, 0} (List.{0} Jlreq.Wire.NoteJob) (List.{0} (Prod.{0, 0} Jlreq.Wire.PreparedNote (Option.{0} Nat))) (List.{0} Jlreq.Wire.NoteJob) (@instHAppendOfAppend.{0} (List.{0} Jlreq.Wire.NoteJob) (@List.instAppend.{0} Jlreq.Wire.NoteJob)) jobs (@List.cons.{0} (Prod.{0, 0} Jlreq.Wire.PreparedNote (Option.{0} Nat)) (@Prod.mk.{0, 0} Jlreq.Wire.PreparedNote (Option.{0} Nat) note (@Option.none.{0} Nat)) rest))) (@Except.ok.{0, 0} String Jlreq.Wire.NoteSelection (@Sum.inl.{0, 0} (Prod.{0, 0} String Jlreq.Wire.ParagraphFailure) (List.{0} Jlreq.Wire.ComposedNote) (@Prod.mk.{0, 0} String Jlreq.Wire.ParagraphFailure (Jlreq.Wire.PreparedBlock.id (Jlreq.Wire.PreparedNote.block note)) (Jlreq.Wire.searchFailure (Jlreq.Wire.PreparedBlock.text (Jlreq.Wire.PreparedNote.block note))))))"
+model = "Jlreq.Wire.registerNotes"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.note_exhaustion_witness"
+rust = "collect_at"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.feed_keep"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(answer : Handler) (past : List (List UInt8)) (s : Reader) (bytes : List UInt8) : feed answer (keepReplies past s) bytes = keepReplies past (feed answer s bytes)"
+type = "∀ (answer : Jlreq.Wire.Handler) (past : List.{0} (List.{0} UInt8)) (s : Jlreq.Wire.Reader) (bytes : List.{0} UInt8), @Eq.{1} Jlreq.Wire.Reader (Jlreq.Wire.feed answer (Jlreq.Wire.keepReplies past s) bytes) (Jlreq.Wire.keepReplies past (Jlreq.Wire.feed answer s bytes))"
+model = "Jlreq.Wire.feed"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.feed_keep_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.close_keep"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(answer : Handler) (past : List (List UInt8)) (s : Reader) : close answer (keepReplies past s) = withOutput past.reverse (close answer s)"
+type = "∀ (answer : Jlreq.Wire.Handler) (past : List.{0} (List.{0} UInt8)) (s : Jlreq.Wire.Reader), @Eq.{1} (Prod.{0, 0} (List.{0} (List.{0} UInt8)) (Prod.{0, 0} (List.{0} UInt8) Nat)) (Jlreq.Wire.close answer (Jlreq.Wire.keepReplies past s)) (Jlreq.Wire.withOutput (@List.reverse.{0} (List.{0} UInt8) past) (Jlreq.Wire.close answer s))"
+model = "Jlreq.Wire.close"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.close_keep_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.continued_reply"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(answer : Content) (s : Reader) (chars : List Char) (output : String) (chunks : List (List UInt8)) (openLine : canReply s chars) (served : answer s.number chars = .inr output) : finishInput answer s ([10] :: chunks) = withOutput (deliveredOutput s output) (finishInput answer (afterOutput s) chunks)"
+type = "∀ (answer : Jlreq.Wire.Content) (s : Jlreq.Wire.Reader) (chars : List.{0} Char) (output : String) (chunks : List.{0} (List.{0} UInt8)) (openLine : Jlreq.Wire.canReply s chars) (served : @Eq.{1} (Sum.{0, 0} String String) (answer (Jlreq.Wire.Reader.number s) chars) (@Sum.inr.{0, 0} String String output)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.finishInput answer s (@List.cons.{0} (List.{0} UInt8) (@List.cons.{0} UInt8 (@OfNat.ofNat.{0} UInt8 (nat_lit 10) (@UInt8.instOfNat (nat_lit 10))) (@List.nil.{0} UInt8)) chunks)) (Jlreq.Wire.withOutput (Jlreq.Wire.deliveredOutput s output) (Jlreq.Wire.finishInput answer (Jlreq.Wire.afterOutput s) chunks))"
+model = "Jlreq.Wire.finishInput"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.continued_reply_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.registration_checks"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(rows : ClassRows) (width : Char → Option Char) (value : JsonDatum) (valid : registrationInput rows width value) : measuredSlices value = true ∧ constructIssue .spec (appendixPairs rows) value = none ∧ inputLimit .spec value = none"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (value : Jlreq.Wire.JsonDatum) (valid : Jlreq.Wire.registrationInput rows width value), And (@Eq.{1} Bool (Jlreq.Wire.measuredSlices value) Bool.true) (And (@Eq.{1} (Option.{0} String) (Jlreq.Wire.constructIssue Jlreq.Wire.SavedReader.spec (Jlreq.Wire.appendixPairs rows) value) (@Option.none.{0} String)) (@Eq.{1} (Option.{0} String) (Jlreq.Wire.inputLimit Jlreq.Wire.SavedReader.spec value) (@Option.none.{0} String)))"
+model = "Jlreq.Wire.registrationInput"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.registration_checks_witness"
+rust = "admit_paragraph"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.regular_input"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (rows : ClassRows) (width : Char → Option Char) (value : JsonDatum) (valid : registrationInput rows width value) : regularInput reader value = regularInput .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (value : Jlreq.Wire.JsonDatum) (valid : Jlreq.Wire.registrationInput rows width value), @Eq.{1} Bool (Jlreq.Wire.regularInput reader value) (Jlreq.Wire.regularInput Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.regularInput"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.regular_input_witness"
+rust = "prepare_indexes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.registration_breaks"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (rows : ClassRows) (width : Char → Option Char) (regular plain : LinePreparation) (first second : SpecialPlan) (value : JsonDatum) (valid : registrationInput rows width value) (ordinary : regularInput .spec value = true → regular value = plain value) (special : regularInput .spec value = false → first value = second value) : registrationBreaks reader regular first value = registrationBreaks .spec plain second value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (regular plain : Jlreq.Wire.LinePreparation) (first second : Jlreq.Wire.SpecialPlan) (value : Jlreq.Wire.JsonDatum) (valid : Jlreq.Wire.registrationInput rows width value) (ordinary : @Eq.{1} Bool (Jlreq.Wire.regularInput Jlreq.Wire.SavedReader.spec value) Bool.true → @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.BreakProblem) (regular value) (plain value)) (special : @Eq.{1} Bool (Jlreq.Wire.regularInput Jlreq.Wire.SavedReader.spec value) Bool.false → @Eq.{1} (Prod.{0, 0} Jlreq.Wire.BreakProblem (Nat → Bool)) (first value) (second value)), @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.BreakProblem) (Jlreq.Wire.registrationBreaks reader regular first value) (Jlreq.Wire.registrationBreaks Jlreq.Wire.SavedReader.spec plain second value)"
+model = "Jlreq.Wire.registrationBreaks"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.registration_breaks_witness"
+rust = "prepare_indexes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.recorded_excess"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (regular : LinePreparation) (place : LinePlacement) (id : String) : limitedParagraph reader (searchedParagraph reader (registrationBreaks reader regular excessPlan) place) id excessText = .inr (paragraphResponse .spec id (transitionCode,0,207))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (regular : Jlreq.Wire.LinePreparation) (place : Jlreq.Wire.LinePlacement) (id : String), @Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.limitedParagraph reader (Jlreq.Wire.searchedParagraph reader (Jlreq.Wire.registrationBreaks reader regular Jlreq.Wire.excessPlan) place) id Jlreq.Wire.excessText) (@Sum.inr.{0, 0} String String (Jlreq.Wire.paragraphResponse Jlreq.Wire.SavedReader.spec id (@Prod.mk.{0, 0} String (Prod.{0, 0} Nat Nat) Jlreq.Wire.transitionCode (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 207) (instOfNatNat (nat_lit 207)))))))"
+model = "Jlreq.Wire.limitedParagraph"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.recorded_excess_witness"
+rust = "paragraph_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.continued_exhaustion"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (answer : Content) (s : Reader) (chars : List Char) (id : String) (value : JsonDatum) (engine : ParagraphEngine) (chunks : List (List UInt8)) (openLine : canReply s chars) (routed : answer s.number chars = limitedParagraph reader engine id value) (clear : paragraphFailure reader value none = none) (stop : engine value = .error .exhausted) : finishInput answer s ([10] :: chunks) = withOutput (deliveredOutput s (paragraphResponse .spec id (searchFailure value))) (finishInput answer (afterOutput s) chunks)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (answer : Jlreq.Wire.Content) (s : Jlreq.Wire.Reader) (chars : List.{0} Char) (id : String) (value : Jlreq.Wire.JsonDatum) (engine : Jlreq.Wire.ParagraphEngine) (chunks : List.{0} (List.{0} UInt8)) (openLine : Jlreq.Wire.canReply s chars) (routed : @Eq.{1} (Sum.{0, 0} String String) (answer (Jlreq.Wire.Reader.number s) chars) (Jlreq.Wire.limitedParagraph reader engine id value)) (clear : @Eq.{1} (Option.{0} Jlreq.Wire.ParagraphFailure) (Jlreq.Wire.paragraphFailure reader value (@Option.none.{0} Nat)) (@Option.none.{0} Jlreq.Wire.ParagraphFailure)) (stop : @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph) (engine value) (@Except.error.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph Jlreq.Wire.ParagraphIssue.exhausted)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.finishInput answer s (@List.cons.{0} (List.{0} UInt8) (@List.cons.{0} UInt8 (@OfNat.ofNat.{0} UInt8 (nat_lit 10) (@UInt8.instOfNat (nat_lit 10))) (@List.nil.{0} UInt8)) chunks)) (Jlreq.Wire.withOutput (Jlreq.Wire.deliveredOutput s (Jlreq.Wire.paragraphResponse Jlreq.Wire.SavedReader.spec id (Jlreq.Wire.searchFailure value))) (Jlreq.Wire.finishInput answer (Jlreq.Wire.afterOutput s) chunks))"
+model = "Jlreq.Wire.finishInput"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.continued_exhaustion_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.budget_calls"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "{Step : Type} (reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (regular plain : LinePreparation) (first second : SpecialPlan) (left right : LinePlacement) (ordinary : ∀ value, registrationInput rows width value → regularInput .spec value = true → regular value = plain value) (special : ∀ value, registrationInput rows width value → regularInput .spec value = false → first value = second value) (placed : ∀ value path warning, registrationInput rows width value → chosenLines (registrationBreaks .spec plain second) value path warning → left value path warning = right value path warning) (depths : placedHeights (searchedParagraph .spec (registrationBreaks .spec plain second) right) rows width) (before after : HistorySearch Step) (draw output : PageRendering Step) (chosen : ∀ job reports, eligiblePage rows width (searchedParagraph .spec (registrationBreaks .spec plain second) right) job reports → comparableHistories reader job (historySearch .spec before job) (historySearch .spec after job)) (rendered : ∀ job reports groups id, eligiblePage rows width (searchedParagraph .spec (registrationBreaks .spec plain second) right) job reports → historySearch .spec after job = .inr groups → draw job groups reports id = output job groups reports id) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : budgetRun reader rows width ideograph regular first left before draw chunks = budgetRun .spec rows width (fun _ => false) plain second right after output parts"
+type = "∀ {Step : Type} (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (regular plain : Jlreq.Wire.LinePreparation) (first second : Jlreq.Wire.SpecialPlan) (left right : Jlreq.Wire.LinePlacement) (ordinary : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.registrationInput rows width value → @Eq.{1} Bool (Jlreq.Wire.regularInput Jlreq.Wire.SavedReader.spec value) Bool.true → @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.BreakProblem) (regular value) (plain value)) (special : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.registrationInput rows width value → @Eq.{1} Bool (Jlreq.Wire.regularInput Jlreq.Wire.SavedReader.spec value) Bool.false → @Eq.{1} (Prod.{0, 0} Jlreq.Wire.BreakProblem (Nat → Bool)) (first value) (second value)) (placed : ∀ (value : Jlreq.Wire.JsonDatum) (path : List.{0} Nat) (warning : Bool), Jlreq.Wire.registrationInput rows width value → Jlreq.Wire.chosenLines (Jlreq.Wire.registrationBreaks Jlreq.Wire.SavedReader.spec plain second) value path warning → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (left value path warning) (right value path warning)) (depths : Jlreq.Wire.placedHeights (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec (Jlreq.Wire.registrationBreaks Jlreq.Wire.SavedReader.spec plain second) right) rows width) (before after : Jlreq.Wire.HistorySearch Step) (draw output : Jlreq.Wire.PageRendering Step) (chosen : ∀ (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec (Jlreq.Wire.registrationBreaks Jlreq.Wire.SavedReader.spec plain second) right) job reports → @Jlreq.Wire.comparableHistories Step reader job (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec before job) (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec after job)) (rendered : ∀ (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (groups : List.{0} (List.{0} Step)) (id : String), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec (Jlreq.Wire.registrationBreaks Jlreq.Wire.SavedReader.spec plain second) right) job reports → @Eq.{1} (Jlreq.Wire.TableOutcome Step job) (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec after job) (@Sum.inr.{0, 0} (Jlreq.Wire.TableHistory (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) groups) → @Eq.{1} (Sum.{0, 0} String String) (draw job groups reports id) (output job groups reports id)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (@Jlreq.Wire.budgetRun Step reader rows width ideograph regular first left before draw chunks) (@Jlreq.Wire.budgetRun Step Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) plain second right after output parts)"
+model = "Jlreq.Wire.budgetRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.budget_calls_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.registered_exhaustion"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "(reader : SavedReader) (engine : ParagraphEngine) (next : RegisteredContent) (size : GridSize) (columns : Fin 2147483648) (points : List (Option Nat)) (assets : Attachments) (line : Nat) (id : String) (body : JsonDatum) (frame : DocumentFrame) (blocks : List PreparedBlock) (jobs : List NoteJob) (note : PreparedNote) (rest : List NoteJob) (submitted : noteJobs points blocks assets = jobs ++ (note,none) :: rest) (reached : notePrefix reader engine jobs) (covered : completeClusters note.block.text = true) (clear : paragraphFailure reader note.block.text none = none) (stop : engine note.block.text = .error .exhausted) : registrationAnswer reader engine next (.paginated size columns) points assets (blockStyles .spec (.document body frame blocks)) line id (.document body frame blocks) = .inr (documentFailure .spec id note.block.id (searchFailure note.block.text))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (engine : Jlreq.Wire.ParagraphEngine) (next : Jlreq.Wire.RegisteredContent) (size : Jlreq.Wire.GridSize) (columns : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (points : List.{0} (Option.{0} Nat)) (assets : Jlreq.Wire.Attachments) (line : Nat) (id : String) (body : Jlreq.Wire.JsonDatum) (frame : Jlreq.Wire.DocumentFrame) (blocks : List.{0} Jlreq.Wire.PreparedBlock) (jobs : List.{0} Jlreq.Wire.NoteJob) (note : Jlreq.Wire.PreparedNote) (rest : List.{0} Jlreq.Wire.NoteJob) (submitted : @Eq.{1} (List.{0} Jlreq.Wire.NoteJob) (Jlreq.Wire.noteJobs points blocks assets) (@HAppend.hAppend.{0, 0, 0} (List.{0} Jlreq.Wire.NoteJob) (List.{0} (Prod.{0, 0} Jlreq.Wire.PreparedNote (Option.{0} Nat))) (List.{0} Jlreq.Wire.NoteJob) (@instHAppendOfAppend.{0} (List.{0} Jlreq.Wire.NoteJob) (@List.instAppend.{0} Jlreq.Wire.NoteJob)) jobs (@List.cons.{0} (Prod.{0, 0} Jlreq.Wire.PreparedNote (Option.{0} Nat)) (@Prod.mk.{0, 0} Jlreq.Wire.PreparedNote (Option.{0} Nat) note (@Option.none.{0} Nat)) rest))) (reached : Jlreq.Wire.notePrefix reader engine jobs) (covered : @Eq.{1} Bool (Jlreq.Wire.completeClusters (Jlreq.Wire.PreparedBlock.text (Jlreq.Wire.PreparedNote.block note))) Bool.true) (clear : @Eq.{1} (Option.{0} Jlreq.Wire.ParagraphFailure) (Jlreq.Wire.paragraphFailure reader (Jlreq.Wire.PreparedBlock.text (Jlreq.Wire.PreparedNote.block note)) (@Option.none.{0} Nat)) (@Option.none.{0} Jlreq.Wire.ParagraphFailure)) (stop : @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph) (engine (Jlreq.Wire.PreparedBlock.text (Jlreq.Wire.PreparedNote.block note))) (@Except.error.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.ComposedParagraph Jlreq.Wire.ParagraphIssue.exhausted)), @Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.registrationAnswer reader engine next (Jlreq.Wire.LayoutRoute.paginated size columns) points assets (Jlreq.Wire.blockStyles Jlreq.Wire.SavedReader.spec (Jlreq.Wire.BlockRequest.document body frame blocks)) line id (Jlreq.Wire.BlockRequest.document body frame blocks)) (@Sum.inr.{0, 0} String String (Jlreq.Wire.documentFailure Jlreq.Wire.SavedReader.spec id (Jlreq.Wire.PreparedBlock.id (Jlreq.Wire.PreparedNote.block note)) (Jlreq.Wire.searchFailure (Jlreq.Wire.PreparedBlock.text (Jlreq.Wire.PreparedNote.block note)))))"
+model = "Jlreq.Wire.registrationAnswer"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.registered_exhaustion_witness"
+rust = "paginate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.budget_pairs"
+module = "Jlreq.Wire.SearchRefusal"
+statement = "{Step : Type} (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (regular : SavedReader → LinePreparation) (plan : SavedReader → SpecialPlan) (place : SavedReader → LinePlacement) (ordinary : ∀ reader value, registrationInput rows width value → regularInput .spec value = true → regular reader value = regular .spec value) (special : ∀ reader value, registrationInput rows width value → regularInput .spec value = false → plan reader value = plan .spec value) (placed : ∀ reader value path warning, registrationInput rows width value → chosenLines (registrationBreaks .spec (regular .spec) (plan .spec)) value path warning → place reader value path warning = place .spec value path warning) (depths : placedHeights (searchedParagraph .spec (registrationBreaks .spec (regular .spec) (plan .spec)) (place .spec)) rows width) (search : SavedReader → HistorySearch Step) (render : SavedReader → PageRendering Step) (chosen : ∀ reader job reports, eligiblePage rows width (searchedParagraph .spec (registrationBreaks .spec (regular .spec) (plan .spec)) (place .spec)) job reports → comparableHistories reader job (historySearch .spec (search reader) job) (historySearch .spec (search .spec) job)) (rendered : ∀ reader job reports groups id, eligiblePage rows width (searchedParagraph .spec (registrationBreaks .spec (regular .spec) (plan .spec)) (place .spec)) job reports → historySearch .spec (search .spec) job = .inr groups → render reader job groups reports id = render .spec job groups reports id) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (budgetRun .rust rows width ideograph (regular .rust) (plan .rust) (place .rust) (search .rust) (render .rust) r) (budgetRun .haskell rows width ideograph (regular .haskell) (plan .haskell) (place .haskell) (search .haskell) (render .haskell) h) (budgetRun .ocaml rows width ideograph (regular .ocaml) (plan .ocaml) (place .ocaml) (search .ocaml) (render .ocaml) o) (budgetRun .racket rows width ideograph (regular .racket) (plan .racket) (place .racket) (search .racket) (render .racket) k)"
+type = "∀ {Step : Type} (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (regular : Jlreq.Wire.SavedReader → Jlreq.Wire.LinePreparation) (plan : Jlreq.Wire.SavedReader → Jlreq.Wire.SpecialPlan) (place : Jlreq.Wire.SavedReader → Jlreq.Wire.LinePlacement) (ordinary : ∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.registrationInput rows width value → @Eq.{1} Bool (Jlreq.Wire.regularInput Jlreq.Wire.SavedReader.spec value) Bool.true → @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.BreakProblem) (regular reader value) (regular Jlreq.Wire.SavedReader.spec value)) (special : ∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.registrationInput rows width value → @Eq.{1} Bool (Jlreq.Wire.regularInput Jlreq.Wire.SavedReader.spec value) Bool.false → @Eq.{1} (Prod.{0, 0} Jlreq.Wire.BreakProblem (Nat → Bool)) (plan reader value) (plan Jlreq.Wire.SavedReader.spec value)) (placed : ∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum) (path : List.{0} Nat) (warning : Bool), Jlreq.Wire.registrationInput rows width value → Jlreq.Wire.chosenLines (Jlreq.Wire.registrationBreaks Jlreq.Wire.SavedReader.spec (regular Jlreq.Wire.SavedReader.spec) (plan Jlreq.Wire.SavedReader.spec)) value path warning → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (place reader value path warning) (place Jlreq.Wire.SavedReader.spec value path warning)) (depths : Jlreq.Wire.placedHeights (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec (Jlreq.Wire.registrationBreaks Jlreq.Wire.SavedReader.spec (regular Jlreq.Wire.SavedReader.spec) (plan Jlreq.Wire.SavedReader.spec)) (place Jlreq.Wire.SavedReader.spec)) rows width) (search : Jlreq.Wire.SavedReader → Jlreq.Wire.HistorySearch Step) (render : Jlreq.Wire.SavedReader → Jlreq.Wire.PageRendering Step) (chosen : ∀ (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec (Jlreq.Wire.registrationBreaks Jlreq.Wire.SavedReader.spec (regular Jlreq.Wire.SavedReader.spec) (plan Jlreq.Wire.SavedReader.spec)) (place Jlreq.Wire.SavedReader.spec)) job reports → @Jlreq.Wire.comparableHistories Step reader job (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec (search reader) job) (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec (search Jlreq.Wire.SavedReader.spec) job)) (rendered : ∀ (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (groups : List.{0} (List.{0} Step)) (id : String), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec (Jlreq.Wire.registrationBreaks Jlreq.Wire.SavedReader.spec (regular Jlreq.Wire.SavedReader.spec) (plan Jlreq.Wire.SavedReader.spec)) (place Jlreq.Wire.SavedReader.spec)) job reports → @Eq.{1} (Jlreq.Wire.TableOutcome Step job) (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec (search Jlreq.Wire.SavedReader.spec) job) (@Sum.inr.{0, 0} (Jlreq.Wire.TableHistory (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) groups) → @Eq.{1} (Sum.{0, 0} String String) (render reader job groups reports id) (render Jlreq.Wire.SavedReader.spec job groups reports id)) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (@Jlreq.Wire.budgetRun Step Jlreq.Wire.SavedReader.rust rows width ideograph (regular Jlreq.Wire.SavedReader.rust) (plan Jlreq.Wire.SavedReader.rust) (place Jlreq.Wire.SavedReader.rust) (search Jlreq.Wire.SavedReader.rust) (render Jlreq.Wire.SavedReader.rust) r) (@Jlreq.Wire.budgetRun Step Jlreq.Wire.SavedReader.haskell rows width ideograph (regular Jlreq.Wire.SavedReader.haskell) (plan Jlreq.Wire.SavedReader.haskell) (place Jlreq.Wire.SavedReader.haskell) (search Jlreq.Wire.SavedReader.haskell) (render Jlreq.Wire.SavedReader.haskell) h) (@Jlreq.Wire.budgetRun Step Jlreq.Wire.SavedReader.ocaml rows width ideograph (regular Jlreq.Wire.SavedReader.ocaml) (plan Jlreq.Wire.SavedReader.ocaml) (place Jlreq.Wire.SavedReader.ocaml) (search Jlreq.Wire.SavedReader.ocaml) (render Jlreq.Wire.SavedReader.ocaml) o) (@Jlreq.Wire.budgetRun Step Jlreq.Wire.SavedReader.racket rows width ideograph (regular Jlreq.Wire.SavedReader.racket) (plan Jlreq.Wire.SavedReader.racket) (place Jlreq.Wire.SavedReader.racket) (search Jlreq.Wire.SavedReader.racket) (render Jlreq.Wire.SavedReader.racket) k)"
+model = "Jlreq.Wire.budgetRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.budget_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

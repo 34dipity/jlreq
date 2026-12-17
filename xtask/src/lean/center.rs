@@ -238,9 +238,10 @@ impl Definitions {
                     .ok_or(Error::Unsupported("declaration line"))?,
             );
             let first = lines.next().ok_or(Error::Unsupported("definition"))?;
+            let fields = expected.starts_with("inductive ") || expected.starts_with("structure ");
             let body = std::iter::once(first)
                 .chain(lines.take_while(|line| line.is_empty() || line.starts_with(' ')))
-                .filter(|line| !expected.starts_with("inductive ") || !line.trim().is_empty())
+                .filter(|line| !fields || !line.trim().is_empty())
                 .collect::<Vec<_>>()
                 .join("\n");
             if body.trim_end() != expected {

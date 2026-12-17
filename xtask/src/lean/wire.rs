@@ -37,6 +37,7 @@ const HEADING_PAIR: &str = "proofs/lean/Jlreq/Wire/HeadingPair.lean";
 const TABLE_FAILURE: &str = "proofs/lean/Jlreq/Wire/TableFailure.lean";
 const LINE_ADDRESSES: &str = "proofs/lean/Jlreq/Wire/LineAddresses.lean";
 const SEARCH_WORK: &str = "proofs/lean/Jlreq/Wire/SearchWork.lean";
+const SEARCH_REFUSAL: &str = "proofs/lean/Jlreq/Wire/SearchRefusal.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -178,6 +179,34 @@ const fn note_bindings() -> &'static [(&'static str, &'static str)] {
         ("registration_calls", "run_stream"),
         ("registration_run", "run_stream"),
         ("registration_pairs", "run_stream"),
+    ]
+}
+
+const fn search_refusal_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("metered_breaks", "compose_inner"),
+        ("metered_input", "compose_inner"),
+        ("metered_paragraph", "compose_block"),
+        ("metered_exhaustion", "compose_block"),
+        ("boundary_charge", "search"),
+        ("excess_text", "admit_paragraph"),
+        ("measured_work", "prepare_indexes"),
+        ("excess_measurement", "compose_block"),
+        ("search_failure", "compose_block"),
+        ("standalone_exhaustion", "paragraph_response"),
+        ("continuous_exhaustion", "text_response"),
+        ("note_exhaustion", "collect_at"),
+        ("feed_keep", "run_stream"),
+        ("close_keep", "run_stream"),
+        ("continued_reply", "run_stream"),
+        ("registration_checks", "admit_paragraph"),
+        ("regular_input", "prepare_indexes"),
+        ("registration_breaks", "prepare_indexes"),
+        ("recorded_excess", "paragraph_response"),
+        ("continued_exhaustion", "run_stream"),
+        ("budget_calls", "run_stream"),
+        ("registered_exhaustion", "paginate"),
+        ("budget_pairs", "run_stream"),
     ]
 }
 
@@ -900,6 +929,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(attachment_bindings())
         .chain(layout_bindings())
         .chain(note_bindings())
+        .chain(search_refusal_bindings())
         .chain(search_work_bindings())
         .chain(line_addresses_bindings())
         .chain(table_failure_bindings())
@@ -2423,6 +2453,14 @@ const STREAM: &str = r#"def blank (bytes : List UInt8) : Bool :=
 
 def decode (bytes : ByteArray) : Option (List Char) :=
   bytes.utf8Decode?.map Array.toList
+
+structure Reader where
+  stream : Nat
+  messages : Nat
+  number : Nat
+  bytes : List UInt8
+  replies : List (List UInt8)
+  error : Option (List UInt8)
 
 def diagnostic (message : String) : List UInt8 :=
   ("jlreq: " ++ message ++ "\n").toUTF8.data.toList
@@ -9558,6 +9596,14 @@ def linePath (reader : SavedReader) (price : EdgePrice) (stop : Nat) (forced per
     Option (List Nat) :=
   Search.backtrack (lineLink (lineTable reader price stop forced permitted)) (stop + 1)
 
+structure BreakProblem where
+  stop : Nat
+  forced : Nat → Bool
+  permitted : Nat → Bool
+  price : Bool → EdgePrice
+  clusters : Nat → Nat → Nat
+  minimum : Option Nat
+
 def lastClusters (problem : BreakProblem) (path : List Nat) : Nat :=
   match path.reverse with
   | stop :: start :: _ => problem.clusters start stop
@@ -11050,6 +11096,12 @@ def unprunedWork (reader : SavedReader) (capacity limit constructs : Nat)
   | .racket => retryWork limit retry (withinWork limit (countedWork constructs (compactVisits steps)))
   | .spec => withinWork limit (bothPasses retry inspections.sum)
 
+structure WorkInput where
+  constructs : Nat
+  declared : Nat → Bool
+  clusterEnd : Nat → Bool
+  tabEnd : Nat → Bool
+
 def chargeAt (problem : BreakProblem) (input : WorkInput) (k : Nat) : ChargeStep :=
   ⟨if input.clusterEnd k then 1 else 0,input.declared k,problem.permitted k,
     k == problem.stop || problem.forced k,input.tabEnd k⟩
@@ -11083,6 +11135,116 @@ def chargedLines (reader : SavedReader) (limit : Nat) (problem : BreakProblem)
 
 fn search_work(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, SEARCH_WORK, "Wire")?.check(SEARCH_WORK_CHECKS)
+}
+
+const SEARCH_REFUSAL_CHECKS: &str = r#"abbrev WorkMeasurement := JsonDatum → BreakProblem × WorkInput
+
+abbrev SpecialPlan := JsonDatum → BreakProblem × (Nat → Bool)
+
+def meteredBreaks (reader : SavedReader) (limit : Nat) (measure : WorkMeasurement) : LinePreparation :=
+  fun input =>
+    let (problem,work) := measure input
+    match chargedLines reader limit problem work with
+    | none => .error .exhausted
+    | some _ => .ok problem
+
+def smallMeasurement : WorkMeasurement := fun _ => (widowChoice,exampleMeter)
+
+def meteredParagraph (reader : SavedReader) (limit : Nat) (measure : WorkMeasurement)
+    (place : LinePlacement) : ParagraphEngine :=
+  searchedParagraph reader (meteredBreaks reader limit measure) place
+
+def boundaryMeasurement (count formulas left right : Nat) : BreakProblem × WorkInput :=
+  let available := fun k => k % 3 == 0 && k != left && k != right
+  let problem : BreakProblem := ⟨3 * count,(fun _ => false),available,(fun _ _ _ => (0,0)),
+    (fun a b => (b - a) / 3),none⟩
+  (problem,⟨formulas,available,(fun k => k % 3 == 0),(fun _ => false)⟩)
+
+def boundaryCharge (count formulas left right : Nat) (retry : Bool) : Nat :=
+  let (problem,work) := boundaryMeasurement count formulas left right
+  bothPasses retry (countedWork formulas (workVisits problem work))
+
+def excessText : JsonDatum :=
+  let cluster := fun k : Nat => JsonDatum.object [
+    ("range".toList,rangeReply (3 * k,3 * (k + 1))),("advance".toList,.number 8)]
+  let gap := fun k : Nat => JsonDatum.object [
+    ("offset".toList,.number (3 * k)),("kind".toList,.text "allowed".toList)]
+  let formula := JsonDatum.object [("kind".toList,.text "formula".toList),("range".toList,rangeReply (0,3))]
+  .object [("source".toList,.text (List.replicate 69 '日')),
+    ("size".toList,.object [("inline".toList,.number 8),("block".toList,.number 8)]),
+    ("frame".toList,.text "full-em".toList),("writing_mode".toList,.text "horizontal-tb".toList),
+    ("line_extent".toList,.number 32),("alignment".toList,.text "justify".toList),
+    ("clusters".toList,.array ((List.range 69).map cluster)),
+    ("breaks".toList,.array (((List.range 69).filter fun k => k != 0 && k != 19 && k != 23).map gap)),
+    ("constructs".toList,.array (List.replicate 3487 formula))]
+
+def measuredWork (reader : SavedReader) (value : JsonDatum) (starts : Nat → Bool) : WorkInput :=
+  let count := match reader with
+    | .ocaml => (constructItems value).toArray.size
+    | _ => (constructItems value).length
+  let positions := inputSpans value
+  let signs := (positions.filter (inputTab reader value)).map Prod.snd
+  ⟨count,starts,(fun p => (positions.map Prod.snd).contains p),signs.contains⟩
+
+def excessMeasurement : WorkMeasurement := fun value =>
+  let allowed := (statedOffsets value).contains
+  let problem : BreakProblem := ⟨transitionEnd value,(mandatoryPoints value).contains,allowed,
+    (fun _ _ _ => (0,0)),(fun a b => (b - a) / 3),none⟩
+  (problem,measuredWork .spec value allowed)
+
+def searchFailure (input : JsonDatum) : ParagraphFailure := (transitionCode,0,transitionEnd input)
+
+def readyRows (reader : SavedReader) (engine : ParagraphEngine) (jobs : List ContinuousJob) : Prop :=
+  ∀ job ∈ jobs, paragraphFailure reader job.1.text job.2 = none ∧ ∃ output, engine job.1.text = .ok output
+
+def measuredResponse (reader : SavedReader) (engine : ParagraphEngine) (id : String) (geometry : Option GridSize)
+    (jobs : List ContinuousJob) : String ⊕ String :=
+  limitedOutput reader id geometry (limitedRows reader (composeRows reader engine) ([],[]) jobs)
+
+def excessBlock : PreparedBlock := ⟨"over",.body,excessText⟩
+
+def excessNote : PreparedNote := { placedSide with block := excessBlock }
+
+def keepReplies (past : List (List UInt8)) (s : Reader) : Reader :=
+  { s with replies := s.replies ++ past }
+
+def withOutput (past : List (List UInt8)) (result : Transcript) : Transcript :=
+  (past ++ result.1,result.2)
+
+def afterOutput (s : Reader) : Reader :=
+  ⟨s.stream - 1,s.messages - 1,s.number + 1,[],[],none⟩
+
+def canReply (s : Reader) (chars : List Char) : Prop :=
+  s.error = none ∧ s.stream ≠ 0 ∧ s.messages ≠ 0 ∧ blank s.bytes.reverse = false ∧
+    decode ⟨s.bytes.reverse.toArray⟩ = some chars
+
+def finishInput (answer : Content) (s : Reader) (chunks : List (List UInt8)) : Transcript :=
+  close (send answer) (chunks.foldl (feed (send answer)) s)
+
+def deliveredOutput (s : Reader) (output : String) : List (List UInt8) :=
+  s.replies.reverse ++ [output.toUTF8.data.toList ++ [10]]
+
+def regularInput (reader : SavedReader) (value : JsonDatum) : Bool :=
+  (constructItems value).isEmpty && !((inputSpans value).any (inputTab reader value))
+
+def searchMeasurement (reader : SavedReader) (plan : SpecialPlan) : WorkMeasurement :=
+  fun value => ((plan value).1,measuredWork reader value (plan value).2)
+
+def registrationBreaks (reader : SavedReader) (regular : LinePreparation) (plan : SpecialPlan) : LinePreparation :=
+  fun value =>
+    if regularInput reader value then regular value
+    else meteredBreaks reader searchLimit (searchMeasurement reader plan) value
+
+def excessPlan : SpecialPlan :=
+  fun value => ((excessMeasurement value).1,(statedOffsets value).contains)
+
+def budgetRun {Step : Type} (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (regular : LinePreparation) (plan : SpecialPlan) (place : LinePlacement)
+    (search : HistorySearch Step) (render : PageRendering Step) : List (List UInt8) → Transcript :=
+  historyRun reader rows width ideograph (registrationBreaks reader regular plan) place search render"#;
+
+fn search_refusal(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, SEARCH_REFUSAL, "Wire")?.check(SEARCH_REFUSAL_CHECKS)
 }
 
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
@@ -11138,7 +11300,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     heading_pair(tree)?;
     table_failure(tree)?;
     line_addresses(tree)?;
-    search_work(tree)
+    search_work(tree)?;
+    search_refusal(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

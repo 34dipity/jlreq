@@ -518,7 +518,7 @@ enum Keyword {
     Theorem,
     /// `def`, followed by the definition's name.
     Def,
-    /// A type abbreviation or inductive declaration.
+    /// An abbreviation, inductive type or structure.
     Type,
 }
 
@@ -534,6 +534,7 @@ impl Keyword {
             ("def", Self::Def),
             ("abbrev", Self::Type),
             ("inductive", Self::Type),
+            ("structure", Self::Type),
         ]
         .into_iter()
         .find_map(|(text, keyword)| word.is(text).then_some(keyword))
