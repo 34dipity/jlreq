@@ -6,7 +6,7 @@ module Normalize
   ( Atom (..), PreparedSource, prepareSource, preparedSlice
   , contains, inside, sourceSlice, normalize, sameKind
   , reclassified, sharedConstruct, canSplitConstruct, breakLegal, isWordSpace, quantityOrNumeral
-  , lineTabAtom, specialSearchWork, middleDotTrimBefore, middleDotTrimAfter
+  , lineTabAtom, paragraphSearchWork, middleDotTrimBefore, middleDotTrimAfter
   ) where
 
 import qualified Data.ByteString as BS
@@ -81,11 +81,63 @@ chargeCluster constructs declared admitted forced tab work =
     charge = raw + spans + activeStarts work * constructs + tabSpans + tagged
     used = if admitted then workUsed work + charge else workUsed work
 
--- | Count the unpruned search for paragraphs with inline constructs or line tabs.
-specialSearchWork :: Request -> [Atom] -> [Int] -> Integer
-specialSearchWork req atoms ends =
+-- | Store the normalized width through a raw start and its best prefix overrun.
+-- Unreachable starts still occupy a slot but never trigger the stopping criterion.
+data SearchSlot = SearchSlot
+  { slotOffset :: !Int, slotWidth :: !Unit, slotReachable :: !Bool, slotCost :: Unit }
+
+-- | The prefix bound excludes the final cluster.
+-- A tie can improve the secondary score, so the stopping test is strict.
+inspectSlot :: (Int -> Int -> Unit) -> Unit -> Int -> Unit -> SearchSlot
+  -> (Unit -> (Integer,Unit)) -> Unit -> (Integer,Unit)
+inspectSlot width available end before slot rest best =
+  if slotReachable slot && next < bound then (1,next)
+  else (1 + fst later,if next == 0 then 0 else snd later)
+  where
+    bound = costBound (max 0 (before - slotWidth slot - available))
+    overrun = max 0 (width (slotOffset slot) end - available)
+    total = costBound (slotCost slot + overrun)
+    next = if slotReachable slot && best > 0 then min best total else best
+    later = rest next
+
+-- | Accumulate inspection counts separately from the prefix costs.
+-- A fitting partition needs no measurements until a later endpoint can prune.
+data RegularWork = RegularWork
+  { regularUsed :: !Integer, regularRaw :: !Integer, regularMinimum :: !Unit
+  , partitionMinimum :: !Unit, previousTerminator :: !Bool, regularSlots :: ![SearchSlot] }
+
+regularStart :: RegularWork
+regularStart = RegularWork 0 0 0 0 False [SearchSlot 0 0 True 0]
+
+chargeRegular :: (Int -> Int -> Unit) -> Unit -> Map.Map Int BreakKind -> Set.Set Int
+  -> RegularWork -> Atom -> RegularWork
+chargeRegular width available stated permitted prior atom =
+  if forced then RegularWork used 0 through through terminator [slot]
+  else RegularWork used raw through base terminator slots
+  where
+    end = rangeEnd (atomRange atom)
+    admitted = Set.member end permitted
+    forced = admitted && Map.lookup end stated == Just Mandatory
+    candidate = admitted || Map.member end stated
+    raw = if candidate then regularRaw prior + 1 else regularRaw prior
+    terminator = atomClass atom == 4 && atomRole atom == SentenceTerminator
+    carried = atomClass atom == 14 && previousTerminator prior
+    own = if isWordSpace atom || carried then 0 else atomOwn atom
+    before = regularMinimum prior
+    through = before + own
+    base = partitionMinimum prior
+    result = foldr (inspectSlot width available end before) (\v -> (0,v)) (regularSlots prior) (costBound 9223372036854775807)
+    charge = if before - base <= available then raw else fst result
+    used = if admitted then regularUsed prior + charge else regularUsed prior
+    slot = SearchSlot end through admitted (snd result)
+    slots = if candidate then slot : regularSlots prior else regularSlots prior
+
+-- | Ordinary lines use the fitted width to project the first cost component.
+-- Constructs and line tabs disable pruning and charge their full spans.
+paragraphSearchWork :: Request -> [Atom] -> [Int] -> (Int -> Int -> Unit) -> Integer
+paragraphSearchWork req atoms ends width =
   if null structures && not (any (lineTabAtom req) atoms)
-  then 0
+  then regularUsed (foldl' (chargeRegular width (requestLineExtent req) declared permitted) regularStart atoms)
   else workUsed (foldl' visit (startPartition 0) atoms)
   where
     structures = requestConstructs req

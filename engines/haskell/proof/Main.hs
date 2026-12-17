@@ -2916,6 +2916,24 @@ checkWorkType group = do
       , length (dataConOrigArgTys ctor) == length selectors
       , all ((`eqType` integerTy) . scaledThing) (dataConOrigArgTys ctor) -> pure ()
     _ -> liftIO (fail "reader: incorrect search counters")
+  slot <- check "SearchSlot" ["slotOffset","slotWidth","slotReachable","slotCost"]
+    [intTy,integerTy,boolTy,integerTy]
+  _ <- check "RegularWork"
+    ["regularUsed","regularRaw","regularMinimum","partitionMinimum","previousTerminator","regularSlots"]
+    [integerTy,integerTy,integerTy,integerTy,boolTy,mkListTy slot]
+  pure ()
+  where
+    check label fields expected = do
+      let target = "Normalize." ++ label
+      tyName <- declaredType group target
+      info <- lookupName tyName
+      case info of
+        Just (ATyCon ty) | [ctor] <- tyConDataCons ty
+          , qualified (getName ctor) == target
+          , map (qualified . flSelector) (dataConFieldLabels ctor) == map ("Normalize." ++) fields
+          , length (dataConOrigArgTys ctor) == length expected
+          , and (zipWith eqType (map scaledThing (dataConOrigArgTys ctor)) expected) -> pure (mkTyConTy ty)
+        _ -> liftIO (fail ("reader: incorrect search fields in " ++ label))
 
 workTerm :: String -> [ReadTerm] -> ReadTerm
 workTerm name = Primitive ("Normalize." ++ name)
@@ -2960,7 +2978,7 @@ chargeChecks group = do
 -- | Only strict interiors of furiwake disappear from the list of raw starts.
 workInterior :: HsGroup GhcRn -> Name -> Either String ()
 workInterior group key = do
-  bindings <- outerBindings group "Normalize.specialSearchWork"
+  bindings <- outerBindings group "Normalize.paragraphSearchWork"
   case [unLoc ms | FunBind {fun_id=name,fun_matches=MG _ ms} <- bindings,unLoc name == key] of
     [[L _ Match {m_pats=first,m_grhss=yes},L _ Match {m_pats=second,m_grhss=no}]]
       | [point,tag] <- unLoc first,[L _ WildPat {},L _ WildPat {}] <- unLoc second -> do
@@ -2974,14 +2992,94 @@ workInterior group key = do
             _ -> Left "unexpected furiwake fields"
     _ -> Left "missing furiwake interior checks"
 
+-- | Read the overrun projection and the strict stopping test on the updated minimum.
+inspectionChecks :: HsGroup GhcRn -> Either String ()
+inspectionChecks group = do
+  (args,body,local) <- scopedEquation group "Normalize.inspectSlot"
+  case args of
+    [width,line,finish,minimumWidth,record,rest,prior] -> do
+      let check = workValue group local
+          zero = Decimal "0"
+          one = Decimal "1"
+          slot = variable record
+          field name = workTerm name [slot]
+          best = variable prior
+          reachable = field "slotReachable"
+          positive x = comparisonTerm "max" [zero,x]
+          reduce x = numberTerm "-" [x,variable line]
+          cap x = Primitive "Arithmetic.costBound" [x]
+          measured = Bound width [field "slotOffset",variable finish]
+      bound <- check "bound" (cap (positive (reduce (numberTerm "-" [variable minimumWidth,field "slotWidth"]))))
+      overrun <- check "overrun" (positive (reduce measured))
+      total <- check "total" (cap (pagePlus (field "slotCost") overrun))
+      let price = pageBoth reachable (comparisonTerm ">" [best,zero])
+      next <- check "next" (Branch price (comparisonTerm "min" [best,total]) best)
+      later <- check "later" (Bound rest [next])
+      let stop = pageBoth reachable (comparisonTerm "<" [next,bound])
+          count = pagePlus one (Primitive "GHC.Internal.Data.Tuple.fst" [later])
+          value = Branch (pageEq next zero) zero (Primitive "GHC.Internal.Data.Tuple.snd" [later])
+      expectRead "inspection threshold" body (Branch stop (ReadPair one next) (ReadPair count value))
+    _ -> Left "incorrect slot inputs"
+
+-- | Check the raw predecessor list, including its reset and the width before the last cluster.
+regularWorkChecks :: HsGroup GhcRn -> Either String ()
+regularWorkChecks group = do
+  inspectionChecks group
+  (_,initial) <- functionBodyNamed group "Normalize.regularStart" 0
+  let zero = Decimal "0"
+      work = workTerm "RegularWork"
+      start = workTerm "SearchSlot" [zero,zero,readBoolean True,zero]
+  expectRead "initial regular search" initial (work [zero,zero,zero,zero,readBoolean False,ReadList [start]])
+  (args,body,local) <- scopedEquation group "Normalize.chargeRegular"
+  case map variable args of
+    [width,available,stated,permitted,prior,atom] -> do
+      let check = workValue group local
+          field name = workTerm name [prior]
+          oldSlots = field "regularSlots"
+          both = pageBoth
+          eitherOf a b = comparisonTerm "||" [a,b]
+          belongs key = pageEq (workTerm "atomClass" [atom]) (Decimal key)
+      end <- check "end" (modelTerm "rangeEnd" [workTerm "atomRange" [atom]])
+      admitted <- check "admitted" (Primitive "Data.Set.Internal.member" [end,permitted])
+      let kind = Primitive "Data.Map.Internal.lookup" [end,stated]
+          must = Primitive "GHC.Internal.Maybe.Just" [modelTerm "Mandatory" []]
+      forced <- check "forced" (both admitted (pageEq kind must))
+      candidate <- check "candidate" (eitherOf admitted (Primitive "Data.Map.Internal.member" [end,stated]))
+      raw <- check "raw" (Branch candidate (pagePlus (field "regularRaw") (Decimal "1")) (field "regularRaw"))
+      let sentence = pageEq (workTerm "atomRole" [atom]) (modelTerm "SentenceTerminator" [])
+      terminator <- check "terminator" (both (belongs "4") sentence)
+      carried <- check "carried" (both (belongs "14") (field "previousTerminator"))
+      own <- check "own" (Branch (eitherOf (workTerm "isWordSpace" [atom]) carried) zero (workTerm "atomOwn" [atom]))
+      before <- check "before" (field "regularMinimum")
+      through <- check "through" (pagePlus before own)
+      base <- check "base" (field "partitionMinimum")
+      let step = workTerm "inspectSlot" [width,available,end,before]
+          lastSlot = ReadLambda 1 (ReadPair zero (readParameter 0))
+          ceilingCost = Primitive "Arithmetic.costBound" [Decimal "9223372036854775807"]
+      result <- check "result" (Primitive "GHC.Internal.Data.Foldable.foldr" [step,lastSlot,oldSlots,ceilingCost])
+      let fits = comparisonTerm "<=" [numberTerm "-" [before,base],available]
+          count = Primitive "GHC.Internal.Data.Tuple.fst" [result]
+          cost = Primitive "GHC.Internal.Data.Tuple.snd" [result]
+          paid = field "regularUsed"
+      charge <- check "charge" (Branch fits raw count)
+      used <- check "used" (Branch admitted (pagePlus paid charge) paid)
+      slot <- check "slot" (workTerm "SearchSlot" [end,through,admitted,cost])
+      let added = Primitive (qualified (getName consDataCon)) [slot,oldSlots]
+      slots <- check "slots" (Branch candidate added oldSlots)
+      expectRead "regular partition" body (Branch forced
+        (work [used,zero,through,through,terminator,ReadList [slot]])
+        (work [used,raw,through,base,terminator,slots]))
+    _ -> Left "incorrect regular work inputs"
+
 -- | Check the strict left fold and its input maps against the normalized source.
 workChecks :: HsGroup GhcRn -> Either String ()
 workChecks group = do
   chargeChecks group
   mathBreakChecks group
-  (args,body,local) <- scopedEquation group "Normalize.specialSearchWork"
+  regularWorkChecks group
+  (args,body,local) <- scopedEquation group "Normalize.paragraphSearchWork"
   case map variable args of
-    [request,atoms,ends] -> do
+    [request,atoms,ends,width] -> do
       let get = workValue group local
           each = Primitive "GHC.Internal.Data.Foldable.any"
           lineTab = workTerm "lineTabAtom"
@@ -2997,7 +3095,9 @@ workChecks group = do
       let initial = workTerm "startPartition" [Decimal "0"]
           ordinary = pageBoth (pageNull structures) (pageNot (each [lineTab [request],atoms]))
           accumulated = Primitive "GHC.Internal.Data.Foldable.foldl'" [variable visit,initial,atoms]
-      expectRead "special paragraph work" body (Branch ordinary (Decimal "0") (workTerm "workUsed" [accumulated]))
+          regularStep = workTerm "chargeRegular" [width,modelTerm "requestLineExtent" [request],declared,permitted]
+          folded = Primitive "GHC.Internal.Data.Foldable.foldl'" [regularStep,workTerm "regularStart" [],atoms]
+      expectRead "paragraph work" body (Branch ordinary (workTerm "regularUsed" [folded]) (workTerm "workUsed" [accumulated]))
       (params,rhs) <- searchLocal group visit
       let check = workValue group (grhssLocalBinds rhs)
       case params of
@@ -3171,8 +3271,11 @@ searchCalls group search request atoms = do
       exceeds units = comparisonTerm ">" [units,Decimal "8000000"]
       source = modelTerm "Range" [Decimal "0",variable end]
       failure = modelTerm "Refusal" [Message "compose.transition-limit",source]
+      segment = lineTerm "slice" [atoms,readParameter 0,readParameter 1]
+      geometry = lineTerm "measure" [request,atoms,segment,readParameter 0,readParameter 1,readBoolean False]
+      width = ReadLambda 2 (lineTerm "measuredWidth" [geometry])
   bindingBody group work >>= \value ->
-    expectRead "work for selected candidates" value (workTerm "specialSearchWork" [request,atoms,offsets])
+    expectRead "work for selected candidates" value (workTerm "paragraphSearchWork" [request,atoms,offsets,width])
   bindingBody group refused >>= \value ->
     expectRead "search limit response" value (Primitive "GHC.Internal.Data.Either.Right" [failure])
   case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == key] of
@@ -6614,7 +6717,7 @@ pairContext archived = do
         , ("  | refused:_ <- refusals = Right (Refusal (Range refused refused))",["  | Just (code,range) <- paragraphRefusal req atoms = Right (Refusal code range)"])
         , ("  | null atoms = Right (Layout [] [])",["  | null atoms = Right (Layout [] [])","  | work > 8000000 = exhausted"])
         , ("      first <- search False",["      first <- search False","      if work + work > 8000000 && maybe False (\\limit -> lastCount first < limit) (requestWidowMinimum req)","        then exhausted","        else do"])
-        , ("    candidates = choices req atoms",["    candidates = choices req atoms","    work = specialSearchWork req atoms (map candidateOffset candidates)","    exhausted = Right (Refusal \"compose.transition-limit\" (Range 0 end))"])
+        , ("    candidates = choices req atoms",["    candidates = choices req atoms","    work = paragraphSearchWork req atoms (map candidateOffset candidates)","      (\\s e -> measuredWidth (measure req atoms (slice atoms s e) s e False))","    exhausted = Right (Refusal \"compose.transition-limit\" (Range 0 end))"])
         , ("shapedPairSplit :: ShapedText -> Bool",["pairedEdges :: ShapedText -> [Bool]"])
         , ("shapedPairSplit shape = any splits (zip texts (drop 1 texts))",["pairedEdges shape = map splits (zip texts (drop 1 texts))"])
         ]

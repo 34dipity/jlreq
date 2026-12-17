@@ -78,7 +78,8 @@ layoutValidated req
     atoms = normalize req
     end = sourceEnd req
     candidates = choices req atoms
-    work = specialSearchWork req atoms (map candidateOffset candidates)
+    work = paragraphSearchWork req atoms (map candidateOffset candidates)
+      (\s e -> measuredWidth (measure req atoms (slice atoms s e) s e False))
     exhausted = Right (Refusal "compose.transition-limit" (Range 0 end))
     search :: Bool -> Either EngineError Kept
     search widow = case Map.lookup end (foldl visit (Map.singleton 0 (Kept 0 0 [])) (drop 1 candidates)) of

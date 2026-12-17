@@ -14,7 +14,7 @@ import Arithmetic
 import Constructs (tabGap)
 import Core (layout)
 import Model
-import Normalize (atomClass, normalize, specialSearchWork)
+import Normalize (atomClass, normalize, paragraphSearchWork)
 
 constructPriorityChecks :: IO ()
 constructPriorityChecks = do
@@ -174,7 +174,7 @@ regularWorkChecks = do
             breaks = [Break n (kind n) | n <- [3,6..15]]
             req = Request shape extent breaks [] [] 0 Start Nothing HorizontalTb (Style "jlreq-2020" Map.empty)
             atoms = normalize req
-        in specialSearchWork req atoms ends
+        in paragraphSearchWork req atoms ends (\s e -> 8 * toInteger ((e-s) `quot` 3))
       allEnds = [0,3..18]
   check "A fitting partition charges every raw slot." (charge 48 0 allEnds == 21)
   check "A forbidden end still costs an inspection at each later end." (charge 48 0 [0,3,6,12,15,18] == 18)
