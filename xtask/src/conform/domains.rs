@@ -274,7 +274,7 @@ impl<'a> Binding<'a> {
                     path,
                     value: reading,
                 };
-                entry.check_boundary(input, problems)?;
+                entry.check_boundary(self, problems)?;
                 schedule.compare(at_measure(input, mode, measure)?, entry, problems)?;
             }
         }
@@ -283,7 +283,7 @@ impl<'a> Binding<'a> {
 }
 
 impl Reading<'_> {
-    fn check_boundary(&self, input: &Json, problems: &mut Vec<String>) -> Option<()> {
+    fn check_boundary(&self, binding: &Binding<'_>, problems: &mut Vec<String>) -> Option<()> {
         let Self {
             rule,
             case,
@@ -292,20 +292,48 @@ impl Reading<'_> {
             path,
             ref value,
         } = *self;
-        let (required, expected) = match rule {
-            "3.1.6" => (
-                "/lines/0/inline_extent",
-                super::obligations::sentence_end(input, measure)?,
-            ),
-            "3.8.3" => (
-                "/lines/0/clusters/2/inline",
-                super::obligations::middle_letter(input, measure)?,
-            ),
-            _ => return Some(()),
+        let input = binding.case.supplied()?;
+        let (column, _) = binding.observe.split_once('=')?;
+        let original = matches(binding.case.expected()?.1, binding.observe)?;
+        let delta = measure.checked_sub(input.get("line_extent")?.as_integer()?)?;
+        if !(-1..=1).contains(&delta) {
+            return None;
+        }
+        let em = input.get("size")?.get("inline")?.as_integer()?;
+        let vertical = mode == "vertical-rl";
+        let mut required = column;
+        let expected = match rule {
+            "3.1.6" => {
+                required = "lines/0/inline_extent";
+                Json::Integer(super::obligations::sentence_end(input, measure)?)
+            },
+            "3.8.3" => {
+                required = "lines/0/clusters/2/inline";
+                Json::Integer(super::obligations::middle_letter(input, measure)?)
+            },
+            "3.1.3" if !vertical => Json::Integer(em.checked_mul(3)?.checked_div(4)?),
+            "3.2.3" | "3.2.5" if !vertical => Json::Text("identity".to_owned()),
+            "3.3.5" if !vertical => Json::Integer(em.checked_div(4)?),
+            "3.4.1" if delta < 0 => {
+                required = "lines/0/range/1";
+                Json::Integer(field(input, "clusters/2/range/1")?.as_integer()?)
+            },
+            "3.3.4" | "3.4.1" | "3.7.2" if vertical => {
+                Json::Integer(original.as_integer()?.checked_neg()?)
+            },
+            "B.2#2" | "B.2#4" | "B.2#6" if delta < 0 => {
+                Json::Integer(original.as_integer()?.checked_sub(em.checked_div(2)?)?)
+            },
+            "3.1.4" | "D.2#1" => Json::Integer(original.as_integer()?.checked_add(delta.max(0))?),
+            "E.2#12" if !vertical => Json::Integer(em.checked_mul(2)?),
+            "3.5.3" | "3.8.4" | "B.2#14" | "B.2#15" | "B.2#16" | "D.2#3" | "E" | "E.2#1"
+            | "E.2#2" | "E.2#3" | "E.2#4" | "E.2#5" | "E.2#6" | "E.2#7" | "E.2#10" | "E.2#11"
+            | "E.2#12" => Json::Integer(original.as_integer()?.checked_add(delta)?),
+            _ => original.clone(),
         };
-        if path != required || value.as_integer() != Some(expected) {
+        if path.strip_prefix('/') != Some(required) || value != &expected {
             problems.push(format!(
-                "{rule} {case} at {mode} width {measure}, expected {required}={expected}, got {path}={value:?} (just conform-exhaustive '{rule}')"
+                "{rule} {case} at {mode} width {measure}, expected /{required}={expected:?}, got {path}={value:?} (just conform-exhaustive '{rule}')"
             ));
         }
         Some(())
