@@ -3986,6 +3986,32 @@ mod tests {
     }
 
     #[test]
+    fn spelling_out_paragraph_defaults_cannot_hide_a_duplicate() {
+        let id = "3.8.4/table-six-third-stage-relevels-the-residual";
+        let first = published_case(id);
+        let copy = first.replace(id, "other");
+        for replacement in [
+            r#""alignment":"justify","writing_mode":"horizontal-tb","#,
+            r#""alignment":"justify","first_line_indent":0,"#,
+            r#""alignment":"justify","tab_stops":[],"#,
+            r#""alignment":"justify","constructs":[],"#,
+            "",
+        ] {
+            let second = copy.replace(r#""alignment":"justify","#, replacement);
+            assert_ne!(second, copy);
+            let (errors, read) =
+                examine_protocol_suite("defaults", &format!("{first}\n{second}\n"));
+            assert!(
+                errors.iter().any(|error| error.contains("duplicate")
+                    && error.contains(id)
+                    && error.contains("other")),
+                "missed equivalent request {replacement}: {errors:?}"
+            );
+            assert!(read.is_empty());
+        }
+    }
+
+    #[test]
     fn a_duplicate_request_cannot_hide_the_missing_side_of_a_boundary() {
         let root = shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
