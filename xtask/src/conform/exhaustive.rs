@@ -74,6 +74,7 @@ pub(super) fn run(domains: &Domains, rule: &str) -> io::Result<()> {
             recipe("conform-styles")?;
             recipe("conform-tables")?;
             recipe("conform-sentences")?;
+            recipe("conform-alignment")?;
             recipe("conform-ruby")?;
             recipe("conform-orientation")?;
             recipe("conform-tabs")?;
@@ -88,7 +89,11 @@ pub(super) fn run(domains: &Domains, rule: &str) -> io::Result<()> {
             | Product::Expansion,
         ) => recipe("conform-tables"),
         Some(Product::Constructs) => constructs(rule),
-        Some(Product::Search | Product::Paragraph) => search(rule),
+        Some(Product::Search) => search(rule),
+        Some(Product::Paragraph) => {
+            recipe("conform-alignment")?;
+            search(rule)
+        },
         Some(Product::Sentence) => recipe("conform-sentences"),
         Some(Product::Tab) => recipe("conform-tabs"),
         Some(Product::Orientation) => recipe("conform-orientation"),
