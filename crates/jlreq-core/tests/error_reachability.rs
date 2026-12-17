@@ -27,8 +27,8 @@ use std::path::{Path, PathBuf};
 
 use jlreq_core::{
     BlockExtent, Break, Cluster, Composer, CompositionLimits, Construct, FlowLine, Frame,
-    InlineExtent, InputError, Paragraph, RegionPlan, Ruby, RubyKind, RubyRun, ShapedText, Size,
-    Style, StyleBuilder, TabAlignment, TabStop, Widow, flow,
+    InlineExtent, InputError, InputErrorCode, PageError, Paragraph, RegionPlan, Ruby, RubyKind,
+    RubyRun, ShapedText, Size, Style, StyleBuilder, TabAlignment, TabStop, Widow, flow,
     style::{GroupedNumeralBeforeWestern, KinsokuLevel, RelaxationMechanism},
 };
 
@@ -89,9 +89,14 @@ struct Witness {
     produced: Vec<String>,
 }
 
-fn from_input(code: &'static str, result: Result<impl Sized, InputError>) -> Witness {
+fn from_input(
+    expected: InputErrorCode,
+    code: &'static str,
+    result: Result<impl Sized, InputError>,
+) -> Witness {
     let produced = match result {
-        Err(error) => vec![error.code().as_str().to_owned()],
+        Err(error) if error.code() == expected => vec![error.code().as_str().to_owned()],
+        Err(error) => vec![format!("expected {expected:?}, observed {error:?}")],
         Ok(_) => Vec::new(),
     };
     Witness { code, produced }
@@ -115,10 +120,12 @@ fn composed(
 fn shaped_text_witnesses(size: Size) -> Vec<Witness> {
     vec![
         from_input(
+            InputErrorCode::InvalidSize,
             "input.invalid-size",
             Size::new(InlineExtent::zero(), BlockExtent::from_units(1_000)),
         ),
         from_input(
+            InputErrorCode::UncoveredText,
             "input.uncovered-text",
             ShapedText::new(
                 "日本",
@@ -128,6 +135,7 @@ fn shaped_text_witnesses(size: Size) -> Vec<Witness> {
             ),
         ),
         from_input(
+            InputErrorCode::ClusterOutOfRange,
             "input.cluster-out-of-range",
             ShapedText::new(
                 "",
@@ -137,6 +145,7 @@ fn shaped_text_witnesses(size: Size) -> Vec<Witness> {
             ),
         ),
         from_input(
+            InputErrorCode::InvalidUtf8Boundary,
             "input.invalid-utf8-boundary",
             ShapedText::new(
                 "日",
@@ -149,6 +158,7 @@ fn shaped_text_witnesses(size: Size) -> Vec<Witness> {
             ),
         ),
         from_input(
+            InputErrorCode::OverlappingClusters,
             "input.overlapping-clusters",
             ShapedText::new(
                 "日本",
@@ -161,6 +171,7 @@ fn shaped_text_witnesses(size: Size) -> Vec<Witness> {
             ),
         ),
         from_input(
+            InputErrorCode::NegativeAdvance,
             "input.negative-advance",
             ShapedText::new(
                 "日",
@@ -170,6 +181,7 @@ fn shaped_text_witnesses(size: Size) -> Vec<Witness> {
             ),
         ),
         from_input(
+            InputErrorCode::ClusterCoversMultipleKeys,
             "input.cluster-covers-multiple-keys",
             ShapedText::new(
                 "日本",
@@ -184,6 +196,7 @@ fn shaped_text_witnesses(size: Size) -> Vec<Witness> {
 fn ruby_constructor_witnesses(annotation: &ShapedText) -> Result<Vec<Witness>, InputError> {
     Ok(vec![
         from_input(
+            InputErrorCode::EmptyConstruct,
             "input.empty-construct",
             Ruby::new(
                 RubyKind::Mono,
@@ -193,10 +206,12 @@ fn ruby_constructor_witnesses(annotation: &ShapedText) -> Result<Vec<Witness>, I
             ),
         ),
         from_input(
+            InputErrorCode::RubyWithoutRuns,
             "input.ruby-without-runs",
             Ruby::new(RubyKind::Mono, 0..3, annotation.clone(), []),
         ),
         from_input(
+            InputErrorCode::GroupRubyRunCount,
             "input.group-ruby-run-count",
             Ruby::new(
                 RubyKind::Group,
@@ -206,6 +221,7 @@ fn ruby_constructor_witnesses(annotation: &ShapedText) -> Result<Vec<Witness>, I
             ),
         ),
         from_input(
+            InputErrorCode::InvalidRubyBaseRun,
             "input.invalid-ruby-base-run",
             Ruby::new(
                 RubyKind::Mono,
@@ -215,6 +231,7 @@ fn ruby_constructor_witnesses(annotation: &ShapedText) -> Result<Vec<Witness>, I
             ),
         ),
         from_input(
+            InputErrorCode::InvalidRubyAnnotationRun,
             "input.invalid-ruby-annotation-run",
             Ruby::new(
                 RubyKind::Mono,
@@ -224,6 +241,7 @@ fn ruby_constructor_witnesses(annotation: &ShapedText) -> Result<Vec<Witness>, I
             ),
         ),
         from_input(
+            InputErrorCode::IncompleteRubyRuns,
             "input.incomplete-ruby-runs",
             Ruby::new(
                 RubyKind::Mono,
@@ -244,14 +262,17 @@ fn witnesses() -> Result<Vec<Witness>, InputError> {
     found.extend(ruby_constructor_witnesses(&annotation)?);
 
     found.push(from_input(
+        InputErrorCode::InvalidTabStop,
         "input.invalid-tab-stop",
         TabStop::new(InlineExtent::from_units(0), TabAlignment::Start),
     ));
     found.push(from_input(
+        InputErrorCode::InvalidLineExtent,
         "input.invalid-line-extent",
         Paragraph::builder(text("日", 1_000)?, InlineExtent::from_units(0)).build(),
     ));
     found.push(from_input(
+        InputErrorCode::InvalidIndent,
         "input.invalid-indent",
         Paragraph::builder(text("日", 1_000)?, InlineExtent::from_units(1_000))
             .first_line_indent(InlineExtent::from_units(-1))
@@ -268,18 +289,21 @@ fn witnesses() -> Result<Vec<Witness>, InputError> {
 fn construct_witnesses(plain: &ShapedText) -> Result<Vec<Witness>, InputError> {
     Ok(vec![
         from_input(
+            InputErrorCode::ConstructOutOfRange,
             "input.construct-out-of-range",
             Paragraph::builder(text("日", 1_000)?, InlineExtent::from_units(1_000))
                 .constructs([Construct::emphasis_dots(0..9, '・')])
                 .build(),
         ),
         from_input(
+            InputErrorCode::ConstructSplitsCluster,
             "input.construct-splits-cluster",
             Paragraph::builder(plain.clone(), InlineExtent::from_units(4_000))
                 .constructs([Construct::emphasis_dots(0..1, '・')])
                 .build(),
         ),
         from_input(
+            InputErrorCode::CrossingConstructs,
             "input.crossing-constructs",
             Paragraph::builder(text("日本語組", 1_000)?, InlineExtent::from_units(8_000))
                 .constructs([
@@ -289,30 +313,35 @@ fn construct_witnesses(plain: &ShapedText) -> Result<Vec<Witness>, InputError> {
                 .build(),
         ),
         from_input(
+            InputErrorCode::InvalidFuriwakeColumns,
             "input.invalid-furiwake-columns",
             Paragraph::builder(plain.clone(), InlineExtent::from_units(4_000))
                 .constructs([Construct::furiwake(0..6, 0, BlockExtent::zero())])
                 .build(),
         ),
         from_input(
+            InputErrorCode::InvalidFuriwakeLineGap,
             "input.invalid-furiwake-line-gap",
             Paragraph::builder(plain.clone(), InlineExtent::from_units(4_000))
                 .constructs([Construct::furiwake(0..6, 2, BlockExtent::from_units(-1))])
                 .build(),
         ),
         from_input(
+            InputErrorCode::InvalidJidoriCells,
             "input.invalid-jidori-cells",
             Paragraph::builder(plain.clone(), InlineExtent::from_units(4_000))
                 .constructs([Construct::jidori(0..6, 0)])
                 .build(),
         ),
         from_input(
+            InputErrorCode::FuriwakeSplitCount,
             "input.furiwake-split-count",
             Paragraph::builder(text("日本語", 1_000)?, InlineExtent::from_units(6_000))
                 .constructs([Construct::furiwake(0..9, 2, BlockExtent::zero())])
                 .build(),
         ),
         from_input(
+            InputErrorCode::FuriwakeEmptySubline,
             "input.furiwake-empty-subline",
             Paragraph::builder(text("日本", 1_000)?, InlineExtent::from_units(6_000))
                 .constructs([Construct::furiwake(0..6, 3, BlockExtent::zero())])
@@ -325,12 +354,14 @@ fn construct_witnesses(plain: &ShapedText) -> Result<Vec<Witness>, InputError> {
 fn break_witnesses(plain: &ShapedText) -> Vec<Witness> {
     vec![
         from_input(
+            InputErrorCode::BreakSplitsCluster,
             "input.break-splits-cluster",
             Paragraph::builder(plain.clone(), InlineExtent::from_units(4_000))
                 .breaks([Break::allowed(1)])
                 .build(),
         ),
         from_input(
+            InputErrorCode::BreakInsideConstruct,
             "input.break-inside-construct",
             Paragraph::builder(plain.clone(), InlineExtent::from_units(4_000))
                 .constructs([Construct::tate_chu_yoko(0..6)])
@@ -338,6 +369,7 @@ fn break_witnesses(plain: &ShapedText) -> Vec<Witness> {
                 .build(),
         ),
         from_input(
+            InputErrorCode::DuplicateBreak,
             "input.duplicate-break",
             Paragraph::builder(plain.clone(), InlineExtent::from_units(4_000))
                 .breaks([Break::allowed(3), Break::mandatory(3)])
@@ -349,6 +381,7 @@ fn break_witnesses(plain: &ShapedText) -> Vec<Witness> {
 fn tab_witnesses(plain: &ShapedText) -> Result<Vec<Witness>, InputError> {
     Ok(vec![
         from_input(
+            InputErrorCode::TabStopOutsideLine,
             "input.tab-stop-outside-line",
             Paragraph::builder(plain.clone(), InlineExtent::from_units(1_000))
                 .tab_stops([TabStop::new(
@@ -358,6 +391,7 @@ fn tab_witnesses(plain: &ShapedText) -> Result<Vec<Witness>, InputError> {
                 .build(),
         ),
         from_input(
+            InputErrorCode::DuplicateTabStop,
             "input.duplicate-tab-stop",
             Paragraph::builder(plain.clone(), InlineExtent::from_units(4_000))
                 .tab_stops([
@@ -367,6 +401,7 @@ fn tab_witnesses(plain: &ShapedText) -> Result<Vec<Witness>, InputError> {
                 .build(),
         ),
         from_input(
+            InputErrorCode::InsufficientTabStops,
             "input.insufficient-tab-stops",
             Paragraph::builder(text("日\t本\t語", 1_000)?, InlineExtent::from_units(8_000))
                 .tab_stops([TabStop::new(
@@ -396,6 +431,7 @@ fn ruby_shape_witnesses(one: Size) -> Result<Vec<Witness>, InputError> {
         ],
     )?;
     found.push(from_input(
+        InputErrorCode::RubyRunSplitsCluster,
         "input.ruby-run-splits-cluster",
         Paragraph::builder(joined, InlineExtent::from_units(1_000))
             .constructs([Construct::ruby(Ruby::new(
@@ -417,6 +453,7 @@ fn ruby_shape_witnesses(one: Size) -> Result<Vec<Witness>, InputError> {
         ],
     )?;
     found.push(from_input(
+        InputErrorCode::MonoRubyRunShape,
         "input.mono-ruby-run-shape",
         Paragraph::builder(split, InlineExtent::from_units(1_000))
             .constructs([Construct::ruby(Ruby::new(
@@ -548,24 +585,28 @@ fn composed_witnesses() -> Result<Vec<Witness>, FixtureError> {
 /// The codes the block axis reaches: a plan's own numbers, and what a flow could not do.
 fn flow_witnesses() -> Result<Vec<Witness>, FixtureError> {
     let mut found = Vec::new();
-    for (code, plan) in [
+    for (variant, code, plan) in [
         (
+            InputErrorCode::InvalidRegionExtent,
             "input.invalid-region-extent",
             RegionPlan::builder(BlockExtent::from_units(0)),
         ),
         (
+            InputErrorCode::InvalidRegionGap,
             "input.invalid-region-gap",
             RegionPlan::builder(BlockExtent::from_units(1_000))
                 .line_gap(BlockExtent::from_units(-1)),
         ),
         (
+            InputErrorCode::InvalidRegionCount,
             "input.invalid-region-count",
             RegionPlan::builder(BlockExtent::from_units(1_000)).count(0),
         ),
     ] {
-        found.push(from_input(code, plan.build()));
+        found.push(from_input(variant, code, plan.build()));
     }
     found.push(from_input(
+        InputErrorCode::InvalidLineExtent,
         "input.invalid-line-extent",
         FlowLine::new(0..1, BlockExtent::from_units(-1), 0),
     ));
@@ -616,26 +657,31 @@ fn page_witnesses() -> Result<Vec<Witness>, InputError> {
     let label_result = grid.place_labels(jlreq_core::WritingMode::HorizontalTb, 1, labels);
     let refusal = match label_result {
         Ok(_) => Vec::new(),
-        Err(error) => vec![error.code().to_owned()],
+        Err(error @ PageError::LabelDoesNotFit) => vec![error.code().to_owned()],
+        Err(error) => vec![format!("unexpected {error:?}")],
     };
     found.push(Witness {
         code: "layout.label-does-not-fit",
         produced: refusal,
     });
-    for (code, plan) in [
+    for (variant, code, plan) in [
         (
+            PageError::InvalidFootnoteAnchor,
             "input.invalid-footnote-anchor",
             PagePlan::new(grid).with_footnote(0, 1, &[(cell, depth)])?,
         ),
         (
+            PageError::InvalidIllustrationAnchor,
             "input.invalid-illustration-anchor",
             PagePlan::new(grid).with_illustration(1, image),
         ),
         (
+            PageError::InvalidTableAnchor,
             "input.invalid-table-anchor",
             PagePlan::new(grid).with_table(0, 1, DividableTable::new(cell, &[depth])),
         ),
         (
+            PageError::TableDoesNotFit,
             "layout.table-does-not-fit",
             PagePlan::new(grid).with_table(
                 0,
@@ -644,6 +690,7 @@ fn page_witnesses() -> Result<Vec<Witness>, InputError> {
             ),
         ),
         (
+            PageError::NoPlacement,
             "layout.line-does-not-fit",
             PagePlan::new(PageGrid::new(500, 2, 1, 1)?),
         ),
@@ -651,7 +698,8 @@ fn page_witnesses() -> Result<Vec<Witness>, InputError> {
         let result = Composer::new().compose_pages(&paragraph, &Style::default(), &plan);
         let produced = match result {
             Ok(_) => Vec::new(),
-            Err(error) => vec![error.code().to_owned()],
+            Err(error) if error == variant => vec![error.code().to_owned()],
+            Err(error) => vec![format!("expected {variant:?}, observed {error:?}")],
         };
         found.push(Witness { code, produced });
     }

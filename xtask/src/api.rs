@@ -56,6 +56,7 @@ use std::path::Path;
 use crate::shared::{self, Gate};
 
 mod answers;
+mod checks;
 mod operations;
 mod source;
 

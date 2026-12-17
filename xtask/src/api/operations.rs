@@ -12,6 +12,7 @@ use std::{
 
 use super::{
     AllowedModule,
+    checks::Checks,
     source::{Sources, verification},
 };
 
@@ -160,6 +161,7 @@ pub(super) fn check(
     modules: &[AllowedModule],
 ) -> io::Result<Vec<String>> {
     let mut required = operations(sources, modules)?;
+    let checks = Checks::read(sources)?;
     let mut problems = Vec::new();
     let source = match fs::read_to_string(root.join(FILE)) {
         Ok(text) => text,
@@ -167,14 +169,20 @@ pub(super) fn check(
         Err(error) => return Err(error),
     };
     for row in source.lines().filter(|row| !row.starts_with('#')) {
-        let Some((path, members)) = row.split_once('\t') else {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [paths, members, test] = fields.as_slice() else {
             problems.push(format!("invalid operation group: {row}"));
             continue;
         };
-        for member in members.split_whitespace() {
-            let name = format!("{path}::{member}");
-            if !required.remove(&name) {
-                problems.push(format!("unknown or repeated operation {name}"));
+        for path in paths.split_whitespace() {
+            for member in members.split_whitespace() {
+                let name = format!("{path}::{member}");
+                if !required.remove(&name) {
+                    problems.push(format!("unknown or repeated operation {name}"));
+                }
+                if !checks.observes(test, paths, member) {
+                    problems.push(format!("no active check for {name} in {test}"));
+                }
             }
         }
     }

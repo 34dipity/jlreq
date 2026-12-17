@@ -1,0 +1,192 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Name the tests that observe each public operation in the all-features build.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io,
+};
+
+use proc_macro2::{TokenStream, TokenTree};
+use syn::visit::{self, Visit};
+
+use super::source::{Sources, test_build};
+
+type Names = BTreeSet<String>;
+
+#[derive(Default)]
+struct Body {
+    names: Names,
+    observations: Names,
+    calls: Names,
+}
+
+fn identifiers(tokens: TokenStream, names: &mut Names) {
+    let mut qualifier = None;
+    let mut separator = String::new();
+    for token in tokens {
+        match token {
+            TokenTree::Punct(punct) if matches!(punct.as_char(), ':' | '.') => {
+                separator.push(punct.as_char());
+                continue;
+            },
+            TokenTree::Ident(name) if name != "true" && name != "false" => {
+                if separator == "." || separator == "::" {
+                    names.insert(format!(".{name}"));
+                }
+                if let (Some(prefix), "::") = (&qualifier, separator.as_str()) {
+                    names.insert(format!("{prefix}::{name}"));
+                }
+                names.insert(name.to_string());
+                qualifier = Some(name);
+            },
+            TokenTree::Group(group) => {
+                identifiers(group.stream(), names);
+                qualifier = None;
+            },
+            TokenTree::Ident(_) | TokenTree::Punct(_) | TokenTree::Literal(_) => qualifier = None,
+        }
+        separator.clear();
+    }
+}
+
+impl Visit<'_> for Body {
+    fn visit_item(&mut self, _: &syn::Item) {}
+
+    fn visit_local(&mut self, local: &syn::Local) {
+        if !matches!(local.pat, syn::Pat::Wild(_)) && test_build(&local.attrs) {
+            visit::visit_local(self, local);
+        }
+    }
+
+    fn visit_path(&mut self, path: &syn::Path) {
+        for (parent, child) in path.segments.iter().zip(path.segments.iter().skip(1)) {
+            self.names
+                .insert(format!("{}::{}", parent.ident, child.ident));
+            self.names.insert(format!(".{}", child.ident));
+        }
+        self.names.extend(
+            path.segments
+                .iter()
+                .map(|segment| segment.ident.to_string()),
+        );
+    }
+
+    fn visit_expr_method_call(&mut self, call: &syn::ExprMethodCall) {
+        self.names.insert(call.method.to_string());
+        self.names.insert(format!(".{}", call.method));
+        visit::visit_expr_method_call(self, call);
+    }
+
+    fn visit_expr_field(&mut self, field: &syn::ExprField) {
+        if let syn::Member::Named(name) = &field.member {
+            self.names.insert(name.to_string());
+            self.names.insert(format!(".{name}"));
+        }
+        visit::visit_expr_field(self, field);
+    }
+
+    fn visit_expr_call(&mut self, call: &syn::ExprCall) {
+        if let syn::Expr::Path(path) = &*call.func {
+            if let Some(name) = path.path.get_ident() {
+                self.calls.insert(name.to_string());
+            }
+        }
+        visit::visit_expr_call(self, call);
+    }
+
+    fn visit_macro(&mut self, invocation: &syn::Macro) {
+        let Some(name) = invocation.path.segments.last() else {
+            return;
+        };
+        let mut names = Names::new();
+        let kind = name.ident.to_string();
+        if matches!(
+            kind.as_str(),
+            "stringify" | "format_args" | "format" | "println" | "eprintln"
+        ) {
+            return;
+        }
+        identifiers(invocation.tokens.clone(), &mut names);
+        if matches!(
+            kind.as_str(),
+            "assert"
+                | "assert_eq"
+                | "assert_ne"
+                | "check"
+                | "check_eq"
+                | "ensure"
+                | "ensure_eq"
+                | "ensure_ne"
+        ) {
+            self.observations.extend(names.iter().cloned());
+        }
+        self.calls.extend(names.iter().cloned());
+        self.names.extend(names);
+    }
+}
+
+fn module(prefix: &str, items: &[syn::Item], checks: &mut BTreeMap<String, Body>) {
+    let mut helpers = BTreeMap::new();
+    let mut tests = BTreeMap::new();
+    for item in items {
+        let syn::Item::Fn(function) = item else {
+            continue;
+        };
+        if !test_build(&function.attrs) {
+            continue;
+        }
+        let is_test = function
+            .attrs
+            .iter()
+            .any(|attr| attr.path().is_ident("test"));
+        if !is_test && prefix.ends_with("/lib#") {
+            continue;
+        }
+        let mut body = Body::default();
+        body.visit_block(&function.block);
+        let functions = if is_test { &mut tests } else { &mut helpers };
+        functions.insert(function.sig.ident.to_string(), body);
+    }
+    for (name, mut body) in tests {
+        let mut visited = Names::new();
+        while let Some(call) = body.calls.pop_first() {
+            if visited.insert(call.clone()) {
+                if let Some(helper) = helpers.get(&call) {
+                    body.names.extend(helper.names.iter().cloned());
+                    body.observations
+                        .extend(helper.observations.iter().cloned());
+                    body.calls.extend(helper.calls.iter().cloned());
+                }
+            }
+        }
+        if !body.observations.is_empty() {
+            checks.insert(format!("{prefix}{name}"), body);
+        }
+    }
+}
+
+pub(super) struct Checks(BTreeMap<String, Body>);
+
+impl Checks {
+    pub(super) fn read(sources: &Sources) -> io::Result<Self> {
+        let mut checks = BTreeMap::new();
+        sources.tests(&mut |prefix, items| module(prefix, items, &mut checks))?;
+        Ok(Self(checks))
+    }
+
+    pub(super) fn observes(&self, test: &str, paths: &str, member: &str) -> bool {
+        let Some(body) = self.0.get(test) else {
+            return false;
+        };
+        if member.starts_with(char::is_uppercase) {
+            return paths
+                .split_whitespace()
+                .filter_map(|path| path.rsplit("::").next())
+                .any(|name| body.names.contains(&format!("{name}::{member}")));
+        }
+        body.names.contains(&format!(".{member}"))
+    }
+}

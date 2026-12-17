@@ -40,6 +40,7 @@ const fn select_file(exists: (bool, bool)) -> Result<ModuleFile, FileSelectionEr
 #[derive(Debug)]
 pub(super) struct Sources {
     modules: BTreeMap<String, ModuleSource>,
+    integration: BTreeMap<String, PathBuf>,
 }
 
 impl Sources {
@@ -70,7 +71,22 @@ impl Sources {
             .into_iter()
             .map(|(name, path)| ModuleSource::file(&path, true).map(|source| (name, source)))
             .collect::<io::Result<_>>()?;
-        Ok(Self { modules })
+        Ok(Self {
+            modules,
+            integration: test_roots(&metadata)?,
+        })
+    }
+
+    pub(super) fn tests(&self, inspect: &mut impl FnMut(&str, &[syn::Item])) -> io::Result<()> {
+        for (name, source) in &self.modules {
+            if !name.contains("::") {
+                source.tests(&format!("{name}/lib#"), inspect)?;
+            }
+        }
+        for (name, path) in &self.integration {
+            ModuleSource::file(path, true)?.tests(&format!("{name}#"), inspect)?;
+        }
+        Ok(())
     }
 
     pub(super) fn visit(
@@ -102,6 +118,46 @@ impl Sources {
             .map(|module| module.text.as_str())
             .ok_or_else(|| invalid("resolved API module is absent"))
     }
+}
+
+fn test_roots(metadata: &Json) -> io::Result<BTreeMap<String, PathBuf>> {
+    let packages = metadata
+        .get("packages")
+        .and_then(Json::as_array)
+        .ok_or_else(|| invalid("missing Cargo packages"))?;
+    let mut roots = BTreeMap::new();
+    for package in packages {
+        let Some(name @ ("jlreq" | "jlreq-core")) = package.get("name").and_then(Json::as_text)
+        else {
+            continue;
+        };
+        let targets = package
+            .get("targets")
+            .and_then(Json::as_array)
+            .ok_or_else(|| invalid("missing Cargo targets"))?;
+        for target in targets {
+            if !target
+                .get("kind")
+                .and_then(Json::as_array)
+                .is_some_and(|kinds| matches!(kinds, [kind] if kind.as_text() == Some("test")))
+            {
+                continue;
+            }
+            let test = target
+                .get("name")
+                .and_then(Json::as_text)
+                .ok_or_else(|| invalid("missing test name"))?;
+            let path = target
+                .get("src_path")
+                .and_then(Json::as_text)
+                .ok_or_else(|| invalid("missing test source"))?;
+            let key = format!("{}/{test}", name.replace('-', "_"));
+            if test == "lib" || roots.insert(key, PathBuf::from(path)).is_some() {
+                return Err(invalid(format!("ambiguous test target {test}")));
+            }
+        }
+    }
+    Ok(roots)
 }
 
 fn library_roots(metadata: &Json, root: &Path) -> io::Result<BTreeMap<String, PathBuf>> {
@@ -279,9 +335,30 @@ impl ModuleSource {
         Ok(())
     }
 
+    fn tests(&self, prefix: &str, inspect: &mut impl FnMut(&str, &[syn::Item])) -> io::Result<()> {
+        let parsed = syntax::parse_file(&self.text).map_err(io::Error::other)?;
+        inspect(prefix, &parsed.items);
+        for item in &parsed.items {
+            if let syn::Item::Mod(module) = item {
+                if test_build(&module.attrs) {
+                    let attrs = module
+                        .attrs
+                        .iter()
+                        .filter(|attr| !attr.path().is_ident("cfg"));
+                    self.resolve(module, module_attributes(attrs)?)?
+                        .tests(&format!("{prefix}{}::", module.ident), inspect)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn declared(&self, module: &syn::ItemMod) -> io::Result<Self> {
+        self.resolve(module, module_attributes(&module.attrs)?)
+    }
+
+    fn resolve(&self, module: &syn::ItemMod, explicit: Option<String>) -> io::Result<Self> {
         let name = module.ident.to_string();
-        let explicit = module_attributes(&module.attrs)?;
         if let Some((brace, _)) = &module.content {
             let range = brace.span.open().byte_range().end..brace.span.close().byte_range().start;
             let text = self
@@ -347,7 +424,25 @@ pub(super) fn verification(attributes: &[syn::Attribute]) -> bool {
     })
 }
 
-fn module_attributes(attributes: &[syn::Attribute]) -> io::Result<Option<String>> {
+pub(super) fn test_build(attributes: &[syn::Attribute]) -> bool {
+    attributes.iter().all(|attr| {
+        let key = attr.path();
+        if key.is_ident("cfg") {
+            return attr.parse_args::<syn::Meta>().is_ok_and(|meta| {
+                if let syn::Meta::NameValue(pair) = meta {
+                    pair.path.is_ident("feature") && matches!(pair.value, syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(value), .. }) if value.value() == "system-fonts")
+                } else {
+                    meta.path().is_ident("test")
+                }
+            });
+        }
+        !["ignore", "should_panic", "cfg_attr"].iter().any(|name| key.is_ident(name))
+    })
+}
+
+fn module_attributes<'a>(
+    attributes: impl IntoIterator<Item = &'a syn::Attribute>,
+) -> io::Result<Option<String>> {
     let mut path = None;
     for attribute in attributes {
         if attribute.path().is_ident("path") {

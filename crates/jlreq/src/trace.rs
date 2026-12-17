@@ -863,6 +863,44 @@ mod tests {
         Site::in_paragraph(0, 3..9)
     }
 
+    #[test]
+    fn shaping_events_preserve_the_typed_script_and_direction_and_print_their_names() {
+        for (script, name) in [
+            (Script::Japanese, "japanese"),
+            (Script::Latin, "latin"),
+            (Script::Rtl, "rtl"),
+            (Script::Emoji, "emoji"),
+            (Script::Other, "other"),
+        ] {
+            for (direction, label) in [
+                (RunDirection::LeftToRight, "ltr"),
+                (RunDirection::RightToLeft, "rtl"),
+                (RunDirection::TopToBottom, "ttb"),
+                (RunDirection::Other, "other"),
+            ] {
+                let fact = Fact::ShapingRun {
+                    script,
+                    direction,
+                    level: 0,
+                    face: 0,
+                    glyphs: 1,
+                    annotation: false,
+                };
+                let event = Event {
+                    site: site(),
+                    fact: fact.clone(),
+                };
+                assert_eq!(event.fact(), &fact);
+                assert_eq!(fact.category(), Categories::RUNS);
+                assert!(
+                    event
+                        .to_string()
+                        .contains(&format!("script={name} direction={label} "))
+                );
+            }
+        }
+    }
+
     pub(super) fn every_fact() -> Vec<Fact> {
         let facts = vec![
             text_segmented_fact(),

@@ -581,7 +581,45 @@ pub(crate) const fn block_extent(units: i32) -> BlockExtent {
 
 #[cfg(test)]
 mod tests {
-    use super::{BlockExtent, BlockOffset, InlineExtent, InlineOffset};
+    use super::{BlockExtent, BlockOffset, ExactBlockExtent, InlineExtent, InlineOffset};
+
+    #[test]
+    fn multiplication_saturates_only_at_the_exact_coordinate_bounds() {
+        let exact = ExactBlockExtent::from_extent(BlockExtent::from_units(i32::MIN));
+        assert_eq!(exact.units(), -2_147_483_648);
+        assert_eq!(exact.saturating_mul_usize(2).units(), -4_294_967_296);
+        assert_eq!(exact.saturating_mul_usize(2).narrow().units(), i32::MIN);
+        for bound in [i128::MIN, i128::MAX] {
+            let value = ExactBlockExtent::from_units(bound);
+            assert_eq!(value.saturating_mul_usize(2).units(), bound);
+            assert_eq!(value.saturating_mul_usize(0).units(), 0);
+        }
+    }
+
+    #[test]
+    fn signed_coordinates_saturate_at_their_own_precision() {
+        for (value, sign) in [
+            (i32::MIN, -1_i32),
+            (-1_i32, -1_i32),
+            (0_i32, 0_i32),
+            (1_i32, 1_i32),
+            (i32::MAX, 1_i32),
+        ] {
+            let extent = InlineExtent::from_units(value);
+            assert_eq!(extent.min(InlineExtent::zero()).units(), value.min(0_i32));
+            assert_eq!(extent.max(InlineExtent::zero()).units(), value.max(0_i32));
+            assert_eq!(extent.signum(), sign);
+            assert_eq!(extent.is_positive(), sign > 0_i32);
+            assert_eq!(extent.is_negative(), sign < 0_i32);
+            let offset = InlineOffset::from_units(value);
+            for delta in [-1_i32, 1_i32] {
+                let difference = extent.saturating_sub(InlineExtent::from_units(delta));
+                let translated = offset.translated_by(InlineOffset::from_units(delta));
+                assert_eq!(difference.units(), value.saturating_sub(delta));
+                assert_eq!(translated.units(), value.saturating_add(delta));
+            }
+        }
+    }
 
     #[test]
     fn named_operations_preserve_axis_and_units() {
