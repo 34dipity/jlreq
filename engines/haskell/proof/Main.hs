@@ -2862,12 +2862,46 @@ candidateOrder group = do
     _ -> Left "changed ordered candidate"
   (filters,conditions) <- searchLocal group permit
   case (filters,NonEmpty.toList (grhssGRHSs conditions)) of
-    ([input],[L _ (GRHS _ [L _ (BodyStmt _ test _ _)] result),_]) -> do
-      item <- pageVariable input
-      let required = comparisonTerm "==" [lineTerm "candidateKind" [item],modelTerm "Mandatory" []]
-      expectRead "mandatory filter" test (comparisonTerm "||" [required,lineTerm "candidateTab" [item]])
-      expectRead "mandatory decision" result (readBoolean True)
+    ([input],[L _ (GRHS _ [L _ (BodyStmt _ test _ _)] result),L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] edge)])
+      | refers "GHC.Internal.Base.otherwise" fallback, [request,atoms] <- args -> do
+          item <- pageVariable input
+          let required = comparisonTerm "==" [lineTerm "candidateKind" [item],modelTerm "Mandatory" []]
+          expectRead "mandatory filter" test (comparisonTerm "||" [required,lineTerm "candidateTab" [item]])
+          expectRead "mandatory decision" result (readBoolean True)
+          st <- local "st"
+          bindingBody group st >>= \value -> expectRead "break style" value (modelTerm "requestStyle" [variable request])
+          let section = ReadSection (lineTerm "candidateOffset" [item])
+              neighborAt key = Primitive "GHC.Internal.Data.Foldable.find" [baseTerm "." [section,
+                baseTerm "." [modelTerm key [],workTerm "atomRange" []]],variable atoms]
+          sides <- envelopeCase (ReadPair (neighborAt "rangeEnd") (neighborAt "rangeStart")) edge
+          case sides of
+            [(L _ (TuplePat _ [left,right] Boxed),yes),(L _ WildPat {},no)] -> do
+              a <- constructorField "GHC.Internal.Maybe.Just" left >>= pageVariable
+              b <- constructorField "GHC.Internal.Maybe.Just" right >>= pageVariable
+              unguarded yes >>= \e -> expectRead "ordinary line edge" e (workTerm "breakLegal" [variable st,a,b])
+              unguarded no >>= \e -> expectRead "missing neighbor" e (readBoolean False)
+            _ -> Left "unexpected candidate neighbors"
     _ -> Left "missing mandatory filter"
+
+-- | Common prohibitions still apply when a math symbol or operator has no cell in Table 2.
+mathBreakChecks :: HsGroup GhcRn -> Either String ()
+mathBreakChecks group = do
+  let key = "Normalize.breakLegal"
+  args <- functionArguments group key
+  case (args,[unLoc ms | (name,MG _ ms) <- functions group,qualified name == key]) of
+    ([_,left,right],[[L _ Match {m_grhss=guards}]])
+      | L _ (GRHS _ [L _ (BodyStmt _ prohibited _ _)] no)
+          : L _ (GRHS _ [L _ (BodyStmt _ mathTokens _ _)] yes) : _ <- NonEmpty.toList (grhssGRHSs guards) -> do
+          let inspect = workValue group (grhssLocalBinds guards)
+              member x ns = Primitive "GHC.Internal.Data.Foldable.elem" [x,ReadList (map Decimal ns)]
+          a <- inspect "ca" (workTerm "atomClass" [variable left])
+          b <- inspect "cb" (workTerm "atomClass" [variable right])
+          let eitherSide xs ys = comparisonTerm "||" [member a xs,member b ys]
+          expectRead "common line prohibitions" prohibited (eitherSide ["1","28"] ["2","6","7","29"])
+          expectRead "prohibited line edge" no (readBoolean False)
+          expectRead "math token classes" mathTokens (eitherSide ["17","18"] ["17","18"])
+          expectRead "math token edge" yes (readBoolean True)
+    _ -> Left "unexpected break guards"
 
 -- | The counters must retain arbitrary precision in their declared constructor order.
 checkWorkType :: HsGroup GhcRn -> Ghc ()
@@ -2944,6 +2978,7 @@ workInterior group key = do
 workChecks :: HsGroup GhcRn -> Either String ()
 workChecks group = do
   chargeChecks group
+  mathBreakChecks group
   (args,body,local) <- scopedEquation group "Normalize.specialSearchWork"
   case map variable args of
     [request,atoms,ends] -> do
@@ -3532,9 +3567,107 @@ clusterCoverage group = do
       expectRead "complete coverage" complete (guardTerm lengthCheck "Clusters must cover the entire source.")
     _ -> Left "unexpected cluster traversal"
 
+-- | Follow the first four branches of natural spacing into the shared formula case.
+formulaSpacing :: HsGroup GhcRn -> Either String ()
+formulaSpacing group = do
+  let key = "Spacing.naturalGap"
+      spacingFunction name = Primitive ("Spacing." ++ name)
+      zero = Decimal "0"
+  args <- functionArguments group key
+  case (map variable args,[unLoc ms | (name,MG _ ms) <- functions group,qualified name == key]) of
+    ([request,left,next],[[L _ Match {m_grhss=guards}]])
+      | L _ (GRHS _ [L _ (BodyStmt _ tabs _ _)] tabResult)
+        : L _ (GRHS _ [L _ (BindStmt _ peer first),L _ (BodyStmt _ same _ _)] solid)
+        : L _ (GRHS _ [L _ (BodyStmt _ vertical _ _)] verticalResult)
+        : L _ (GRHS _ [L _ (BindStmt _ pat second),L _ (BodyStmt _ test _ _)] amount)
+        : _ <- NonEmpty.toList (grhssGRHSs guards) -> do
+          let local = grhssLocalBinds guards
+              get = workValue group local
+              option = Primitive "GHC.Internal.Data.Maybe.maybe"
+              tab args' = workTerm "lineTabAtom" (request:args')
+              eitherClass x y = comparisonTerm "||" [x,y]
+              equals x n = pageEq x (Decimal n)
+              justAtom pattern = constructorField "GHC.Internal.Maybe.Just" pattern >>= pageVariable
+          expectRead "line tab pair" tabs (eitherClass (tab [left]) (option [readBoolean False,tab [],next]))
+          expectRead "solid tab" tabResult zero
+          expectRead "complex neighbor" first next
+          other <- justAtom peer
+          expectRead "same complex" same (spacingFunction "sameComplex" [left,other])
+          expectRead "solid complex" solid zero
+          st <- get "st" (modelTerm "requestStyle" [request])
+          a <- get "ca" (workTerm "atomClass" [left])
+          b <- get "cb" (option [Decimal "31",spacingFunction "trailingClass" [st,a,workTerm "atomClass" []],next])
+          ea <- get "ea" (modelTerm "sizeInline" [workTerm "atomSize" [left]])
+          eb <- get "eb" (option [ea,baseTerm "." [modelTerm "sizeInline" [],workTerm "atomSize" []],next])
+          let parts em n = Primitive "Arithmetic.parts" [em,Decimal n]
+              run = eitherClass (Primitive "GHC.Internal.Data.Foldable.elem" [a,ReadList (map Decimal ["2","6","7"])]) (equals b "1")
+          expectRead "vertical pair" vertical (eitherClass (equals a "30") (equals b "30"))
+          expectRead "vertical gap" verticalResult (Branch run (Branch (equals a "30") (parts eb "360") (parts ea "360")) zero)
+          expectRead "formula neighbor" second next
+          after <- justAtom pat
+          boundary <- searchName local "mathBoundary"
+          expectRead "common formula" test (Bound boundary [left,after])
+          gap <- searchName local "formulaGap"
+          expectRead "formula distance" amount (variable gap)
+          display <- searchName local "displayFormula"
+          formulaDomain group request display boundary
+          (params,body) <- searchLocal group gap
+          case (params,NonEmpty.toList (grhssGRHSs body)) of
+            ([],[L _ (GRHS _ [L _ (BodyStmt _ embedded _ _)] noGap),
+                 L _ (GRHS _ [L _ (BodyStmt _ start _ _)] before),
+                 L _ (GRHS _ [L _ (BodyStmt _ stop _ _)] following),
+                 L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] rest)])
+              | refers "GHC.Internal.Base.otherwise" fallback -> do
+                  let operand x = Primitive "GHC.Internal.Data.Foldable.elem" [x,ReadList (map Decimal ["21","24","27"])]
+                  expectRead "embedded formula" embedded (pageNot (variable display))
+                  expectRead "embedded gap" noGap zero
+                  expectRead "leading symbol" start (pageBoth (equals a "17") (operand b))
+                  expectRead "leading symbol em" before (parts ea "180")
+                  expectRead "trailing symbol" stop (pageBoth (equals b "17") (operand a))
+                  expectRead "trailing symbol em" following (parts eb "180")
+                  expectRead "solid math pair" rest zero
+            _ -> Left "unexpected formula gap"
+    _ -> Left "unexpected formula spacing branches"
+
+-- | The display range covers the measured source and both atoms share a formula.
+formulaDomain :: HsGroup GhcRn -> ReadTerm -> Name -> Name -> Either String ()
+formulaDomain group request display boundary = do
+  whole <- bindingBody group display
+  case applicationView (unLoc whole) of
+    Just (some,[predicate,items])
+      | qualified some == "GHC.Internal.Data.Foldable.any"
+      , HsLam _ LamSingle (MG _ matches) <- stripExpression (unLoc predicate)
+      , [L _ Match {m_pats=pats,m_grhss=body}] <- unLoc matches
+      , [item] <- unLoc pats -> do
+          expectRead "formula constructs" items (modelTerm "requestConstructs" [request])
+          value <- pageVariable item
+          arms <- unguarded body >>= envelopeCase value
+          case arms of
+            [(pat,yes),(L _ WildPat {},no)] -> do
+              field <- constructorField "Model.Formula" pat >>= pageVariable
+              let complete = modelTerm "Range" [Decimal "0",Primitive "Spacing.sourceEnd" [request]]
+              unguarded yes >>= \e -> expectRead "display range" e (pageEq field complete)
+              unguarded no >>= \e -> expectRead "other construct" e (readBoolean False)
+            _ -> Left "unexpected display formula"
+    _ -> Left "missing display condition"
+  (params,body) <- searchLocal group boundary
+  case params of
+    [x,y] -> do
+      atoms <- traverse pageVariable [x,y]
+      arms <- unguarded body >>= envelopeCase (workTerm "sharedConstruct" atoms)
+      case arms of
+        [(pat,yes),(L _ WildPat {},no)] -> do
+          found <- constructorField "GHC.Internal.Maybe.Just" pat >>= classPattern
+          unless (found == ["Formula"]) (Left "unexpected formula pattern")
+          unguarded yes >>= \e -> expectRead "formula member" e (readBoolean True)
+          unguarded no >>= \e -> expectRead "unrelated atoms" e (readBoolean False)
+        _ -> Left "unexpected shared construct"
+    _ -> Left "unexpected shared formula inputs"
+
 -- | The endnote emptiness test uses the final covered byte or zero on an empty list.
 spacingEnd :: HsGroup GhcRn -> Either String ()
 spacingEnd group = do
+  formulaSpacing group
   (args,body) <- functionBodyNamed group "Spacing.sourceEnd" 1
   case args of
     [request] -> do
@@ -6264,7 +6397,8 @@ readWithin scope value
                   Primitive "Protocol.Boolean" [b] | b == readBoolean True || b == readBoolean False ->
                     pure (ReadSection before)
                   Bound _ [] -> pure (ReadSection before)
-                  _ -> Left "expected a section over a Boolean field"
+                  Primitive "Core.candidateOffset" [Bound _ []] -> pure (ReadSection before)
+                  _ -> Left "unexpected comparison operand"
               Just op | qualified op `elem` ["GHC.Internal.Classes.>","GHC.Internal.Classes.>=","GHC.Internal.Classes.<","GHC.Internal.Classes./=","GHC.Internal.Data.Foldable.notElem"] -> do
                 before <- nested literal
                 after <- nested operand

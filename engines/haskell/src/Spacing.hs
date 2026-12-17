@@ -60,7 +60,7 @@ naturalGap req a next
   | lineTabAtom req a || maybe False (lineTabAtom req) next = 0
   | Just b <- next, sameComplex a b = 0
   | ca == 30 || cb == 30 = if ca `elem` [2,6,7] || cb == 1 then if ca == 30 then parts eb 360 else parts ea 360 else 0
-  | Just b <- next, mathBoundary a b = if displayFormula && (ca == 17 || cb == 17) && not (ca `elem` [17,18] && cb `elem` [17,18]) then parts (if ca == 17 then ea else eb) 180 else 0
+  | Just b <- next, mathBoundary a b = formulaGap
   | ca == 4 && atomRole a == SentenceTerminator = if cb `elem` [2,14,31] then 0 else ea
   | cb == 31 && ca == 2 && setting st "spacing.line_end_punctuation" == "solid" = 0
   | cb == 31 && ca == 5 && setting st "adjustment.reduction_table" == "table-4" = 0
@@ -81,6 +81,11 @@ naturalGap req a next
     tableAmount = tokenSpace (tableEm a) (maybe ea tableEm next) (cell 1 ca cb)
     medial = (if ca == 4 && atomRole a == SentenceMedial && cb /= 31 then parts ea 180 else 0) + (if maybe False (\b -> atomClass b == 4 && atomRole b == SentenceMedial) next then parts eb 180 else 0)
     displayFormula = any (\k -> case k of Formula r -> r == Range 0 (sourceEnd req); _ -> False) (requestConstructs req)
+    formulaGap
+      | not displayFormula = 0
+      | ca == 17 && cb `elem` [21,24,27] = parts ea 180
+      | cb == 17 && ca `elem` [21,24,27] = parts eb 180
+      | otherwise = 0
     mathBoundary :: Atom -> Atom -> Bool
     mathBoundary x y = case sharedConstruct x y of Just Formula {} -> True; _ -> False
     verticalDigitMark :: Atom -> Bool
