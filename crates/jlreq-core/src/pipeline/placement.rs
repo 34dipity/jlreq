@@ -2150,7 +2150,8 @@ impl AttachmentFrame<'_> {
             let size = placement.size.half_rounded_up();
             let inline = base_inline
                 .advanced_by(
-                    WideExtent::from_extent(placement.advance)
+                    base_inline
+                        .extent_to(placement_inline_end(placement, base_inline))
                         .clamped_sub(WideExtent::from_extent(size.inline()))
                         .half_trunc(),
                 )

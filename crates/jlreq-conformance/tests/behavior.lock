@@ -63,6 +63,7 @@ suite/3.3.7/short-phonetic-readings-center-in-horizontal-text a2996381989303375f
 suite/3.3.8/any-overhang-stops-at-the-trimmed-bracket d2de4ee0874f613a25cb9c9831e97deb974cc96e22a874d509cdf0960f466519
 suite/3.3.8/ruby-overhang-into-space-stops-at-one-ruby-em b7a9c00725eaff41148798902b97d4de27988d437e82600a327f35c05aa515f3
 suite/3.3.8/ruby-overhangs-an-inseparable-character 207ddffd1fe0d48fcd9cf56b0b80f714e69801015b80e9441a893e30087d0f27
+suite/3.3.9/dot-centers-on-the-vertical-cell 73dbdf72c41237b2636807fcca28f140dd0ab9005ddaa63e6c151bb6fc1ea638
 suite/3.3.9/emphasis-horizontal-mixed-size e0ef35348dc2b2f5859f387e1fe639bca40b55ca296a03fe6b8e64cd7d684028
 suite/3.3.9/emphasis-vertical-mixed-size fe98e59414e7b4aa6c49e81bbf35fa211b224a792d03153786d354fdbf0f971e
 suite/3.4.1/warichu-two-balanced-sublines-horizontal e13f961dc9ac0b55df0b7fe6c55573860fd5ed0d65162e907231355f47c508fa
@@ -87,6 +88,7 @@ suite/3.6.3/exhausted-stop-continues-at-next-line-first-stop 956b5e6894e4a94dff2
 suite/3.6.3/exhausted-tab-splits-an-emphasis-run 5096272d897d91d51ae918d9068f5a1862c25dde47fce8cfeed27277bc0ea601
 suite/3.6.3/zero-advance-prefix-still-precedes-an-exhausted-tab 343db7d3838da566aaef8bc95fcd52c50b833b8e081f656cf76b2f9c42c0b0d9
 suite/3.7.1/explicit-horizontal-base-keeps-a-script-upright c3b733ff3b91165cef5f98c2fbc4a84d399969f2be0cc87aab9e7bc60e1b8179
+suite/3.7.1/script-centers-on-the-vertical-cell 1f6ecdcf51ac9280e51c24cac9372b1ef60b22d1404d99dc5f80693594b9fe8b
 suite/3.7.1/vertical-script-turns-with-the-full-em-base 472dc51f1506ef479ca5e546dcf91ed8b20b86b9503078d2281133144ee7df89
 suite/3.7.2/furiwake-centered-within-a-deeper-line eca5199f3b936af40892a89fafe9f407e35a8bd4cb784613af1fc10b26c5d046
 suite/3.7.2/furiwake-declared-sublines-horizontal 9cfc1b207555625b3b91f9a750bcb072f1e506f5e111d1a02b1b0bcc86d9b2af

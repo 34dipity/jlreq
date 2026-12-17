@@ -580,9 +580,12 @@ annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeig
           _ -> 0
     raise a = a { attachmentBlock=if trailing a then room+baseHeight else room-sizeBlock (attachmentSize a) }
     selected range = filter (contains range . placementRange) placements
+    inlineSpan p
+      | placementTransform p == TateChuYokoTransform = sizeBlock (placementSize p)
+      | otherwise = placementAdvance p
     annotation :: (Int,Construct) -> [Attachment]
     annotation (i,k) = case k of
-      EmphasisDots range mark -> [Attachment i (Range 0 0) (placementInline p+(placementAdvance p-sizeInline size) `quot` 2) 0 0 size (requestWritingMode req) Identity (Just mark) | p <- selected range, let size = Size (parts (sizeInline (placementSize p)) 360) (parts (sizeBlock (placementSize p)) 360)]
+      EmphasisDots range mark -> [Attachment i (Range 0 0) (placementInline p+(inlineSpan p-sizeInline size) `quot` 2) 0 0 size (requestWritingMode req) Identity (Just mark) | p <- selected range, let size = Size (parts (sizeInline (placementSize p)) 360) (parts (sizeBlock (placementSize p)) 360)]
       Script range shape _ -> map (\a -> a { attachmentTransform = scriptTurn range }) (centered i range shape)
       ReferenceMark range shape -> centered i range shape
       Ruby _ kind shape runs
@@ -597,8 +600,8 @@ annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeig
     centered :: Int -> Range -> ShapedText -> [Attachment]
     centered i range shape = case selected range of
       [] -> []
-      p:ps -> let lastP = foldl (\_ x -> x) p ps
-                  width = placementInline lastP+placementAdvance lastP-placementInline p
+      p:ps -> let end x = placementInline x+inlineSpan x
+                  width = foldl max (end p) (map end ps)-placementInline p
                   total = sum (map clusterAdvance (shapedClusters shape))
               in attach req i shape (placementInline p+(width-total) `quot` 2) (shapedClusters shape) []
     ruby :: Int -> RubyKind -> ShapedText -> PreparedSource -> RubyRun -> [Attachment]
