@@ -560,6 +560,50 @@ mod tests {
     }
 
     #[test]
+    fn the_first_byte_cannot_replace_the_distinguishing_observation() {
+        let root = crate::shared::workspace_root().expect("workspace");
+        let suite = Suite::read(&root).expect("published suite");
+        let source = suite.protocol_cases.as_deref().expect("cases");
+        let (errors, cases) = super::super::examine_protocol_suite("suite", source);
+        assert!(errors.is_empty(), "{errors:?}");
+        let mut checked = 0_usize;
+        for row in suite
+            .domains
+            .source
+            .lines()
+            .filter(|line| !super::is_skippable(line))
+            .skip(1)
+        {
+            let original = super::Binding::read(row, &cases).expect("binding");
+            assert!(original.applies(&suite.domains), "{row}");
+            let (_, answer) = original.case.expected().expect("response");
+            let path = if answer.get("refusal").is_some() {
+                "refusal/range/0"
+            } else {
+                "lines/0/range/0"
+            };
+            let first = super::field(answer, path)
+                .and_then(super::Json::as_integer)
+                .expect("first offset");
+            let observe = format!("{path}={first}");
+            let before = first.checked_add(1).expect("offset").to_string();
+            assert!(super::matches(answer, &observe).is_some());
+            let changed = super::Binding {
+                observe: &observe,
+                before: &before,
+                ..original
+            };
+            assert!(
+                !changed.applies(&suite.domains),
+                "{} accepted {observe} in place of the rule outcome",
+                changed.rule
+            );
+            checked = checked.checked_add(1).expect("checked count");
+        }
+        assert_eq!(checked, 101);
+    }
+
+    #[test]
     fn agreeing_files_cannot_redirect_the_rule_to_an_unrelated_product() {
         let root = crate::shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
