@@ -4,7 +4,7 @@
 # Each triple covers the previous unit, the stated measure and the following unit.
 rule	product	case	measure	field	horizontal-minus	horizontal	horizontal-plus	vertical-minus	vertical	vertical-plus
 3.1.2	spacing	3.1.2/punctuation-between-ideographs/half-em-frame	8000	/lines/0/clusters/2/advance	500	500	500	500	500	500
-3.1.3	spacing	3.1.3/vertical-decimal-point-at-line-end	3000	/lines/0/clusters/0/advance	1000	1000	1000	500	500	500
+3.1.3	spacing	3.1.3/vertical-decimal-point-at-line-end	3000	/lines/0/clusters/0/advance	750	750	750	500	500	500
 3.1.4	spacing	3.1.4/middle-dot-pair-reduces	1000	/lines/0/clusters/1/inline	500	500	501	500	500	501
 3.1.5	spacing	3.1.5/nothing-before-the-line-head/pattern-3-under-a-first-line-indent-below-half-an-em	4000	/lines/0/clusters/0/advance	500	500	500	500	500	500
 3.1.6	sentence	3.1.6/sentence-terminator-space-is-withdrawn-at-wrap	2999	/lines/0/inline_extent	2000	2000	3000	2000	2000	3000
@@ -26,7 +26,7 @@ rule	product	case	measure	field	horizontal-minus	horizontal	horizontal-plus	vert
 3.3.7	ruby	F.1/two-or-fewer-stay-with-base	2000	/lines/0/attachments/1/inline	1000	1000	1000	1000	1000	1000
 3.3.8	ruby	3.3.8/ruby-overhangs-an-inseparable-character	2250	/lines/0/attachments/0/inline	750	750	750	750	750	750
 3.3.9	ruby	3.3.9/emphasis-horizontal-mixed-size	2000	/lines/0/attachments/1/inline	1150	1150	1150	1150	1150	1150
-3.4.1	constructs	3.4.1/warichu-two-balanced-sublines-horizontal	3000	/lines/0/clusters/3/block	500	500	500	-500	-500	-500
+3.4.1	constructs	3.4.1/warichu-two-balanced-sublines-horizontal	3000	/lines/0/clusters/3/block	/lines/0/range/1=3	500	500	/lines/0/range/1=3	-500	-500
 3.4.2	constructs	3.4.2/warichu-automatic-very-strict-horizontal	2000	/lines/0/clusters/2/block	0	0	0	0	0	0
 3.4.3	constructs	3.4.3/warichu-straddles-balanced-main-lines	3000	/lines/0/range/1	5	5	5	5	5	5
 3.5.1	paragraph	B.2-note-8/paragraph-indent-permits-ruby-overhang	3500	/lines/0/clusters/0/inline	1000	1000	1000	1000	1000	1000
@@ -82,7 +82,7 @@ C.3	breaks	C.3/kinsoku-level-strict	2000	/lines/0/range/1	3	3	3	3	3	3
 D	adjustment	D/line-end-full-stop-table-3-reduces	1700	/lines/0/inline_extent	1500	1500	1500	1500	1500	1500
 D.1	adjustment	D/line-end-full-stop-table-4-is-rigid	1700	/lines/0/inline_extent	2000	2000	2000	2000	2000	2000
 D.2#1	adjustment	3.1.4/middle-dot-pair-reduces	1000	/lines/0/inline_extent	1000	1000	1001	1000	1000	1001
-D.2#2	adjustment	D.2-note-2/full-stop-middle-dot-reduction	1500	/lines/0/clusters/1/inline	999	1000	1001	999	1000	1001
+D.2#2	adjustment	D.2-note-2/full-stop-middle-dot-reduction	1500	/lines/0/clusters/1/inline	1000	1000	1000	1000	1000	1000
 D.2#3	adjustment	D.2-note-3/table-4-reduces-the-following-quarter	800	/lines/0/clusters/1/inline	549	550	551	549	550	551
 D.2#4	adjustment	B.2-note-13/warichu-word-spaces-collapse-at-subline-edges	1000	/lines/0/clusters/0/advance	0	0	0	0	0	0
 D.2#5	adjustment	D.2-note-5/table-3-reduces-middle-dot-line-end	1750	/lines/0/inline_extent	1500	1500	1500	1500	1500	1500
@@ -98,7 +98,7 @@ E.2#8	expansion	C.2-note-9/grouped-numeral-percent-stays-together	1750	/lines/0/
 E.2#9	expansion	C.2-note-10/grouped-numeral-western-default	1750	/lines/0/inline_extent	1500	1500	1500	1500	1500	1500
 E.2#10	expansion	E.2-note-10/western-postfix-general-expands	2250	/lines/0/clusters/1/inline	1249	1250	1251	1249	1250	1251
 E.2#11	expansion	E.2-note-11/two-western-characters/fourth-order-opportunity-opens	6000	/lines/0/clusters/2/inline	3166	3167	3168	3166	3167	3168
-E.2#12	expansion	E.2-note-12/tate-chu-yoko-run-aware-expansion	2250	/lines/0/clusters/2/inline	1249	1250	1251	1249	1250	1251
+E.2#12	expansion	E.2-note-12/tate-chu-yoko-run-aware-expansion	2250	/lines/0/clusters/2/inline	2000	2000	2000	1249	1250	1251
 F	ruby	F.1/two-or-fewer-stay-with-base	2000	/lines/0/attachments/1/inline	1000	1000	1000	1000	1000	1000
 F.1	ruby	F.1/two-or-fewer-stay-with-base	2000	/lines/0/attachments/2/inline	1500	1500	1500	1500	1500	1500
 F.2	ruby	F.2/following-overhang-precedes-expansion	4000	/lines/0/attachments/4/inline	3000	3000	3000	3000	3000	3000

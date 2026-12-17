@@ -39,6 +39,7 @@ fn required() -> BTreeMap<Key, Reading> {
         for (mode, triple) in [("horizontal-tb", [a, b, c]), ("vertical-rl", [d, e, f])] {
             for (measure, text) in [low, width, high].into_iter().zip(triple) {
                 let key = (rule, mode, measure);
+                let (field, text) = text.split_once('=').unwrap_or((field, text));
                 let value = parse_json(text).expect("expected observation");
                 assert!(
                     keys.insert(key, Reading { case, field, value }).is_none(),
@@ -50,35 +51,63 @@ fn required() -> BTreeMap<Key, Reading> {
     keys
 }
 
-fn compare(pending: &mut BTreeMap<Key, Reading>, key: Key, id: &str, actual: &Value) {
+fn answer(request: &Value) -> Value {
+    match super::parse_request(request) {
+        Ok((paragraph, style)) => {
+            let layout = jlreq_core::compose(&paragraph, &style).expect("composition");
+            assert!(
+                jlreq_core::verify::inspect(&layout, &paragraph).is_sound(),
+                "{request}"
+            );
+            super::layout_json(&layout)
+        },
+        Err(super::Unanswered::Refused { code, range }) => super::refusal_json(code, &range),
+        Err(super::Unanswered::Invalid(error)) => panic!("invalid request {request}: {error}"),
+    }
+}
+
+fn compare(
+    pending: &mut BTreeMap<Key, Reading>,
+    key: Key,
+    id: &str,
+    actual: &Value,
+) -> Option<String> {
     let reading = pending.remove(&key).expect("a distinct scheduled input");
     assert_eq!(reading.case, id);
     let (rule, mode, width) = key;
-    assert_eq!(
-        actual.pointer(reading.field),
-        Some(&reading.value),
-        "rule {rule}, {id} {mode} width {width}, {}, rerun just conform-exhaustive '{rule}'",
-        reading.field
-    );
+    let observed = actual.pointer(reading.field);
+    (observed != Some(&reading.value)).then(|| format!(
+        "rule {rule}, {id} {mode} width {width}, {} expected {}, got {observed:?}, rerun just conform-exhaustive '{rule}'",
+        reading.field, reading.value
+    ))
 }
 
 #[test]
 fn both_modes_and_adjacent_measures_have_exactly_one_answer_per_rule() {
     let mut pending = required();
     assert_eq!(pending.len(), 606);
-    for (id, request, expected) in cases().expect("published cases") {
+    let mut faults = Vec::new();
+    for (id, mut request, _) in cases().expect("published cases") {
         let width = request["line_extent"].as_i64().expect("measure");
-        let mode = request["writing_mode"].as_str().unwrap_or("horizontal-tb");
-        let matched = pending
-            .iter()
-            .filter_map(|(&key, reading)| {
-                (reading.case == id && key.1 == mode && key.2 == width).then_some(key)
-            })
-            .collect::<Vec<_>>();
-        for key in matched {
-            compare(&mut pending, key, &id, &expected);
+        for row in rows() {
+            let mut columns = row.split('\t');
+            let rule = columns.next().expect("rule");
+            if columns.nth(1) != Some(&id) {
+                continue;
+            }
+            for mode in ["horizontal-tb", "vertical-rl"] {
+                for offset in -1..=1 {
+                    let measure = width.checked_add(offset).expect("adjacent width");
+                    request["writing_mode"] = Value::from(mode);
+                    request["line_extent"] = Value::from(measure);
+                    let actual = answer(&request);
+                    let key = (rule, mode, measure);
+                    faults.extend(compare(&mut pending, key, &id, &actual));
+                }
+            }
         }
     }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
     assert!(
         pending.is_empty(),
         "{} missing observations, first {:?}",
