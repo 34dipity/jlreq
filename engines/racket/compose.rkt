@@ -3136,8 +3136,8 @@
        (define extent (shape-extent found))
        (define origin
          (case alignment
-           [(end) (- measure extent)]
-           [(center) (div-trunc (- measure extent) 2)]
+           [(end) (max 0 (- measure extent))]
+           [(center) (div-trunc (max 0 (- measure extent)) 2)]
            [else 0]))
        (define-values (spots stack-widths)
          (warichu-layout para style items first last))

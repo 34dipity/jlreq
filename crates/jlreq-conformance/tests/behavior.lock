@@ -76,6 +76,8 @@ suite/3.4.2/warichu-overhangs-one-unit-at-the-right d7465aaf93844bb8e12a9779e65d
 suite/3.4.2/warichu-overhangs-one-unit-below 70812e9fe1a2e59af5e4ea4425cdd4fd2e06f31b045b95e7c55d215cbc903ae8
 suite/3.4.3/broken-warichu-ends-at-the-subline-body 4ac658c8a71f9f78d5d63d87b1e85602536de7ea35720ec7f0db28b5f2863cf8
 suite/3.4.3/warichu-straddles-balanced-main-lines 40f66bf8b8250ae3b34be919cff49c30a928b0a10081b58e5c7e6ac7a20c49fc
+suite/3.5.3/center-alignment-keeps-an-overfull-line-at-the-head 789ab893e43eafe2fb203fadbd9528ae2e53f80301dccf5fba350e1386b7e435
+suite/3.5.3/end-alignment-keeps-an-overfull-line-at-the-head d80758e5eb688eb27c51f58298ee445bd5e6298d7f030f75f704c26847f1b506
 suite/3.5.3/end-alignment-shifts-origin-without-changing-extent 64e34d205f6f58c66302d3f9680ccf00e7f4e7a8ba052c1f59ff8503de5ef213
 suite/3.5.4/widow-is-never-bought-with-an-overrun 5c0ef618548d4ef95cd78a762b2254102e6503d1fb721acdb2cfd3b2b8244145
 suite/3.5.4/widow-keeps-two-clusters-on-last-line 1df35cd668cad4af22ec842b1363197f30e66fc030aa3aba8b80b73b1351bf00
