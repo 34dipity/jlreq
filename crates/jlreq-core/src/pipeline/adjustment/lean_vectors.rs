@@ -2,15 +2,15 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! `capped_round_robin_into` against `Jlreq.Distribute.cappedRoundRobin`, and `distribute_reduction_with_scratch` against `Jlreq.Distribute.distributeWeighted`, the Lean models `proofs/lean/THEOREMS.toml` proves the distribution's theorems about.
+//! Compare `weighted_shares_into` with unit weights against `Jlreq.Distribute.cappedRoundRobin` and `distribute_reduction_with_scratch` against `Jlreq.Distribute.distributeWeighted`.
 //!
-//! `just lean-vectors` evaluates each model over fixed distributions and writes each distribution and the model's shares as a row of `proofs/lean/vectors/capped_round_robin_into.tsv` and of `proofs/lean/vectors/distribute_reduction_with_scratch.tsv`.
+//! `just lean-vectors` evaluates each model over fixed distributions and writes each distribution and the model's shares as a row of `proofs/lean/vectors/weighted_shares_into.tsv` and of `proofs/lean/vectors/distribute_reduction_with_scratch.tsv`.
 //! The rows stay inside the domain on which the model's documentation in `proofs/lean/Jlreq/Distribute.lean` says each function computes what its model does, and reach its edges.
 //! For the round robin, the ceilings above zero hold no more than `i64::MAX` between them.
 //! For the weighted distribution, every ceiling is an `i32` that is not negative, as every caller's is, and the amount times every weight is an `i64`; the test gives each site a boundary of its own among adjustments that start at zero, and reads each share back from its site's adjustment.
 //! Where a function answers a row as its model does, what the theorems say of the model they say of the function at that input.
 //!
-//! `capped_round_robin_into` answers every row as its model does.
+//! The round robin uses weight one for every site.
 //! `distribute_reduction_with_scratch` answers every row as its model does.
 
 use alloc::{vec, vec::Vec};
@@ -20,12 +20,12 @@ use crate::pipeline::vector_input::{VectorError, VectorLine, rows};
 use crate::style::ReductionTable;
 
 use super::{
-    capped_round_robin_into, distribute_adjustment_with_scratch, distribute_reduction_with_scratch,
+    distribute_adjustment_with_scratch, distribute_reduction_with_scratch, weighted_shares_into,
 };
 
 /// The round robin's vectors, as the oracle wrote them: a line naming the columns, then one distribution and the model's shares to a line.
 const ROUND_ROBIN: &str =
-    include_str!("../../../../../proofs/lean/vectors/capped_round_robin_into.tsv");
+    include_str!("../../../../../proofs/lean/vectors/weighted_shares_into.tsv");
 
 /// The weighted distribution's vectors, as the oracle wrote them: a line naming the columns, then one distribution and the model's shares to a line.
 const WEIGHTED: &str =
@@ -396,8 +396,7 @@ fn line_end_space_after_obeys_each_punctuation_choice() -> Result<(), VectorErro
 }
 
 #[test]
-fn capped_round_robin_into_answers_every_row_as_the_lean_model_does() -> Result<(), VectorError> {
-    let mut shares = Vec::new();
+fn unit_weights_match_the_lean_round_robin() -> Result<(), VectorError> {
     for input in rows(
         ROUND_ROBIN,
         "remainder\tamount\tceilings\tshares",
@@ -406,8 +405,19 @@ fn capped_round_robin_into_answers_every_row_as_the_lean_model_does() -> Result<
         let [answer, amount, ceilings, expected] = input.fields()?;
         let amount: i64 = input.number("amount", amount)?;
         let ceilings: Vec<i64> = input.numbers("ceilings", ceilings)?;
-        capped_round_robin_into(amount, &ceilings, input.remainder(answer)?, &mut shares);
-        input.equal(&shares, &input.numbers::<i64>("shares", expected)?, alloc::format!("capped_round_robin_into({amount}, {ceilings:?}, {answer}) differs from the Lean model"))?;
+        let mut scratch = DistributionScratch::new();
+        scratch.weights.resize(ceilings.len(), 1_i32);
+        scratch
+            .capacities
+            .extend(ceilings.iter().map(|c| (*c).max(0)));
+        weighted_shares_into(amount, input.remainder(answer)?, &mut scratch);
+        input.equal(
+            &scratch.assigned,
+            &input.numbers::<i64>("shares", expected)?,
+            alloc::format!(
+                "unit weights ({amount}, {ceilings:?}, {answer}) differ from the Lean model"
+            ),
+        )?;
     }
     Ok(())
 }

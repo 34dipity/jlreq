@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! `check_coverage` against `Jlreq.Partition.tiles`, and `clamp` against `Jlreq.Contract.clampSigned` at 32 bits, the Lean models `proofs/lean/THEOREMS.toml` proves their theorems about.
+//! Compare `check_coverage` with `Jlreq.Partition.tiles`.
 //!
 //! `just lean-vectors` evaluates the model over fixed lists of line ranges, each against the length of a source, and writes each with the model's answer as a row of `proofs/lean/vectors/check_coverage.tsv`.
 //! This test hands each list to `check_coverage` as the ranges of a layout's lines and requires it to report a fault exactly where the model says the ranges do not tile the source from `0`.
@@ -10,9 +10,6 @@
 //!
 //! The rows at the edges reach `usize::MAX` of a 64-bit target, which is where the vectors are checked.
 //! A narrower target, such as the `wasm32-wasip1` the core's suite also runs on, has no `usize` that large, so the coverage test passes over a row naming a number its `usize` cannot hold rather than panic on reading it.
-//!
-//! `just lean-vectors` writes the clamp's vectors the same way: fixed `i64` inputs, each with the model's clamp of it into 32 bits, as rows of `proofs/lean/vectors/clamp.tsv`.
-//! Where `clamp` answers every row as the model does, what `clampSigned_idem`, `clampSigned_mono` and `clampSigned_clampSigned_of_le` say of the model they say of `clamp` at those inputs: clamping its answer again changes nothing, it keeps the order of its inputs, and where an input is an `i64` operation's exact result saturated into `i64`, its answer is that exact result clamped into `i32`.
 
 use alloc::{string::String, vec::Vec};
 use core::fmt::{Debug, Display, Formatter};
@@ -21,7 +18,7 @@ use core::str::FromStr;
 
 use crate::layout::Line;
 
-use super::{Report, check_coverage, clamp};
+use super::{Report, check_coverage};
 
 /// The vectors, as the oracle wrote them: a line naming the columns, then one list of line ranges, the length of the source, and the model's answer to a line.
 const VECTORS: &str = include_str!("../../../../proofs/lean/vectors/check_coverage.tsv");
@@ -248,32 +245,6 @@ fn check_coverage_finds_a_fault_exactly_where_the_lean_model_says_the_lines_do_n
         &true,
         alloc::format!("expected more than {LEAST_ROWS} target-sized rows, found {admitted}"),
     )
-}
-
-/// The clamp's vectors, as the oracle wrote them: a line naming the columns, then one input and the model's answer to a line.
-const CLAMP_VECTORS: &str = include_str!("../../../../proofs/lean/vectors/clamp.tsv");
-
-/// One row of the clamp's vectors, read as the `i64` input and the `i32` answer it holds.
-fn narrowing(input: &VectorLine<'_>) -> Result<(i64, i32), VectorError> {
-    let [value, clamped] = input.fields()?;
-    Ok((
-        input.number("clamp input", value)?,
-        input.number("clamp answer", clamped)?,
-    ))
-}
-
-#[test]
-fn clamp_answers_every_row_as_the_lean_model_does() -> Result<(), VectorError> {
-    const LEAST_ROWS: usize = 350;
-    for input in rows(CLAMP_VECTORS, "value\tclamped", LEAST_ROWS)? {
-        let (value, clamped) = narrowing(&input)?;
-        input.equal(
-            &clamp(value),
-            &clamped,
-            alloc::format!("clamp({value}) differs from the Lean model"),
-        )?;
-    }
-    Ok(())
 }
 
 #[test]

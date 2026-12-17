@@ -51,7 +51,8 @@ Its operations are written as Rust computes them: the checked and saturating one
 - The saturating operations are the exact result clamped into the range; operands of `w - 1` bits never saturate a sum or a difference on `w` bits, a product of two `n`-bit operands never saturates on `2n` bits, and a saturating sum of at most `2^(w-n)` values of `n` bits on `w` bits is the exact sum.
 - The byte offsets: `usub` is the difference or zero, and never past the first offset.
 
-`clampSigned 32` is `clamp_i32` in `crates/jlreq-core/src/pipeline/placement.rs` and `clamp` in `crates/jlreq-core/src/verify.rs`, one narrowing of an `i64` to an `i32` written in two layers, and the entries about the clamp are divided between them.
+`clamp_i32` in `crates/jlreq-core/src/pipeline/placement.rs` calls `narrow` in `crates/jlreq-core/src/axis.rs`.
+The vector tests compare both functions with `clampSigned 32`.
 Each function has its vectors, the same rows written twice and named for it: every `i64` within 64 of zero, each bound of `i32` and of `i64` with its neighbors, `2^32` and `2^62` on either side of zero with theirs, and values the generator draws with their bit lengths spread evenly and about half of them below zero.
 The test beside each requires it to answer every row as `clampSigned 32` does, and both do.
 The contract's other operations are Rust's `/` and `%` and the checked and saturating methods of its integers, which no function of the crates wraps, so their entries name no Rust function and no vectors carry them to Rust; each definition is written from the behavior Rust documents, and review holds it there.
@@ -102,7 +103,7 @@ The third requires `visual_order`, given the same cells at level 1, where rule L
 The rows are every line of a small domain of cells, lines at the edges of a cell's `u8` level, of the highest level UAX #9 resolves and of a line's length, and lines the oracle's generator draws.
 
 `Jlreq.Distribute` spreads an amount over sites, each up to a ceiling of its own, and its module documentation sets each model beside the Rust function it is named for and says where the two part.
-`cappedRoundRobin` is `capped_round_robin_into` in `crates/jlreq-core/src/pipeline/adjustment.rs`, over sites of one size.
+`cappedRoundRobin` models `weighted_shares_into` in `crates/jlreq-core/src/pipeline/adjustment.rs` when every weight is one.
 `distributeWeighted` is the reading [proportional-distribution-remainder](../../docs/decisions/proportional-distribution-remainder.md) publishes of a division in proportion to the character size, which `distribute_reduction_with_scratch` in the same file is held to.
 `proportionalShares` is `proportional_shares` in `crates/jlreq-core/src/pipeline/placement.rs`, which spreads a ruby's surplus in §3.3.6's ratio.
 Each theorem holds of every amount and every list of sites, with no bound on either, and the uniqueness theorems say that the properties before them fix every share.
@@ -120,8 +121,8 @@ Each theorem holds of every amount and every list of sites, with no bound on eit
 - `distributeWeighted_equal`: where every site has the one weight, the weighted distribution is the round robin.
 - `proportionalShares_weighted`: `proportionalShares` is the weighted distribution in which a positive weight may hold the whole total and any other weight nothing.
 
-The vectors `capped_round_robin_into.tsv`, `distribute_reduction_with_scratch.tsv` and `proportional_shares.tsv` carry these theorems to the three Rust functions, over every amount on every list of a few sites with small weights and ceilings, the edges of the types the functions take, and distributions the oracle draws, each under both remainder answers.
-They stay inside the domain on which the module documentation says each function computes what its model does: the positive ceilings sum to no more than `i64::MAX` for `capped_round_robin_into`, every ceiling is an `i32` that is not negative for `distribute_reduction_with_scratch`, and no share passes `i32::MAX` for `proportional_shares`.
+The vectors `weighted_shares_into.tsv`, `distribute_reduction_with_scratch.tsv` and `proportional_shares.tsv` carry these theorems to the three Rust functions, over every amount on every list of a few sites with small weights and ceilings, the edges of the types the functions take, and distributions the oracle draws, each under both remainder answers.
+They stay inside the domain on which the module documentation says each function computes what its model does: the positive ceilings sum to no more than `i64::MAX` for `weighted_shares_into`, every ceiling is an `i32` that is not negative for `distribute_reduction_with_scratch`, and no share passes `i32::MAX` for `proportional_shares`.
 All three functions answer every row as their models do.
 
 `Jlreq.Ruby` is the arithmetic by which a ruby run spends its space: §3.3.5's centering, the halving of an adjustment site, §3.3.6's group ratio, and §F.3's two steps over a jukugo compound, and its module documentation says what each of its theorems states and how the proofs go.

@@ -12976,8 +12976,8 @@ type = "∀ (w : Nat) (v : Int), @Eq.{1} Int (Jlreq.Contract.clampSigned w (Jlre
 model = "Jlreq.Contract.clampSigned"
 spec = "docs/design/conformance.md#the-integer-contract"
 witness = "Jlreq.Contract.clampSigned_idem_witness"
-rust = "clamp"
-vectors = "clamp.tsv"
+rust = "narrow"
+vectors = "narrow.tsv"
 exported = true
 
 [[theorem]]
@@ -12988,8 +12988,8 @@ type = "∀ (w : Nat) (a b : Int) (h : @LE.le.{0} Int Int.instLEInt a b), @LE.le
 model = "Jlreq.Contract.clampSigned"
 spec = "docs/design/conformance.md#the-integer-contract"
 witness = "Jlreq.Contract.clampSigned_mono_witness"
-rust = "clamp"
-vectors = "clamp.tsv"
+rust = "narrow"
+vectors = "narrow.tsv"
 exported = true
 
 [[theorem]]
@@ -13000,8 +13000,8 @@ type = "∀ (n w : Nat) (h : @LE.le.{0} Nat instLENat n w) (v : Int), @Eq.{1} In
 model = "Jlreq.Contract.clampSigned"
 spec = "docs/design/conformance.md#the-integer-contract"
 witness = "Jlreq.Contract.clampSigned_clampSigned_of_le_witness"
-rust = "clamp"
-vectors = "clamp.tsv"
+rust = "narrow"
+vectors = "narrow.tsv"
 exported = true
 
 [[theorem]]
@@ -13744,8 +13744,8 @@ type = "∀ (remainder : Jlreq.Remainder) (amount : Int) (ceilings : List.{0} In
 model = "Jlreq.Distribute.cappedRoundRobin"
 spec = "3.8"
 witness = "Jlreq.Distribute.cappedRoundRobin_length_witness"
-rust = "capped_round_robin_into"
-vectors = "capped_round_robin_into.tsv"
+rust = "weighted_shares_into"
+vectors = "weighted_shares_into.tsv"
 exported = true
 
 [[theorem]]
@@ -13756,8 +13756,8 @@ type = "∀ (remainder : Jlreq.Remainder) (amount : Int) (ceilings : List.{0} In
 model = "Jlreq.Distribute.cappedRoundRobin"
 spec = "3.8"
 witness = "Jlreq.Distribute.cappedRoundRobin_sum_witness"
-rust = "capped_round_robin_into"
-vectors = "capped_round_robin_into.tsv"
+rust = "weighted_shares_into"
+vectors = "weighted_shares_into.tsv"
 exported = true
 
 [[theorem]]
@@ -13768,8 +13768,8 @@ type = "∀ (remainder : Jlreq.Remainder) (amount : Int) (ceilings : List.{0} In
 model = "Jlreq.Distribute.cappedRoundRobin"
 spec = "3.8"
 witness = "Jlreq.Distribute.cappedRoundRobin_bounds_witness"
-rust = "capped_round_robin_into"
-vectors = "capped_round_robin_into.tsv"
+rust = "weighted_shares_into"
+vectors = "weighted_shares_into.tsv"
 exported = true
 
 [[theorem]]
@@ -13780,8 +13780,8 @@ type = "∀ (remainder : Jlreq.Remainder) (amount : Int) (ceilings : List.{0} In
 model = "Jlreq.Distribute.cappedRoundRobin"
 spec = "3.8"
 witness = "Jlreq.Distribute.cappedRoundRobin_fair_witness"
-rust = "capped_round_robin_into"
-vectors = "capped_round_robin_into.tsv"
+rust = "weighted_shares_into"
+vectors = "weighted_shares_into.tsv"
 exported = true
 
 [[theorem]]
@@ -13792,8 +13792,8 @@ type = "∀ (remainder : Jlreq.Remainder) (amount : Int) (ceilings : List.{0} In
 model = "Jlreq.Distribute.cappedRoundRobin"
 spec = "3.8"
 witness = "Jlreq.Distribute.cappedRoundRobin_order_witness"
-rust = "capped_round_robin_into"
-vectors = "capped_round_robin_into.tsv"
+rust = "weighted_shares_into"
+vectors = "weighted_shares_into.tsv"
 exported = true
 
 [[theorem]]
@@ -13804,8 +13804,8 @@ type = "∀ (remainder : Jlreq.Remainder) (amount more : Int) (ceilings : List.{
 model = "Jlreq.Distribute.cappedRoundRobin"
 spec = "3.8"
 witness = "Jlreq.Distribute.cappedRoundRobin_monotone_witness"
-rust = "capped_round_robin_into"
-vectors = "capped_round_robin_into.tsv"
+rust = "weighted_shares_into"
+vectors = "weighted_shares_into.tsv"
 exported = true
 
 [[theorem]]
@@ -13816,8 +13816,8 @@ type = "∀ (remainder : Jlreq.Remainder) (amount : Int) (ceilings shares : List
 model = "Jlreq.Distribute.cappedRoundRobin"
 spec = "3.8"
 witness = "Jlreq.Distribute.cappedRoundRobin_unique_witness"
-rust = "capped_round_robin_into"
-vectors = "capped_round_robin_into.tsv"
+rust = "weighted_shares_into"
+vectors = "weighted_shares_into.tsv"
 exported = true
 
 # `distribute_reduction_with_scratch` answers every row of vectors/distribute_reduction_with_scratch.tsv as `distributeWeighted` does.

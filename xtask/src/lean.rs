@@ -551,11 +551,36 @@ fn test_parent<'tree>(
     Some(parent.as_str())
 }
 
-/// Whether the Rust source at `path` declares a function named `name`.
-fn defines(tree: &Tree, path: &str, name: &str) -> bool {
-    tree.text(path).is_some_and(|text| {
-        text.contains(name) && rust::functions(text).is_ok_and(|functions| functions.contains(name))
-    })
+fn implementations<'a>(
+    tree: &'a Tree,
+    findings: &mut Vec<String>,
+) -> BTreeMap<&'a str, BTreeSet<String>> {
+    let mut index = BTreeMap::new();
+    for (path, text) in &tree.texts {
+        let Some((_, file)) = path
+            .strip_prefix("crates/")
+            .and_then(|p| p.split_once("/src/"))
+        else {
+            continue;
+        };
+        if extension(file) != Some("rs")
+            || file.split('/').any(|part| {
+                matches!(
+                    part,
+                    "tests" | "tests.rs" | "kani_laws.rs" | rust::TEST_FILE
+                )
+            })
+        {
+            continue;
+        }
+        match rust::functions(text) {
+            Ok(names) => {
+                index.insert(path.as_str(), names);
+            },
+            Err(error) => findings.push(format!("{path}: does not parse: {error}")),
+        }
+    }
+    index
 }
 
 /// Whether one entry's Rust function and vectors are where it says, and every vectors file is some entry's.
@@ -589,15 +614,12 @@ fn rust_findings(
     if let Err(error) = wire::check(tree, entries) {
         findings.push(format!("Jlreq.Wire: {error}"));
     }
+    let functions = implementations(tree, &mut findings);
     for entry in entries {
         let at = format!("{CATALOGUE}:{}", entry.line);
         if entry.vectors == NONE {
-            let declared = entry.rust == NONE
-                || tree
-                    .texts
-                    .keys()
-                    .filter(|path| path.starts_with("crates/"))
-                    .any(|path| defines(tree, path, &entry.rust));
+            let declared =
+                entry.rust == NONE || functions.values().any(|names| names.contains(&entry.rust));
             if !declared {
                 findings.push(format!(
                     "{at}: no source under crates/ declares `fn {}`",
@@ -611,9 +633,11 @@ fn rust_findings(
             findings.push(format!("{at}: `{path}` is not in the repository"));
         }
         let beside = tests.get(&path).is_some_and(|readers| {
-            readers
-                .iter()
-                .any(|(_, parent)| defines(tree, parent, &entry.rust))
+            readers.iter().any(|(_, parent)| {
+                functions
+                    .get(parent)
+                    .is_some_and(|names| names.contains(&entry.rust))
+            })
         });
         if !beside {
             findings.push(format!(

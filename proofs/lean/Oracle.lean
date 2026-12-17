@@ -435,7 +435,7 @@ def smallRoundRobins : List (Int × List Int) :=
   (listsUpTo [-1, 0, 1, 2, 3] 3 ++ tuples [0, 1, 2] 4).flatMap fun ceilings =>
     (amountsPast (positiveSum ceilings)).map fun amount => (amount, ceilings)
 
-/-- The ceilings at the edges of `capped_round_robin_into`'s domain.
+/-- The ceilings at the edges of `weighted_shares_into`'s domain.
 
 No site; the largest and the smallest `i64` alone and together; ceilings above zero that hold the largest `i64` between them exactly, in two parts either way round, in three and in four; the largest `i32` three times; and sixty-four sites of ceiling `1`, of the ceilings `0` to `63` rising, and of `64` to `1` falling.
 The positive ceilings of none of them hold more than the largest `i64`, past which the Rust function's sums saturate and it departs from the model, as the model's documentation says. -/
@@ -473,11 +473,11 @@ def drawnRoundRobin (start : UInt64) : (Int × List Int) × UInt64 :=
     else Int.ofNat (spread % ((positiveSum ceilings).toNat + 2))
   ((amount, ceilings), pick)
 
-/-- The distributions of `capped_round_robin_into`'s vectors, each an amount and the sites' ceilings: the small domain, the edges, then 128 the generator draws one after another, each once and in that order. -/
+/-- The distributions of `weighted_shares_into`'s vectors, each an amount and the sites' ceilings: the small domain, the edges, then 128 the generator draws one after another, each once and in that order. -/
 def roundRobins : List (Int × List Int) :=
   (smallRoundRobins ++ edgeRoundRobins ++ (drawEach drawnRoundRobin seed 128).1).eraseDups
 
-/-- The vectors of `capped_round_robin_into`: each distribution under each answer of the remainder, as the answer, the amount and the ceilings, then the model's shares. -/
+/-- The vectors of `weighted_shares_into`: each distribution under each answer of the remainder, as the answer, the amount and the ceilings, then the model's shares. -/
 def cappedRoundRobinVectors : List String :=
   "remainder\tamount\tceilings\tshares" :: roundRobins.flatMap fun (amount, ceilings) =>
     remainders.map fun (remainder, word) =>
@@ -1250,14 +1250,14 @@ def appendixVectors : List String :=
 
 /-- Every vector file, by the name of the Rust function it holds to its model, and its lines.
 
-`clamp_i32` and `clamp` are one narrowing written in two layers, so their files hold the same rows, each named for the function whose test reads it.
+`clamp_i32` calls `narrow`, so both vector files hold the same rows.
 
 `distribute_reduction_with_scratch` computes no shares of its own, and its test reads each share from the adjustment of a site's boundary. -/
 def files : List (String × List String) :=
   [("half_rounded_up", halfRoundedUpVectors), ("compose", composeVectors),
     ("check_coverage", checkCoverageVectors), ("search_phonetic_expansion", searchPhoneticExpansionVectors),
-    ("clamp_i32", narrowingVectors), ("clamp", narrowingVectors), ("visual_order", visualOrderVectors),
-    ("capped_round_robin_into", cappedRoundRobinVectors),
+    ("clamp_i32", narrowingVectors), ("narrow", narrowingVectors), ("visual_order", visualOrderVectors),
+    ("weighted_shares_into", cappedRoundRobinVectors),
     ("distribute_reduction_with_scratch", distributeWeightedVectors), ("proportional_shares", proportionalSharesVectors),
     ("apportion_phonetic_expansion", apportionPhoneticExpansionVectors),
     ("build_phonetic_jukugo_plan", buildPhoneticJukugoPlanVectors),

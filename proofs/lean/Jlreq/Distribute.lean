@@ -12,7 +12,7 @@ import Jlreq.Remainder
 In integer units an amount rarely divides that way, and `adjustment.remainder` answers where the units go that the division leaves over: from the inline start, or from the inline end.
 `docs/decisions/proportional-distribution-remainder.md` publishes how this engine reads the two together, and the models below state that reading.
 
-`cappedRoundRobin` is `capped_round_robin_into` in `crates/jlreq-core/src/pipeline/adjustment.rs`, an amount spread over sites of one size, each up to its ceiling.
+`cappedRoundRobin` models `weighted_shares_into` in `crates/jlreq-core/src/pipeline/adjustment.rs` when every weight is one and each site has a ceiling.
 It fills every site to one water level, the highest at which the sites hold no more than the amount, and hands the units left over, one each, to the sites whose ceilings stand above that level, in the order the remainder answer gives.
 It takes the amount and the ceilings as the Rust function does, any integer each, and a negative one holds nothing, as `max(0)` makes it in Rust.
 The level is found by halving, as the Rust function finds it, so the model answers as quickly on the largest `i64` it can be given.
@@ -76,7 +76,7 @@ def leadingRoundRobin (target : Nat) (ceilings : List Nat) : List Nat :=
   let level := waterLevel target ceilings
   handOut level (target - filled level ceilings) ceilings
 
-/-- `capped_round_robin_into`: `amount` spread over sites of one size with the ceilings `ceilings`, the units left over in the order `remainder` gives, and no more than the ceilings hold. -/
+/-- `weighted_shares_into`: `amount` spread over sites of one size with the ceilings `ceilings`, the units left over in the order `remainder` gives, and no more than the ceilings hold. -/
 def cappedRoundRobin (remainder : Remainder) (amount : Int) (ceilings : List Int) : List Int :=
   let held := ceilings.map Int.toNat
   let target := min amount.toNat held.sum

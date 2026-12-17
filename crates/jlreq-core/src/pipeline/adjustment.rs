@@ -1443,24 +1443,6 @@ pub(super) fn distribute_reduction(
     );
 }
 
-#[cfg(test)]
-#[cfg(jlreq_lean_vectors)]
-fn capped_round_robin_into(
-    amount: i64,
-    capacities: &[i64],
-    remainder: Remainder,
-    shares: &mut Vec<i64>,
-) {
-    let mut scratch = DistributionScratch::new();
-    scratch.weights.resize(capacities.len(), 1_i32);
-    scratch
-        .capacities
-        .extend(capacities.iter().map(|capacity| (*capacity).max(0_i64)));
-    weighted_shares_into(amount, remainder, &mut scratch);
-    shares.clear();
-    shares.extend_from_slice(&scratch.assigned);
-}
-
 fn apply_reduction(boundary: usize, amount: i64, adjustments: &mut [i32]) {
     if let Some(adjustment) = adjustments.get_mut(boundary) {
         *adjustment = clamped_metric_difference(*adjustment, clamp_i32(amount));

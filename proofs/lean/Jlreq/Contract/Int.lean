@@ -38,8 +38,9 @@ The proofs read `2^(w-1)` as one quantity, at least one, and `2^w` at a positive
 The wraparound is taken apart the same way: an exact result within `2^w` of the range wraps to itself, to itself less `2^w`, or to itself plus `2^w`, which is every case a sum or difference of two `w`-bit operands can reach.
 Width zero, whose range is `-1` and `0` and whose wraparound is always `-1`, is its own case where a statement covers it.
 
-Two Rust functions narrow an `i64` to an `i32` as `clampSigned 32` does: `clamp_i32` in `crates/jlreq-core/src/pipeline/placement.rs`, and `clamp` in `crates/jlreq-core/src/verify.rs`, which is the same narrowing written again in another layer.
-The entries about `clampSigned` are divided between the two, and each names the vectors of its function, `clamp_i32.tsv` or `clamp.tsv`, which the oracle writes from `clampSigned 32` over the same `i64` inputs, so `xtask lean` requires a vector test beside each; one narrowing that replaced both would be the function every one of those entries names.
+`clamp_i32` in `crates/jlreq-core/src/pipeline/placement.rs` calls `narrow` in `crates/jlreq-core/src/axis.rs`.
+The oracle evaluates `clampSigned 32` over the same `i64` inputs for `clamp_i32.tsv` and `narrow.tsv`.
+`xtask lean` requires a vector test beside each function.
 The other operations are Rust's own, its `/` and `%` and the checked and saturating methods of its integers, and no function of the crates wraps one, so their entries name no Rust function and no vectors: what ties each of those definitions to Rust is the behavior Rust documents, which it is written from.
 -/
 

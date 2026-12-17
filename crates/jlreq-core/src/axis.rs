@@ -8,6 +8,10 @@ use core::marker::PhantomData;
 #[cfg(kani)]
 mod kani_laws;
 
+#[cfg(test)]
+#[cfg(jlreq_lean_vectors)]
+mod lean_vectors;
+
 mod sealed {
     pub(crate) trait Sealed {}
 }

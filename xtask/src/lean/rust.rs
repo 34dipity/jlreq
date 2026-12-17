@@ -27,12 +27,20 @@ const CFG: &str = "jlreq_lean_vectors";
 /// The source directories of the packages `just lean` runs vector tests in, which are the only places one is run.
 pub(super) const PACKAGES: [&str; 2] = ["crates/jlreq-core/src/", "crates/jlreq/src/"];
 
-/// Every function `source` declares, by name: free functions, methods, and the functions of a trait, at any depth.
+/// Function names outside test and proof modules.
 pub(super) fn functions(source: &str) -> syn::Result<BTreeSet<String>> {
     let file = syntax::parse_file(source)?;
     let mut found = Functions::default();
-    found.visit_file(&file);
+    if !verification(&file.attrs) {
+        found.visit_file(&file);
+    }
     Ok(found.names)
+}
+
+fn verification(attrs: &[Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        attr.path().is_ident("test") || matches!(condition(attr).as_str(), "test" | "kani" | CFG)
+    })
 }
 
 /// The names of the functions a walk has passed.
@@ -43,17 +51,44 @@ struct Functions {
 }
 
 impl<'ast> Visit<'ast> for Functions {
+    fn visit_item_mod(&mut self, module: &'ast ItemMod) {
+        if !verification(&module.attrs) {
+            visit::visit_item_mod(self, module);
+        }
+    }
+
+    fn visit_item_impl(&mut self, item: &'ast syn::ItemImpl) {
+        if !verification(&item.attrs) {
+            visit::visit_item_impl(self, item);
+        }
+    }
+
+    fn visit_item_trait(&mut self, item: &'ast syn::ItemTrait) {
+        if !verification(&item.attrs) {
+            visit::visit_item_trait(self, item);
+        }
+    }
+
     fn visit_item_fn(&mut self, function: &'ast ItemFn) {
+        if verification(&function.attrs) {
+            return;
+        }
         self.names.insert(function.sig.ident.to_string());
         visit::visit_item_fn(self, function);
     }
 
     fn visit_impl_item_fn(&mut self, function: &'ast ImplItemFn) {
+        if verification(&function.attrs) {
+            return;
+        }
         self.names.insert(function.sig.ident.to_string());
         visit::visit_impl_item_fn(self, function);
     }
 
     fn visit_trait_item_fn(&mut self, function: &'ast TraitItemFn) {
+        if verification(&function.attrs) {
+            return;
+        }
         self.names.insert(function.sig.ident.to_string());
         visit::visit_trait_item_fn(self, function);
     }
