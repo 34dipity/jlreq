@@ -645,6 +645,38 @@ mod tests {
     }
 
     #[test]
+    fn the_paragraph_reader_distinguishes_absent_options_from_malformed_values() {
+        let envelope = parse_json(&request("options")).expect("valid envelope");
+        let base = &envelope["request"];
+        assert!(super::parse_request(base).is_ok());
+        for (path, value) in [
+            ("/alignment", json!("start")),
+            ("/writing_mode", json!("horizontal-tb")),
+            ("/first_line_indent", json!(0)),
+            ("/widow_minimum_clusters", json!(1)),
+            ("/clusters/0/role", json!("text")),
+            ("/clusters/0/frame", json!("half-em")),
+            ("/style/profile", json!("jlreq-2020")),
+        ] {
+            let (parent, key) = path.rsplit_once('/').expect("field");
+            let mut candidate = base.clone();
+            candidate["style"] = json!({});
+            candidate.pointer_mut(parent).expect("parent")[key] = value;
+            assert!(super::parse_request(&candidate).is_ok(), "{candidate}");
+            for wrong in [Value::Null, json!(false), json!([]), json!({})] {
+                *candidate.pointer_mut(path).expect("option") = wrong;
+                assert!(
+                    matches!(
+                        super::parse_request(&candidate),
+                        Err(super::Unanswered::Invalid(_))
+                    ),
+                    "accepted {path} in {candidate}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn the_first_over_budget_byte_wins_for_every_reader_capacity() {
         for (message_bytes, total_bytes, expected) in [
             (2, 4, "input message exceeds the 2 byte line limit"),
