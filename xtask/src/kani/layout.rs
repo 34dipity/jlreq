@@ -14,6 +14,20 @@ struct LayoutLaw {
 
 const LAYOUT_LAWS: &[LayoutLaw] = &[
     LayoutLaw {
+        harness: "pipeline::search::kani_laws::ordered_prefixes_price_every_start_before_the_terminal_cluster",
+        assertions: &[
+            "minimum-width-excludes-the-terminal-advance",
+            "moving-the-start-forward-cannot-increase-the-width-floor",
+            "empty-and-singleton-width-floors-are-zero",
+        ],
+        covers: &[
+            "an-empty-internal-advance-preserves-the-bound",
+            "an-earlier-start-can-increase-the-bound",
+            "an-excluded-terminal-can-reach-the-signed-limit",
+            "a-zero-origin-can-retain-the-largest-interior-bound",
+        ],
+    },
+    LayoutLaw {
         harness: "pipeline::search::kani_laws::search_candidate_order_is_strict_total_and_overrun_first",
         assertions: &[
             "search-order-is-irreflexive",

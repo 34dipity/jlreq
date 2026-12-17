@@ -105,6 +105,55 @@ fn search_candidate_order_is_strict_total_and_overrun_first() {
     kani::cover!(true, "jlreq-law-reached");
 }
 
+/// Ordered cumulative widths include the omitted final cluster and any earlier prefix.
+#[kani::proof]
+#[kani::unwind(6)]
+fn ordered_prefixes_price_every_start_before_the_terminal_cluster() {
+    let first: i64 = kani::any();
+    let next: i64 = kani::any();
+    let last: i64 = kani::any();
+    let end: i64 = kani::any();
+    kani::assume(0 <= first && first <= next && next <= last && last <= end);
+    let paragraph = super::PreparedParagraph {
+        minimum_prefix: alloc::vec![0_i64, first, next, last, end],
+        ..super::PreparedParagraph::new()
+    };
+    let earlier = super::fast_minimum_width(&paragraph, 1, 4);
+    let later = super::fast_minimum_width(&paragraph, 2, 4);
+    kani::assert(
+        i128::from(earlier) == i128::from(last) - i128::from(first)
+            && i128::from(later) == i128::from(last) - i128::from(next),
+        "jlreq-law-assertion:minimum-width-excludes-the-terminal-advance",
+    );
+    kani::assert(
+        0 <= later && later <= earlier && earlier <= last,
+        "jlreq-law-assertion:moving-the-start-forward-cannot-increase-the-width-floor",
+    );
+    kani::assert(
+        super::fast_minimum_width(&paragraph, 0, 0) == 0
+            && super::fast_minimum_width(&paragraph, 2, 2) == 0
+            && super::fast_minimum_width(&paragraph, 3, 4) == 0,
+        "jlreq-law-assertion:empty-and-singleton-width-floors-are-zero",
+    );
+    kani::cover!(
+        first == next && later > 0 && earlier == later,
+        "jlreq-law-branch:an-empty-internal-advance-preserves-the-bound"
+    );
+    kani::cover!(
+        first > 0 && later > 0 && earlier > later,
+        "jlreq-law-branch:an-earlier-start-can-increase-the-bound"
+    );
+    kani::cover!(
+        last == 0 && end == i64::MAX && earlier == 0,
+        "jlreq-law-branch:an-excluded-terminal-can-reach-the-signed-limit"
+    );
+    kani::cover!(
+        first == 0 && earlier == i64::MAX && later == 0,
+        "jlreq-law-branch:a-zero-origin-can-retain-the-largest-interior-bound"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
 #[kani::proof]
 fn search_pruning_threshold_matches_exact_wide_difference() {
     let minimum_width: i64 = kani::any();
