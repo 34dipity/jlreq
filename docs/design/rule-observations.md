@@ -74,6 +74,13 @@ Both modes meet all three frames, with and without a tate-chu-yoko declaration.
 Sizes run from 4 to 12 units.
 Line widths lie at one em and one unit on either side.
 
+For sections 3.3.4, 3.3.5, 3.3.7, and F.1, each of two bases takes one or two kana.
+Their sizes vary independently from 1 to 4 units.
+Base sizes run from 8 to 12 and line widths from 8 to 25.
+The pair meets all three kinds of break and the case with no break.
+Both modes cover mono and jukugo ruby, both alignments, both jukugo methods, and both values of `adjustment.remainder`.
+The checks compare the bytes of each base and reading, the occupied bands, and every position before and after a break.
+
 For sections 3.6.1 through 3.6.3, a tab precedes two letters from `B` and `C`.
 Each letter advances by 0 to 3 units.
 The [anchor](../decisions/specified-character-tab-alignment.md) can be the start, center, end, or the first occurrence of either letter.

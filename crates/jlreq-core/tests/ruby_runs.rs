@@ -116,21 +116,14 @@ impl Pair {
             Offer::Allowed | Offer::Discretionary => total > width,
             Offer::Mandatory => true,
         };
-        let first = [self.first];
-        let last = [self.last];
         let both = [self.first, self.last];
-        let rows = if split {
-            vec![&first[..], &last[..]]
-        } else {
-            vec![&both[..]]
-        };
         let vertical = self.mode == WritingMode::VerticalRl;
         let sign = if vertical { -1_i32 } else { 1 };
         let mut origin = 0_i32;
         let mut base = 0_usize;
         let mut annotation = 0_usize;
         let mut lines = Vec::new();
-        for row in rows {
+        for row in both.chunks(if split { 1 } else { 2 }) {
             let start = base;
             let band = i32::from(row.iter().map(|reading| reading.size).max()?);
             let height = band.checked_add(em)?;
@@ -261,6 +254,21 @@ impl Pair {
         Ok(lines)
     }
 
+    fn check(self, policy: Policy, width: u8, style: &Style) -> Result<(), FixtureError> {
+        let index = self
+            .rank(policy, width)
+            .ok_or_else(|| "invalid ruby input".to_owned())?;
+        let expected = self
+            .expected(i32::from(width), policy.alignment)
+            .ok_or_else(|| "ruby extent".to_owned())?;
+        let actual = self.observe(i32::from(width), style);
+        if actual.as_ref().is_ok_and(|lines| *lines == expected) {
+            Ok(())
+        } else {
+            Err(format!("3.3.4, 3.3.5, 3.3.7, F.1 #{index} {self:?} {policy:?} width {width} expected {expected:?} got {actual:?}, rerun just conform-exhaustive 3.3.7").into())
+        }
+    }
+
     fn rank(self, policy: Policy, width: u8) -> Option<usize> {
         let offer = match self.offer {
             Offer::None => 0,
@@ -356,14 +364,7 @@ fn mixed_readings_follow_their_bases_across_a_wrap() {
                     last: Reading { count: 1, size: 4 },
                 };
                 for width in [9, 17, 18, 19] {
-                    let expected = pair
-                        .expected(width, policy.alignment)
-                        .expect("bounded reading");
-                    assert_eq!(
-                        pair.observe(width, &style).expect("valid reading"),
-                        expected,
-                        "3.3.7 {pair:?} {policy:?} width {width}"
-                    );
+                    pair.check(policy, width, &style).expect("mixed readings");
                 }
             }
         }
@@ -383,14 +384,7 @@ fn all_ruby_runs() {
                     Some(seen),
                     "3.3.7 {pair:?} {policy:?} width {width}"
                 );
-                let expected = pair
-                    .expected(i32::from(width), policy.alignment)
-                    .expect("bounded reading");
-                let actual = pair.observe(i32::from(width), &style);
-                assert!(
-                    actual.as_ref().is_ok_and(|lines| *lines == expected),
-                    "3.3.4, 3.3.5, 3.3.7, F.1 #{seen} {pair:?} {policy:?} width {width} expected {expected:?} got {actual:?}, rerun just conform-exhaustive 3.3.7"
-                );
+                pair.check(policy, width, &style).expect("reading pair");
                 seen = seen.checked_add(1).expect("input count");
             }
         }
