@@ -9,6 +9,7 @@ use jlreq_core::{
     Break, Cluster, Composer, Frame, InlineExtent, PageGrid, PagePlan, Paragraph, ShapedText, Size,
     Style, WritingMode,
 };
+use std::collections::BTreeSet;
 
 type Cuts = Vec<(usize, Reverse<usize>)>;
 
@@ -119,6 +120,13 @@ fn every_short_page_prefers_the_minimal_score_then_the_earliest_cuts() {
                 clusters,
             )
             .expect("text");
+            let mut missing = BTreeSet::from([(false, Vec::new()), (true, Vec::new())]);
+            for seam in 1..count {
+                for (vertical, mut offsets) in missing.clone() {
+                    offsets.push(seam.checked_mul(3).expect("short"));
+                    assert!(missing.insert((vertical, offsets)));
+                }
+            }
             for forced in [None, Some(2).filter(|n| *n < count)] {
                 let seams = count.checked_sub(1).expect("nonempty");
                 let n = 3_usize
@@ -158,8 +166,23 @@ fn every_short_page_prefers_the_minimal_score_then_the_earliest_cuts() {
                         })
                         .collect::<Cuts>();
                     assert_eq!(cuts, oracle.cuts, "{cells:?} {mode:?} {count} {forced:?}");
+                    let mandatory = paragraph
+                        .breaks()
+                        .iter()
+                        .filter(|edge| edge.is_mandatory() && edge.offset() < source.len())
+                        .map(|edge| edge.offset())
+                        .collect();
+                    let input = (mode == WritingMode::VerticalRl, mandatory);
+                    assert!(
+                        missing.remove(&input),
+                        "repeated or unknown input {cells:?} {count} {input:?}"
+                    );
                 }
             }
+            assert!(
+                missing.is_empty(),
+                "unexamined {cells:?} {count} {missing:?}"
+            );
         }
     }
 }
