@@ -611,6 +611,7 @@ fn equal_layouts_keep_distinct_font_ids() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn public_configuration_and_font_metadata_are_observable() -> Result<(), Box<dyn Error>> {
+    ensure_eq!(FontStyle::NORMAL.slant(), FontSlant::Normal);
     let mut fonts = FontLibrary::new();
     ensure!(fonts.is_empty());
     ensure_eq!(fonts.len(), 0);

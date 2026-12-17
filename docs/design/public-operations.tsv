@@ -47,7 +47,7 @@ jlreq::FontResource	default_variations synthesis	jlreq/high_level#resolved_size_
 jlreq::FontResource	metrics	jlreq/lib#font::tests::registration_derives_family_and_metrics_from_the_font
 jlreq::FontResource	style	jlreq/high_level#public_configuration_and_font_metadata_are_observable
 jlreq::FontSlant	Italic Oblique	jlreq/lib#font::tests::fontique_attributes_receive_weight_width_and_slant_without_loss
-jlreq::FontSlant	Normal	jlreq/lib#font::tests::identifiers_resources_and_libraries_have_exact_observable_metadata
+jlreq::FontSlant	Normal	jlreq/high_level#public_configuration_and_font_metadata_are_observable
 jlreq::FontStyle	NORMAL	jlreq/lib#font::tests::candidate_matching_prefers_style_without_repeating_primary_or_fallback
 jlreq::FontStyle	new	jlreq/replay#a_bundle_says_which_faces_it_was_written_from
 jlreq::FontStyle	slant	jlreq/high_level#public_configuration_and_font_metadata_are_observable

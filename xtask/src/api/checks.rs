@@ -21,6 +21,7 @@ struct Body {
     names: Names,
     observations: Names,
     calls: Names,
+    reads: Names,
 }
 
 fn identifiers(tokens: TokenStream, names: &mut Names) {
@@ -66,16 +67,38 @@ impl Body {
         self.observations.extend(checked.names.iter().cloned());
         self.names.extend(checked.names);
         self.calls.extend(checked.calls);
+        self.reads.extend(checked.reads);
     }
 }
 
 impl Visit<'_> for Body {
     fn visit_item(&mut self, _: &syn::Item) {}
 
-    fn visit_local(&mut self, local: &syn::Local) {
-        if !matches!(local.pat, syn::Pat::Wild(_)) && test_build(&local.attrs) {
-            visit::visit_local(self, local);
+    fn visit_block(&mut self, block: &syn::Block) {
+        let outer = std::mem::take(&mut self.reads);
+        for statement in block.stmts.iter().rev() {
+            self.visit_stmt(statement);
         }
+        self.reads.extend(outer);
+    }
+
+    fn visit_expr_path(&mut self, path: &syn::ExprPath) {
+        if let Some(name) = path.path.get_ident() {
+            self.reads.insert(name.to_string());
+        }
+        visit::visit_expr_path(self, path);
+    }
+
+    fn visit_local(&mut self, local: &syn::Local) {
+        if matches!(local.pat, syn::Pat::Wild(_)) || !test_build(&local.attrs) {
+            return;
+        }
+        if let syn::Pat::Ident(binding) = &local.pat {
+            if !self.reads.remove(&binding.ident.to_string()) {
+                return;
+            }
+        }
+        visit::visit_local(self, local);
     }
 
     fn visit_path(&mut self, path: &syn::Path) {
@@ -160,6 +183,7 @@ impl Visit<'_> for Body {
         }
         let mut names = Names::new();
         identifiers(invocation.tokens.clone(), &mut names);
+        self.reads.extend(names.iter().cloned());
         self.calls.extend(names.iter().cloned());
         self.names.extend(names);
     }
