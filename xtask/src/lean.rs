@@ -5812,6 +5812,48 @@ mod tests {
     }
 
     #[test]
+    fn display_priority_requires_disjoint_math_classes_after_parsing_scalar_keys() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("published math classes");
+        let unit = &crate::classes::UNIFIED_APPENDIX_A_TABLE;
+        let source = tree.text(unit.input).expect("listings").to_owned();
+        let generated = tree
+            .text(unit.output)
+            .expect("generated listings")
+            .to_owned();
+        let published = crate::generate::read_table(unit.input.to_owned(), &source).expect("table");
+        let baseline = (unit.emit)(&published).expect("published items");
+        let header = generated
+            .trim_end()
+            .strip_suffix(baseline.items.trim_end())
+            .expect("header");
+        for key in ["003D", "00003d"] {
+            let overlap = source
+                .replace("cl-18\t002B\t", &format!("cl-18\t{key}\t"))
+                .replace("cl-28\t005B\t", "cl-28\t002B\t");
+            let table = crate::generate::read_table(unit.input.to_owned(), &overlap)
+                .expect("altered table");
+            let emitted = (unit.emit)(&table).expect("preserved listing counts");
+            tree.texts.insert(unit.input.to_owned(), overlap);
+            tree.texts
+                .insert(unit.output.to_owned(), format!("{header}{}", emitted.items));
+            let error = super::wire::check(&tree, &list)
+                .expect_err("a scalar belongs to both math classes");
+            assert!(
+                matches!(
+                    error,
+                    super::center::Error::Unsupported("overlapping math classes")
+                ),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
     fn math_tokens_require_a_single_scalar_and_prefer_literal_listings() {
         wire_rejects(&[
             (
