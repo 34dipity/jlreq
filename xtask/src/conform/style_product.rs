@@ -13,17 +13,36 @@ use syn::{Expr, Item, Lit};
 pub(super) type Questions = BTreeMap<String, BTreeSet<String>>;
 
 pub(super) fn inventory(source: &str, path: &Path) -> io::Result<Questions> {
-    let rows = super::inventory_rows(source, &["question", "permits"], path)?;
+    let rows = super::inventory_rows(source, &["question", "permits", "excludes"], path)?;
     let mut questions = Questions::new();
     for row in rows {
-        let [question, permits] = row.as_slice() else {
+        let [question, permits, excludes] = row.as_slice() else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "missing style answers",
             ));
         };
-        let values = permits.split_whitespace().map(str::to_owned).collect();
-        questions.insert(question.clone(), values);
+        let expected = if question == "kinsoku.level" {
+            "very-strict|kinsoku.grouped_numeral_before_western|breakable|50;very-strict|kinsoku.relaxation_mechanism|reclassify|50"
+        } else {
+            ""
+        };
+        if excludes != expected {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{question}: expected ordered exclusions {expected:?}, got {excludes:?}"),
+            ));
+        }
+        let values: BTreeSet<_> = permits.split_whitespace().map(str::to_owned).collect();
+        if values.is_empty()
+            || values.len() != permits.split_whitespace().count()
+            || questions.insert(question.clone(), values).is_some()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{question}: empty or repeated style choice"),
+            ));
+        }
     }
     Ok(questions)
 }
