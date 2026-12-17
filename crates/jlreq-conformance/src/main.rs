@@ -547,6 +547,78 @@ mod tests {
     }
 
     #[test]
+    fn suite_limits_never_turn_a_prefix_into_a_complete_run() {
+        use crate::runner::{cli::run_command, suite::read_cases};
+        use std::process::ExitCode;
+
+        for option in [
+            "--timeout-seconds",
+            "--max-message-bytes",
+            "--max-suite-bytes",
+            "--max-cases",
+        ] {
+            for missing in [option.to_owned(), format!("{option}=")] {
+                assert_eq!(
+                    parse_invocation(["list".to_owned(), missing]).expect_err("missing value"),
+                    RunnerError::Message(format!("{option} needs a positive integer"))
+                );
+            }
+        }
+
+        let count = BUILTIN_SUITE.lines().count();
+        let longest = BUILTIN_SUITE.lines().map(str::len).max().expect("suite");
+        let total = BUILTIN_SUITE.len();
+        let options = Options {
+            max_cases: count,
+            max_message_bytes: longest,
+            max_suite_bytes: total,
+            ..Options::standard()
+        };
+        let list = CliCommand::List { suite: None };
+        let cases = read_cases(None, true, &options).expect("inclusive limits");
+        assert_eq!(cases.len(), count);
+        for (case, row) in cases.iter().zip(BUILTIN_SUITE.lines()) {
+            let original = parse_json(row).expect("suite case");
+            assert_eq!(
+                original.get("id").and_then(serde_json::Value::as_str),
+                Some(case.id.as_str())
+            );
+        }
+        assert_eq!(run_command(&options, list.clone()), ExitCode::SUCCESS);
+
+        let fewer = count.checked_sub(1).expect("multiple cases");
+        let shorter = longest.checked_sub(1).expect("nonempty case");
+        let smaller = total.checked_sub(1).expect("nonempty stream");
+        for (limit, expected) in [
+            (
+                Options {
+                    max_cases: fewer,
+                    ..options.clone()
+                },
+                format!("suite exceeds the {fewer} message limit"),
+            ),
+            (
+                Options {
+                    max_message_bytes: shorter,
+                    ..options.clone()
+                },
+                format!("suite message exceeds the {shorter} byte line limit"),
+            ),
+            (
+                Options {
+                    max_suite_bytes: smaller,
+                    ..options
+                },
+                format!("suite exceeds the {smaller} byte total limit"),
+            ),
+        ] {
+            let refused = read_cases(None, true, &limit).expect_err("incomplete suite");
+            assert_eq!(refused.to_string(), expected);
+            assert_eq!(run_command(&limit, list.clone()), ExitCode::from(2));
+        }
+    }
+
+    #[test]
     fn cli_rejects_zero_limits_and_wrong_positional_counts() {
         for option in [
             "--timeout-seconds",
