@@ -122,19 +122,19 @@ commaDotChecks =
   forM_ [VerticalRl, HorizontalTb] $ \mode ->
     forM_ [DigitGroupSeparator, TextRole] $ \comma ->
       forM_ [TextRole, DecimalPoint] $ \dot ->
-        forM_ ["table-3", "table-4", "table-5"] $ \table -> do
+        forM_ [(t,w) | t <- ["table-3","table-4","table-5"], w <- [4,8,12,16]] $ \(table,em) -> do
           let shape = ShapedText "、・" (Size 8 8) FullEm
-                [Cluster (Range 0 3) 8 Nothing Nothing comma, Cluster (Range 3 6) 8 Nothing Nothing dot]
+                [Cluster (Range 0 3) 8 Nothing Nothing comma, Cluster (Range 3 6) em (Just (Size em 8)) Nothing dot]
               style = Style "jlreq-2020" (Map.singleton "adjustment.reduction_table" table)
               request = Request shape 4 [] [] [] 0 Start Nothing mode style
-              retained mark solid = if table == "table-5" && not (mode == VerticalRl && mark == solid) then 2 else 0
-              quarter = retained dot DecimalPoint
-              origin = 4 + retained comma DigitGroupSeparator + quarter
-              expected = ([0,origin],origin + 4 + quarter)
+              retained mark solid amount = if table == "table-5" && not (mode == VerticalRl && mark == solid) then amount else 0
+              quarter = retained dot DecimalPoint (em `div` 4)
+              origin = 4 + retained comma DigitGroupSeparator 2 + quarter
+              expected = ([0,origin],origin + em `div` 2 + quarter)
           case layout request of
             Right (Layout [line] _) -> do
               let actual = (map placementInline (lineClusters line),lineInlineExtent line)
-              check ("D.2#3 and D.2#5 " ++ show (mode,comma,dot,table,expected,actual)) (actual == expected)
+              check ("D.2#3 and D.2#5 " ++ show (mode,comma,dot,table,em,expected,actual)) (actual == expected)
             other -> fail ("Unexpected comma and middle dot layout " ++ show other)
 
 lineHeadExpansionChecks :: IO ()
