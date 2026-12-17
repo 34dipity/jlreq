@@ -116,13 +116,14 @@ impl Body {
         ) else {
             return;
         };
-        if operands == 2 {
-            let mut pair = expressions.iter();
-            if let (Some(left), Some(right)) = (pair.next(), pair.next()) {
-                if same_binding(left, right) {
-                    return;
-                }
-            }
+        let mut pair = expressions.iter();
+        if operands == 2
+            && pair
+                .next()
+                .zip(pair.next())
+                .is_some_and(|(left, right)| same_binding(left, right))
+        {
+            return;
         }
         let mut checked = Self::default();
         for expression in expressions.iter().take(operands) {
@@ -135,14 +136,16 @@ impl Body {
     }
 }
 
+fn ungrouped(mut expr: &syn::Expr) -> &syn::Expr {
+    while let syn::Expr::Paren(group) = expr {
+        expr = &group.expr;
+    }
+    expr
+}
+
 fn same_binding(left: &syn::Expr, right: &syn::Expr) -> bool {
-    if let syn::Expr::Paren(group) = left {
-        return same_binding(&group.expr, right);
-    }
-    if let syn::Expr::Paren(group) = right {
-        return same_binding(left, &group.expr);
-    }
-    matches!(left, syn::Expr::Path(_)) && left == right
+    let left = ungrouped(left);
+    matches!(left, syn::Expr::Path(_)) && left == ungrouped(right)
 }
 
 fn constant(expr: &syn::Expr, value: bool) -> bool {
