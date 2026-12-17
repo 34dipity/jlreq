@@ -175,12 +175,12 @@ fn field<'a>(mut value: &'a Json, path: &str) -> Option<&'a Json> {
     Some(value)
 }
 
-fn matches<'a>(value: &'a Json, condition: &str) -> Option<&'a Json> {
+fn matches<'a>(value: &'a Json, condition: &'a str) -> Option<(&'a str, &'a Json)> {
     let (path, term) = condition.split_once('=')?;
     let observed = field(value, path)?;
     Json::parse(term)
         .is_ok_and(|expected| &expected == observed)
-        .then_some(observed)
+        .then_some((path, observed))
 }
 
 fn observation_path(rule: &str) -> Option<&'static str> {
@@ -221,17 +221,15 @@ fn observation_path(rule: &str) -> Option<&'static str> {
     })
 }
 
-fn resolves(case: &Case, when: &str, observe: &str, before: &str) -> Option<()> {
-    matches(case.supplied()?, when)?;
-    let answer = matches(case.expected()?.1, observe)?;
+fn distinguishes(answer: &Json, before: &str) -> bool {
     let Ok(other) = Json::parse(before) else {
-        return None;
+        return false;
     };
     let comparable = matches!(
         (answer, &other),
         (Json::Text(_), Json::Text(_)) | (Json::Integer(_), Json::Integer(_))
     );
-    (comparable && answer != &other).then_some(())
+    comparable && answer != &other
 }
 
 fn at_measure(input: &Json, mode: &str, measure: i64) -> Option<Json> {
@@ -333,23 +331,26 @@ impl<'a> Binding<'a> {
     }
 
     fn observation(&self) -> Option<(&'a str, &'a Json)> {
-        let (path, _) = self.observe.split_once('=')?;
-        Some((path, matches(self.case.expected()?.1, self.observe)?))
+        let (path, answer) = matches(self.case.expected()?.1, self.observe)?;
+        (observation_path(self.rule) == Some(path)).then_some((path, answer))
     }
 
     fn applies(&self, domains: &Domains) -> bool {
+        let Some((path, _)) = self
+            .case
+            .supplied()
+            .and_then(|request| matches(request, self.when))
+        else {
+            return false;
+        };
         domains
             .passages
             .contains(&(self.rule.to_owned(), self.line.to_owned()))
             && self.case.credited().contains(&self.rule)
-            && self.when.split_once('=').is_some_and(|(path, _)| {
-                Product::requirement(self.rule) == Some((self.product, path))
-            })
+            && Product::requirement(self.rule) == Some((self.product, path))
             && self
-                .observe
-                .split_once('=')
-                .is_some_and(|(path, _)| observation_path(self.rule) == Some(path))
-            && resolves(self.case, self.when, self.observe, self.before).is_some()
+                .observation()
+                .is_some_and(|(_, answer)| distinguishes(answer, self.before))
     }
 
     fn measures(
@@ -564,8 +565,7 @@ impl Domains {
 mod tests {
     use super::Suite;
 
-    #[test]
-    fn an_incidental_size_cannot_stand_in_for_the_condition_of_any_rule() {
+    fn check_each_binding(check: impl Fn(super::Binding<'_>, &super::Domains)) {
         let root = crate::shared::workspace_root().expect("workspace");
         let suite = Suite::read(&root).expect("published suite");
         let source = suite.protocol_cases.as_deref().expect("cases");
@@ -581,6 +581,15 @@ mod tests {
         {
             let original = super::Binding::read(row, &cases).expect("binding");
             assert!(original.applies(&suite.domains), "{row}");
+            check(original, &suite.domains);
+            checked = checked.checked_add(1).expect("checked count");
+        }
+        assert_eq!(checked, 101);
+    }
+
+    #[test]
+    fn an_incidental_size_cannot_stand_in_for_the_condition_of_any_rule() {
+        check_each_binding(|original, domains| {
             let input = original.case.supplied().expect("request");
             let size = super::field(input, "size/inline")
                 .and_then(super::Json::as_integer)
@@ -592,32 +601,16 @@ mod tests {
                 ..original
             };
             assert!(
-                !changed.applies(&suite.domains),
+                !changed.applies(domains),
                 "{} accepted {when} in place of the rule condition",
                 changed.rule
             );
-            checked = checked.checked_add(1).expect("checked count");
-        }
-        assert_eq!(checked, 101);
+        });
     }
 
     #[test]
     fn the_first_byte_cannot_replace_the_distinguishing_observation() {
-        let root = crate::shared::workspace_root().expect("workspace");
-        let suite = Suite::read(&root).expect("published suite");
-        let source = suite.protocol_cases.as_deref().expect("cases");
-        let (errors, cases) = super::super::examine_protocol_suite("suite", source);
-        assert!(errors.is_empty(), "{errors:?}");
-        let mut checked = 0_usize;
-        for row in suite
-            .domains
-            .source
-            .lines()
-            .filter(|line| !super::is_skippable(line))
-            .skip(1)
-        {
-            let original = super::Binding::read(row, &cases).expect("binding");
-            assert!(original.applies(&suite.domains), "{row}");
+        check_each_binding(|original, domains| {
             let (_, answer) = original.case.expected().expect("response");
             let path = if answer.get("refusal").is_some() {
                 "refusal/range/0"
@@ -636,13 +629,11 @@ mod tests {
                 ..original
             };
             assert!(
-                !changed.applies(&suite.domains),
+                !changed.applies(domains),
                 "{} accepted {observe} in place of the rule outcome",
                 changed.rule
             );
-            checked = checked.checked_add(1).expect("checked count");
-        }
-        assert_eq!(checked, 101);
+        });
     }
 
     #[test]
