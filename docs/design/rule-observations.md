@@ -52,6 +52,10 @@ Each number gives the exclusive end after stripping tags and collapsing whitespa
 A change to the snapshot requires a fresh review of the spans.
 
 The [rule domains](rule-domains.tsv) name the source line, input condition, observable field, and a competing value for each testable rule.
+Each row names a paragraph by its anchor and cites a complete span in each language.
+For example, section 3.1.6 cites the instruction to omit the space after a mark at the line end.
+The English span covers scalar offsets 120 through 159 and the Japanese span covers 43 through 65.
+The anchor distinguishes identical wording under different levels of line breaking in C.3.
 Each rule requires a particular request field and group of tests.
 For example, the condition for section 3.1.2 names the source with its punctuation.
 Checking the size alone would also admit a line without punctuation.

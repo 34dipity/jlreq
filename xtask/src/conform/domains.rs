@@ -168,24 +168,40 @@ struct Paragraph {
     ja: String,
 }
 
+impl Paragraph {
+    fn supports(&self, claim: &Binding<'_>) -> bool {
+        self.anchor == claim.anchor
+            && contains_clause(&self.en, claim.en)
+            && contains_clause(&self.ja, claim.ja)
+    }
+}
+
 fn contains_clause(reading: &str, clause: &str) -> bool {
+    let Some((kind, range)) = clause.split_once('@') else {
+        return false;
+    };
+    let Some((from, to)) = range.split_once("..") else {
+        return false;
+    };
+    if !matches!(
+        kind,
+        "condition"
+            | "outcome"
+            | "alternative"
+            | "preference"
+            | "exception"
+            | "definition"
+            | "formula"
+            | "instruction"
+    ) {
+        return false;
+    }
     let mut start = "0";
     for span in reading.split(' ') {
         let Some((role, end)) = span.split_once('@') else {
             return false;
         };
-        if matches!(
-            role,
-            "condition"
-                | "outcome"
-                | "alternative"
-                | "preference"
-                | "exception"
-                | "definition"
-                | "formula"
-                | "instruction"
-        ) && clause == format!("{role}@{start}..{end}")
-        {
+        if (role, start, end) == (kind, from, to) {
             return true;
         }
         start = end;
@@ -396,11 +412,7 @@ impl<'a> Binding<'a> {
         domains
             .passages
             .get(&(self.rule.to_owned(), self.line.to_owned()))
-            .is_some_and(|passage| {
-                passage.anchor == self.anchor
-                    && contains_clause(&passage.en, self.en)
-                    && contains_clause(&passage.ja, self.ja)
-            })
+            .is_some_and(|passage| passage.supports(self))
             && self.case.credited().contains(&self.rule)
             && Product::requirement(self.rule) == Some((self.product, path))
             && self
@@ -647,6 +659,40 @@ mod tests {
             checked = checked.checked_add(1).expect("checked count");
         }
         assert_eq!(checked, 101);
+    }
+
+    #[test]
+    fn a_clause_covers_one_complete_span_in_each_language() {
+        let reading = "context@32 condition@78 outcome@103";
+        assert!(super::contains_clause(reading, "outcome@78..103"));
+        for wrong in [
+            "context@0..32",
+            "reason@78..103",
+            "condition@78..103",
+            "outcome@32..103",
+            "outcome@78..102",
+        ] {
+            assert!(!super::contains_clause(reading, wrong), "{wrong}");
+        }
+        check_each_binding(|original, domains| {
+            let missing = "outcome@0..0";
+            for altered in [
+                super::Binding {
+                    en: missing,
+                    ..original
+                },
+                super::Binding {
+                    ja: missing,
+                    ..original
+                },
+                super::Binding {
+                    anchor: "nonexistent",
+                    ..original
+                },
+            ] {
+                assert!(!altered.applies(domains), "{}", original.rule);
+            }
+        });
     }
 
     #[test]
