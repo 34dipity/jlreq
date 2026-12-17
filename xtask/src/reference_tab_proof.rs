@@ -7804,6 +7804,58 @@ mod tests {
         assert_eq!(extract("json").expect("restored decoder"), original);
     }
 
+    const RACKET_REGULAR_WORK: &[(&str, &str)] = &[
+        (
+            "(if special? used (regular-search-work para style items permitted kinds alignment held))",
+            "(if special? (regular-search-work para style items permitted kinds alignment held) used)",
+        ),
+        ("(zero? best)", "(positive? best)"),
+        ("(bounded+ prior", "(bounded+ 0"),
+        (
+            "(line-cost para style items start index #f alignment 0 #f held)",
+            "(line-cost para style items index index #f alignment 0 #f held)",
+        ),
+        ("(- before (car (cdr slot)))", "(- before (cdr (cdr slot)))"),
+        ("[paid (add1 seen)]", "[paid seen]"),
+        (
+            "(< next (line-overrun low available))",
+            "(<= next (line-overrun low available))",
+        ),
+        (
+            "(inspect remaining best paid)",
+            "(inspect remaining best seen)",
+        ),
+        (
+            "(inspect remaining next paid)",
+            "(inspect remaining best paid)",
+        ),
+        ("(cons paid next)", "(cons seen next)"),
+        ("(> used 8000000)", "(>= used 8000000)"),
+        (
+            "(if (sets-nothing-at-line-head? items index) 0",
+            "(if (sets-nothing-at-line-head? items index) 1",
+        ),
+        ("[through (+ before own)]", "[through own]"),
+        (
+            "(inspect-regular para style items index before slots",
+            "(inspect-regular para style items index through slots",
+        ),
+        ("(cons through (cdr result))", "(cons before (cdr result))"),
+        (
+            "(list start) (cons start slots)",
+            "(cons start slots) (list start)",
+        ),
+        ("(+ used (car result))", "(+ used (cdr result))"),
+        (
+            "(if (hash-has-key? kinds end) (cons #f slots) slots)",
+            "(if (hash-has-key? kinds end) slots (cons #f slots))",
+        ),
+        (
+            "(or (word-space? (vector-ref items first)) (carried-one-em? items first))",
+            "(and (word-space? (vector-ref items first)) (carried-one-em? items first))",
+        ),
+    ];
+
     fn racket_candidate_charges() -> [(&'static str, &'static str); 10] {
         [
             (
@@ -7811,8 +7863,8 @@ mod tests {
                 "(breakable? para style\n                                    (vector-ref items index)",
             ),
             (
-                "(define work (special-search-work para items permitted kinds held))",
-                "(define work (special-search-work para items kinds permitted held))",
+                "(define work (paragraph-search-work para style items permitted kinds alignment held))",
+                "(define work (paragraph-search-work para style items kinds permitted alignment held))",
             ),
             (
                 "(or kind (hash-has-key? kinds end))",
@@ -7873,6 +7925,7 @@ mod tests {
                 "engines/racket/compose.rkt",
                 &racket_candidate_charges()[..],
             ),
+            ("engines/racket/compose.rkt", RACKET_REGULAR_WORK),
             (
                 "engines/racket/refusal.rkt",
                 &[
