@@ -277,10 +277,8 @@ coverage: _nextest-leak-fixture
     cargo llvm-cov -p jlreq-core --all-features --ignore-filename-regex '(/src/generated/|/tests/)' --fail-under-lines 90 --fail-under-regions 85 --summary-only
     cargo llvm-cov -p jlreq --all-features --exclude-from-report jlreq-core --ignore-filename-regex '(/tests/)' --fail-under-lines 90 --fail-under-regions 85 --summary-only
     cargo llvm-cov -p jlreq-conformance --all-features --exclude-from-report jlreq-core --ignore-filename-regex '(/tests/)' --failure-mode all --fail-under-lines 90 --fail-under-regions 85 --summary-only
-    # `xtask` is thirty thousand lines of gate, and a gate with an untested branch is a gate
-    # that can pass by not running. Its threshold is lower than a product's because it is
-    # allowed to have argument plumbing and error rendering a product would not, and it is
-    # set at today's measurement rather than below it: the only direction it may move is up.
+    # Run the native reader proofs once during full verification.
+    # Start with a clean profile so earlier runs can't satisfy either threshold.
     cargo llvm-cov clean --workspace
     cargo llvm-cov --locked -p xtask --no-report
     cargo llvm-cov --locked -p xtask --lib --no-report -- --ignored --test-threads=1 --nocapture lean::tests:: haskell_proof::tests:: reference_tab_proof::tests::
@@ -1114,7 +1112,7 @@ ci: check test-ci deny haskell-gate
     @echo "local CI passed"
 
 # Run the complete verification suite with every reference toolchain present.
-local-check: ci feature-matrix verify doc examples package no-std wasm wasm-run fuzz-clippy fuzz-check coverage kani smt smt-selftest miri-check lean-gate lean-selftest-gate haskell-proof rust-reader-proof haskell-reader-proof ocaml-reader-proof racket-reader-proof reference-tab-proof semver msrv ocaml-gate racket-gate census-all conform-documents conform-exhaustive mutants
+local-check: ci feature-matrix verify doc examples package no-std wasm wasm-run fuzz-clippy fuzz-check coverage kani smt smt-selftest miri-check lean-gate lean-selftest-gate haskell-proof reference-tab-proof semver msrv ocaml-gate racket-gate census-all conform-documents conform-exhaustive mutants
     @echo "full local checks passed"
 
 # Verify a clean candidate without publishing or tagging it.

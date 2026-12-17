@@ -281,6 +281,8 @@ fn runs_only_recipes(script: &str) -> bool {
         })
 }
 
+const READER_MODULES: [&str; 3] = ["lean", "haskell_proof", "reference_tab_proof"];
+
 fn ignored_proofs(name: &str) -> Result<Vec<String>, TestError> {
     let source = read(&format!("xtask/src/{name}.rs"))?;
     let file = xtask::syntax::parse_file(&source).map_err(io::Error::other)?;
@@ -311,6 +313,7 @@ fn ignored_proofs(name: &str) -> Result<Vec<String>, TestError> {
             proofs.push(id);
         }
     }
+    ensure!(!proofs.is_empty(), "missing reader proofs in {name}");
     Ok(proofs)
 }
 
@@ -328,7 +331,7 @@ fn reader_recipes_run_each_ignored_proof_once() -> Result<(), TestError> {
         }
     }
     let mut missing = Vec::new();
-    for name in ["lean", "haskell_proof", "reference_tab_proof"] {
+    for name in READER_MODULES {
         for id in ignored_proofs(name)? {
             let command =
                 format!("cargo test --locked -p xtask --lib {id} -- --ignored --exact --nocapture");
@@ -348,15 +351,34 @@ fn coverage_measures_the_reader_proofs_together_with_the_regular_tests() -> Resu
     let coverage = recipes
         .get("coverage")
         .ok_or_else(|| "missing coverage".to_owned())?;
+    let filters = READER_MODULES
+        .map(|name| format!("{name}::tests::"))
+        .join(" ");
     let steps = [
         "cargo llvm-cov clean --workspace",
         "cargo llvm-cov --locked -p xtask --no-report",
-        "cargo llvm-cov --locked -p xtask --lib --no-report -- --ignored --test-threads=1 --nocapture lean::tests:: haskell_proof::tests:: reference_tab_proof::tests::",
+        &format!(
+            "cargo llvm-cov --locked -p xtask --lib --no-report -- --ignored --test-threads=1 --nocapture {filters}"
+        ),
         "cargo llvm-cov report -p xtask --ignore-filename-regex '(/tests/)' --fail-under-lines 82 --fail-under-regions 83 --summary-only",
     ];
     ensure!(
-        coverage.body.windows(steps.len()).any(|run| run == steps),
+        coverage
+            .body
+            .windows(steps.len())
+            .next_back()
+            .is_some_and(|run| run == steps),
         "measure the regular tests and all native reader proofs in one fresh xtask profile"
+    );
+    let full = recipes
+        .get("local-check")
+        .ok_or_else(|| "missing local-check".to_owned())?;
+    ensure!(
+        !full
+            .runs()
+            .iter()
+            .any(|name| name.ends_with("-reader-proof")),
+        "coverage already runs the reader proofs"
     );
     Ok(())
 }
