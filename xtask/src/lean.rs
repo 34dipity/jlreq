@@ -9143,6 +9143,7 @@ mod tests {
 
     #[test]
     fn spanning_headings_keep_only_possible_start_columns() {
+        let same_column = "entry.0 == key";
         grid_rejects(&[
             (
                 "proofs/lean/Jlreq/PageGrid.lean",
@@ -9176,12 +9177,12 @@ mod tests {
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
-                "entry.0 == key",
+                same_column,
                 "entry.1 == key",
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
-                "entry.0 == key",
+                same_column,
                 "entry.0 != key",
             ),
             (
@@ -12869,6 +12870,24 @@ mod tests {
     }
 
     #[test]
+    fn saved_documents_check_the_columns_of_even_a_single_line() {
+        let expected_rows = "grid.zip(expected.get(\"lines\").and_then(Value::as_array))";
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                (
+                    expected_rows,
+                    "grid.zip(expected.get(\"lines\").and_then(Value::as_array).filter(|rows| rows.len() > 1))",
+                ),
+                (
+                    expected_rows,
+                    "grid.zip(expected.get(\"spreads\").and_then(Value::as_array))",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn saved_documents_bind_shape_dimensions_occupied_rows_and_request_priority() {
         wire_rejects(&[
             (
@@ -12877,14 +12896,6 @@ mod tests {
                     (
                         "let Some(dimensions) = expected.get(\"grid\")",
                         "let Some(dimensions) = expected.get(\"lines\")",
-                    ),
-                    (
-                        "grid.zip(expected.get(\"lines\").and_then(Value::as_array))",
-                        "grid.zip(expected.get(\"lines\").and_then(Value::as_array).filter(|rows| rows.len() > 1))",
-                    ),
-                    (
-                        "grid.zip(expected.get(\"lines\").and_then(Value::as_array))",
-                        "grid.zip(expected.get(\"spreads\").and_then(Value::as_array))",
                     ),
                     (
                         "\"width\":width, \"height\":height, \"line_extent\":page.line_extent().units()",
