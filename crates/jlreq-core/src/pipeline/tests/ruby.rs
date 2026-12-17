@@ -1627,31 +1627,42 @@ fn joint_shared_readings(
         )?));
     }
     let paragraph = joint_paragraph("\tab", mode, constructs, crate::TabAlignment::Start)?;
+    shared_ruby_layout(&paragraph, style, widths.len())
+}
+
+fn shared_ruby_layout(
+    paragraph: &Paragraph,
+    style: &Style,
+    readings: usize,
+) -> Result<crate::Layout, NestedFixtureError> {
     // One candidate, three clusters, the note, and four units for the tabbed measurement cost nine.
-    // Each ruby adds one construct and the shared site costs one repair in each of two passes.
-    let expected = 11_usize
-        .checked_add(widths.len())
-        .ok_or(NestedFixtureError::Missing("joint work"))?;
+    // Each reading adds a construct and each pass charges the shared site once.
+    let mut limit = 9_usize
+        .checked_add(readings)
+        .ok_or(NestedFixtureError::Missing("measurement budget"))?;
     let mut composer = crate::pipeline::composition::Composer::new();
-    let limit = expected
-        .checked_sub(1)
-        .ok_or(NestedFixtureError::Missing("positive joint work"))?;
+    for _ in 0_usize..2 {
+        let observed = limit
+            .checked_add(1)
+            .ok_or(NestedFixtureError::Missing("repair budget"))?;
+        composer.set_limits(crate::CompositionLimits::DEFAULT.with_max_search_transitions(limit));
+        let Err(error) = composer.compose(paragraph, style) else {
+            return Err(NestedFixtureError::Missing("refused ruby repair"));
+        };
+        matching(
+            &error.resource_limit(),
+            &Some((
+                crate::CompositionResource::SearchTransitions,
+                limit,
+                observed,
+            )),
+        )?;
+        matching(&composer.search_transitions(), &limit)?;
+        limit = observed;
+    }
     composer.set_limits(crate::CompositionLimits::DEFAULT.with_max_search_transitions(limit));
-    let Err(error) = composer.compose(&paragraph, style) else {
-        return Err(NestedFixtureError::Missing("refused final ruby repair"));
-    };
-    matching(
-        &error.resource_limit(),
-        &Some((
-            crate::CompositionResource::SearchTransitions,
-            limit,
-            expected,
-        )),
-    )?;
+    let layout = composer.compose(paragraph, style)?;
     matching(&composer.search_transitions(), &limit)?;
-    composer.set_limits(crate::CompositionLimits::DEFAULT.with_max_search_transitions(expected));
-    let layout = composer.compose(&paragraph, style)?;
-    matching(&composer.search_transitions(), &expected)?;
     Ok(layout)
 }
 
