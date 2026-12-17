@@ -4,7 +4,7 @@
 
 //! Match every reading to a distinct passage in the bilingual snapshot.
 
-use std::{io, path::Path};
+use std::{collections::BTreeMap, io, path::Path};
 
 use crate::inventory::PASSAGES;
 
@@ -28,9 +28,12 @@ impl<'a> Passage<'a> {
         })
     }
 
-    fn matches(&self, reading: &str) -> bool {
+    fn matches(&self, reading: &str, parent: &str, rule: &str) -> bool {
         let fields: Vec<_> = reading.split('\t').collect();
-        fields.len() == 9 && !fields.contains(&"") && fields.get(..5) == Some(&self.key)
+        fields.len() == 9
+            && !fields.contains(&"")
+            && fields.get(..5) == Some(&self.key)
+            && fields.get(5..7) == Some(&[parent, rule])
     }
 
     fn label(&self) -> String {
@@ -60,6 +63,8 @@ pub(super) fn check(root: &Path) -> io::Result<Vec<String>> {
 
 fn compare(index: &str, roles: &str) -> Vec<String> {
     let mut errors = Vec::new();
+    let mut parents = Vec::<(&str, usize, String)>::new();
+    let mut numbers = BTreeMap::<&str, usize>::new();
     let mut readings = rows(roles);
     if readings.next() != Some(HEADER) {
         errors.push(format!("{ROLES} has an invalid header"));
@@ -69,11 +74,43 @@ fn compare(index: &str, roles: &str) -> Vec<String> {
             errors.push(format!("malformed passage {record}"));
             continue;
         };
+        let [address, kind, _, first, last] = passage.key;
+        let Ok(end) = last.parse::<usize>() else {
+            errors.push(format!("invalid passage end {record}"));
+            continue;
+        };
+        while parents.last().is_some_and(|(_, limit, _)| end > *limit) {
+            parents.pop();
+        }
+        let parent = parents.last().map_or("-", |(line, _, _)| *line);
+        let rule = if let Some((_, _, name)) = parents.last() {
+            name.clone()
+        } else if matches!(address, "B.2" | "C.2" | "D.2" | "E.2") && kind == "item" {
+            let number = numbers.entry(address).or_default();
+            let Some(next) = number.checked_add(1) else {
+                errors.push(format!("too many notes in {address}"));
+                continue;
+            };
+            *number = next;
+            format!("{address}#{next}")
+        } else {
+            match address {
+                "B.1" => "B",
+                "C.1" => "C",
+                "E.1" => "E",
+                _ if address.starts_with(['2', '4', 'A']) => "-",
+                _ => address,
+            }
+            .to_owned()
+        };
         if !readings
             .next()
-            .is_some_and(|reading| passage.matches(reading))
+            .is_some_and(|reading| passage.matches(reading, parent, &rule))
         {
             errors.push(format!("unclassified passage {}", passage.label()));
+        }
+        if matches!(kind, "note" | "item" | "table") {
+            parents.push((first, end, rule));
         }
     }
     if let Some(extra) = readings.next() {
