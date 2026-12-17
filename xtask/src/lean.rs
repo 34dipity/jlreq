@@ -4386,6 +4386,7 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
         let file = "crates/jlreq-conformance/src/sample_engine.rs";
         let original = tree.text(file).expect("engine").to_owned();
+        let (_, tests) = original.split_once("\n#[cfg(test)]").expect("engine tests");
         super::wire::check(&tree, &list).expect("production entry point");
         for (before, after) in [
             (
@@ -4415,7 +4416,6 @@ mod tests {
                 "total_bytes != previous_total",
             ),
         ] {
-            let (_, tests) = original.split_once("\n#[cfg(test)]").expect("engine tests");
             let mutated = original.replace(before, after);
             assert!(mutated.ends_with(tests), "altered a test with {before}");
             assert_eq!(original.matches(before).count(), 1, "{before}");
