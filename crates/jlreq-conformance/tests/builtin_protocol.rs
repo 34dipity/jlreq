@@ -3177,6 +3177,45 @@ fn wire_document_applies_common_prohibitions_before_math_token_breaks() {
     }
 }
 
+#[test]
+fn wire_document_spaces_display_math_symbols_only_beside_an_operand() {
+    for (source, frame, advance) in [
+        ("日=", "full-em", 8),
+        ("=日", "full-em", 8),
+        ("「=", "full-em", 4),
+        ("=」", "full-em", 8),
+        ("=。", "full-em", 8),
+        ("x=", "full-em", 8),
+        ("x=", "proportional", 10),
+        ("＝x", "proportional", 10),
+        ("x+", "proportional", 8),
+        ("=+", "proportional", 8),
+    ] {
+        let (offset, _) = source.char_indices().nth(1).expect("two characters");
+        let end = source.len();
+        let text = json!({
+            "source":source,"size":{"inline":8,"block":8},"frame":frame,
+            "clusters":[{"range":[0,offset],"advance":8},{"range":[offset,end],"advance":8}],
+            "constructs":measured_formulas(1,end),"alignment":"start"
+        });
+        let request = json!({
+            "writing_mode":"horizontal-tb","line_extent":40,"blocks":[measured_block("p",&text)]
+        });
+        let layout = document_body("math-gap", &request).expect("one formula");
+        let line = &layout["lines"][0]["line"];
+        assert_eq!(
+            line["clusters"][0]["advance"],
+            json!(advance),
+            "{source} {frame}"
+        );
+        assert_eq!(
+            line["clusters"][1]["inline"],
+            json!(advance),
+            "{source} {frame}"
+        );
+    }
+}
+
 fn search_budget_inputs(
     count: usize,
     formulas: usize,

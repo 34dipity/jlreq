@@ -5030,6 +5030,26 @@ mod tests {
         ),
     ];
 
+    const FORMULA_GAP_CHANGES: &[(&str, &str)] = &[
+        (
+            "Just b <- next, mathBoundary a b =",
+            "Just b <- next, not (mathBoundary a b) =",
+        ),
+        (
+            "ca == 17 && cb `elem` [21,24,27]",
+            "ca == 17 && cb `elem` [19,21,24,27]",
+        ),
+        (
+            "cb == 17 && ca `elem` [21,24,27]",
+            "cb == 17 && ca `elem` [21,27]",
+        ),
+        (
+            "= parts ea 180\n      | cb == 17",
+            "= parts eb 180\n      | cb == 17",
+        ),
+        ("| not displayFormula = 0", "| displayFormula = 0"),
+    ];
+
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_paragraph_budget_counts_raw_starts_tabs_and_widow_passes() {
@@ -5057,6 +5077,7 @@ mod tests {
             write::file(&file, source.as_bytes()).expect("restore input");
             assert_eq!(extract("json").expect("restored decoder"), original);
         };
+        verify("Spacing", FORMULA_GAP_CHANGES);
         verify(
             "Normalize",
             &[
