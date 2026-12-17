@@ -411,11 +411,11 @@ conform-exhaustive rule="":
 
 # Check all 23 style choices and the priority of the two exclusions.
 conform-styles:
-    cargo nextest run --release -p jlreq-core --lib -- --ignored --exact style::tests::product::every_style_has_the_required_outcome
+    cargo nextest run --release --locked --no-tests=fail -p jlreq-core --lib -- --ignored --exact style::tests::product::every_style_has_the_required_outcome
 
 # Check both transcriptions, punctuation, word spaces, and digit and unit pairs.
 conform-tables:
-    cargo nextest run -p jlreq-core --lib -- --ignored --exact spec::tests::tables::every_lookup_matches_both_transcriptions
+    cargo nextest run --locked --no-tests=fail -p jlreq-core --lib -- --ignored --exact spec::tests::tables::every_lookup_matches_both_transcriptions
     cargo nextest run --release --no-tests=fail -p jlreq-core --test line_end_reduction -- --ignored --exact all_final_dot_pairs
     cargo nextest run --release --no-tests=fail -p jlreq-core --test word_space_adjustment -- --ignored --exact all_two_space_lines
     cargo nextest run --release --no-tests=fail -p jlreq-core --test numeric_unit_breaks -- --ignored --exact all_digit_unit_pairs
@@ -466,9 +466,9 @@ conform-expansion:
 
 # Compare each measure and document across all six pairs of built engines.
 conform-documents:
-    JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo test --quiet -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_measurements_match_all_six_pairs
-    JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo test --quiet -p jlreq-conformance --test builtin_protocol wire_document_
-    JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo test --quiet --release -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections
+    JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_measurements_match_all_six_pairs
+    JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_
+    JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections
 
 # Hold every Japanese term this repository writes to the specification's own spelling of it,
 # every coinage to a declaration naming what it stands for, and the construct vocabulary to
