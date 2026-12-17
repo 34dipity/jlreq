@@ -12,6 +12,25 @@ struct LayoutLaw {
     covers: &'static [&'static str],
 }
 
+const fn floor_minimality(harness: &'static str) -> LayoutLaw {
+    LayoutLaw {
+        harness,
+        assertions: &[
+            "floor-center-minimality-uses-the-exact-original-natural-gap",
+            "positive-floor-center-minimality-has-valid-inverse-geometry",
+            "floor-center-minimality-uses-the-exact-original-floor-candidate",
+            "finite-floor-center-spacing-bounds-every-smaller-physical-candidate",
+            "the-previous-floor-physical-spacing-cannot-fill-the-center-field",
+            "every-smaller-nonnegative-physical-spacing-leaves-the-floor-center-field-short",
+        ],
+        covers: &[
+            "zero-physical-spacing-is-strictly-short-in-the-floor-partition",
+            "interior-smaller-physical-spacing-is-strictly-short-in-the-floor-partition",
+            "immediately-previous-physical-spacing-is-strictly-short-in-the-floor-partition",
+        ],
+    }
+}
+
 const LAYOUT_LAWS: &[LayoutLaw] = &[
     LayoutLaw {
         harness: "pipeline::adjustment::center_growth::kani_laws::every_native_floor_center_has_exact_gap_and_gain_coordinates",
@@ -27,38 +46,12 @@ const LAYOUT_LAWS: &[LayoutLaw] = &[
             "floor-reconstruction-at-the-maximum-measure",
         ],
     },
-    LayoutLaw {
-        harness: "pipeline::adjustment::center_growth::kani_laws::positive_native_center_floor_even_spacing_is_minimal_for_every_smaller_amount",
-        assertions: &[
-            "floor-center-minimality-uses-the-exact-original-natural-gap",
-            "positive-floor-center-minimality-has-valid-inverse-geometry",
-            "floor-center-minimality-uses-the-exact-original-floor-candidate",
-            "finite-floor-center-spacing-bounds-every-smaller-physical-candidate",
-            "the-previous-floor-physical-spacing-cannot-fill-the-center-field",
-            "every-smaller-nonnegative-physical-spacing-leaves-the-floor-center-field-short",
-        ],
-        covers: &[
-            "zero-physical-spacing-is-strictly-short-in-the-floor-partition",
-            "interior-smaller-physical-spacing-is-strictly-short-in-the-floor-partition",
-            "immediately-previous-physical-spacing-is-strictly-short-in-the-floor-partition",
-        ],
-    },
-    LayoutLaw {
-        harness: "pipeline::adjustment::center_growth::kani_laws::positive_native_center_floor_odd_spacing_is_minimal_for_every_smaller_amount",
-        assertions: &[
-            "floor-center-minimality-uses-the-exact-original-natural-gap",
-            "positive-floor-center-minimality-has-valid-inverse-geometry",
-            "floor-center-minimality-uses-the-exact-original-floor-candidate",
-            "finite-floor-center-spacing-bounds-every-smaller-physical-candidate",
-            "the-previous-floor-physical-spacing-cannot-fill-the-center-field",
-            "every-smaller-nonnegative-physical-spacing-leaves-the-floor-center-field-short",
-        ],
-        covers: &[
-            "zero-physical-spacing-is-strictly-short-in-the-floor-partition",
-            "interior-smaller-physical-spacing-is-strictly-short-in-the-floor-partition",
-            "immediately-previous-physical-spacing-is-strictly-short-in-the-floor-partition",
-        ],
-    },
+    floor_minimality(
+        "pipeline::adjustment::center_growth::kani_laws::positive_native_center_floor_even_spacing_is_minimal_for_every_smaller_amount",
+    ),
+    floor_minimality(
+        "pipeline::adjustment::center_growth::kani_laws::positive_native_center_floor_odd_spacing_is_minimal_for_every_smaller_amount",
+    ),
     LayoutLaw {
         harness: "pipeline::search::kani_laws::ordered_prefixes_price_every_start_before_the_terminal_cluster",
         assertions: &[
