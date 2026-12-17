@@ -1,0 +1,187 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Case ID	Applicable rules
+F.2/following-overhang-precedes-expansion	F F.1 F.2
+F.3/expansion-is-proportional-to-reading-length	F.3
+F.4/four-ruby-run-expands-only-eligible-base	F.4
+F.1/two-or-fewer-stay-with-base	F F.1 3.3.7
+quick-start/two-lines	3.1.10
+3.3.9/emphasis-horizontal-mixed-size	3.3.9
+3.3.9/emphasis-vertical-mixed-size	3.3.9
+3.3.4/ruby-above-horizontal-mixed-size	3.3.4 3.3.8
+3.3.4/ruby-right-vertical-mixed-size	3.3.4
+3.2.3/vertical-full-em-western-upright	3.2.3
+3.2.3/vertical-proportional-western-rotated	3.2.3
+3.2.3/vertical-two-digits-tate-chu-yoko	3.2.3
+3.2.5/tate-chu-yoko-solid-centered-group	3.2.5
+3.2.5/tate-chu-yoko-odd-margin	3.2.5
+3.2.5/tate-chu-yoko-half-em-punctuation-boundaries	3.2.5
+3.2.5/tate-chu-yoko-reverse-punctuation-boundaries-solid	3.2.5
+3.2.5/tate-chu-yoko-full-stop-and-comma-before-half-em	3.2.5
+3.2.5/tate-chu-yoko-full-stop-at-line-end-keeps-half-em	3.2.5
+3.2.5/tate-chu-yoko-retains-space-before-a-wrapped-bracket	3.2.5
+3.2.5/tate-chu-yoko-hiragana-katakana-neighbors-solid	3.2.5
+3.3.1/mono-ruby-preserves-per-base-associations	3.3.1 3.3.5
+3.3.5/horizontal-katatsuki-keeps-the-center	3.3.5
+3.3.5/vertical-katatsuki-aligns-the-head	3.3.5
+3.3.1/group-ruby-preserves-whole-word-association	3.3.1
+3.3.1/jukugo-ruby-splits-only-at-run-boundary	3.3.1 C.2#8
+3.3.1/mono-ruby-internal-boundary-expands	3.3.1
+3.3.1/jukugo-ruby-internal-boundary-does-not-expand	3.3.1
+3.1.3/vertical-digit-group-comma-withdraws-half-em	3.1.3
+3.1.3/vertical-decimal-middle-dot-withdraws-quarter-ems	3.1.3
+3.1.3/vertical-group-separator-keeps-the-neighbors-space	3.1.3
+3.1.3/vertical-decimal-point-at-line-end	3.1.3
+3.1.3/construct-middle-dots-are-solid-in-locale-union	3.1.3
+3.1.3/decimal-middle-dot-exception-is-vertical-only	3.1.3
+3.2.2/western-word-space-collapses-at-line-edges	3.2.2
+3.2.2/western-word-space-restores-supplied-interior-width	3.2.2
+3.4.1/warichu-two-balanced-sublines-horizontal	3.4.1 3.4.2
+3.4.1/warichu-two-balanced-sublines-vertical	3.4.1 3.4.2
+3.4.2/warichu-bracket-role-suppresses-its-own-space	3.4.2 3.1.2
+3.4.2/warichu-automatic-very-strict-horizontal	3.4.2 3.1.7 C.2#3 C.3
+3.4.2/warichu-automatic-strict-horizontal	3.4.2 3.1.7 C.2#3 C.3
+3.4.2/warichu-offered-very-strict-vertical	3.4.2 3.1.7 C.2#3 C.3
+3.4.2/warichu-offered-strict-vertical	3.4.2 3.1.7 C.2#3 C.3
+3.4.3/warichu-straddles-balanced-main-lines	3.4.3
+3.4.3/broken-warichu-ends-at-the-subline-body	3.4.3
+B.2-note-13/warichu-word-spaces-collapse-at-subline-edges	3.2.2 B.2#13 D.2#4
+3.7.2/furiwake-declared-sublines-horizontal	3.7.2
+3.7.2/furiwake-declared-sublines-vertical	3.7.2
+3.7.4/inline-formula-full-em-symbol-and-outer-quarter-ems	3.7.4
+3.7.4/display-formula-equality-quarter-em-operator-solid	3.7.4
+3.7.4/adjacent-math-symbol-and-operator-are-solid	3.7.4
+3.7.4/display-formula-prefers-break-before-equality	3.7.4
+3.7.4/display-formula-break-before-a-two-scalar-cluster	3.7.4
+B.2-note-9/ornamented-complex-run-aware-expansion	B.2#9 E.2#5 3.7.1
+E.2-note-6/simple-ruby-complex-run-aware-expansion	E.2#6 B.2#10
+B.2-note-11/jukugo-ruby-complex-run-aware-expansion	B.2#11 E.2#7
+E.2-note-12/tate-chu-yoko-run-aware-expansion	E.2#12
+B.2-note-1/opening-bracket-allows-ruby-overhang	B.2#1
+3.3.8/ruby-overhangs-an-inseparable-character	3.3.8
+3.3.8/ruby-overhang-into-space-stops-at-one-ruby-em	3.3.8
+3.3.8/any-overhang-stops-at-the-trimmed-bracket	3.3.8 B.2#7
+B.2-note-8/ideographic-space-allows-ruby-overhang	B.2#8
+B.2-note-8/paragraph-indent-permits-ruby-overhang	B.2#8 3.5.1 3.5.2
+B.2-note-8/paragraph-indent-can-prohibit-ruby-overhang	B.2#8
+B.2-note-7/any-ruby-overhang-includes-non-japanese-character	B.2#7
+B/table-one-japanese-western-quarter-em	B 3.2.6
+C/table-two-closing-bracket-common-to-all-levels	C C.3 3.1.7
+C.2-note-11/quantity-symbol-is-unbreakable	C.2#11
+D/line-end-full-stop-table-3-reduces	D.1 3.8.3 3.1.9 3.1.12 3.8.1 B.2#6 D
+3.8.3/terminator-reduction-stops-at-the-table-capacity	3.8.3 3.1.6 D.2#5
+D/line-end-full-stop-table-4-is-rigid	D.1 3.8.3
+3.8.2/hanging-closes-the-post-reduction-shortfall	3.8.2 D.1
+3.1.5/pattern-2-first-and-wrapped-opening-brackets	3.1.5 B.2#17 3.1.2 3.1.8
+3.3.6/group-ruby-flush-distributes-only-interior-space	3.3.6
+3.1.6/sentence-medial-role-opens-quarter-em-on-both-sides	3.1.6
+3.1.6/medial-mark-respects-the-opening-bracket-space	3.1.6
+3.1.6/closing-bracket-follows-a-terminator-without-a-gap	3.1.6
+3.9.2/unlisted-code-point-ideographic-override	3.9.2 3.9.1
+3.9.2/ambiguous-context-highest-class-override	3.9.2
+3.9.2/vertical-quote-keeps-its-only-listed-class	3.9.2
+3.9.2/grouped-numeral-by-role-without-role-is-western	3.9.2 C.2#12
+3.9.2/unit-symbol-role-observes-proportional-remark	3.9.2 C
+3.1.6/sentence-terminator-inserts-one-em	3.1.6 C.2#4
+3.1.6/sentence-terminator-space-is-withdrawn-at-wrap	3.1.6
+3.1.6/sentence-terminator-keeps-one-em-when-it-fits	3.1.6
+3.1.6/figure-75-position-12	3.1.6
+3.1.6/figure-75-position-13	3.1.6
+3.1.6/sentence-terminator-one-em-is-the-authors-ideographic-space	3.1.6
+3.1.6/sentence-terminator-one-em-is-not-carried-to-the-next-line-head	3.1.6
+3.3.6/long-group-ruby-jis-distributes-the-base	3.3.6
+3.3.6/long-group-ruby-flush-distributes-only-the-base-interior	3.3.6
+3.8.4/table-six-third-stage-relevels-the-residual	3.8.4 E
+3.6.2/specified-character-tab-is-direction-independent	3.6.1 3.6.2 3.6.3
+3.6.2/start-tab-follows-the-reduced-cursor	3.6.2 3.8.3
+3.6.3/exhausted-stop-continues-at-next-line-first-stop	3.6.3
+3.6.3/exhausted-tab-splits-an-emphasis-run	3.6.3
+3.6.3/zero-advance-prefix-still-precedes-an-exhausted-tab	3.6.3
+3.5.3/end-alignment-shifts-origin-without-changing-extent	3.5.3
+3.1.4/middle-dot-pair-reduces	3.1.4 B.2#3 D.2#1
+B.2-note-12/unit-symbol-before-middle-dot	B.2#12
+B.2-note-2/closing-bracket-at-line-end	B.2#2
+C.2-note-5/same-inseparable-pair-refuses-break	3.1.11 C.2#5
+C.2-note-5/two-upper-halves-are-not-a-listed-pair	3.1.11 C.2#5
+E.2-note-4/different-inseparable-pair-expands	C.2#5 E.2#4
+3.2.4/vertical-fixed-western-is-quasi-japanese	3.2.4
+3.5.4/widow-keeps-two-clusters-on-last-line	3.5.4
+3.7.3/jidori-fills-declared-cells	3.7.3
+3.7.3/jidori-last-advance-includes-the-following-space	3.7.3
+B.2-note-14/permitted-iteration-mark-reclassifies	B.2#14 C.2#1 E.2#1
+B.2-note-15/prolonged-mark-reclassifies-as-katakana	B.2#15 C.2#2 E.2#2
+B.2-note-16/small-kana-reclassifies-by-script	B.2#16 C.2#3 E.2#3
+C.2-note-6/ornamented-runs-govern-breaks	C.2#6
+C.2-note-7/ruby-runs-govern-breaks	C.2#7
+C.2-note-13/tate-chu-yoko-runs-govern-breaks	C.2#13
+C.2-note-9/grouped-numeral-percent-stays-together	C.2#9 E.2#8
+C.2-note-10/grouped-numeral-western-default	C.2#10 E.2#9
+E.2-note-10/western-postfix-general-expands	E.2#10
+E.2-note-10/quantity-symbol-postfix-is-rigid	E.2#10
+D.2-note-2/full-stop-middle-dot-reduction	B.2#5 D.2#2
+D.2-note-3/comma-middle-dot-reduction-stages	D.2#3
+B.2-note-5/jis-quarter-em-before-middle-dot	B.2#5 D.2#3
+D.2-note-3/table-4-reduces-the-following-quarter	B.2#5 D.2#3
+D.2-note-3/table-5-keeps-each-quarter-at-its-own-size	B.2#5 D.2#3
+D.2-note-2/table-4-retains-the-full-stop-half	B.2#5 D.2#2
+D.2-note-5/table-3-reduces-middle-dot-line-end	3.1.9 3.8.3 B.2#4 D.2#5
+3.1.9/final-middle-dot-no-intermediate-spacing	3.1.9 3.8.3 B.2#4 D.2#5
+3.1.9/final-middle-dot-retains-both-quarters	3.1.9 3.8.3 B.2#4 D.2#5
+B.2-note-4/jis-final-middle-dot	3.1.9 B.2#4 D.1
+B.2-note-4/table-4-final-middle-dot	3.1.9 B.2#4 D.1
+3.3.6/group-ruby-single-character-flush-start-aligned	3.3.6
+3.1.2/punctuation-between-ideographs/half-em-frame	3.1.2
+3.1.2/punctuation-between-ideographs/full-em-frame	3.1.2
+C.3/kinsoku-level-very-loose	C.3
+C.3/kinsoku-level-loose	C.3
+C.3/kinsoku-level-strict	C.3
+3.1.9/line-end-punctuation-half-em	3.1.9
+3.1.9/line-end-punctuation-solid	3.1.9
+3.1.9/solid-bracket-policy-keeps-full-stop-space	3.1.9 B.2#6
+3.1.9/line-end-full-stop-comma-preferred	3.1.9
+3.1.9/line-end-full-stop-comma-jis	3.1.9
+3.1.9/jis-comma-policy-keeps-bracket-space	3.1.9 B.2#2
+3.8.4/remainder-leading	3.8.4
+3.8.4/remainder-trailing	3.8.4
+C.3/profile-book	C.3
+C.3/profile-jis-reading	C.3
+C.3/profile-magazine	C.3
+C.3/profile-jlreq-beside-them	C.3
+E.1/quarter-em-expansion-expands-under-table-3	E
+E.1/quarter-em-expansion-is-withheld-under-table-5	E
+E.2-note-4/kunojiten-pair-is-one-kind-and-stays-solid	E.2#4
+E.2-note-4/kunojiten-pair-is-two-kinds-and-opens	E.2#4
+3.8.4/japanese-latin-expansion-ceiling/half-em	3.8.4
+3.8.4/japanese-latin-expansion-ceiling/third-em	3.8.4
+3.8.4/japanese-latin-expansion-ceiling/rigid	3.8.4
+C.2-note-10/grouped-numeral-before-western/breakable	C.2#10
+C.2-note-10/grouped-numeral-before-western/unbreakable	C.2#10
+3.8.2/adjustment-preference/least-adjustment	3.8.2
+3.8.2/adjustment-preference/even-texture	3.8.2
+E.2-note-11/two-western-characters/table-six-leaves-the-space-closed	E.2#11
+E.2-note-11/two-western-characters/fourth-order-opportunity-opens	E.2#11
+3.8.1/line-break-cost/a-loose-line-is-taken-over-an-overrun	3.8.1
+3.8.1/line-break-cost/no-looseness-buys-an-overrun	3.8.1
+3.8.1/line-break-cost/an-overrun-counts-in-full	3.8.1
+3.8.1/line-break-cost/unit-independence/a-thousand-units-to-the-em	3.8.1
+3.8.1/line-break-cost/unit-independence/sixty-four-thousand-units-to-the-em	3.8.1
+3.1.5/nothing-before-the-line-head/pattern-3-under-a-first-line-indent-below-half-an-em	3.1.5
+3.5.4/widow-is-never-bought-with-an-overrun	3.5.4
+3.8.3/nothing-before-the-line-head/opening-bracket-after-a-line-head-word-space	3.8.3 3.8.2 3.2.2 3.8.1
+3.8.3/nothing-before-the-line-head/middle-dot-after-a-line-head-one-em	3.8.3 3.8.2 3.1.6
+3.8.4/nothing-before-the-line-head/no-space-opens-after-a-line-head-one-em	3.8.4 3.1.6 3.8.1
+C.2-note-1/iteration-mark-before-a-question-mark/reclassify	C.2#1 C.3
+C.2-note-1/iteration-mark-before-a-question-mark/matrix	C.2#1 C.3
+C.2-note-2/prolonged-mark-after-a-prefixed-abbreviation/reclassify	C.2#2 C.3
+C.2-note-2/prolonged-mark-after-a-prefixed-abbreviation/matrix	C.2#2 C.3
+3.1.8/warichu-opening-bracket-ends-no-line-at-very-loose	3.1.8 C.3
+3.1.7/warichu-closing-bracket-begins-no-line-at-very-loose	3.1.7 C.3
+C.2-note-13/break-inside-a-tate-chu-yoko-run-is-refused	C.2#13
+C.2-note-13/break-inside-a-horizontal-tate-chu-yoko-run-is-refused	C.2#13
+3.7.4/break-beside-no-math-token-is-refused	3.7.4
+3.7.4/break-beside-no-math-token-is-refused-at-very-loose	3.7.4 C.3
+3.7.3/break-at-a-ruby-run-boundary-inside-a-jidori-is-refused	3.7.3 C.2#7
+3.1.2/full-em-frame-without-room-for-space-is-reported	3.1.2
+3.1.5/pattern-2-rounds-an-odd-half-em-up	3.1.5 B.2#17 3.1.2 3.1.8
+C.2-note-12/repeated-western-clusters-stay-together	C.2#12 C.3
