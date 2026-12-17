@@ -348,6 +348,36 @@ mod tests {
     use super::Suite;
 
     #[test]
+    fn unequal_word_spaces_still_lose_equal_amounts_up_to_either_floor() {
+        let root = crate::shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let schedule = suite.domains.measurements.clone();
+        let row = schedule
+            .lines()
+            .find(|line| line.starts_with("3.8.3\t"))
+            .expect("word spaces");
+        assert!(row.contains("western-spaces-take-equal-amounts-at-mixed-sizes"));
+        let (head, _) = row
+            .split_once("\t/lines/0/clusters/2/inline\t")
+            .expect("middle letter");
+        for index in 0..6 {
+            for wrong in ["17", "19", "/lines/0/inline_extent=64"] {
+                let readings = (0..6)
+                    .map(|n| if index == n { wrong } else { "18" })
+                    .collect::<Vec<_>>()
+                    .join("\t");
+                let changed = format!("{head}\t/lines/0/clusters/2/inline\t{readings}");
+                suite.domains.measurements = schedule.replace(row, &changed);
+                let (_, errors) = suite.examine();
+                assert!(
+                    errors.iter().any(|error| error.contains("3.8.3")),
+                    "missed changed word spacing at position {index} in {changed}, got {errors:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_neighbor_cannot_disagree_with_a_published_answer() {
         let root = crate::shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
