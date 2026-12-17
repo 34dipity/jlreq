@@ -165,6 +165,14 @@ impl Key {
 }
 
 #[test]
+fn the_same_value_from_another_table_is_not_an_independent_check() {
+    let mut pending = required();
+    let wrong = "table_en3.pdf\t1\tcl-01\tcl-01\tblank\t";
+    assert!(examine(&mut pending, 1, wrong).is_err(), "accepted {wrong}");
+    assert_eq!(pending.len(), 4_932);
+}
+
+#[test]
 fn equal_cell_counts_cannot_conceal_a_swapped_spacing_rule() {
     let mut pending = required();
     let wrong = "table_en2.pdf\t1\tcl-01\tcl-01\t1/4 af\t";
