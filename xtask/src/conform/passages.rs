@@ -61,10 +61,58 @@ pub(super) fn check(root: &Path) -> io::Result<Vec<String>> {
     Ok(compare(&index, &roles))
 }
 
+#[derive(Default)]
+struct Outline<'a> {
+    parents: Vec<(&'a str, usize, String)>,
+    numbers: BTreeMap<&'a str, usize>,
+}
+
+impl<'a> Outline<'a> {
+    fn context(&mut self, passage: &Passage<'a>) -> io::Result<(&'a str, String)> {
+        let [address, kind, _, first, last] = passage.key;
+        let end = last
+            .parse::<usize>()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        while self
+            .parents
+            .last()
+            .is_some_and(|(_, limit, _)| end > *limit)
+        {
+            self.parents.pop();
+        }
+        let (parent, rule) = if let Some((line, _, name)) = self.parents.last() {
+            (*line, name.clone())
+        } else {
+            ("-", self.top_level(address, kind)?)
+        };
+        if matches!(kind, "note" | "item" | "table") {
+            self.parents.push((first, end, rule.clone()));
+        }
+        Ok((parent, rule))
+    }
+
+    fn top_level(&mut self, address: &'a str, kind: &str) -> io::Result<String> {
+        if matches!(address, "B.2" | "C.2" | "D.2" | "E.2") && kind == "item" {
+            let number = self.numbers.entry(address).or_default();
+            *number = number
+                .checked_add(1)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "too many notes"))?;
+            return Ok(format!("{address}#{number}"));
+        }
+        Ok(match address {
+            "B.1" => "B",
+            "C.1" => "C",
+            "E.1" => "E",
+            _ if address.starts_with(['2', '4', 'A']) => "-",
+            _ => address,
+        }
+        .to_owned())
+    }
+}
+
 fn compare(index: &str, roles: &str) -> Vec<String> {
     let mut errors = Vec::new();
-    let mut parents = Vec::<(&str, usize, String)>::new();
-    let mut numbers = BTreeMap::<&str, usize>::new();
+    let mut outline = Outline::default();
     let mut readings = rows(roles);
     if readings.next() != Some(HEADER) {
         errors.push(format!("{ROLES} has an invalid header"));
@@ -74,43 +122,18 @@ fn compare(index: &str, roles: &str) -> Vec<String> {
             errors.push(format!("malformed passage {record}"));
             continue;
         };
-        let [address, kind, _, first, last] = passage.key;
-        let Ok(end) = last.parse::<usize>() else {
-            errors.push(format!("invalid passage end {record}"));
-            continue;
-        };
-        while parents.last().is_some_and(|(_, limit, _)| end > *limit) {
-            parents.pop();
-        }
-        let parent = parents.last().map_or("-", |(line, _, _)| *line);
-        let rule = if let Some((_, _, name)) = parents.last() {
-            name.clone()
-        } else if matches!(address, "B.2" | "C.2" | "D.2" | "E.2") && kind == "item" {
-            let number = numbers.entry(address).or_default();
-            let Some(next) = number.checked_add(1) else {
-                errors.push(format!("too many notes in {address}"));
+        let (parent, rule) = match outline.context(&passage) {
+            Ok(pair) => pair,
+            Err(reason) => {
+                errors.push(format!("{reason} in {record}"));
                 continue;
-            };
-            *number = next;
-            format!("{address}#{next}")
-        } else {
-            match address {
-                "B.1" => "B",
-                "C.1" => "C",
-                "E.1" => "E",
-                _ if address.starts_with(['2', '4', 'A']) => "-",
-                _ => address,
-            }
-            .to_owned()
+            },
         };
         if !readings
             .next()
             .is_some_and(|reading| passage.matches(reading, parent, &rule))
         {
             errors.push(format!("unclassified passage {}", passage.label()));
-        }
-        if matches!(kind, "note" | "item" | "table") {
-            parents.push((first, end, rule));
         }
     }
     if let Some(extra) = readings.next() {
