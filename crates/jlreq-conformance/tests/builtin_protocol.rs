@@ -3122,6 +3122,53 @@ fn measured_formulas(count: usize, end: usize) -> Value {
     Value::Array(vec![json!({"kind":"formula","range":[0,end]}); count])
 }
 
+fn paragraph_response(label: &str, text: &Value) -> io::Result<Value> {
+    let [legacy, document] = paragraph_inputs(text)?;
+    let input = format!("{legacy}\n{document}\n");
+    let output = document_exchange(label, input.as_bytes())?;
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    assert!(output.stderr.is_empty());
+    let source = utf8(&output.stdout);
+    let mut rows = source.lines();
+    let paragraph = parse_json(rows.next().expect("legacy reply"))?;
+    let continuous = parse_json(rows.next().expect("document reply"))?;
+    assert!(rows.next().is_none());
+    let response = &paragraph["response"];
+    assert_eq!(continuous["response"], migrated_response(response));
+    Ok(response.clone())
+}
+
+#[test]
+fn wire_document_keeps_formula_spacing_inside_warichu() -> io::Result<()> {
+    let note = json!({"kind":"warichu","range":[0,3]});
+    for (start, step) in [(0, 10), (1, 8)] {
+        let formula = json!({"kind":"formula","range":[start,3]});
+        for constructs in [json!([note, formula]), json!([formula, note])] {
+            let text = json!({
+                "source":"x=+", "size":{"inline":8,"block":8}, "frame":"proportional",
+                "clusters":[
+                    {"range":[0,1],"advance":8},
+                    {"range":[1,2],"advance":8},
+                    {"range":[2,3],"advance":8}
+                ],
+                "constructs":constructs,"alignment":"start",
+                "breaks":[{"offset":2,"kind":"allowed"}]
+            });
+            let answer = paragraph_response("warichu-formula", &text)?;
+            let line = &answer["lines"][0];
+            assert_eq!(line["range"], json!([0, 3]));
+            assert_eq!(line["inline_extent"], step + 8);
+            let members = &line["clusters"];
+            assert_eq!(members[0]["advance"], step);
+            assert_eq!(members[1]["inline"], step);
+            assert_eq!(members[1]["block"], -4);
+            assert_eq!(members[2]["inline"], 0);
+            assert_eq!(members[2]["block"], 4);
+        }
+    }
+    Ok(())
+}
+
 /// Extending the symbol by one unit makes the operator break preferable despite its charge.
 #[test]
 fn wire_document_charges_each_display_formula_break_once() {

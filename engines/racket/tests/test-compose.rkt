@@ -491,6 +491,20 @@
                   ((21 24) 0 1000 ((7 0 1000))))
                 "no space opens after a line-head one em: the 900 the line lacks goes to the two boundaries between its ideographs, and the line stays tentsuki")
 
+  (for ([start : Natural (in-list '(0 1))] [step : Natural (in-list '(10 8))])
+    (define text
+      (request "x=+"
+               (list (cluster* 0 1 8) (cluster* 1 2 8) (cluster* 2 3 8))
+               32
+               #:em 8
+               #:alignment "start"
+               #:breaks (list (break* 2 "allowed"))
+               #:constructs (list (hasheq 'kind "warichu" 'range '(0 3))
+                                  (hasheq 'kind "formula" 'range (list start 3)))))
+    (check-equal? (layout-of (hash-set text 'frame "proportional"))
+                  `(((0 3) 0 ,(+ step 8) ((0 0 ,step) (1 ,step 8) (2 0 8))))
+                  "a display formula keeps its quarter em beside the symbol on a warichu subline"))
+
   (define (independent-formula [source : String]) : JsonObject
     (request source
              (list (cluster* 0 1 1000) (cluster* 1 2 1000) (cluster* 2 3 1000))
