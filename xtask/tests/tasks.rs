@@ -466,6 +466,10 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ("deny", "cargo run --quiet -p xtask -- deny"),
     ("conform", "cargo run --quiet -p xtask -- conform --check"),
     (
+        "conform-expansion",
+        "cargo nextest run --release --no-tests=fail -p jlreq-core --test expansion_stages -- --ignored --exact all_expansion_stages",
+    ),
+    (
         "conform-marks",
         "cargo nextest run --release --no-tests=fail -p jlreq-core --test annotation_geometry -- --ignored --exact all_annotation_cells",
     ),
