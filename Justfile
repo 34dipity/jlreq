@@ -405,6 +405,7 @@ conform:
 # Compare each document fixture across all six pairs of built engines.
 conform-documents:
     JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo test --quiet -p jlreq-conformance --test builtin_protocol wire_document_
+    JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo test --quiet --release -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections
 
 # Hold every Japanese term this repository writes to the specification's own spelling of it,
 # every coinage to a declaration naming what it stands for, and the construct vocabulary to

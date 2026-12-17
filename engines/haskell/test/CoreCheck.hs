@@ -14,7 +14,7 @@ import Arithmetic
 import Constructs (tabGap)
 import Core (layout)
 import Model
-import Normalize (atomClass, normalize)
+import Normalize (atomClass, normalize, specialSearchWork)
 
 constructPriorityChecks :: IO ()
 constructPriorityChecks = do
@@ -164,8 +164,28 @@ postfixChecks = do
       Right (Layout (line:_) _) -> check ("Postfix break for " ++ show (prefix,role)) (lineRange line == Range 0 firstEnd)
       other -> fail ("Unexpected narrow layout " ++ show other)
 
+-- | The work counter visits forbidden starts but can stop only at a reachable slot.
+regularWorkChecks :: IO ()
+regularWorkChecks = do
+  let shape = ShapedText "日日日日日日" (Size 8 8) FullEm
+        [Cluster (Range (n-3) n) 8 Nothing Nothing TextRole | n <- [3,6..18]]
+      charge extent forced ends =
+        let kind n = if n == forced then Mandatory else Allowed
+            breaks = [Break n (kind n) | n <- [3,6..15]]
+            req = Request shape extent breaks [] [] 0 Start Nothing HorizontalTb (Style "jlreq-2020" Map.empty)
+            atoms = normalize req
+        in specialSearchWork req atoms ends
+      allEnds = [0,3..18]
+  check "A fitting partition charges every raw slot." (charge 48 0 allEnds == 21)
+  check "A forbidden end still costs an inspection at each later end." (charge 48 0 [0,3,6,12,15,18] == 18)
+  check "A mandatory end resets the raw interval and preserves prior work." (charge 48 9 allEnds == 12)
+  check "An equal floor keeps the earlier predecessor in the search." (charge 8 0 allEnds == 15)
+  check "Earlier overruns lift the stopping threshold." (charge 1 0 allEnds == 21)
+  check "A forbidden slot cannot stop a scan." (charge 8 0 [0,3,6,12,15,18] == 15)
+
 coreChecks :: IO ()
 coreChecks = do
+  regularWorkChecks
   groupedSignChecks
   lineHeadExpansionChecks
   postfixChecks

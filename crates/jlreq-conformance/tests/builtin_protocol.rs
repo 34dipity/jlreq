@@ -3267,6 +3267,32 @@ fn wire_document_refuses_only_work_above_the_paragraph_budget_and_continues() {
     assert!(validated.status.success(), "{}", utf8(&validated.stderr));
 }
 
+/// No minimum width exceeds the line extent, so every raw start is inspected.
+/// The 4,000 admitted ends require 8,002,000 inspections and exhaust the paragraph budget.
+#[test]
+#[ignore = "the dense search runs in release mode with the document engines"]
+fn wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections() {
+    let block = wrap_paragraph(4000);
+    let [_, mut document] = paragraph_inputs(&block["text"]).expect("dense paragraph");
+    document["request"]["line_extent"] = json!(32000);
+    let following = empty_request(b"after");
+    let input = format!("{document}\n{}", utf8(&following));
+    let output = document_exchange("dense-search", input.as_bytes()).expect("paragraph search");
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    assert!(output.stderr.is_empty());
+    let source = utf8(&output.stdout);
+    let mut replies = source.lines().map(|s| parse_json(s).expect("response"));
+    let refusal =
+        json!({"refusal":{"block_id":"p","code":"compose.transition-limit","range":[0,12000]}});
+    assert_eq!(
+        replies.next(),
+        Some(document_message("p", "response", &refusal))
+    );
+    assert_eq!(replies.next().expect("following request")["id"], "after");
+    assert!(replies.next().is_none());
+    assert!(source.ends_with('\n'));
+}
+
 /// The first search costs 4,000,000 or 4,000,001 units.
 #[test]
 fn wire_document_charges_the_widow_retry_to_the_same_paragraph() {
