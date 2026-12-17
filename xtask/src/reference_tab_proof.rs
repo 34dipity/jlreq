@@ -6864,6 +6864,11 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    #[test]
+    fn illustration_controls_preserve_the_parallel_column() -> std::io::Result<()> {
+        crate::reader_proof::check_targets("engines/racket/protocol.rkt", &racket_object_changes())
+    }
+
     fn racket_object_changes() -> [(&'static str, &'static str); 15] {
         [
             (
