@@ -393,6 +393,166 @@ private theorem rank_parent (price : EdgePrice) (mandatory : List Nat) (table : 
   simp only [lineOpen,Bool.and_eq_true,decide_eq_true_eq] at legal
   exact ⟨legal.1,List.mem_map.mpr ⟨entry,mem,rfl⟩⟩
 
+/-- Every stored rank bounds all exact rivals, even if either component has reached the ceiling.
+Below both ceilings, a legal arrangement also attains the stored rank. -/
+private def OptimalEntry (price : EdgePrice) (keys mandatory : List Nat) (e : LineEntry) : Prop :=
+  (e.2.1 < lineCeiling → e.2.2.1 < lineCeiling → Arrangement price keys mandatory e.1 e.2) ∧
+  ∀ other, Arrangement price keys mandatory e.1 other → Search.precedes other e.2 = false
+
+/-- A path to zero has no edges. -/
+private theorem optimal_origin (price : EdgePrice) (keys mandatory : List Nat) :
+    OptimalEntry price keys mandatory (0,0,0,0) := by
+  refine ⟨fun _ _ => .origin, ?_⟩
+  intro other path
+  change Arrangement price keys mandatory 0 other at path
+  cases path with
+  | origin => rfl
+  | step _ legal _ => simp [lineOpen] at legal
+
+/-- A stored rank comes from a legal offer and no legal offer beats it. -/
+private theorem selected_minimum (price : EdgePrice) (mandatory : List Nat) (table : List LineEntry)
+    (stop : Nat) (rank : LineRank) (selected : searchRank .spec price mandatory table stop = some rank) :
+    rank ∈ lineRanks .spec price mandatory table stop ∧
+      ∀ rival ∈ lineRanks .spec price mandatory table stop, Search.precedes rival rank = false := by
+  unfold searchRank rankWinner at selected
+  cases h : lineRanks .spec price mandatory table stop with
+  | nil => simp [h,bestRank] at selected
+  | cons a xs =>
+    simp [h,bestRank] at selected
+    rw [← selected]
+    obtain ⟨mem,least⟩ := Search.minimum a xs
+    refine ⟨mem, fun x hx => ?_⟩
+    simpa only [Bool.not_eq_true'] using List.all_eq_true.mp least x hx
+
+/-- The two charges of an uncapped offer determine the exact totals of its prefix. -/
+private theorem exact_offer (price : EdgePrice) (keys mandatory : List Nat) (table : List LineEntry)
+    (stop : Nat) (rank : LineRank) (key : stop ∈ keys)
+    (valid : ∀ e ∈ table, OptimalEntry price keys mandatory e)
+    (offer : rank ∈ lineRanks .spec price mandatory table stop)
+    (overrun : rank.1 < lineCeiling) (rest : rank.2.1 < lineCeiling) :
+    Arrangement price keys mandatory stop rank := by
+  obtain ⟨entry,ok,rfl⟩ := List.mem_map.mp offer
+  obtain ⟨mem,legal⟩ := List.mem_filter.mp ok
+  simp only [extendLine,lineSum] at overrun rest ⊢
+  have first : entry.2.1 + (price entry.1 stop).1 ≤ lineCeiling := by omega
+  have second : entry.2.2.1 + (price entry.1 stop).2 ≤ lineCeiling := by omega
+  rw [Nat.min_eq_left first,Nat.min_eq_left second]
+  exact .step key legal ((valid entry mem).1 (by omega) (by omega))
+
+/-- Extending the selected prefix cannot lose to an exact alternative through the same start. -/
+private theorem compare_extension (price : EdgePrice) (a b : Nat) (kept prior winner : LineRank)
+    (prefixBound : Search.precedes prior kept = false)
+    (choice : Search.precedes (extendLine .spec price b (a,kept)) winner = false) :
+    Search.precedes (prior.1 + (price a b).fst, prior.2.1 + (price a b).snd, a) winner = false := by
+  simp only [Search.precedes,decide_eq_false_iff_not] at prefixBound choice ⊢
+  simp only [extendLine,lineSum] at choice
+  omega
+
+/-- Each admissible earlier endpoint has a stored entry before the next visit. -/
+private theorem earlier_entry (price : EdgePrice) (keys mandatory : List Nat)
+    (table : List LineEntry) (stop : Nat) (later : List Nat)
+    (order : (0 :: keys).Pairwise (· < ·))
+    (shape : 0 :: keys = table.map Prod.fst ++ stop :: later)
+    (a : Nat) (prior : LineRank) (path : Arrangement price keys mandatory a prior)
+    (legal : lineOpen .spec mandatory a stop = true) : ∃ kept, (a,kept) ∈ table := by
+  have reached : a ∈ 0 :: keys := by
+    cases path with
+    | origin => simp
+    | step key _ _ => exact List.mem_cons_of_mem _ key
+  rw [shape] at reached order
+  rcases List.mem_append.mp reached with prev | rest
+  · obtain ⟨⟨i,rank⟩,mem,rfl⟩ := List.mem_map.mp prev
+    exact ⟨rank,mem⟩
+  simp only [lineOpen,Bool.and_eq_true,decide_eq_true_eq] at legal
+  rcases List.mem_cons.mp rest with eq | after
+  · omega
+  · have reverse := (List.pairwise_cons.mp (List.pairwise_append.mp order).2.1).1 _ after
+    omega
+
+/-- Each new winning offer dominates every path through every earlier legal start. -/
+private theorem optimal_visit (price : EdgePrice) (keys mandatory : List Nat)
+    (table : List LineEntry) (stop : Nat) (later : List Nat)
+    (order : (0 :: keys).Pairwise (· < ·))
+    (shape : 0 :: keys = table.map Prod.fst ++ stop :: later)
+    (valid : ∀ e ∈ table, OptimalEntry price keys mandatory e)
+    (rank : LineRank) (selected : searchRank .spec price mandatory table stop = some rank) :
+    OptimalEntry price keys mandatory (stop,rank) := by
+  obtain ⟨member,unbeaten⟩ := selected_minimum price mandatory table stop rank selected
+  have positive := (rank_parent price mandatory table stop rank selected).1
+  have key : stop ∈ keys := by
+    have present : stop ∈ 0 :: keys := by rw [shape]; simp
+    exact (List.mem_cons.mp present).resolve_left (by omega)
+  refine ⟨exact_offer price keys mandatory table stop rank key valid member, ?_⟩
+  intro other path
+  change Arrangement price keys mandatory stop other at path
+  cases path with
+  | origin => omega
+  | @step a _ prior _ legal prefixPath =>
+    obtain ⟨kept,mem⟩ := earlier_entry price keys mandatory table stop later order shape a prior prefixPath legal
+    have offer : extendLine .spec price stop (a,kept) ∈ lineRanks .spec price mandatory table stop :=
+      List.mem_map.mpr ⟨(a,kept),List.mem_filter.mpr ⟨mem,legal⟩,rfl⟩
+    exact compare_extension price a stop kept prior rank
+      ((valid (a,kept) mem).2 prior prefixPath) (unbeaten _ offer)
+
+/-- Advancing through the remaining keys preserves the bounds and attainable ranks. -/
+private theorem optimal_suffix (price : EdgePrice) (keys mandatory : List Nat)
+    (order : (0 :: keys).Pairwise (· < ·)) (present : mandatory ⊆ 0 :: keys)
+    (table : List LineEntry) (tail : List Nat)
+    (shape : 0 :: keys = table.map Prod.fst ++ tail) (nonempty : table ≠ [])
+    (valid : ∀ e ∈ table, OptimalEntry price keys mandatory e) :
+    ∀ e ∈ tail.foldl (visitLine .spec price mandatory) table, OptimalEntry price keys mandatory e := by
+  induction tail generalizing table with
+  | nil => exact valid
+  | cons stop later ih =>
+    have order' := shape ▸ order
+    have present' : mandatory ⊆ table.map Prod.fst ++ stop :: later := by rw [← shape]; exact present
+    obtain ⟨rank,chosen⟩ := next_reached price mandatory table stop later nonempty order' present'
+    rw [List.foldl_cons,visitLine,chosen]
+    apply ih (table ++ [(stop,rank)]) (by simpa using shape) (by simp)
+    intro e mem
+    rcases List.mem_append.mp mem with old | fresh
+    · exact valid e old
+    obtain rfl := List.mem_singleton.mp fresh
+    exact optimal_visit price keys mandatory table stop later order shape valid rank chosen
+
+/-- Below both ceilings the search attains a minimum over all legal arrangements.
+The comparison includes the start of the final line. -/
+theorem line_search_minimum (reader : SavedReader) (price : EdgePrice) (stop : Nat)
+    (forced permitted : Nat → Bool) (rank other : LineRank)
+    (selected : (stop,rank) ∈ lineTable reader price stop forced permitted)
+    (overrun : rank.1 < lineCeiling) (rest : rank.2.1 < lineCeiling)
+    (admitted : Arrangement price (lineKeys stop forced permitted)
+      (lineBarriers stop forced permitted) stop other) :
+    Arrangement price (lineKeys stop forced permitted) (lineBarriers stop forced permitted) stop rank ∧
+      Search.precedes other rank = false := by
+  have valid : ∀ e ∈ lineTable reader price stop forced permitted,
+      OptimalEntry price (lineKeys stop forced permitted) (lineBarriers stop forced permitted) e := by
+    have initial : ∀ e ∈ [(0,0,0,0)],
+        OptimalEntry price (lineKeys stop forced permitted) (lineBarriers stop forced permitted) e := by
+      intro e mem
+      obtain rfl := List.mem_singleton.mp mem
+      exact optimal_origin _ _ _
+    rw [(line_table reader price stop forced permitted).1,lineTable]
+    by_cases empty : stop = 0
+    · simpa only [empty,ite_true] using initial
+    have order := (line_keys stop (by omega) forced permitted).1
+    have present : lineBarriers stop forced permitted ⊆ 0 :: lineKeys stop forced permitted :=
+      fun _ h => List.mem_cons_of_mem _ (List.mem_filter.mp h).1
+    simp only [empty,ite_false]
+    exact optimal_suffix price _ _ order present _ _ rfl (by decide) initial
+  have best := valid (stop,rank) selected
+  exact ⟨best.1 overrun rest,best.2 other admitted⟩
+
+/-- Two unit charges beat a direct charge of three. -/
+private theorem line_search_minimum_witness :
+    Arrangement (fun i j => (0, if j - i = 2 then 3 else 1))
+      (lineKeys 2 (fun _ => false) (fun _ => true))
+      (lineBarriers 2 (fun _ => false) (fun _ => true)) 2 (0,2,1) ∧
+      Search.precedes (0,3,0) (0,2,1) = false :=
+  line_search_minimum .rust (fun i j => (0, if j - i = 2 then 3 else 1)) 2
+    (fun _ => false) (fun _ => true) (0,2,1) (0,3,0) (by decide) (by decide) (by decide)
+    (.step (a := 0) (prior := (0,0,0)) (by decide) (by decide) .origin)
+
 /-- Appending a node never invalidates the origin or any saved link. -/
 private theorem fold_links (price : EdgePrice) (mandatory : List Nat) (table : List LineEntry)
     (keys : List Nat) (safe : linkedLines table) :

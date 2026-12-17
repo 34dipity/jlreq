@@ -497,6 +497,7 @@ const fn pagination_bindings() -> &'static [(&'static str, &'static str)] {
         ("search_rank", "search_edge"),
         ("line_keys", "prepare_candidates"),
         ("line_table", "search"),
+        ("line_search_minimum", "search"),
         ("line_path", "backtrack"),
         ("replace_lines", "buy_off_a_widow"),
         ("line_passes", "buy_off_a_widow"),
@@ -9716,6 +9717,14 @@ def zeroPrice : EdgePrice := fun _ _ => (0,0)
 
 def linkedLines (table : List LineEntry) : Prop :=
   ∀ e ∈ table, e.1 = 0 ∨ (e.2.2.2 < e.1 ∧ e.2.2.2 ∈ table.map Prod.fst)
+
+inductive Arrangement (price : EdgePrice) (keys mandatory : List Nat) : Nat → LineRank → Prop where
+  | origin : Arrangement price keys mandatory 0 (0,0,0)
+  | step {a b : Nat} {prior : LineRank} :
+      b ∈ keys → lineOpen .spec mandatory a b = true →
+      Arrangement price keys mandatory a prior →
+      Arrangement price keys mandatory b
+        (prior.1 + (price a b).1,prior.2.1 + (price a b).2,a)
 
 def lineLink (table : List LineEntry) (stop : Nat) : Option Nat :=
   (table.find? (fun e => e.1 == stop)).map (·.2.2.2)
