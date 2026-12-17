@@ -272,7 +272,7 @@ fuzz-scheduled:
 # tables, test fixtures, xtask, and independent engines are covered by their own gates. The
 # transport regression deliberately kills its stalled synthetic engine, so LLVM may see that
 # one incomplete profile; `all` still rejects a run in which no valid profile can be merged.
-coverage:
+coverage: _nextest-leak-fixture
     cargo llvm-cov -p jlreq-core --all-features --ignore-filename-regex '(/src/generated/|/tests/)' --fail-under-lines 90 --fail-under-regions 85 --summary-only
     cargo llvm-cov -p jlreq --all-features --exclude-from-report jlreq-core --ignore-filename-regex '(/tests/)' --fail-under-lines 90 --fail-under-regions 85 --summary-only
     cargo llvm-cov -p jlreq-conformance --all-features --exclude-from-report jlreq-core --ignore-filename-regex '(/tests/)' --failure-mode all --fail-under-lines 90 --fail-under-regions 85 --summary-only
