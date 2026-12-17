@@ -2554,6 +2554,30 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "3.7.4",
+            0,
+            "the first priority is before the math symbols (cl-17)",
+            "the first priority is after the math symbols (cl-17)",
+        ),
+        (
+            "3.7.4",
+            0,
+            "and the next is before the math operators (cl-18)",
+            "and the next is after the math operators (cl-18)",
+        ),
+        (
+            "3.7.4",
+            1,
+            "まず等号類（cl-17）の前で2行に分割するとよい",
+            "まず等号類（cl-17）の後ろで2行に分割するとよい",
+        ),
+        (
+            "3.7.4",
+            1,
+            "演算記号（cl-18）の前で2行に分割するとよい",
+            "演算記号（cl-18）の後ろで2行に分割するとよい",
+        ),
+        (
             "3.6.1",
             0,
             "the same numbers of tab positions and tab types as the number of tab signs",
@@ -3979,6 +4003,31 @@ mod tests {
                     .iter()
                     .any(|line| line.contains(name)),
                 "accepted a different {field} for {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn formula_priority_requires_both_languages_and_the_actual_penalty() {
+        let (original, entries) = published();
+        let name = "Jlreq.Wire.display_priority";
+        for field in ["spec", "module", "model", "rust"] {
+            let mut changed = entries.clone();
+            let rule = changed
+                .iter_mut()
+                .find(|entry| entry.name == name)
+                .expect("formula priority");
+            match field {
+                "spec" => rule.spec = "3.7.2".to_owned(),
+                "module" => rule.module = "Jlreq.Wire.MathTokens".to_owned(),
+                "model" => rule.model = "Jlreq.Wire.mathToken".to_owned(),
+                _ => rule.rust = "line_badness".to_owned(),
+            }
+            assert!(
+                compare(&original, &changed)
+                    .iter()
+                    .any(|line| line.contains(name)),
+                "accepted a different {field}"
             );
         }
     }

@@ -7078,6 +7078,102 @@ mod tests {
         wire_rejects(LINE_PRICE_CHANGES);
     }
 
+    const DISPLAY_CHANGES: &[(&str, &[(&str, &str)])] = &[
+        (
+            "crates/jlreq-core/src/pipeline/special.rs",
+            &[
+                (
+                    "let is_independent_formula = boundary.checked_sub(1).is_some_and",
+                    "let is_independent_formula = Some(boundary).is_some_and",
+                ),
+                (
+                    "if range.start == 0\n                            && range.end == paragraph.text.source().len()",
+                    "if range.end == paragraph.text.source().len()",
+                ),
+                (
+                    "&& range.end == paragraph.text.source().len()",
+                    "&& range.end >= offset",
+                ),
+                (
+                    "&& range.start < offset\n                            && offset < range.end",
+                    "&& range.start <= offset\n                            && offset <= range.end",
+                ),
+                (
+                    "if !is_independent_formula {",
+                    "if is_independent_formula {",
+                ),
+                (
+                    ".get(boundary)\n        .and_then(|cluster| single_cluster_character(paragraph, cluster))",
+                    ".get(0)\n        .and_then(|cluster| single_cluster_character(paragraph, cluster))",
+                ),
+                (
+                    "if after.is_some_and(is_math_symbol) {",
+                    "if after.is_some_and(is_math_operator) {",
+                ),
+                (
+                    "} else if after.is_some_and(is_math_operator) {",
+                    "} else if after.is_some_and(is_math_symbol) {",
+                ),
+                (
+                    "        FORMULA_BEFORE_OTHER_CHARGE\n    }\n}",
+                    "        FORMULA_BEFORE_OPERATOR_CHARGE\n    }\n}",
+                ),
+                (
+                    "characters.next().is_none().then_some(character)",
+                    "Some(character)",
+                ),
+            ],
+        ),
+        (
+            "proofs/lean/Jlreq/Wire/DisplayFormula.lean",
+            &[
+                (
+                    "17 ∈ classNumbers rows key → 18 ∉ classNumbers rows key",
+                    "17 ∈ classNumbers rows key → 20 ∉ classNumbers rows key",
+                ),
+                (
+                    "if scalarListed rows width ideograph c 17 then some 17",
+                    "if scalarListed rows width ideograph c 17 then some 18",
+                ),
+                (
+                    "if scalarListed rows width ideograph c 18 then some 18",
+                    "if scalarListed rows width ideograph c 18 then none",
+                ),
+                (
+                    "| .ocaml => (ocamlSingle piece).bind",
+                    "| .ocaml => piece.head?.bind",
+                ),
+                (
+                    "| .haskell => selectedMathClass rows width piece",
+                    "| .haskell => selectedMathClass rows width (piece.take 1)",
+                ),
+                ("if piece.length == 1 then", "if piece.length > 0 then"),
+                (
+                    "(racketListings rows ideograph key).find? formulaClass",
+                    "(racketListings rows ideograph key).head?",
+                ),
+                ("ranges.contains (0,stop)", "ranges.contains (0,offset)"),
+                ("0 < offset ∧ offset < stop", "0 ≤ offset ∧ offset < stop"),
+                (
+                    "range.1 == 0 && range.2 == stop",
+                    "range.1 == 0 || range.2 == stop",
+                ),
+                ("| some 17 => 0", "| some 17 => 5184000000"),
+                ("| some 18 => 5184000000", "| some 18 => 10368000000"),
+                ("| _ => 10368000000", "| _ => 0"),
+                (
+                    "then tokenFee (followingClass reader rows width ideograph piece)",
+                    "then tokenFee none",
+                ),
+            ],
+        ),
+    ];
+
+    #[test]
+    fn display_costs_keep_the_whole_formula_and_the_class_after_the_break() {
+        wire_rejects(DISPLAY_CHANGES);
+    }
+
     #[test]
     fn failed_tables_are_ordered_by_line_start_anchor_and_registration() {
         wire_rejects(&[
