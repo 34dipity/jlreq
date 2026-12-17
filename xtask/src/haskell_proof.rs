@@ -5058,6 +5058,37 @@ mod tests {
             assert_eq!(extract("json").expect("restored decoder"), original);
         };
         verify(
+            "Normalize",
+            &[
+                (
+                    "ca `elem` [1,28] || cb `elem` [2,6,7,29] = False",
+                    "ca `elem` [1,28] || cb `elem` [2,6,7,29] = True",
+                ),
+                (
+                    "ca `elem` [17,18] || cb `elem` [17,18] = True",
+                    "ca `elem` [17,18] || cb `elem` [17,18] = False",
+                ),
+                (
+                    "  | ca `elem` [1,28] || cb `elem` [2,6,7,29] = False\n  | ca `elem` [17,18] || cb `elem` [17,18] = True",
+                    "  | ca `elem` [17,18] || cb `elem` [17,18] = True\n  | ca `elem` [1,28] || cb `elem` [2,6,7,29] = False",
+                ),
+                (
+                    "ca = atomClass a\n    cb = atomClass b",
+                    "ca = atomClass b\n    cb = atomClass b",
+                ),
+            ],
+        );
+        verify(
+            "Core",
+            &[
+                ("breakLegal st a b", "breakLegal st b a"),
+                (
+                    "find ((==candidateOffset c) . rangeEnd",
+                    "find ((==candidateOffset c) . rangeStart",
+                ),
+            ],
+        );
+        verify(
             "Core",
             &[
                 (

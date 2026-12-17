@@ -3137,6 +3137,46 @@ fn wire_document_applies_table_two_at_formula_endpoints() {
     }
 }
 
+#[test]
+fn wire_document_applies_common_prohibitions_before_math_token_breaks() {
+    for (source, offset, formula, permitted) in [
+        ("日=", 3, false, true),
+        ("＋日", 3, false, true),
+        ("=日", 1, true, true),
+        ("日+", 3, true, true),
+        ("「=", 3, true, false),
+        ("=」", 1, true, false),
+        ("＋。", 3, true, false),
+    ] {
+        let end = source.len();
+        let mut text = json!({
+            "source":source,"size":{"inline":8,"block":8},"frame":"full-em",
+            "clusters":[{"range":[0,offset],"advance":8},{"range":[offset,end],"advance":8}],
+            "breaks":[{"offset":offset,"kind":"allowed"}],"alignment":"start"
+        });
+        if formula {
+            text["constructs"] = measured_formulas(1, end);
+        }
+        let request = json!({
+            "writing_mode":"horizontal-tb","line_extent":8,"blocks":[measured_block("p",&text)]
+        });
+        let layout = document_body("math-cut", &request).expect("two measured clusters");
+        let first_end = if permitted { offset } else { end };
+        assert_eq!(
+            layout["lines"][0]["line"]["range"],
+            json!([0, first_end]),
+            "{source}"
+        );
+        if permitted {
+            assert_eq!(
+                layout["lines"][1]["line"]["range"],
+                json!([offset, end]),
+                "{source}"
+            );
+        }
+    }
+}
+
 fn search_budget_inputs(
     count: usize,
     formulas: usize,
