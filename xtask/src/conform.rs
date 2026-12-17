@@ -498,19 +498,17 @@ fn protocol_envelope_valid(
     location: &str,
     problems: &mut Vec<String>,
 ) -> bool {
-    let mut valid = true;
+    let prior = problems.len();
     for (field, _) in object {
         if !["protocol", "spec", "id", "rules", "request", "expected"].contains(&field.as_str()) {
             problems.push(format!(
                 "{location}: unknown protocol suite field `{field}`"
             ));
-            valid = false;
         }
     }
     for (field, expected) in [("protocol", PROTOCOL), ("spec", SPECIFICATION)] {
         if body.get(field).and_then(Json::as_text) != Some(expected) {
             problems.push(format!("{location}: `{field}` must be `{expected}`"));
-            valid = false;
         }
     }
     let id = body
@@ -519,7 +517,6 @@ fn protocol_envelope_valid(
         .filter(|id| !id.is_empty());
     if id.is_none() {
         problems.push(format!("{location}: `id` must be a non-empty string"));
-        valid = false;
     }
     let rules = body.get("rules").and_then(Json::as_array);
     if rules.is_none_or(|rules| {
@@ -531,7 +528,6 @@ fn protocol_envelope_valid(
         problems.push(format!(
             "{location}: a protocol suite case needs a non-empty rules array of strings"
         ));
-        valid = false;
     }
     for field in ["request", "expected"] {
         if body
@@ -540,10 +536,9 @@ fn protocol_envelope_valid(
             .is_none_or(<[_]>::is_empty)
         {
             problems.push(format!("{location}: `{field}` must be a non-empty object"));
-            valid = false;
         }
     }
-    valid
+    problems.len() == prior
 }
 
 /// Every `trims` array anywhere in a published case, checked wherever it stands.
@@ -3662,9 +3657,10 @@ mod tests {
     }
 
     fn published_case(id: &str) -> &'static str {
+        let key = format!(r#""id":"{id}""#);
         include_str!("../../crates/jlreq-conformance/suite.ndjson")
             .lines()
-            .find(|line| line.contains(&format!(r#""id":"{id}""#)))
+            .find(|line| line.contains(&key))
             .expect("published case")
     }
 
