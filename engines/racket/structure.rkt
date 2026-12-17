@@ -16,6 +16,7 @@
          jidori-separations
          rows-of
          row-block-offsets
+         row-margin
          balanced-split)
 
 
@@ -86,12 +87,18 @@
        (walk index (cdr rest) '() (cons (reverse row) out))]
       [else (walk (add1 index) rest (cons index row) out)])))
 
+(: row-margin (-> Integer Integer Boolean Integer))
+(define (row-margin depth total vertical?)
+  (define surplus (chk- depth total))
+  (define low (div-trunc surplus 2))
+  (if vertical? (chk- surplus low) low))
+
 (: row-block-offsets (-> (Listof Integer) Integer Integer Boolean (Listof Integer)))
 (define (row-block-offsets heights gap em vertical?)
   (define total
     (chk+ (for/fold ([sum 0]) ([one (in-list heights)]) (chk+ sum one))
           (chk* gap (max 0 (sub1 (length heights))))))
-  (define start (chk- (div-trunc em 2) (div-trunc total 2)))
+  (define start (row-margin em total vertical?))
   (let walk : (Listof Integer) ([rest : (Listof Integer) heights]
                                 [at : Integer start]
                                 [out : (Listof Integer) '()])

@@ -179,7 +179,8 @@ renderStructure req k atoms pressure = case k of
         rendered = map (row req) sublines
         heights = map (\(_,_,h) -> h) rendered
         offsets = scanl (+) 0 (map (+gap) heights)
-    in (concat (zipWith (\y (ps,_,_) -> map (movePlacement 0 y) ps) offsets rendered),maximum (0:[w | (_,w,_) <- rendered]),sum heights + toInteger (max 0 (length sublines-1))*gap,Nothing)
+        depth = sum heights + toInteger (max 0 (length sublines-1))*gap
+    in (concat (zipWith (\y (ps,_,_) -> map (movePlacement 0 y) ps) offsets rendered),maximum (0:[w | (_,w,_) <- rendered]),depth,Just (BlockCentering (map atomRange atoms) depth))
   Jidori _ cells -> let (ps,w,h) = jidoriAt req 0 [] cells atoms pressure in (ps,w,h,Nothing)
   _ -> let (ps,w,h) = row req atoms in (ps,w,h,Nothing)
   where
@@ -562,7 +563,8 @@ annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeig
     shiftBase p = movePlacement 0 (room+centering+noteCentering) p
       where
         noteCentering = case find ((placementRange p `elem`) . centeredMembers) noteCenters of
-          Just note -> centeredBlockOffset baseHeight (centeredDepth note)
+          Just note -> let low = centeredBlockOffset baseHeight (centeredDepth note)
+                       in if requestWritingMode req == VerticalRl then baseHeight - centeredDepth note - low else low
           Nothing -> 0
         tcy = find (\k -> case k of TateChuYoko r -> contains r (placementRange p); _ -> False) (requestConstructs req)
         centering = case tcy of

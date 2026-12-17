@@ -3375,8 +3375,8 @@
        [else
         (define total (block-room one))
         (define correction
-          (chk- (div-trunc (chk- block-extent total) 2)
-                (chk- (div-trunc em 2) (div-trunc total 2))))
+          (chk- (row-margin block-extent total vertical?)
+                (row-margin em total vertical?)))
         (define shift (if vertical? (- correction) correction))
         (for/list : (Listof placed) ([found : piece (in-list members)])
           (placed (piece-index found)

@@ -998,7 +998,11 @@ let stack_height (paragraph : Paragraph.t) (stack : stack) : int =
     See docs/adr/0030. *)
 let stack_offsets (paragraph : Paragraph.t) ~(extent : int) (stack : stack) : int array =
   let count = Array.length stack.stack_sublines in
-  let top = Num.i32_sub extent (stack_height paragraph stack) / 2 in
+  let surplus = Num.i32_sub extent (stack_height paragraph stack) in
+  let top = match paragraph.Paragraph.writing_mode with
+    | Horizontal_tb -> surplus / 2
+    | Vertical_rl -> Num.i32_sub surplus (surplus / 2)
+  in
   let out = Array.make (max count 1) top in
   let cursor = ref top in
   Array.iteri
