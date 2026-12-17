@@ -165,7 +165,16 @@ mod tests {
         }
     }
 
-    impl core::error::Error for FixtureError {}
+    impl core::error::Error for FixtureError {
+        fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+            match self {
+                Self::Input(error) => Some(error),
+                Self::Compose(error) => Some(error),
+                Self::Style(error) => Some(error),
+                Self::Missing(_) | Self::Difference(_) => None,
+            }
+        }
+    }
 
     impl From<crate::InputError> for FixtureError {
         fn from(error: crate::InputError) -> Self {
