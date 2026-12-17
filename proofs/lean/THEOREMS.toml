@@ -12093,6 +12093,126 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.width_floor"
+module = "Jlreq.Wire.SearchPruning"
+statement = "(advances : List Nat) (a b stop : Nat) (before : a ≤ b) : widthFloor (widthPrefix advances) b stop ≤ widthFloor (widthPrefix advances) a stop"
+type = "∀ (advances : List.{0} Nat) (a b stop : Nat) (before : @LE.le.{0} Nat instLENat a b), @LE.le.{0} Nat instLENat (Jlreq.Wire.widthFloor (Jlreq.Wire.widthPrefix advances) b stop) (Jlreq.Wire.widthFloor (Jlreq.Wire.widthPrefix advances) a stop)"
+model = "Jlreq.Wire.widthFloor"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.width_floor_witness"
+rust = "fast_minimum_width"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.floor_stop"
+module = "Jlreq.Wire.SearchPruning"
+statement = "(low available best : Nat) : Search.stop low available best = true ↔ best < floorCost low available"
+type = "∀ (low available best : Nat), Iff (@Eq.{1} Bool (Jlreq.Search.stop low available best) Bool.true) (@LT.lt.{0} Nat instLTNat best (Jlreq.Wire.floorCost low available))"
+model = "Jlreq.Wire.floorCost"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.floor_stop_witness"
+rust = "search_lower_bound_exceeds"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.floor_rank"
+module = "Jlreq.Wire.SearchPruning"
+statement = "(reader : SavedReader) (available earlier later actual previous : Nat) (ordered : earlier ≤ later) (valid : later ≤ actual) : floorCost earlier available ≤ lineSum reader previous (actual - available)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (available earlier later actual previous : Nat) (ordered : @LE.le.{0} Nat instLENat earlier later) (valid : @LE.le.{0} Nat instLENat later actual), @LE.le.{0} Nat instLENat (Jlreq.Wire.floorCost earlier available) (Jlreq.Wire.lineSum reader previous (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) actual available))"
+model = "Jlreq.Wire.floorCost"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.floor_rank_witness"
+rust = "search_bound_stops"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.prune_scan"
+module = "Jlreq.Wire.SearchPruning"
+statement = "(available : Nat) (kept : Option LineRank) (rows : List (Option (Nat × LineRank))) (safe : respectsFloor available rows) : pruneScan available kept rows = (fullWinner kept rows,visitsUntil available (winnerOverrun (fullWinner kept rows)) rows)"
+type = "∀ (available : Nat) (kept : Option.{0} Jlreq.Wire.LineRank) (rows : List.{0} (Option.{0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank))) (safe : Jlreq.Wire.respectsFloor available rows), @Eq.{1} (Prod.{0, 0} (Option.{0} Jlreq.Wire.LineRank) Nat) (Jlreq.Wire.pruneScan available kept rows) (@Prod.mk.{0, 0} (Option.{0} Jlreq.Wire.LineRank) Nat (Jlreq.Wire.fullWinner kept rows) (Jlreq.Wire.visitsUntil available (Jlreq.Wire.winnerOverrun (Jlreq.Wire.fullWinner kept rows)) rows))"
+model = "Jlreq.Wire.pruneScan"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.prune_scan_witness"
+rust = "search_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.regular_inspection"
+module = "Jlreq.Wire.SearchPruning"
+statement = "(reader : SavedReader) (advances : List Nat) (ordinal : Nat → Nat) (price : EdgePrice) (available stop : Nat) (mandatory : List Nat) (table : List LineEntry) (slots : List (Option LineEntry)) (ordered : (table.map Prod.fst).Pairwise (· < ·)) (partitioned : slots.filterMap id = (table.filter (fun entry => lineOpen .rust mandatory entry.1 stop)).reverse) (indexed : ∀ a b, a < b → ordinal a ≤ ordinal b) (valid : ∀ entry ∈ slots.filterMap id, floorCost (widthFloor (widthPrefix advances) (ordinal entry.1) (ordinal stop)) available ≤ (price entry.1 stop).1) : pruneScan available none (regularRows advances ordinal price stop slots) = (searchRank reader price mandatory table stop, visitsUntil available (winnerOverrun (searchRank reader price mandatory table stop)) (regularRows advances ordinal price stop slots))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (advances : List.{0} Nat) (ordinal : Nat → Nat) (price : Jlreq.Wire.EdgePrice) (available stop : Nat) (mandatory : List.{0} Nat) (table : List.{0} Jlreq.Wire.LineEntry) (slots : List.{0} (Option.{0} Jlreq.Wire.LineEntry)) (ordered : @List.Pairwise.{0} Nat (fun (x1 x2 : Nat) => @LT.lt.{0} Nat instLTNat x1 x2) (@List.map.{0, 0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank) Nat (@Prod.fst.{0, 0} Nat Jlreq.Wire.LineRank) table)) (partitioned : @Eq.{1} (List.{0} Jlreq.Wire.LineEntry) (@List.filterMap.{0, 0} (Option.{0} Jlreq.Wire.LineEntry) Jlreq.Wire.LineEntry (@id.{1} (Option.{0} Jlreq.Wire.LineEntry)) slots) (@List.reverse.{0} Jlreq.Wire.LineEntry (@List.filter.{0} Jlreq.Wire.LineEntry (fun (entry : Jlreq.Wire.LineEntry) => Jlreq.Wire.lineOpen Jlreq.Wire.SavedReader.rust mandatory (@Prod.fst.{0, 0} Nat Jlreq.Wire.LineRank entry) stop) table))) (indexed : ∀ (a b : Nat), @LT.lt.{0} Nat instLTNat a b → @LE.le.{0} Nat instLENat (ordinal a) (ordinal b)) (valid : ∀ (entry : Jlreq.Wire.LineEntry), @Membership.mem.{0, 0} Jlreq.Wire.LineEntry (List.{0} Jlreq.Wire.LineEntry) (@List.instMembership.{0} Jlreq.Wire.LineEntry) (@List.filterMap.{0, 0} (Option.{0} Jlreq.Wire.LineEntry) Jlreq.Wire.LineEntry (@id.{1} (Option.{0} Jlreq.Wire.LineEntry)) slots) entry → @LE.le.{0} Nat instLENat (Jlreq.Wire.floorCost (Jlreq.Wire.widthFloor (Jlreq.Wire.widthPrefix advances) (ordinal (@Prod.fst.{0, 0} Nat Jlreq.Wire.LineRank entry)) (ordinal stop)) available) (@Prod.fst.{0, 0} Nat Nat (price (@Prod.fst.{0, 0} Nat Jlreq.Wire.LineRank entry) stop))), @Eq.{1} (Prod.{0, 0} (Option.{0} Jlreq.Wire.LineRank) Nat) (Jlreq.Wire.pruneScan available (@Option.none.{0} Jlreq.Wire.LineRank) (Jlreq.Wire.regularRows advances ordinal price stop slots)) (@Prod.mk.{0, 0} (Option.{0} Jlreq.Wire.LineRank) Nat (Jlreq.Wire.searchRank reader price mandatory table stop) (Jlreq.Wire.visitsUntil available (Jlreq.Wire.winnerOverrun (Jlreq.Wire.searchRank reader price mandatory table stop)) (Jlreq.Wire.regularRows advances ordinal price stop slots)))"
+model = "Jlreq.Wire.regularRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.regular_inspection_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.inspection_bound"
+module = "Jlreq.Wire.SearchPruning"
+statement = "(available : Nat) (kept : Option LineRank) (rows : List (Option (Nat × LineRank))) : (pruneScan available kept rows).2 ≤ rows.length"
+type = "∀ (available : Nat) (kept : Option.{0} Jlreq.Wire.LineRank) (rows : List.{0} (Option.{0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank))), @LE.le.{0} Nat instLENat (@Prod.snd.{0, 0} (Option.{0} Jlreq.Wire.LineRank) Nat (Jlreq.Wire.pruneScan available kept rows)) (@List.length.{0} (Option.{0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank)) rows)"
+model = "Jlreq.Wire.pruneScan"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.inspection_bound_witness"
+rust = "search_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.fitting_partition"
+module = "Jlreq.Wire.SearchPruning"
+statement = "(available : Nat) (kept : Option LineRank) (rows : List (Option (Nat × LineRank))) (fits : ∀ low rank, some (low,rank) ∈ rows → low ≤ available) : (pruneScan available kept rows).2 = rows.length"
+type = "∀ (available : Nat) (kept : Option.{0} Jlreq.Wire.LineRank) (rows : List.{0} (Option.{0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank))) (fits : ∀ (low : Nat) (rank : Jlreq.Wire.LineRank), @Membership.mem.{0, 0} (Option.{0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank)) (List.{0} (Option.{0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank))) (@List.instMembership.{0} (Option.{0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank))) rows (@Option.some.{0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank) (@Prod.mk.{0, 0} Nat Jlreq.Wire.LineRank low rank)) → @LE.le.{0} Nat instLENat low available), @Eq.{1} Nat (@Prod.snd.{0, 0} (Option.{0} Jlreq.Wire.LineRank) Nat (Jlreq.Wire.pruneScan available kept rows)) (@List.length.{0} (Option.{0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank)) rows)"
+model = "Jlreq.Wire.pruneScan"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.fitting_partition_witness"
+rust = "search_bound_stops"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.dense_inspections"
+module = "Jlreq.Wire.SearchPruning"
+statement = "(ends : Nat) : 2 * denseInspections ends = ends * (ends + 1)"
+type = "∀ (ends : Nat), @Eq.{1} Nat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (Jlreq.Wire.denseInspections ends)) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) ends (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) ends (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))))"
+model = "Jlreq.Wire.denseInspections"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.dense_inspections_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.count_regular"
+module = "Jlreq.Wire.SearchPruning"
+statement = "(available : Nat) (kept : Option LineRank) (rows : List (Option (Nat × LineRank))) : countRegular available (kept.map Prod.fst) (workRows rows) = ((pruneScan available kept rows).1.map Prod.fst,(pruneScan available kept rows).2)"
+type = "∀ (available : Nat) (kept : Option.{0} Jlreq.Wire.LineRank) (rows : List.{0} (Option.{0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank))), @Eq.{1} (Prod.{0, 0} (Option.{0} Nat) Nat) (Jlreq.Wire.countRegular available (@Option.map.{0, 0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) Nat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat)) kept) (Jlreq.Wire.workRows rows)) (@Prod.mk.{0, 0} (Option.{0} Nat) Nat (@Option.map.{0, 0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) Nat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.fst.{0, 0} (Option.{0} Jlreq.Wire.LineRank) Nat (Jlreq.Wire.pruneScan available kept rows))) (@Prod.snd.{0, 0} (Option.{0} Jlreq.Wire.LineRank) Nat (Jlreq.Wire.pruneScan available kept rows)))"
+model = "Jlreq.Wire.countRegular"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.count_regular_witness"
+rust = "search_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.retry_inspections"
+module = "Jlreq.Wire.SearchPruning"
+statement = "(available : Nat) (first second : List (Option (Nat × LineRank))) (same : workRows first = workRows second) : (pruneScan available none first).2 = (pruneScan available none second).2"
+type = "∀ (available : Nat) (first second : List.{0} (Option.{0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank))) (same : @Eq.{1} (List.{0} (Option.{0} (Prod.{0, 0} Nat Nat))) (Jlreq.Wire.workRows first) (Jlreq.Wire.workRows second)), @Eq.{1} Nat (@Prod.snd.{0, 0} (Option.{0} Jlreq.Wire.LineRank) Nat (Jlreq.Wire.pruneScan available (@Option.none.{0} Jlreq.Wire.LineRank) first)) (@Prod.snd.{0, 0} (Option.{0} Jlreq.Wire.LineRank) Nat (Jlreq.Wire.pruneScan available (@Option.none.{0} Jlreq.Wire.LineRank) second))"
+model = "Jlreq.Wire.workRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.retry_inspections_witness"
+rust = "buy_off_a_widow"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

@@ -81,6 +81,8 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
     let composer = required(tree, COMPOSER)?;
     primitives(composer, LINE_SEARCH)?;
     primitives(composer, SEARCH_CHARGES)?;
+    primitives(composer, WIDTH_PREFIX)?;
+    primitives(required(tree, SEARCH)?, WIDTH_FLOOR)?;
     primitives(composer, WIDOW)?;
     primitives(required(tree, TRACE)?, ORDER)?;
     primitives(required(tree, COST)?, OVERRUN)?;
@@ -88,6 +90,101 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, "crates/jlreq-core/src/arith.rs")?, ADD_COST)?;
     primitives(required(tree, SEARCH)?, &CANDIDATES.replace("COMPARE", "<"))
 }
+
+const WIDTH_FLOOR: &str = r"
+pub(super) fn fast_minimum_width(prepared: &PreparedParagraph, start: usize, end: usize) -> i64 {
+    let Some(last) = end.checked_sub(1) else {
+        return 0;
+    };
+    if start >= last {
+        return 0;
+    }
+    range_sum(&prepared.minimum_prefix, start, last)
+}
+
+pub(super) fn range_sum(prefix: &[i64], start: usize, end: usize) -> i64 {
+    let end = prefix.get(end).copied().unwrap_or(i64::MAX);
+    let start = prefix.get(start).copied().unwrap_or(0);
+    clamped_wide_difference(end, start)
+}
+";
+
+const WIDTH_PREFIX: &str = r"
+impl Composer {
+    fn prepare_measurement_indexes(&mut self, paragraph: &Paragraph, style: &Style) {
+        let cluster_count = paragraph.text.clusters().len();
+        for prefix in [
+            &mut self.prepared.natural_prefix,
+            &mut self.prepared.minimum_prefix,
+            &mut self.prepared.reduction_prefix,
+        ] {
+            if let Some(count) = cluster_count.checked_add(1) {
+                prefix.reserve(count);
+            }
+            prefix.push(0);
+        }
+        self.prepared.line_end_reduction.reserve(cluster_count);
+        self.prepared.line_head_reduction.reserve(cluster_count);
+
+        for ordinal in 0..cluster_count {
+            let natural = i64::from(effective_cluster_advance(paragraph, style, ordinal));
+            let previous_natural = self.prepared.natural_prefix.last().copied().unwrap_or(0);
+            self.prepared
+                .natural_prefix
+                .push(clamped_wide_sum(previous_natural, natural));
+
+            let minimum = if sets_nothing_at_a_line_head(paragraph, style, ordinal) {
+                0
+            } else {
+                i64::from(cluster_own_advance(paragraph, ordinal))
+            };
+            let previous_minimum = self.prepared.minimum_prefix.last().copied().unwrap_or(0);
+            self.prepared
+                .minimum_prefix
+                .push(clamped_wide_sum(previous_minimum, minimum));
+
+            self.line_scratch.reduction_sites.clear();
+            if ordinal < paragraph.text.clusters().windows(2).len() {
+                append_word_space_reduction_site(
+                    paragraph,
+                    ordinal,
+                    0,
+                    &mut self.line_scratch.reduction_sites,
+                );
+                append_table_reduction_sites(
+                    ParagraphInput { paragraph, style },
+                    ordinal,
+                    0,
+                    &mut self.line_scratch.reduction_sites,
+                );
+            }
+            let capacity = self.line_scratch.reduction_capacity();
+            let previous_capacity = self.prepared.reduction_prefix.last().copied().unwrap_or(0);
+            self.prepared
+                .reduction_prefix
+                .push(clamped_wide_sum(previous_capacity, capacity));
+            self.prepared.line_head_reduction.push(
+                if sets_nothing_at_a_line_head(paragraph, style, ordinal) {
+                    capacity
+                } else {
+                    0
+                },
+            );
+
+            self.line_scratch.reduction_sites.clear();
+            append_line_end_reduction_site(
+                ParagraphInput { paragraph, style },
+                ordinal,
+                0,
+                &mut self.line_scratch.reduction_sites,
+            );
+            self.prepared
+                .line_end_reduction
+                .push(self.line_scratch.reduction_capacity());
+        }
+    }
+}
+";
 
 const SEARCH_CHARGES: &str = r"
 impl Composer {

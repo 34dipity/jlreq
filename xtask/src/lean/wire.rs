@@ -38,6 +38,7 @@ const TABLE_FAILURE: &str = "proofs/lean/Jlreq/Wire/TableFailure.lean";
 const LINE_ADDRESSES: &str = "proofs/lean/Jlreq/Wire/LineAddresses.lean";
 const SEARCH_WORK: &str = "proofs/lean/Jlreq/Wire/SearchWork.lean";
 const SEARCH_REFUSAL: &str = "proofs/lean/Jlreq/Wire/SearchRefusal.lean";
+const SEARCH_PRUNING: &str = "proofs/lean/Jlreq/Wire/SearchPruning.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -179,6 +180,21 @@ const fn note_bindings() -> &'static [(&'static str, &'static str)] {
         ("registration_calls", "run_stream"),
         ("registration_run", "run_stream"),
         ("registration_pairs", "run_stream"),
+    ]
+}
+
+const fn search_pruning_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("width_floor", "fast_minimum_width"),
+        ("floor_stop", "search_lower_bound_exceeds"),
+        ("floor_rank", "search_bound_stops"),
+        ("prune_scan", "search_edge"),
+        ("regular_inspection", "search"),
+        ("inspection_bound", "search_edge"),
+        ("fitting_partition", "search_bound_stops"),
+        ("dense_inspections", "search"),
+        ("count_regular", "search_edge"),
+        ("retry_inspections", "buy_off_a_widow"),
     ]
 }
 
@@ -929,6 +945,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(attachment_bindings())
         .chain(layout_bindings())
         .chain(note_bindings())
+        .chain(search_pruning_bindings())
         .chain(search_refusal_bindings())
         .chain(search_work_bindings())
         .chain(line_addresses_bindings())
@@ -11247,6 +11264,79 @@ fn search_refusal(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, SEARCH_REFUSAL, "Wire")?.check(SEARCH_REFUSAL_CHECKS)
 }
 
+const SEARCH_PRUNING_CHECKS: &str = r"def widthFloor (prefixAt : Nat → Nat) (startPos endPos : Nat) : Nat :=
+  if startPos < endPos - 1 then prefixAt (endPos - 1) - prefixAt startPos else 0
+
+def widthPrefix (advances : List Nat) (upto : Nat) : Nat :=
+  min (advances.take upto).sum 9223372036854775807
+
+def floorCost (low available : Nat) : Nat := min (low - available) lineCeiling
+
+def pickLine (kept : Option LineRank) (rank : LineRank) : LineRank :=
+  match kept with
+  | none => rank
+  | some prior => if Search.precedes rank prior then rank else prior
+
+def pruneScan (available : Nat) (kept : Option LineRank) :
+    List (Option (Nat × LineRank)) → Option LineRank × Nat
+  | [] => (kept,0)
+  | none :: rest =>
+    let result := pruneScan available kept rest
+    (result.1,1 + result.2)
+  | some (low,rank) :: rest =>
+    let next := pickLine kept rank
+    if Search.stop low available next.1 then (some next,1)
+    else
+      let result := pruneScan available (some next) rest
+      (result.1,1 + result.2)
+
+def fullWinner (kept : Option LineRank) (rows : List (Option (Nat × LineRank))) : Option LineRank :=
+  bestRank (kept.toList ++ rows.filterMap (fun row => row.map Prod.snd))
+
+def visitsUntil (available best : Nat) : List (Option (Nat × LineRank)) → Nat
+  | [] => 0
+  | none :: rest => 1 + visitsUntil available best rest
+  | some (low,_) :: rest =>
+    if best < floorCost low available then 1 else 1 + visitsUntil available best rest
+
+def respectsFloor (available : Nat) : List (Option (Nat × LineRank)) → Prop
+  | [] => True
+  | none :: rest => respectsFloor available rest
+  | some (low,_) :: rest =>
+    (∀ later rank, some (later,rank) ∈ rest → floorCost low available ≤ rank.1) ∧
+    respectsFloor available rest
+
+def winnerOverrun (winner : Option LineRank) : Nat :=
+  (winner.map Prod.fst).getD lineCeiling
+
+def regularRows (advances : List Nat) (ordinal : Nat → Nat) (price : EdgePrice) (stop : Nat)
+    (slots : List (Option LineEntry)) : List (Option (Nat × LineRank)) :=
+  slots.map fun slot => slot.map fun entry =>
+    (widthFloor (widthPrefix advances) (ordinal entry.1) (ordinal stop),extendLine .rust price stop entry)
+
+def denseInspections (ends : Nat) : Nat :=
+  ((List.range ends).map Nat.succ).sum
+
+def workRows (rows : List (Option (Nat × LineRank))) : List (Option (Nat × Nat)) :=
+  rows.map fun row => row.map fun value => (value.1,value.2.1)
+
+def countRegular (available : Nat) (kept : Option Nat) :
+    List (Option (Nat × Nat)) → Option Nat × Nat
+  | [] => (kept,0)
+  | none :: rest =>
+    let result := countRegular available kept rest
+    (result.1,1 + result.2)
+  | some (low,cost) :: rest =>
+    let best := min (kept.getD cost) cost
+    if best < floorCost low available then (some best,1)
+    else
+      let result := countRegular available (some best) rest
+      (result.1,1 + result.2)";
+
+fn search_pruning(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, SEARCH_PRUNING, "Wire")?.check(SEARCH_PRUNING_CHECKS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -11301,7 +11391,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     table_failure(tree)?;
     line_addresses(tree)?;
     search_work(tree)?;
-    search_refusal(tree)
+    search_refusal(tree)?;
+    search_pruning(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
