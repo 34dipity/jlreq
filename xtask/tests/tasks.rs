@@ -343,6 +343,25 @@ fn reader_recipes_run_each_ignored_proof_once() -> Result<(), TestError> {
 }
 
 #[test]
+fn coverage_measures_the_reader_proofs_together_with_the_regular_tests() -> Result<(), TestError> {
+    let recipes = recipes(&read("Justfile")?);
+    let coverage = recipes
+        .get("coverage")
+        .ok_or_else(|| "missing coverage".to_owned())?;
+    let steps = [
+        "cargo llvm-cov clean --workspace",
+        "cargo llvm-cov --locked -p xtask --no-report",
+        "cargo llvm-cov --locked -p xtask --lib --no-report -- --ignored --test-threads=1 --nocapture lean::tests:: haskell_proof::tests:: reference_tab_proof::tests::",
+        "cargo llvm-cov report -p xtask --ignore-filename-regex '(/tests/)' --fail-under-lines 82 --fail-under-regions 83 --summary-only",
+    ];
+    ensure!(
+        coverage.body.windows(steps.len()).any(|run| run == steps),
+        "measure the regular tests and all native reader proofs in one fresh xtask profile"
+    );
+    Ok(())
+}
+
+#[test]
 fn release_acceptance_runs_the_full_local_checks() -> Result<(), TestError> {
     let recipes = recipes(&read("Justfile")?);
     let full = recipes
