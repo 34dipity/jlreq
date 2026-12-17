@@ -3721,6 +3721,20 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let admits key = Local (key,[scalar]) in
       verify "is_math_token" (Closure ([scalar],binary "||" (admits "is_math_symbol") (admits "is_math_operator")))
 
+    (** Find the first cluster that starts at or after the byte offset, or return the count. *)
+    let cluster_ordinal info verify =
+      let paragraph = Name "paragraph" and offset = Name "offset" and index = Name "index" in
+      let clusters = Name "clusters" and count = Name "count" in
+      let text = Project (type_path info "t","text",paragraph) in
+      let source = Project (model_path "shaped_text","clusters",text) in
+      let current = Standard (["Array";"get"],[clusters;index]) in
+      let first = Project (model_path "cluster","first",current) in
+      let step = Local ("search",[plus index (Number 1)]) in
+      let body = choose (binary ">=" index count) count (choose (binary ">=" first offset) index step) in
+      let loop = Recursion ("search",[index],body,Local ("search",[Number 0])) in
+      let setup = ["clusters",source;"count",Standard (["Array";"length"],[clusters])] in
+      verify "cluster_index_at_or_after" (Closure ([paragraph;offset],note_lets setup loop))
+
     (** Both neighbors can license a formula split, but only for a single scalar. *)
     let formula_checks verify =
       let text = Name "text" and cluster = Name "cluster" and value = Name "scalar" in
@@ -3854,6 +3868,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       break_checks info verify;
       line_tabs verify;
       tab_supply info verify;
+      cluster_ordinal info verify;
       formula_checks verify;
       refusal_shapes verify;
       refusal_minimum info verify;
@@ -4241,6 +4256,44 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
            | _ -> refuse "reader block exception differs")
       | _ -> refuse "reader block validation differs"
 
+    (** Read the range, token, and rates for the single charge at a display formula break. *)
+    let display_breaks verify =
+      let paragraph = Name "paragraph" and offset = Name "offset" and ordinal = Name "ordinal" in
+      let cluster = Name "cluster" and scalar = Name "scalar" and clusters = Name "clusters" in
+      let field key = Project (paragraph_path "t",key,paragraph) in
+      let text key = Project (model_path "shaped_text",key,field "text") in
+      let count = Standard (["Array";"length"],[clusters]) in
+      let outside = binary "||" (less ordinal (Number 0)) (binary ">=" ordinal count) in
+      let selected = some (Standard (["Array";"get"],[clusters;ordinal])) in
+      let get = Let ("clusters",text "clusters",choose outside none selected) in
+      verify "cluster_at" (Closure ([paragraph;ordinal],get));
+      let single = Exposed (exported (page_module "Model") "single_scalar",[field "text";cluster]) in
+      verify "single_scalar" (Closure ([paragraph;cluster],single));
+      verify "formula_charge_before_operator" (Number 5_184_000_000);
+      verify "formula_charge_elsewhere" (Number 10_368_000_000);
+      let first = Name "first" and last = Name "last" and length = Name "length" in
+      let inside = both (less first offset) (less offset last) in
+      let full = both (eq first (Number 0)) (both (eq last length) inside) in
+      let boundaries = Unpack (Tuple [first;last],construct_part "range",full) in
+      let rest = Patterns [Tag ("Ruby",[Any]);Tag ("Tate_chu_yoko",[]);Tag ("Warichu",[]);
+        Tag ("Emphasis_dots",[Any]);Tag ("Furiwake",[Any]);Tag ("Jidori",[Any]);
+        Tag ("Reference_mark",[Any]);Tag ("Script",[Any])] in
+      let checked = Cases (construct_part "kind",[case (Tag ("Formula",[])) boundaries;case rest falsehood]) in
+      let matches = Closure ([Name "construct"],checked) in
+      let exists = Standard (["Array";"exists"],[matches;field "constructs"]) in
+      let at = Exposed (exported (page_module "Paragraph") "cluster_index_at_or_after",[paragraph;offset]) in
+      let after = Cases (Local ("cluster_at",[paragraph;at]),[
+        case (some cluster) (Local ("single_scalar",[paragraph;cluster]));case none none]) in
+      let token name = Exposed (exported (page_module "Construct") name,[scalar]) in
+      let rates = Cases (Name "after",[
+        guard (some scalar) (token "is_math_symbol") (Number 0);
+        guard (some scalar) (token "is_math_operator") (Name "formula_charge_before_operator");
+        case Any (Name "formula_charge_elsewhere")]) in
+      let skipped = Standard (["not"],[Name "independent"]) in
+      let body = choose skipped (Number 0) (Let ("after",after,rates)) in
+      let setup = ["source",text "source";"length",string_length (Name "source");"independent",exists] in
+      verify "formula_break_penalty" (Closure ([paragraph;offset],note_lets setup body))
+
     (** Compute the first overrun component in reverse order and include the stopping slot. *)
     let regular_search_work info =
       let paragraph = Name "paragraph" and style = Name "style" and candidates = Name "candidates" in
@@ -4343,8 +4396,11 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let definitions = native_bindings info in
       let names = ["prepare_candidates";"paragraph_search_work";"break_is_legal";"is_line_tab";
                    "regular_search_work";"line_cost";"sets_nothing_at_line_head";"cluster_body_advance";
+                   "cluster_at";"single_scalar";"formula_charge_before_operator";"formula_charge_elsewhere";
                    "search";"backtrack";"render_measures"] in
-      let verify = inspect {ctx with datum = paragraph_path "widow"} (bindings_for definitions names) definitions in
+      let env = bindings_for definitions names in
+      display_breaks (inspect {ctx with datum = construct_path "kind"} env definitions);
+      let verify = inspect {ctx with datum = paragraph_path "widow"} env definitions in
       let paragraph = Name "paragraph" and style = Name "style" and ordinal = Name "ordinal" in
       let external_call kind name args = Exposed (exported (page_module kind) name,args) in
       verify "is_line_tab" (Closure ([paragraph;ordinal],external_call "Paragraph" "is_line_tab" [paragraph;ordinal]));
