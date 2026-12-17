@@ -84,6 +84,11 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
     let composer = required(tree, COMPOSER)?;
     tree.primitives(composer, LINE_SEARCH)?;
     tree.primitives(composer, SEARCH_CHARGES)?;
+    tree.module_link(COMPOSER, "joint")?;
+    tree.primitives(
+        required(tree, "crates/jlreq-core/src/pipeline/composition/joint.rs")?,
+        JOINT_REPAIRS,
+    )?;
     tree.primitives(composer, WIDTH_PREFIX)?;
     tree.primitives(required(tree, SEARCH)?, WIDTH_FLOOR)?;
     tree.primitives(
@@ -240,6 +245,38 @@ impl Composer {
             self.prepared
                 .line_end_reduction
                 .push(self.line_scratch.reduction_capacity());
+        }
+    }
+}
+";
+
+const JOINT_REPAIRS: &str = r"
+const REPAIR_TRANSITION: usize = 1;
+
+fn settle(
+    composer: &mut Composer,
+    input: &LinePreparation<'_>,
+    state: &mut JointState,
+    inputs: &PassInputs<'_>,
+) -> Result<CheckedJointPass, ComposeError> {
+    loop {
+        let mut pass = render(input, state, inputs)?;
+        let mut repairs = phonetic_repairs(input, &pass, state, inputs.alignment)?;
+        pass.ruby = ruby_plan(input, &pass.body, &state.overrides, inputs.trace)?;
+        repairs.extend(ruby_repairs(input, &pass, inputs.alignment)?);
+        repairs.extend(materialized_phonetic_repairs(
+            input,
+            &pass,
+            inputs.alignment,
+        )?);
+        repairs.extend(jidori_repairs(input, &pass, state)?);
+        let repairs = join_repairs(repairs)?;
+        if repairs.is_empty() {
+            return Ok(CheckedJointPass { pass });
+        }
+        for repair in repairs {
+            composer.charge_transitions(REPAIR_TRANSITION)?;
+            add_pressure(state, &repair)?;
         }
     }
 }
