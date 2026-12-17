@@ -1627,7 +1627,32 @@ fn joint_shared_readings(
         )?));
     }
     let paragraph = joint_paragraph("\tab", mode, constructs, crate::TabAlignment::Start)?;
-    Ok(crate::pipeline::composition::Composer::new().compose(&paragraph, style)?)
+    // One candidate, three clusters, the note, and four units for the tabbed measurement cost nine.
+    // Each ruby adds one construct and the shared site costs one repair in each of two passes.
+    let expected = 11_usize
+        .checked_add(widths.len())
+        .ok_or(NestedFixtureError::Missing("joint work"))?;
+    let mut composer = crate::pipeline::composition::Composer::new();
+    let limit = expected
+        .checked_sub(1)
+        .ok_or(NestedFixtureError::Missing("positive joint work"))?;
+    composer.set_limits(crate::CompositionLimits::DEFAULT.with_max_search_transitions(limit));
+    let Err(error) = composer.compose(&paragraph, style) else {
+        return Err(NestedFixtureError::Missing("refused final ruby repair"));
+    };
+    matching(
+        &error.resource_limit(),
+        &Some((
+            crate::CompositionResource::SearchTransitions,
+            limit,
+            expected,
+        )),
+    )?;
+    matching(&composer.search_transitions(), &limit)?;
+    composer.set_limits(crate::CompositionLimits::DEFAULT.with_max_search_transitions(expected));
+    let layout = composer.compose(&paragraph, style)?;
+    matching(&composer.search_transitions(), &expected)?;
+    Ok(layout)
 }
 
 struct JointObservation<'a> {
