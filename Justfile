@@ -425,6 +425,10 @@ conform-sentences:
 conform-tabs:
     cargo nextest run --release --no-tests=fail -p jlreq-core --test tab_fields -- --ignored --exact all_tab_fields
 
+# Check upright, rotated and horizontal runs at each width.
+conform-orientation:
+    cargo nextest run --release --no-tests=fail -p jlreq-core --test western_orientation -- --ignored --exact all_western_runs
+
 # Compare each document fixture across all six pairs of built engines.
 conform-documents:
     JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo test --quiet -p jlreq-conformance --test builtin_protocol wire_document_
