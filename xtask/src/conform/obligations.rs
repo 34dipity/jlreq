@@ -70,7 +70,7 @@ struct Obligation<'a> {
 }
 
 /// Section 3.1.6 withdraws a whole em when the sentence ends at a wrap.
-fn sentence_end(input: &Json, measure: i64) -> Option<i64> {
+pub(super) fn sentence_end(input: &Json, measure: i64) -> Option<i64> {
     let [_, mark, _] = input.get("clusters")?.as_array()? else {
         return None;
     };

@@ -9,6 +9,8 @@ use std::{collections::BTreeSet, io, path::Path};
 use super::{Case, Json, Suite, is_skippable, read_if_present};
 
 const FILE: &str = "docs/design/rule-domains.tsv";
+const MEASUREMENTS: &str = "crates/jlreq-conformance/tests/products/measurements.tsv";
+const COLUMNS: &str = "rule\tproduct\tcase\tmeasure\tfield\thorizontal-minus\thorizontal\thorizontal-plus\tvertical-minus\tvertical\tvertical-plus";
 const HEADER: &str = "rule\tline\tproduct\tcase\twhen\tobserve\tbefore";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -50,6 +52,7 @@ impl Product {
 #[derive(Debug, Default)]
 pub(super) struct Domains {
     source: String,
+    measurements: String,
     passages: BTreeSet<(String, String)>,
 }
 
@@ -88,6 +91,42 @@ fn resolves(case: &Case, when: &str, observe: &str, before: &str) -> Option<()> 
     (comparable && answer != &other).then_some(())
 }
 
+fn measures(domain: &str, row: &str, cases: &[Case]) -> Option<()> {
+    let fields = domain.split('\t').collect::<Vec<_>>();
+    let &[rule, _, product, id, _, observe, _] = fields.as_slice() else {
+        return None;
+    };
+    let data = row.split('\t').collect::<Vec<_>>();
+    let &[address, family, case, width, pointer, ref values @ ..] = data.as_slice() else {
+        return None;
+    };
+    let (field, value) = observe.split_once('=')?;
+    let input = cases.iter().find(|probe| probe.id == id)?.supplied()?;
+    let stated = input.get("line_extent")?.as_integer()?;
+    let center = if input.get("writing_mode").and_then(Json::as_text) == Some("vertical-rl") {
+        4
+    } else {
+        1
+    };
+    if (address, family, case) != (rule, product, id)
+        || width != stated.to_string()
+        || pointer.strip_prefix('/')? != field
+        || values.len() != 6
+        || *values.get(center)? != value
+    {
+        return None;
+    }
+    if rule == "3.1.6" {
+        for (delta, expected) in (-1..=1).cycle().zip(values) {
+            let extent = super::obligations::sentence_end(input, stated.checked_add(delta)?)?;
+            if *expected != extent.to_string() {
+                return None;
+            }
+        }
+    }
+    Some(())
+}
+
 impl Domains {
     pub(super) fn read(root: &Path) -> io::Result<Self> {
         let roles = read_if_present(&root.join(super::passages::ROLES))?.unwrap_or_default();
@@ -100,6 +139,7 @@ impl Domains {
         }
         Ok(Self {
             source: read_if_present(&root.join(FILE))?.unwrap_or_default(),
+            measurements: read_if_present(&root.join(MEASUREMENTS))?.unwrap_or_default(),
             passages,
         })
     }
@@ -134,10 +174,24 @@ impl Domains {
             return vec![format!("missing rule domain header in {FILE}")];
         }
         let mut problems = Vec::new();
+        let mut checks = self.measurements.lines().filter(|line| !is_skippable(line));
+        if checks.next() != Some(COLUMNS) {
+            problems.push(format!("missing measurements header in {MEASUREMENTS}"));
+        }
         for row in rows {
+            if checks
+                .next()
+                .and_then(|check| measures(row, check, cases))
+                .is_none()
+            {
+                problems.push(format!("missing or incorrect measurements for {row}"));
+            }
             if !self.valid(row, cases, &mut required) {
                 problems.push(format!("invalid or repeated rule domain in {FILE}: {row}"));
             }
+        }
+        if let Some(extra) = checks.next() {
+            problems.push(format!("extra measurements in {MEASUREMENTS}: {extra}"));
         }
         problems.extend(
             required
