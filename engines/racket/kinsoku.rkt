@@ -239,12 +239,6 @@
     [(3) (line-head-entry? style before-class after-class before-key after-key)]
     [else #f]))
 
-
-(: in-formula? (-> item Boolean))
-(define (in-formula? one)
-  (let ([found (item-structure one)])
-    (formula-context? found)))
-
 (: spacing-after (-> paragraph Style Integer item item))
 (define (spacing-after para style before-class after)
   (if (and (= before-class 24) (= (item-class after) 13)
@@ -269,6 +263,8 @@
     [else value]))
 
 ;;; Apply the common prohibitions before testing the alternatives in Appendix C.
+;;; Table 2 omits math symbols and operators.
+;;; The paragraph check already excludes internal formula breaks without an adjacent math token.
 (: breakable? (-> paragraph Style item item Boolean))
 (define (breakable? para style before after)
   (define before-class (reclassified para style before (item-class before)))
@@ -278,8 +274,7 @@
   (define cell (tables:cell-at table2 before-class after-class))
   (define base
     (cond
-      [(or (in-formula? before) (in-formula? after))
-       (and (or (memv before-class '(17 18)) (memv after-class '(17 18))) #t)]
+      [(not cell) #t]
       [(and (= before-class 8) (= after-class 8)) (not (indivisible-couple? before-key after-key))]
       [(and (= before-class 27) (= after-class 13))
        (not (quantity-or-numeral? para before))]

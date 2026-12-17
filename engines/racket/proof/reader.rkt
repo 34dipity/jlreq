@@ -2426,6 +2426,11 @@
   (define limit
     `(app ,make reason (app ,#'base:current-continuation-marks) reason
        (literal 0) (app ,#'unsafe-bytes-length ,(note-member 'para 0))))
+  (define exhausted
+    `(,#'base:let-values (((reason) (literal "compose.transition-limit"))) (app ,#'base:raise ,limit)))
+  (verify 'refuse-search-work
+    `(,#'base:#%plain-lambda (para amount)
+       ,(page-when `(app ,#'base:> amount (literal 8000000)) exhausted)))
   (verify 'refuse-composition-limits
     `(,#'base:#%plain-lambda (para)
        (,#'base:let-values (((reason) ,reason))
@@ -2564,6 +2569,153 @@
   `(,#'base:let-values (((,selected) (app ,#'base:filter ,select ,source)))
      (,#'base:let-values (((,target) ,sorted)) ,tail)))
 
+;;; Table 2 is indexed by the two reclassified occurrences, including formula endpoints.
+(: break-permission (-> Void))
+(define (break-permission)
+  (define path "engines/racket/kinsoku.rkt")
+  (define root (expanded path))
+  (define (verify [name : Symbol] [pattern : Any])
+    (check root path (cdr (definition root name)) pattern))
+  (define tables "engines/racket/tables.rkt")
+  (verify 'table2 `(app (external ,tables matrix-of) (literal 2)))
+  (define (matches [label : Symbol] [value : Integer])
+    `(app ,#'base:= ,label (literal ,value)))
+  (define (left [value : Integer]) (matches 'before-class value))
+  (define (right [value : Integer]) (matches 'after-class value))
+  (define common
+    (foldr disjunction (right 7) (list (left 1) (left 28) (right 2) (right 29) (right 6))))
+  (verify 'common-prohibition? `(,#'base:#%plain-lambda (before-class after-class) ,common))
+  (define (both [a : Integer] [b : Integer]) (conjunction (left a) (right b)))
+  (define (branch [test : Any] [answer : Any] [tail : Any])
+    `(,#'base:if ,test (,#'base:let-values () ,answer) ,tail))
+  (define blank
+    (branch `(app ,#'base:eq? cell (literal blank)) '(literal #t) `(,#'base:let-values () (literal #f))))
+  (define grouped
+    (branch (both 24 27)
+      `(app (external ,style-path answer-is?) style (literal "kinsoku.grouped_numeral_before_western") (literal "breakable"))
+      blank))
+  (define number (branch (both 27 13) `(app ,#'base:not (app (local quantity-or-numeral?) para before)) grouped))
+  (define pair
+    (branch (both 8 8) `(app ,#'base:not (app (local indivisible-couple?) before-key after-key)) number))
+  (define base (branch `(app ,#'base:not cell) '(literal #t) pair))
+  (define (raw [item : Symbol]) (note-member item 7))
+  (define allowed `(app ,#'base:not (app (local common-prohibition?) ,(raw 'before) ,(raw 'after))))
+  (define result (conjunction allowed (disjunction 'base '(app (local relaxed?) para style before after))))
+  (define (class [item : Symbol]) `(app (local reclassified) para style ,item ,(raw item)))
+  (define cell `(app (external ,tables cell-at) (local table2) before-class after-class))
+  (verify 'breakable?
+    `(,#'base:#%plain-lambda (para style before after)
+       (,#'base:let-values (((before-class) ,(class 'before)))
+         (,#'base:let-values (((after-class) ,(class 'after)))
+           (,#'base:let-values (((before-key) (app (local single-key) para before)))
+             (,#'base:let-values (((after-key) (app (local single-key) para after)))
+               (,#'base:let-values (((cell) ,cell))
+                 (,#'base:let-values (((base) ,base)) ,result)))))))))
+
+;;; The permission map includes only interior cuts and keeps the caller's break kind.
+(: permitted-cuts (-> Any))
+(define (permitted-cuts)
+  (define after `(app ,#'base:vector-ref items index))
+  (define before `(app ,#'base:vector-ref items (app ,#'base:sub1 index)))
+  (define tab
+    (conjunction `(app (local line-sign?) para ,after)
+                 `(app ,#'base:not (app (local tab-cut-blocked?) para items index))))
+  (define legal `(app (external "engines/racket/kinsoku.rkt" breakable?) para style ,before ,after))
+  (define chosen (conjunction 'kind (disjunction `(app ,#'base:eq? kind (literal mandatory)) legal)))
+  (define test
+    `(,#'base:let-values (((kind) (app ,#'base:hash-ref kinds index (literal #f)))) ,(disjunction tab chosen)))
+  (define value
+    `(app ,#'base:values index (app ,#'base:hash-ref kinds index (,#'base:#%plain-lambda () (literal allowed)))))
+  (define insert
+    `(,#'base:let-values ()
+       (,#'base:let-values (((key val) (,#'base:let-values () ,value))) (app ,#'base:hash-set result key val))))
+  (define add `(,#'base:let-values (((added) ,insert)) (app ,#'base:values added)))
+  (define advance `(app visit changed (app ,#'unsafe-fx+ pos increment)))
+  (define step
+    `(,#'base:let-values ()
+       (,#'base:let-values (((changed) (,#'base:if ,test ,add result)))
+         (,#'base:if ,(loop-next #f) ,advance changed))))
+  (define body `(,#'base:let-values (((index) pos)) (,#'base:if ,loop-ready ,step result)))
+  (define loop
+    `(,#'base:#%plain-lambda (result pos)
+       (,#'base:let-values () (,#'base:if (app ,#'base:< pos end) ,body result))))
+  (define initial `(,#'base:let-values (((empty) (app ,#'base:make-immutable-hash ,#'base:null))) empty))
+  `(,#'base:#%plain-lambda (para style items kinds)
+     (,#'base:let-values (((count) (app ,#'unsafe-vector-length items)))
+       (,#'base:let-values (((seed) ,initial))
+         (,#'base:let-values (((start) (literal 1)))
+           (,#'base:let-values (((end) count))
+             (,#'base:let-values (((increment) (literal 1)))
+               ,(sequence-guard 'check-range 'start 'end 'increment)
+               (app (,#'base:letrec-values (((visit) ,loop)) visit) seed start))))))))
+
+;;; Count raw starts separately from reachable spans and from spans containing a tab.
+(: paragraph-work (-> Any))
+(define (paragraph-work)
+  (define kind
+    `(,#'base:if (app ,#'base:= end count) (literal mandatory)
+       (app ,#'base:hash-ref permitted end (literal #f))))
+  (define raw? (disjunction 'kind `(app ,#'base:hash-has-key? kinds end)))
+  (define (extend [sum : Symbol] [starts : Symbol])
+    `(app ,#'base:+ ,sum (app ,#'base:* width ,starts)))
+  (define amount `(app ,#'base:+ used starts distance (app ,#'base:* active constructs) tabs tab-distance))
+  (define fields : (Listof (Pairof Symbol Any))
+    (list (cons 'end `(app ,#'base:add1 index))
+          (cons 'kind kind)
+          (cons 'starts `(,#'base:if ,raw? (app ,#'base:add1 raw) raw))
+          (cons 'width '(app held index index))
+          (cons 'distance (extend 'spans 'active))
+          (cons 'tab? `(app (local line-sign?) para (app ,#'base:vector-ref items index)))
+          (cons 'tabs `(,#'base:if tab? active tagged))
+          (cons 'tab-distance `(,#'base:if tab? distance ,(extend 'marked 'tabs)))
+          (cons 'total `(,#'base:if kind ,amount used))
+          (cons 'seen? (disjunction 'special? 'tab?))))
+  (define next `(,#'base:if kind (app ,#'base:add1 active) active))
+  (define step
+    `(,#'base:if (app ,#'base:eq? kind (literal mandatory))
+       (app visit end (literal 0) (literal 1) (literal 0) (literal 0) (literal 0) total seen?)
+       (app visit end starts ,next distance tabs tab-distance total seen?)))
+  (define body
+    (for/fold ([tail : Any step]) ([field (in-list (reverse fields))])
+      `(,#'base:let-values (((,(car field)) ,(cdr field))) ,tail)))
+  (define loop
+    `(,#'base:#%plain-lambda (index raw active spans tagged marked used special?)
+       (,#'base:if (app ,#'base:= index count) (,#'base:if special? used (literal 0)) ,body)))
+  `(,#'base:#%plain-lambda (para items permitted kinds held)
+     (,#'base:let-values (((count) (app ,#'unsafe-vector-length items)))
+       (,#'base:let-values (((constructs) (app ,#'base:length ,(note-member 'para 6))))
+         (app (,#'base:letrec-values (((visit) ,loop)) visit)
+            (literal 0) (literal 0) (literal 1) (literal 0) (literal 0) (literal 0) (literal 0)
+            (app ,#'base:positive? constructs))))))
+
+;;; The retry reads the same paragraph and adds the full cost of another search.
+(: search-attempts (-> Any))
+(define (search-attempts)
+  (define amount '(app (local special-search-work) para items permitted kinds held))
+  (define run
+    `(,#'base:#%plain-lambda (minimum amount)
+        (app (external "engines/racket/refusal.rkt" refuse-search-work) para amount)
+        (app (local choose-breaks) para style items permitted kinds alignment minimum held)))
+  (define (enough [rows : Symbol]) `(app (local widow-satisfied?) ,rows wanted held))
+  (define same `(app ,#'unsafe-fx= (app ,#'base:length found) (app ,#'base:length natural)))
+  (define retry
+    `(,#'base:let-values (((found) (app attempt wanted (app ,#'base:+ work work))))
+       ,(conjunction (enough 'found) (conjunction same 'found))))
+  (define buy (conjunction 'wanted (conjunction `(app ,#'base:not ,(enough 'natural)) retry)))
+  `(,#'base:#%plain-lambda (para style items permitted kinds alignment wanted held)
+     (,#'base:let-values (((work) ,amount))
+       (,#'base:let-values (((attempt) ,run))
+         (,#'base:let-values (((natural) (app attempt (literal #f) work)))
+           (,#'base:let-values (((bought) ,buy)) ,(disjunction 'bought 'natural)))))))
+
+(: last-line-check (-> Any))
+(define (last-line-check)
+  (define count `(app held (app ,#'unsafe-car final) (app ,#'unsafe-cdr final)))
+  (define test
+    `(,#'base:let-values (((final) (app ,#'last breaks)))
+       (app ,#'base:>= ,count wanted)))
+  `(,#'base:#%plain-lambda (breaks wanted held) ,(conjunction `(app ,#'base:pair? breaks) test)))
+
 (: paragraph-callers (-> Node Void))
 (define (paragraph-callers make-paragraph)
   (define path "engines/racket/compose.rkt")
@@ -2578,6 +2730,17 @@
        ,(page-when present '(app (external "engines/racket/tabs.rkt" validate-tabs) para))))
   (verify 'compose
     `(,#'base:#%plain-lambda (para) ,(paragraph-context '(app (local compose-paragraph) para))))
+  (verify 'line-sign?
+    `(,#'base:#%plain-lambda (para one) (app (external "engines/racket/tabs.rkt" line-tab-sign?) para one)))
+  (break-permission)
+  (verify 'tab-cut-blocked?
+    `(,#'base:#%plain-lambda (para items index)
+       (app (external "engines/racket/refusal.rkt" refused-at?) para
+         (app ,#'unsafe-struct-ref (app ,#'base:vector-ref items index) (literal 1)))))
+  (verify 'permitted-breaks (permitted-cuts))
+  (verify 'special-search-work (paragraph-work))
+  (verify 'arrange (search-attempts))
+  (verify 'widow-satisfied? (last-line-check))
   (verify 'compose-paragraph
     `(,#'base:#%plain-lambda (para) ,(paragraph-checks (paragraph-lines))))
   (define-values (_type build _test)

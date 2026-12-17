@@ -10,7 +10,8 @@
          refused-at?
          least-refused-offset
          refuse-construct-breaks
-         refuse-composition-limits)
+         refuse-composition-limits
+         refuse-search-work)
 
 (struct refusal exn:fail ([code : String] [offset : Natural] [end : Natural]) #:transparent)
 
@@ -77,6 +78,12 @@
                     (current-continuation-marks)
                     break-inside-construct
                     found found))))
+
+(: refuse-search-work (-> paragraph Integer Void))
+(define (refuse-search-work para amount)
+  (when (> amount 8000000)
+    (define reason "compose.transition-limit")
+    (raise (refusal reason (current-continuation-marks) reason 0 (bytes-length (paragraph-source para))))))
 
 (: refuse-composition-limits (-> paragraph Void))
 (define (refuse-composition-limits para)

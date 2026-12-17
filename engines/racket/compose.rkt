@@ -1633,6 +1633,31 @@
      (lay-out para style items kept alignment
               (and wanted (not (widow-satisfied? kept wanted held))))]))
 
+;;; Sum the cluster lengths of all reachable spans and of those that contain a line tab.
+;;; A mandatory break starts a fresh partition while preserving the accumulated charge.
+(: special-search-work (-> paragraph Items BreakMap BreakMap ClusterCount Integer))
+(define (special-search-work para items permitted kinds held)
+  (define count (vector-length items))
+  (define constructs (length (paragraph-constructs para)))
+  (let: visit : Integer ([index : Natural 0] [raw : Integer 0] [active : Integer 1]
+                         [spans : Integer 0] [tagged : Integer 0] [marked : Integer 0]
+                         [used : Integer 0] [special? : Boolean (positive? constructs)])
+    (if (= index count)
+        (if special? used 0)
+        (let* ([end (add1 index)]
+               [kind (if (= end count) 'mandatory (hash-ref permitted end #f))]
+               [starts (if (or kind (hash-has-key? kinds end)) (add1 raw) raw)]
+               [width (held index index)]
+               [distance (+ spans (* width active))]
+               [tab? (line-sign? para (vector-ref items index))]
+               [tabs (if tab? active tagged)]
+               [tab-distance (if tab? distance (+ marked (* width tabs)))]
+               [total (if kind (+ used starts distance (* active constructs) tabs tab-distance) used)]
+               [seen? (or special? tab?)])
+          (if (eq? kind 'mandatory)
+              (visit end 0 1 0 0 0 total seen?)
+              (visit end starts (if kind (add1 active) active) distance tabs tab-distance total seen?))))))
+
 ;;; The arrangement composed, in the two searches §3.5.4's widow minimum asks for (docs/decisions/one-geometry-and-the-widow.md).
 ;;; The minimum is a preference and not a constraint.
 ;;; The paragraph is arranged first without it, and where that arrangement's last line holds fewer than `wanted` clusters, again with the widow charge in force.
@@ -1642,11 +1667,15 @@
    (-> paragraph Style Items BreakMap BreakMap Alignment (Option Positive-Integer) ClusterCount
        BreakRanges))
 (define (arrange para style items permitted kinds alignment wanted held)
-  (define natural (choose-breaks para style items permitted kinds alignment #f held))
+  (define work (special-search-work para items permitted kinds held))
+  (define (attempt [minimum : (Option Positive-Integer)] [amount : Integer])
+    (refuse-search-work para amount)
+    (choose-breaks para style items permitted kinds alignment minimum held))
+  (define natural (attempt #f work))
   (define bought
     (and wanted
          (not (widow-satisfied? natural wanted held))
-         (let ([found (choose-breaks para style items permitted kinds alignment wanted held)])
+         (let ([found (attempt wanted (+ work work))])
            (and (widow-satisfied? found wanted held)
                 (= (length found) (length natural))
                 found))))
