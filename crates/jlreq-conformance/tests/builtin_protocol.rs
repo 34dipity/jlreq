@@ -843,16 +843,47 @@ fn document_message(id: &str, field: &str, body: &Value) -> Value {
     })
 }
 
+fn document_peers(paths: &std::ffi::OsStr) -> io::Result<Vec<PathBuf>> {
+    let peers = std::env::split_paths(paths).collect::<Vec<_>>();
+    if peers.len() != 3 {
+        return Err(io::Error::other("three reference engines are required"));
+    }
+    Ok(peers)
+}
+
+#[test]
+fn a_repeated_engine_cannot_supply_six_pairs() -> io::Result<()> {
+    let sample = Path::new(env!("CARGO_BIN_EXE_jlreq-sample-engine"));
+    let runner = Path::new(env!("CARGO_BIN_EXE_jlreq-conformance"));
+    let test = std::env::current_exe()?;
+    let alias = runner.with_file_name("deps").join("..").join(
+        runner
+            .file_name()
+            .ok_or_else(|| io::Error::other("runner name"))?,
+    );
+    for candidates in [
+        [sample, sample, sample],
+        [runner, sample, &test],
+        [runner, &test, &alias],
+        [&test, runner, &test],
+    ] {
+        let paths = std::env::join_paths(candidates).map_err(io::Error::other)?;
+        assert!(
+            document_peers(&paths).is_err_and(|error| error.kind() == io::ErrorKind::InvalidInput),
+            "accepted {paths:?}"
+        );
+    }
+    Ok(())
+}
+
 fn document_exchange(label: &str, input: &[u8]) -> io::Result<Output> {
     let output = output_with_stdin(wire_engine(), label, input)?;
     if let Some(paths) = option_env!("JLREQ_DOCUMENT_PEERS") {
         let mut earlier = vec![&output];
-        let peers = std::env::split_paths(paths)
+        let peers = document_peers(paths.as_ref())?
+            .into_iter()
             .map(|path| output_with_stdin(fixture_process::executable(&path), label, input))
             .collect::<io::Result<Vec<_>>>()?;
-        if peers.len() != 3 {
-            return Err(io::Error::other("three reference engines are required"));
-        }
         for peer in &peers {
             for previous in &earlier {
                 if previous.status.code() != peer.status.code()
