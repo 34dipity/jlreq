@@ -832,6 +832,82 @@ fn collector_trace_matches_legacy(
 }
 
 #[test]
+fn checked_ruby_routes_agree_and_propagate_errors() -> Result<(), NestedFixtureError> {
+    use crate::pipeline::placement::{
+        RubyAttachmentsInput, RubyLineView, RubyTraceBudget, plan_ruby_attachments,
+    };
+    use crate::pipeline::ruby::visit_ruby_spans_overlapping;
+    use crate::style::JukugoRubyLayout;
+    for (kind, reading, split) in [
+        (RubyKind::Mono, "にほんご", 6),
+        (RubyKind::Jukugo, "にほんご", 6),
+        (RubyKind::Jukugo, "にほんごく", 9),
+    ] {
+        let runs = vec![
+            RubyRun::new(0..3, 0..split),
+            RubyRun::new(3..6, split..reading.len()),
+        ];
+        let annotation = ruby(kind, 0..6, reading, runs)?;
+        let paragraph = Paragraph::builder(text("日本")?, crate::InlineExtent::from_units(10_000))
+            .constructs([Construct::ruby(annotation)])
+            .build()?;
+        let body = collector_trace_body(&paragraph)?;
+        collector_trace_matches_legacy(&paragraph, &body, 8)?;
+        let mut seen = Vec::new();
+        let outcome = visit_ruby_spans_overlapping(
+            ParagraphInput {
+                paragraph: &paragraph,
+                style: &Style::default(),
+            },
+            0,
+            2,
+            |_, base, range| {
+                seen.push((base.clone(), range));
+                Err(base)
+            },
+        );
+        if split == 6 {
+            matching(&outcome, &Err(0..3))?;
+            matching(&seen, &vec![(0..3, 0..6)])?;
+        } else {
+            matching(&outcome, &Err(0..6))?;
+            matching(&seen, &vec![(0..6, 0..reading.len())])?;
+            let phonetic = Style::builder()
+                .jukugo_ruby_layout(JukugoRubyLayout::Phonetic)
+                .build()?;
+            let result = plan_ruby_attachments(
+                &RubyAttachmentsInput {
+                    paragraph: &paragraph,
+                    style: &phonetic,
+                    context: LineContext {
+                        end: 1,
+                        ..body.context
+                    },
+                    line: RubyLineView {
+                        source_range: body.line.range.clone(),
+                        clusters: &body.line.clusters,
+                        exact_inline: &body.positions,
+                    },
+                },
+                &RubyTraceBudget {
+                    categories: crate::trace::Categories::RUBY,
+                    max_events: 8,
+                },
+                None,
+            );
+            match result {
+                Err(error) => matching(
+                    &error,
+                    &crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid),
+                )?,
+                Ok(_) => return Err(NestedFixtureError::Missing("missing second base refusal")),
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn saved_ruby_plans_preserve_interleaved_trace_budgets() -> Result<(), NestedFixtureError> {
     for mode in crate::WritingMode::ALL {
         let paragraph = collector_trace_paragraph(mode)?;

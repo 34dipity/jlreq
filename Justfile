@@ -432,6 +432,7 @@ conform-orientation:
 
 # Check the readings of two bases on either side of a split.
 conform-ruby:
+    cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::checked_ruby_routes_agree_and_propagate_errors
     cargo nextest run --release --no-tests=fail -p jlreq-core --test ruby_runs -- --ignored --exact all_ruby_runs
 
 # Check every measured warichu split and declared furiwake subline in the finite grid.
