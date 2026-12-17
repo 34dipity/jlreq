@@ -699,7 +699,7 @@ fn each_exhaustive_layout_target_has_a_case_in_normal_ci() -> Result<(), TestErr
 fn the_leak_fixture_build_finishes_before_the_readiness_deadline_starts() -> Result<(), TestError> {
     let compile = "cargo test --locked -p xtask --test nextest_leaks --no-run";
     let recipes = recipes(&read("Justfile")?);
-    for name in ["test", "test-ci"] {
+    for name in ["test", "test-ci", "coverage"] {
         let recipe = recipes.get(name).ok_or_else(|| format!("missing {name}"))?;
         ensure!(
             recipe
