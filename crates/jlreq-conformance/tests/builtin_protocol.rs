@@ -896,9 +896,35 @@ fn document_difference(
     (left, previous): (&str, &Output),
     (right, peer): (&str, &Output),
 ) -> io::Error {
-    io::Error::other(format!(
-        "{label} {left} and {right} differ for {input:?} with {previous:?} and {peer:?}"
-    ))
+    let prefix = previous
+        .stdout
+        .split_inclusive(|&byte| byte == b'\n')
+        .zip(peer.stdout.split_inclusive(|&byte| byte == b'\n'))
+        .take_while(|(before, after)| before == after)
+        .count();
+    let line = |bytes: &[u8]| {
+        bytes
+            .split_inclusive(|&byte| byte == b'\n')
+            .nth(prefix)
+            .map_or_else(|| "missing".to_owned(), |row| format!("{:?}", utf8(row)))
+    };
+    let detail = if previous.stdout == peer.stdout {
+        format!(
+            "{left} exited with {} and stderr {:?}, {right} exited with {} and stderr {:?}",
+            previous.status,
+            utf8(&previous.stderr),
+            peer.status,
+            utf8(&peer.stderr)
+        )
+    } else {
+        format!(
+            "input {}, expected matching replies, {left} returned {}, {right} returned {}",
+            line(input),
+            line(&previous.stdout),
+            line(&peer.stdout)
+        )
+    };
+    io::Error::other(format!("{label} {detail}, rerun just conform-documents"))
 }
 
 #[test]
