@@ -2553,6 +2553,57 @@ fn one_char(value: Option<&Value>, name: &str) -> Result<char, ValidationError> 
 }
 
 #[cfg(test)]
+fn field_pointers(value: &Value, path: &str, paths: &mut Vec<String>) {
+    paths.push(path.to_owned());
+    if let Some(members) = value.as_object() {
+        for (key, child) in members {
+            let key = key.replace('~', "~0").replace('/', "~1");
+            field_pointers(child, &format!("{path}/{key}"), paths);
+        }
+    }
+    if let Some(items) = value.as_array() {
+        for (index, child) in items.iter().enumerate() {
+            field_pointers(child, &format!("{path}/{index}"), paths);
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn check_field_types(
+    id: &str,
+    original: &Value,
+    rejects: impl Fn(&Value) -> bool,
+) -> std::io::Result<usize> {
+    let mut case = original.clone();
+    let mut seen = BTreeSet::new();
+    let mut pointers = Vec::new();
+    field_pointers(original, "", &mut pointers);
+    for path in pointers {
+        let missing = || std::io::Error::other(format!("{id} missing {path}"));
+        let field = case.pointer_mut(&path).ok_or_else(missing)?;
+        if field.is_boolean() {
+            return Err(std::io::Error::other(format!(
+                "unexpected boolean at {id} {path}"
+            )));
+        }
+        let saved = std::mem::replace(field, Value::Bool(false));
+        if !rejects(&case) {
+            return Err(std::io::Error::other(format!(
+                "{id} {path} accepted false in place of {saved}"
+            )));
+        }
+        *case.pointer_mut(&path).ok_or_else(missing)? = saved;
+        if !seen.insert(path) {
+            return Err(std::io::Error::other(format!("duplicate field in {id}")));
+        }
+    }
+    if &case != original {
+        return Err(std::io::Error::other(format!("could not restore {id}")));
+    }
+    Ok(seen.len())
+}
+
+#[cfg(test)]
 mod tests {
     use super::{
         TextFormat, Value, frame, i32_value, non_empty_string, non_negative_i32, offset, one_char,

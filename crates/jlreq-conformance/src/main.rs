@@ -83,21 +83,6 @@ mod tests {
         assert!(!cases.is_empty());
     }
 
-    fn field_pointers(value: &serde_json::Value, path: &str, paths: &mut Vec<String>) {
-        paths.push(path.to_owned());
-        if let Some(members) = value.as_object() {
-            for (key, child) in members {
-                let key = key.replace('~', "~0").replace('/', "~1");
-                field_pointers(child, &format!("{path}/{key}"), paths);
-            }
-        }
-        if let Some(items) = value.as_array() {
-            for (index, child) in items.iter().enumerate() {
-                field_pointers(child, &format!("{path}/{index}"), paths);
-            }
-        }
-    }
-
     #[test]
     fn each_suite_field_rejects_a_wrong_json_type() {
         let mut checked = 0_usize;
@@ -105,23 +90,11 @@ mod tests {
             let original = parse_json(line).expect("suite JSON");
             validate_envelope(&original, true).expect("valid case");
             let id = original["id"].as_str().expect("case ID");
-            let mut case = original.clone();
-            let mut seen = std::collections::BTreeSet::new();
-            let mut pointers = Vec::new();
-            field_pointers(&original, "", &mut pointers);
-            for path in pointers {
-                let field = case.pointer_mut(&path).expect("original field");
-                assert!(!field.is_boolean(), "unexpected boolean at {id} {path}");
-                let saved = std::mem::replace(field, json!(false));
-                assert!(
-                    validate_envelope(&case, true).is_err(),
-                    "{id} {path} accepted false in place of {saved}, rerun just conform"
-                );
-                *case.pointer_mut(&path).expect("changed field") = saved;
-                assert!(seen.insert(path), "duplicate field in {id}");
-            }
-            assert_eq!(case, original, "restored fields of {id}");
-            checked = checked.checked_add(seen.len()).expect("field count");
+            let count = super::validation::check_field_types(id, &original, |case| {
+                validate_envelope(case, true).is_err()
+            })
+            .expect("suite fields");
+            checked = checked.checked_add(count).expect("field count");
         }
         assert_eq!(checked, 27_843);
     }

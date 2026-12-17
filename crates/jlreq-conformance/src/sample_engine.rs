@@ -645,10 +645,36 @@ mod tests {
     }
 
     #[test]
+    fn the_paragraph_reader_rejects_a_wrong_type_at_each_request_field() {
+        let mut checked = 0_usize;
+        for line in include_str!("../suite.ndjson").lines() {
+            let envelope = parse_json(line).expect("published case");
+            let id = envelope["id"].as_str().expect("case identifier");
+            let original = &envelope["request"];
+            assert!(
+                !matches!(
+                    super::parse_request(original),
+                    Err(super::Unanswered::Invalid(_))
+                ),
+                "{id}"
+            );
+            let count = super::validation::check_field_types(id, original, |candidate| {
+                matches!(
+                    super::parse_request(candidate),
+                    Err(super::Unanswered::Invalid(_))
+                )
+            })
+            .expect("request fields");
+            checked = checked.checked_add(count).expect("field count");
+        }
+        assert_eq!(checked, 9_001);
+    }
+
+    #[test]
     fn the_paragraph_reader_distinguishes_absent_options_from_malformed_values() {
         let envelope = parse_json(&request("options")).expect("valid envelope");
         let base = &envelope["request"];
-        assert!(super::parse_request(base).is_ok());
+        super::parse_request(base).expect("request with no optional fields");
         for (path, value) in [
             ("/alignment", json!("start")),
             ("/writing_mode", json!("horizontal-tb")),
