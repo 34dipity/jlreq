@@ -148,13 +148,18 @@ pub(super) struct Projections {
     models: RefCell<BTreeMap<String, Rc<Definitions>>>,
 }
 
-type Outcome = Result<(), Error>;
+type ComparedSources = BTreeMap<String, BTreeMap<String, Result<(), Error>>>;
 
 #[derive(Debug, Default)]
-struct Comparisons(RefCell<BTreeMap<String, BTreeMap<String, Outcome>>>);
+struct Comparisons(RefCell<ComparedSources>);
 
 impl Comparisons {
-    fn compare(&self, text: &str, expected: &str, run: impl FnOnce() -> Outcome) -> Outcome {
+    fn compare(
+        &self,
+        text: &str,
+        expected: &str,
+        run: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<(), Error> {
         if let Some(result) = self
             .0
             .borrow()
@@ -178,13 +183,13 @@ impl Comparisons {
 }
 
 impl Tree {
-    pub(super) fn primitives(&self, text: &str, grammar: &str) -> Outcome {
+    pub(super) fn primitives(&self, text: &str, grammar: &str) -> Result<(), Error> {
         self.projections
             .rust
             .compare(text, grammar, || primitives(text, grammar))
     }
 
-    pub(super) fn module_link(&self, path: &str, name: &str) -> Outcome {
+    pub(super) fn module_link(&self, path: &str, name: &str) -> Result<(), Error> {
         let text = required(self, path)?;
         self.projections.links.compare(text, name, || {
             smt::core_module_link(text, name).map_err(|error| Error::Syntax(error.to_string()))
@@ -273,12 +278,14 @@ impl Definitions {
         let lexemes =
             comments::lean_lexemes(text).map_err(|error| Error::Syntax(error.to_string()))?;
         let code = source::masked(text, &[&lexemes.documentation, &lexemes.comments]);
-        let starts: Vec<_> = std::iter::once(0)
-            .chain(
-                code.match_indices('\n')
-                    .map(|(index, _)| index.saturating_add(1)),
-            )
-            .collect();
+        let mut starts = vec![0];
+        for (index, _) in code.match_indices('\n') {
+            starts.push(
+                index
+                    .checked_add(1)
+                    .ok_or_else(|| Error::Syntax(format!("{path}: byte offset overflow")))?,
+            );
+        }
         let mut offsets = BTreeMap::new();
         for item in reading.definitions.into_iter().chain(reading.types) {
             if !item.private {
@@ -300,7 +307,7 @@ impl Definitions {
         Ok(model)
     }
 
-    pub(super) fn primitives(&self, text: &str, grammar: &str) -> Outcome {
+    pub(super) fn primitives(&self, text: &str, grammar: &str) -> Result<(), Error> {
         self.rust
             .compare(text, grammar, || primitives(text, grammar))
     }

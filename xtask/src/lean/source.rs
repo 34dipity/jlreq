@@ -303,7 +303,12 @@ pub(super) fn read(path: &str, part: Part, source: &str) -> Reading {
         written: masked(source, &[&lexemes.documentation, &lexemes.comments]),
         documentation: &lexemes.documentation,
     };
-    let words = words(&texts.code);
+    let Some(words) = words(&texts.code) else {
+        reading
+            .findings
+            .push(format!("{path}: line number overflow"));
+        return reading;
+    };
     let (refused, effects) = refusals(path, part, &texts.code, &words);
     reading.findings.extend(refused);
     reading.effects = effects;
@@ -379,7 +384,7 @@ fn continues_word(character: char) -> bool {
 }
 
 /// Every word of `code`, in order.
-fn words(code: &str) -> Vec<Word<'_>> {
+fn words(code: &str) -> Option<Vec<Word<'_>>> {
     let mut found = Vec::new();
     let mut line = 1_usize;
     let mut open: Option<usize> = None;
@@ -409,11 +414,11 @@ fn words(code: &str) -> Vec<Word<'_>> {
             before_open = previous;
         }
         if character == '\n' {
-            line = line.saturating_add(1);
+            line = line.checked_add(1)?;
         }
         previous = character;
     }
-    found
+    Some(found)
 }
 
 /// The one-based line of the byte at `at`.
@@ -770,7 +775,8 @@ mod tests {
 
     #[test]
     fn a_word_is_a_name_and_a_keyword_after_a_dot_is_a_field() {
-        let found = words("theorem a.b (x : Nat) : x.end = #eval f' h! := by\n  simp");
+        let found =
+            words("theorem a.b (x : Nat) : x.end = #eval f' h! := by\n  simp").expect("two lines");
         let texts: Vec<&str> = found.iter().map(|word| word.text).collect();
         assert_eq!(
             texts,
@@ -778,7 +784,7 @@ mod tests {
                 "theorem", "a.b", "x", "Nat", "x.end", "#eval", "f'", "h!", "by", "simp"
             ]
         );
-        let field = words("(x).end");
+        let field = words("(x).end").expect("one line");
         assert!(
             field
                 .first()

@@ -587,7 +587,7 @@ fn implementations<'a>(
     index
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Projection {
     NativeCenter,
     Expansion,
@@ -600,29 +600,48 @@ enum Projection {
 }
 
 impl Projection {
-    const ALL: [Self; 8] = [
-        Self::NativeCenter,
-        Self::Expansion,
-        Self::Occurrence,
-        Self::LineComposition,
-        Self::Appendix,
-        Self::Search,
-        Self::PageGrid,
-        Self::Wire,
-    ];
+    fn findings(tree: &Tree, entries: &[Entry], selected: impl Fn(Self) -> bool) -> Vec<String> {
+        fn failure(result: Result<(), impl std::fmt::Display>) -> Option<String> {
+            match result {
+                Ok(()) => None,
+                Err(error) => Some(error.to_string()),
+            }
+        }
 
+        let mut problems = Vec::new();
+        for projection in [
+            Self::NativeCenter,
+            Self::Expansion,
+            Self::Occurrence,
+            Self::LineComposition,
+            Self::Appendix,
+            Self::Search,
+            Self::PageGrid,
+            Self::Wire,
+        ] {
+            if !selected(projection) {
+                continue;
+            }
+            let error = match projection {
+                Self::NativeCenter => failure(center::check(tree, entries)),
+                Self::Expansion => failure(expansion::check(tree, entries)),
+                Self::Occurrence => failure(occurrence::check(tree)),
+                Self::LineComposition => failure(clauses::tab_lanes(tree)),
+                Self::Appendix => failure(clauses::pair_lookup(tree)),
+                Self::Search => failure(search::check(tree, entries)),
+                Self::PageGrid => failure(page_grid::check(tree)),
+                Self::Wire => failure(wire::check(tree, entries)),
+            };
+            if let Some(message) = error {
+                problems.push(format!("Jlreq.{projection:?}: {message}"));
+            }
+        }
+        problems
+    }
+
+    #[cfg(test)]
     fn finding(self, tree: &Tree, entries: &[Entry]) -> Option<String> {
-        let error = match self {
-            Self::NativeCenter => center::check(tree, entries).err()?.to_string(),
-            Self::Expansion => expansion::check(tree, entries).err()?.to_string(),
-            Self::Occurrence => occurrence::check(tree).err()?.to_string(),
-            Self::LineComposition => clauses::tab_lanes(tree).err()?.to_string(),
-            Self::Appendix => clauses::pair_lookup(tree).err()?.to_string(),
-            Self::Search => search::check(tree, entries).err()?.to_string(),
-            Self::PageGrid => page_grid::check(tree).err()?.to_string(),
-            Self::Wire => wire::check(tree, entries).err()?.to_string(),
-        };
-        Some(format!("Jlreq.{self:?}: {error}"))
+        Self::findings(tree, entries, |projection| projection == self).pop()
     }
 }
 
@@ -632,10 +651,7 @@ fn rust_findings(
     entries: &[Entry],
     tests: &BTreeMap<String, Vec<(&str, &str)>>,
 ) -> Vec<String> {
-    let mut findings: Vec<_> = Projection::ALL
-        .into_iter()
-        .filter_map(|projection| projection.finding(tree, entries))
-        .collect();
+    let mut findings = Projection::findings(tree, entries, |_| true);
     let functions = implementations(tree, &mut findings);
     for entry in entries {
         let at = format!("{CATALOGUE}:{}", entry.line);
