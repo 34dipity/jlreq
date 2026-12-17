@@ -3657,9 +3657,46 @@ mod tests {
         assert!(examine(&file_with(MINIMAL)).is_empty());
     }
 
+    fn published_case(id: &str) -> &'static str {
+        include_str!("../../crates/jlreq-conformance/suite.ndjson")
+            .lines()
+            .find(|line| line.contains(&format!(r#""id":"{id}""#)))
+            .expect("published case")
+    }
+
+    #[test]
+    fn empty_protocol_bodies_never_credit_a_rule() {
+        let request = r#"{"source":"日","size":{"inline":8,"block":8},"frame":"full-em","clusters":[{"range":[0,3],"advance":8}],"line_extent":8}"#;
+        let expected = r#"{"lines":[],"diagnostics":[]}"#;
+        for (input, output, field) in [
+            ("{}", "{}", "request"),
+            ("{}", expected, "request"),
+            (request, "{}", "expected"),
+        ] {
+            let source = format!(
+                r#"{{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"external/one","rules":["3.1.9"],"request":{input},"expected":{output}}}"#
+            );
+            let (found, cases) = examine_protocol_suite("suite.ndjson", &source);
+            let mut suite = bare_suite();
+            suite.rules = Some(BTreeSet::from(["3.1.9".to_owned()]));
+            suite.protocol_cases = Some(source);
+            assert!(
+                !suite.protocol_coverage(&cases).is_empty(),
+                "an empty {field} credited 3.1.9"
+            );
+            assert!(suite.covered(&cases).is_empty());
+            assert!(
+                found
+                    .iter()
+                    .any(|error| error.contains("suite.ndjson:1") && error.contains(field)),
+                "{found:?}"
+            );
+        }
+    }
+
     #[test]
     fn protocol_suite_rules_enter_the_same_coverage_set() {
-        let source = r#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"3.3.9/emphasis","rules":["3.3.9"],"request":{},"expected":{}}"#;
+        let source = published_case("3.3.9/emphasis-horizontal-mixed-size");
         {
             let (found, cases) = examine_protocol_suite("suite.ndjson", source);
             assert!(found.is_empty(), "{found:#?}");
@@ -3697,7 +3734,7 @@ mod tests {
     #[test]
     fn protocol_coverage_requires_every_observable_rule_in_the_external_suite() {
         let legacy = cases_of(&file_with(MINIMAL));
-        let source = r#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"external/one","rules":["3.1.9"],"request":{},"expected":{}}"#;
+        let source = published_case("3.1.9/line-end-punctuation-half-em");
         let (found, protocol) = examine_protocol_suite("suite.ndjson", source);
         assert!(found.is_empty(), "{found:#?}");
 
