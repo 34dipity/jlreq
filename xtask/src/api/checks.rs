@@ -62,6 +62,34 @@ impl Body {
         self.reads.remove(&binding.ident.to_string())
     }
 
+    fn initializers<'a>(
+        &mut self,
+        pattern: &syn::Pat,
+        value: &'a syn::Expr,
+        live: &mut Vec<&'a syn::Expr>,
+    ) {
+        if let syn::Pat::Type(typed) = pattern {
+            return self.initializers(&typed.pat, value, live);
+        }
+        if let syn::Pat::Paren(group) = pattern {
+            return self.initializers(&group.pat, value, live);
+        }
+        if let syn::Expr::Paren(group) = value {
+            return self.initializers(pattern, &group.expr, live);
+        }
+        if let (syn::Pat::Tuple(bindings), syn::Expr::Tuple(values)) = (pattern, value) {
+            if bindings.elems.len() == values.elems.len() {
+                for (binding, expr) in bindings.elems.iter().zip(&values.elems) {
+                    self.initializers(binding, expr, live);
+                }
+                return;
+            }
+        }
+        if self.reads_binding(pattern) {
+            live.push(value);
+        }
+    }
+
     fn operands(&mut self, invocation: &syn::Macro, operands: usize) {
         let Ok(expressions) = invocation.parse_body_with(
             syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated,
@@ -98,8 +126,21 @@ impl Visit<'_> for Body {
     }
 
     fn visit_local(&mut self, local: &syn::Local) {
-        if test_build(&local.attrs) && self.reads_binding(&local.pat) {
+        if !test_build(&local.attrs) {
+            return;
+        }
+        let Some(init) = &local.init else {
+            self.reads_binding(&local.pat);
+            return;
+        };
+        if init.diverge.is_some() {
             visit::visit_local(self, local);
+            return;
+        }
+        let mut live = Vec::new();
+        self.initializers(&local.pat, &init.expr, &mut live);
+        for expr in live {
+            self.visit_expr(expr);
         }
     }
 
