@@ -3203,7 +3203,10 @@ mod tests {
 
     fn cluster_coverage_changes() -> [(&'static str, &'static str); 8] {
         [
-            ("rangeEnd . clusterRange", "rangeStart . clusterRange"),
+            (
+                "where ends = map (rangeEnd . clusterRange)",
+                "where ends = map (rangeStart . clusterRange)",
+            ),
             ("filter (not . snd)", "filter snd"),
             (
                 "Core.pairedEdges text ++ [False]",
