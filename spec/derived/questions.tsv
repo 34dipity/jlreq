@@ -10,7 +10,7 @@
 # Source: spec/snapshot/index.html
 # Source SHA-256: cfb1def5bf1594d59080a26d8d03c2670bb3116490ab57ef6e131b166a7c832f
 # Reader: xtask/src/derive.rs, xtask/src/inventory.rs, xtask/src/policy.rs
-# Reader SHA-256: 5e0c8164faa2860de39d91c78697a9c51094dc20b78e4d911a6f293a076b47c8
+# Reader SHA-256: 2b013b7b759bb35037372a40ec8ac1eba2885a59a0f17c71538dcc7605b66cf4
 
 question	constant	address	permission	locale	permits	rule	answer_rules	statements	preferred	jlreq	jis_reading	book	magazine	newspaper	excludes	evidence
 # Which sections state two readings is a reading of prose and not a property a

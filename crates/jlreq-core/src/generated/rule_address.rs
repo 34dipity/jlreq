@@ -4,7 +4,7 @@
 
 //! The JLReq addresses emitted by the core library.
 //!
-//! Source: `spec/derived/anchors.tsv` (`6be77943ece7a31770499e3fd9c056bf10f78243a78c9ed8aa6d96759b7dca15`).
+//! Source: `spec/derived/anchors.tsv` (`3419b6d984c51e7bb9100d3ed9e5c571155da92b55e47c0f87ef492f9f32d452`).
 //! Generator: `xtask/src/generate.rs`, `xtask/src/rule_address.rs` (`424e96e52bd7e18f94fb7c8aee494cc799879e1f0f1210e5b59843ed16c3a02c`).
 //! JLReq 2020-08-11; 21 entries.
 

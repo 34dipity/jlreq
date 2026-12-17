@@ -10,7 +10,7 @@
 # Source: spec/snapshot/index.html
 # Source SHA-256: cfb1def5bf1594d59080a26d8d03c2670bb3116490ab57ef6e131b166a7c832f
 # Reader: xtask/src/defects.rs, xtask/src/derive.rs, xtask/src/inventory.rs
-# Reader SHA-256: f11f1e28cb6100f0ad3808dbfdf1148c306d7d001ce0fa8a49efd7ebe56aa469
+# Reader SHA-256: 9e221d095c82c00ccf7228cda1c49500b8db5856c1d9307d4a3bd969be5f9b9b
 
 id	where	evidence	treatment
 # `where` and `evidence` are the document's. The site is where the rendering states
