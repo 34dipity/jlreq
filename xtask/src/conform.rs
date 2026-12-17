@@ -496,6 +496,31 @@ fn examine_protocol_suite(name: &str, source: &str) -> (Vec<String>, Vec<Case>) 
             });
         }
     }
+    let mut seen: Vec<&Case> = Vec::new();
+    let mut disputed = BTreeSet::new();
+    for case in &cases {
+        if let Some(first) = seen.iter().find(|other| {
+            difference_between(other.supplied(), case.supplied(), &[], "request").is_none()
+        }) {
+            let problem = match difference_between(
+                first.body.get("expected"),
+                case.body.get("expected"),
+                &[],
+                "expected",
+            ) {
+                Some(path) => format!("conflicting results at {path}"),
+                None => "duplicate result".to_owned(),
+            };
+            problems.push(format!(
+                "{} and {}: {problem} for the same request (just conform)",
+                first.id, case.id
+            ));
+            disputed.insert(first.id.clone());
+            disputed.insert(case.id.clone());
+        }
+        seen.push(case);
+    }
+    cases.retain(|case| !disputed.contains(&case.id));
     (problems, cases)
 }
 
