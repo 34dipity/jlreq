@@ -3680,6 +3680,38 @@ mod tests {
     }
 
     #[test]
+    fn repeating_a_note_cannot_classify_its_paragraph() {
+        let index = "address\tkind\tanchor\tfirst\tlast\ten\tja\tfigure\n\
+                     2.1.1\tnote\tn1\t1047\t1050\t-\t-\t-\n\
+                     2.1.1\tparagraph\tn1\t1048\t1049\t1048\t1049\t-\n";
+        let header = "address\tkind\tanchor\tfirst\tlast\tparent\trule\ten\tja\n";
+        let note = "2.1.1\tnote\tn1\t1047\t1050\t-\t-\tnote\tnote\n";
+        let paragraph = "2.1.1\tparagraph\tn1\t1048\t1049\t1047\t-\tcontext\tcontext\n";
+        for (second, valid) in [(paragraph, true), (note, false)] {
+            let scratch = crate::write::Scratch::new(
+                "passage-parent",
+                &[
+                    ("spec/derived/passages.tsv", index),
+                    (
+                        "docs/design/passage-roles.tsv",
+                        &format!("{header}{note}{second}"),
+                    ),
+                ],
+            )
+            .expect("passage inventory");
+            let suite = Suite::read(scratch.path()).expect("suite");
+            let (_, errors) = suite.examine();
+            assert_eq!(
+                errors.iter().any(
+                    |error| error.contains("unclassified passage 2.1.1 paragraph n1 1048-1049")
+                ),
+                !valid,
+                "a repeated note hid an unclassified paragraph"
+            );
+        }
+    }
+
+    #[test]
     fn a_changed_answer_cannot_leave_the_exhaustive_product_untouched() {
         let root = shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
