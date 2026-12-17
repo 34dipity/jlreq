@@ -4,6 +4,8 @@
 
 //! Compare the joint page search with every division of a short measured paragraph.
 
+mod text_support;
+
 use core::cmp::Reverse;
 use jlreq_core::{
     Break, Cluster, Composer, Frame, InlineExtent, PageGrid, PagePlan, Paragraph, ShapedText, Size,
@@ -88,6 +90,32 @@ fn score(choices: usize, count: usize, cells: [usize; 3], forced: usize) -> Opti
     })
 }
 
+fn required_breaks(source: &str) -> BTreeSet<(bool, Vec<usize>)> {
+    let mut inputs = BTreeSet::from([(false, Vec::new()), (true, Vec::new())]);
+    for (at, _) in source.char_indices().skip(1) {
+        for (vertical, mut offsets) in inputs.clone() {
+            offsets.push(at);
+            assert!(inputs.insert((vertical, offsets)));
+        }
+    }
+    inputs
+}
+
+fn mandatory_offsets(paragraph: &Paragraph, end: usize) -> Vec<usize> {
+    paragraph
+        .breaks()
+        .iter()
+        .filter(|edge| edge.is_mandatory() && edge.offset() < end)
+        .map(|edge| edge.offset())
+        .collect()
+}
+
+fn short_text(source: &str) -> Result<ShapedText, jlreq_core::InputError> {
+    let clusters = text_support::characters(source)
+        .map(|(range, _)| Cluster::new(range, InlineExtent::from_units(1000)));
+    ShapedText::new(source, Size::square(1000)?, Frame::FullEm, clusters)
+}
+
 #[test]
 fn every_short_page_prefers_the_minimal_score_then_the_earliest_cuts() {
     let grid = PageGrid::new(1000, 4, 3, 1).expect("grid");
@@ -108,29 +136,11 @@ fn every_short_page_prefers_the_minimal_score_then_the_earliest_cuts() {
         }
         for count in 1..=7_usize {
             let source = "あ".repeat(count);
-            let clusters = source.char_indices().map(|(at, ch)| {
-                Cluster::new(
-                    at..at.checked_add(ch.len_utf8()).expect("short"),
-                    InlineExtent::from_units(1000),
-                )
-            });
-            let text = ShapedText::new(
-                &source,
-                Size::square(1000).expect("em"),
-                Frame::FullEm,
-                clusters,
-            )
-            .expect("text");
-            let mut missing = BTreeSet::from([(false, Vec::new()), (true, Vec::new())]);
-            for seam in 1..count {
-                for (vertical, mut offsets) in missing.clone() {
-                    offsets.push(seam.checked_mul(3).expect("short"));
-                    assert!(missing.insert((vertical, offsets)));
-                }
-            }
+            let text = short_text(&source).expect("text");
+            let mut missing = required_breaks(&source);
             let seams = u32::try_from(count.checked_sub(1).expect("nonempty")).expect("short");
+            let n = 3_usize.checked_pow(seams).expect("bounded");
             for forced in 0..2_usize.checked_pow(seams).expect("bounded") {
-                let n = 3_usize.checked_pow(seams).expect("bounded");
                 let oracle = (0..n)
                     .filter_map(|code| score(code, count, cells, forced))
                     .min()
@@ -164,13 +174,11 @@ fn every_short_page_prefers_the_minimal_score_then_the_earliest_cuts() {
                             )
                         })
                         .collect::<Cuts>();
-                    assert_eq!(cuts, oracle.cuts, "{cells:?} {mode:?} {count} {forced:?}");
-                    let mandatory = paragraph
-                        .breaks()
-                        .iter()
-                        .filter(|edge| edge.is_mandatory() && edge.offset() < source.len())
-                        .map(|edge| edge.offset())
-                        .collect();
+                    assert_eq!(
+                        cuts, oracle.cuts,
+                        "JLReq 3.8.1 {cells:?} {mode:?} {count} mandatory={forced:b}, rerun: cargo test -p jlreq-core --test page_search"
+                    );
+                    let mandatory = mandatory_offsets(&paragraph, source.len());
                     let input = (mode == WritingMode::VerticalRl, mandatory);
                     assert!(
                         missing.remove(&input),
