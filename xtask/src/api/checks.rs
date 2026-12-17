@@ -128,7 +128,36 @@ impl Visit<'_> for Body {
     }
 }
 
-fn module(prefix: &str, items: &[syn::Item], checks: &mut BTreeMap<String, Body>) {
+fn is_test(function: &syn::ItemFn) -> bool {
+    function
+        .attrs
+        .iter()
+        .any(|attr| attr.path().is_ident("test"))
+}
+
+fn checked_names(mut body: Body, helpers: &BTreeMap<String, Body>) -> Option<Names> {
+    let mut visited = Names::new();
+    while let Some(call) = body.calls.pop_first() {
+        let Some(helper) = helpers.get(&call) else {
+            continue;
+        };
+        if visited.insert(call) {
+            body.names.extend(helper.names.iter().cloned());
+            body.observations
+                .extend(helper.observations.iter().cloned());
+            body.calls.extend(helper.calls.iter().cloned());
+        }
+    }
+    (!body.observations.is_empty()).then_some(body.names)
+}
+
+fn module(prefix: &str, items: &[syn::Item], checks: &mut BTreeMap<String, Names>) {
+    if !items
+        .iter()
+        .any(|item| matches!(item, syn::Item::Fn(function) if is_test(function)))
+    {
+        return;
+    }
     let mut helpers = BTreeMap::new();
     let mut tests = BTreeMap::new();
     for item in items {
@@ -138,10 +167,7 @@ fn module(prefix: &str, items: &[syn::Item], checks: &mut BTreeMap<String, Body>
         if !test_build(&function.attrs) {
             continue;
         }
-        let is_test = function
-            .attrs
-            .iter()
-            .any(|attr| attr.path().is_ident("test"));
+        let is_test = is_test(function);
         if !is_test && prefix.ends_with("/lib#") {
             continue;
         }
@@ -150,25 +176,14 @@ fn module(prefix: &str, items: &[syn::Item], checks: &mut BTreeMap<String, Body>
         let functions = if is_test { &mut tests } else { &mut helpers };
         functions.insert(function.sig.ident.to_string(), body);
     }
-    for (name, mut body) in tests {
-        let mut visited = Names::new();
-        while let Some(call) = body.calls.pop_first() {
-            if visited.insert(call.clone()) {
-                if let Some(helper) = helpers.get(&call) {
-                    body.names.extend(helper.names.iter().cloned());
-                    body.observations
-                        .extend(helper.observations.iter().cloned());
-                    body.calls.extend(helper.calls.iter().cloned());
-                }
-            }
-        }
-        if !body.observations.is_empty() {
-            checks.insert(format!("{prefix}{name}"), body);
+    for (name, body) in tests {
+        if let Some(names) = checked_names(body, &helpers) {
+            checks.insert(format!("{prefix}{name}"), names);
         }
     }
 }
 
-pub(super) struct Checks(BTreeMap<String, Body>);
+pub(super) struct Checks(BTreeMap<String, Names>);
 
 impl Checks {
     pub(super) fn read(sources: &Sources) -> io::Result<Self> {
@@ -178,15 +193,15 @@ impl Checks {
     }
 
     pub(super) fn observes(&self, test: &str, paths: &str, member: &str) -> bool {
-        let Some(body) = self.0.get(test) else {
+        let Some(names) = self.0.get(test) else {
             return false;
         };
         if member.starts_with(char::is_uppercase) {
             return paths
                 .split_whitespace()
                 .filter_map(|path| path.rsplit("::").next())
-                .any(|name| body.names.contains(&format!("{name}::{member}")));
+                .any(|name| names.contains(&format!("{name}::{member}")));
         }
-        body.names.contains(&format!(".{member}"))
+        names.contains(&format!(".{member}"))
     }
 }
