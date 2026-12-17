@@ -6,11 +6,14 @@ jlreq::Alignment	Center End Justify Start
 jlreq::Anchor	block_id new offset
 jlreq::AnnotationSource	construct range
 jlreq::BaseDirection	Auto LeftToRight RightToLeft
+jlreq::BlockExtent	checked_sub clamped_add from_units half_rounded_up is_negative is_positive max min quarter_rounded_up saturating_sub signum units zero
+jlreq::BlockHeading	line_span move_from_even_page moves_from_even_page new start with_start
 jlreq::Diagnostic	code jlreq message range severity
 jlreq::DiagnosticSeverity	Error Info Warning
 jlreq::Document	blocks construct construct_count constructs discretionary_breaks illustrations mandatory_breaks page_labels paragraph_styles prohibited_breaks spans tables text
 jlreq::DocumentBlock	endnote footnote heading id inline_heading parallel_note range sidenote spanning_heading
 jlreq::DocumentBuilder	build discretionary_break emphasis_dots endnote footnote formula furiwake group_ruby heading illustration inline_heading jidori jukugo_ruby mandatory_break mono_ruby new page_labels paragraph paragraph_style parallel_note prohibit_break reference_mark ruby script sidenote span spanning_heading table tate_chu_yoko warichu
+jlreq::DocumentLayout	block_for_line blocks bounds caret_next_line caret_page caret_previous_line caret_rect diagnostics endnotes flow flow_breaking_before font fonts footnotes glyphs hit_test hit_test_on_page hit_test_xy illustrations line_index_at lines lines_in_source_order next_grapheme_boundary next_visual_caret options page_for_line pages parallel_notes prev_grapheme_boundary prev_visual_caret selection_rects selection_rects_filled selection_rects_filled_on_page selection_rects_on_page sentence_range_at sidenotes source spreads tables word_range_at writing_mode
 jlreq::Endnote	anchor new with_first_line_characters with_line_gap with_single_cell_indent
 jlreq::Flow	diagnostics placed regions
 jlreq::FontFaceOptions	new with_index
@@ -22,12 +25,19 @@ jlreq::FontSlant	Italic Normal Oblique
 jlreq::FontStyle	NORMAL new slant weight width
 jlreq::FontSynthesis	embolden is_empty skew skew_26_6
 jlreq::FontVariation	tag try_new value value_26_6
+jlreq::FootnoteFragment	column lines next page previous separator
 jlreq::GlyphPlacement	advance_x advance_y annotation bidi_level cell_bounds construct draw_origin font_id font_size font_size_fixed geometry_26_6 glyph_id inline_size inline_size_fixed offset_x offset_y origin source_range transform variations writing_mode x y
 jlreq::GlyphScale	NONE block inline is_none try_new
 jlreq::GlyphTransform	Identity RotateClockwise TateChuYoko
+jlreq::HeadingStart	Auto Column Page Recto Verso name
 jlreq::HitTest	affinity byte_offset is_inside
 jlreq::Illustration	relative try_new with_weight wrap_with
+jlreq::IllustrationPosition	AfterReference ColumnFoot NextColumn
+jlreq::IllustrationSide	InlineEnd InlineStart
 jlreq::InlineConstruct	EmphasisDots Formula Furiwake Jidori ReferenceMark Ruby Script TateChuYoko Warichu range
+jlreq::InlineExtent	checked_sub clamped_add from_units half_rounded_up is_negative is_positive max min quarter_rounded_up saturating_sub signum units zero
+jlreq::InlineHeading	cut_in cut_in_spacing gap is_cut_in run_in uses_compact_foot with_compact_foot with_cut_in_spacing with_gap
+jlreq::LabelPosition	BottomCenter BottomOuter ForeEdge TopCenter TopOuter name
 jlreq::LayoutContext	new
 jlreq::LayoutEngine	layout layout_document layout_document_traced layout_traced new
 jlreq::LayoutError	CoreComposition CoreInput InvalidDocument InvalidFont InvalidFontRequest InvalidOption InvalidReplay InvalidStyle NoFonts ResourceLimit ShapingBufferReservation code message range
@@ -44,6 +54,7 @@ jlreq::PageLabel	diagnostics line text
 jlreq::PageLabels	allow_adjacent_numbers font_size omit_page_numbers_on omit_running_heads_on running_head try_new with_bottom_center_numbers_on with_gap with_inset with_narrow_pair with_page_numbers with_positions with_running_heads
 jlreq::ParagraphStyle	alignment first_line_indent line_extent new style tab_stops widow with_alignment with_first_line_indent with_line_extent with_style with_tab_stops with_widow
 jlreq::ParallelNoteArea	by_spread characters_per_line edge font_size try_new with_clearance with_gaps writing_mode
+jlreq::ParallelNoteEdge	Foot ForeEdge Head Right name
 jlreq::PlacedIllustration	anchor bounds column id page placement reference
 jlreq::Point	try_new x x_26_6 y y_26_6
 jlreq::Rect	as_26_6 contains height union width x y
@@ -58,7 +69,11 @@ jlreq::RubyRun	annotation base new
 jlreq::RubyScale	HALF THIRD block inline try_new
 jlreq::ScriptPosition	Subscript Superscript
 jlreq::SpanStyle	families features font_size font_style frame language plain role scale variations with_families with_family with_feature with_features with_font_size with_font_style with_frame with_language with_role with_scale with_variation with_variations
+jlreq::SpanningHeading	columns first_column heading measure new requested_column with_first_column
 jlreq::Spread	index left pages right
+jlreq::Style	QUESTIONS adjustment_preference ambiguous_context answers book_2020 builder expansion_order group_ruby_distribution grouped_numeral_before_western grouped_numeral_qualification hanging_punctuation inseparable_kind iteration_mark_at_line_head japanese_latin_expansion_ceiling jis_reading_2020 jlreq_2020 jukugo_ruby_layout kinsoku_level line_end_full_stop_comma line_end_punctuation line_head_opening_bracket magazine_2020 newspaper_2020 reduction_table relaxation_mechanism remainder ruby_alignment ruby_overhang_indent ruby_overhang_kana sentence_medial_dividing_mark to_builder unlisted_code_point
+jlreq::StyleBuilder	adjustment_preference ambiguous_context answer build expansion_order group_ruby_distribution grouped_numeral_before_western grouped_numeral_qualification hanging_punctuation inseparable_kind iteration_mark_at_line_head japanese_latin_expansion_ceiling jukugo_ruby_layout kinsoku_level line_end_full_stop_comma line_end_punctuation line_head_opening_bracket reduction_table relaxation_mechanism remainder ruby_alignment ruby_overhang_indent ruby_overhang_kana sentence_medial_dividing_mark unlisted_code_point
+jlreq::StyleError	code message
 jlreq::TabAlignment	Center Character End Start
 jlreq::TabStop	alignment position try_new
 jlreq::Table	repeat_every_header show_both_rules try_new with_caption with_gap with_header
@@ -67,6 +82,7 @@ jlreq::TextLayout	block_for_line blocks bounds caret_next_line caret_page caret_
 jlreq::TextLine	block_extent block_extent_fixed bounds glyphs index inline_extent inline_extent_fixed is_first_in_paragraph is_last_in_paragraph origin paragraph_index range trims writing_mode
 jlreq::TextRole	DecimalPoint DigitGroupSeparator Formula GroupedNumeral Plain QuantitySymbol SentenceMedial SentenceTerminator Text UnitSymbol WarichuBracket
 jlreq::Trim	amount amount_f32 jlreq range side
+jlreq::TrimSide	After Before
 jlreq::Widow	Allow MinimumClusters
 jlreq::WritingMode	HorizontalTb VerticalRl
 jlreq::replay::Bundle	document faces matches_fonts mismatched_faces options replay
@@ -83,7 +99,9 @@ jlreq::verify::Fault	AnnotationOverlapsAnotherLine AnnotationOverlapsItsBase Blo
 jlreq::verify::Report	faults is_sound
 jlreq_core::Alignment	Center End Justify Start
 jlreq_core::Attachment	advance base_range block construct inline range size symbol transform writing_mode
+jlreq_core::BlockExtent	checked_sub clamped_add from_units half_rounded_up is_negative is_positive max min quarter_rounded_up saturating_sub signum units zero
 jlreq_core::BlockHeading	line_span move_from_even_page moves_from_even_page new start with_start
+jlreq_core::BlockOffset	advanced_by extent_to from_units retreated_by translated_by units zero
 jlreq_core::Break	allowed discretionary is_discretionary is_mandatory mandatory offset
 jlreq_core::Cluster	advance frame_override new range role size_override with_frame with_role with_size
 jlreq_core::ClusterPlacement	advance block frame inline origin range size transform writing_mode
@@ -97,6 +115,7 @@ jlreq_core::CoordinateTransform	Identity RotateClockwise TateChuYoko
 jlreq_core::Diagnostic	code jlreq range severity
 jlreq_core::DividableTable	new repeat_every_header show_both_rules with_caption with_gap with_header
 jlreq_core::Endnote	continuation_indent first_line_characters line_gap measure new requested_line_gap with_first_line_characters with_line_gap with_single_cell_indent
+jlreq_core::ExactBlockExtent	from_extent from_units narrow saturating_mul_usize units
 jlreq_core::ExactExtent	from_extent from_units narrow saturating_mul_usize units
 jlreq_core::Extent	checked_sub clamped_add from_units half_rounded_up is_negative is_positive max min quarter_rounded_up saturating_sub signum units zero
 jlreq_core::Flow	diagnostics placed regions
@@ -109,7 +128,9 @@ jlreq_core::IllustratedRow	Figure Text position
 jlreq_core::Illustration	new position size with_weight wrap_measure wrap_with
 jlreq_core::IllustrationPosition	AfterReference ColumnFoot NextColumn
 jlreq_core::IllustrationSide	InlineEnd InlineStart
+jlreq_core::InlineExtent	checked_sub clamped_add from_units half_rounded_up is_negative is_positive max min quarter_rounded_up saturating_sub signum units zero
 jlreq_core::InlineHeading	cut_in cut_in_spacing gap is_cut_in run_in uses_compact_foot with_compact_foot with_cut_in_spacing with_gap
+jlreq_core::InlineOffset	advanced_by extent_to from_units retreated_by translated_by units zero
 jlreq_core::InputError	code message range
 jlreq_core::InputErrorCode	BreakInsideConstruct BreakSplitsCluster ClusterCoversMultipleKeys ClusterOutOfRange ConstructOutOfRange ConstructSplitsCluster CrossingConstructs DuplicateBreak DuplicateTabStop EmptyConstruct FuriwakeEmptySubline FuriwakeSplitCount GroupRubyRunCount IncompleteRubyRuns InsufficientTabStops InvalidFuriwakeColumns InvalidFuriwakeLineGap InvalidIndent InvalidJidoriCells InvalidLineExtent InvalidRegionCount InvalidRegionExtent InvalidRegionGap InvalidRubyAnnotationRun InvalidRubyBaseRun InvalidSize InvalidTabStop InvalidUtf8Boundary MonoRubyRunShape NegativeAdvance OverlappingClusters RubyRunSplitsCluster RubyWithoutRuns TabStopOutsideLine UncoveredText as_str
 jlreq_core::InvariantId	ClusterSourceInvalid InlineReservationOverflow SearchOriginMissing as_str
@@ -158,8 +179,13 @@ jlreq_core::UnplacedElement	index
 jlreq_core::Widow	Allow MinimumClusters
 jlreq_core::WrappedIllustration	new with_clearance
 jlreq_core::WritingMode	HorizontalTb VerticalRl
+jlreq_core::axis::BlockExtent	checked_sub clamped_add from_units half_rounded_up is_negative is_positive max min quarter_rounded_up saturating_sub signum units zero
+jlreq_core::axis::BlockOffset	advanced_by extent_to from_units retreated_by translated_by units zero
+jlreq_core::axis::ExactBlockExtent	from_extent from_units narrow saturating_mul_usize units
 jlreq_core::axis::ExactExtent	from_extent from_units narrow saturating_mul_usize units
 jlreq_core::axis::Extent	checked_sub clamped_add from_units half_rounded_up is_negative is_positive max min quarter_rounded_up saturating_sub signum units zero
+jlreq_core::axis::InlineExtent	checked_sub clamped_add from_units half_rounded_up is_negative is_positive max min quarter_rounded_up saturating_sub signum units zero
+jlreq_core::axis::InlineOffset	advanced_by extent_to from_units retreated_by translated_by units zero
 jlreq_core::axis::Offset	advanced_by extent_to from_units retreated_by translated_by units zero
 jlreq_core::axis::PagePoint	coordinates
 jlreq_core::style::AdjustmentPreference	EvenTexture LeastAdjustment

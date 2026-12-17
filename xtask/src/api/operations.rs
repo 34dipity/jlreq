@@ -71,11 +71,67 @@ fn inspect(item: &syn::Item, members: &mut Members) {
     }
 }
 
+#[derive(Default)]
+struct Library {
+    members: Members,
+    targets: BTreeMap<String, String>,
+}
+
+impl Library {
+    fn read(sources: &Sources, name: &str, core: Option<&Self>) -> io::Result<Self> {
+        let mut library = Self::default();
+        sources.visit(name, &mut |item| {
+            inspect(item, &mut library.members);
+            if let syn::Item::Type(alias) = item {
+                if let syn::Type::Path(target) = &*alias.ty {
+                    if let Some(segment) = target.path.segments.last() {
+                        library
+                            .targets
+                            .insert(alias.ident.to_string(), segment.ident.to_string());
+                    }
+                }
+            } else if let (Some(core), syn::Item::Use(import)) = (core, item) {
+                if let syn::UseTree::Path(path) = &import.tree {
+                    if public(&import.vis) && path.ident == "jlreq_core" {
+                        library.import(core, &path.tree);
+                    }
+                }
+            }
+        })?;
+        Ok(library)
+    }
+
+    fn import(&mut self, core: &Self, tree: &syn::UseTree) {
+        if let syn::UseTree::Group(group) = tree {
+            for entry in &group.items {
+                self.import(core, entry);
+            }
+        } else if let syn::UseTree::Name(name) = tree {
+            let key = name.ident.to_string();
+            if let Some(members) = core.get(&key) {
+                self.members.insert(key, members.clone());
+            }
+        }
+    }
+
+    fn get(&self, name: &str) -> Option<&BTreeSet<String>> {
+        let mut current = name;
+        for _ in 0..=self.targets.len() {
+            if let Some(target) = self.targets.get(current) {
+                current = target;
+            } else {
+                return self.members.get(current);
+            }
+        }
+        None
+    }
+}
+
 fn operations(sources: &Sources, modules: &[AllowedModule]) -> io::Result<BTreeSet<String>> {
     let mut required = BTreeSet::new();
-    for package in ["jlreq", "jlreq_core"] {
-        let mut members = Members::new();
-        sources.visit(package, &mut |item| inspect(item, &mut members))?;
+    let core = Library::read(sources, "jlreq_core", None)?;
+    let facade = Library::read(sources, "jlreq", Some(&core))?;
+    for (package, members) in [("jlreq", facade), ("jlreq_core", core)] {
         for module in modules {
             if module.path.split("::").next() != Some(package) {
                 continue;
