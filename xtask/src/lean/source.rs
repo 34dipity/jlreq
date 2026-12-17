@@ -358,12 +358,13 @@ fn enclosed(code: &str, from: usize) -> Option<usize> {
 
 /// `source` with every character inside `ranges` but a line feed replaced by as many spaces as it has bytes, so every offset still names the same place.
 pub(super) fn masked(source: &str, ranges: &[&[Range<usize>]]) -> String {
+    mask_spans(source, ranges.iter().flat_map(|kind| kind.iter()))
+}
+
+fn mask_spans<'a>(source: &str, ranges: impl Iterator<Item = &'a Range<usize>> + Clone) -> String {
     let mut text = String::with_capacity(source.len());
     for (at, character) in source.char_indices() {
-        let hidden = character != '\n'
-            && ranges
-                .iter()
-                .any(|kind| kind.iter().any(|range| range.contains(&at)));
+        let hidden = character != '\n' && ranges.clone().any(|range| range.contains(&at));
         if hidden {
             text.extend(std::iter::repeat_n(' ', character.len_utf8()));
         } else {
@@ -754,6 +755,21 @@ mod tests {
 
     /// The header every fixture source opens with.
     const HEADER: &str = "-- SPDX-FileCopyrightText: 2026 jlreq contributors\n--\n-- SPDX-License-Identifier: MIT OR Apache-2.0\n";
+
+    #[test]
+    fn masking_reads_each_span_once_and_preserves_utf8_offsets() {
+        let source = "αb\n日cだ\nz";
+        let ranges = [8..11, 3..7, 0..2, 4..6, 23..40, 5..5];
+        let reads = std::cell::Cell::new(0_usize);
+        let observed = super::mask_spans(
+            source,
+            ranges.iter().inspect(|_| {
+                reads.set(reads.get().checked_add(1).expect("short source"));
+            }),
+        );
+        assert_eq!(observed, "  b\n   c   \nz");
+        assert_eq!(reads.get(), ranges.len());
+    }
 
     #[test]
     fn every_file_of_the_package_is_one_of_its_three_parts() {
