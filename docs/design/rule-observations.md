@@ -25,6 +25,10 @@ The request fixes the [script transform](../adr/rotate-vertical-script-complexes
 In a vertical line, a full-em base with a full-em superscript turns as a unit.
 A tate-chu-yoko span around the entire base keeps even a proportional superscript upright.
 The two examples share a base of `ｍ` and a superscript of `２`.
+For a [tate-chu-yoko cell](geometry.md#constructs-that-are-not-plain-body-text), the advance runs across the column.
+The cell spans one em along the line.
+A two-unit dot on a four-unit cell starts at 1 even when the advance is 2.
+Center the script on the same span and round the offset toward zero.
 The `trim` list records the cluster index, side, and amount.
 `<` marks the preceding space and `>` marks the following space.
 The `warn` list records diagnostic codes and ranges.

@@ -2077,12 +2077,15 @@ pub(super) fn placement_inline_end(
     placement: &ClusterPlacement,
     start: WideOffset<Inline>,
 ) -> WideOffset<Inline> {
-    let advance = if placement.transform == CoordinateTransform::TateChuYoko {
+    start.advanced_by(placement_inline_extent(placement))
+}
+
+fn placement_inline_extent(placement: &ClusterPlacement) -> WideExtent<Inline> {
+    if placement.transform == CoordinateTransform::TateChuYoko {
         WideExtent::from_extent(placement.size.block().turned())
     } else {
         WideExtent::from_extent(placement.advance)
-    };
-    start.advanced_by(advance)
+    }
 }
 ";
 

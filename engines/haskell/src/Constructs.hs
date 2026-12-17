@@ -580,6 +580,7 @@ annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeig
           _ -> 0
     raise a = a { attachmentBlock=if trailing a then room+baseHeight else room-sizeBlock (attachmentSize a) }
     selected range = filter (contains range . placementRange) placements
+    inlineSpan :: Placement -> Unit
     inlineSpan p
       | placementTransform p == TateChuYokoTransform = sizeBlock (placementSize p)
       | otherwise = placementAdvance p

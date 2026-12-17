@@ -2150,8 +2150,7 @@ impl AttachmentFrame<'_> {
             let size = placement.size.half_rounded_up();
             let inline = base_inline
                 .advanced_by(
-                    base_inline
-                        .extent_to(placement_inline_end(placement, base_inline))
+                    placement_inline_extent(placement)
                         .clamped_sub(WideExtent::from_extent(size.inline()))
                         .half_trunc(),
                 )
@@ -3028,12 +3027,15 @@ pub(super) fn placement_inline_end(
     placement: &ClusterPlacement,
     start: WideOffset<Inline>,
 ) -> WideOffset<Inline> {
-    let advance = if placement.transform == CoordinateTransform::TateChuYoko {
+    start.advanced_by(placement_inline_extent(placement))
+}
+
+fn placement_inline_extent(placement: &ClusterPlacement) -> WideExtent<Inline> {
+    if placement.transform == CoordinateTransform::TateChuYoko {
         WideExtent::from_extent(placement.size.block().turned())
     } else {
         WideExtent::from_extent(placement.advance)
-    };
-    start.advanced_by(advance)
+    }
 }
 
 const fn ranges_overlap(left: &Range<usize>, right: &Range<usize>) -> bool {
