@@ -2916,6 +2916,43 @@ mod tests {
     }
 
     #[test]
+    fn public_functions_constants_and_markers_need_their_own_checks() -> std::io::Result<()> {
+        let fixture = redirected_fixture("api-free-items", true)?;
+        let root = fixture.path();
+        crate::write::file(
+            &root.join("crates/jlreq/src/actual.rs"),
+            b"pub struct Existing; pub const EM: u8 = 8; pub fn width() -> u8 { EM }\n",
+        )?;
+        crate::write::file(
+            &root.join("docs/public-api.toml"),
+            b"[[module]]\npath = \"jlreq\"\nitems = [\"Existing\", \"EM\", \"width\"]\n",
+        )?;
+        let problems = fixture_violations(root)?;
+        for item in ["jlreq::Existing", "jlreq::EM", "jlreq::width"] {
+            if !problems.iter().any(|problem| problem.contains(item)) {
+                return Err(std::io::Error::other(format!(
+                    "untested {item} passed: {problems:?}"
+                )));
+            }
+        }
+        crate::write::file(
+            &root.join("docs/design/public-operations.tsv"),
+            b"jlreq::Existing jlreq::EM jlreq::width\t-\tjlreq/contract#grid\n",
+        )?;
+        crate::write::file(
+            &root.join("crates/jlreq/tests/contract.rs"),
+            b"#[test] fn grid() { assert_eq!(std::mem::size_of::<jlreq::Existing>(), 0); assert_eq!(jlreq::width(), 8); assert_eq!(jlreq::EM, 8); }",
+        )?;
+        let restored = fixture_violations(root)?;
+        if !restored.is_empty() {
+            return Err(std::io::Error::other(format!(
+                "valid grid rejected: {restored:?}"
+            )));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn cargo_library_entrypoint_cannot_leave_a_passing_decoy() -> std::io::Result<()> {
         check_redirected_fixture("api-root-decoy", true)
     }
