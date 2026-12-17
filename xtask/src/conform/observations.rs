@@ -7,7 +7,7 @@
 //! Omitted coordinates mean contiguous glyphs on the ordinary baseline.
 //! Omitted advances mean the measured advances of the request.
 
-use super::Json;
+use super::{Json, difference_between};
 
 fn number(value: &Json, name: &str) -> Option<i64> {
     value.get(name)?.as_integer()
@@ -184,7 +184,62 @@ fn contiguous_end(value: &Json, next: i64) -> Option<i64> {
     (start == next && end > start).then_some(end)
 }
 
+fn check_sources(input: &Json, result: &Json) -> Option<()> {
+    let lines = entries(result, "lines")?;
+    let mut attachments = lines
+        .iter()
+        .flat_map(|line| entries(line, "attachments").unwrap_or_default());
+    for (index, construct) in entries(input, "constructs")
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+    {
+        let Ok(index) = i64::try_from(index) else {
+            return None;
+        };
+        if let Some(annotation) = construct.get("annotation") {
+            for original in entries(annotation, "clusters")? {
+                let placed = attachments.next()?;
+                if number(placed, "construct")? != index
+                    || span(placed)? != span(original)?
+                    || number(placed, "advance")? != number(original, "advance")?
+                    || placed.get("symbol")? != &Json::Nothing
+                    || difference_between(
+                        placed.get("size"),
+                        original.get("size").or_else(|| annotation.get("size")),
+                        &[],
+                        "size",
+                    )
+                    .is_some()
+                {
+                    return None;
+                }
+            }
+        } else if let Some(symbol) = construct.get("mark") {
+            let (first, last) = span(construct)?;
+            for original in entries(input, "clusters")? {
+                let (start, end) = span(original)?;
+                if first <= start && end <= last {
+                    let placed = attachments.next()?;
+                    let size = original.get("size").or_else(|| input.get("size"))?;
+                    if number(placed, "construct")? != index
+                        || span(placed)? != (0, 0)
+                        || number(placed, "advance")? != 0
+                        || placed.get("symbol")? != symbol
+                        || number(placed.get("size")?, "block")?
+                            != number(size, "block")?.checked_div(2)?
+                    {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+    attachments.next().is_none().then_some(())
+}
+
 fn placements(input: &Json, result: &Json, mode: &str) -> Option<String> {
+    check_sources(input, result)?;
     let em = number(input.get("size")?, "block")?;
     let mut originals = entries(input, "clusters")?.iter();
     let mut data = Measurements::default();
@@ -204,7 +259,14 @@ fn placements(input: &Json, result: &Json, mode: &str) -> Option<String> {
         data.lines.push(geometry(line, em)?);
         for cluster in entries(line, "clusters")? {
             next = contiguous_end(cluster, next)?;
-            data.cluster(originals.next()?, cluster, &mut cursor)?;
+            let original = originals.next()?;
+            for field in ["size", "frame"] {
+                let value = original.get(field).or_else(|| input.get(field));
+                if difference_between(value, cluster.get(field), &[], field).is_some() {
+                    return None;
+                }
+            }
+            data.cluster(original, cluster, &mut cursor)?;
         }
         if next != end {
             return None;
