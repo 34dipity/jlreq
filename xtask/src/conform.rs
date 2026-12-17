@@ -5,11 +5,11 @@
 //! The `conform` gate.
 //!
 //! The conformance suite is the deliverable [ADR 0006](../../docs/adr/0006-conformance-suite-as-artifact.md) treats as a published artifact.
-//! `conform --check` validates the protocol-v1 schema and every case in `crates/jlreq-conformance/suite.ndjson`, then subtracts their declared coverage from `spec/derived/rules.tsv`.
+//! `conform --check` checks each protocol request and its permitted observations against `docs/design/rule-cases.tsv` before crediting a rule.
 //!
 //! Each case is checked as a language-independent black-box request and expected response:
 //! protocol and specification identifiers are pinned, inputs use pre-shaped clusters and UTF-8 byte ranges, and outputs expose only lines, placements and diagnostics.
-//! The CLI's integration tests provide the dynamic half by running those requests through an external engine process.
+//! `just conform` runs the same requests through the Rust engine and checks each response by ID.
 //!
 //! `docs/conformance-deferrals.toml` classifies the subtraction's remainder.
 //! A machine- observable rule must be covered; only evidence-backed `editorial` and `non-observable` rows may remain, and a stale classification fails once a case covers it.
@@ -36,12 +36,10 @@ mod observations;
 pub(crate) const GATE: Gate = Gate {
     name: "conform",
     purpose: concat!(
-        "every conformance case holds the published format, case ids are unique, and ",
-        "every inventoried rule has a case, is deferred to a named milestone, or carries ",
-        "an evidence-backed editorial/non-observable classification — the census says ",
-        "which inputs were readable and how much implementation debt remains"
+        "each published case matches its rules, input and observations, and every ",
+        "inventoried rule has a case or a reviewed classification"
     ),
-    reference: "docs/design/conformance.md",
+    reference: "docs/design/rule-observations.md",
     run,
 };
 
@@ -381,7 +379,7 @@ impl Suite {
                 &self.deferrals.classified(),
             );
             lines.push(format!(
-                "declared coverage: {with_case} of {total} inventoried rule(s) have a case, \
+                "checked coverage: {with_case} of {total} inventoried rule(s) have a case, \
                  {deferred} are deferred to a later milestone, {classified} are classified \
                  editorial/non-observable, {neither} are none of these",
                 total = inventory.len()
@@ -4947,7 +4945,7 @@ mod tests {
         );
         assert!(
             census.iter().any(
-                |line| line.starts_with("declared coverage: ") && !line.contains("did not run")
+                |line| line.starts_with("checked coverage: ") && !line.contains("did not run")
             ),
             "the cases directory exists, so the subtraction runs and the census states it \
              in numbers; the `did not run` wording this assertion carried until M0-b was \
