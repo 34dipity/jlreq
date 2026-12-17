@@ -210,6 +210,22 @@ fn spaces() -> impl Iterator<Item = Space> {
     (4..=12).flat_map(|em| (1..=7).map(move |advance| Space { em, advance }))
 }
 
+fn rows(order: ReductionTable, remainder: Remainder) -> impl Iterator<Item = Row> {
+    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
+        .into_iter()
+        .flat_map(move |mode| {
+            spaces().flat_map(move |left| {
+                spaces().map(move |right| Row {
+                    left,
+                    right,
+                    mode,
+                    order,
+                    remainder,
+                })
+            })
+        })
+}
+
 #[test]
 #[ignore = "just conform-tables checks all 1,000,188 two-space lines"]
 fn all_two_space_lines() {
@@ -225,31 +241,20 @@ fn all_two_space_lines() {
                 .remainder(remainder)
                 .build()
                 .expect("style");
-            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-                for left in spaces() {
-                    for right in spaces() {
-                        let row = Row {
-                            left,
-                            right,
-                            mode,
-                            order,
-                            remainder,
-                        };
-                        for width in 1..=21 {
-                            assert_eq!(
-                                row.key(width),
-                                Some(index),
-                                "3.8.3 and 3.8.4 input {row:?} width {width}"
-                            );
-                            let expected = row.positions(width).expect("bounded widths");
-                            let observed = row.compose(width, &style);
-                            assert!(
-                                observed.as_ref().is_ok_and(|actual| actual == &expected),
-                                "3.8.3 and 3.8.4 input #{index} {row:?} width {width}, expected {expected:?}, got {observed:?}, rerun just conform-exhaustive 3.8.3"
-                            );
-                            index = index.checked_add(1).expect("input count");
-                        }
-                    }
+            for row in rows(order, remainder) {
+                for width in 1..=21 {
+                    assert_eq!(
+                        row.key(width),
+                        Some(index),
+                        "3.8.3 and 3.8.4 input {row:?} width {width}"
+                    );
+                    let expected = row.positions(width).expect("bounded widths");
+                    let observed = row.compose(width, &style);
+                    assert!(
+                        observed.as_ref().is_ok_and(|actual| actual == &expected),
+                        "3.8.3 and 3.8.4 input #{index} {row:?} width {width}, expected {expected:?}, got {observed:?}, rerun just conform-exhaustive 3.8.3"
+                    );
+                    index = index.checked_add(1).expect("input count");
                 }
             }
         }
