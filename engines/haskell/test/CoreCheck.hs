@@ -12,7 +12,7 @@ import qualified Data.Text.Encoding as Encoding
 import System.Timeout (timeout)
 import Arithmetic
 import Constructs (tabGap)
-import Core (layout)
+import Core (layout, lineCost, measure, slice)
 import Model
 import Normalize (atomClass, normalize, paragraphSearchWork)
 
@@ -192,6 +192,7 @@ coreChecks = do
   constructPriorityChecks
   tateChuYokoMetricChecks
   constructCostChecks
+  displayFormulaChecks
   preparedPairChecks
   check "ceil half em" (parts 999 360 == 500)
   check "positive saturation" (clamp32 2147483648 == 2147483647)
@@ -242,6 +243,23 @@ coreChecks = do
   multiRunChecks
   stackedCenterChecks
   putStrLn "CoreCheck: arithmetic boundaries and source coverage passed."
+
+displayFormulaChecks :: IO ()
+displayFormulaChecks = do
+  let cost source point declarations =
+        let input = (tabRequest source (replicate 3 1000) declarations [])
+              { requestLineExtent=1000 * toInteger point }
+            atoms = normalize input
+            selected = slice atoms 0 point
+            geometry = measure input atoms selected 0 point False
+        in lineCost input atoms selected geometry point Allowed False
+      full = Formula (Range 0 3)
+      inline = Formula (Range 0 2)
+  forM_ [[full],[full,full],[inline,full,full]] $ \declared -> do
+    check "A display break before a symbol has no charge." (cost "a=b" 1 declared == (0,0))
+    check "A display break before an operator has one charge." (cost "a+b" 1 declared == (0,5184000000))
+    check "A display break after the operator has one fallback charge." (cost "a+b" 2 declared == (0,10368000000))
+  check "Repeated inline formulas add no display charge." (cost "a+b" 1 [inline,inline] == (0,0))
 
 constructCostChecks :: IO ()
 constructCostChecks = do

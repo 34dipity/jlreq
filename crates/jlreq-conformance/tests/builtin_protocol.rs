@@ -3122,6 +3122,50 @@ fn measured_formulas(count: usize, end: usize) -> Value {
     Value::Array(vec![json!({"kind":"formula","range":[0,end]}); count])
 }
 
+/// Extending the symbol by one unit makes the operator break preferable despite its charge.
+#[test]
+fn wire_document_charges_each_display_formula_break_once() {
+    for (width, first_end) in [(80, 1), (81, 2)] {
+        for declarations in [1, 2] {
+            let text = json!({
+                "source":"a=+", "size":{"inline":8,"block":8}, "frame":"full-em",
+                "clusters":[
+                    {"range":[0,1],"advance":8},
+                    {"range":[1,2],"advance":width,"size":{"inline":width,"block":8}},
+                    {"range":[2,3],"advance":8}
+                ],
+                "constructs":measured_formulas(declarations,3), "alignment":"start",
+                "breaks":[{"offset":1,"kind":"allowed"},{"offset":2,"kind":"allowed"}]
+            });
+            let [mut legacy, mut document] = paragraph_inputs(&text).expect("formula inputs");
+            for message in [&mut legacy, &mut document] {
+                message["request"]["line_extent"] = json!(8 + width);
+            }
+            let input = format!("{legacy}\n{document}\n");
+            let output = document_exchange("display-charge", input.as_bytes()).expect("formula");
+            assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+            assert!(output.stderr.is_empty());
+            let source = utf8(&output.stdout);
+            let mut rows = source.lines();
+            let paragraph = parse_json(rows.next().expect("legacy reply")).expect("legacy");
+            let continuous = parse_json(rows.next().expect("document reply")).expect("document");
+            assert!(rows.next().is_none());
+            assert_eq!(
+                paragraph["response"]["lines"][0]["range"],
+                json!([0, first_end])
+            );
+            assert_eq!(
+                paragraph["response"]["lines"][1]["range"],
+                json!([first_end, 3])
+            );
+            assert_eq!(
+                continuous["response"],
+                migrated_response(&paragraph["response"])
+            );
+        }
+    }
+}
+
 #[test]
 fn wire_document_applies_table_two_at_formula_endpoints() {
     let left = json!({"kind":"formula","range":[0,3]});
