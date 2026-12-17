@@ -2036,6 +2036,36 @@ fn helper() -> bool { true }
     }
 
     #[test]
+    fn proportional_remainders_require_both_directions_with_unequal_weights() {
+        let root = workspace_root().expect("workspace");
+        let mut findings = Vec::new();
+        let packages = collect(&root, &mut findings).expect("proof sources");
+        assert!(findings.is_empty(), "{findings:?}");
+        let shares = packages.iter()
+            .filter(|package| package.name == "jlreq-core")
+            .flat_map(|package| &package.harnesses)
+            .find(|proof| proof.id == "pipeline::placement::kani_laws::proportional_shares_preserve_total_quota_and_direction")
+            .expect("proportional distribution proof");
+        assert!(
+            shares
+                .assertions
+                .iter()
+                .any(|name| name
+                    == "jlreq-law-assertion:fractional-sites-round-up-in-remainder-order"),
+            "nonuniform shares lack a direction check"
+        );
+        for required in [
+            "jlreq-law-branch:unequal-weights-leading",
+            "jlreq-law-branch:unequal-weights-trailing",
+        ] {
+            assert!(
+                shares.covers.iter().any(|name| name == required),
+                "{required}"
+            );
+        }
+    }
+
+    #[test]
     fn the_tree_states_well_formed_harnesses_in_every_verified_package() {
         let root = workspace_root().expect("the workspace root");
         let mut findings = Vec::new();
