@@ -1162,6 +1162,7 @@ pub(super) fn hanging_amount(
 }
 
 /// The first-stage site of a Western word space set inside a line, which gives back its width down to a quarter em.
+/// Step one of both English priority lists in §3.8.3 assigns equal amounts even at different sizes.
 ///
 /// Nothing is appended for any other cluster.
 /// A caller asks this only of a space that is set; at a line head the space sets nothing and has nothing to give back.

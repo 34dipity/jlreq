@@ -7,8 +7,9 @@ import Jlreq.Remainder
 /-!
 # Distributing an amount over sites with ceilings
 
-§3.8.3 and §3.8.4 reduce and expand the spaces of a line equally, in proportion to the character size, each space up to a limit of its own.
-§3.8.3 (a) says what equally means: "The same width reduction is applied to all spaces on the target line at the same time."
+§3.8.3 and §3.8.4 distribute an amount among spaces with individual limits.
+Western word spaces have equal weights in the first reduction step.
+The steps that call for a proportion assign weights by character size.
 In integer units an amount rarely divides that way, and `adjustment.remainder` answers where the units go that the division leaves over: from the inline start, or from the inline end.
 `docs/decisions/proportional-distribution-remainder.md` publishes how this engine reads the two together, and the models below state that reading.
 

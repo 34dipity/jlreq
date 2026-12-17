@@ -144,9 +144,9 @@ const RECORDED: [Defect; 13] = [
     Defect {
         id: "reduction-step-1-locale-divergence",
         site: "3.8.3",
-        treatment: "rules.tsv emits §3.8.3 in both locales. The unified integer adjustment \
-                    pipeline uses the captured table stages and referent character sizes; \
-                    mixed-size protocol cases freeze that observable reading.",
+        treatment: "Both English lists require equal reductions for Western word spaces. \
+                    Each space keeps a quarter of its own em. \
+                    The mixed-size case in suite.ndjson checks both positions.",
         detect: reduction_step_divergence,
     },
     Defect {

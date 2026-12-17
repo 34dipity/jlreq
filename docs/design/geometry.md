@@ -211,6 +211,23 @@ Lines 3068 and 3105 differ across languages on numeric roles and writing mode.
 The [published cases](rule-cases.tsv) name the role on each cluster.
 The [pair test](../../crates/jlreq-core/tests/line_end_reduction.rs) covers both modes and all combinations of the separator and decimal point roles.
 
+## Equal reductions of Western word spaces
+
+The [English version](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#sotd) governs the two lists in [section 3.8.3](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#procedures_for_intercharacter_space_reduction).
+At lines 6529 and 6591 the Japanese text ties reductions to character size.
+Both English lists assign equal amounts to Western word spaces.
+The English steps for middle dots inside a line explicitly call for proportional reductions.
+For the first step only, the [distribution rule](../decisions/proportional-distribution-remainder.md) takes a weight of one for each space.
+A space stops shrinking at a quarter of its own em.
+
+One space can't distinguish the readings.
+In `A B C`, give each letter an advance of 12 units.
+The spaces measure 8 and 24 units at em sizes of 24 and 72.
+A measure of 64 requires four units of reduction.
+Taking two from each space puts `B` at 18 and `C` at 52.
+A proportional split takes one and three, placing `B` at 19 and `C` at 52.
+The [published case](rule-cases.tsv) checks the position of each letter because the line extent alone agrees.
+
 ## The step between two cells is not an advance
 
 Two of the three defects lived here, so it is stated rather than left to be inferred.
