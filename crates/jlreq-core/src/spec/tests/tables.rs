@@ -52,13 +52,14 @@ fn coordinate(label: &str, edge: &str) -> Option<u8> {
 }
 
 fn spacing(key: Key, token: &str, note: &str) -> Result<(), FixtureError> {
-    check_spacing(key, token, note, table_one_space_components)
+    check_spacing(key, token, note, measurements(), table_one_space_components)
 }
 
 fn check_spacing(
     key: Key,
     token: &str,
     note: &str,
+    inputs: impl Iterator<Item = Measurement>,
     mut measure: impl FnMut(TableOneBoundary) -> [i32; 2],
 ) -> Result<(), FixtureError> {
     let cell = table1::cell(key.before, key.after).ok_or("missing Table 1 cell")?;
@@ -92,7 +93,7 @@ fn check_spacing(
         )));
     }
     let mut measured = 0_usize;
-    for (ordinal, input) in measurements().enumerate() {
+    for (ordinal, input) in inputs.enumerate() {
         let Measurement {
             order,
             left,
@@ -302,6 +303,29 @@ impl Key {
 }
 
 #[test]
+fn a_duplicate_size_cannot_cover_an_omitted_size_with_the_same_spacing() {
+    let key = Key {
+        table: 1,
+        before: 7,
+        after: 5,
+    };
+    let duplicated = measurements().map(|mut input| {
+        if input.right == 7 {
+            input.right = 8;
+        }
+        input
+    });
+    let result = check_spacing(
+        key,
+        "1/2 be + 1/4 af",
+        "B.2#5",
+        duplicated,
+        table_one_space_components,
+    );
+    assert!(result.is_err(), "3,468 checks omitted every 7-unit dot");
+}
+
+#[test]
 fn an_unequal_em_pair_must_test_the_visible_side_after_suppression() {
     let key = Key {
         table: 1,
@@ -309,18 +333,24 @@ fn an_unequal_em_pair_must_test_the_visible_side_after_suppression() {
         after: 5,
     };
     let mut visited = false;
-    let outcome = check_spacing(key, "1/2 be + 1/4 af", "B.2#5", |boundary| {
-        if boundary.order == ReductionTable::Table5
-            && boundary.before_size == crate::Size::square(7).expect("preceding size")
-            && boundary.after_size == crate::Size::square(9).expect("following size")
-            && boundary.solid.before
-            && !boundary.solid.after
-        {
-            visited = true;
-            return [0, 2];
-        }
-        table_one_space_components(boundary)
-    });
+    let outcome = check_spacing(
+        key,
+        "1/2 be + 1/4 af",
+        "B.2#5",
+        measurements(),
+        |boundary| {
+            if boundary.order == ReductionTable::Table5
+                && boundary.before_size == crate::Size::square(7).expect("preceding size")
+                && boundary.after_size == crate::Size::square(9).expect("following size")
+                && boundary.solid.before
+                && !boundary.solid.after
+            {
+                visited = true;
+                return [0, 2];
+            }
+            table_one_space_components(boundary)
+        },
+    );
     assert!(
         visited,
         "B.2#5 omitted a 7-unit comma followed by a 9-unit middle dot"
