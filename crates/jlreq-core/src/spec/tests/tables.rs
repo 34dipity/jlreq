@@ -6,8 +6,11 @@
 
 extern crate std;
 
+use crate::generated::{RawHang, table1};
+use crate::spec::{expansion_cell, reduction_cell, table_two_cell};
+use crate::style::ReductionTable;
 use alloc::collections::BTreeSet;
-use alloc::{format, string::String};
+use alloc::{format, string::String, vec::Vec};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct Key {
@@ -38,25 +41,105 @@ fn coordinate(label: &str, edge: &str) -> Option<u8> {
     if label == edge {
         return Some(0);
     }
-    let number = label.strip_prefix("cl-")?.parse::<u8>().ok()?;
+    let Ok(number) = label.strip_prefix("cl-")?.parse::<u8>() else {
+        return None;
+    };
     (number > 0 && label == format!("cl-{number:02}")).then_some(number)
 }
 
+fn spacing(key: Key, token: &str, note: &str) -> Result<(), String> {
+    let cell = table1::cell(key.before, key.after).ok_or("missing Table 1 cell")?;
+    let rule = if note.is_empty() { "B.1" } else { note };
+    let terms: &[(bool, i32)] = match token {
+        "×" | "blank" | "ruby hang" => &[],
+        "1/2 be" | "1/2 be hang" => &[(false, 360)],
+        "1/4 be" | "1/4 be hang" => &[(false, 180)],
+        "1/2 af" | "1/2 af hang" => &[(true, 360)],
+        "1/4 af" | "1/4 af hang" => &[(true, 180)],
+        "1/2 be + 1/4 af" => &[(false, 360), (true, 180)],
+        "1/4 be + 1/4 af" => &[(false, 180), (true, 180)],
+        _ => return Err(format!("unknown spacing {token}")),
+    };
+    let hanging = match token {
+        "ruby hang" => RawHang::OverCharacter,
+        other if other.ends_with(" hang") => RawHang::OverSpace,
+        _ => RawHang::None,
+    };
+    if cell.rule != rule
+        || cell.prohibited != (token == "×")
+        || cell.hang != hanging
+        || !cell
+            .terms
+            .iter()
+            .map(|term| (term.trailing, term.amount))
+            .eq(terms.iter().copied())
+    {
+        return Err(format!("expected {rule} {token}, got {cell:?}"));
+    }
+    Ok(())
+}
+
+fn breaks(key: Key, token: &str, note: &str) -> Result<(), String> {
+    let cell = table_two_cell(key.before, key.after).ok_or("missing Table 2 cell")?;
+    let rule = if note.is_empty() { "C" } else { note };
+    let levels = match token {
+        "blank" => 0,
+        "not" | "×" => 15,
+        _ => return Err(format!("unknown break {token}")),
+    };
+    if (cell.rule, cell.prohibited, cell.levels) != (rule, token == "×", levels) {
+        return Err(format!("expected {rule} {token}, got {cell:?}"));
+    }
+    Ok(())
+}
+
+fn adjustment(key: Key, token: &str, note: &str) -> Result<(), String> {
+    let reduction = |order| reduction_cell(order, key.before, key.after);
+    let cell = match key.table {
+        3 => reduction(ReductionTable::Table3),
+        4 => reduction(ReductionTable::Table4),
+        5 => reduction(ReductionTable::Table5),
+        6 => expansion_cell(key.before, key.after),
+        _ => None,
+    }
+    .ok_or("missing adjustment cell")?;
+    let rule = match (note, key.table) {
+        ("", 6) => "E",
+        ("", _) => "D.1",
+        _ => note,
+    };
+    let (stage, limit): (u8, Option<i32>) = match token {
+        "×" | "blank" | "residual" | "1/2" | "1/4" => (0, None),
+        "1/2-0 stage 2" | "1/2=0 stage 2" | "1/4-0 stage 2" => (2, Some(0_i32)),
+        "1/2-0 stage 3" | "1/4=0 stage 3" => (3, Some(0_i32)),
+        "1/2-0 stage 4" | "1/4-0 stage 4" => (4, Some(0_i32)),
+        "1/2-0 stage 5" | "3/4-0 stage 5" => (5, Some(0_i32)),
+        "3/4-1/2 stage 2" | "1/4-1/2 stage 2" => (2, Some(360_i32)),
+        "3/4-1/2 stage 4" => (4, Some(360_i32)),
+        "0-1/4 stage 3" | "1/2-1/4 stage 3" => (3, Some(180_i32)),
+        "1/4-1/8 stage 4" => (4, Some(90_i32)),
+        "1/4-1/8 stage 6" => (6, Some(90_i32)),
+        _ => return Err(format!("unknown adjustment {token}")),
+    };
+    if (
+        cell.rule,
+        cell.stage,
+        cell.limit,
+        cell.two_valued,
+        cell.residual,
+    ) != (rule, stage, limit, token.contains('='), token == "residual")
+    {
+        return Err(format!("expected {rule} {token}, got {cell:?}"));
+    }
+    Ok(())
+}
+
 fn examine(pending: &mut BTreeSet<Key>, table: u8, line: &str) -> Result<(), String> {
-    let mut fields = line.split('\t');
-    let Some([_source, number, left, right, _token, _note]) = (|| {
-        Some([
-            fields.next()?,
-            fields.next()?,
-            fields.next()?,
-            fields.next()?,
-            fields.next()?,
-            fields.next()?,
-        ])
-    })() else {
+    let fields: Vec<_> = line.split('\t').collect();
+    let &[_source, number, left, right, token, note] = fields.as_slice() else {
         return Err(format!("missing columns in {line}"));
     };
-    if fields.next().is_some() || number != format!("{table}") {
+    if number != format!("{table}") {
         return Err(format!("wrong table or column count in {line}"));
     }
     let key = Key {
@@ -64,6 +147,11 @@ fn examine(pending: &mut BTreeSet<Key>, table: u8, line: &str) -> Result<(), Str
         before: coordinate(left, "line-head").ok_or("invalid preceding class")?,
         after: coordinate(right, "line-end").ok_or("invalid following class")?,
     };
+    match table {
+        1 => spacing(key, token, note)?,
+        2 => breaks(key, token, note)?,
+        _ => adjustment(key, token, note)?,
+    }
     if !pending.remove(&key) {
         return Err(format!("duplicate or unknown {key:?}"));
     }
@@ -86,7 +174,7 @@ fn every_lookup_matches_both_transcriptions() {
         for table in 1..=6 {
             let path = format!("../../spec/captured/table{table}.{language}.tsv");
             let capture = std::fs::read_to_string(&path).expect("published table");
-            for (line, row) in (1..).zip(capture.lines()) {
+            for (line, row) in (1_usize..).zip(capture.lines()) {
                 if !row.starts_with('#') && !row.starts_with("source\t") {
                     examine(&mut pending, table, row).unwrap_or_else(|error| {
                         panic!("{path}:{line} {row}: {error}, rerun just conform-tables")
