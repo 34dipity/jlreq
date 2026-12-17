@@ -2059,14 +2059,15 @@ mod tests {
         let root = shared::workspace_root().expect("workspace root");
         let rejections = super::REJECTIONS.map(|(path, before, _, _)| (path, before));
         let counterexamples = super::COUNTEREXAMPLES.map(|case| (case.path, case.source.0));
+        let mut errors = Vec::new();
         for (path, before) in rejections.into_iter().chain(counterexamples) {
             let source = fs::read_to_string(root.join(path)).expect("Haskell source");
-            assert_eq!(
-                source.matches(before).count(),
-                1,
-                "{path} must contain one {before}"
-            );
+            let count = source.matches(before).count();
+            if count != 1 {
+                errors.push(format!("{path} contains {count} copies of {before}"));
+            }
         }
+        assert!(errors.is_empty(), "{}", errors.join("\n"));
     }
 
     #[test]
