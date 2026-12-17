@@ -115,3 +115,28 @@ pub(super) fn check(inventory: Option<&Questions>) -> Vec<String> {
     );
     issues
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Path, inventory};
+
+    #[test]
+    fn equal_counts_cannot_hide_a_duplicate_answer_or_reversed_exclusion() {
+        let path = Path::new(super::super::QUESTIONS_INVENTORY);
+        let source = include_str!("../../../spec/derived/questions.tsv");
+        let exclusions = "very-strict|kinsoku.grouped_numeral_before_western|breakable|50;very-strict|kinsoku.relaxation_mechanism|reclassify|50";
+        let (first, second) = exclusions.split_once(';').expect("two exclusions");
+        for changed in [
+            source.replace(exclusions, &format!("{second};{first}")),
+            source.replace(exclusions, first),
+            source.replace("table-3 table-4 table-5", "table-3 table-4 table-5 table-5"),
+            source.replace("ruby.overhang_indent\t", "ruby.overhang_kana\t"),
+        ] {
+            assert_ne!(changed, source);
+            assert!(
+                inventory(&changed, path).is_err(),
+                "the style domain silently changed"
+            );
+        }
+    }
+}
