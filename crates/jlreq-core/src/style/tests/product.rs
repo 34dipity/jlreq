@@ -4,8 +4,9 @@
 
 //! Check every combination of the published policy choices.
 
+use super::super::StyleBuilder;
 use super::{EVERY_ANSWER, Style};
-use crate::{StyleBuilder, tests::FixtureError};
+use crate::tests::FixtureError;
 use alloc::format;
 use core::ops::Range;
 
