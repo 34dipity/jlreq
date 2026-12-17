@@ -40,6 +40,7 @@ const SEARCH_WORK: &str = "proofs/lean/Jlreq/Wire/SearchWork.lean";
 const SEARCH_REFUSAL: &str = "proofs/lean/Jlreq/Wire/SearchRefusal.lean";
 const SEARCH_PRUNING: &str = "proofs/lean/Jlreq/Wire/SearchPruning.lean";
 const REGULAR_WORK: &str = "proofs/lean/Jlreq/Wire/RegularWork.lean";
+const EDGE_COSTS: &str = "proofs/lean/Jlreq/Wire/EdgeCosts.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -181,6 +182,24 @@ const fn note_bindings() -> &'static [(&'static str, &'static str)] {
         ("registration_calls", "run_stream"),
         ("registration_run", "run_stream"),
         ("registration_pairs", "run_stream"),
+    ]
+}
+
+const fn edge_costs_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("fee_sum", "component_sum"),
+        ("line_product", "multiply_up_to"),
+        ("fee_repeat", "repeat_up_to"),
+        ("component_overrun", "line_overrun"),
+        ("short_units", "line_shortfall"),
+        ("rounded_parts", "line_shortfall"),
+        ("rust_parts", "line_shortfall"),
+        ("component_parts", "line_shortfall"),
+        ("component_badness", "line_badness"),
+        ("fee_total", "candidate_charges"),
+        ("edge_cost", "candidate_charges"),
+        ("exact_edge", "candidate_charges"),
+        ("edge_floor", "candidate_charges"),
     ]
 }
 
@@ -972,6 +991,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(attachment_bindings())
         .chain(layout_bindings())
         .chain(note_bindings())
+        .chain(edge_costs_bindings())
         .chain(regular_work_bindings())
         .chain(search_pruning_bindings())
         .chain(search_refusal_bindings())
@@ -11526,6 +11546,124 @@ fn regular_work(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, REGULAR_WORK, "Wire")?.check(REGULAR_WORK_CHECKS)
 }
 
+const EDGE_COST_CHECKS: &str = r"def feeSum (a b : Nat) : Nat :=
+  if (a : Int) > (lineCeiling : Int) - b then lineCeiling else a + b
+
+def lineProduct (reader : SavedReader) (a b : Nat) : Nat :=
+  match reader with
+  | .rust => min (min (a * b) 18446744073709551615) lineCeiling
+  | .ocaml => if b ≠ 0 ∧ a > lineCeiling / b then lineCeiling else a * b
+  | _ => min (a * b) lineCeiling
+
+def feeRepeat (count rate : Nat) : Nat :=
+  if count ≤ 18446744073709551615 then lineProduct .rust count rate
+  else if rate = 0 then 0 else lineCeiling
+
+def feeDelta (available : Nat) (width : Option Int) : Int :=
+  max (-9223372036854775808) (min 9223372036854775807
+    ((available : Int) - width.getD 9223372036854775807))
+
+def exactOverrun (available : Nat) (width : Option Int) : Nat :=
+  match width with
+  | none => lineCeiling
+  | some width => min (width - available).toNat lineCeiling
+
+def componentOverrun (reader : SavedReader) (available : Nat) (width : Option Int) : Nat :=
+  match reader with
+  | .rust =>
+    let delta := feeDelta available width
+    if 0 ≤ delta then 0 else min delta.natAbs lineCeiling
+  | .ocaml =>
+    let value := width.getD 9223372036854775807
+    if value = 9223372036854775807 then lineCeiling
+    else if value ≤ available then 0 else min (value - available).toNat lineCeiling
+  | .haskell =>
+    match width with
+    | none => min (2^62) lineCeiling
+    | some value => min (max 0 (value - available)).toNat lineCeiling
+  | .racket =>
+    match width with
+    | none => lineCeiling
+    | some value => if value ≤ available then 0 else min (value - available).toNat lineCeiling
+  | .spec => exactOverrun available width
+
+def shortUnits (available : Nat) (width : Option Int) (em : Nat) : Nat :=
+  match width with
+  | none => 0
+  | some width => min (available - width).toNat (1000 * em)
+
+def roundedParts (miss em : Nat) : Nat :=
+  (1440 * miss + em) / (2 * em)
+
+def rustParts (delta : Int) (base : Nat) : Nat :=
+  if delta < 0 then 0 else
+    let em := max base 1
+    let miss := min delta.toNat (lineProduct .rust em 1000)
+    let numerator := lineSum .rust (lineProduct .rust miss (720 * 2)) em
+    let denominator := lineProduct .rust em 2
+    if denominator = 0 then 0 else numerator / denominator
+
+def componentParts (reader : SavedReader) (available : Nat) (width : Option Int) (em : Nat) : Nat :=
+  match reader with
+  | .rust => rustParts (feeDelta available width) em
+  | .ocaml =>
+    let measured := width.getD 9223372036854775807
+    if (available : Int) ≤ measured then 0 else
+      roundedParts (min (feeDelta available width).toNat (em * 1000)) em
+  | .racket =>
+    match width with
+    | none => 0
+    | some value =>
+      if (available : Int) ≤ value then 0 else
+        let missed := min ((available : Int) - value).toNat (1000 * em)
+        (2 * 720 * missed + em) / (2 * em)
+  | .haskell | .spec => roundedParts (shortUnits available width em) em
+
+def partWeight (last even : Bool) : Nat :=
+  if last then 1 else if even then 200 else 100
+
+def componentBadness (reader : SavedReader) (parts : Nat) (last even : Bool) : Nat :=
+  let weight := partWeight last even
+  let square := lineProduct reader parts parts
+  match reader with
+  | .rust => lineProduct .rust square weight
+  | .ocaml => if last then square else lineProduct .ocaml weight square
+  | .racket => lineProduct .racket weight square
+  | .haskell => weight * parts * parts
+  | .spec => weight * (parts * parts)
+
+def exactFee (bad disc war formula widow : Nat) : Nat :=
+  min (bad + disc + war + formula + widow) lineCeiling
+
+def feeTotal (reader : SavedReader) (bad disc war formula widow : Nat) : Nat :=
+  match reader with
+  | .rust =>
+    let charges := lineSum .rust (lineSum .rust disc war) (lineSum .rust formula widow)
+    lineSum .rust bad charges
+  | .ocaml =>
+    let charges := feeSum (feeSum (feeSum disc war) formula) widow
+    feeSum bad charges
+  | .racket =>
+    let charged := lineSum .racket (lineSum .racket disc war) formula
+    lineSum .racket (lineSum .racket bad charged) widow
+  | .haskell => min (bad + disc + war + formula + widow) (2^62 - 1)
+  | .spec => exactFee bad disc war formula widow
+
+def edgeCost (reader : SavedReader) (available : Nat) (width : Option Int) (em : Nat)
+    (last even : Bool) (disc war formula widow : Nat) : Nat × Nat :=
+  let parts := componentParts reader available width em
+  let bad := componentBadness reader parts last even
+  (componentOverrun reader available width,feeTotal reader bad disc war formula widow)
+
+def exactEdge (available : Nat) (width : Option Int) (em : Nat)
+    (last even : Bool) (disc war formula widow : Nat) : Nat × Nat :=
+  let parts := roundedParts (shortUnits available width em) em
+  (exactOverrun available width,exactFee (partWeight last even * (parts * parts)) disc war formula widow)";
+
+fn edge_costs(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, EDGE_COSTS, "Wire")?.check(EDGE_COST_CHECKS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -11582,7 +11720,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     search_work(tree)?;
     search_refusal(tree)?;
     search_pruning(tree)?;
-    regular_work(tree)
+    regular_work(tree)?;
+    edge_costs(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

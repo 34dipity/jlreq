@@ -95,6 +95,12 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, TRACE)?, ORDER)?;
     primitives(required(tree, COST)?, OVERRUN)?;
     primitives(required(tree, COST)?, PREFIX_COST)?;
+    primitives(required(tree, COST)?, LINE_PRICES)?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/arith.rs")?,
+        PRODUCT_COST,
+    )?;
+    primitives(composer, EDGE_CHARGES)?;
     primitives(required(tree, "crates/jlreq-core/src/arith.rs")?, ADD_COST)?;
     primitives(required(tree, SEARCH)?, &CANDIDATES.replace("COMPARE", "<"))
 }
@@ -358,6 +364,137 @@ impl Composer {
             }
         }
         false
+    }
+}
+";
+
+const LINE_PRICES: &str = r"
+const SHORTFALL_CAP_EMS: u64 = 1_000;
+const LAST_LINE_WEIGHT: u64 = 1;
+const NON_LAST_WEIGHT: u64 = 100;
+const NON_LAST_WEIGHT_EVEN_TEXTURE: u64 = 200;
+const HALF_UP_FACTOR: u64 = 2;
+
+pub(super) const DISCRETIONARY_CHARGE: u64 = 5_184_000;
+pub(super) const WARICHU_IMBALANCE_CHARGE: u64 = 51_840_000;
+pub(super) const FORMULA_BEFORE_OPERATOR_CHARGE: u64 = 5_184_000_000;
+pub(super) const FORMULA_BEFORE_OTHER_CHARGE: u64 = 10_368_000_000;
+pub(super) const WIDOW_SHORTFALL_CHARGE: u64 = 51_840_000_000;
+
+pub(super) const fn paragraph_em(paragraph: &Paragraph) -> i32 {
+    crate::axis::segment_units(paragraph.text.size().inline())
+}
+
+pub(super) fn line_shortfall(delta: i64, em: i32) -> u64 {
+    let Ok(shortfall) = u64::try_from(delta) else {
+        return 0;
+    };
+    let em = u64::from(em.unsigned_abs()).max(1);
+    let parts_per_em = u64::from(Em720::PER_EM);
+    let shortfall = shortfall.min(multiply_up_to(em, SHORTFALL_CAP_EMS, COST_CEILING));
+    let numerator = add_up_to(
+        multiply_up_to(shortfall, parts_per_em * HALF_UP_FACTOR, COST_CEILING),
+        em,
+        COST_CEILING,
+    );
+    numerator
+        .checked_div(multiply_up_to(em, HALF_UP_FACTOR, COST_CEILING))
+        .unwrap_or(0)
+}
+
+const fn badness_weight(is_last: bool, preference: AdjustmentPreference) -> u64 {
+    if is_last {
+        LAST_LINE_WEIGHT
+    } else {
+        match preference {
+            AdjustmentPreference::LeastAdjustment => NON_LAST_WEIGHT,
+            AdjustmentPreference::EvenTexture => NON_LAST_WEIGHT_EVEN_TEXTURE,
+        }
+    }
+}
+
+pub(super) fn line_badness(shortfall: u64, is_last: bool, preference: AdjustmentPreference) -> u64 {
+    multiply_up_to(
+        multiply_up_to(shortfall, shortfall, COST_CEILING),
+        badness_weight(is_last, preference),
+        COST_CEILING,
+    )
+}
+
+pub(super) fn repeated_charge(count: usize, rate: u64) -> u64 {
+    repeat_up_to(count, rate, COST_CEILING)
+}
+";
+
+const PRODUCT_COST: &str = r"
+impl Em720 {
+    pub(crate) const PER_EM: u16 = 720_u16;
+}
+
+/// `first × second`, or `ceiling` where the product is greater.
+pub(crate) fn multiply_up_to(first: u64, second: u64, ceiling: u64) -> u64 {
+    first.saturating_mul(second).min(ceiling)
+}
+
+/// `amount` taken `count` times, or `ceiling` where the product is greater.
+///
+/// A count too large for 64 bits is already past any ceiling a `u64` can state, so it gives the ceiling.
+pub(crate) fn repeat_up_to(count: usize, amount: u64, ceiling: u64) -> u64 {
+    match u64::try_from(count) {
+        Ok(count) => multiply_up_to(count, amount, ceiling),
+        Err(_) if amount == 0 => 0,
+        Err(_) => ceiling,
+    }
+}
+";
+
+const EDGE_CHARGES: &str = r"
+impl Composer {
+    fn candidate_charges(
+        pass: &SearchPass<'_>,
+        line: CandidateLine,
+        measurement: &CandidateMeasurement,
+    ) -> CandidateCharges {
+        let ParagraphInput { paragraph, style } = pass.input;
+        let CandidateLine {
+            source_start,
+            candidate,
+            is_last,
+            ..
+        } = line;
+        let delta = clamped_wide_difference(measurement.available, measurement.reduced_width);
+        let shortfall = line_shortfall(delta, pass.em);
+        let badness = line_badness(shortfall, is_last, style.adjustment_preference());
+        let discretionary = if candidate.discretionary {
+            DISCRETIONARY_CHARGE
+        } else {
+            0
+        };
+        let warichu = warichu_break_penalty(paragraph, candidate.offset);
+        let formula = formula_break_penalty(paragraph, candidate.offset);
+        let widow = if is_last {
+            widow_penalty(pass.widow, paragraph, source_start, candidate.offset)
+        } else {
+            0
+        };
+        let charges = component_sum(
+            component_sum(discretionary, warichu),
+            component_sum(formula, widow),
+        );
+        let edge_cost = SearchCost {
+            overrun: line_overrun(delta),
+            rest: component_sum(badness, charges),
+        };
+        CandidateCharges {
+            delta,
+            shortfall,
+            badness,
+            discretionary,
+            warichu,
+            formula,
+            widow,
+            edge_cost,
+        }
     }
 }
 ";

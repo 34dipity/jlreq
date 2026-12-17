@@ -12465,6 +12465,162 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.fee_sum"
+module = "Jlreq.Wire.EdgeCosts"
+statement = "(a b : Nat) : feeSum a b = lineSum .ocaml a b"
+type = "∀ (a b : Nat), @Eq.{1} Nat (Jlreq.Wire.feeSum a b) (Jlreq.Wire.lineSum Jlreq.Wire.SavedReader.ocaml a b)"
+model = "Jlreq.Wire.feeSum"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.fee_sum_witness"
+rust = "component_sum"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_product"
+module = "Jlreq.Wire.EdgeCosts"
+statement = "(reader : SavedReader) (a b : Nat) : lineProduct reader a b = min (a * b) lineCeiling"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (a b : Nat), @Eq.{1} Nat (Jlreq.Wire.lineProduct reader a b) (@Min.min.{0} Nat instMinNat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) a b) Jlreq.Wire.lineCeiling)"
+model = "Jlreq.Wire.lineProduct"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_product_witness"
+rust = "multiply_up_to"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.fee_repeat"
+module = "Jlreq.Wire.EdgeCosts"
+statement = "(count rate : Nat) : feeRepeat count rate = min (count * rate) lineCeiling"
+type = "∀ (count rate : Nat), @Eq.{1} Nat (Jlreq.Wire.feeRepeat count rate) (@Min.min.{0} Nat instMinNat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) count rate) Jlreq.Wire.lineCeiling)"
+model = "Jlreq.Wire.feeRepeat"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.fee_repeat_witness"
+rust = "repeat_up_to"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.component_overrun"
+module = "Jlreq.Wire.EdgeCosts"
+statement = "(reader : SavedReader) (available : Nat) (width : Option Int) (fit : available ≤ 2147483647) : componentOverrun reader available width = exactOverrun available width"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (available : Nat) (width : Option.{0} Int) (fit : @LE.le.{0} Nat instLENat available (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))), @Eq.{1} Nat (Jlreq.Wire.componentOverrun reader available width) (Jlreq.Wire.exactOverrun available width)"
+model = "Jlreq.Wire.componentOverrun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.component_overrun_witness"
+rust = "line_overrun"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.short_units"
+module = "Jlreq.Wire.EdgeCosts"
+statement = "(available : Nat) (width : Option Int) (em : Nat) (fit : available ≤ 2147483647) (small : em ≤ 2147483647) : min (feeDelta available width).toNat (em * 1000) = shortUnits available width em"
+type = "∀ (available : Nat) (width : Option.{0} Int) (em : Nat) (fit : @LE.le.{0} Nat instLENat available (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))) (small : @LE.le.{0} Nat instLENat em (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))), @Eq.{1} Nat (@Min.min.{0} Nat instMinNat (Int.toNat (Jlreq.Wire.feeDelta available width)) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) em (@OfNat.ofNat.{0} Nat (nat_lit 1000) (instOfNatNat (nat_lit 1000))))) (Jlreq.Wire.shortUnits available width em)"
+model = "Jlreq.Wire.shortUnits"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.short_units_witness"
+rust = "line_shortfall"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.rounded_parts"
+module = "Jlreq.Wire.EdgeCosts"
+statement = "(miss em : Nat) (positive : 0 < em) (small : em ≤ 2147483647) (bounded : miss ≤ 1000 * em) : roundedParts miss em ≤ 720000 ∧ 1440 * miss + em ≤ lineCeiling"
+type = "∀ (miss em : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) em) (small : @LE.le.{0} Nat instLENat em (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))) (bounded : @LE.le.{0} Nat instLENat miss (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 1000) (instOfNatNat (nat_lit 1000))) em)), And (@LE.le.{0} Nat instLENat (Jlreq.Wire.roundedParts miss em) (@OfNat.ofNat.{0} Nat (nat_lit 720000) (instOfNatNat (nat_lit 720000)))) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 1440) (instOfNatNat (nat_lit 1440))) miss) em) Jlreq.Wire.lineCeiling)"
+model = "Jlreq.Wire.roundedParts"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.rounded_parts_witness"
+rust = "line_shortfall"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.rust_parts"
+module = "Jlreq.Wire.EdgeCosts"
+statement = "(delta : Int) (em : Nat) (positive : 0 < em) (small : em ≤ 2147483647) : rustParts delta em = roundedParts (min delta.toNat (em * 1000)) em"
+type = "∀ (delta : Int) (em : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) em) (small : @LE.le.{0} Nat instLENat em (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))), @Eq.{1} Nat (Jlreq.Wire.rustParts delta em) (Jlreq.Wire.roundedParts (@Min.min.{0} Nat instMinNat (Int.toNat delta) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) em (@OfNat.ofNat.{0} Nat (nat_lit 1000) (instOfNatNat (nat_lit 1000))))) em)"
+model = "Jlreq.Wire.rustParts"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.rust_parts_witness"
+rust = "line_shortfall"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.component_parts"
+module = "Jlreq.Wire.EdgeCosts"
+statement = "(reader : SavedReader) (measure : Nat) (width : Option Int) (em : Nat) (fit : measure ≤ 2147483647) (positive : 0 < em) (small : em ≤ 2147483647) : componentParts reader measure width em = roundedParts (shortUnits measure width em) em"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (measure : Nat) (width : Option.{0} Int) (em : Nat) (fit : @LE.le.{0} Nat instLENat measure (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) em) (small : @LE.le.{0} Nat instLENat em (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))), @Eq.{1} Nat (Jlreq.Wire.componentParts reader measure width em) (Jlreq.Wire.roundedParts (Jlreq.Wire.shortUnits measure width em) em)"
+model = "Jlreq.Wire.componentParts"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.component_parts_witness"
+rust = "line_shortfall"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.component_badness"
+module = "Jlreq.Wire.EdgeCosts"
+statement = "(reader : SavedReader) (parts : Nat) (last even : Bool) (bound : parts ≤ 720000) : componentBadness reader parts last even = partWeight last even * (parts * parts) ∧ partWeight last even * (parts * parts) ≤ lineCeiling"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (parts : Nat) (last even : Bool) (bound : @LE.le.{0} Nat instLENat parts (@OfNat.ofNat.{0} Nat (nat_lit 720000) (instOfNatNat (nat_lit 720000)))), And (@Eq.{1} Nat (Jlreq.Wire.componentBadness reader parts last even) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (Jlreq.Wire.partWeight last even) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) parts parts))) (@LE.le.{0} Nat instLENat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (Jlreq.Wire.partWeight last even) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) parts parts)) Jlreq.Wire.lineCeiling)"
+model = "Jlreq.Wire.componentBadness"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.component_badness_witness"
+rust = "line_badness"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.fee_total"
+module = "Jlreq.Wire.EdgeCosts"
+statement = "(reader : SavedReader) (badness disc war formula widow : Nat) : feeTotal reader badness disc war formula widow = exactFee badness disc war formula widow"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (badness disc war formula widow : Nat), @Eq.{1} Nat (Jlreq.Wire.feeTotal reader badness disc war formula widow) (Jlreq.Wire.exactFee badness disc war formula widow)"
+model = "Jlreq.Wire.feeTotal"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.fee_total_witness"
+rust = "candidate_charges"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.edge_cost"
+module = "Jlreq.Wire.EdgeCosts"
+statement = "(reader : SavedReader) (available : Nat) (width : Option Int) (em : Nat) (last even : Bool) (disc war formula widow : Nat) (fit : available ≤ 2147483647) (positive : 0 < em) (small : em ≤ 2147483647) : edgeCost reader available width em last even disc war formula widow = exactEdge available width em last even disc war formula widow"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (available : Nat) (width : Option.{0} Int) (em : Nat) (last even : Bool) (disc war formula widow : Nat) (fit : @LE.le.{0} Nat instLENat available (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) em) (small : @LE.le.{0} Nat instLENat em (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))), @Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.Wire.edgeCost reader available width em last even disc war formula widow) (Jlreq.Wire.exactEdge available width em last even disc war formula widow)"
+model = "Jlreq.Wire.edgeCost"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.edge_cost_witness"
+rust = "candidate_charges"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.exact_edge"
+module = "Jlreq.Wire.EdgeCosts"
+statement = "(available : Nat) (width : Option Int) (em : Nat) (last even : Bool) (disc war formula widow war' widow' : Nat) (notes : min war lineCeiling = min war' lineCeiling) (short : min widow lineCeiling = min widow' lineCeiling) : exactEdge available width em last even disc war formula widow = exactEdge available width em last even disc war' formula widow'"
+type = "∀ (available : Nat) (width : Option.{0} Int) (em : Nat) (last even : Bool) (disc war formula widow war' widow' : Nat) (notes : @Eq.{1} Nat (@Min.min.{0} Nat instMinNat war Jlreq.Wire.lineCeiling) (@Min.min.{0} Nat instMinNat war' Jlreq.Wire.lineCeiling)) (short : @Eq.{1} Nat (@Min.min.{0} Nat instMinNat widow Jlreq.Wire.lineCeiling) (@Min.min.{0} Nat instMinNat widow' Jlreq.Wire.lineCeiling)), @Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.Wire.exactEdge available width em last even disc war formula widow) (Jlreq.Wire.exactEdge available width em last even disc war' formula widow')"
+model = "Jlreq.Wire.exactEdge"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.exact_edge_witness"
+rust = "candidate_charges"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.edge_floor"
+module = "Jlreq.Wire.EdgeCosts"
+statement = "(reader : SavedReader) (available low : Nat) (width : Option Int) (em : Nat) (last even : Bool) (disc war formula widow : Nat) (fit : available ≤ 2147483647) (minimum : ∀ w, width = some w → (low : Int) ≤ w) : floorCost low available ≤ (edgeCost reader available width em last even disc war formula widow).1"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (available low : Nat) (width : Option.{0} Int) (em : Nat) (last even : Bool) (disc war formula widow : Nat) (fit : @LE.le.{0} Nat instLENat available (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))) (minimum : ∀ (w : Int), @Eq.{1} (Option.{0} Int) width (@Option.some.{0} Int w) → @LE.le.{0} Int Int.instLEInt (@Nat.cast.{0} Int instNatCastInt low) w), @LE.le.{0} Nat instLENat (Jlreq.Wire.floorCost low available) (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.edgeCost reader available width em last even disc war formula widow))"
+model = "Jlreq.Wire.edgeCost"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.edge_floor_witness"
+rust = "candidate_charges"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
