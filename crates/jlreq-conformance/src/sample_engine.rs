@@ -107,8 +107,18 @@ fn run() -> Result<(), RunError> {
 
 fn compose_block(request: &Value) -> Result<jlreq_core::Layout, Unanswered> {
     let (paragraph, style) = parse_request(request)?;
-    Ok(jlreq_core::compose(&paragraph, &style)
-        .map_err(|error| format!("{}: {}", error.code(), error))?)
+    jlreq_core::compose(&paragraph, &style).map_err(|error| {
+        if let Some((jlreq_core::CompositionResource::SearchTransitions, _, _)) =
+            error.resource_limit()
+        {
+            Unanswered::Refused {
+                code: error.code(),
+                range: 0..paragraph.text().source().len(),
+            }
+        } else {
+            format!("{}: {}", error.code(), error).into()
+        }
+    })
 }
 
 fn paragraph_response(request: &Value) -> Result<Value, RunError> {

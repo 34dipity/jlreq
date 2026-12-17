@@ -2219,8 +2219,18 @@ fn request_header(value: &Value) -> Result<(&str, &str, &Value), EnvelopeError> 
 
 fn compose_block(request: &Value) -> Result<jlreq_core::Layout, Unanswered> {
     let (paragraph, style) = parse_request(request)?;
-    Ok(jlreq_core::compose(&paragraph, &style)
-        .map_err(|error| format!("{}: {}", error.code(), error))?)
+    jlreq_core::compose(&paragraph, &style).map_err(|error| {
+        if let Some((jlreq_core::CompositionResource::SearchTransitions, _, _)) =
+            error.resource_limit()
+        {
+            Unanswered::Refused {
+                code: error.code(),
+                range: 0..paragraph.text().source().len(),
+            }
+        } else {
+            format!("{}: {}", error.code(), error).into()
+        }
+    })
 }
 
 fn paragraph_response(request: &Value) -> Result<Value, RunError> {
@@ -5371,7 +5381,67 @@ const fn mirrored_attachment_block(paragraph: &Paragraph, line: &Line) -> BlockO
     }
 }";
 
-const COMPOSITION_LIMITS: &str = r"
+const COMPOSITION_LIMITS: &str = r#"
+pub(crate) fn charged_search_transitions(
+    observed: usize,
+    amount: usize,
+    limit: usize,
+) -> Result<usize, ComposeError> {
+    let next = observed.checked_add(amount).ok_or_else(|| {
+        ComposeError::new(CompositionResource::SearchTransitions, limit, usize::MAX)
+    })?;
+    if next > limit {
+        return Err(ComposeError::new(
+            CompositionResource::SearchTransitions,
+            limit,
+            next,
+        ));
+    }
+    Ok(next)
+}
+
+impl CompositionResource {
+    const fn error_code(self) -> &'static str {
+        match self {
+            Self::Clusters => "compose.cluster-limit",
+            Self::BreakCandidates => "compose.break-candidate-limit",
+            Self::Constructs => "compose.construct-limit",
+            Self::TabStops => "compose.tab-stop-limit",
+            Self::SearchTransitions => "compose.transition-limit",
+        }
+    }
+}
+
+impl ComposeError {
+    pub(crate) const fn new(resource: CompositionResource, limit: usize, observed: usize) -> Self {
+        Self::ResourceLimit {
+            resource,
+            limit,
+            observed,
+        }
+    }
+
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::ResourceLimit { resource, .. } => resource.error_code(),
+            Self::Invariant(_) => "compose.invariant",
+        }
+    }
+
+    #[must_use]
+    pub const fn resource_limit(self) -> Option<(CompositionResource, usize, usize)> {
+        match self {
+            Self::ResourceLimit {
+                resource,
+                limit,
+                observed,
+            } => Some((resource, limit, observed)),
+            Self::Invariant(_) => None,
+        }
+    }
+}
+
 impl CompositionLimits {
     /// The default maximum number of shaped clusters.
     pub const DEFAULT_MAX_CLUSTERS: usize = 65_536;
@@ -5402,8 +5472,21 @@ impl CompositionLimits {
     pub const fn max_tab_stops(self) -> usize {
         self.tab_stops
     }
+
+    #[must_use]
+    pub const fn max_search_transitions(self) -> usize {
+        self.search_transitions
+    }
+
+    pub fn charge_search_transitions(
+        self,
+        observed: usize,
+        amount: usize,
+    ) -> Result<usize, ComposeError> {
+        charged_search_transitions(observed, amount, self.search_transitions)
+    }
 }
-";
+"#;
 
 const SCRIPT_INPUT: &str = r#"/// Only a break inside a construct turns a builder error into an in-band refusal.
 pub(crate) const IN_BAND_REFUSALS: [&str; 1] = ["input.break-inside-construct"];
