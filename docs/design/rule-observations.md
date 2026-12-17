@@ -21,6 +21,10 @@ In the orientation sequence, `I` means identity, `R` means clockwise rotation, a
 Omission means identity throughout.
 The `advance`, `inline` and `block` lists give index and value pairs for deviations from the input advance, adjacent placement, and the line baseline.
 The `attach` list gives the mark, if present, followed by inline position, block position, and inline size.
+The request fixes the [script transform](../adr/rotate-vertical-script-complexes.md).
+In a vertical line, a full-em base with a full-em superscript turns as a unit.
+A tate-chu-yoko span around the entire base keeps even a proportional superscript upright.
+The two examples share a base of `ｍ` and a superscript of `２`.
 The `trim` list records the cluster index, side, and amount.
 `<` marks the preceding space and `>` marks the following space.
 The `warn` list records diagnostic codes and ranges.

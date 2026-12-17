@@ -3894,24 +3894,13 @@ mod tests {
     }
 
     #[test]
-    fn four_equal_answers_with_the_same_repeated_reading_still_fail() {
+    fn four_equal_answers_with_a_wrong_reading_or_script_turn_still_fail() {
         let root = shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
         let source = suite.protocol_cases.take().expect("protocol cases");
-        let id = "3.3.1/mono-ruby-preserves-per-base-associations";
-        let case = published_case(id);
-        let (prefix, answer) = case.split_once(r#""expected":"#).expect("answer");
-        for (correct, wrong) in [
-            (r#""range":[3,6]"#, r#""range":[0,3]"#),
-            (r#""construct":0"#, r#""construct":1"#),
-            (r#""advance":500"#, r#""advance":501"#),
-            (r#""block":500,"inline":500"#, r#""block":501,"inline":500"#),
-            (r#""frame":"full-em""#, r#""frame":"glyph""#),
-            (
-                r#""block":1000,"inline":1000"#,
-                r#""block":1001,"inline":1000"#,
-            ),
-        ] {
+        let mut reject = |id: &str, correct: &str, wrong: &str| {
+            let case = published_case(id);
+            let (prefix, answer) = case.split_once(r#""expected":"#).expect("answer");
             let agreed = answer.replacen(correct, wrong, 1);
             assert_ne!(answer, agreed);
             let peers = [agreed.as_str(); 4];
@@ -3925,7 +3914,36 @@ mod tests {
                     .any(|error| error.contains(id) && error.contains("outcome")),
                 "all peers repeated {wrong} at {id}: {found:?}"
             );
+        };
+        for (correct, wrong) in [
+            (r#""range":[3,6]"#, r#""range":[0,3]"#),
+            (r#""construct":0"#, r#""construct":1"#),
+            (r#""advance":500"#, r#""advance":501"#),
+            (r#""block":500,"inline":500"#, r#""block":501,"inline":500"#),
+            (r#""frame":"full-em""#, r#""frame":"glyph""#),
+            (
+                r#""block":1000,"inline":1000"#,
+                r#""block":1001,"inline":1000"#,
+            ),
+        ] {
+            reject(
+                "3.3.1/mono-ruby-preserves-per-base-associations",
+                correct,
+                wrong,
+            );
         }
+        let upright = r#""transform":"identity""#;
+        let turned = r#""transform":"rotate-clockwise""#;
+        reject(
+            "3.7.1/vertical-script-turns-with-the-full-em-base",
+            turned,
+            upright,
+        );
+        reject(
+            "3.7.1/explicit-horizontal-base-keeps-a-script-upright",
+            upright,
+            turned,
+        );
     }
 
     #[test]

@@ -24,23 +24,20 @@ fn entries<'a>(value: &'a Json, name: &str) -> Option<&'a [Json]> {
     value.get(name)?.as_array()
 }
 
-fn expected_turn(input: &Json, attachment: &Json, mode: &str) -> Option<&'static str> {
-    let Ok(index) = usize::try_from(number(attachment, "construct")?) else {
-        return None;
-    };
-    let constructs = entries(input, "constructs")?;
-    let owner = constructs.get(index)?;
+fn expected_turn(constructs: &[Json], owner: &Json, mode: &str) -> Option<&'static str> {
+    if mode != "vertical-rl" || owner.get("kind")?.as_text()? != "script" {
+        return Some("identity");
+    }
     let (first, last) = span(owner)?;
     let upright = constructs.iter().any(|other| {
         other.get("kind").and_then(Json::as_text) == Some("tate-chu-yoko")
             && span(other).is_some_and(|(start, end)| start <= first && last <= end)
     });
-    let turn = if mode == "vertical-rl" && owner.get("kind")?.as_text()? == "script" && !upright {
-        "rotate-clockwise"
-    } else {
+    Some(if upright {
         "identity"
-    };
-    Some(turn)
+    } else {
+        "rotate-clockwise"
+    })
 }
 
 #[derive(Default)]
@@ -100,14 +97,8 @@ impl Measurements {
         Some(())
     }
 
-    fn attachments(&mut self, line: &Json, mode: &str, input: &Json) -> Option<()> {
+    fn attachments(&mut self, line: &Json) -> Option<()> {
         for attachment in entries(line, "attachments")? {
-            let turn = expected_turn(input, attachment, mode)?;
-            if attachment.get("writing_mode")?.as_text()? != mode
-                || attachment.get("transform")?.as_text()? != turn
-            {
-                return None;
-            }
             let x = number(attachment, "inline")?;
             let y = number(attachment, "block")?;
             let width = number(attachment.get("size")?, "inline")?;
@@ -203,7 +194,7 @@ pub(super) fn observe(input: &Json, result: &Json) -> Option<String> {
     let mode = input
         .get("writing_mode")
         .map_or(Some("horizontal-tb"), Json::as_text)?;
-    check_sources(input, result)?;
+    check_sources(input, result, mode)?;
     placements(input, result, mode)
 }
 
@@ -234,18 +225,19 @@ fn dot(placed: &Json, size: &Json, symbol: &Json) -> Option<()> {
 }
 
 /// Published readings and marks follow their base text in declaration order.
-fn check_sources(input: &Json, result: &Json) -> Option<()> {
+fn check_sources(input: &Json, result: &Json, mode: &str) -> Option<()> {
     let mut attachments = entries(result, "lines")?
         .iter()
         .flat_map(|line| entries(line, "attachments").unwrap_or_default());
-    for (index, construct) in entries(input, "constructs")
-        .unwrap_or_default()
-        .iter()
-        .enumerate()
-    {
+    let constructs = entries(input, "constructs").unwrap_or_default();
+    for (index, construct) in constructs.iter().enumerate() {
+        let turn = expected_turn(constructs, construct, mode)?;
         let mut next = || {
             let placed = attachments.next()?;
-            (usize::try_from(number(placed, "construct")?) == Ok(index)).then_some(placed)
+            (usize::try_from(number(placed, "construct")?) == Ok(index)
+                && placed.get("writing_mode")?.as_text()? == mode
+                && placed.get("transform")?.as_text()? == turn)
+                .then_some(placed)
         };
         if let Some(annotation) = construct.get("annotation") {
             for original in entries(annotation, "clusters")? {
@@ -294,7 +286,7 @@ fn placements(input: &Json, result: &Json, mode: &str) -> Option<String> {
         if next != end {
             return None;
         }
-        data.attachments(line, mode, input)?;
+        data.attachments(line)?;
         block = if mode == "vertical-rl" {
             block.checked_sub(height)?
         } else {
