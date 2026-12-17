@@ -151,6 +151,19 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# Proof mutation tests parse the workspace many times within one test.
+[profile.test.package.xtask]
+opt-level = 2
+
+[profile.test.package.syn]
+opt-level = 2
+
+[profile.test.package.proc-macro2]
+opt-level = 2
+
+[profile.test.package.quote]
+opt-level = 2
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

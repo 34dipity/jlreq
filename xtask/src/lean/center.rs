@@ -253,7 +253,7 @@ pub(super) struct Definitions {
     text: String,
     rust: Comparisons,
     prefix: String,
-    items: Vec<source::Definition>,
+    offsets: BTreeMap<String, Option<usize>>,
     code: String,
 }
 
@@ -272,16 +272,29 @@ impl Definitions {
         let reading = source::read(path, Part::Library, text);
         let lexemes =
             comments::lean_lexemes(text).map_err(|error| Error::Syntax(error.to_string()))?;
+        let code = source::masked(text, &[&lexemes.documentation, &lexemes.comments]);
+        let starts: Vec<_> = std::iter::once(0)
+            .chain(
+                code.match_indices('\n')
+                    .map(|(index, _)| index.saturating_add(1)),
+            )
+            .collect();
+        let mut offsets = BTreeMap::new();
+        for item in reading.definitions.into_iter().chain(reading.types) {
+            if !item.private {
+                let start = item.line.checked_sub(1).and_then(|line| starts.get(line));
+                offsets
+                    .entry(item.name)
+                    .and_modify(|entry| *entry = None)
+                    .or_insert_with(|| start.copied());
+            }
+        }
         let model = Rc::new(Self {
             text: text.to_owned(),
             rust: Comparisons::default(),
             prefix,
-            items: reading
-                .definitions
-                .into_iter()
-                .chain(reading.types)
-                .collect(),
-            code: source::masked(text, &[&lexemes.documentation, &lexemes.comments]),
+            offsets,
+            code,
         });
         models.insert(path.to_owned(), Rc::clone(&model));
         Ok(model)
@@ -300,18 +313,14 @@ impl Definitions {
                 .nth(1)
                 .ok_or(Error::Unsupported("model name"))?;
             let qualified = format!("{}{name}", self.prefix);
-            let mut matches = self
-                .items
-                .iter()
-                .filter(|item| item.name == qualified && !item.private);
-            let (Some(item), None) = (matches.next(), matches.next()) else {
+            let Some(&Some(offset)) = self.offsets.get(&qualified) else {
                 return Err(Error::Missing(qualified));
             };
-            let mut lines = self.code.lines().skip(
-                item.line
-                    .checked_sub(1)
-                    .ok_or(Error::Unsupported("declaration line"))?,
-            );
+            let mut lines = self
+                .code
+                .get(offset..)
+                .ok_or(Error::Unsupported("declaration line"))?
+                .lines();
             let first = lines.next().ok_or(Error::Unsupported("definition"))?;
             let fields = expected.starts_with("inductive ") || expected.starts_with("structure ");
             let body = std::iter::once(first)

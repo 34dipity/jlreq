@@ -241,6 +241,8 @@ pub(super) struct Reading {
 /// A run of name characters in the code.
 #[derive(Debug, Clone, Copy)]
 struct Word<'code> {
+    /// The one-based source line.
+    line: usize,
     /// Its first byte.
     start: usize,
     /// The byte after its last.
@@ -379,6 +381,7 @@ fn continues_word(character: char) -> bool {
 /// Every word of `code`, in order.
 fn words(code: &str) -> Vec<Word<'_>> {
     let mut found = Vec::new();
+    let mut line = 1_usize;
     let mut open: Option<usize> = None;
     let mut previous = ' ';
     let mut before_open = ' ';
@@ -393,6 +396,7 @@ fn words(code: &str) -> Vec<Word<'_>> {
         if let Some(start) = open.take() {
             if let Some(text) = code.get(start..at) {
                 found.push(Word {
+                    line,
                     start,
                     end: at,
                     text,
@@ -403,6 +407,9 @@ fn words(code: &str) -> Vec<Word<'_>> {
         if opens_word(character) {
             open = Some(at);
             before_open = previous;
+        }
+        if character == '\n' {
+            line = line.saturating_add(1);
         }
         previous = character;
     }
@@ -447,12 +454,12 @@ fn refusals(path: &str, part: Part, code: &str, words: &[Word<'_>]) -> (Vec<Stri
             if is_exception(path, code, word, refused) {
                 excepted.push(refused);
             } else {
-                let line = line_of(code, word.start);
+                let line = word.line;
                 findings.push(format!("{path}:{line}: `{refused}` is refused here: {why}"));
             }
         }
         if is_command(word.text) {
-            let line = line_of(code, word.start);
+            let line = word.line;
             findings.push(format!(
                 "{path}:{line}: `{}` is refused here: {COMMAND}",
                 word.text
@@ -462,7 +469,7 @@ fn refusals(path: &str, part: Part, code: &str, words: &[Word<'_>]) -> (Vec<Stri
             if part.effects().is_some() {
                 effects = true;
             } else {
-                let line = line_of(code, word.start);
+                let line = word.line;
                 findings.push(format!(
                     "{path}:{line}: `{}` performs input or output, which the library does not; only Audit.lean and the oracle may",
                     word.text
@@ -578,7 +585,7 @@ fn declarations(path: &str, texts: &Texts<'_>, words: &[Word<'_>], reading: &mut
                 target.push(Definition {
                     name: qualified(&scopes, name.text),
                     private,
-                    line: line_of(&texts.code, word.start),
+                    line: word.line,
                     uses: between(words, name.end..end),
                 });
                 None
@@ -600,7 +607,7 @@ fn declarations(path: &str, texts: &Texts<'_>, words: &[Word<'_>], reading: &mut
                 .then(|| "`end` closes no `namespace`, `section` or `mutual`".to_owned()),
         };
         if let Some(problem) = problem {
-            let line = line_of(&texts.code, word.start);
+            let line = word.line;
             reading.findings.push(format!("{path}:{line}: {problem}"));
         }
     }
@@ -620,7 +627,7 @@ fn theorem(texts: &Texts<'_>, scopes: &[Scope], keyword: &Word<'_>, name: &Word<
         private,
         statement: statement(&texts.code, &texts.written, name.end),
         documented: documented(&texts.documented, texts.documentation, start),
-        line: line_of(&texts.code, keyword.start),
+        line: keyword.line,
     }
 }
 
