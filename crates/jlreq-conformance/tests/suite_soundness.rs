@@ -24,6 +24,7 @@ use check_support::check;
 #[path = "../src/sample_engine/protocol.rs"]
 mod protocol;
 
+mod products;
 mod published;
 use protocol::{Unanswered, layout_json, parse_request, refusal_json};
 use published::cases;
