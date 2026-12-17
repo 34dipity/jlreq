@@ -288,6 +288,26 @@ In a line of depth 3, two vertical sublines of depth 1 start at −1 and −2.
 Two sublines of depth 2 start at 1 and −1.
 The first extends one unit past the right edge.
 
+## First lines and alignment
+
+[Section 3.5.1](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#line_head_indent_at_the_beginning_of_paragraphs) describes indented paragraph starts.
+[Section 3.5.2](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#line_head_indent_and_line_end_indent) measures the head indent from the start of the column.
+At snapshot line 5661 the English edition also measures the end indent from the head.
+The Japanese edition measures the end indent from the end.
+The paragraph contract offers only a first-line head indent.
+An end indent has no separate input or observable result.
+
+[Section 3.5.3](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#single_line_alignment_processing) describes alignment when the content falls short of the measure.
+The Japanese wording at line 5696 includes an exact fit.
+Both readings leave zero space to distribute at an exact fit.
+An overfull line also has no free space.
+The profile keeps the start in place and reports the overrun.
+With a measure of 1, end alignment by subtraction would start a 2-unit cell at −1.
+A 3-unit cell would start at −1 under centering.
+Both start at 0.
+Centering leaves an odd spare unit at the end.
+The [paragraph alignment test](../../crates/jlreq-core/tests/paragraph_alignment.rs) also checks the line after a forced break.
+
 ## The step between two cells is not an advance
 
 Two of the three defects lived here, so it is stated rather than left to be inferred.

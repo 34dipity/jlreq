@@ -175,10 +175,12 @@ impl Setting {
     }
 }
 
+const BELOW_LIMIT: i32 = i32::MAX - 1;
+
 fn ordinal(value: i32, low: i32, high: i32) -> Option<usize> {
     let rank = match value {
         i32::MAX => high.checked_add(2)?,
-        2_147_483_646 => high.checked_add(1)?,
+        BELOW_LIMIT => high.checked_add(1)?,
         _ if (low..=high).contains(&value) => value,
         _ => return None,
     };
@@ -189,7 +191,11 @@ fn ordinal(value: i32, low: i32, high: i32) -> Option<usize> {
 }
 
 fn boundaries(low: i32, high: i32) -> impl Iterator<Item = i32> {
-    (low..=high).chain([i32::MAX - 1, i32::MAX])
+    (low..=high).chain([BELOW_LIMIT, i32::MAX])
+}
+
+fn pairs() -> impl Iterator<Item = (i32, i32)> {
+    boundaries(0, 8).flat_map(|first| boundaries(0, 8).map(move |second| (first, second)))
 }
 
 fn settings() -> impl Iterator<Item = Setting> {
@@ -207,16 +213,14 @@ fn settings() -> impl Iterator<Item = Setting> {
                 [false, true].into_iter().flat_map(move |split| {
                     boundaries(0, 17).flat_map(move |width| {
                         boundaries(-1, 18).flat_map(move |indent| {
-                            boundaries(0, 8).flat_map(move |first| {
-                                boundaries(0, 8).map(move |second| Setting {
-                                    mode,
-                                    alignment,
-                                    split,
-                                    width,
-                                    indent,
-                                    first,
-                                    second,
-                                })
+                            pairs().map(move |(first, second)| Setting {
+                                mode,
+                                alignment,
+                                split,
+                                width,
+                                indent,
+                                first,
+                                second,
                             })
                         })
                     })

@@ -91,6 +91,13 @@ The gap between sublines is 0 or 1 unit.
 Both modes cover subline sizes 1 to 3, body sizes 3 to 5, and line widths 1 to 10.
 The checks compare the source ranges, cell positions, advances, and both dimensions of the line.
 
+For sections 3.5.1 through 3.5.3, two ideographs advance independently from 0 to 8 units.
+A mandatory break can separate the pair.
+Widths run from 0 to 17 units and first-line indents from −1 to 18.
+Every length also takes the two largest signed 32-bit values.
+Both modes meet all four alignments.
+The checks cover [indentation and alignment](geometry.md#first-lines-and-alignment), the order of refusals, and the source range of each overrun.
+
 For sections 3.6.1 through 3.6.3, a tab precedes two letters from `B` and `C`.
 Each letter advances by 0 to 3 units.
 The [anchor](../decisions/specified-character-tab-alignment.md) can be the start, center, end, or the first occurrence of either letter.
