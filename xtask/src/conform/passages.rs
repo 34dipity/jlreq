@@ -81,3 +81,31 @@ fn compare(index: &str, roles: &str) -> Vec<String> {
     }
     errors
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{PASSAGES, ROLES, compare};
+    use std::fs;
+
+    fn readings() -> (String, String) {
+        let root = crate::shared::workspace_root().expect("workspace");
+        (
+            fs::read_to_string(root.join(PASSAGES.output)).expect("inventory"),
+            fs::read_to_string(root.join(ROLES)).expect("roles"),
+        )
+    }
+
+    #[test]
+    fn a_nested_paragraph_inherits_its_nearest_parent_and_numbered_rule() {
+        let (index, readings) = readings();
+        assert!(compare(&index, &readings).is_empty());
+        for (original, edited) in [
+            ("2840\t2841\t2839", "2840\t2841\t2835"),
+            ("23143\t23144\t23142\tB.2#1", "23143\t23144\t23142\tB.2#2"),
+        ] {
+            let changed = readings.replacen(original, edited, 1);
+            assert_ne!(readings, changed);
+            assert!(!compare(&index, &changed).is_empty(), "accepted {edited}");
+        }
+    }
+}
