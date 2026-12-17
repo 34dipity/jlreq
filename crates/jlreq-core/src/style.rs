@@ -1375,6 +1375,8 @@ impl core::error::Error for StyleError {}
 
 #[cfg(test)]
 mod tests {
+    mod product;
+
     use super::{
         HangingPunctuation, KinsokuLevel, LineEndFullStopComma, LineEndPunctuation,
         LineHeadOpeningBracket, ReductionTable, RubyOverhangKana, Style,
