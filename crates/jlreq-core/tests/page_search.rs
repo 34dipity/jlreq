@@ -119,7 +119,9 @@ fn short_text(source: &str) -> Result<ShapedText, jlreq_core::InputError> {
 #[test]
 fn every_short_page_prefers_the_minimal_score_then_the_earliest_cuts() {
     let grid = PageGrid::new(1000, 4, 3, 1).expect("grid");
+    let mut bands = BTreeSet::new();
     for cells in [[4, 2, 2], [3, 1, 2], [1, 3, 2], [2, 2, 2], [4, 4, 4]] {
+        assert!(bands.insert(cells), "duplicate measures {cells:?}");
         let mut plan = PagePlan::new(grid).with_minima(2, 2);
         for (slot, n) in (0_i32..).zip(cells) {
             let units = i32::try_from(n)
@@ -192,4 +194,13 @@ fn every_short_page_prefers_the_minimal_score_then_the_earliest_cuts() {
             );
         }
     }
+    for first in 1..=4 {
+        for second in 1..=4 {
+            for third in 1..=4 {
+                let cells = [first, second, third];
+                assert!(bands.remove(&cells), "unexamined page measures {cells:?}");
+            }
+        }
+    }
+    assert!(bands.is_empty(), "unexpected measures {bands:?}");
 }
