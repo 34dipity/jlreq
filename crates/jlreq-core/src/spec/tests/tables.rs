@@ -7,7 +7,9 @@
 extern crate std;
 
 use crate::generated::{RawHang, table1};
-use crate::spec::{expansion_cell, reduction_cell, table_two_cell};
+use crate::spec::{
+    TableOneBoundary, expansion_cell, reduction_cell, table_one_space_components, table_two_cell,
+};
 use crate::style::ReductionTable;
 use crate::tests::FixtureError;
 use alloc::collections::BTreeSet;
@@ -49,6 +51,15 @@ fn coordinate(label: &str, edge: &str) -> Option<u8> {
 }
 
 fn spacing(key: Key, token: &str, note: &str) -> Result<(), FixtureError> {
+    check_spacing(key, token, note, table_one_space_components)
+}
+
+fn check_spacing(
+    key: Key,
+    token: &str,
+    note: &str,
+    _measure: impl FnMut(TableOneBoundary) -> [i32; 2],
+) -> Result<(), FixtureError> {
     let cell = table1::cell(key.before, key.after).ok_or("missing Table 1 cell")?;
     let rule = if note.is_empty() { "B.1" } else { note };
     let terms: &[(bool, i32)] = match token {
@@ -185,6 +196,33 @@ impl Key {
             _ => adjustment(self, token, note),
         }
     }
+}
+
+#[test]
+fn an_unequal_em_pair_must_test_the_visible_side_after_suppression() {
+    let key = Key {
+        table: 1,
+        before: 7,
+        after: 5,
+    };
+    let mut visited = false;
+    let outcome = check_spacing(key, "1/2 be + 1/4 af", "B.2#5", |boundary| {
+        if boundary.order == ReductionTable::Table5
+            && boundary.before_size == crate::Size::square(7).expect("preceding size")
+            && boundary.after_size == crate::Size::square(9).expect("following size")
+            && boundary.solid.before
+            && !boundary.solid.after
+        {
+            visited = true;
+            return [0, 2];
+        }
+        table_one_space_components(boundary)
+    });
+    assert!(
+        visited,
+        "B.2#5 omitted a 7-unit comma followed by a 9-unit middle dot"
+    );
+    assert!(outcome.is_err(), "the visible quarter rounds up to 3");
 }
 
 #[test]
