@@ -8,8 +8,9 @@ use super::{Case, observations::span};
 
 pub(super) fn credited(case: &Case) -> Vec<&str> {
     let mut credits = case.rules();
-    credits.retain(|rule| *rule != "3.1.10");
+    credits.retain(|rule| !matches!(*rule, "3.1.10" | "3.1.11"));
     credits.extend(prohibited_break(case));
+    credits.extend(prohibited_expansion(case));
     credits
 }
 
@@ -41,4 +42,29 @@ fn prohibited_break(case: &Case) -> Option<&'static str> {
         && limit < both
         && span(line)?.1 >= end)
         .then_some("3.1.10")
+}
+
+/// Section 3.1.11 keeps the bases of a jukugo together during justification.
+fn prohibited_expansion(case: &Case) -> Option<&'static str> {
+    let input = case.supplied()?;
+    let [ruby] = input.get("constructs")?.as_array()? else {
+        return None;
+    };
+    let [first, second, ..] = input.get("clusters")?.as_array()? else {
+        return None;
+    };
+    let [line, _, ..] = case.expected()?.1.get("lines")?.as_array()? else {
+        return None;
+    };
+    let natural = first
+        .get("advance")?
+        .as_integer()?
+        .checked_add(second.get("advance")?.as_integer()?)?;
+    (ruby.get("ruby_kind")?.as_text()? == "jukugo"
+        && span(ruby)? == (0, span(second)?.1)
+        && span(line)? == span(ruby)?
+        && input.get("alignment")?.as_text()? == "justify"
+        && input.get("line_extent")?.as_integer()? > natural
+        && line.get("inline_extent")?.as_integer()? == natural)
+        .then_some("3.1.11")
 }
