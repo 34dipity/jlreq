@@ -3862,6 +3862,41 @@ mod tests {
     }
 
     #[test]
+    fn four_equal_answers_with_the_same_repeated_reading_still_fail() {
+        let root = shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let source = suite.protocol_cases.take().expect("protocol cases");
+        let id = "3.3.1/mono-ruby-preserves-per-base-associations";
+        let case = published_case(id);
+        let (prefix, answer) = case.split_once(r#""expected":"#).expect("answer");
+        for (correct, wrong) in [
+            (r#""range":[3,6]"#, r#""range":[0,3]"#),
+            (r#""construct":0"#, r#""construct":1"#),
+            (r#""advance":500"#, r#""advance":501"#),
+            (r#""block":500,"inline":500"#, r#""block":501,"inline":500"#),
+            (r#""frame":"full-em""#, r#""frame":"glyph""#),
+            (
+                r#""block":1000,"inline":1000"#,
+                r#""block":1001,"inline":1000"#,
+            ),
+        ] {
+            let agreed = answer.replacen(correct, wrong, 1);
+            assert_ne!(answer, agreed);
+            let peers = [agreed.as_str(); 4];
+            assert!(peers.windows(2).all(|pair| pair[0] == pair[1]));
+            let changed = format!(r#"{prefix}"expected":{}"#, peers[0]);
+            suite.protocol_cases = Some(source.replace(case, &changed));
+            let (_, found) = suite.examine();
+            assert!(
+                found
+                    .iter()
+                    .any(|error| error.contains(id) && error.contains("outcome")),
+                "all peers repeated {wrong} at {id}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_duplicate_request_cannot_hide_the_missing_side_of_a_boundary() {
         let root = shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
