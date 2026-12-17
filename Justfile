@@ -792,6 +792,7 @@ ocaml-reader-proof:
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_document_attachments_require_valid_marks_weights_and_row_groups -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_document_notes_require_the_band_and_measure_the_complete_source -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_compact_writer_sorts_keys_recursively_and_quotes_bytes -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_paragraph_budget_counts_raw_starts_tabs_and_widow_passes -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_paragraph_replies_catch_only_the_break_and_emit_both_endpoints -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_formula_predicates_take_classes_from_one_measured_scalar -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::typed_math_tokens_use_the_literal_before_the_width_fold -- --ignored --exact --nocapture

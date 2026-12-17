@@ -2507,6 +2507,7 @@ mod tests {
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Spec.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Paragraph.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Normalize.cmt",
+                "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt",
                 "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt",
                 "engines/ocaml/bin/.jlreq_ocaml_engine.eobjs/byte/dune__exe__Jlreq_ocaml_engine.cmt",
             ],
@@ -4186,6 +4187,136 @@ mod tests {
         }
         write::file(&model, body.as_bytes()).expect("restore input");
         assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
+    fn ocaml_budget_changes() -> [(&'static str, &'static str); 22] {
+        [
+            (
+                "special_search_work paragraph style candidates in",
+                "special_search_work paragraph style (Array.sub candidates 0 1) in",
+            ),
+            (
+                "first < stop && (is_line_tab paragraph first",
+                "first <= stop && (is_line_tab paragraph first",
+            ),
+            ("covers_tab (first + 1) stop", "covers_tab (first + 2) stop"),
+            (
+                "finish = Array.length candidates || used",
+                "finish >= Array.length candidates - 1 || used",
+            ),
+            ("used > 8_000_000 then used", "used > 8_000_001 then used"),
+            (
+                "covers_tab previous ordinal",
+                "covers_tab (previous + 1) ordinal",
+            ),
+            (
+                "then (reached, origins) else (tagged, tagged_origins)",
+                "then (reached, origins) else (tagged, origins)",
+            ),
+            (
+                "item.candidate_mandatory || break_is_legal paragraph style offset",
+                "item.candidate_mandatory && break_is_legal paragraph style offset",
+            ),
+            ("raw = finish - partition", "raw = finish - partition - 1"),
+            (
+                "reached * (ordinal + constructs) - origins",
+                "reached * (ordinal + constructs) + origins",
+            ),
+            (
+                "tabs * (ordinal + 1) - tab_origins",
+                "tabs * (ordinal + 2) - tab_origins",
+            ),
+            (
+                "total = used + raw + spans + extra",
+                "total = used + raw + spans - extra",
+            ),
+            (
+                "ordinal finish 1 ordinal 0 0 total",
+                "ordinal finish 1 ordinal 0 0 used",
+            ),
+            (
+                "(reached + 1) (origins + ordinal)",
+                "(reached + 1) (origins + previous)",
+            ),
+            (
+                "partition reached origins tabs tab_origins used",
+                "partition reached origins tabs tab_origins (used + 1)",
+            ),
+            (
+                "constructs = 0 && not (covers_tab",
+                "constructs = 0 || not (covers_tab",
+            ),
+            ("visit 1 0 0 1 0 0 0 0", "visit 1 0 0 1 1 0 0 0"),
+            (
+                "amount > 8_000_000 then raise Transition_limit",
+                "amount >= 8_000_000 then raise Transition_limit",
+            ),
+            ("spend work;", "spend (work + 1);"),
+            (
+                "if satisfied natural then natural",
+                "if not (satisfied natural) then natural",
+            ),
+            ("spend (work + work);", "spend (work + 0);"),
+            (
+                "if Array.length bought = Array.length natural && satisfied bought",
+                "if Array.length bought <> Array.length natural && satisfied bought",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_paragraph_budget_counts_raw_starts_tabs_and_widow_passes() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-paragraph-budget").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = || typed_json_reader(project, "json");
+        let original = extract().expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (path, changes) in [
+            ("engines/ocaml/lib/pipeline.ml", &ocaml_budget_changes()[..]),
+            (
+                "engines/ocaml/proto/protocol.ml",
+                &[
+                    (
+                        "Error (\"compose.transition-limit\", (0, String.length paragraph.Paragraph.text.Model.source))",
+                        "Error (\"compose.transition-limit\", (1, String.length paragraph.Paragraph.text.Model.source))",
+                    ),
+                    (
+                        "Error (\"compose.transition-limit\",",
+                        "Error (\"compose.tab-stop-limit\",",
+                    ),
+                    (
+                        "Result.bind (build_block ~document:false request.body) compose_paragraph",
+                        "Result.bind (build_block ~document:false request.body) (fun _ -> Error (\"compose.transition-limit\", (0,0)))",
+                    ),
+                    (
+                        "Result.bind measured compose_paragraph",
+                        "Result.bind measured (fun _ -> Error (\"compose.transition-limit\", (0,0)))",
+                    ),
+                    (
+                        "Result.bind input compose_paragraph",
+                        "Result.bind input (fun _ -> Error (\"compose.transition-limit\", (0,0)))",
+                    ),
+                ][..],
+            ),
+        ] {
+            let file = project.join(path);
+            let source = fs::read_to_string(&file).expect("input");
+            for &(before, after) in changes {
+                assert_eq!(source.matches(before).count(), 1, "{before}");
+                write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+                let failure = extract().expect_err("unverified paragraph budget");
+                assert!(
+                    failure.to_string().contains("Failure(\"reader:"),
+                    "{after}: {failure}"
+                );
+            }
+            write::file(&file, source.as_bytes()).expect("restore input");
+            assert_eq!(extract().expect("restored decoder"), original);
+        }
     }
 
     #[test]
