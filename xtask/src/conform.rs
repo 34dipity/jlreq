@@ -3763,6 +3763,29 @@ mod tests {
     }
 
     #[test]
+    fn equal_conditions_under_two_ids_must_not_have_two_conclusions() {
+        let id = "3.1.6/sentence-terminator-keeps-one-em-when-it-fits";
+        let first = published_case(id);
+        let copy = first.replace(id, "other").replacen(
+            r#""inline":1000,"block":1000"#,
+            r#""block":1000,"inline":1000"#,
+            1,
+        );
+        let wrong = copy.replace(r#""inline_extent":3000"#, r#""inline_extent":2000"#);
+        for (second, issue) in [(wrong, "conflicting"), (copy, "duplicate")] {
+            let (errors, read) = examine_protocol_suite("two", &format!("{first}\n{second}\n"));
+            assert!(
+                errors.iter().any(|message| message.contains(issue)
+                    && message.contains(id)
+                    && message.contains("other")
+                    && message.contains("request")),
+                "missed {issue} conclusions for the same input: {errors:?}"
+            );
+            assert!(read.is_empty(), "a disputed observation earned credit");
+        }
+    }
+
+    #[test]
     fn a_duplicate_request_cannot_hide_the_missing_side_of_a_boundary() {
         let root = shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
