@@ -2012,6 +2012,43 @@ mod tests {
     }
 
     #[test]
+    fn layout_projections_require_the_declared_theorems_and_witnesses() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("tracked sources");
+        let mut errors = Vec::new();
+        let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        for (path, name) in [
+            ("proofs/lean/Jlreq/Search.lean", "backtrack_partition"),
+            (
+                "proofs/lean/Jlreq/Wire/LineSearch.lean",
+                "line_search_minimum",
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/LineSearch.lean",
+                "line_search_attained_witness",
+            ),
+        ] {
+            let original = tree.text(path).expect("theorem source").to_owned();
+            let declaration = format!("theorem {name} ");
+            let hidden = original.replace(&declaration, "theorem unrelated ");
+            assert_ne!(hidden, original, "{name}");
+            tree.texts.insert(path.to_owned(), hidden);
+            let problems = super::Projection::findings(&tree, &catalogue, |projection| {
+                matches!(
+                    projection,
+                    super::Projection::Search | super::Projection::Wire
+                )
+            });
+            assert!(
+                problems.iter().any(|problem| problem.contains(name)),
+                "an absent {name} escaped the source checks with {problems:?}"
+            );
+            tree.texts.insert(path.to_owned(), original);
+        }
+    }
+
+    #[test]
     fn backtrack_offsets_partition_the_original_indices() {
         requires_theorem(super::Projection::Search, "Jlreq.Search.backtrack_offsets");
     }
