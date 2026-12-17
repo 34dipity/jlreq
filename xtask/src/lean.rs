@@ -4415,9 +4415,11 @@ mod tests {
                 "total_bytes != previous_total",
             ),
         ] {
+            let (_, tests) = original.split_once("\n#[cfg(test)]").expect("engine tests");
+            let mutated = original.replace(before, after);
+            assert!(mutated.ends_with(tests), "altered a test with {before}");
             assert_eq!(original.matches(before).count(), 1, "{before}");
-            tree.texts
-                .insert(file.to_owned(), original.replace(before, after));
+            tree.texts.insert(file.to_owned(), mutated);
             assert!(
                 super::wire::check(&tree, &list).is_err(),
                 "accepted {after}"
