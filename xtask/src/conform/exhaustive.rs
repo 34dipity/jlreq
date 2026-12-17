@@ -74,6 +74,7 @@ pub(super) fn run(domains: &Domains, rule: &str) -> io::Result<()> {
             recipe("conform-styles")?;
             recipe("conform-tables")?;
             recipe("conform-sentences")?;
+            recipe("conform-marks")?;
             recipe("conform-jidori")?;
             recipe("conform-alignment")?;
             recipe("conform-ruby")?;
@@ -81,6 +82,10 @@ pub(super) fn run(domains: &Domains, rule: &str) -> io::Result<()> {
             recipe("conform-tabs")?;
             constructs(rule)?;
             search(rule)
+        },
+        Some(Product::Classification) if rule == "3.9.2" => {
+            recipe("conform-tables")?;
+            recipe("conform-marks")
         },
         Some(
             Product::Spacing
@@ -99,7 +104,10 @@ pub(super) fn run(domains: &Domains, rule: &str) -> io::Result<()> {
         Some(Product::Sentence) => recipe("conform-sentences"),
         Some(Product::Tab) => recipe("conform-tabs"),
         Some(Product::Orientation) => recipe("conform-orientation"),
-        Some(Product::Ruby) => recipe("conform-ruby"),
+        Some(Product::Ruby) => {
+            recipe("conform-ruby")?;
+            recipe("conform-marks")
+        },
     }
 }
 
