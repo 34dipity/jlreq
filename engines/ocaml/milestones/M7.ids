@@ -5,8 +5,11 @@
 3.3.9/emphasis-horizontal-mixed-size
 3.3.9/emphasis-vertical-mixed-size
 3.3.9/dot-centers-on-the-vertical-cell
+3.3.9/one-dot-for-each-turned-member
 B.2-note-9/ornamented-complex-run-aware-expansion
 3.7.1/vertical-script-turns-with-the-full-em-base
 3.7.1/explicit-horizontal-base-keeps-a-script-upright
 3.7.1/script-centers-on-the-vertical-cell
+3.7.1/script-over-the-first-turned-member
+3.7.1/script-over-the-second-turned-member
 C.2-note-6/ornamented-runs-govern-breaks

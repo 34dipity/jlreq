@@ -96,7 +96,7 @@ mod tests {
             .expect("suite fields");
             checked = checked.checked_add(count).expect("field count");
         }
-        assert_eq!(checked, 28_179);
+        assert_eq!(checked, 28_506);
     }
 
     #[test]
