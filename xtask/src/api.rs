@@ -2878,6 +2878,47 @@ mod tests {
     }
 
     #[test]
+    fn another_type_cannot_supply_a_public_constructor() -> std::io::Result<()> {
+        let fixture = redirected_fixture("api-constructor", true)?;
+        let root = fixture.path();
+        crate::write::file(
+            &root.join("crates/jlreq/src/actual.rs"),
+            b"pub struct Existing; impl Existing { pub fn new() -> Self { Self } pub fn units(self) -> u8 { 7 } }\n",
+        )?;
+        crate::write::file(
+            &root.join("docs/design/public-operations.tsv"),
+            b"jlreq::Existing\tnew units\tjlreq/contract#width\n",
+        )?;
+        let contract = root.join("crates/jlreq/tests/contract.rs");
+        let other =
+            "struct Other; impl Other { fn new() -> Self { Self } fn units(self) -> u8 { 7 } }";
+        for (call, missing) in [
+            ("Other::new().units()", "new"),
+            ("Other::units(Other::new())", "units"),
+            ("Other.units()", "units"),
+        ] {
+            let test = format!("{other} #[test] fn width() {{ assert_eq!({call}, 7); }}");
+            crate::write::file(&contract, test.as_bytes())?;
+            let problems = fixture_violations(root)?;
+            let expected = format!("jlreq::Existing::{missing}");
+            if !problems.iter().any(|problem| problem.contains(&expected)) {
+                return Err(std::io::Error::other(format!("{call} covered {expected}")));
+            }
+        }
+        crate::write::file(
+            &contract,
+            b"#[test] fn width() { assert_eq!(jlreq::Existing::new().units(), 7); }",
+        )?;
+        let problems = fixture_violations(root)?;
+        if !problems.is_empty() {
+            return Err(std::io::Error::other(format!(
+                "valid constructor rejected {problems:?}"
+            )));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn a_member_list_without_a_live_check_cannot_cover_an_operation() -> std::io::Result<()> {
         let fixture = redirected_fixture("api-witness", true)?;
         let root = fixture.path();
