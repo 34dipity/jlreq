@@ -11,6 +11,42 @@ use super::{Case, Json, Suite, is_skippable, read_if_present};
 const FILE: &str = "docs/design/rule-domains.tsv";
 const HEADER: &str = "rule\tline\tproduct\tcase\twhen\tobserve\tbefore";
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Product {
+    Adjustment,
+    Breaks,
+    Classification,
+    Constructs,
+    Expansion,
+    Orientation,
+    Paragraph,
+    Ruby,
+    Search,
+    Sentence,
+    Spacing,
+    Tab,
+}
+
+impl Product {
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "adjustment" => Some(Self::Adjustment),
+            "breaks" => Some(Self::Breaks),
+            "classification" => Some(Self::Classification),
+            "constructs" => Some(Self::Constructs),
+            "expansion" => Some(Self::Expansion),
+            "orientation" => Some(Self::Orientation),
+            "paragraph" => Some(Self::Paragraph),
+            "ruby" => Some(Self::Ruby),
+            "search" => Some(Self::Search),
+            "sentence" => Some(Self::Sentence),
+            "spacing" => Some(Self::Spacing),
+            "tab" => Some(Self::Tab),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Domains {
     source: String,
@@ -68,29 +104,16 @@ impl Domains {
         })
     }
 
-    fn valid(&self, fields: &[&str], cases: &[Case], required: &mut BTreeSet<&str>) -> bool {
-        let &[rule, line, product, id, when, observe, before] = fields else {
+    fn valid(&self, row: &str, cases: &[Case], required: &mut BTreeSet<&str>) -> bool {
+        let fields = row.split('\t').collect::<Vec<_>>();
+        let &[rule, line, product, id, when, observe, before] = fields.as_slice() else {
             return false;
         };
         let Some(case) = cases.iter().find(|case| case.id == id) else {
             return false;
         };
         self.passages.contains(&(rule.to_owned(), line.to_owned()))
-            && matches!(
-                product,
-                "spacing"
-                    | "adjustment"
-                    | "sentence"
-                    | "breaks"
-                    | "ruby"
-                    | "orientation"
-                    | "constructs"
-                    | "paragraph"
-                    | "search"
-                    | "tab"
-                    | "expansion"
-                    | "classification"
-            )
+            && Product::parse(product).is_some()
             && case.credited().contains(&rule)
             && resolves(case, when, observe, before).is_some()
             && required.remove(rule)
@@ -112,7 +135,7 @@ impl Domains {
         }
         let mut problems = Vec::new();
         for row in rows {
-            if !self.valid(&row.split('\t').collect::<Vec<_>>(), cases, &mut required) {
+            if !self.valid(row, cases, &mut required) {
                 problems.push(format!("invalid or repeated rule domain in {FILE}: {row}"));
             }
         }
