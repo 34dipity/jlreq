@@ -207,6 +207,20 @@ fn census_rejects_broken_id_sets_and_comparison_failures() -> io::Result<()> {
 }
 
 #[test]
+fn a_copied_engine_cannot_supply_two_census_labels() -> io::Result<()> {
+    let census = Census::new("exit 2")?;
+    let root = census.root.path();
+    let first = fs::read_to_string(root.join("first"))?;
+    executable(&root.join("second"), &first)?;
+    let output = census.run()?;
+    let said = diagnostic(&output)?;
+    ensure_eq!(output.status.code(), Some(2));
+    ensure!(said.contains("Second duplicates First"), "{said}");
+    ensure!(!root.join("target/census/kind01.requests.ndjson").exists());
+    Ok(())
+}
+
+#[test]
 fn matching_counts_and_identical_answers_cannot_hide_a_duplicate_id() -> io::Result<()> {
     let census = Census::new("exit 2")?;
     let requests = [

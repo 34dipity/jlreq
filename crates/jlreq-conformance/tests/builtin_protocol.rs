@@ -30,11 +30,11 @@ fn temporary_suite(label: &str) -> PathBuf {
     ))
 }
 
-fn with_suite(
+fn with_suite<T>(
     label: &str,
     input: &[u8],
-    run: impl FnOnce(&Path) -> io::Result<Output>,
-) -> io::Result<Output> {
+    run: impl FnOnce(&Path) -> io::Result<T>,
+) -> io::Result<T> {
     let path = temporary_suite(label);
     let mut file = fs::File::create_new(&path)?;
     let written = file.write_all(input);
@@ -864,6 +864,21 @@ fn document_peers(paths: &std::ffi::OsStr) -> io::Result<[PathBuf; 3]> {
         }
     }
     Ok(peers)
+}
+
+#[test]
+fn a_copied_engine_cannot_supply_another_document_pair() -> io::Result<()> {
+    let runner = Path::new(env!("CARGO_BIN_EXE_jlreq-conformance"));
+    let test = std::env::current_exe()?;
+    with_suite("copied-engine", &fs::read(runner)?, |copy| {
+        let paths = std::env::join_paths([runner, &test, copy]).map_err(io::Error::other)?;
+        if !document_peers(&paths).is_err_and(|error| error.kind() == io::ErrorKind::InvalidInput) {
+            return Err(io::Error::other(
+                "the copied engine supplied two document pairs",
+            ));
+        }
+        Ok(())
+    })
 }
 
 #[test]
