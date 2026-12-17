@@ -2093,7 +2093,7 @@ mod tests {
             super::sha256(body.as_bytes())
         };
         assert_eq!(
-            measurement(&before),
+            measurement(&before.replacen(archived, rotated, 1)),
             measurement(&current),
             "measurement differs outside the shared line cost"
         );

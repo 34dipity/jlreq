@@ -6720,6 +6720,7 @@ pairContext archived = do
         , ("    candidates = choices req atoms",["    candidates = choices req atoms","    work = paragraphSearchWork req atoms (map candidateOffset candidates)","      (\\s e -> measuredWidth (measure req atoms (slice atoms s e) s e False))","    exhausted = Right (Refusal \"compose.transition-limit\" (Range 0 end))"])
         , ("shapedPairSplit :: ShapedText -> Bool",["pairedEdges :: ShapedText -> [Bool]"])
         , ("shapedPairSplit shape = any splits (zip texts (drop 1 texts))",["pairedEdges shape = map splits (zip texts (drop 1 texts))"])
+        , ("                   | requestWritingMode req == VerticalRl && placementFrame q == Proportional = RotateClockwise",["                   | requestWritingMode req == VerticalRl &&","                     (placementFrame q == Proportional || or [contains r (placementRange q) | Script r _ _ <- requestConstructs req]) = RotateClockwise"])
         ]
       uniqueLine (line,_) = length (filter (== line) original) == 1
       adjust line
