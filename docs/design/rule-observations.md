@@ -83,6 +83,15 @@ The pair meets all three kinds of break and the case with no break.
 Both modes cover mono and jukugo ruby, both alignments, both jukugo methods, and both values of `adjustment.remainder`.
 The checks compare the bytes of each base and reading, the occupied bands, and every position before and after a break.
 
+For [section 3.3.6](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#positioning_of_groupruby_with_respect_to_base_characters), a group of two to four ideographs takes one to eight kana.
+Body sizes run from 4 to 10 units and reading sizes from 1 to 6.
+Each pair meets line widths from 1 to 49 in both modes.
+Both alignments meet both values of `adjustment.remainder`.
+The balanced method gives each gap twice the space of one edge before rounding.
+The flush method divides the space between cells and [starts a single kana at the head](../decisions/group-ruby-flush-single-character.md).
+The checks compute each coordinate from its ordinal and reflect the result when the last site receives the first extra unit.
+Each interior boundary must reject all three kinds of explicit break.
+
 For sections 3.4.2 and 3.7.2, two to four ideographs each advance by 0 to 3 units.
 Each interior boundary can carry any of the three kinds of break or none.
 With no breaks the warichu chooses the closest widths in the [required order](geometry.md#margins-of-a-warichu-or-furiwake).

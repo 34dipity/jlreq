@@ -247,35 +247,48 @@ fn policies() -> impl Iterator<Item = Policy> {
         })
 }
 
+fn runs(
+    counts: std::ops::RangeInclusive<u8>,
+    sizes: std::ops::RangeInclusive<u8>,
+) -> impl Iterator<Item = Run> {
+    counts.flat_map(move |count| sizes.clone().map(move |size| Run { count, size }))
+}
+
 fn groups() -> impl Iterator<Item = Group> {
     [WritingMode::HorizontalTb, WritingMode::VerticalRl]
         .into_iter()
         .flat_map(|mode| {
-            (2..=4)
-                .flat_map(move |count| (4..=10).map(move |size| Run { count, size }))
-                .flat_map(move |base| {
-                    (1..=8).flat_map(move |count| {
-                        (1..=6).map(move |size| Group {
-                            mode,
-                            base,
-                            reading: Run { count, size },
-                        })
-                    })
+            runs(2..=4, 4..=10).flat_map(move |base| {
+                runs(1..=8, 1..=6).map(move |reading| Group {
+                    mode,
+                    base,
+                    reading,
                 })
+            })
         })
 }
 
 #[test]
 fn no_interior_break_can_split_a_group() {
-    let mut seen = 0_usize;
+    let mut seen = std::collections::BTreeSet::new();
     for group in groups() {
         for boundary in 1..usize::from(group.base.count) {
             let at = boundary.checked_mul(3).expect("three-byte ideograph");
-            for split in [
-                Break::allowed(at),
-                Break::discretionary(at),
-                Break::mandatory(at),
+            for (name, split) in [
+                ("allowed", Break::allowed(at)),
+                ("discretionary", Break::discretionary(at)),
+                ("mandatory", Break::mandatory(at)),
             ] {
+                let key = (
+                    group.mode == WritingMode::VerticalRl,
+                    group.base.count,
+                    group.base.size,
+                    group.reading.count,
+                    group.reading.size,
+                    at,
+                    name,
+                );
+                assert!(seen.insert(key), "repeated 3.3.6 break {key:?}");
                 let error = group
                     .input(8, Some(split))
                     .expect_err("3.3.6 indivisible group");
@@ -285,11 +298,10 @@ fn no_interior_break_can_split_a_group() {
                     "{group:?} {split:?}"
                 );
                 assert_eq!(error.range(), Some(at..at), "{group:?} {split:?}");
-                seen = seen.checked_add(1).expect("break count");
             }
         }
     }
-    assert_eq!(seen, 12_096);
+    assert_eq!(seen.len(), 12_096);
 }
 
 #[test]

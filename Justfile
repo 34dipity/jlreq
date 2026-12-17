@@ -430,7 +430,7 @@ conform-tabs:
 conform-orientation:
     cargo nextest run --release --no-tests=fail -p jlreq-core --test western_orientation -- --ignored --exact all_western_runs
 
-# Check the readings of two bases on either side of a split.
+# Check indivisible ruby groups and readings on either side of a split.
 conform-ruby:
     cargo nextest run --release --no-tests=fail -p jlreq-core --test group_ruby -- --ignored --exact all_group_positions
     cargo nextest run --no-tests=fail -p jlreq-core --test group_ruby -- --exact no_interior_break_can_split_a_group
