@@ -116,6 +116,14 @@ impl Body {
         ) else {
             return;
         };
+        if operands == 2 {
+            let mut pair = expressions.iter();
+            if let (Some(left), Some(right)) = (pair.next(), pair.next()) {
+                if same_binding(left, right) {
+                    return;
+                }
+            }
+        }
         let mut checked = Self::default();
         for expression in expressions.iter().take(operands) {
             checked.visit_expr(expression);
@@ -125,6 +133,16 @@ impl Body {
         self.calls.extend(checked.calls);
         self.reads.extend(checked.reads);
     }
+}
+
+fn same_binding(left: &syn::Expr, right: &syn::Expr) -> bool {
+    if let syn::Expr::Paren(group) = left {
+        return same_binding(&group.expr, right);
+    }
+    if let syn::Expr::Paren(group) = right {
+        return same_binding(left, &group.expr);
+    }
+    matches!(left, syn::Expr::Path(_)) && left == right
 }
 
 fn constant(expr: &syn::Expr, value: bool) -> bool {
@@ -222,6 +240,18 @@ impl Visit<'_> for Body {
     }
 
     fn visit_expr_binary(&mut self, expr: &syn::ExprBinary) {
+        if matches!(
+            expr.op,
+            syn::BinOp::Eq(_)
+                | syn::BinOp::Le(_)
+                | syn::BinOp::Ge(_)
+                | syn::BinOp::Ne(_)
+                | syn::BinOp::Lt(_)
+                | syn::BinOp::Gt(_)
+        ) && same_binding(&expr.left, &expr.right)
+        {
+            return;
+        }
         let value = matches!(expr.op, syn::BinOp::Or(_));
         if !(value || matches!(expr.op, syn::BinOp::And(_)))
             || !(constant(&expr.left, value) || constant(&expr.right, value))
