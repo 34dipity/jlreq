@@ -4795,8 +4795,8 @@ mod tests {
         line_rejects(&[(
             "crates/jlreq-core/src/pipeline/ruby.rs",
             &[(
-                "let class = crate::spec::class_of(",
-                "let class = (|_: &str, _: crate::spec::Classification| crate::spec::IDEOGRAPH)(",
+                "ruby_spacing_slots_by(text, range, context, crate::spec::class_of)",
+                "ruby_spacing_slots_by(text, range, context, |_, _| crate::spec::IDEOGRAPH)",
             )],
         )]);
     }

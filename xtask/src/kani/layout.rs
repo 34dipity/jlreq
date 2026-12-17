@@ -33,6 +33,32 @@ const fn floor_minimality(harness: &'static str) -> LayoutLaw {
 
 const LAYOUT_LAWS: &[LayoutLaw] = &[
     LayoutLaw {
+        harness: "pipeline::ruby::kani_laws::ruby_source_classes_for_latin",
+        assertions: &["latin-source-classes-match-the-production-classifier"],
+        covers: &["horizontal-source-class", "vertical-source-class"],
+    },
+    LayoutLaw {
+        harness: "pipeline::ruby::kani_laws::ruby_source_classes_for_ideographs",
+        assertions: &["ideographs-source-classes-match-the-production-classifier"],
+        covers: &["horizontal-source-class", "vertical-source-class"],
+    },
+    LayoutLaw {
+        harness: "pipeline::ruby::kani_laws::ruby_spacing_slots_use_the_actual_text_class_before_role_overrides",
+        assertions: &[
+            "slot-classes-apply-to-the-exact-characters-and-context",
+            "actual-latin-text-slots-ignore-structural-role-labels",
+            "japanese-text-keeps-a-slot-under-proportional-metrics",
+        ],
+        covers: &[
+            "actual-text-horizontal",
+            "actual-text-vertical",
+            "actual-unit-symbol-roles",
+            "actual-quantity-symbol-roles",
+            "actual-latin-text",
+            "actual-japanese-text",
+        ],
+    },
+    LayoutLaw {
         harness: "pipeline::adjustment::center_growth::kani_laws::every_native_floor_center_has_exact_gap_and_gain_coordinates",
         assertions: &[
             "every-admitted-floor-input-is-generated-with-its-source-parity",

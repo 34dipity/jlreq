@@ -24,6 +24,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     }
     functions(required(tree, PLACEMENT)?, BREAKS)?;
     functions(required(tree, RUBY)?, SENTENCE)?;
+    functions(required(tree, RUBY)?, RUBY_SLOTS)?;
     definitions(tree, APPENDIX, "Appendix", TABLE)?;
     definitions(tree, MODEL, "LineComposition", OCCURRENCES)?;
     functions(required(tree, ADJUSTMENT)?, EXPANSION)?;
@@ -252,6 +253,14 @@ pub(super) fn cl_08_same_kind(style: &Style, before: Option<char>, after: Option
         },
         _ => false,
     }
+}";
+
+const RUBY_SLOTS: &str = r"pub(super) fn ruby_spacing_slots(
+    text: &crate::ShapedText,
+    range: &Range<usize>,
+    context: RubySpacingContext<'_>,
+) -> Result<RubySpacingSlots, crate::ComposeError> {
+    ruby_spacing_slots_by(text, range, context, crate::spec::class_of)
 }";
 
 const SENTENCE: &str = r"pub(super) const fn percent_class(

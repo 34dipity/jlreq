@@ -1574,6 +1574,15 @@ pub(super) fn ruby_spacing_slots(
     range: &Range<usize>,
     context: RubySpacingContext<'_>,
 ) -> Result<RubySpacingSlots, crate::ComposeError> {
+    ruby_spacing_slots_by(text, range, context, crate::spec::class_of)
+}
+
+fn ruby_spacing_slots_by(
+    text: &crate::ShapedText,
+    range: &Range<usize>,
+    context: RubySpacingContext<'_>,
+    mut classify: impl FnMut(&str, crate::spec::Classification) -> u8,
+) -> Result<RubySpacingSlots, crate::ComposeError> {
     let RubySpacingContext {
         style,
         mode,
@@ -1586,7 +1595,7 @@ pub(super) fn ruby_spacing_slots(
         let cluster = cluster.range();
         range.start <= cluster.start && cluster.end <= range.end
     }) {
-        let class = crate::spec::class_of(
+        let class = classify(
             ruby_cluster_source(text, cluster.range())?,
             crate::spec::Classification {
                 frame: cluster.frame_override().unwrap_or_else(|| text.frame()),

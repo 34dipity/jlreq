@@ -7,7 +7,7 @@ use crate::pipeline::distribution::{RemainderCandidate, RemainderRule};
 use super::{
     PhoneticJukugoRun, RubySpacingContext, RubySpacingSlots, SourceBoundaries,
     phonetic_expansion_weight, ruby_internal_weight, ruby_source_range_is_valid,
-    ruby_spacing_slots,
+    ruby_spacing_slots_by,
 };
 
 const NEIGHBOR_HALF_DIVISOR: i32 = 2;
@@ -913,17 +913,87 @@ fn western_ruby_internal_slots_preserve_supplied_word_spacing() {
     kani::cover!(true, "jlreq-law-reached");
 }
 
+fn proof_classification(mode: crate::model::WritingMode) -> crate::spec::Classification {
+    let style = crate::style::Style::jlreq_2020();
+    crate::spec::Classification {
+        frame: crate::model::Frame::Proportional,
+        role: None,
+        writing_mode: mode,
+        unlisted: style.unlisted_code_point(),
+        ambiguous: style.ambiguous_context(),
+        grouped: style.grouped_numeral_qualification(),
+    }
+}
+
+fn ruby_source_class(piece: &str) -> Option<u8> {
+    match piece {
+        "c" | "m" => Some(crate::spec::WESTERN_CHARACTER),
+        "日" | "本" => Some(crate::spec::IDEOGRAPH),
+        _ => None,
+    }
+}
+
+fn source_mode() -> crate::model::WritingMode {
+    if kani::any::<bool>() {
+        crate::model::WritingMode::HorizontalTb
+    } else {
+        crate::model::WritingMode::VerticalRl
+    }
+}
+
 #[kani::proof]
-#[kani::unwind(64)]
+#[kani::unwind(14)]
+fn ruby_source_classes_for_latin() {
+    use crate::model::WritingMode;
+    let mode = source_mode();
+    let context = proof_classification(mode);
+    let first = crate::spec::class_of("c", context);
+    let second = crate::spec::class_of("m", context);
+    kani::assert(
+        ruby_source_class("c") == Some(first) && ruby_source_class("m") == Some(second),
+        "jlreq-law-assertion:latin-source-classes-match-the-production-classifier",
+    );
+    kani::cover!(
+        mode == WritingMode::HorizontalTb,
+        "jlreq-law-branch:horizontal-source-class"
+    );
+    kani::cover!(
+        mode == WritingMode::VerticalRl,
+        "jlreq-law-branch:vertical-source-class"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+#[kani::unwind(14)]
+fn ruby_source_classes_for_ideographs() {
+    use crate::model::WritingMode;
+    let mode = source_mode();
+    let context = proof_classification(mode);
+    let first = crate::spec::class_of("日", context);
+    let second = crate::spec::class_of("本", context);
+    kani::assert(
+        ruby_source_class("日") == Some(first) && ruby_source_class("本") == Some(second),
+        "jlreq-law-assertion:ideographs-source-classes-match-the-production-classifier",
+    );
+    kani::cover!(
+        mode == WritingMode::HorizontalTb,
+        "jlreq-law-branch:horizontal-source-class"
+    );
+    kani::cover!(
+        mode == WritingMode::VerticalRl,
+        "jlreq-law-branch:vertical-source-class"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
 fn ruby_spacing_slots_use_the_actual_text_class_before_role_overrides() {
     use crate::axis::InlineExtent;
     use crate::model::{Cluster, ClusterRole, Frame, ShapedText, Size, WritingMode};
     use crate::style::Style;
-    let mode = if kani::any::<bool>() {
-        WritingMode::HorizontalTb
-    } else {
-        WritingMode::VerticalRl
-    };
+    let mode = source_mode();
     let role = if kani::any::<bool>() {
         ClusterRole::UnitSymbol
     } else {
@@ -958,7 +1028,10 @@ fn ruby_spacing_slots_use_the_actual_text_class_before_role_overrides() {
         )
     };
     let text = text.expect("valid proof text");
-    let slots = ruby_spacing_slots(
+    let context = proof_classification(mode);
+    let mut remaining = (if latin { ["c", "m"] } else { ["日", "本"] }).into_iter();
+    let mut exact = true;
+    let slots = ruby_spacing_slots_by(
         &text,
         &range,
         RubySpacingContext {
@@ -966,8 +1039,22 @@ fn ruby_spacing_slots_use_the_actual_text_class_before_role_overrides() {
             mode,
             ordinary: 2,
         },
+        |piece, input| {
+            exact &= remaining.next() == Some(piece)
+                && input.frame == context.frame
+                && input.role == context.role
+                && input.writing_mode == context.writing_mode
+                && input.unlisted == context.unlisted
+                && input.ambiguous == context.ambiguous
+                && input.grouped == context.grouped;
+            ruby_source_class(piece).expect("source with a checked class")
+        },
     )
     .expect("valid proof source");
+    kani::assert(
+        exact && remaining.next().is_none(),
+        "jlreq-law-assertion:slot-classes-apply-to-the-exact-characters-and-context",
+    );
     if latin {
         kani::assert(
             matches!(slots, RubySpacingSlots::Solid),

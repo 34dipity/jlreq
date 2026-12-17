@@ -123,6 +123,55 @@ fn a_ruby_boundary_needs_a_real_preceding_cluster() {
 }
 
 #[test]
+fn both_roles_keep_the_slots_of_each_source_in_both_modes() {
+    use super::RubySpacingSlots;
+    use crate::model::{ClusterRole, WritingMode};
+
+    let size = Size::square(500).expect("positive size");
+    let style = Style::jlreq_2020();
+    for mode in WritingMode::ALL {
+        for role in [ClusterRole::UnitSymbol, ClusterRole::QuantitySymbol] {
+            for (source, clusters) in [
+                (
+                    "cm",
+                    [
+                        Cluster::new(0..1, size.inline()).with_role(role),
+                        Cluster::new(1..2, size.inline()).with_role(role),
+                    ],
+                ),
+                (
+                    "日本",
+                    [
+                        Cluster::new(0..3, size.inline()),
+                        Cluster::new(3..6, size.inline()),
+                    ],
+                ),
+            ] {
+                let text = ShapedText::new(source, size, Frame::Proportional, clusters)
+                    .expect("two measured characters");
+                let actual = ruby_spacing_slots(
+                    &text,
+                    &(0..source.len()),
+                    RubySpacingContext {
+                        style: &style,
+                        mode,
+                        ordinary: 2,
+                    },
+                )
+                .expect("two complete characters");
+                match actual {
+                    RubySpacingSlots::Solid => assert_eq!(source, "cm", "{mode:?} {role:?}"),
+                    RubySpacingSlots::Distributable(weights) => {
+                        assert_eq!(source, "日本", "{mode:?} {role:?}");
+                        assert_eq!(weights, [2], "{mode:?} {role:?}");
+                    },
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn serial_readings_require_a_nonempty_base_inside_the_line() {
     let paragraph = Paragraph::builder(
         shaped().expect("two characters"),
