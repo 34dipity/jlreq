@@ -332,6 +332,19 @@ private theorem route_bounds (prev : Nat → Option Nat) (last : Nat) (xs : List
       · simp at final
         omega
 
+/-- The ordered spans of a recovered chain contain every original index exactly once. -/
+theorem backtrack_offsets (prev : Nat → Option Nat) (last : Nat) (breaks : List Nat)
+    (found : backtrack prev (last + 1) = some breaks) :
+    (Partition.lines breaks).flatMap Partition.span = List.range last := by
+  obtain ⟨first, final, sorted, _⟩ := route_bounds prev last breaks
+    ((backtrack_exact prev last breaks).mp found)
+  exact Partition.lines_partition_clusters last breaks first final sorted
+
+/-- The first line holds one position and the second holds two. -/
+private theorem backtrack_offsets_witness :
+    (Partition.lines [0, 1, 3]).flatMap Partition.span = List.range 3 :=
+  backtrack_offsets (fun n => some (n / 2)) 3 [0, 1, 3] (by decide)
+
 /-- Every recovered path assigns each byte to one line in source order. -/
 theorem backtrack_partition (prev : Nat → Option Nat) (last : Nat) (breaks widths : List Nat)
     (found : backtrack prev (last + 1) = some breaks) (count : widths.length = last) :

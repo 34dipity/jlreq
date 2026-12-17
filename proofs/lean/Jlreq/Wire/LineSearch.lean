@@ -739,6 +739,37 @@ private theorem line_passes_witness :
     linePasses .haskell widowChoice = linePasses .spec widowChoice ∧ (linePasses .haskell widowChoice).isSome = true :=
   line_passes .haskell widowChoice
 
+/-- The chosen lines partition the original offsets even after a retry for a short final line. -/
+theorem line_passes_partition (reader : SavedReader) (problem : BreakProblem) :
+    ∃ result, linePasses reader problem = some result ∧
+      (Partition.lines result.1).flatMap Partition.span = List.range problem.stop := by
+  obtain ⟨natural,_,ordinary⟩ := pass_result problem false
+  obtain ⟨alternate,_,bought⟩ := pass_result problem true
+  have a := Search.backtrack_offsets _ problem.stop natural (ordinary reader)
+  have b := Search.backtrack_offsets _ problem.stop alternate (bought reader)
+  have chosen (path : List Nat)
+      (covers : (Partition.lines path).flatMap Partition.span = List.range problem.stop) :
+      (Partition.lines (selectLines reader problem natural path).1).flatMap Partition.span =
+        List.range problem.stop := by
+    unfold selectLines
+    split
+    · exact a
+    · split
+      · exact a
+      · split
+        · exact covers
+        · exact a
+  simp only [linePasses,ordinary,bought,bind,Option.bind,pure]
+  split
+  · exact ⟨_,rfl,chosen alternate b⟩
+  · exact ⟨_,rfl,chosen natural a⟩
+
+/-- The path that moves a cluster to the final line covers all nine original bytes. -/
+private theorem line_passes_partition_witness :
+    ∃ result, linePasses .haskell widowChoice = some result ∧
+      (Partition.lines result.1).flatMap Partition.span = List.range widowChoice.stop :=
+  line_passes_partition .haskell widowChoice
+
 /-- The retry actually changes the break and leaves no warning. -/
 private theorem widow_choice_result : linePasses .spec widowChoice = some ([0,3,9],false) := by decide
 

@@ -501,6 +501,7 @@ const fn pagination_bindings() -> &'static [(&'static str, &'static str)] {
         ("line_path", "backtrack"),
         ("replace_lines", "buy_off_a_widow"),
         ("line_passes", "buy_off_a_widow"),
+        ("line_passes_partition", "buy_off_a_widow"),
         ("searched_paragraph", "compose_inner"),
         ("line_search_calls", "run_stream"),
         ("line_search_run", "run_stream"),
