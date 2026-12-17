@@ -6671,6 +6671,11 @@ mod tests {
     }
 
     #[test]
+    fn line_search_retains_an_attainable_rank_at_both_cost_ceilings() {
+        requires_theorem(super::Projection::Wire, "Jlreq.Wire.line_search_attained");
+    }
+
+    #[test]
     fn line_search_requires_a_minimum_over_all_admissible_arrangements() {
         requires_theorem(super::Projection::Wire, "Jlreq.Wire.line_search_minimum");
     }
