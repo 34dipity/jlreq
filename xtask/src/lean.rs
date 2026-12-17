@@ -6816,6 +6816,106 @@ mod tests {
         ]);
     }
 
+    const REGULAR_WORK_MUTATIONS: &[(&str, &str)] = &[
+        (
+            "if suppressed then 0 else advance - trim",
+            "if suppressed then 0 else advance",
+        ),
+        (
+            "if regularBarrier problem k then [item] else item :: slots",
+            "if regularBarrier problem k then [] else item :: slots",
+        ),
+        (
+            "if input.declared k then none :: slots else slots",
+            "if input.declared k then slots else none :: slots",
+        ),
+        (
+            "let decision := pruneScan input.available none rows",
+            "let decision := pruneScan 0 none rows",
+        ),
+        (
+            "(item.toList ++ rest.1,decision.2 :: rest.2)",
+            "(item.toList ++ rest.1,rest.2)",
+        ),
+        (
+            "lineSum .spec entry.2 (cost entry.1 k)",
+            "lineSum .spec 0 (cost entry.1 k)",
+        ),
+        (
+            "let result := countRegular input.available none rows",
+            "let result := countRegular input.available (some 0) rows",
+        ),
+        ("if used > limit then none", "if used ≥ limit then none"),
+        (
+            "if retry then first ++ second else first",
+            "if retry then second else first",
+        ),
+        (
+            "if retry then pass true else some natural",
+            "if retry then pass false else some natural",
+        ),
+        (
+            "let best := if kept = 0 then 0 else min kept cost",
+            "let best := if kept = 0 then 0 else max kept cost",
+        ),
+        ("List.replicate amount 1", "List.replicate amount 0"),
+        (
+            "regularBreaks reader searchLimit plan",
+            "regularBreaks reader 0 plan",
+        ),
+        ("(rawPlan plan)", "(rawPlan priceExample)"),
+    ];
+
+    #[test]
+    fn regular_passes_keep_the_normalized_prefix_forbidden_slots_and_first_cost() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/pipeline/adjustment.rs",
+                &[
+                    ("frame_trim(paragraph, ordinal).total(),", "0,"),
+                    (
+                        "clamped_metric_sum(self.before, self.after)",
+                        "clamped_metric_sum(self.before, self.before)",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/arith.rs",
+                &[
+                    (
+                        "clamped_wide_sum(left: i64, right: i64) -> i64 {\n    left.saturating_add(right)",
+                        "clamped_wide_sum(left: i64, right: i64) -> i64 {\n    left.wrapping_add(right)",
+                    ),
+                    (
+                        "clamped_metric_difference(left: i32, right: i32) -> i32 {\n    left.saturating_sub(right)",
+                        "clamped_metric_difference(left: i32, right: i32) -> i32 {\n    left.saturating_add(right)",
+                    ),
+                    (
+                        "fn clamped_metric_sum(left: i32, right: i32) -> i32 {\n    left.saturating_add(right)",
+                        "fn clamped_metric_sum(left: i32, right: i32) -> i32 {\n    left.saturating_sub(right)",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/composition.rs",
+                &[
+                    (
+                        "for start in (mandatory_partition_start..end).rev() {",
+                        "for start in (0..end).rev() {",
+                    ),
+                    (
+                        "self.charge_transitions(1)?;\n        let start = *self.nodes.get(edge.start)",
+                        "let start = *self.nodes.get(edge.start)",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/RegularWork.lean",
+                REGULAR_WORK_MUTATIONS,
+            ),
+        ]);
+    }
+
     #[test]
     fn failed_tables_are_ordered_by_line_start_anchor_and_registration() {
         wire_rejects(&[
