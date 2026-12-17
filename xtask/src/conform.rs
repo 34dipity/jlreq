@@ -3697,6 +3697,29 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_answer_cannot_leave_the_exhaustive_product_untouched() {
+        let root = shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let choices = suite
+            .questions
+            .as_mut()
+            .expect("questions")
+            .get_mut("adjustment.reduction_table")
+            .expect("tables");
+        assert!(choices.remove("table-5"));
+        assert!(choices.insert("table-6".to_owned()));
+        let (_, problems) = suite.examine();
+        assert!(
+            problems
+                .iter()
+                .any(|message| message.contains("adjustment.reduction_table")
+                    && message.contains("table-5")
+                    && message.contains("table-6")),
+            "the exhaustive input domain no longer matches the question inventory: {problems:?}"
+        );
+    }
+
+    #[test]
     fn swapping_rule_numbers_does_not_preserve_coverage() {
         let root = shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
