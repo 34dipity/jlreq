@@ -470,6 +470,10 @@ fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestEr
         ("conform", "cargo run --quiet -p xtask -- conform --check"),
         (
             "conform-tables",
+            "cargo nextest run --release --no-tests=fail -p jlreq-core --test numeric_unit_breaks -- --ignored --exact all_digit_unit_pairs",
+        ),
+        (
+            "conform-tables",
             "cargo nextest run --release --no-tests=fail -p jlreq-core --test word_space_adjustment -- --ignored --exact all_two_space_lines",
         ),
         (
