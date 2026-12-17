@@ -469,7 +469,7 @@ fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestEr
         ("conform", "cargo run --quiet -p xtask -- conform --check"),
         (
             "conform",
-            "cargo run --quiet -p jlreq-conformance -- run {{ sample_engine }} crates/jlreq-conformance/suite.ndjson",
+            "cargo run --quiet -p jlreq-conformance -- run --verbose {{ sample_engine }} crates/jlreq-conformance/suite.ndjson",
         ),
         (
             "haskell-test",

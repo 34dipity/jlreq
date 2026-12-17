@@ -7266,13 +7266,22 @@ fn runner_returns_one_when_an_engine_differs() {
 
     let output = with_suite("mismatch", format!("{case}\n").as_bytes(), |path| {
         conformance()
-            .args(["run", env!("CARGO_BIN_EXE_jlreq-sample-engine")])
+            .args([
+                "run",
+                "--verbose",
+                env!("CARGO_BIN_EXE_jlreq-sample-engine"),
+            ])
             .arg(path)
             .output()
     })
     .expect("the conformance runner reads the mismatching suite");
 
     assert_eq!(output.status.code(), Some(1));
+    let diagnostic = utf8(&output.stderr);
+    assert!(
+        diagnostic.contains(r#"path=$["lines"][0]["inline_extent"] expected=3999 actual=4000"#),
+        "{diagnostic}"
+    );
     assert!(
         utf8(&output.stderr).contains("1 conformance case(s) differed"),
         "stderr reports the mismatch count"
