@@ -128,13 +128,10 @@ spacing req a next
     table = case setting st "adjustment.reduction_table" of "table-4" -> 4; "table-5" -> 5; _ -> 3
     token = cell table ca cb
     stage = case reverse (Text.words token) of s:_ -> fromMaybe 0 (readMaybe (Text.unpack s)); _ -> 0
+    comma = min natural (parts (spacingEm req a) 360)
     reductions
-      | ca == 7 && cb == 5 && table == 3 =
-          let comma = min natural (parts (spacingEm req a) 360)
-          in [(4,natural - comma,False),(5,comma,False)]
-      | ca == 7 && cb == 5 && table == 5 =
-          let comma = min natural (parts (spacingEm req a) 360)
-          in [(stage,max 0 (comma - parts beforeEm 180),False)]
+      | ca == 7 && cb == 5 && table == 3 = [(4,natural - comma,False),(5,comma,False)]
+      | ca == 7 && cb == 5 && table == 5 = [(stage,max 0 (comma - parts beforeEm 180),False)]
       | Text.isInfixOf "=" token = [(stage,reducible,True)]
       | Text.isInfixOf "-" token && stage > 0 = [(stage,max 0 (reducible-floorAmount),False)]
       | otherwise = []
