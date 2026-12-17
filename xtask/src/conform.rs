@@ -496,9 +496,20 @@ fn examine_protocol_suite(name: &str, source: &str) -> (Vec<String>, Vec<Case>) 
             });
         }
     }
-    let mut seen: Vec<&Case> = Vec::new();
+    let disputed = repeated_inputs(&cases, &mut problems);
+    cases.retain(|case| !disputed.contains(&case.id));
+    (problems, cases)
+}
+
+fn repeated_inputs(cases: &[Case], problems: &mut Vec<String>) -> BTreeSet<String> {
+    let mut sources = BTreeMap::<Option<&str>, Vec<&Case>>::new();
     let mut disputed = BTreeSet::new();
-    for case in &cases {
+    for case in cases {
+        let source = case
+            .supplied()
+            .and_then(|input| input.get("source"))
+            .and_then(Json::as_text);
+        let seen = sources.entry(source).or_default();
         if let Some(first) = seen.iter().find(|other| {
             difference_between(other.supplied(), case.supplied(), &[], "request").is_none()
         }) {
@@ -520,8 +531,7 @@ fn examine_protocol_suite(name: &str, source: &str) -> (Vec<String>, Vec<Case>) 
         }
         seen.push(case);
     }
-    cases.retain(|case| !disputed.contains(&case.id));
-    (problems, cases)
+    disputed
 }
 
 fn protocol_envelope_valid(
