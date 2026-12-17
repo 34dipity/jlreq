@@ -1765,15 +1765,18 @@
 
 (: ornament-members (-> ornament item Natural (Listof ornament-base)))
 (define (ornament-members one found index)
+  (define turned? (eq? (item-kind found) 'tate-chu-yoko))
+  (define selected? (if turned?
+                        (< (ornament-start one) (item-end found))
+                        (<= (ornament-start one) (item-start found))))
   (cond
-    [(and (eq? (item-kind found) 'tate-chu-yoko) (eq? (ornament-kind one) 'emphasis-dots))
+    [(or (not selected?) (>= (item-start found) (ornament-end one))) '()]
+    [(and turned? (eq? (ornament-kind one) 'emphasis-dots))
      (for/list : (Listof ornament-base)
        ([part : piece (in-list (item-members found))]
         #:when (<= (ornament-start one) (piece-start part) (piece-end part) (ornament-end one)))
        (ornament-base index (piece-start part) (item-advance found) (piece-size part)))]
-    [(and (< (item-start found) (ornament-end one)) (< (ornament-start one) (item-end found)))
-     (list (ornament-base index (item-start found) (item-advance found) (item-size found)))]
-    [else '()]))
+    [else (list (ornament-base index (item-start found) (item-advance found) (item-size found)))]))
 
 (: ornament-containing (-> (Listof ornament) Natural (Option ornament)))
 (define (ornament-containing ornaments offset)

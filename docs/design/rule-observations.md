@@ -29,6 +29,9 @@ For a [tate-chu-yoko cell](geometry.md#constructs-that-are-not-plain-body-text),
 The cell spans one em along the line.
 A two-unit dot on a four-unit cell starts at 1 even when the advance is 2.
 Center the script on the same span and round the offset toward zero.
+If two members share a cell, each still has its own byte range and size.
+An emphasis run over both members yields two dots, even when the dots share a center.
+A script can cover either member.
 The `trim` list records the cluster index, side, and amount.
 `<` marks the preceding space and `>` marks the following space.
 The `warn` list records diagnostic codes and ranges.

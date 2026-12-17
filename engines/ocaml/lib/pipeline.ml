@@ -2541,13 +2541,14 @@ let ornamented_attachments (paragraph : Paragraph.t) ~(line_start : int) ~(line_
         let low = max line_start (Paragraph.cluster_index_at_or_after paragraph first) in
         let high = min line_end (Paragraph.cluster_index_at_or_after paragraph last) in
         if high > low then begin
-          let edge = ref inlines.(low - line_start) in
+          let origin = inlines.(low - line_start) in
+          let edge = ref origin in
           for ordinal = low to high - 1 do
             let local = ordinal - line_start in
             let width = ornament_span paragraph ordinal advances.(local) in
             edge := Int64.max !edge (inlines.(local) +| i64 width)
           done;
-          let base = !edge -| inlines.(low - line_start) in
+          let base = !edge -| origin in
           let reading =
             Array.fold_left
               (fun total (cluster : Model.cluster) -> total +| i64 cluster.advance)
@@ -2556,7 +2557,7 @@ let ornamented_attachments (paragraph : Paragraph.t) ~(line_start : int) ~(line_
           let start =
             if align_end then
               Int64.max 0L (!edge -| reading)
-            else inlines.(low - line_start) +| Num.div_trunc (base -| reading) 2L
+            else origin +| Num.div_trunc (base -| reading) 2L
           in
           let cursor = ref start in
           Array.iter
