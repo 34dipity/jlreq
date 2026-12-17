@@ -2818,7 +2818,15 @@ mod tests {
         let root = fixture.path();
         crate::write::file(
             &root.join("crates/jlreq/src/actual.rs"),
-            b"#![deny(dead_code)]\npub enum Existing { Nearest, Both }\nimpl Existing { pub fn units(&self) -> u8 { self.local() } fn local(&self) -> u8 { 0 } }\n",
+            concat!(
+                "#![deny(dead_code)]\n",
+                "pub enum Existing { Nearest, Both }\n",
+                "impl Existing {\n",
+                "    pub fn units(&self) -> u8 { self.local() }\n",
+                "    fn local(&self) -> u8 { 0 }\n",
+                "}\n",
+            )
+            .as_bytes(),
         )?;
         let violations = fixture_violations(root)?;
         for member in [
