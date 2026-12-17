@@ -406,6 +406,10 @@ conform:
 conform-styles:
     cargo nextest run --release -p jlreq-core --lib -- --ignored --exact style::tests::product::every_style_has_the_required_outcome
 
+# Compare all six Rust lookup tables with both captured editions.
+conform-tables:
+    cargo nextest run -p jlreq-core --lib -- --ignored --exact spec::tests::tables::every_lookup_matches_both_transcriptions
+
 # Compare each document fixture across all six pairs of built engines.
 conform-documents:
     JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo test --quiet -p jlreq-conformance --test builtin_protocol wire_document_

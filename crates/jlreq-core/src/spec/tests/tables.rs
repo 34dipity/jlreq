@@ -137,7 +137,7 @@ fn adjustment(key: Key, token: &str, note: &str) -> Result<(), String> {
 fn examine(pending: &mut BTreeSet<Key>, table: u8, line: &str) -> Result<(), String> {
     let fields: Vec<_> = line.split('\t').collect();
     let &[_source, number, left, right, token, note] = fields.as_slice() else {
-        return Err(format!("missing columns in {line}"));
+        return Err(format!("expected six columns in {line}"));
     };
     if number != format!("{table}") {
         return Err(format!("wrong table or column count in {line}"));
@@ -147,15 +147,21 @@ fn examine(pending: &mut BTreeSet<Key>, table: u8, line: &str) -> Result<(), Str
         before: coordinate(left, "line-head").ok_or("invalid preceding class")?,
         after: coordinate(right, "line-end").ok_or("invalid following class")?,
     };
-    match table {
-        1 => spacing(key, token, note)?,
-        2 => breaks(key, token, note)?,
-        _ => adjustment(key, token, note)?,
-    }
+    key.compare(token, note)?;
     if !pending.remove(&key) {
         return Err(format!("duplicate or unknown {key:?}"));
     }
     Ok(())
+}
+
+impl Key {
+    fn compare(self, token: &str, note: &str) -> Result<(), String> {
+        match self.table {
+            1 => spacing(self, token, note),
+            2 => breaks(self, token, note),
+            _ => adjustment(self, token, note),
+        }
+    }
 }
 
 #[test]
