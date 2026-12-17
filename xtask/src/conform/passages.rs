@@ -6,11 +6,14 @@
 
 use std::{collections::BTreeMap, io, path::Path};
 
-use crate::inventory::PASSAGES;
+use crate::generate::sha256;
+use crate::inventory::{PASSAGES, RULES};
 
 use super::read_if_present;
 
 const ROLES: &str = "docs/design/passage-roles.tsv";
+const HTML: &str = "spec/snapshot/index.html";
+const EDITION: &str = "cfb1def5bf1594d59080a26d8d03c2670bb3116490ab57ef6e131b166a7c832f";
 const HEADER: &str = "address\tkind\tanchor\tfirst\tlast\tparent\trule\ten\tja";
 
 struct Passage<'a> {
@@ -58,7 +61,30 @@ pub(super) fn check(root: &Path) -> io::Result<Vec<String>> {
     let Some(roles) = read_if_present(&root.join(ROLES))? else {
         return Ok(vec![format!("missing passage roles {ROLES}")]);
     };
-    Ok(compare(&index, &roles))
+    let mut errors = compare(&index, &roles);
+    let Some(html) = read_if_present(&root.join(HTML))? else {
+        errors.push(format!("missing snapshot {HTML}"));
+        return Ok(errors);
+    };
+    if sha256(html.as_bytes()) != EDITION {
+        errors.push(format!("{HTML} changed since the review of {ROLES}"));
+        return Ok(errors);
+    }
+    let Some(rules) = read_if_present(&root.join(RULES.output))? else {
+        errors.push(format!("missing inventory {}", RULES.output));
+        return Ok(errors);
+    };
+    for (inventory, actual) in [(PASSAGES, &index), (RULES, &rules)] {
+        match (inventory.read)(std::slice::from_ref(&html)) {
+            Ok(expected) if rows(actual).eq(rows(&expected)) => {},
+            Ok(_) => errors.push(format!("{} differs from {HTML}", inventory.output)),
+            Err(error) => errors.push(format!(
+                "cannot read {} from {HTML}: {error}",
+                inventory.output
+            )),
+        }
+    }
+    Ok(errors)
 }
 
 #[derive(Default)]
