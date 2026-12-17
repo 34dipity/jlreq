@@ -920,6 +920,49 @@ fn rust_sources(directory: &Path, found: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
+/// A let chain needs a newer parser than Rust 1.85.
+#[derive(Default)]
+struct LetChains(Vec<usize>);
+
+impl<'ast> syn::visit::Visit<'ast> for LetChains {
+    fn visit_expr_binary(&mut self, expression: &'ast syn::ExprBinary) {
+        if matches!(expression.op, syn::BinOp::And(_)) {
+            for side in [&*expression.left, &*expression.right] {
+                if let syn::Expr::Let(binding) = side {
+                    self.0.push(binding.let_token.span.start().line);
+                }
+            }
+        }
+        syn::visit::visit_expr_binary(self, expression);
+    }
+}
+
+#[test]
+fn rust_185_crates_avoid_let_chains() -> Result<(), TestError> {
+    use syn::visit::Visit as _;
+
+    let mut sources = Vec::new();
+    for package in ["crates/jlreq-core", "crates/jlreq-conformance", "xtask"] {
+        rust_sources(&root().join(package).join("src"), &mut sources)?;
+    }
+    sources.sort();
+    let mut violations = Vec::new();
+    for path in sources {
+        let syntax = xtask::syntax::parse_file(&fs::read_to_string(&path)?)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let mut chains = LetChains::default();
+        chains.visit_file(&syntax);
+        for line in chains.0 {
+            violations.push(format!("{}:{line}", path.display()));
+        }
+    }
+    ensure!(
+        violations.is_empty(),
+        "Rust 1.85 cannot parse let chains at {violations:#?}"
+    );
+    Ok(())
+}
+
 /// The one-based line of every `expect` attribute in `source` that gives no reason.
 ///
 /// The source is lexed the way rustc lexes it, so an attribute written in a comment or a string is not one, and one written in a macro body is.
