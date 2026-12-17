@@ -498,6 +498,10 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
         "cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::checked_ruby_routes_agree_and_propagate_errors",
     ),
     (
+        "conform-ruby",
+        "cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::suppressed_spaces_keep_the_reading_clearance_for_each_ruby_kind",
+    ),
+    (
         "conform",
         "cargo nextest run --locked --no-tests=fail -p jlreq-conformance --bin jlreq-conformance -- --exact tests::each_suite_field_rejects_a_wrong_json_type",
     ),
