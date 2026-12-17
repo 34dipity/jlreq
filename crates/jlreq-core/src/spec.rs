@@ -576,6 +576,8 @@ pub(crate) const fn half_inline_size(size: Size) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    mod tables;
+
     use super::{
         AmbiguousContext, CLOSING_BRACKET, CONSTRUCT_CLASSES, ClassSet, ClusterRole, FOLDS, Frame,
         GroupedNumeralQualification, IDEOGRAPH, IDEOGRAPH_RANGES, LISTINGS, MAX_KEY_LEN,
