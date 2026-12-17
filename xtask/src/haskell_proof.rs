@@ -2828,13 +2828,10 @@ mod tests {
                 "foldM spreadPart (1,Null,1,rows)",
             ),
             ("(zip [0..] spreads)", "(zip [1..] spreads)"),
+            ("guard (null rest)", "guard (not (null rest))"),
             (
-                "guard (null rest)\n  (_,_,_,margin,ending)",
-                "guard (not (null rest))\n  (_,_,_,margin,ending)",
-            ),
-            (
-                "guard (closedPart margin && closedPart ending)",
-                "guard (closedPart margin || closedPart ending)",
+                "closedPart margin && closedPart ending",
+                "(closedPart margin || closedPart ending)",
             ),
             (
                 "lookup \"index\" fields == Just (Number i) && not (null pages)",
