@@ -41,6 +41,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         ("capped_frontier", "keep"),
         ("minimum", "search_candidate_precedes"),
         ("backtrack_exact", "backtrack"),
+        ("backtrack_partition", "backtrack"),
         ("tie", "search_candidate_precedes"),
         ("pruning", "search_lower_bound_exceeds"),
         ("same_lines", "buy_off_a_widow"),

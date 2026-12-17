@@ -3,6 +3,7 @@
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 
 import Jlreq.Contract.Basic
+import Jlreq.Partition
 
 /-!
 # Line search at one candidate endpoint
@@ -309,6 +310,42 @@ private theorem backtrack_exact_witness :
     backtrack (fun n => some (n / 2)) 4 = some [0, 1, 3] ↔
       Route (fun n => some (n / 2)) 3 [0, 1, 3] :=
   backtrack_exact (fun n => some (n / 2)) 3 [0, 1, 3]
+
+/-- The origin and every appended endpoint bound the route in source order. -/
+private theorem route_bounds (prev : Nat → Option Nat) (last : Nat) (xs : List Nat)
+    (path : Route prev last xs) :
+    xs.head? = some 0 ∧ xs.getLast? = some last ∧ xs.Pairwise (· ≤ ·) ∧
+      ∀ x ∈ xs, x ≤ last := by
+  induction path with
+  | origin => simp
+  | @step a b xs _ smaller _ ih =>
+    obtain ⟨first, _, sorted, bound⟩ := ih
+    refine ⟨by simp [List.head?_append, first], by simp, ?_, ?_⟩
+    · refine List.pairwise_append.mpr ⟨sorted, by simp, ?_⟩
+      intro x hx y hy
+      have eq := List.mem_singleton.mp hy
+      have := bound x hx
+      omega
+    · intro x hx
+      rcases List.mem_append.mp hx with member | final
+      · exact Nat.le_trans (bound x member) (Nat.le_of_lt smaller)
+      · simp at final
+        omega
+
+/-- Every recovered path assigns each byte to one line in source order. -/
+theorem backtrack_partition (prev : Nat → Option Nat) (last : Nat) (breaks widths : List Nat)
+    (found : backtrack prev (last + 1) = some breaks) (count : widths.length = last) :
+    ((Partition.lines breaks).map (Partition.byteRange widths)).flatMap Partition.span =
+      List.range widths.sum := by
+  obtain ⟨first, final, sorted, _⟩ := route_bounds prev last breaks
+    ((backtrack_exact prev last breaks).mp found)
+  exact Partition.lines_partition_bytes last breaks first final sorted widths count
+
+/-- A split after the first three bytes leaves two intervals on the second line. -/
+private theorem backtrack_partition_witness :
+    ((Partition.lines [0, 1, 3]).map (Partition.byteRange [3, 1, 3])).flatMap Partition.span =
+      List.range [3, 1, 3].sum :=
+  backtrack_partition (fun n => some (n / 2)) 3 [0, 1, 3] [3, 1, 3] (by decide) rfl
 
 /-- Keep only deadlines that later lines might still satisfy. -/
 def outstanding (seen : Nat) (limits : List Nat) : List Nat :=
