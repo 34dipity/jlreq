@@ -158,7 +158,7 @@ fn passage_fields(row: &str) -> Option<(&str, &str)> {
     row.split_at_checked(end)
 }
 
-// The first five fields quote the passage index only when the entire key matches.
+/// Return the authored fields after each exact five-field reference to the passage index.
 fn authored_roles(index: &str, text: &str) -> String {
     let keys = index
         .lines()
@@ -168,12 +168,9 @@ fn authored_roles(index: &str, text: &str) -> String {
         .collect::<BTreeSet<_>>();
     text.lines()
         .map(|row| {
-            if let Some((key, rest)) = passage_fields(row) {
-                if keys.contains(key) {
-                    return rest;
-                }
-            }
-            row
+            passage_fields(row)
+                .filter(|(key, _)| keys.contains(key))
+                .map_or(row, |(_, rest)| rest)
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -1148,11 +1145,30 @@ mod tests {
     #[test]
     fn references_to_the_published_heading_anchors_keep_their_spelling() -> std::io::Result<()> {
         let violations = super::run(&[])?;
-        assert!(
-            !violations.iter().any(|error| error.contains("gyoudori")),
-            "{violations:?}"
-        );
+        if violations.iter().any(|error| error.contains("gyoudori")) {
+            return Err(std::io::Error::other(format!("{violations:?}")));
+        }
         Ok(())
+    }
+
+    #[test]
+    fn a_stale_reference_or_an_authored_word_stays_in_the_corpus() {
+        let key = "4.1.6\tparagraph\tprocessing_of_gyoudori\t7532\t7533";
+        let index = format!("{key}\t7532\t7533\t-");
+        let row = format!("{key}\t-\t-\tdefinition@210\tdefinition@78");
+        let quoted = super::authored_roles(&index, &row);
+        assert!(!tokens(&quoted).contains("gyoudori"));
+        for text in [
+            row.replace("7533", "7535"),
+            row.replace("4.1.6", "4.1.7"),
+            row.replace("paragraph", "item"),
+            row.replace("gyoudori", "gyoudori_extra"),
+            row.replace("definition", "gyoudori"),
+            "# gyoudori".to_owned(),
+        ] {
+            let authored = super::authored_roles(&index, &text);
+            assert!(tokens(&authored).contains("gyoudori"), "{text}");
+        }
     }
 
     #[test]
