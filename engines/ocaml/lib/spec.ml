@@ -349,12 +349,13 @@ let narrow_by_frame (classes : class_set) (first : int) (second : int) (frame : 
     in
     narrowed := keep !narrowed without
   end;
+  if frame = Model.Half_em && mem_class !narrowed 24 then
+    narrowed := !narrowed land lnot (class_bit ideograph);
   if mem_class !narrowed ideograph && mem_class !narrowed 27 then
     narrowed :=
       (match frame with
       | Model.Proportional -> !narrowed land lnot (class_bit ideograph)
       | Model.Full_em -> !narrowed land lnot (class_bit 27)
-      | Model.Half_em when mem_class !narrowed 24 -> !narrowed land lnot (class_bit ideograph)
       | Model.Half_em -> !narrowed);
   !narrowed
 

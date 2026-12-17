@@ -150,6 +150,8 @@
          one))
      (define pool
        (cond
+         [(and (eq? frame 'half-em) (assv 24 available))
+          (filter (lambda ([one : Listing]) (not (= (car one) 19))) available)]
          [(not (null? available)) available]
          [(not (null? nearly)) nearly]
          [else stated]))

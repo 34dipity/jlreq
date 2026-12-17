@@ -377,11 +377,13 @@ fn narrow_by_frame(classes: ClassSet, rows: &'static [Listing], frame: Frame) ->
         let without_half_advance = narrowed.without(FULL_EM_TRIM_CLASSES);
         narrowed = keep(narrowed, without_half_advance);
     }
+    if frame == Frame::HalfEm && narrowed.contains(24) {
+        narrowed = narrowed.without(ClassSet::only(IDEOGRAPH));
+    }
     if narrowed.contains(IDEOGRAPH) && narrowed.contains(WESTERN_CHARACTER) {
         narrowed = match frame {
             Frame::Proportional => narrowed.without(ClassSet::only(IDEOGRAPH)),
             Frame::FullEm => narrowed.without(ClassSet::only(WESTERN_CHARACTER)),
-            Frame::HalfEm if narrowed.contains(24) => narrowed.without(ClassSet::only(IDEOGRAPH)),
             Frame::HalfEm => narrowed,
         };
     }
@@ -710,11 +712,13 @@ mod tests {
                 narrowed & !(ref_bit(1) | ref_bit(2) | ref_bit(5) | ref_bit(6) | ref_bit(7));
             narrowed = ref_keep(narrowed, without_half_advance);
         }
+        if frame == Frame::HalfEm && narrowed & ref_bit(24) != 0 {
+            narrowed &= !ref_bit(IDEOGRAPH);
+        }
         if narrowed & ref_bit(IDEOGRAPH) != 0 && narrowed & ref_bit(27) != 0 {
             narrowed = match frame {
                 Frame::Proportional => narrowed & !ref_bit(IDEOGRAPH),
                 Frame::FullEm => narrowed & !ref_bit(27),
-                Frame::HalfEm if narrowed & ref_bit(24) != 0 => narrowed & !ref_bit(IDEOGRAPH),
                 Frame::HalfEm => narrowed,
             };
         }
