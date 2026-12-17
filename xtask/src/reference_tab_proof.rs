@@ -4111,6 +4111,101 @@ mod tests {
         assert_eq!(extract("json").expect("restored decoder"), original);
     }
 
+    const OCAML_DISPLAY_BREAKS: &[(&str, &str)] = &[
+        (
+            "let formula_charge_before_operator = 5_184_000_000",
+            "let formula_charge_before_operator = 5_184_000_001",
+        ),
+        (
+            "let formula_charge_elsewhere = 10_368_000_000",
+            "let formula_charge_elsewhere = 5_184_000_000",
+        ),
+        (
+            "let independent =\n    Array.exists",
+            "let independent =\n    Array.for_all",
+        ),
+        (
+            "first = 0 && last = length && first < offset && offset < last",
+            "first = 1 && last = length && first < offset && offset < last",
+        ),
+        (
+            "last = length && first < offset",
+            "last <= length && first < offset",
+        ),
+        (
+            "first < offset && offset < last\n        | Construct.Ruby",
+            "first <= offset && offset < last\n        | Construct.Ruby",
+        ),
+        (
+            "offset < last\n        | Construct.Ruby",
+            "offset <= last\n        | Construct.Ruby",
+        ),
+        (
+            "| Construct.Script _ -> false)\n      paragraph.Paragraph.constructs\n  in\n  if not independent",
+            "| Construct.Script _ -> true)\n      paragraph.Paragraph.constructs\n  in\n  if not independent",
+        ),
+        ("if not independent then 0", "if independent then 0"),
+        (
+            "let length = String.length source in\n  let independent",
+            "let length = String.length source + 1 in\n  let independent",
+        ),
+        (
+            "let after =\n      match cluster_at paragraph (Paragraph.cluster_index_at_or_after paragraph offset)",
+            "let after =\n      match cluster_at paragraph (Paragraph.cluster_index_at_or_after paragraph offset - 1)",
+        ),
+        (
+            "Some cluster -> single_scalar paragraph cluster\n      | None -> None",
+            "Some cluster -> single_scalar paragraph cluster\n      | None -> Some 0",
+        ),
+        (
+            "Some scalar when Construct.is_math_symbol scalar -> 0",
+            "Some scalar when Construct.is_math_operator scalar -> 0",
+        ),
+        (
+            "Some scalar when Construct.is_math_operator scalar -> formula_charge_before_operator",
+            "Some scalar when Construct.is_math_symbol scalar -> formula_charge_before_operator",
+        ),
+        (
+            "-> formula_charge_before_operator\n    | _ -> formula_charge_elsewhere",
+            "-> formula_charge_elsewhere\n    | _ -> formula_charge_before_operator",
+        ),
+        (
+            "Model.single_scalar paragraph.Paragraph.text cluster\n\nlet piece_of",
+            "Model.single_scalar paragraph.Paragraph.text { cluster with first = 0 }\n\nlet piece_of",
+        ),
+        (
+            "if ordinal < 0 || ordinal >= Array.length clusters then None else Some clusters.(ordinal)",
+            "if ordinal < 0 || ordinal > Array.length clusters then None else Some clusters.(ordinal)",
+        ),
+        (
+            "then None else Some clusters.(ordinal)\n\n(** The cluster ordinals",
+            "then None else Some clusters.(0)\n\n(** The cluster ordinals",
+        ),
+    ];
+
+    const OCAML_CLUSTER_ORDINALS: &[(&str, &str)] = &[
+        (
+            "if index >= count then count\n    else if clusters.(index).Model.first",
+            "if index >= count then 0\n    else if clusters.(index).Model.first",
+        ),
+        (
+            "clusters.(index).Model.first >= offset then index",
+            "clusters.(index).Model.first > offset then index",
+        ),
+        (
+            "clusters.(index).Model.first >= offset then index",
+            "clusters.(index).Model.last >= offset then index",
+        ),
+        (
+            "else search (index + 1)\n  in\n  search 0",
+            "else search (index + 2)\n  in\n  search 0",
+        ),
+        (
+            "else search (index + 1)\n  in\n  search 0",
+            "else search (index + 1)\n  in\n  search 1",
+        ),
+    ];
+
     #[test]
     #[ignore = "requires the pinned OCaml compiler"]
     fn typed_formula_predicates_take_classes_from_one_measured_scalar() {
@@ -4187,6 +4282,24 @@ mod tests {
         }
         write::file(&model, body.as_bytes()).expect("restore input");
         assert_eq!(extract("json").expect("restored decoder"), original);
+        for (path, changes) in [
+            ("engines/ocaml/lib/pipeline.ml", OCAML_DISPLAY_BREAKS),
+            ("engines/ocaml/lib/paragraph.ml", OCAML_CLUSTER_ORDINALS),
+        ] {
+            let file = project.join(path);
+            let source = fs::read_to_string(&file).expect("input");
+            for &(before, after) in changes {
+                assert_eq!(source.matches(before).count(), 1, "{before}");
+                write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+                let failure = extract("json").expect_err("unverified display formula break");
+                assert!(
+                    failure.to_string().contains("Failure(\"reader:"),
+                    "{after}: {failure}"
+                );
+            }
+            write::file(&file, source.as_bytes()).expect("restore input");
+            assert_eq!(extract("json").expect("restored decoder"), original);
+        }
     }
 
     const OCAML_REGULAR_WORK: &[(&str, &str)] = &[
