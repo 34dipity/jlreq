@@ -15,7 +15,7 @@ use super::{Case, Json, Suite, is_skippable, read_if_present};
 const FILE: &str = "docs/design/rule-domains.tsv";
 const MEASUREMENTS: &str = "crates/jlreq-conformance/tests/products/measurements.tsv";
 const COLUMNS: &str = "rule\tproduct\tcase\tmeasure\tfield\thorizontal-minus\thorizontal\thorizontal-plus\tvertical-minus\tvertical\tvertical-plus";
-const HEADER: &str = "rule\tline\tproduct\tcase\twhen\tobserve\tbefore";
+const HEADER: &str = "rule\tline\tproduct\tcase\twhen\tobserve\tbefore\tanchor\ten\tja";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Product {
@@ -158,7 +158,39 @@ impl Product {
 pub(super) struct Domains {
     source: String,
     measurements: String,
-    passages: BTreeSet<(String, String)>,
+    passages: BTreeMap<(String, String), Paragraph>,
+}
+
+#[derive(Debug)]
+struct Paragraph {
+    anchor: String,
+    en: String,
+    ja: String,
+}
+
+fn contains_clause(reading: &str, clause: &str) -> bool {
+    let mut start = "0";
+    for span in reading.split(' ') {
+        let Some((role, end)) = span.split_once('@') else {
+            return false;
+        };
+        if matches!(
+            role,
+            "condition"
+                | "outcome"
+                | "alternative"
+                | "preference"
+                | "exception"
+                | "definition"
+                | "formula"
+                | "instruction"
+        ) && clause == format!("{role}@{start}..{end}")
+        {
+            return true;
+        }
+        start = end;
+    }
+    false
 }
 
 fn field<'a>(mut value: &'a Json, path: &str) -> Option<&'a Json> {
@@ -306,6 +338,9 @@ impl<'a> Schedule<'a> {
 struct Binding<'a> {
     rule: &'a str,
     line: &'a str,
+    anchor: &'a str,
+    en: &'a str,
+    ja: &'a str,
     product: Product,
     case: &'a Case,
     when: &'a str,
@@ -316,12 +351,27 @@ struct Binding<'a> {
 impl<'a> Binding<'a> {
     fn read(row: &'a str, cases: &'a [Case]) -> Option<Self> {
         let fields = row.split('\t').collect::<Vec<_>>();
-        let &[rule, line, product, id, when, observe, before] = fields.as_slice() else {
+        let &[
+            rule,
+            line,
+            product,
+            id,
+            when,
+            observe,
+            before,
+            anchor,
+            en,
+            ja,
+        ] = fields.as_slice()
+        else {
             return None;
         };
         Some(Self {
             rule,
             line,
+            anchor,
+            en,
+            ja,
             product: Product::parse(product)?,
             case: cases.iter().find(|case| case.id == id)?,
             when,
@@ -345,7 +395,12 @@ impl<'a> Binding<'a> {
         };
         domains
             .passages
-            .contains(&(self.rule.to_owned(), self.line.to_owned()))
+            .get(&(self.rule.to_owned(), self.line.to_owned()))
+            .is_some_and(|passage| {
+                passage.anchor == self.anchor
+                    && contains_clause(&passage.en, self.en)
+                    && contains_clause(&passage.ja, self.ja)
+            })
             && self.case.credited().contains(&self.rule)
             && Product::requirement(self.rule) == Some((self.product, path))
             && self
@@ -499,11 +554,18 @@ impl Domains {
 
     pub(super) fn read(root: &Path) -> io::Result<Self> {
         let roles = read_if_present(&root.join(super::passages::ROLES))?.unwrap_or_default();
-        let mut passages = BTreeSet::new();
+        let mut passages = BTreeMap::new();
         for row in roles.lines() {
             let fields = row.split('\t').collect::<Vec<_>>();
-            if let &[_, "paragraph", _, line, _, _, rule, _, _] = fields.as_slice() {
-                passages.insert((rule.to_owned(), line.to_owned()));
+            if let &[_, "paragraph", anchor, line, _, _, rule, en, ja] = fields.as_slice() {
+                passages.insert(
+                    (rule.to_owned(), line.to_owned()),
+                    Paragraph {
+                        anchor: anchor.to_owned(),
+                        en: en.to_owned(),
+                        ja: ja.to_owned(),
+                    },
+                );
             }
         }
         Ok(Self {

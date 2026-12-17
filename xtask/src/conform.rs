@@ -3953,9 +3953,9 @@ mod tests {
     #[test]
     fn a_reversed_guard_or_an_unrelated_passage_cannot_credit_a_rule() {
         let id = "3.1.6/sentence-terminator-space-is-withdrawn-at-wrap";
-        let roles = "3.1.6\tparagraph\tid169\t3344\t3347\t3343\t3.1.6\tcondition@41 outcome@343\tcondition@26 outcome@96\n";
+        let roles = "3.1.6\tparagraph\tid169\t3344\t3347\t3343\t3.1.6\tcondition@120 outcome@160 outcome@343\tcondition@43 outcome@66 outcome@96\n";
         let row = format!(
-            "3.1.6\t3344\tsentence\t{id}\tline_extent=2999\tlines/0/inline_extent=2000\t3000"
+            "3.1.6\t3344\tsentence\t{id}\tline_extent=2999\tlines/0/inline_extent=2000\t3000\tid169\toutcome@120..160\toutcome@43..66"
         );
         for (edited, valid) in [
             (row.clone(), true),
@@ -3966,7 +3966,7 @@ mod tests {
             (format!("{row}\n{row}"), false),
             (String::new(), false),
         ] {
-            let header = "rule\tline\tproduct\tcase\twhen\tobserve\tbefore";
+            let header = "rule\tline\tproduct\tcase\twhen\tobserve\tbefore\tanchor\ten\tja";
             let scratch = crate::write::Scratch::new(
                 "rule-guard",
                 &[

@@ -2,106 +2,107 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 #
 # Field paths start at the request or expected response.
-# The last column gives the competing value that must lose.
-rule	line	product	case	when	observe	before
-3.1.2	2996	spacing	3.1.2/punctuation-between-ideographs/half-em-frame	source="「日」、日・日"	lines/0/clusters/2/advance=500	1000
-3.1.3	3064	spacing	3.1.3/vertical-decimal-point-at-line-end	clusters/0/role="decimal-point"	lines/0/clusters/0/advance=500	1000
-3.1.4	3121	spacing	3.1.4/middle-dot-pair-reduces	source="・・末"	lines/0/clusters/1/inline=500	1000
-3.1.5	3223	spacing	3.1.5/nothing-before-the-line-head/pattern-3-under-a-first-line-indent-below-half-an-em	style/spacing.line_head_opening_bracket="pattern-3"	lines/0/clusters/0/advance=500	1000
-3.1.6	3344	sentence	3.1.6/sentence-terminator-space-is-withdrawn-at-wrap	line_extent=2999	lines/0/inline_extent=2000	3000
-3.1.7	3365	breaks	C/table-two-closing-bracket-common-to-all-levels	breaks/0/offset=3	lines/0/range/1=6	3
-3.1.8	3432	breaks	3.1.8/warichu-opening-bracket-ends-no-line-at-very-loose	clusters/1/role="warichu-bracket"	lines/0/range/1=3	6
-3.1.9	3450	adjustment	D/line-end-full-stop-table-3-reduces	line_extent=1700	lines/0/inline_extent=1500	1750
-3.1.10	3607	breaks	C.2-note-5/same-inseparable-pair-refuses-break	breaks/0/offset=3	lines/0/range/1=9	3
-3.1.11	3894	ruby	3.3.1/jukugo-ruby-internal-boundary-does-not-expand	alignment="justify"	lines/0/clusters/1/inline=1000	2000
-3.1.12	3922	adjustment	D/line-end-full-stop-table-3-reduces	style/adjustment.reduction_table="table-3"	lines/0/inline_extent=1500	2000
-3.2.2	4015	spacing	3.2.2/western-word-space-collapses-at-line-edges	frame="proportional"	lines/0/clusters/2/advance=0	333
-3.2.3	4113	orientation	3.2.3/vertical-proportional-western-rotated	writing_mode="vertical-rl"	lines/0/clusters/0/transform="rotate-clockwise"	"identity"
-3.2.4	4181	orientation	3.2.4/vertical-fixed-western-is-quasi-japanese	source="あＡ。末"	lines/0/clusters/1/transform="identity"	"rotate-clockwise"
-3.2.5	4236	orientation	3.2.5/tate-chu-yoko-solid-centered-group	constructs/0/kind="tate-chu-yoko"	lines/0/clusters/2/transform="tate-chu-yoko"	"rotate-clockwise"
-3.2.6	4290	spacing	B/table-one-japanese-western-quarter-em	source="日A"	lines/0/clusters/1/inline=1250	1000
-3.3.1	4493	ruby	3.3.1/jukugo-ruby-splits-only-at-run-boundary	constructs/0/ruby_kind="jukugo"	lines/0/attachments/0/range/1=3	6
-3.3.4	4749	ruby	3.3.4/ruby-above-horizontal-mixed-size	writing_mode="horizontal-tb"	lines/0/clusters/0/block=700	-700
-3.3.5	4802	ruby	3.3.5/vertical-katatsuki-aligns-the-head	style/ruby.alignment="katatsuki"	lines/0/attachments/0/inline=0	250
-3.3.6	4933	ruby	3.3.6/group-ruby-flush-distributes-only-interior-space	style/ruby.group_distribution="flush"	lines/0/attachments/1/inline=450	300
-3.3.7	5011	ruby	F.1/two-or-fewer-stay-with-base	constructs/0/ruby_kind="jukugo"	lines/0/attachments/1/inline=1000	500
-3.3.8	5209	ruby	3.3.8/ruby-overhangs-an-inseparable-character	source="…日"	lines/0/attachments/0/inline=750	1000
-3.3.9	5358	ruby	3.3.9/emphasis-horizontal-mixed-size	constructs/0/mark="•"	lines/0/attachments/1/inline=1150	1250
-3.4.1	5416	constructs	3.4.1/warichu-two-balanced-sublines-horizontal	constructs/0/kind="warichu"	lines/0/clusters/3/block=500	0
-3.4.2	5447	constructs	3.4.2/warichu-automatic-very-strict-horizontal	style/kinsoku.level="very-strict"	lines/0/clusters/2/block=0	500
-3.4.3	5506	constructs	3.4.3/warichu-straddles-balanced-main-lines	line_extent=3000	lines/0/range/1=5	10
-3.5.1	5553	paragraph	B.2-note-8/paragraph-indent-permits-ruby-overhang	first_line_indent=1000	lines/0/clusters/0/inline=1000	0
-3.5.2	5661	paragraph	B.2-note-8/paragraph-indent-permits-ruby-overhang	first_line_indent=1000	lines/0/attachments/0/inline=750	1000
-3.5.3	5733	paragraph	3.5.3/end-alignment-shifts-origin-without-changing-extent	alignment="end"	lines/0/inline_origin=3000	0
-3.5.4	5784	search	3.5.4/widow-keeps-two-clusters-on-last-line	widow_minimum_clusters=2	lines/0/range/1=9	12
-3.6.1	5823	tab	3.6.2/specified-character-tab-is-direction-independent	tab_stops/0/position=3000	lines/0/clusters/1/advance=2000	0
-3.6.2	5907	tab	3.6.2/specified-character-tab-is-direction-independent	tab_stops/0/character="C"	lines/0/clusters/3/inline=3000	3500
-3.6.3	5983	tab	3.6.3/exhausted-stop-continues-at-next-line-first-stop	tab_stops/0/position=1000	lines/0/range/1=4	6
-3.7.1	6016	ruby	B.2-note-9/ornamented-complex-run-aware-expansion	constructs/0/kind="script"	lines/0/attachments/0/inline=750	0
-3.7.2	6078	constructs	3.7.2/furiwake-declared-sublines-horizontal	constructs/0/kind="furiwake"	lines/0/clusters/1/block=1200	0
-3.7.3	6187	paragraph	3.7.3/jidori-fills-declared-cells	constructs/0/cells=4	lines/0/clusters/1/inline=3000	1000
-3.7.4	6230	constructs	3.7.4/inline-formula-full-em-symbol-and-outer-quarter-ems	clusters/2/role="formula"	lines/0/clusters/2/advance=1000	500
-3.8.1	6352	search	3.8.1/line-break-cost/a-loose-line-is-taken-over-an-overrun	line_extent=10000	lines/0/range/1=3	6
-3.8.2	6461	search	3.8.2/adjustment-preference/least-adjustment	style/adjustment.preference="least-adjustment"	lines/0/range/1=3	6
-3.8.3	6529	adjustment	3.8.3/western-spaces-take-equal-amounts-at-mixed-sizes	clusters/3/size/inline=72	lines/0/clusters/2/inline=18	19
-3.8.4	6639	expansion	3.8.4/table-six-third-stage-relevels-the-residual	alignment="justify"	lines/0/clusters/1/inline=1500	1000
-3.9.1	6702	classification	3.9.2/unlisted-code-point-ideographic-override	style/classification.unlisted_code_point="ideographic"	lines/0/clusters/1/inline=700	950
-3.9.2	6730	classification	3.9.2/ambiguous-context-highest-class-override	style/classification.ambiguous_context="highest-class"	lines/0/clusters/1/inline=1250	1000
-B	23022	spacing	B/table-one-japanese-western-quarter-em	clusters/1/advance=400	lines/0/inline_extent=1650	1400
-B.2#1	23143	ruby	B.2-note-1/opening-bracket-allows-ruby-overhang	source="「日後末"	lines/0/attachments/0/inline=250	500
-B.2#2	23147	spacing	B.2-note-2/closing-bracket-at-line-end	breaks/0/offset=6	lines/0/inline_extent=2000	1500
-B.2#3	23157	spacing	3.1.4/middle-dot-pair-reduces	source="・・末"	lines/0/clusters/0/advance=1000	750
-B.2#4	23161	spacing	3.1.9/final-middle-dot-retains-both-quarters	line_extent=2000	lines/0/inline_extent=2000	1750
-B.2#5	23171	spacing	B.2-note-5/jis-quarter-em-before-middle-dot	style="jis-reading-2020"	lines/0/clusters/1/inline=625	1125
-B.2#6	23175	spacing	3.1.9/solid-bracket-policy-keeps-full-stop-space	style/spacing.line_end_punctuation="solid"	lines/0/inline_extent=1000	500
-B.2#7	23187	ruby	3.3.8/any-overhang-stops-at-the-trimmed-bracket	style/ruby.overhang_kana="any"	lines/0/attachments/0/inline=0	500
-B.2#8	23191	ruby	B.2-note-8/ideographic-space-allows-ruby-overhang	constructs/0/range/0=3	lines/0/attachments/0/inline=750	1000
-B.2#9	23195	ruby	B.2-note-9/ornamented-complex-run-aware-expansion	constructs/0/kind="script"	lines/0/clusters/1/inline=1000	1125
-B.2#10	23205	ruby	E.2-note-6/simple-ruby-complex-run-aware-expansion	constructs/0/ruby_kind="group"	lines/0/clusters/1/inline=1000	1125
-B.2#11	23221	ruby	B.2-note-11/jukugo-ruby-complex-run-aware-expansion	constructs/0/ruby_kind="jukugo"	lines/0/clusters/1/inline=1000	1125
-B.2#12	23231	spacing	B.2-note-12/unit-symbol-before-middle-dot	clusters/0/role="unit-symbol"	lines/0/clusters/1/inline=750	500
-B.2#13	23235	spacing	B.2-note-13/warichu-word-spaces-collapse-at-subline-edges	constructs/0/kind="warichu"	lines/0/clusters/2/advance=0	167
-B.2#14	23239	classification	B.2-note-14/permitted-iteration-mark-reclassifies	style/kinsoku.iteration_mark_at_line_head="permitted"	lines/0/clusters/1/inline=1250	1000
-B.2#15	23305	classification	B.2-note-15/prolonged-mark-reclassifies-as-katakana	source="日ー末"	lines/0/clusters/1/inline=1250	1000
-B.2#16	23309	classification	B.2-note-16/small-kana-reclassifies-by-script	source="日ぁ末"	lines/0/clusters/1/inline=1250	1000
-B.2#17	23313	spacing	3.1.5/pattern-2-first-and-wrapped-opening-brackets	style/spacing.line_head_opening_bracket="pattern-2"	lines/0/clusters/0/inline=1500	1000
-C	23336	breaks	C/table-two-closing-bracket-common-to-all-levels	breaks/0/offset=3	lines/0/range/1=6	3
-C.2#1	23391	breaks	C.2-note-1/iteration-mark-before-a-question-mark/reclassify	style/kinsoku.relaxation_mechanism="reclassify"	lines/0/range/1=3	6
-C.2#2	23395	breaks	C.2-note-2/prolonged-mark-after-a-prefixed-abbreviation/reclassify	style/kinsoku.relaxation_mechanism="reclassify"	lines/0/range/1=3	6
-C.2#3	23399	breaks	3.4.2/warichu-automatic-very-strict-horizontal	style/kinsoku.level="very-strict"	lines/0/clusters/2/block=0	500
-C.2#4	23403	sentence	3.1.6/sentence-terminator-inserts-one-em	clusters/1/role="sentence-terminator"	lines/0/clusters/2/inline=3000	2000
-C.2#5	23413	breaks	C.2-note-5/same-inseparable-pair-refuses-break	source="——末"	lines/0/range/1=9	3
-C.2#6	23442	breaks	C.2-note-6/ornamented-runs-govern-breaks	constructs/0/range/1=6	lines/0/range/1=6	3
-C.2#7	23446	breaks	C.2-note-7/ruby-runs-govern-breaks	constructs/0/ruby_kind="group"	lines/0/range/1=6	3
-C.2#8	23450	ruby	3.3.1/jukugo-ruby-splits-only-at-run-boundary	constructs/0/runs/0/base/1=3	lines/0/range/1=3	6
-C.2#9	23454	breaks	C.2-note-9/grouped-numeral-percent-stays-together	clusters/0/role="grouped-numeral"	lines/0/range/1=4	1
-C.2#10	23458	breaks	C.2-note-10/grouped-numeral-before-western/breakable	style/kinsoku.grouped_numeral_before_western="breakable"	lines/0/range/1=1	2
-C.2#11	23462	breaks	C.2-note-11/quantity-symbol-is-unbreakable	clusters/0/role="quantity-symbol"	lines/0/range/1=4	1
-C.2#12	23466	breaks	C.2-note-12/repeated-western-clusters-stay-together	breaks/0/offset=3	lines/0/range/1=6	3
-C.2#13	23470	breaks	C.2-note-13/break-inside-a-tate-chu-yoko-run-is-refused	breaks/1/offset=4	refusal/code="input.break-inside-construct"	"input.invalid-break"
-C.3	23486	breaks	C.3/kinsoku-level-strict	style/kinsoku.level="strict"	lines/0/range/1=3	6
-D	23629	adjustment	D/line-end-full-stop-table-3-reduces	style/adjustment.reduction_table="table-3"	lines/0/inline_extent=1500	2000
-D.1	23696	adjustment	D/line-end-full-stop-table-4-is-rigid	style/adjustment.reduction_table="table-4"	lines/0/inline_extent=2000	1500
-D.2#1	23771	adjustment	3.1.4/middle-dot-pair-reduces	style/adjustment.reduction_table="table-3"	lines/0/inline_extent=1000	1500
-D.2#2	23775	adjustment	D.2-note-2/full-stop-middle-dot-reduction	style/adjustment.reduction_table="table-3"	lines/0/clusters/1/inline=1000	1250
-D.2#3	23779	adjustment	D.2-note-3/table-4-reduces-the-following-quarter	style="jis-reading-2020"	lines/0/clusters/1/inline=550	625
-D.2#4	23786	adjustment	B.2-note-13/warichu-word-spaces-collapse-at-subline-edges	clusters/0/advance=167	lines/0/clusters/0/advance=0	167
-D.2#5	23790	adjustment	D.2-note-5/table-3-reduces-middle-dot-line-end	line_extent=1750	lines/0/inline_extent=1500	1750
-E	23807	expansion	3.8.4/table-six-third-stage-relevels-the-residual	line_extent=2500	lines/0/inline_extent=2500	2000
-E.2#1	23927	expansion	B.2-note-14/permitted-iteration-mark-reclassifies	source="日々末"	lines/0/clusters/1/inline=1250	1000
-E.2#2	23931	expansion	B.2-note-15/prolonged-mark-reclassifies-as-katakana	source="日ー末"	lines/0/clusters/1/inline=1250	1000
-E.2#3	23935	expansion	B.2-note-16/small-kana-reclassifies-by-script	source="日ぁ末"	lines/0/clusters/1/inline=1250	1000
-E.2#4	23939	expansion	E.2-note-4/kunojiten-pair-is-one-kind-and-stays-solid	style/spacing.inseparable_kind="mark-family"	lines/0/clusters/2/inline=3500	4000
-E.2#5	23943	expansion	B.2-note-9/ornamented-complex-run-aware-expansion	constructs/1/kind="script"	lines/0/clusters/2/inline=2250	2000
-E.2#6	23947	expansion	E.2-note-6/simple-ruby-complex-run-aware-expansion	constructs/1/ruby_kind="group"	lines/0/clusters/2/inline=2250	2000
-E.2#7	23951	expansion	B.2-note-11/jukugo-ruby-complex-run-aware-expansion	constructs/1/ruby_kind="jukugo"	lines/0/clusters/2/inline=2250	2000
-E.2#8	23955	expansion	C.2-note-9/grouped-numeral-percent-stays-together	line_extent=1750	lines/0/inline_extent=1500	1750
-E.2#9	23959	expansion	C.2-note-10/grouped-numeral-western-default	clusters/0/role="grouped-numeral"	lines/0/inline_extent=1500	1750
-E.2#10	23963	expansion	E.2-note-10/western-postfix-general-expands	alignment="justify"	lines/0/clusters/1/inline=1250	1000
-E.2#11	23967	expansion	E.2-note-11/two-western-characters/fourth-order-opportunity-opens	style/adjustment.expansion_order="implementation"	lines/0/clusters/2/inline=3167	3000
-E.2#12	23971	expansion	E.2-note-12/tate-chu-yoko-run-aware-expansion	constructs/1/kind="tate-chu-yoko"	lines/0/clusters/2/inline=1250	1000
-F	23988	ruby	F.1/two-or-fewer-stay-with-base	style/ruby.jukugo_layout="phonetic"	lines/0/attachments/1/inline=1000	500
-F.1	24012	ruby	F.1/two-or-fewer-stay-with-base	constructs/0/runs/0/annotation/1=3	lines/0/attachments/2/inline=1500	1000
-F.2	24153	ruby	F.2/following-overhang-precedes-expansion	constructs/0/runs/0/annotation/1=9	lines/0/attachments/4/inline=3000	2500
-F.3	24185	ruby	F.3/expansion-is-proportional-to-reading-length	style/ruby.jukugo_layout="phonetic"	lines/0/clusters/0/advance=1322	1250
-F.4	24221	ruby	F.4/four-ruby-run-expands-only-eligible-base	constructs/0/runs/1/annotation/1=15	lines/0/clusters/2/inline=2250	2000
+# The before column gives the competing value that must lose.
+# Each clause names its role and a half-open range of Unicode scalars within the paragraph.
+rule	line	product	case	when	observe	before	anchor	en	ja
+3.1.2	2996	spacing	3.1.2/punctuation-between-ideographs/half-em-frame	source="「日」、日・日"	lines/0/clusters/2/advance=500	1000	positioning_of_punctuation_marks	outcome@0..160	outcome@0..72
+3.1.3	3094	spacing	3.1.3/vertical-decimal-point-at-line-end	clusters/0/role="decimal-point"	lines/0/clusters/0/advance=500	1000	id152	outcome@101..115	outcome@47..53
+3.1.4	3121	spacing	3.1.4/middle-dot-pair-reduces	source="・・末"	lines/0/clusters/1/inline=500	1000	positioning_of_consecutive_opening_brackets_closing_brackets_comma_full_stops_and_middle_dots	alternative@497..528	alternative@185..205
+3.1.5	3223	spacing	3.1.5/nothing-before-the-line-head/pattern-3-under-a-first-line-indent-below-half-an-em	style/spacing.line_head_opening_bracket="pattern-3"	lines/0/clusters/0/advance=500	1000	id163	alternative@0..61	alternative@0..14
+3.1.6	3344	sentence	3.1.6/sentence-terminator-space-is-withdrawn-at-wrap	line_extent=2999	lines/0/inline_extent=2000	3000	id169	outcome@120..160	outcome@43..66
+3.1.7	3365	breaks	C/table-two-closing-bracket-common-to-all-levels	breaks/0/offset=3	lines/0/range/1=6	3	characters_not_starting_a_line	preference@0..318	outcome@0..148
+3.1.8	3432	breaks	3.1.8/warichu-opening-bracket-ends-no-line-at-very-loose	clusters/1/role="warichu-bracket"	lines/0/range/1=3	6	characters_not_ending_a_line	outcome@0..114	outcome@0..48
+3.1.9	3450	adjustment	D/line-end-full-stop-table-3-reduces	line_extent=1700	lines/0/inline_extent=1500	1750	positioning_of_closing_brackets_full_stops_commas_and_middle_dots_at_line_end	alternative@141..177	alternative@112..121
+3.1.10	3607	breaks	C.2-note-5/same-inseparable-pair-refuses-break	breaks/0/offset=3	lines/0/range/1=9	3	id172	condition@0..44	condition@0..46
+3.1.11	3894	ruby	3.3.1/jukugo-ruby-internal-boundary-does-not-expand	alignment="justify"	lines/0/clusters/1/inline=1000	2000	id195	condition@0..39	condition@0..15
+3.1.12	3922	adjustment	D/line-end-full-stop-table-3-reduces	style/adjustment.reduction_table="table-3"	lines/0/inline_extent=1500	2000	id196	outcome@106..169	preference@28..43
+3.2.2	4015	spacing	3.2.2/western-word-space-collapses-at-line-edges	frame="proportional"	lines/0/clusters/2/advance=0	333	mixed_text_composition_in_horizontal_writing_mode	outcome@423..437	outcome@140..149
+3.2.3	4113	orientation	3.2.3/vertical-proportional-western-rotated	writing_mode="vertical-rl"	lines/0/clusters/0/transform="rotate-clockwise"	"identity"	id204	alternative@0..110	alternative@0..31
+3.2.4	4181	orientation	3.2.4/vertical-fixed-western-is-quasi-japanese	source="あＡ。末"	lines/0/clusters/1/transform="identity"	"rotate-clockwise"	method_for_setting_fullwidth_latin_letters_and_european_numerals	outcome@258..341	outcome@52..128
+3.2.5	4236	orientation	3.2.5/tate-chu-yoko-solid-centered-group	constructs/0/kind="tate-chu-yoko"	lines/0/clusters/2/transform="tate-chu-yoko"	"rotate-clockwise"	handling_of_tatechuyoko	outcome@115..192	outcome@33..63
+3.2.6	4290	spacing	B/table-one-japanese-western-quarter-em	source="日A"	lines/0/clusters/1/inline=1250	1000	id209	outcome@146..186	outcome@57..77
+3.3.1	4493	ruby	3.3.1/jukugo-ruby-splits-only-at-run-boundary	constructs/0/ruby_kind="jukugo"	lines/0/attachments/0/range/1=3	6	id220	alternative@0..188	alternative@0..57
+3.3.4	4749	ruby	3.3.4/ruby-above-horizontal-mixed-size	writing_mode="horizontal-tb"	lines/0/clusters/0/block=700	-700	choice_of_sides_for_ruby_with_respect_to_base_characters	preference@88..98	preference@22..43
+3.3.5	4817	ruby	3.3.5/vertical-katatsuki-aligns-the-head	style/ruby.alignment="katatsuki"	lines/0/attachments/0/inline=0	250	id227	alternative@25..157	alternative@7..43
+3.3.6	4933	ruby	3.3.6/group-ruby-flush-distributes-only-interior-space	style/ruby.group_distribution="flush"	lines/0/attachments/1/inline=450	300	positioning_of_groupruby_with_respect_to_base_characters	alternative@519..765	alternative@199..263
+3.3.7	5011	ruby	F.1/two-or-fewer-stay-with-base	constructs/0/ruby_kind="jukugo"	lines/0/attachments/1/inline=1000	500	positioning_of_jukugoruby_with_respect_to_base_characters	outcome@145..253	outcome@43..73
+3.3.8	5209	ruby	3.3.8/ruby-overhangs-an-inseparable-character	source="…日"	lines/0/attachments/0/inline=750	1000	id235	alternative@64..152	alternative@16..43
+3.3.9	5391	ruby	3.3.9/emphasis-horizontal-mixed-size	constructs/0/mark="•"	lines/0/attachments/1/inline=1150	1250	id249	outcome@130..203	outcome@33..57
+3.4.1	5416	constructs	3.4.1/warichu-two-balanced-sublines-horizontal	constructs/0/kind="warichu"	lines/0/clusters/3/block=500	0	where_the_inline_cutting_note_is_used	outcome@123..166	definition@0..62
+3.4.2	5484	constructs	3.4.2/warichu-automatic-very-strict-horizontal	style/kinsoku.level="very-strict"	lines/0/clusters/2/block=0	500	character_size_for_inline_cutting_notes_and_line_gaps	outcome@417..501	outcome@80..115
+3.4.3	5506	constructs	3.4.3/warichu-straddles-balanced-main-lines	line_extent=3000	lines/0/range/1=5	10	handling_an_inline_cutting_note_when_it_straddles_two_kihonhanmen_lines	outcome@71..109	outcome@37..66
+3.5.1	5553	paragraph	B.2-note-8/paragraph-indent-permits-ruby-overhang	first_line_indent=1000	lines/0/clusters/0/inline=1000	0	n136	definition@137..253	definition@49..84
+3.5.2	5661	paragraph	B.2-note-8/paragraph-indent-permits-ruby-overhang	first_line_indent=1000	lines/0/attachments/0/inline=750	1000	line_head_indent_and_line_end_indent	definition@0..122	definition@0..7
+3.5.3	5733	paragraph	3.5.3/end-alignment-shifts-origin-without-changing-extent	alignment="end"	lines/0/inline_origin=3000	0	id256	outcome@475..539	outcome@179..196
+3.5.4	5784	search	3.5.4/widow-keeps-two-clusters-on-last-line	widow_minimum_clusters=2	lines/0/range/1=9	12	widow_adjustment_of_paragraphs	definition@0..179	definition@0..67
+3.6.1	5823	tab	3.6.2/specified-character-tab-is-direction-independent	tab_stops/0/position=3000	lines/0/clusters/1/advance=2000	0	usage_of_tab_setting	definition@0..71	definition@0..41
+3.6.2	5907	tab	3.6.2/specified-character-tab-is-direction-independent	tab_stops/0/character="C"	lines/0/clusters/3/inline=3000	3500	id261	outcome@125..186	outcome@44..74
+3.6.3	5983	tab	3.6.3/exhausted-stop-continues-at-next-line-first-stop	tab_stops/0/position=1000	lines/0/range/1=4	6	id265	outcome@63..159	outcome@29..67
+3.7.1	6025	ruby	B.2-note-9/ornamented-complex-run-aware-expansion	constructs/0/kind="script"	lines/0/attachments/0/inline=750	0	superscripts_and_superscripts	definition@59..195	definition@28..87
+3.7.2	6078	constructs	3.7.2/furiwake-declared-sublines-horizontal	constructs/0/kind="furiwake"	lines/0/clusters/1/block=1200	0	furiwake_processing	definition@0..98	definition@0..12
+3.7.3	6187	paragraph	3.7.3/jidori-fills-declared-cells	constructs/0/cells=4	lines/0/clusters/1/inline=3000	1000	id274	outcome@0..132	outcome@0..49
+3.7.4	6262	constructs	3.7.4/inline-formula-full-em-symbol-and-outer-quarter-ems	clusters/2/role="formula"	lines/0/clusters/2/advance=1000	500	id278	outcome@60..105	outcome@28..46
+3.8.1	6352	search	3.8.1/line-break-cost/a-loose-line-is-taken-over-an-overrun	line_extent=10000	lines/0/range/1=3	6	necessity_for_line_adjustment	outcome@349..436	outcome@104..159
+3.8.2	6461	search	3.8.2/adjustment-preference/least-adjustment	style/adjustment.preference="least-adjustment"	lines/0/range/1=3	6	reduction_and_addition_of_intercharacter_space	preference@0..75	preference@0..20
+3.8.3	6529	adjustment	3.8.3/western-spaces-take-equal-amounts-at-mixed-sizes	clusters/3/size/inline=72	lines/0/clusters/2/inline=18	19	id288	outcome@99..186	outcome@13..36
+3.8.4	6639	expansion	3.8.4/table-six-third-stage-relevels-the-residual	alignment="justify"	lines/0/clusters/1/inline=1500	1000	id300	outcome@113..201	outcome@53..76
+3.9.1	6702	classification	3.9.2/unlisted-code-point-ideographic-override	style/classification.unlisted_code_point="ideographic"	lines/0/clusters/1/inline=700	950	id305	outcome@194..209	outcome@71..83
+3.9.2	6730	classification	3.9.2/ambiguous-context-highest-class-override	style/classification.ambiguous_context="highest-class"	lines/0/clusters/1/inline=1250	1000	grouping_of_characters_and_symbols_depending_on_their_positioning	definition@0..195	definition@0..68
+B	23022	spacing	B/table-one-japanese-western-quarter-em	clusters/1/advance=400	lines/0/inline_extent=1650	1400	spacing_between_characters	outcome@190..216	outcome@139..148
+B.2#1	23143	ruby	B.2-note-1/opening-bracket-allows-ruby-overhang	source="「日後末"	lines/0/attachments/0/inline=250	500	id560	preference@127..263	preference@84..114
+B.2#2	23147	spacing	B.2-note-2/closing-bracket-at-line-end	breaks/0/offset=6	lines/0/inline_extent=2000	1500	id561	preference@0..85	preference@25..38
+B.2#3	23157	spacing	3.1.4/middle-dot-pair-reduces	source="・・末"	lines/0/clusters/0/advance=1000	750	id562	outcome@61..169	outcome@0..60
+B.2#4	23161	spacing	3.1.9/final-middle-dot-retains-both-quarters	line_extent=2000	lines/0/inline_extent=2000	1750	id563	preference@0..83	preference@22..35
+B.2#5	23171	spacing	B.2-note-5/jis-quarter-em-before-middle-dot	style="jis-reading-2020"	lines/0/clusters/1/inline=625	1125	id564	alternative@406..509	alternative@155..182
+B.2#6	23175	spacing	3.1.9/solid-bracket-policy-keeps-full-stop-space	style/spacing.line_end_punctuation="solid"	lines/0/inline_extent=1000	500	id565	preference@0..97	preference@34..47
+B.2#7	23187	ruby	3.3.8/any-overhang-stops-at-the-trimmed-bracket	style/ruby.overhang_kana="any"	lines/0/attachments/0/inline=0	500	id566	alternative@30..227	alternative@0..89
+B.2#8	23191	ruby	B.2-note-8/ideographic-space-allows-ruby-overhang	constructs/0/range/0=3	lines/0/attachments/0/inline=750	1000	id567	alternative@0..109	alternative@0..44
+B.2#9	23195	ruby	B.2-note-9/ornamented-complex-run-aware-expansion	constructs/0/kind="script"	lines/0/clusters/1/inline=1000	1125	id568	outcome@89..135	outcome@114..128
+B.2#10	23205	ruby	E.2-note-6/simple-ruby-complex-run-aware-expansion	constructs/0/ruby_kind="group"	lines/0/clusters/1/inline=1000	1125	id569	outcome@90..136	outcome@257..271
+B.2#11	23221	ruby	B.2-note-11/jukugo-ruby-complex-run-aware-expansion	constructs/0/ruby_kind="jukugo"	lines/0/clusters/1/inline=1000	1125	id570	outcome@90..136	outcome@156..170
+B.2#12	23231	spacing	B.2-note-12/unit-symbol-before-middle-dot	clusters/0/role="unit-symbol"	lines/0/clusters/1/inline=750	500	id571	outcome@91..140	outcome@44..76
+B.2#13	23235	spacing	B.2-note-13/warichu-word-spaces-collapse-at-subline-edges	constructs/0/kind="warichu"	lines/0/clusters/2/advance=0	167	id572	outcome@0..186	outcome@30..39
+B.2#14	23239	classification	B.2-note-14/permitted-iteration-mark-reclassifies	style/kinsoku.iteration_mark_at_line_head="permitted"	lines/0/clusters/1/inline=1250	1000	id573	exception@121..174	exception@40..111
+B.2#15	23305	classification	B.2-note-15/prolonged-mark-reclassifies-as-katakana	source="日ー末"	lines/0/clusters/1/inline=1250	1000	id577	outcome@147..217	outcome@100..134
+B.2#16	23309	classification	B.2-note-16/small-kana-reclassifies-by-script	source="日ぁ末"	lines/0/clusters/1/inline=1250	1000	id578	outcome@154..234	outcome@104..133
+B.2#17	23313	spacing	3.1.5/pattern-2-first-and-wrapped-opening-brackets	style/spacing.line_head_opening_bracket="pattern-2"	lines/0/clusters/0/inline=1500	1000	id579	alternative@99..193	alternative@29..67
+C	23336	breaks	C/table-two-closing-bracket-common-to-all-levels	breaks/0/offset=3	lines/0/range/1=6	3	possibilities_for_linebreaking_between_characters	outcome@193..225	outcome@130..160
+C.2#1	23391	breaks	C.2-note-1/iteration-mark-before-a-question-mark/reclassify	style/kinsoku.relaxation_mechanism="reclassify"	lines/0/range/1=3	6	id585	outcome@103..190	outcome@61..119
+C.2#2	23395	breaks	C.2-note-2/prolonged-mark-after-a-prefixed-abbreviation/reclassify	style/kinsoku.relaxation_mechanism="reclassify"	lines/0/range/1=3	6	id586	outcome@108..182	outcome@35..58
+C.2#3	23399	breaks	3.4.2/warichu-automatic-very-strict-horizontal	style/kinsoku.level="very-strict"	lines/0/clusters/2/block=0	500	id587	outcome@97..205	outcome@37..65
+C.2#4	23403	sentence	3.1.6/sentence-terminator-inserts-one-em	clusters/1/role="sentence-terminator"	lines/0/clusters/2/inline=3000	2000	id588	condition@0..97	outcome@24..32
+C.2#5	23413	breaks	C.2-note-5/same-inseparable-pair-refuses-break	source="——末"	lines/0/range/1=9	3	id589	outcome@0..34	outcome@61..69
+C.2#6	23442	breaks	C.2-note-6/ornamented-runs-govern-breaks	constructs/0/range/1=6	lines/0/range/1=6	3	id595	outcome@0..34	outcome@79..87
+C.2#7	23446	breaks	C.2-note-7/ruby-runs-govern-breaks	constructs/0/ruby_kind="group"	lines/0/range/1=6	3	id596	outcome@0..34	outcome@90..98
+C.2#8	23450	ruby	3.3.1/jukugo-ruby-splits-only-at-run-boundary	constructs/0/runs/0/base/1=3	lines/0/range/1=3	6	id597	outcome@135..174	outcome@186..193
+C.2#9	23454	breaks	C.2-note-9/grouped-numeral-percent-stays-together	clusters/0/role="grouped-numeral"	lines/0/range/1=4	1	id598	outcome@0..34	outcome@47..55
+C.2#10	23458	breaks	C.2-note-10/grouped-numeral-before-western/breakable	style/kinsoku.grouped_numeral_before_western="breakable"	lines/0/range/1=1	2	id599	alternative@25..141	alternative@47..57
+C.2#11	23462	breaks	C.2-note-11/quantity-symbol-is-unbreakable	clusters/0/role="quantity-symbol"	lines/0/range/1=4	1	id600	outcome@236..292	outcome@100..108
+C.2#12	23466	breaks	C.2-note-12/repeated-western-clusters-stay-together	breaks/0/offset=3	lines/0/range/1=6	3	id601	outcome@0..34	outcome@45..53
+C.2#13	23470	breaks	C.2-note-13/break-inside-a-tate-chu-yoko-run-is-refused	breaks/1/offset=4	refusal/code="input.break-inside-construct"	"input.invalid-break"	id602	outcome@0..34	outcome@67..75
+C.3	23584	breaks	C.3/kinsoku-level-strict	style/kinsoku.level="strict"	lines/0/range/1=3	6	id621	outcome@0..90	outcome@56..76
+D	23629	adjustment	D/line-end-full-stop-table-3-reduces	style/adjustment.reduction_table="table-3"	lines/0/inline_extent=1500	2000	opportunities_for_intercharacter_space_reduction_during_line_adjustment	condition@729..928	condition@324..406
+D.1	23696	adjustment	D/line-end-full-stop-table-4-is-rigid	style/adjustment.reduction_table="table-4"	lines/0/inline_extent=2000	1500	id632	outcome@62..155	outcome@16..44
+D.2#1	23771	adjustment	3.1.4/middle-dot-pair-reduces	style/adjustment.reduction_table="table-3"	lines/0/inline_extent=1000	1500	id642	alternative@269..377	alternative@118..154
+D.2#2	23775	adjustment	D.2-note-2/full-stop-middle-dot-reduction	style/adjustment.reduction_table="table-3"	lines/0/clusters/1/inline=1000	1250	id643	alternative@262..396	alternative@118..167
+D.2#3	23779	adjustment	D.2-note-3/table-4-reduces-the-following-quarter	style="jis-reading-2020"	lines/0/clusters/1/inline=550	625	id644	exception@253..439	exception@117..152
+D.2#4	23786	adjustment	B.2-note-13/warichu-word-spaces-collapse-at-subline-edges	clusters/0/advance=167	lines/0/clusters/0/advance=0	167	id645	outcome@161..279	outcome@74..80
+D.2#5	23790	adjustment	D.2-note-5/table-3-reduces-middle-dot-line-end	line_extent=1750	lines/0/inline_extent=1500	1750	id646	alternative@26..155	alternative@36..54
+E	23807	expansion	3.8.4/table-six-third-stage-relevels-the-residual	line_extent=2500	lines/0/inline_extent=2500	2000	opportunities_for_intercharacter_space_expansion_during_line_adjustment	condition@701..900	condition@317..399
+E.2#1	23927	expansion	B.2-note-14/permitted-iteration-mark-reclassifies	source="日々末"	lines/0/clusters/1/inline=1250	1000	id658	outcome@112..199	outcome@61..119
+E.2#2	23931	expansion	B.2-note-15/prolonged-mark-reclassifies-as-katakana	source="日ー末"	lines/0/clusters/1/inline=1250	1000	id659	outcome@103..177	outcome@35..58
+E.2#3	23935	expansion	B.2-note-16/small-kana-reclassifies-by-script	source="日ぁ末"	lines/0/clusters/1/inline=1250	1000	id660	outcome@97..203	outcome@37..65
+E.2#4	23939	expansion	E.2-note-4/kunojiten-pair-is-one-kind-and-stays-solid	style/spacing.inseparable_kind="mark-family"	lines/0/clusters/2/inline=3500	4000	id661	outcome@0..168	outcome@57..97
+E.2#5	23943	expansion	B.2-note-9/ornamented-complex-run-aware-expansion	constructs/1/kind="script"	lines/0/clusters/2/inline=2250	2000	id662	outcome@0..168	outcome@77..117
+E.2#6	23947	expansion	E.2-note-6/simple-ruby-complex-run-aware-expansion	constructs/1/ruby_kind="group"	lines/0/clusters/2/inline=2250	2000	id663	outcome@0..168	outcome@89..129
+E.2#7	23951	expansion	B.2-note-11/jukugo-ruby-complex-run-aware-expansion	constructs/1/ruby_kind="jukugo"	lines/0/clusters/2/inline=2250	2000	id664	outcome@0..168	outcome@79..119
+E.2#8	23955	expansion	C.2-note-9/grouped-numeral-percent-stays-together	line_extent=1750	lines/0/inline_extent=1500	1750	id665	outcome@0..61	outcome@46..59
+E.2#9	23959	expansion	C.2-note-10/grouped-numeral-western-default	clusters/0/role="grouped-numeral"	lines/0/inline_extent=1500	1750	id666	alternative@0..197	alternative@45..90
+E.2#10	23963	expansion	E.2-note-10/western-postfix-general-expands	alignment="justify"	lines/0/clusters/1/inline=1250	1000	id667	outcome@0..70	outcome@44..70
+E.2#11	23967	expansion	E.2-note-11/two-western-characters/fourth-order-opportunity-opens	style/adjustment.expansion_order="implementation"	lines/0/clusters/2/inline=3167	3000	id668	alternative@0..150	alternative@43..79
+E.2#12	23971	expansion	E.2-note-12/tate-chu-yoko-run-aware-expansion	constructs/1/kind="tate-chu-yoko"	lines/0/clusters/2/inline=1250	1000	id669	outcome@0..172	outcome@65..105
+F	23988	ruby	F.1/two-or-fewer-stay-with-base	style/ruby.jukugo_layout="phonetic"	lines/0/attachments/1/inline=1000	500	positioning_of_jukugoruby	condition@377..540	condition@163..198
+F.1	24012	ruby	F.1/two-or-fewer-stay-with-base	constructs/0/runs/0/annotation/1=3	lines/0/attachments/2/inline=1500	1000	id670	outcome@170..248	outcome@9..72
+F.2	24153	ruby	F.2/following-overhang-precedes-expansion	constructs/0/runs/0/annotation/1=9	lines/0/attachments/4/inline=3000	2500	principles_of_jukugoruby_distribution_2	instruction@139..221	outcome@50..81
+F.3	24185	ruby	F.3/expansion-is-proportional-to-reading-length	style/ruby.jukugo_layout="phonetic"	lines/0/clusters/0/advance=1322	1250	id682	outcome@104..153	outcome@47..64
+F.4	24221	ruby	F.4/four-ruby-run-expands-only-eligible-base	constructs/0/runs/1/annotation/1=15	lines/0/clusters/2/inline=2250	2000	examples_of_jukugoruby_distribution_with_intercharacter_space_expansion	outcome@104..276	outcome@30..64
