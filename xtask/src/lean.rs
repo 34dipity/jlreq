@@ -12548,7 +12548,8 @@ mod tests {
         )]);
     }
 
-    const SUBSCRIPT_EDITS: &[(&str, &str)] = &[
+    const SCRIPT_MODEL: &str = "proofs/lean/Jlreq/Wire.lean";
+    const SUBSCRIPT_EDITS: [(&str, &str); 2] = [
         (
             "some \"subscript\" => some true\n      | some \"superscript\"",
             "some \"subscript\" => some false\n      | some \"superscript\"",
@@ -12563,18 +12564,15 @@ mod tests {
     fn subscript_mutations_change_one_reader_at_a_time() {
         let root = workspace_root().expect("workspace");
         let tree = Tree::load(&root).expect("tracked sources");
-        let original = tree
-            .text("proofs/lean/Jlreq/Wire.lean")
-            .expect("wire model");
+        let original = tree.text(SCRIPT_MODEL).expect("wire model");
         let branch = "some \"subscript\" => some true";
-        assert_eq!(original.matches(branch).count(), 2);
+        assert_eq!(original.matches(branch).count(), SUBSCRIPT_EDITS.len());
         let mut variants = std::collections::BTreeSet::new();
-        for &(before, after) in SUBSCRIPT_EDITS {
+        for (before, after) in SUBSCRIPT_EDITS {
             let changed = original.replace(before, after);
             assert_eq!(changed.matches(branch).count(), 1, "changed both readers");
             assert!(variants.insert(changed));
         }
-        assert_eq!(variants.len(), 2);
     }
 
     #[test]
@@ -12615,7 +12613,7 @@ mod tests {
                     ("script_position(entry)?,", "ScriptPosition::Superscript,"),
                 ],
             ),
-            ("proofs/lean/Jlreq/Wire.lean", SUBSCRIPT_EDITS),
+            (SCRIPT_MODEL, &SUBSCRIPT_EDITS),
         ]);
     }
 
