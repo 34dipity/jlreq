@@ -4362,26 +4362,16 @@ mod tests {
         let source =
             std::fs::read_to_string(root.join("crates/jlreq-conformance/src/strict_json.rs"))
                 .expect("reader");
-        let start = source.find("fn space(&mut self)").expect("space");
-        let end = source.find("fn expect(&mut self").expect("expect");
-        let mut example = source.clone();
-        let token = r"self.input.next_if(|ch| matches!(ch, ' ' | '\n' | '\t' | '\r'))";
-        for pattern in ["None", "_", "Some(' ')"] {
-            example.replace_range(
-                start..end,
-                &format!("fn space(&mut self) {{ while let {pattern} = {token} {{}} }}\n"),
-            );
-            assert!(super::wire::json_report(&example).is_err(), "{pattern}");
-            example.clone_from(&source);
-        }
-        example.replace_range(
-            start..end,
-            &format!("fn space(&mut self) {{ while let Some(_space) = {token} {{}} }}\n"),
-        );
+        let step = "while let Some(_space) =";
+        assert_eq!(source.matches(step).count(), 1);
         assert_eq!(
-            super::wire::json_report(&example).expect("each iteration consumes a character"),
+            super::wire::json_report(&source).expect("each iteration consumes a character"),
             "json\t127\t1\t2\n"
         );
+        for pattern in ["None", "_", "Some(' ')"] {
+            let altered = source.replace(step, &format!("while let {pattern} ="));
+            assert!(super::wire::json_report(&altered).is_err(), "{pattern}");
+        }
     }
 
     #[test]
