@@ -506,6 +506,10 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
         "cargo nextest run --locked --no-tests=fail -p jlreq-conformance --bin jlreq-conformance -- --exact tests::each_suite_field_rejects_a_wrong_json_type",
     ),
     (
+        "conform",
+        "cargo nextest run --locked --no-tests=fail -p jlreq-conformance --bin jlreq-sample-engine -- --exact tests::invalid_paragraph_values_return_the_first_protocol_error",
+    ),
+    (
         "conform-sublines",
         "cargo nextest run --release --no-tests=fail -p jlreq-core --test parallel_sublines -- --ignored --exact all_sublines",
     ),
