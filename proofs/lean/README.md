@@ -150,9 +150,13 @@ Each theorem holds of every amount and every list of sites, with no bound on eit
 - `distributeWeighted_equal`: where every site has the one weight, the weighted distribution is the round robin.
 - `proportionalShares_weighted`: `proportionalShares` is the weighted distribution in which a positive weight may hold the whole total and any other weight nothing.
 
-The vectors `weighted_shares_into.tsv`, `distribute_reduction_with_scratch.tsv` and `proportional_shares.tsv` carry these theorems to the three Rust functions, over every amount on every list of a few sites with small weights and ceilings, the edges of the types the functions take, and distributions the oracle draws, each under both remainder answers.
-They stay inside the domain on which the module documentation says each function computes what its model does: the positive ceilings sum to no more than `i64::MAX` for `weighted_shares_into`, every ceiling is an `i32` that is not negative for `distribute_reduction_with_scratch`, and no share passes `i32::MAX` for `proportional_shares`.
-All three functions answer every row as their models do.
+The Rust tests compare each row in `weighted_shares_into.tsv`, `distribute_reduction_with_scratch.tsv`, and `proportional_shares.tsv` with the Lean model.
+The vectors cover all amounts in the finite grids of weights and ceilings, integer limits, and distributions from the oracle.
+Each distribution runs with both `Remainder::Leading` and `Remainder::Trailing`.
+
+For `weighted_shares_into`, the positive ceilings sum to at most `i64::MAX`.
+For `distribute_reduction_with_scratch`, each ceiling is a nonnegative `i32`.
+For `proportional_shares`, no share exceeds `i32::MAX`.
 
 `Jlreq.Ruby` is the arithmetic by which a ruby run spends its space: §3.3.5's centering, the halving of an adjustment site, §3.3.6's group ratio, and §F.3's two steps over a jukugo compound, and its module documentation says what each of its theorems states and how the proofs go.
 Each theorem holds for inputs of every size.

@@ -254,7 +254,7 @@ The pair then fits on one line.
 
 ## Short readings of a compound
 
-[Section 3.3.7](../../spec/snapshot/index.html#positioning_of_jukugoruby_with_respect_to_base_characters) refers each reading to the mono-ruby rule when all readings have at most two characters.
+[Section 3.3.7](../../spec/snapshot/index.html#positioning_of_jukugoruby_with_respect_to_base_characters) applies the mono-ruby rule if each reading has at most two characters.
 [Appendix F](../../spec/snapshot/index.html#positioning_of_jukugoruby) assumes vertical katatsuki.
 The examples show top alignment in a vertical column.
 [Section 3.3.5](../../spec/snapshot/index.html#positioning_of_monoruby_with_respect_to_base_characters) centers a single reading in horizontal text.
