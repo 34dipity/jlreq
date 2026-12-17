@@ -39,6 +39,7 @@ const LINE_ADDRESSES: &str = "proofs/lean/Jlreq/Wire/LineAddresses.lean";
 const SEARCH_WORK: &str = "proofs/lean/Jlreq/Wire/SearchWork.lean";
 const SEARCH_REFUSAL: &str = "proofs/lean/Jlreq/Wire/SearchRefusal.lean";
 const SEARCH_PRUNING: &str = "proofs/lean/Jlreq/Wire/SearchPruning.lean";
+const REGULAR_WORK: &str = "proofs/lean/Jlreq/Wire/RegularWork.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -180,6 +181,32 @@ const fn note_bindings() -> &'static [(&'static str, &'static str)] {
         ("registration_calls", "run_stream"),
         ("registration_run", "run_stream"),
         ("registration_pairs", "run_stream"),
+    ]
+}
+
+const fn regular_work_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("minimum_term", "cluster_own_advance"),
+        ("minimum_prefix", "prepare_measurement_indexes"),
+        ("cost_rows", "cost_sum"),
+        ("cost_scan", "search"),
+        ("regular_retry", "buy_off_a_widow"),
+        ("regular_keys", "prepare_indexes"),
+        ("regular_table", "search"),
+        ("cost_ceiling", "component_sum"),
+        ("inspect_costs", "search_edge"),
+        ("regular_fits", "search_bound_stops"),
+        ("unit_charges", "search_edge"),
+        ("charge_until", "charge_transitions"),
+        ("regular_work", "search"),
+        ("regular_path", "backtrack"),
+        ("regular_lines", "buy_off_a_widow"),
+        ("regular_breaks", "compose_inner"),
+        ("priced_breaks", "compose_inner"),
+        ("priced_calls", "run_stream"),
+        ("priced_pairs", "run_stream"),
+        ("regular_dense", "search"),
+        ("regular_excess", "charge_transitions"),
     ]
 }
 
@@ -945,6 +972,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(attachment_bindings())
         .chain(layout_bindings())
         .chain(note_bindings())
+        .chain(regular_work_bindings())
         .chain(search_pruning_bindings())
         .chain(search_refusal_bindings())
         .chain(search_work_bindings())
@@ -11337,6 +11365,167 @@ fn search_pruning(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, SEARCH_PRUNING, "Wire")?.check(SEARCH_PRUNING_CHECKS)
 }
 
+const REGULAR_WORK_CHECKS: &str = r"abbrev PricePlan := JsonDatum → BreakProblem × RegularMeter
+
+structure RegularMeter where
+  advances : List Nat
+  ordinal : Nat → Nat
+  available : Nat
+  declared : Nat → Bool
+
+def minimumTerm (suppressed : Bool) (advance trim : Nat) : Nat :=
+  if suppressed then 0 else advance - trim
+
+def minimumPrefix (widths : List Nat) : Nat :=
+  widths.foldl (fun prior own => min (prior + own) 9223372036854775807) 0
+
+def regularBarrier (problem : BreakProblem) (k : Nat) : Bool :=
+  k == problem.stop || problem.forced k
+
+def regularEnd (problem : BreakProblem) (k : Nat) : Bool :=
+  regularBarrier problem k || problem.permitted k
+
+def keepBlocked {α : Type} (input : RegularMeter) (k : Nat) (slots : List (Option α)) : List (Option α) :=
+  if input.declared k then none :: slots else slots
+
+def keepReached {α : Type} (problem : BreakProblem) (k : Nat)
+    (item : Option α) (slots : List (Option α)) : List (Option α) :=
+  if regularBarrier problem k then [item] else item :: slots
+
+def regularScan (problem : BreakProblem) (input : RegularMeter) (price : EdgePrice) :
+    List (Option LineEntry) → List Nat → List LineEntry × List Nat
+  | _,[] => ([],[])
+  | slots,k :: ks =>
+    if regularEnd problem k then
+      let rows := regularRows input.advances input.ordinal price k slots
+      let decision := pruneScan input.available none rows
+      let item := decision.1.map fun rank => (k,rank)
+      let rest := regularScan problem input price (keepReached problem k item slots) ks
+      (item.toList ++ rest.1,decision.2 :: rest.2)
+    else regularScan problem input price (keepBlocked input k slots) ks
+
+def boundedPrices (input : RegularMeter) (price : EdgePrice) : Prop :=
+  (∀ a b, a < b → input.ordinal a ≤ input.ordinal b) ∧
+  ∀ a b, a < b →
+    floorCost (widthFloor (widthPrefix input.advances) (input.ordinal a) (input.ordinal b))
+      input.available ≤ (price a b).1
+
+def widowMeter : RegularMeter :=
+  ⟨[1,1,1],(· / 3),3,(fun k => k == 2 || k == 3 || k == 6)⟩
+
+def costSlots (slots : List (Option LineEntry)) : List (Option (Nat × Nat)) :=
+  slots.map fun slot => slot.map fun entry => (entry.1,entry.2.1)
+
+def costRows (input : RegularMeter) (cost : Nat → Nat → Nat) (k : Nat)
+    (slots : List (Option (Nat × Nat))) : List (Option (Nat × Nat)) :=
+  slots.map fun slot => slot.map fun entry =>
+    (widthFloor (widthPrefix input.advances) (input.ordinal entry.1) (input.ordinal k),
+      lineSum .spec entry.2 (cost entry.1 k))
+
+def costScan (problem : BreakProblem) (input : RegularMeter) (cost : Nat → Nat → Nat) :
+    List (Option (Nat × Nat)) → List Nat → List Nat
+  | _,[] => []
+  | slots,k :: ks =>
+    if regularEnd problem k then
+      let rows := costRows input cost k slots
+      let result := countRegular input.available none rows
+      let item := result.1.map fun overrun => (k,overrun)
+      result.2 :: costScan problem input cost (keepReached problem k item slots) ks
+    else costScan problem input cost (keepBlocked input k slots) ks
+
+def partitionPlan (problem : BreakProblem) (mandatory : List Nat) (base : Nat)
+    (positions : List Nat) : Prop :=
+  ∀ k ∈ positions, base ≤ k ∧ partitionFloor mandatory k =
+    max base (partitionFloor (positions.filter (regularBarrier problem)) k)
+
+def openSlots (base : Nat) (table : List LineEntry) (slots : List (Option LineEntry)) : Prop :=
+  slots.filterMap id = (table.filter fun item => decide (base ≤ item.1)).reverse
+
+def regularPass (problem : BreakProblem) (input : RegularMeter) (retry : Bool) : List LineEntry × List Nat :=
+  let result := regularScan problem input (problem.price retry) [some (0,0,0,0)] (workPositions problem.stop)
+  ((0,0,0,0) :: result.1,result.2)
+
+def inspectCosts (available : Nat) : Nat → List (Option (Nat × Nat)) → Nat × Nat
+  | kept,[] => (kept,0)
+  | kept,none :: tail =>
+    let rest := inspectCosts available kept tail
+    (rest.1,1 + rest.2)
+  | kept,some (low,cost) :: tail =>
+    let best := if kept = 0 then 0 else min kept cost
+    if best < floorCost low available then (best,1)
+    else
+      let rest := inspectCosts available best tail
+      (rest.1,1 + rest.2)
+
+def unitCharges (amounts : List Nat) : List Nat :=
+  amounts.flatMap fun amount => List.replicate amount 1
+
+def chargeUntil (limit : Nat) : Nat → List Nat → Option Nat
+  | used,[] => withinWork limit used
+  | used,n :: ns => if used > limit then none else chargeUntil limit (used + n) ns
+
+def regularWork (reader : SavedReader) (limit : Nat) (problem : BreakProblem)
+    (input : RegularMeter) (retry : Bool) : Option Nat :=
+  let first := (regularPass problem input false).2
+  let second := (regularPass problem input true).2
+  let projected := costScan problem input (fun a b => (problem.price false a b).1)
+    [some (0,0)] (workPositions problem.stop)
+  match reader with
+  | .rust => chargeAll (2^64 - 1) limit 0 (unitCharges (if retry then first ++ second else first))
+  | .haskell => retryWork limit retry (withinWork limit projected.sum)
+  | .ocaml | .racket => retryWork limit retry (chargeUntil limit 0 projected)
+  | .spec => withinWork limit (bothPasses retry first.sum)
+
+def regularPath (reader : SavedReader) (problem : BreakProblem) (input : RegularMeter)
+    (retry : Bool) : Option (List Nat) :=
+  match reader with
+  | .rust => Search.backtrack (lineLink (regularPass problem input retry).1) (problem.stop + 1)
+  | _ => linePath reader (problem.price retry) problem.stop problem.forced problem.permitted
+
+def regularRequired (problem : BreakProblem) (input : RegularMeter) : Nat :=
+  let path := linePath .spec (problem.price false) problem.stop problem.forced problem.permitted
+  bothPasses (needsWidowPass problem (path.getD [])) (regularPass problem input false).2.sum
+
+def regularLines (reader : SavedReader) (limit : Nat) (problem : BreakProblem)
+    (input : RegularMeter) : Option (List Nat × Bool) := do
+  let pass := regularPath reader problem input
+  let natural ← pass false
+  let retry := needsWidowPass problem natural
+  let _ ← regularWork reader limit problem input retry
+  let alternate ← if retry then pass true else some natural
+  return selectLines reader problem natural alternate
+
+def regularPrices (problem : BreakProblem) (input : RegularMeter) : Prop :=
+  (∀ retry, boundedPrices input (problem.price retry)) ∧
+    (∀ a b, (problem.price true a b).1 = (problem.price false a b).1)
+
+def rawPlan (plan : PricePlan) : SpecialPlan :=
+  fun value => ((plan value).1,(plan value).2.declared)
+
+def regularBreaks (reader : SavedReader) (limit : Nat) (plan : PricePlan) : LinePreparation :=
+  fun value =>
+    let (problem,input) := plan value
+    match regularLines reader limit problem input with
+    | none => .error .exhausted
+    | some _ => .ok problem
+
+def priceExample : PricePlan := fun _ => (widowChoice,widowMeter)
+
+def pricedBreaks (reader : SavedReader) (plan : PricePlan) : LinePreparation :=
+  registrationBreaks reader (regularBreaks reader searchLimit plan) (rawPlan plan)
+
+def pricedRun {Step : Type} (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (plan : PricePlan) (place : LinePlacement)
+    (search : HistorySearch Step) (render : PageRendering Step) : List (List UInt8) → Transcript :=
+  historyRun reader rows width ideograph (pricedBreaks reader plan) place search render
+
+def unitProblem (length : Nat) : BreakProblem :=
+  ⟨length,(fun _ => false),(fun _ => true),(fun _ => zeroPrice),(fun a b => b - a),none⟩";
+
+fn regular_work(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, REGULAR_WORK, "Wire")?.check(REGULAR_WORK_CHECKS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -11392,7 +11581,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     line_addresses(tree)?;
     search_work(tree)?;
     search_refusal(tree)?;
-    search_pruning(tree)
+    search_pruning(tree)?;
+    regular_work(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

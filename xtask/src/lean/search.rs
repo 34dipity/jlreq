@@ -83,6 +83,14 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
     primitives(composer, SEARCH_CHARGES)?;
     primitives(composer, WIDTH_PREFIX)?;
     primitives(required(tree, SEARCH)?, WIDTH_FLOOR)?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/pipeline/adjustment.rs")?,
+        OWN_ADVANCE,
+    )?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/arith.rs")?,
+        WIDTH_SUMS,
+    )?;
     primitives(composer, WIDOW)?;
     primitives(required(tree, TRACE)?, ORDER)?;
     primitives(required(tree, COST)?, OVERRUN)?;
@@ -90,6 +98,44 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, "crates/jlreq-core/src/arith.rs")?, ADD_COST)?;
     primitives(required(tree, SEARCH)?, &CANDIDATES.replace("COMPARE", "<"))
 }
+
+const OWN_ADVANCE: &str = r#"
+/// The width a cluster of the paragraph's own text occupies, in the geometry composition works in.
+///
+/// The caller's advance less whatever §3.1.2 says is already inside it.
+/// Every place that means "how wide is this character" reads this rather than `Cluster::advance`, because ADR 0017 decides that there is one geometry and it is the specification's: a warichu's own bracket, a tate-chu-yoko run's members, the floor a line can shrink to and a ruby's overhang bound are all the same question, and two of them answering it differently is how the five commonest punctuation classes end up half an em apart.
+pub(super) fn cluster_own_advance(paragraph: &Paragraph, ordinal: usize) -> i32 {
+    paragraph.text.clusters().get(ordinal).map_or(0, |cluster| {
+        clamped_metric_difference(
+            cluster.advance_units(),
+            frame_trim(paragraph, ordinal).total(),
+        )
+    })
+}
+
+impl FrameTrim {
+    const fn total(self) -> i32 {
+        clamped_metric_sum(self.before, self.after)
+    }
+}
+"#;
+
+const WIDTH_SUMS: &str = r"
+/// Combine signed layout metrics, clamping at the 32-bit reporting bounds.
+pub(crate) const fn clamped_metric_sum(left: i32, right: i32) -> i32 {
+    left.saturating_add(right)
+}
+
+/// Subtract signed layout metrics, clamping at the 32-bit reporting bounds.
+pub(crate) const fn clamped_metric_difference(left: i32, right: i32) -> i32 {
+    left.saturating_sub(right)
+}
+
+/// Accumulate signed distances, clamping at the 64-bit working bounds.
+pub(crate) const fn clamped_wide_sum(left: i64, right: i64) -> i64 {
+    left.saturating_add(right)
+}
+";
 
 const WIDTH_FLOOR: &str = r"
 pub(super) fn fast_minimum_width(prepared: &PreparedParagraph, start: usize, end: usize) -> i64 {

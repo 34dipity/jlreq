@@ -24,7 +24,7 @@ import Jlreq.Partition
 import Jlreq.Remainder
 import Jlreq.Ruby
 import Jlreq.Search
-import Jlreq.Wire.SearchPruning
+import Jlreq.Wire.RegularWork
 
 /-!
 # The jlreq theorem layer

@@ -12213,6 +12213,258 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.minimum_term"
+module = "Jlreq.Wire.RegularWork"
+statement = "(suppressed : Bool) (advance trim : Nat) (contained : trim ≤ advance) (metric : advance ≤ 2147483647) : (minimumTerm suppressed advance trim : Int) = if suppressed then 0 else max (-2147483648) (min 2147483647 ((advance : Int) - trim))"
+type = "∀ (suppressed : Bool) (advance trim : Nat) (contained : @LE.le.{0} Nat instLENat trim advance) (metric : @LE.le.{0} Nat instLENat advance (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))), @Eq.{1} Int (@Nat.cast.{0} Int instNatCastInt (Jlreq.Wire.minimumTerm suppressed advance trim)) (@ite.{1} Int (@Eq.{1} Bool suppressed Bool.true) (instDecidableEqBool suppressed Bool.true) (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) (@Max.max.{0} Int Int.instMax (@Neg.neg.{0} Int Int.instNegInt (@OfNat.ofNat.{0} Int (nat_lit 2147483648) (@instOfNat (nat_lit 2147483648)))) (@Min.min.{0} Int Int.instMin (@OfNat.ofNat.{0} Int (nat_lit 2147483647) (@instOfNat (nat_lit 2147483647))) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) (@Nat.cast.{0} Int instNatCastInt advance) (@Nat.cast.{0} Int instNatCastInt trim)))))"
+model = "Jlreq.Wire.minimumTerm"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.minimum_term_witness"
+rust = "cluster_own_advance"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.minimum_prefix"
+module = "Jlreq.Wire.RegularWork"
+statement = "(widths : List Nat) (endPos : Nat) : minimumPrefix (widths.take endPos) = widthPrefix widths endPos"
+type = "∀ (widths : List.{0} Nat) (endPos : Nat), @Eq.{1} Nat (Jlreq.Wire.minimumPrefix (@List.take.{0} Nat endPos widths)) (Jlreq.Wire.widthPrefix widths endPos)"
+model = "Jlreq.Wire.minimumPrefix"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.minimum_prefix_witness"
+rust = "prepare_measurement_indexes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.cost_rows"
+module = "Jlreq.Wire.RegularWork"
+statement = "(input : RegularMeter) (price : EdgePrice) (k : Nat) (slots : List (Option LineEntry)) : costRows input (fun a b => (price a b).1) k (costSlots slots) = workRows (regularRows input.advances input.ordinal price k slots)"
+type = "∀ (input : Jlreq.Wire.RegularMeter) (price : Jlreq.Wire.EdgePrice) (k : Nat) (slots : List.{0} (Option.{0} Jlreq.Wire.LineEntry)), @Eq.{1} (List.{0} (Option.{0} (Prod.{0, 0} Nat Nat))) (Jlreq.Wire.costRows input (fun (a b : Nat) => @Prod.fst.{0, 0} Nat Nat (price a b)) k (Jlreq.Wire.costSlots slots)) (Jlreq.Wire.workRows (Jlreq.Wire.regularRows (Jlreq.Wire.RegularMeter.advances input) (Jlreq.Wire.RegularMeter.ordinal input) price k slots))"
+model = "Jlreq.Wire.costRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.cost_rows_witness"
+rust = "cost_sum"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.cost_scan"
+module = "Jlreq.Wire.RegularWork"
+statement = "(problem : BreakProblem) (input : RegularMeter) (price : EdgePrice) (slots : List (Option LineEntry)) (positions : List Nat) : costScan problem input (fun a b => (price a b).1) (costSlots slots) positions = (regularScan problem input price slots positions).2"
+type = "∀ (problem : Jlreq.Wire.BreakProblem) (input : Jlreq.Wire.RegularMeter) (price : Jlreq.Wire.EdgePrice) (slots : List.{0} (Option.{0} Jlreq.Wire.LineEntry)) (positions : List.{0} Nat), @Eq.{1} (List.{0} Nat) (Jlreq.Wire.costScan problem input (fun (a b : Nat) => @Prod.fst.{0, 0} Nat Nat (price a b)) (Jlreq.Wire.costSlots slots) positions) (@Prod.snd.{0, 0} (List.{0} Jlreq.Wire.LineEntry) (List.{0} Nat) (Jlreq.Wire.regularScan problem input price slots positions))"
+model = "Jlreq.Wire.costScan"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.cost_scan_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.regular_retry"
+module = "Jlreq.Wire.RegularWork"
+statement = "(problem : BreakProblem) (input : RegularMeter) (slots : List (Option LineEntry)) (positions : List Nat) (same : ∀ a b, (problem.price true a b).1 = (problem.price false a b).1) : (regularScan problem input (problem.price true) slots positions).2 = (regularScan problem input (problem.price false) slots positions).2"
+type = "∀ (problem : Jlreq.Wire.BreakProblem) (input : Jlreq.Wire.RegularMeter) (slots : List.{0} (Option.{0} Jlreq.Wire.LineEntry)) (positions : List.{0} Nat) (same : ∀ (a b : Nat), @Eq.{1} Nat (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.BreakProblem.price problem Bool.true a b)) (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.BreakProblem.price problem Bool.false a b))), @Eq.{1} (List.{0} Nat) (@Prod.snd.{0, 0} (List.{0} Jlreq.Wire.LineEntry) (List.{0} Nat) (Jlreq.Wire.regularScan problem input (Jlreq.Wire.BreakProblem.price problem Bool.true) slots positions)) (@Prod.snd.{0, 0} (List.{0} Jlreq.Wire.LineEntry) (List.{0} Nat) (Jlreq.Wire.regularScan problem input (Jlreq.Wire.BreakProblem.price problem Bool.false) slots positions))"
+model = "Jlreq.Wire.regularScan"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.regular_retry_witness"
+rust = "buy_off_a_widow"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.regular_keys"
+module = "Jlreq.Wire.RegularWork"
+statement = "(problem : BreakProblem) (positive : 0 < problem.stop) : (workPositions problem.stop).filter (regularEnd problem) = lineKeys problem.stop problem.forced problem.permitted ∧ (workPositions problem.stop).filter (regularBarrier problem) = lineBarriers problem.stop problem.forced problem.permitted"
+type = "∀ (problem : Jlreq.Wire.BreakProblem) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (Jlreq.Wire.BreakProblem.stop problem)), And (@Eq.{1} (List.{0} Nat) (@List.filter.{0} Nat (Jlreq.Wire.regularEnd problem) (Jlreq.Wire.workPositions (Jlreq.Wire.BreakProblem.stop problem))) (Jlreq.Wire.lineKeys (Jlreq.Wire.BreakProblem.stop problem) (Jlreq.Wire.BreakProblem.forced problem) (Jlreq.Wire.BreakProblem.permitted problem))) (@Eq.{1} (List.{0} Nat) (@List.filter.{0} Nat (Jlreq.Wire.regularBarrier problem) (Jlreq.Wire.workPositions (Jlreq.Wire.BreakProblem.stop problem))) (Jlreq.Wire.lineBarriers (Jlreq.Wire.BreakProblem.stop problem) (Jlreq.Wire.BreakProblem.forced problem) (Jlreq.Wire.BreakProblem.permitted problem)))"
+model = "Jlreq.Wire.regularEnd"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.regular_keys_witness"
+rust = "prepare_indexes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.regular_table"
+module = "Jlreq.Wire.RegularWork"
+statement = "(reader : SavedReader) (problem : BreakProblem) (input : RegularMeter) (retry : Bool) (valid : boundedPrices input (problem.price retry)) : (regularPass problem input retry).1 = lineTable reader (problem.price retry) problem.stop problem.forced problem.permitted"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (problem : Jlreq.Wire.BreakProblem) (input : Jlreq.Wire.RegularMeter) (retry : Bool) (valid : Jlreq.Wire.boundedPrices input (Jlreq.Wire.BreakProblem.price problem retry)), @Eq.{1} (List.{0} Jlreq.Wire.LineEntry) (@Prod.fst.{0, 0} (List.{0} Jlreq.Wire.LineEntry) (List.{0} Nat) (Jlreq.Wire.regularPass problem input retry)) (Jlreq.Wire.lineTable reader (Jlreq.Wire.BreakProblem.price problem retry) (Jlreq.Wire.BreakProblem.stop problem) (Jlreq.Wire.BreakProblem.forced problem) (Jlreq.Wire.BreakProblem.permitted problem))"
+model = "Jlreq.Wire.regularPass"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.regular_table_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.cost_ceiling"
+module = "Jlreq.Wire.RegularWork"
+statement = "(input : RegularMeter) (cost : Nat → Nat → Nat) (k : Nat) (slots : List (Option (Nat × Nat))) (low total : Nat) (present : some (low,total) ∈ costRows input cost k slots) : total ≤ lineCeiling"
+type = "∀ (input : Jlreq.Wire.RegularMeter) (cost : Nat → Nat → Nat) (k : Nat) (slots : List.{0} (Option.{0} (Prod.{0, 0} Nat Nat))) (low total : Nat) (present : @Membership.mem.{0, 0} (Option.{0} (Prod.{0, 0} Nat Nat)) (List.{0} (Option.{0} (Prod.{0, 0} Nat Nat))) (@List.instMembership.{0} (Option.{0} (Prod.{0, 0} Nat Nat))) (Jlreq.Wire.costRows input cost k slots) (@Option.some.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat low total))), @LE.le.{0} Nat instLENat total Jlreq.Wire.lineCeiling"
+model = "Jlreq.Wire.costRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.cost_ceiling_witness"
+rust = "component_sum"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.inspect_costs"
+module = "Jlreq.Wire.RegularWork"
+statement = "(available : Nat) (kept : Option Nat) (rows : List (Option (Nat × Nat))) (bound : ∀ low total, some (low,total) ∈ rows → total ≤ lineCeiling) : inspectCosts available (kept.getD lineCeiling) rows = ((countRegular available kept rows).1.getD lineCeiling,(countRegular available kept rows).2)"
+type = "∀ (available : Nat) (kept : Option.{0} Nat) (rows : List.{0} (Option.{0} (Prod.{0, 0} Nat Nat))) (bound : ∀ (low total : Nat), @Membership.mem.{0, 0} (Option.{0} (Prod.{0, 0} Nat Nat)) (List.{0} (Option.{0} (Prod.{0, 0} Nat Nat))) (@List.instMembership.{0} (Option.{0} (Prod.{0, 0} Nat Nat))) rows (@Option.some.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat low total)) → @LE.le.{0} Nat instLENat total Jlreq.Wire.lineCeiling), @Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.Wire.inspectCosts available (@Option.getD.{0} Nat kept Jlreq.Wire.lineCeiling) rows) (@Prod.mk.{0, 0} Nat Nat (@Option.getD.{0} Nat (@Prod.fst.{0, 0} (Option.{0} Nat) Nat (Jlreq.Wire.countRegular available kept rows)) Jlreq.Wire.lineCeiling) (@Prod.snd.{0, 0} (Option.{0} Nat) Nat (Jlreq.Wire.countRegular available kept rows)))"
+model = "Jlreq.Wire.inspectCosts"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.inspect_costs_witness"
+rust = "search_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.regular_fits"
+module = "Jlreq.Wire.RegularWork"
+statement = "(input : RegularMeter) (price : EdgePrice) (base k : Nat) (slots : List (Option LineEntry)) (index : ∀ a b, a < b → input.ordinal a ≤ input.ordinal b) (first : ∀ entry ∈ slots.filterMap id, base ≤ entry.1) (fits : widthFloor (widthPrefix input.advances) (input.ordinal base) (input.ordinal k) ≤ input.available) : (countRegular input.available none (costRows input (fun a b => (price a b).1) k (costSlots slots))).2 = slots.length"
+type = "∀ (input : Jlreq.Wire.RegularMeter) (price : Jlreq.Wire.EdgePrice) (base k : Nat) (slots : List.{0} (Option.{0} Jlreq.Wire.LineEntry)) (index : ∀ (a b : Nat), @LT.lt.{0} Nat instLTNat a b → @LE.le.{0} Nat instLENat (Jlreq.Wire.RegularMeter.ordinal input a) (Jlreq.Wire.RegularMeter.ordinal input b)) (first : ∀ (entry : Jlreq.Wire.LineEntry), @Membership.mem.{0, 0} Jlreq.Wire.LineEntry (List.{0} Jlreq.Wire.LineEntry) (@List.instMembership.{0} Jlreq.Wire.LineEntry) (@List.filterMap.{0, 0} (Option.{0} Jlreq.Wire.LineEntry) Jlreq.Wire.LineEntry (@id.{1} (Option.{0} Jlreq.Wire.LineEntry)) slots) entry → @LE.le.{0} Nat instLENat base (@Prod.fst.{0, 0} Nat Jlreq.Wire.LineRank entry)) (fits : @LE.le.{0} Nat instLENat (Jlreq.Wire.widthFloor (Jlreq.Wire.widthPrefix (Jlreq.Wire.RegularMeter.advances input)) (Jlreq.Wire.RegularMeter.ordinal input base) (Jlreq.Wire.RegularMeter.ordinal input k)) (Jlreq.Wire.RegularMeter.available input)), @Eq.{1} Nat (@Prod.snd.{0, 0} (Option.{0} Nat) Nat (Jlreq.Wire.countRegular (Jlreq.Wire.RegularMeter.available input) (@Option.none.{0} Nat) (Jlreq.Wire.costRows input (fun (a b : Nat) => @Prod.fst.{0, 0} Nat Nat (price a b)) k (Jlreq.Wire.costSlots slots)))) (@List.length.{0} (Option.{0} Jlreq.Wire.LineEntry) slots)"
+model = "Jlreq.Wire.costRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.regular_fits_witness"
+rust = "search_bound_stops"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.unit_charges"
+module = "Jlreq.Wire.RegularWork"
+statement = "(amounts : List Nat) : (unitCharges amounts).sum = amounts.sum"
+type = "∀ (amounts : List.{0} Nat), @Eq.{1} Nat (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (Jlreq.Wire.unitCharges amounts)) (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) amounts)"
+model = "Jlreq.Wire.unitCharges"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.unit_charges_witness"
+rust = "search_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.charge_until"
+module = "Jlreq.Wire.RegularWork"
+statement = "(limit used : Nat) (amounts : List Nat) : chargeUntil limit used amounts = withinWork limit (used + amounts.sum)"
+type = "∀ (limit used : Nat) (amounts : List.{0} Nat), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.chargeUntil limit used amounts) (Jlreq.Wire.withinWork limit (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) used (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) amounts)))"
+model = "Jlreq.Wire.chargeUntil"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.charge_until_witness"
+rust = "charge_transitions"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.regular_work"
+module = "Jlreq.Wire.RegularWork"
+statement = "(reader : SavedReader) (limit : Nat) (problem : BreakProblem) (input : RegularMeter) (retry : Bool) (capacity : limit ≤ 2^64 - 1) (same : ∀ a b, (problem.price true a b).1 = (problem.price false a b).1) : regularWork reader limit problem input retry = withinWork limit (bothPasses retry (regularPass problem input false).2.sum)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (limit : Nat) (problem : Jlreq.Wire.BreakProblem) (input : Jlreq.Wire.RegularMeter) (retry : Bool) (capacity : @LE.le.{0} Nat instLENat limit (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HPow.hPow.{0, 0, 0} Nat Nat Nat (@instHPow.{0, 0} Nat Nat (@instPowNat.{0} Nat instNatPowNat)) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 64) (instOfNatNat (nat_lit 64)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (same : ∀ (a b : Nat), @Eq.{1} Nat (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.BreakProblem.price problem Bool.true a b)) (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.BreakProblem.price problem Bool.false a b))), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.regularWork reader limit problem input retry) (Jlreq.Wire.withinWork limit (Jlreq.Wire.bothPasses retry (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (@Prod.snd.{0, 0} (List.{0} Jlreq.Wire.LineEntry) (List.{0} Nat) (Jlreq.Wire.regularPass problem input Bool.false)))))"
+model = "Jlreq.Wire.regularWork"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.regular_work_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.regular_path"
+module = "Jlreq.Wire.RegularWork"
+statement = "(reader : SavedReader) (problem : BreakProblem) (input : RegularMeter) (retry : Bool) (valid : boundedPrices input (problem.price retry)) : regularPath reader problem input retry = linePath reader (problem.price retry) problem.stop problem.forced problem.permitted ∧ (regularPath reader problem input retry).isSome = true"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (problem : Jlreq.Wire.BreakProblem) (input : Jlreq.Wire.RegularMeter) (retry : Bool) (valid : Jlreq.Wire.boundedPrices input (Jlreq.Wire.BreakProblem.price problem retry)), And (@Eq.{1} (Option.{0} (List.{0} Nat)) (Jlreq.Wire.regularPath reader problem input retry) (Jlreq.Wire.linePath reader (Jlreq.Wire.BreakProblem.price problem retry) (Jlreq.Wire.BreakProblem.stop problem) (Jlreq.Wire.BreakProblem.forced problem) (Jlreq.Wire.BreakProblem.permitted problem))) (@Eq.{1} Bool (@Option.isSome.{0} (List.{0} Nat) (Jlreq.Wire.regularPath reader problem input retry)) Bool.true)"
+model = "Jlreq.Wire.regularPath"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.regular_path_witness"
+rust = "backtrack"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.regular_lines"
+module = "Jlreq.Wire.RegularWork"
+statement = "(reader : SavedReader) (limit : Nat) (problem : BreakProblem) (input : RegularMeter) (capacity : limit ≤ 2^64 - 1) (valid : regularPrices problem input) : regularLines reader limit problem input = if regularRequired problem input ≤ limit then linePasses .spec problem else none"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (limit : Nat) (problem : Jlreq.Wire.BreakProblem) (input : Jlreq.Wire.RegularMeter) (capacity : @LE.le.{0} Nat instLENat limit (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HPow.hPow.{0, 0, 0} Nat Nat Nat (@instHPow.{0, 0} Nat Nat (@instPowNat.{0} Nat instNatPowNat)) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 64) (instOfNatNat (nat_lit 64)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (valid : Jlreq.Wire.regularPrices problem input), @Eq.{1} (Option.{0} (Prod.{0, 0} (List.{0} Nat) Bool)) (Jlreq.Wire.regularLines reader limit problem input) (@ite.{1} (Option.{0} (Prod.{0, 0} (List.{0} Nat) Bool)) (@LE.le.{0} Nat instLENat (Jlreq.Wire.regularRequired problem input) limit) (Nat.decLe (Jlreq.Wire.regularRequired problem input) limit) (Jlreq.Wire.linePasses Jlreq.Wire.SavedReader.spec problem) (@Option.none.{0} (Prod.{0, 0} (List.{0} Nat) Bool)))"
+model = "Jlreq.Wire.regularLines"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.regular_lines_witness"
+rust = "buy_off_a_widow"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.regular_breaks"
+module = "Jlreq.Wire.RegularWork"
+statement = "(reader : SavedReader) (limit : Nat) (plan : PricePlan) (value : JsonDatum) (capacity : limit ≤ 2^64 - 1) (valid : regularPrices (plan value).1 (plan value).2) : regularBreaks reader limit plan value = if regularRequired (plan value).1 (plan value).2 ≤ limit then .ok (plan value).1 else .error .exhausted"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (limit : Nat) (plan : Jlreq.Wire.PricePlan) (value : Jlreq.Wire.JsonDatum) (capacity : @LE.le.{0} Nat instLENat limit (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HPow.hPow.{0, 0, 0} Nat Nat Nat (@instHPow.{0, 0} Nat Nat (@instPowNat.{0} Nat instNatPowNat)) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 64) (instOfNatNat (nat_lit 64)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (valid : Jlreq.Wire.regularPrices (@Prod.fst.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter (plan value)) (@Prod.snd.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter (plan value))), @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.BreakProblem) (Jlreq.Wire.regularBreaks reader limit plan value) (@ite.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.BreakProblem) (@LE.le.{0} Nat instLENat (Jlreq.Wire.regularRequired (@Prod.fst.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter (plan value)) (@Prod.snd.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter (plan value))) limit) (Nat.decLe (Jlreq.Wire.regularRequired (@Prod.fst.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter (plan value)) (@Prod.snd.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter (plan value))) limit) (@Except.ok.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.BreakProblem (@Prod.fst.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter (plan value))) (@Except.error.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.BreakProblem Jlreq.Wire.ParagraphIssue.exhausted))"
+model = "Jlreq.Wire.regularBreaks"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.regular_breaks_witness"
+rust = "compose_inner"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.priced_breaks"
+module = "Jlreq.Wire.RegularWork"
+statement = "(reader : SavedReader) (rows : ClassRows) (width : Char → Option Char) (first second : PricePlan) (value : JsonDatum) (checked : registrationInput rows width value) (same : first value = second value) (valid : regularInput .spec value = true → regularPrices (second value).1 (second value).2) : pricedBreaks reader first value = pricedBreaks .spec second value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (first second : Jlreq.Wire.PricePlan) (value : Jlreq.Wire.JsonDatum) (checked : Jlreq.Wire.registrationInput rows width value) (same : @Eq.{1} (Prod.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter) (first value) (second value)) (valid : @Eq.{1} Bool (Jlreq.Wire.regularInput Jlreq.Wire.SavedReader.spec value) Bool.true → Jlreq.Wire.regularPrices (@Prod.fst.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter (second value)) (@Prod.snd.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter (second value))), @Eq.{1} (Except.{0, 0} Jlreq.Wire.ParagraphIssue Jlreq.Wire.BreakProblem) (Jlreq.Wire.pricedBreaks reader first value) (Jlreq.Wire.pricedBreaks Jlreq.Wire.SavedReader.spec second value)"
+model = "Jlreq.Wire.pricedBreaks"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.priced_breaks_witness"
+rust = "compose_inner"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.priced_calls"
+module = "Jlreq.Wire.RegularWork"
+statement = "{Step : Type} (reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (first second : PricePlan) (left right : LinePlacement) (measured : ∀ value, registrationInput rows width value → first value = second value) (valid : ∀ value, registrationInput rows width value → regularInput .spec value = true → regularPrices (second value).1 (second value).2) (placed : ∀ value path warning, registrationInput rows width value → chosenLines (pricedBreaks .spec second) value path warning → left value path warning = right value path warning) (depths : placedHeights (searchedParagraph .spec (pricedBreaks .spec second) right) rows width) (before after : HistorySearch Step) (draw output : PageRendering Step) (chosen : ∀ job reports, eligiblePage rows width (searchedParagraph .spec (pricedBreaks .spec second) right) job reports → comparableHistories reader job (historySearch .spec before job) (historySearch .spec after job)) (rendered : ∀ job reports groups id, eligiblePage rows width (searchedParagraph .spec (pricedBreaks .spec second) right) job reports → historySearch .spec after job = .inr groups → draw job groups reports id = output job groups reports id) (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) : pricedRun reader rows width ideograph first left before draw chunks = pricedRun .spec rows width (fun _ => false) second right after output parts"
+type = "∀ {Step : Type} (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (first second : Jlreq.Wire.PricePlan) (left right : Jlreq.Wire.LinePlacement) (measured : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.registrationInput rows width value → @Eq.{1} (Prod.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter) (first value) (second value)) (valid : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.registrationInput rows width value → @Eq.{1} Bool (Jlreq.Wire.regularInput Jlreq.Wire.SavedReader.spec value) Bool.true → Jlreq.Wire.regularPrices (@Prod.fst.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter (second value)) (@Prod.snd.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter (second value))) (placed : ∀ (value : Jlreq.Wire.JsonDatum) (path : List.{0} Nat) (warning : Bool), Jlreq.Wire.registrationInput rows width value → Jlreq.Wire.chosenLines (Jlreq.Wire.pricedBreaks Jlreq.Wire.SavedReader.spec second) value path warning → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (left value path warning) (right value path warning)) (depths : Jlreq.Wire.placedHeights (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec (Jlreq.Wire.pricedBreaks Jlreq.Wire.SavedReader.spec second) right) rows width) (before after : Jlreq.Wire.HistorySearch Step) (draw output : Jlreq.Wire.PageRendering Step) (chosen : ∀ (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec (Jlreq.Wire.pricedBreaks Jlreq.Wire.SavedReader.spec second) right) job reports → @Jlreq.Wire.comparableHistories Step reader job (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec before job) (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec after job)) (rendered : ∀ (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (groups : List.{0} (List.{0} Step)) (id : String), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec (Jlreq.Wire.pricedBreaks Jlreq.Wire.SavedReader.spec second) right) job reports → @Eq.{1} (Jlreq.Wire.TableOutcome Step job) (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec after job) (@Sum.inr.{0, 0} (Jlreq.Wire.TableHistory (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) groups) → @Eq.{1} (Sum.{0, 0} String String) (draw job groups reports id) (output job groups reports id)) (chunks parts : List.{0} (List.{0} UInt8)) (bytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 chunks) (@List.flatten.{0} UInt8 parts)), @Eq.{1} Jlreq.Wire.Transcript (@Jlreq.Wire.pricedRun Step reader rows width ideograph first left before draw chunks) (@Jlreq.Wire.pricedRun Step Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) second right after output parts)"
+model = "Jlreq.Wire.pricedRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.priced_calls_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.priced_pairs"
+module = "Jlreq.Wire.RegularWork"
+statement = "{Step : Type} (rows : ClassRows) (checked : singleMathRows rows = true) (width : Char → Option Char) (ideograph : Char → Bool) (plan : SavedReader → PricePlan) (place : SavedReader → LinePlacement) (measured : ∀ reader value, registrationInput rows width value → plan reader value = plan .spec value) (valid : ∀ value, registrationInput rows width value → regularInput .spec value = true → regularPrices (plan .spec value).1 (plan .spec value).2) (placed : ∀ reader value path warning, registrationInput rows width value → chosenLines (pricedBreaks .spec (plan .spec)) value path warning → place reader value path warning = place .spec value path warning) (depths : placedHeights (searchedParagraph .spec (pricedBreaks .spec (plan .spec)) (place .spec)) rows width) (search : SavedReader → HistorySearch Step) (render : SavedReader → PageRendering Step) (chosen : ∀ reader job reports, eligiblePage rows width (searchedParagraph .spec (pricedBreaks .spec (plan .spec)) (place .spec)) job reports → comparableHistories reader job (historySearch .spec (search reader) job) (historySearch .spec (search .spec) job)) (rendered : ∀ reader job reports groups id, eligiblePage rows width (searchedParagraph .spec (pricedBreaks .spec (plan .spec)) (place .spec)) job reports → historySearch .spec (search .spec) job = .inr groups → render reader job groups reports id = render .spec job groups reports id) (r h o k : List (List UInt8)) (hsBytes : r.flatten = h.flatten) (mlBytes : r.flatten = o.flatten) (rkBytes : r.flatten = k.flatten) : sixTranscripts (pricedRun .rust rows width ideograph (plan .rust) (place .rust) (search .rust) (render .rust) r) (pricedRun .haskell rows width ideograph (plan .haskell) (place .haskell) (search .haskell) (render .haskell) h) (pricedRun .ocaml rows width ideograph (plan .ocaml) (place .ocaml) (search .ocaml) (render .ocaml) o) (pricedRun .racket rows width ideograph (plan .racket) (place .racket) (search .racket) (render .racket) k)"
+type = "∀ {Step : Type} (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (plan : Jlreq.Wire.SavedReader → Jlreq.Wire.PricePlan) (place : Jlreq.Wire.SavedReader → Jlreq.Wire.LinePlacement) (measured : ∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.registrationInput rows width value → @Eq.{1} (Prod.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter) (plan reader value) (plan Jlreq.Wire.SavedReader.spec value)) (valid : ∀ (value : Jlreq.Wire.JsonDatum), Jlreq.Wire.registrationInput rows width value → @Eq.{1} Bool (Jlreq.Wire.regularInput Jlreq.Wire.SavedReader.spec value) Bool.true → Jlreq.Wire.regularPrices (@Prod.fst.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter (plan Jlreq.Wire.SavedReader.spec value)) (@Prod.snd.{0, 0} Jlreq.Wire.BreakProblem Jlreq.Wire.RegularMeter (plan Jlreq.Wire.SavedReader.spec value))) (placed : ∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum) (path : List.{0} Nat) (warning : Bool), Jlreq.Wire.registrationInput rows width value → Jlreq.Wire.chosenLines (Jlreq.Wire.pricedBreaks Jlreq.Wire.SavedReader.spec (plan Jlreq.Wire.SavedReader.spec)) value path warning → @Eq.{1} (Except.{0, 0} String Jlreq.Wire.ComposedParagraph) (place reader value path warning) (place Jlreq.Wire.SavedReader.spec value path warning)) (depths : Jlreq.Wire.placedHeights (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec (Jlreq.Wire.pricedBreaks Jlreq.Wire.SavedReader.spec (plan Jlreq.Wire.SavedReader.spec)) (place Jlreq.Wire.SavedReader.spec)) rows width) (search : Jlreq.Wire.SavedReader → Jlreq.Wire.HistorySearch Step) (render : Jlreq.Wire.SavedReader → Jlreq.Wire.PageRendering Step) (chosen : ∀ (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec (Jlreq.Wire.pricedBreaks Jlreq.Wire.SavedReader.spec (plan Jlreq.Wire.SavedReader.spec)) (place Jlreq.Wire.SavedReader.spec)) job reports → @Jlreq.Wire.comparableHistories Step reader job (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec (search reader) job) (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec (search Jlreq.Wire.SavedReader.spec) job)) (rendered : ∀ (reader : Jlreq.Wire.SavedReader) (job : Jlreq.Wire.PageJob) (reports : List.{0} Jlreq.Wire.JsonDatum) (groups : List.{0} (List.{0} Step)) (id : String), Jlreq.Wire.eligiblePage rows width (Jlreq.Wire.searchedParagraph Jlreq.Wire.SavedReader.spec (Jlreq.Wire.pricedBreaks Jlreq.Wire.SavedReader.spec (plan Jlreq.Wire.SavedReader.spec)) (place Jlreq.Wire.SavedReader.spec)) job reports → @Eq.{1} (Jlreq.Wire.TableOutcome Step job) (@Jlreq.Wire.historySearch Step Jlreq.Wire.SavedReader.spec (search Jlreq.Wire.SavedReader.spec) job) (@Sum.inr.{0, 0} (Jlreq.Wire.TableHistory (Jlreq.Wire.PageJob.blocks job) (Jlreq.Wire.Attachments.tables (Jlreq.Wire.PageJob.assets job))) (List.{0} (List.{0} Step)) groups) → @Eq.{1} (Sum.{0, 0} String String) (render reader job groups reports id) (render Jlreq.Wire.SavedReader.spec job groups reports id)) (r h o k : List.{0} (List.{0} UInt8)) (hsBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (mlBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rkBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), Jlreq.Wire.sixTranscripts (@Jlreq.Wire.pricedRun Step Jlreq.Wire.SavedReader.rust rows width ideograph (plan Jlreq.Wire.SavedReader.rust) (place Jlreq.Wire.SavedReader.rust) (search Jlreq.Wire.SavedReader.rust) (render Jlreq.Wire.SavedReader.rust) r) (@Jlreq.Wire.pricedRun Step Jlreq.Wire.SavedReader.haskell rows width ideograph (plan Jlreq.Wire.SavedReader.haskell) (place Jlreq.Wire.SavedReader.haskell) (search Jlreq.Wire.SavedReader.haskell) (render Jlreq.Wire.SavedReader.haskell) h) (@Jlreq.Wire.pricedRun Step Jlreq.Wire.SavedReader.ocaml rows width ideograph (plan Jlreq.Wire.SavedReader.ocaml) (place Jlreq.Wire.SavedReader.ocaml) (search Jlreq.Wire.SavedReader.ocaml) (render Jlreq.Wire.SavedReader.ocaml) o) (@Jlreq.Wire.pricedRun Step Jlreq.Wire.SavedReader.racket rows width ideograph (plan Jlreq.Wire.SavedReader.racket) (place Jlreq.Wire.SavedReader.racket) (search Jlreq.Wire.SavedReader.racket) (render Jlreq.Wire.SavedReader.racket) k)"
+model = "Jlreq.Wire.pricedRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.priced_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.regular_dense"
+module = "Jlreq.Wire.RegularWork"
+statement = "(problem : BreakProblem) (input : RegularMeter) (retry : Bool) (fits : input.advances.sum ≤ input.available) (legal : ∀ k, 0 < k → k < problem.stop → input.declared k = true → problem.permitted k = true) (free : ∀ k, 0 < k → k < problem.stop → problem.forced k = false) : (regularPass problem input retry).2.sum = denseInspections ((workPositions problem.stop).filter (regularEnd problem)).length"
+type = "∀ (problem : Jlreq.Wire.BreakProblem) (input : Jlreq.Wire.RegularMeter) (retry : Bool) (fits : @LE.le.{0} Nat instLENat (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (Jlreq.Wire.RegularMeter.advances input)) (Jlreq.Wire.RegularMeter.available input)) (legal : ∀ (k : Nat), @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) k → @LT.lt.{0} Nat instLTNat k (Jlreq.Wire.BreakProblem.stop problem) → @Eq.{1} Bool (Jlreq.Wire.RegularMeter.declared input k) Bool.true → @Eq.{1} Bool (Jlreq.Wire.BreakProblem.permitted problem k) Bool.true) (free : ∀ (k : Nat), @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) k → @LT.lt.{0} Nat instLTNat k (Jlreq.Wire.BreakProblem.stop problem) → @Eq.{1} Bool (Jlreq.Wire.BreakProblem.forced problem k) Bool.false), @Eq.{1} Nat (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (@Prod.snd.{0, 0} (List.{0} Jlreq.Wire.LineEntry) (List.{0} Nat) (Jlreq.Wire.regularPass problem input retry))) (Jlreq.Wire.denseInspections (@List.length.{0} Nat (@List.filter.{0} Nat (Jlreq.Wire.regularEnd problem) (Jlreq.Wire.workPositions (Jlreq.Wire.BreakProblem.stop problem)))))"
+model = "Jlreq.Wire.regularPass"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.regular_dense_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.regular_excess"
+module = "Jlreq.Wire.RegularWork"
+statement = "(reader : SavedReader) (problem : BreakProblem) (input : RegularMeter) (fits : input.advances.sum ≤ input.available) (legal : ∀ k, 0 < k → k < problem.stop → input.declared k = true → problem.permitted k = true) (free : ∀ k, 0 < k → k < problem.stop → problem.forced k = false) (same : ∀ a b, (problem.price true a b).1 = (problem.price false a b).1) (count : ((workPositions problem.stop).filter (regularEnd problem)).length = 4000) : regularWork reader searchLimit problem input false = none"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (problem : Jlreq.Wire.BreakProblem) (input : Jlreq.Wire.RegularMeter) (fits : @LE.le.{0} Nat instLENat (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (Jlreq.Wire.RegularMeter.advances input)) (Jlreq.Wire.RegularMeter.available input)) (legal : ∀ (k : Nat), @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) k → @LT.lt.{0} Nat instLTNat k (Jlreq.Wire.BreakProblem.stop problem) → @Eq.{1} Bool (Jlreq.Wire.RegularMeter.declared input k) Bool.true → @Eq.{1} Bool (Jlreq.Wire.BreakProblem.permitted problem k) Bool.true) (free : ∀ (k : Nat), @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) k → @LT.lt.{0} Nat instLTNat k (Jlreq.Wire.BreakProblem.stop problem) → @Eq.{1} Bool (Jlreq.Wire.BreakProblem.forced problem k) Bool.false) (same : ∀ (a b : Nat), @Eq.{1} Nat (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.BreakProblem.price problem Bool.true a b)) (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.BreakProblem.price problem Bool.false a b))) (count : @Eq.{1} Nat (@List.length.{0} Nat (@List.filter.{0} Nat (Jlreq.Wire.regularEnd problem) (Jlreq.Wire.workPositions (Jlreq.Wire.BreakProblem.stop problem)))) (@OfNat.ofNat.{0} Nat (nat_lit 4000) (instOfNatNat (nat_lit 4000)))), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.regularWork reader Jlreq.Wire.searchLimit problem input Bool.false) (@Option.none.{0} Nat)"
+model = "Jlreq.Wire.regularWork"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.regular_excess_witness"
+rust = "charge_transitions"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
