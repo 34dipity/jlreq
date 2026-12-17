@@ -3134,10 +3134,11 @@
        (define narrowed (if widths (struct-copy paragraph para [line-extent measure]) para))
        (define found (measure-line narrowed style items first last (= first 0) last-line? alignment))
        (define extent (shape-extent found))
+       (define spare (max 0 (- measure extent)))
        (define origin
          (case alignment
-           [(end) (max 0 (- measure extent))]
-           [(center) (div-trunc (max 0 (- measure extent)) 2)]
+           [(end) spare]
+           [(center) (div-trunc spare 2)]
            [else 0]))
        (define-values (spots stack-widths)
          (warichu-layout para style items first last))
