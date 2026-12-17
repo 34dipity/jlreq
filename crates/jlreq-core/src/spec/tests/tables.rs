@@ -134,13 +134,19 @@ fn adjustment(key: Key, token: &str, note: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn examine(pending: &mut BTreeSet<Key>, table: u8, line: &str) -> Result<(), String> {
+fn examine(
+    pending: &mut BTreeSet<Key>,
+    table: u8,
+    language: &str,
+    line: &str,
+) -> Result<(), String> {
     let fields: Vec<_> = line.split('\t').collect();
-    let &[_source, number, left, right, token, note] = fields.as_slice() else {
+    let &[source, number, left, right, token, note] = fields.as_slice() else {
         return Err(format!("expected six columns in {line}"));
     };
-    if number != format!("{table}") {
-        return Err(format!("wrong table or column count in {line}"));
+    let file = table.checked_add(1).ok_or("table number overflow")?;
+    if number != format!("{table}") || source != format!("table_{language}{file}.pdf") {
+        return Err(format!("expected {language} Table {table}, got {line}"));
     }
     let key = Key {
         table,
@@ -168,7 +174,15 @@ impl Key {
 fn the_same_value_from_another_table_is_not_an_independent_check() {
     let mut pending = required();
     let wrong = "table_en3.pdf\t1\tcl-01\tcl-01\tblank\t";
-    assert!(examine(&mut pending, 1, wrong).is_err(), "accepted {wrong}");
+    assert!(
+        examine(&mut pending, 1, "en", wrong).is_err(),
+        "accepted {wrong}"
+    );
+    let translated = "table_ja2.pdf\t1\tcl-01\tcl-01\tblank\t";
+    assert!(
+        examine(&mut pending, 1, "en", translated).is_err(),
+        "accepted {translated}"
+    );
     assert_eq!(pending.len(), 4_932);
 }
 
@@ -176,7 +190,10 @@ fn the_same_value_from_another_table_is_not_an_independent_check() {
 fn equal_cell_counts_cannot_conceal_a_swapped_spacing_rule() {
     let mut pending = required();
     let wrong = "table_en2.pdf\t1\tcl-01\tcl-01\t1/4 af\t";
-    assert!(examine(&mut pending, 1, wrong).is_err(), "accepted {wrong}");
+    assert!(
+        examine(&mut pending, 1, "en", wrong).is_err(),
+        "accepted {wrong}"
+    );
 }
 
 #[test]
@@ -190,7 +207,7 @@ fn every_lookup_matches_both_transcriptions() {
             let capture = std::fs::read_to_string(&path).expect("published table");
             for (line, row) in (1_usize..).zip(capture.lines()) {
                 if !row.starts_with('#') && !row.starts_with("source\t") {
-                    examine(&mut pending, table, row).unwrap_or_else(|error| {
+                    examine(&mut pending, table, language, row).unwrap_or_else(|error| {
                         panic!("{path}:{line} {row}: {error}, rerun just conform-tables")
                     });
                 }
