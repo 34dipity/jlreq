@@ -213,7 +213,7 @@ normalize request = zipWith atom [0..] (shapedClusters shape)
         raw = clusterAdvance c
         half = parts (sizeInline size) 360
         surplus = max 0 (raw-half)
-        own | class' `elem` [17,18] = sizeInline size
+        own | class' /= 30, any (isFormula . snd) constructs, Just _ <- mathClass txt = sizeInline size
             | class' `elem` [1,2,5,6,7] && frame == FullEm = min raw half
             | otherwise = raw
         trims

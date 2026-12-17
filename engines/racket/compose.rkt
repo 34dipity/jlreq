@@ -284,11 +284,10 @@
   (define transform (transform-of para one))
   (define formula (construct-containing formulae (cluster-start one)))
   (define context (and formula (formula-context (display-formula? formula para))))
-  (define class
-    (or (and formula (math-token-class (cluster-text para one)))
-        (classify-cluster para one style)))
+  (define token (and formula (math-token-class (cluster-text para one))))
+  (define class (or token (classify-cluster para one style)))
   (define advance
-    (if (math-class? class) (extent-inline (cluster-size-of para one)) (cluster-advance one)))
+    (if token (extent-inline (cluster-size-of para one)) (cluster-advance one)))
   (item index
         (cluster-start one)
         (cluster-end one)

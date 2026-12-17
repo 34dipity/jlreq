@@ -12,17 +12,12 @@
 
 (provide formula-constructs
          display-formula?
-         math-class?
          (struct-out boundary)
          jidori-separations
          rows-of
          row-block-offsets
          balanced-split)
 
-
-(: math-class? (-> Integer Boolean))
-(define (math-class? value)
-  (or (eqv? value 17) (eqv? value 18)))
 
 (: formula-constructs (-> paragraph (Listof construct)))
 (define (formula-constructs para)
