@@ -433,6 +433,10 @@ conform-orientation:
 conform-ruby:
     cargo nextest run --release --no-tests=fail -p jlreq-core --test ruby_runs -- --ignored --exact all_ruby_runs
 
+# Check every measured warichu split and declared furiwake subline in the finite grid.
+conform-sublines:
+    cargo nextest run --release --no-tests=fail -p jlreq-core --test parallel_sublines -- --ignored --exact all_sublines
+
 # Compare each document fixture across all six pairs of built engines.
 conform-documents:
     JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo test --quiet -p jlreq-conformance --test builtin_protocol wire_document_
