@@ -446,7 +446,7 @@ conform-sublines:
 conform-alignment:
     cargo nextest run --release --no-tests=fail -p jlreq-core --test paragraph_alignment -- --ignored --exact all_indented_lines
 
-# Compare each document fixture across all six pairs of built engines.
+# Compare each measure and document across all six pairs of built engines.
 conform-documents:
     JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo test --quiet -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_measurements_match_all_six_pairs
     JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo test --quiet -p jlreq-conformance --test builtin_protocol wire_document_

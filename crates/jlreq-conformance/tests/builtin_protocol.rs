@@ -126,13 +126,17 @@ fn wire_rejects_invalid_utf8_in_the_id_and_preserves_earlier_responses() {
     }
 }
 
-fn wire_layout(id: &str, request: &Value) -> io::Result<Value> {
-    let message = json!({
+fn paragraph_message(id: &str, field: &str, body: &Value) -> Value {
+    json!({
         "protocol": "jlreq.conformance/1",
         "spec": "jlreq-2020-08-11+unicode-17.0.0",
         "id": id,
-        "request": request,
-    });
+        (field): body,
+    })
+}
+
+fn wire_layout(id: &str, request: &Value) -> io::Result<Value> {
+    let message = paragraph_message(id, "request", request);
     let output = output_with_stdin(wire_engine(), id, format!("{message}\n").as_bytes())?;
     if !output.status.success() || !output.stderr.is_empty() {
         return Err(io::Error::other(format!(
@@ -793,12 +797,7 @@ fn wire_measurements_match_all_six_pairs() -> io::Result<()> {
     measurements::exercise("", |probes| {
         let mut input = Vec::new();
         for probe in probes {
-            let message = json!({
-                "protocol": "jlreq.conformance/1",
-                "spec": "jlreq-2020-08-11+unicode-17.0.0",
-                "id": probe.id(),
-                "request": probe.request,
-            });
+            let message = paragraph_message(&probe.id(), "request", &probe.request);
             writeln!(input, "{message}")?;
         }
         let output = document_exchange("measurements", &input)?;
@@ -822,12 +821,7 @@ fn wire_measurements_match_all_six_pairs() -> io::Result<()> {
             let response = reply
                 .get("response")
                 .ok_or_else(|| io::Error::other("missing response"))?;
-            let expected = json!({
-                "protocol": "jlreq.conformance/1",
-                "spec": "jlreq-2020-08-11+unicode-17.0.0",
-                "id": probe.id(),
-                "response": response,
-            });
+            let expected = paragraph_message(&probe.id(), "response", response);
             let canonical = expected.to_string();
             if line != canonical {
                 return Err(io::Error::other(format!(
