@@ -2047,6 +2047,21 @@ fn helper() -> bool { true }
         assert!(findings.is_empty(), "{findings:?}");
     }
 
+    fn without_layout_law(packages: &[Package], missing: &str) -> Vec<Package> {
+        let mut reduced = packages.to_vec();
+        for package in &mut reduced {
+            package
+                .harnesses
+                .retain(|proof| !proof.id.ends_with(missing));
+            for proof in &mut package.harnesses {
+                proof.assertions.retain(|name| !name.ends_with(missing));
+                proof.covers.retain(|name| !name.ends_with(missing));
+            }
+        }
+        assert!(reduced != packages, "source lacks {missing}");
+        reduced
+    }
+
     #[test]
     fn complete_packages_cannot_hide_missing_layout_laws() {
         let root = workspace_root().expect("workspace");
@@ -2075,17 +2090,7 @@ fn helper() -> bool { true }
             "region-break-penalties-match-independent-model",
             "unequal-weights-trailing",
         ] {
-            let mut reduced = packages.clone();
-            for package in &mut reduced {
-                package
-                    .harnesses
-                    .retain(|proof| !proof.id.ends_with(missing));
-                for proof in &mut package.harnesses {
-                    proof.assertions.retain(|name| !name.ends_with(missing));
-                    proof.covers.retain(|name| !name.ends_with(missing));
-                }
-            }
-            assert!(reduced != packages, "source lacks {missing}");
+            let reduced = without_layout_law(&packages, missing);
             let mut errors = Vec::new();
             super::check_inventory(&reduced, &mut errors);
             assert!(
