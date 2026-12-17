@@ -292,6 +292,7 @@ classify st mode frame _size role text
           | "full-width" `Text.isInfixOf` remark = frame == FullEm
           | otherwise = True
         qualification = n /= 24 || setting st "classification.grouped_numeral_qualification" /= "by-role" || role `elem` [GroupedNumeral,DecimalPoint,DigitGroupSeparator]
+          || (role == UnitSymbol && frame == HalfEm && Text.all (\c -> c >= '0' && c <= '9') text)
     explicit = filter (\n -> case role of
       GroupedNumeral -> n == 24
       DecimalPoint -> n == 24 || mode == VerticalRl && n == 5
