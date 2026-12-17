@@ -127,7 +127,10 @@ spacing req a next
     token = cell table ca cb
     stage = case reverse (Text.words token) of s:_ -> fromMaybe 0 (readMaybe (Text.unpack s)); _ -> 0
     reductions
-      | ca == 7 && cb == 5 && table == 3 = [(4,min natural (parts (maybe em (sizeInline . atomSize) next) 180),False),(5,min natural (parts em 360),False)]
+      | ca == 7 && cb == 5 && table == 3 =
+          let comma = if requestWritingMode req == VerticalRl && atomRole a == DigitGroupSeparator
+                then 0 else min natural (parts beforeEm 360)
+          in [(4,natural - comma,False),(5,comma,False)]
       | ca == 7 && cb == 5 && table == 5 =
           let comma = min natural (parts beforeEm 360)
           in [(stage,max 0 (comma - parts beforeEm 180),False)]
