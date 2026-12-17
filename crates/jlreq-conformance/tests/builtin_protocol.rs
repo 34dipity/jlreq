@@ -3122,14 +3122,16 @@ fn measured_formulas(count: usize, end: usize) -> Value {
     Value::Array(vec![json!({"kind":"formula","range":[0,end]}); count])
 }
 
-/// With 67 possible ends, the 2,278 pairs cost 3,488 units each plus the span in clusters.
-/// The omitted breaks add 1,942 or 1,943 clusters to the base sum of 52,394.
-fn search_budget_inputs(omitted: [usize; 2]) -> io::Result<[Value; 2]> {
-    let mut block = wrap_paragraph(69);
+fn search_budget_inputs(
+    count: usize,
+    formulas: usize,
+    omitted: [usize; 2],
+) -> io::Result<[Value; 2]> {
+    let mut block = wrap_paragraph(count);
     let text = block
         .get_mut("text")
         .ok_or_else(|| io::Error::other("missing paragraph"))?;
-    text["constructs"] = measured_formulas(3487, 3);
+    text["constructs"] = measured_formulas(formulas, 3);
     text["breaks"]
         .as_array_mut()
         .ok_or_else(|| io::Error::other("missing break positions"))?
@@ -3137,10 +3139,12 @@ fn search_budget_inputs(omitted: [usize; 2]) -> io::Result<[Value; 2]> {
     paragraph_inputs(text)
 }
 
+/// With 67 possible ends, the 2,278 pairs cost 3,488 units each plus the span in clusters.
+/// The omitted breaks add 1,942 or 1,943 clusters to the base sum of 52,394.
 #[test]
 fn wire_document_refuses_only_work_above_the_paragraph_budget_and_continues() {
-    let [at, document] = search_budget_inputs([45, 96]).expect("8,000,000 units");
-    let [over, flow] = search_budget_inputs([57, 69]).expect("8,000,001 units");
+    let [at, document] = search_budget_inputs(69, 3487, [45, 96]).expect("8,000,000 units");
+    let [over, flow] = search_budget_inputs(69, 3487, [57, 69]).expect("8,000,001 units");
     let following = empty_request(b"after");
     let input = format!("{at}\n{over}\n{flow}\n{document}\n{}", utf8(&following));
     let output = document_exchange("search-budget", input.as_bytes())
@@ -3167,6 +3171,40 @@ fn wire_document_refuses_only_work_above_the_paragraph_budget_and_continues() {
     let validated =
         output_with_stdin(check, "search-budget", &output.stdout).expect("validate replies");
     assert!(validated.status.success(), "{}", utf8(&validated.stderr));
+}
+
+/// The first search costs 4,000,000 or 4,000,001 units.
+#[test]
+fn wire_document_charges_the_widow_retry_to_the_same_paragraph() {
+    let [_, mut at] = search_budget_inputs(55, 2775, [51, 63]).expect("two full passes");
+    let [_, mut over] = search_budget_inputs(55, 2775, [45, 78]).expect("two excess units");
+    let once = over.clone();
+    for input in [&mut at, &mut over] {
+        input["request"]["blocks"][0]["text"]["widow_minimum_clusters"] = json!(8);
+    }
+    let input = format!("{at}\n{over}\n{once}\n");
+    let output = document_exchange("widow-budget", input.as_bytes()).expect("widow search");
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    assert!(output.stderr.is_empty());
+    let source = utf8(&output.stdout);
+    let mut replies = source
+        .lines()
+        .map(|s| parse_json(s).expect("paragraph reply"));
+    let first = replies.next().expect("inclusive limit");
+    assert_eq!(
+        first["response"]["diagnostics"][0]["diagnostic"]["code"],
+        "layout.widow"
+    );
+    let refusal =
+        json!({"refusal":{"block_id":"p","code":"compose.transition-limit","range":[0,165]}});
+    assert_eq!(
+        replies.next(),
+        Some(document_message("p", "response", &refusal))
+    );
+    let last = replies.next().expect("single pass");
+    assert_eq!(last["response"]["lines"][0]["block_id"], "p");
+    assert_eq!(last["response"]["diagnostics"], json!([]));
+    assert!(replies.next().is_none());
 }
 
 fn check_paragraph_limit(text: &Value, code: &str, end: usize) -> io::Result<()> {

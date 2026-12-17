@@ -4985,6 +4985,103 @@ mod tests {
         ),
     ];
 
+    const CLUSTER_WORK_CHANGES: &[(&str, &str)] = &[
+        ("SearchWork used 0 1 0 0 0", "SearchWork used 1 1 0 0 0"),
+        (
+            "if forced then startPartition used",
+            "if forced then startPartition 0",
+        ),
+        ("if admitted || declared", "if admitted && declared"),
+        (
+            "spanTotal work + activeStarts work",
+            "spanTotal work + rawStarts work",
+        ),
+        (
+            "if tab then activeStarts work",
+            "if tab then rawStarts work",
+        ),
+        ("if tab then spans", "if tab then spanTotal work"),
+        ("tabSpanTotal work + tagged", "tabSpanTotal work + 1"),
+        (
+            "activeStarts work * constructs",
+            "activeStarts work + constructs",
+        ),
+        (
+            "if admitted then workUsed work + charge",
+            "if declared then workUsed work + charge",
+        ),
+        ("any (lineTabAtom req) atoms", "all (lineTabAtom req) atoms"),
+        ("toInteger (length structures)", "toInteger (length ends)"),
+        (
+            "Map.lookup offset declared == Just Mandatory",
+            "Map.lookup offset declared == Just Allowed",
+        ),
+        (
+            "not (any (internal offset) structures)",
+            "any (internal offset) structures",
+        ),
+        (
+            "internal offset (Furiwake r _ _) = inside offset r",
+            "internal offset (Furiwake r _ _) = not (inside offset r)",
+        ),
+        (
+            "foldl' visit (startPartition 0) atoms",
+            "foldl' visit (startPartition 0) (reverse atoms)",
+        ),
+    ];
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_paragraph_budget_counts_raw_starts_tabs_and_widow_passes() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-paragraph-budget").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let verify = |module: &str, changes: &[(&str, &str)]| {
+            let file = project.join(super::module_path(module));
+            let source = fs::read_to_string(&file).expect("input");
+            for &(before, after) in changes {
+                assert_eq!(source.matches(before).count(), 1, "{before}");
+                write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+                let failure = extract("json").expect_err("unverified paragraph budget");
+                assert!(
+                    failure.to_string().contains("reader:"),
+                    "{after}: {failure}"
+                );
+            }
+            write::file(&file, source.as_bytes()).expect("restore input");
+            assert_eq!(extract("json").expect("restored decoder"), original);
+        };
+        verify(
+            "Core",
+            &[
+                (
+                    "| work > 8000000 = exhausted",
+                    "| work >= 8000000 = exhausted",
+                ),
+                ("work + work > 8000000", "work + work >= 8000000"),
+                (
+                    "\\limit -> lastCount first < limit",
+                    "\\limit -> lastCount first <= limit",
+                ),
+                (
+                    "specialSearchWork req atoms (map candidateOffset candidates)",
+                    "specialSearchWork req atoms (map candidateOffset (drop 2 candidates))",
+                ),
+                (
+                    "\"compose.transition-limit\" (Range 0 end)",
+                    "\"compose.transition-limit\" (Range end end)",
+                ),
+            ],
+        );
+        verify("Normalize", CLUSTER_WORK_CHANGES);
+    }
+
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn renamed_line_search_reaches_the_end_from_adjacent_candidates() {
