@@ -6898,8 +6898,8 @@ mod tests {
         wire_rejects(&[(
             "crates/jlreq-core/src/pipeline/composition/joint.rs",
             &[
-                ("if repairs.is_empty() {", "if !repairs.is_empty() {"),
-                ("if repairs.is_empty() {", "if false {"),
+                ("return Ok(CheckedJointPass { pass });", "continue;"),
+                ("core::iter::once(first).chain(rest)", "rest.iter()"),
                 (
                     "const REPAIR_TRANSITION: usize = 1;",
                     "const REPAIR_TRANSITION: usize = 0;",
@@ -6913,8 +6913,8 @@ mod tests {
                     "let _ = composer.charge_transitions(REPAIR_TRANSITION);",
                 ),
                 (
-                    "add_pressure(state, &repair)?;",
-                    "let _ = add_pressure(state, &repair);",
+                    "add_pressure(state, repair)?;",
+                    "let _ = add_pressure(state, repair);",
                 ),
             ],
         )]);

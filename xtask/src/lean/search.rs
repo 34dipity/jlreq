@@ -271,12 +271,12 @@ fn settle(
         )?);
         repairs.extend(jidori_repairs(input, &pass, state)?);
         let repairs = join_repairs(repairs)?;
-        if repairs.is_empty() {
+        let Some((first, rest)) = repairs.split_first() else {
             return Ok(CheckedJointPass { pass });
-        }
-        for repair in repairs {
+        };
+        for repair in core::iter::once(first).chain(rest) {
             composer.charge_transitions(REPAIR_TRANSITION)?;
-            add_pressure(state, &repair)?;
+            add_pressure(state, repair)?;
         }
     }
 }
