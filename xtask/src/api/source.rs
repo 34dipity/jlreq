@@ -73,6 +73,17 @@ impl Sources {
         Ok(Self { modules })
     }
 
+    pub(super) fn visit(
+        &self,
+        library: &str,
+        inspect: &mut impl FnMut(&syn::Item),
+    ) -> io::Result<()> {
+        self.modules
+            .get(library)
+            .ok_or_else(|| invalid(format!("missing library {library}")))?
+            .visit(inspect)
+    }
+
     pub(super) fn module(&mut self, path: &str) -> io::Result<&str> {
         if !self.modules.contains_key(path) {
             let (parent, name) = path
@@ -251,6 +262,25 @@ impl ModuleSource {
                 "API module `{name}` must be a safe public module"
             )));
         }
+        self.declared(module)
+    }
+
+    fn visit(&self, inspect: &mut impl FnMut(&syn::Item)) -> io::Result<()> {
+        let syntax = syntax::parse_file(&self.text).map_err(io::Error::other)?;
+        for item in &syntax.items {
+            if let syn::Item::Mod(module) = item {
+                if !verification(&module.attrs) {
+                    self.declared(module)?.visit(inspect)?;
+                }
+            } else {
+                inspect(item);
+            }
+        }
+        Ok(())
+    }
+
+    fn declared(&self, module: &syn::ItemMod) -> io::Result<Self> {
+        let name = module.ident.to_string();
         let explicit = module_attributes(&module.attrs)?;
         if let Some((brace, _)) = &module.content {
             let range = brace.span.open().byte_range().end..brace.span.close().byte_range().start;
@@ -260,7 +290,7 @@ impl ModuleSource {
                 .ok_or_else(|| invalid("native inline module span is outside its source"))?
                 .to_owned();
             let directory = explicit.map_or_else(
-                || self.directory.join(name),
+                || self.directory.join(&name),
                 |path| self.explicit_directory.join(path),
             );
             return Ok(Self {
@@ -273,7 +303,7 @@ impl ModuleSource {
             return Self::file(&self.explicit_directory.join(path), true);
         }
         let flat = self.directory.join(format!("{name}.rs"));
-        let nested = self.directory.join(name).join("mod.rs");
+        let nested = self.directory.join(&name).join("mod.rs");
         let path = match select_file((is_file(&flat)?, is_file(&nested)?)) {
             Ok(ModuleFile::Flat) => flat,
             Ok(ModuleFile::Nested) => nested,
@@ -288,6 +318,21 @@ impl ModuleSource {
         };
         Self::file(&path, false)
     }
+}
+
+pub(super) fn verification(attributes: &[syn::Attribute]) -> bool {
+    attributes.iter().any(|attribute| {
+        if !attribute.path().is_ident("cfg") {
+            return false;
+        }
+        let syn::Meta::List(list) = &attribute.meta else {
+            return false;
+        };
+        matches!(
+            list.tokens.to_string().as_str(),
+            "test" | "kani" | "jlreq_lean_vectors" | "any (kani , all (test , jlreq_lean_vectors))"
+        )
+    })
 }
 
 fn module_attributes(attributes: &[syn::Attribute]) -> io::Result<Option<String>> {

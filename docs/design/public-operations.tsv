@@ -1,0 +1,201 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Public type	Operations, fields and variants
+jlreq::Affinity	Downstream Upstream
+jlreq::Alignment	Center End Justify Start
+jlreq::Anchor	block_id new offset
+jlreq::AnnotationSource	construct range
+jlreq::BaseDirection	Auto LeftToRight RightToLeft
+jlreq::Diagnostic	code jlreq message range severity
+jlreq::DiagnosticSeverity	Error Info Warning
+jlreq::Document	blocks construct construct_count constructs discretionary_breaks illustrations mandatory_breaks page_labels paragraph_styles prohibited_breaks spans tables text
+jlreq::DocumentBlock	endnote footnote heading id inline_heading parallel_note range sidenote spanning_heading
+jlreq::DocumentBuilder	build discretionary_break emphasis_dots endnote footnote formula furiwake group_ruby heading illustration inline_heading jidori jukugo_ruby mandatory_break mono_ruby new page_labels paragraph paragraph_style parallel_note prohibit_break reference_mark ruby script sidenote span spanning_heading table tate_chu_yoko warichu
+jlreq::Endnote	anchor new with_first_line_characters with_line_gap with_single_cell_indent
+jlreq::Flow	diagnostics placed regions
+jlreq::FontFaceOptions	new with_index
+jlreq::FontId	get
+jlreq::FontLibrary	fonts get is_empty len new primary register_face register_font register_system_family set_fallback_order set_primary
+jlreq::FontMetrics	ascent cap_height descent line_gap underline_position underline_thickness x_height
+jlreq::FontResource	bytes default_variations face_index family id metrics style synthesis
+jlreq::FontSlant	Italic Normal Oblique
+jlreq::FontStyle	NORMAL new slant weight width
+jlreq::FontSynthesis	embolden is_empty skew skew_26_6
+jlreq::FontVariation	tag try_new value value_26_6
+jlreq::GlyphPlacement	advance_x advance_y annotation bidi_level cell_bounds construct draw_origin font_id font_size font_size_fixed geometry_26_6 glyph_id inline_size inline_size_fixed offset_x offset_y origin source_range transform variations writing_mode x y
+jlreq::GlyphScale	NONE block inline is_none try_new
+jlreq::GlyphTransform	Identity RotateClockwise TateChuYoko
+jlreq::HitTest	affinity byte_offset is_inside
+jlreq::Illustration	relative try_new with_weight wrap_with
+jlreq::InlineConstruct	EmphasisDots Formula Furiwake Jidori ReferenceMark Ruby Script TateChuYoko Warichu range
+jlreq::LayoutContext	new
+jlreq::LayoutEngine	layout layout_document layout_document_traced layout_traced new
+jlreq::LayoutError	CoreComposition CoreInput InvalidDocument InvalidFont InvalidFontRequest InvalidOption InvalidReplay InvalidStyle NoFonts ResourceLimit ShapingBufferReservation code message range
+jlreq::LayoutOptions	alignment base_direction features first_line_indent font_size for_pages language limits line_extent line_gap page_format ruby_scale style tab_stops tab_width try_new variations widow with_alignment with_base_direction with_feature with_features with_first_line_indent with_language with_limits with_line_gap with_ruby_scale with_style with_tab_stops with_tab_width with_variation with_variations with_widow with_writing_mode writing_mode
+jlreq::MetricsFrame	Auto FullEm HalfEm Proportional
+jlreq::NoteFragment	column lines next page previous separator
+jlreq::OpenTypeFeature	new tag value
+jlreq::OpenTypeTag	bytes try_new
+jlreq::OptionKind	ColumnGap ConstructGeometry Feature FirstLineIndent FontSize GlyphScale Language LineExtent LineGap PageFormat Point RubyScale SpanFontSize SyntheticSkew TabStop TabWidth Tag Variation
+jlreq::Page	columns is_left lines number page_number running_head spread_index
+jlreq::PageColumn	index lines
+jlreq::PageFormat	bounds characters_per_line column_gap columns line_minima lines_per_column parallel_area try_new with_gaps with_line_minima with_parallel_area
+jlreq::PageLabel	diagnostics line text
+jlreq::PageLabels	allow_adjacent_numbers font_size omit_page_numbers_on omit_running_heads_on running_head try_new with_bottom_center_numbers_on with_gap with_inset with_narrow_pair with_page_numbers with_positions with_running_heads
+jlreq::ParagraphStyle	alignment first_line_indent line_extent new style tab_stops widow with_alignment with_first_line_indent with_line_extent with_style with_tab_stops with_widow
+jlreq::ParallelNoteArea	by_spread characters_per_line edge font_size try_new with_clearance with_gaps writing_mode
+jlreq::PlacedIllustration	anchor bounds column id page placement reference
+jlreq::Point	try_new x x_26_6 y y_26_6
+jlreq::Rect	as_26_6 contains height union width x y
+jlreq::Region	block_extent block_extent_fixed lines offered offered_fixed
+jlreq::RegionPlan	count extent line_gap orphan try_new widow
+jlreq::RegionPlanBuilder	build count extents limits line_gap orphan widow
+jlreq::Resource	Constructs CoreOperations FontBytes Fonts Glyphs InputBytes Paragraphs Runs
+jlreq::ResourceLimits	DEFAULT max_constructs max_core_operations max_font_bytes max_fonts max_glyphs max_input_bytes max_paragraphs max_runs with_max_constructs with_max_core_operations with_max_font_bytes with_max_fonts with_max_glyphs with_max_input_bytes with_max_paragraphs with_max_runs
+jlreq::RubyKind	Group Jukugo Mono
+jlreq::RubyOptions	new with_runs with_scale
+jlreq::RubyRun	annotation base new
+jlreq::RubyScale	HALF THIRD block inline try_new
+jlreq::ScriptPosition	Subscript Superscript
+jlreq::SpanStyle	families features font_size font_style frame language plain role scale variations with_families with_family with_feature with_features with_font_size with_font_style with_frame with_language with_role with_scale with_variation with_variations
+jlreq::Spread	index left pages right
+jlreq::TabAlignment	Center Character End Start
+jlreq::TabStop	alignment position try_new
+jlreq::Table	repeat_every_header show_both_rules try_new with_caption with_gap with_header
+jlreq::TableFragment	anchor bounds column has_caption has_header id leading_rule next page previous reference rows trailing_rule
+jlreq::TextLayout	block_for_line blocks bounds caret_next_line caret_page caret_previous_line caret_rect diagnostics endnotes flow flow_breaking_before font fonts footnotes glyphs hit_test hit_test_on_page hit_test_xy illustrations line_index_at lines lines_in_source_order next_grapheme_boundary next_visual_caret options page_for_line pages parallel_notes prev_grapheme_boundary prev_visual_caret selection_rects selection_rects_filled selection_rects_filled_on_page selection_rects_on_page sentence_range_at sidenotes source spreads tables word_range_at writing_mode
+jlreq::TextLine	block_extent block_extent_fixed bounds glyphs index inline_extent inline_extent_fixed is_first_in_paragraph is_last_in_paragraph origin paragraph_index range trims writing_mode
+jlreq::TextRole	DecimalPoint DigitGroupSeparator Formula GroupedNumeral Plain QuantitySymbol SentenceMedial SentenceTerminator Text UnitSymbol WarichuBracket
+jlreq::Trim	amount amount_f32 jlreq range side
+jlreq::Widow	Allow MinimumClusters
+jlreq::WritingMode	HorizontalTb VerticalRl
+jlreq::replay::Bundle	document faces matches_fonts mismatched_faces options replay
+jlreq::replay::Face	byte_length digest face_index family matches style
+jlreq::replay::Shrunk	bundle is_exhausted kept rounds tried
+jlreq::trace::Categories	ALL BREAKS CORE FACES ITEMIZE NONE PARAGRAPHS PLACEMENT RUNS bits contains is_empty with without
+jlreq::trace::DocumentTrace	DEFAULT_MAX_EVENTS categories clear core_categories events is_truncated max_events new set_categories set_core_categories set_max_events take_events with_categories
+jlreq::trace::Event	category fact kind site
+jlreq::trace::Fact	BreaksCollected CellStepped Core FaceChosen FaceFallback LinePlaced ParagraphSegment ShapingRun TextItemized TextSegmented category kind
+jlreq::trace::RunDirection	LeftToRight Other RightToLeft TopToBottom
+jlreq::trace::Script	Emoji Japanese Latin Other Rtl
+jlreq::trace::Site	bytes paragraph
+jlreq::verify::Fault	AnnotationOverlapsAnotherLine AnnotationOverlapsItsBase BlockProgressionReverses CaretStandsOnNoLine CellEscapesItsLine CellEscapesTheMeasureSilently CoverageEndsEarly CoverageStartsLate HitTestMissesItsOwnCell LinesDoNotMeet LinesOverlap kind line
+jlreq::verify::Report	faults is_sound
+jlreq_core::Alignment	Center End Justify Start
+jlreq_core::Attachment	advance base_range block construct inline range size symbol transform writing_mode
+jlreq_core::BlockHeading	line_span move_from_even_page moves_from_even_page new start with_start
+jlreq_core::Break	allowed discretionary is_discretionary is_mandatory mandatory offset
+jlreq_core::Cluster	advance frame_override new range role size_override with_frame with_role with_size
+jlreq_core::ClusterPlacement	advance block frame inline origin range size transform writing_mode
+jlreq_core::ClusterRole	DecimalPoint DigitGroupSeparator Formula GroupedNumeral QuantitySymbol SentenceMedial SentenceTerminator Text UnitSymbol WarichuBracket
+jlreq_core::ComposeError	Invariant ResourceLimit code resource_limit
+jlreq_core::Composer	compose compose_page_sequence compose_pages compose_traced limits new search_transitions set_limits unplaced_paragraph unplaced_table with_limits
+jlreq_core::CompositionLimits	DEFAULT DEFAULT_MAX_BREAK_CANDIDATES DEFAULT_MAX_CLUSTERS DEFAULT_MAX_CONSTRUCTS DEFAULT_MAX_SEARCH_TRANSITIONS DEFAULT_MAX_TAB_STOPS charge_search_transitions max_break_candidates max_clusters max_constructs max_search_transitions max_tab_stops with_max_break_candidates with_max_clusters with_max_constructs with_max_search_transitions with_max_tab_stops
+jlreq_core::CompositionResource	BreakCandidates Clusters Constructs SearchTransitions TabStops
+jlreq_core::Construct	emphasis_dots formula furiwake jidori kind range reference_mark ruby script script_at tate_chu_yoko warichu
+jlreq_core::CoordinateTransform	Identity RotateClockwise TateChuYoko
+jlreq_core::Diagnostic	code jlreq range severity
+jlreq_core::DividableTable	new repeat_every_header show_both_rules with_caption with_gap with_header
+jlreq_core::Endnote	continuation_indent first_line_characters line_gap measure new requested_line_gap with_first_line_characters with_line_gap with_single_cell_indent
+jlreq_core::ExactExtent	from_extent from_units narrow saturating_mul_usize units
+jlreq_core::Extent	checked_sub clamped_add from_units half_rounded_up is_negative is_positive max min quarter_rounded_up saturating_sub signum units zero
+jlreq_core::Flow	diagnostics placed regions
+jlreq_core::FlowLine	block_extent new paragraph range starting_a_region starts_region
+jlreq_core::FootnoteLine	fits_column new
+jlreq_core::FootnotePlacement	Body Note position
+jlreq_core::Frame	FullEm HalfEm Proportional
+jlreq_core::HeadingStart	Auto Column Page Recto Verso name
+jlreq_core::IllustratedRow	Figure Text position
+jlreq_core::Illustration	new position size with_weight wrap_measure wrap_with
+jlreq_core::IllustrationPosition	AfterReference ColumnFoot NextColumn
+jlreq_core::IllustrationSide	InlineEnd InlineStart
+jlreq_core::InlineHeading	cut_in cut_in_spacing gap is_cut_in run_in uses_compact_foot with_compact_foot with_cut_in_spacing with_gap
+jlreq_core::InputError	code message range
+jlreq_core::InputErrorCode	BreakInsideConstruct BreakSplitsCluster ClusterCoversMultipleKeys ClusterOutOfRange ConstructOutOfRange ConstructSplitsCluster CrossingConstructs DuplicateBreak DuplicateTabStop EmptyConstruct FuriwakeEmptySubline FuriwakeSplitCount GroupRubyRunCount IncompleteRubyRuns InsufficientTabStops InvalidFuriwakeColumns InvalidFuriwakeLineGap InvalidIndent InvalidJidoriCells InvalidLineExtent InvalidRegionCount InvalidRegionExtent InvalidRegionGap InvalidRubyAnnotationRun InvalidRubyBaseRun InvalidSize InvalidTabStop InvalidUtf8Boundary MonoRubyRunShape NegativeAdvance OverlappingClusters RubyRunSplitsCluster RubyWithoutRuns TabStopOutsideLine UncoveredText as_str
+jlreq_core::InvariantId	ClusterSourceInvalid InlineReservationOverflow SearchOriginMissing as_str
+jlreq_core::LabelPosition	BottomCenter BottomOuter ForeEdge TopCenter TopOuter name
+jlreq_core::Layout	diagnostics lines
+jlreq_core::Line	attachments block_extent block_origin clusters inline_extent inline_origin range trims
+jlreq_core::Offset	advanced_by extent_to from_units retreated_by translated_by units zero
+jlreq_core::PageCursor	body_line closing_line heading new table
+jlreq_core::PageElement	Footnote Heading Illustration Line Table
+jlreq_core::PageElementKind	Footnote Heading Illustration Line Table
+jlreq_core::PageError	Composition InvalidFootnoteAnchor InvalidIllustrationAnchor InvalidTableAnchor LabelDoesNotFit NoPlacement TableDoesNotFit code
+jlreq_core::PageGrid	characters_per_line column_gap columns dimensions em footnote_measure line_extent line_gap line_origin lines_per_column new parallel_area parallel_position parallel_target place_elements place_footnotes place_illustrations place_labels place_labels_around place_parallel_notes place_vertical_parallel_notes_by_spread position sidenote_column size with_gaps with_parallel_area
+jlreq_core::PageLabelPositions	page_number running_head
+jlreq_core::PageLabels	allow_adjacent_numbers new with_gap with_inset with_narrow_pair with_positions without_page_number without_running_head
+jlreq_core::PageLayout	footnotes illustrations layout measures positions relative_illustrations sidenotes tables
+jlreq_core::PagePlan	new with_blank_lines with_block_illustration with_endnote with_footnote with_heading with_illustration with_inline_heading with_measure with_minima with_relative_illustration with_sidenote with_spanning_heading with_table
+jlreq_core::PagePoint	coordinates
+jlreq_core::PagePosition	column interlinear_before is_left line_depth origin page spread
+jlreq_core::Paragraph	alignment breaks builder constructs first_line_indent line_extent tab_stops text widow writing_mode
+jlreq_core::ParagraphBuilder	alignment automatic_breaks breaks build constructs first_line_indent tab_stops widow writing_mode
+jlreq_core::ParallelNoteArea	by_spread cell clearance edge line_extent line_gap new note_gap reservation uses_spread with_clearance with_gaps writing_mode
+jlreq_core::ParallelNoteEdge	Foot ForeEdge Head Right name
+jlreq_core::ParallelNoteLine	new
+jlreq_core::PlacedElement	index kind position
+jlreq_core::PlacementOrigin	Cluster Construct
+jlreq_core::Region	block_extent lines offered
+jlreq_core::RegionPlan	builder count extent extents limits line_gap orphan widow
+jlreq_core::RegionPlanBuilder	build count extents limits line_gap orphan widow
+jlreq_core::Ruby	annotation base kind new runs
+jlreq_core::RubyKind	Group Jukugo Mono
+jlreq_core::RubyRun	annotation base new
+jlreq_core::ScriptPosition	Subscript Superscript
+jlreq_core::Severity	Error Info Warning
+jlreq_core::ShapedText	clusters frame new size source
+jlreq_core::Size	block inline new square
+jlreq_core::SpanningHeading	columns first_column heading measure new requested_column with_first_column
+jlreq_core::Style	QUESTIONS adjustment_preference ambiguous_context answers book_2020 builder expansion_order group_ruby_distribution grouped_numeral_before_western grouped_numeral_qualification hanging_punctuation inseparable_kind iteration_mark_at_line_head japanese_latin_expansion_ceiling jis_reading_2020 jlreq_2020 jukugo_ruby_layout kinsoku_level line_end_full_stop_comma line_end_punctuation line_head_opening_bracket magazine_2020 newspaper_2020 reduction_table relaxation_mechanism remainder ruby_alignment ruby_overhang_indent ruby_overhang_kana sentence_medial_dividing_mark to_builder unlisted_code_point
+jlreq_core::StyleBuilder	adjustment_preference ambiguous_context answer build expansion_order group_ruby_distribution grouped_numeral_before_western grouped_numeral_qualification hanging_punctuation inseparable_kind iteration_mark_at_line_head japanese_latin_expansion_ceiling jukugo_ruby_layout kinsoku_level line_end_full_stop_comma line_end_punctuation line_head_opening_bracket reduction_table relaxation_mechanism remainder ruby_alignment ruby_overhang_indent ruby_overhang_kana sentence_medial_dividing_mark unlisted_code_point
+jlreq_core::StyleError	code message
+jlreq_core::TabAlignment	Center Character End Start
+jlreq_core::TabStop	alignment new position
+jlreq_core::TableFragment	depth has_caption has_header leading_rule position rows trailing_rule
+jlreq_core::Trim	amount cluster jlreq side
+jlreq_core::TrimSide	After Before
+jlreq_core::UnplacedElement	index
+jlreq_core::Widow	Allow MinimumClusters
+jlreq_core::WrappedIllustration	new with_clearance
+jlreq_core::WritingMode	HorizontalTb VerticalRl
+jlreq_core::axis::ExactExtent	from_extent from_units narrow saturating_mul_usize units
+jlreq_core::axis::Extent	checked_sub clamped_add from_units half_rounded_up is_negative is_positive max min quarter_rounded_up saturating_sub signum units zero
+jlreq_core::axis::Offset	advanced_by extent_to from_units retreated_by translated_by units zero
+jlreq_core::axis::PagePoint	coordinates
+jlreq_core::style::AdjustmentPreference	EvenTexture LeastAdjustment
+jlreq_core::style::AmbiguousContext	HighestClass LowestClass
+jlreq_core::style::ExpansionOrder	Implementation Jis
+jlreq_core::style::GroupRubyDistribution	Flush Jis
+jlreq_core::style::GroupedNumeralBeforeWestern	Breakable Unbreakable
+jlreq_core::style::GroupedNumeralQualification	ByRole ByWidth
+jlreq_core::style::HangingPunctuation	Hanging None
+jlreq_core::style::InseparableKind	MarkFamily Member
+jlreq_core::style::IterationMarkAtLineHead	Permitted Prohibited Replaced
+jlreq_core::style::JapaneseLatinExpansionCeiling	HalfEm Rigid ThirdEm
+jlreq_core::style::JukugoRubyLayout	Group Phonetic
+jlreq_core::style::KinsokuLevel	Loose Strict VeryLoose VeryStrict
+jlreq_core::style::LineEndFullStopComma	Jis Preferred
+jlreq_core::style::LineEndPunctuation	HalfEm Solid
+jlreq_core::style::LineHeadOpeningBracket	Pattern1 Pattern2 Pattern3
+jlreq_core::style::ReductionTable	Table3 Table4 Table5
+jlreq_core::style::RelaxationMechanism	Matrix Reclassify
+jlreq_core::style::Remainder	Leading Trailing
+jlreq_core::style::RubyAlignment	Katatsuki Nakatsuki
+jlreq_core::style::RubyOverhangIndent	Permitted Prohibited
+jlreq_core::style::RubyOverhangKana	Any Jis Kana None
+jlreq_core::style::SentenceMedialDividingMark	QuarterEm Solid
+jlreq_core::style::Style	QUESTIONS adjustment_preference ambiguous_context answers book_2020 builder expansion_order group_ruby_distribution grouped_numeral_before_western grouped_numeral_qualification hanging_punctuation inseparable_kind iteration_mark_at_line_head japanese_latin_expansion_ceiling jis_reading_2020 jlreq_2020 jukugo_ruby_layout kinsoku_level line_end_full_stop_comma line_end_punctuation line_head_opening_bracket magazine_2020 newspaper_2020 reduction_table relaxation_mechanism remainder ruby_alignment ruby_overhang_indent ruby_overhang_kana sentence_medial_dividing_mark to_builder unlisted_code_point
+jlreq_core::style::StyleBuilder	adjustment_preference ambiguous_context answer build expansion_order group_ruby_distribution grouped_numeral_before_western grouped_numeral_qualification hanging_punctuation inseparable_kind iteration_mark_at_line_head japanese_latin_expansion_ceiling jukugo_ruby_layout kinsoku_level line_end_full_stop_comma line_end_punctuation line_head_opening_bracket reduction_table relaxation_mechanism remainder ruby_alignment ruby_overhang_indent ruby_overhang_kana sentence_medial_dividing_mark unlisted_code_point
+jlreq_core::style::StyleError	code message
+jlreq_core::style::UnlistedCodePoint	ByFrame Ideographic
+jlreq_core::trace::Categories	ALL CLASSIFY DEFAULT EXPAND HANGING JIDORI KINSOKU NONE ORNAMENT PLACE PLACE_CLUSTERS PREPARE REDUCE RUBY SEARCH SEARCH_CANDIDATES SPACING STRUCTURE TABS TRIM WIDOW bits contains is_empty with without
+jlreq_core::trace::Event	category fact jlreq kind site
+jlreq_core::trace::Fact	BoundarySpace ClusterClassified ClusterPlaced Emphasis ExpansionResidual ExpansionSite ExpansionStage FrameTrimmed Furiwake Hanging Jidori LineChosen LineFinished LineFit ParagraphPrepared ReductionSite ReductionStage ReferenceMark RubyOverhang RubyPlanned Script SearchBoundStop SearchCandidate SearchCandidateRefused SearchRefused TabResolved TateChuYoko Warichu WidowPass category jlreq kind
+jlreq_core::trace::RuleAddress	cell section
+jlreq_core::trace::SearchCost	overrun rest
+jlreq_core::trace::Site	bytes clusters line
+jlreq_core::trace::Trace	DEFAULT_MAX_EVENTS categories clear events is_truncated max_events new set_categories set_max_events take_events with_categories
+jlreq_core::verify::Fault	AttachmentEscapesItsAnnotation AttachmentEscapesItsBase AttachmentEscapesItsLine AttachmentNamesNoConstruct BlockProgressionReverses ClusterAdvanceIsNegative ClusterEscapesItsLine ClusterOrientationUnexplained CoverageEndsEarly CoverageStartsLate DiagnosticEscapesTheSource ExtentIsNegative LineRangeIsInverted LinesDoNotMeet PlacementNamesNothing TrimIsNotStatedBySection312 TrimNamesNoClusterOnTheLine kind line
+jlreq_core::verify::FlowFault	PlacedDisagreesWithTheRegions RegionExtentDisagrees RegionIsEmpty RegionOfferDisagreesWithThePlan RegionOverflowsWithRoomToBreak RegionSpansAForcedBreak RegionsDoNotPartition
+jlreq_core::verify::FlowReport	faults is_sound
+jlreq_core::verify::Report	faults is_sound

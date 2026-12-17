@@ -56,6 +56,7 @@ use std::path::Path;
 use crate::shared::{self, Gate};
 
 mod answers;
+mod operations;
 mod source;
 
 /// The `api` gate, as the dispatcher sees it.
@@ -299,6 +300,7 @@ fn check_zero_one_zero_allowlist(
     for module in &modules {
         violations.extend(check_allowed_items(module, sources.module(&module.path)?));
     }
+    violations.extend(operations::check(root, sources, &modules)?);
     println!(
         "api: docs/public-api.toml freezes {items} item name(s) across {modules} public module(s).",
         items = modules
