@@ -3821,6 +3821,26 @@ mod tests {
     }
 
     #[test]
+    fn break_prohibition_needs_a_prohibited_break_under_pressure() {
+        let mut suite = bare_suite();
+        suite.rules = Some(BTreeSet::from(["3.1.10".to_owned()]));
+        let control = published_case("quick-start/two-lines");
+        let pair = published_case("C.2-note-5/same-inseparable-pair-refuses-break");
+        let source = format!("{control}\n{pair}");
+        let (_, cases) = examine_protocol_suite("two", &source);
+        let checked = super::obligations::assigned(cases, &mut Vec::new());
+        assert_eq!(checked.len(), 2);
+        assert!(
+            !suite.covered(&checked[..1]).contains("3.1.10"),
+            "ordinary ideographs cannot witness a prohibited break"
+        );
+        assert!(
+            suite.covered(&checked[1..]).contains("3.1.10"),
+            "the engine must reject the offered break inside a double dash"
+        );
+    }
+
+    #[test]
     fn a_duplicate_request_cannot_hide_the_missing_side_of_a_boundary() {
         let root = shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
