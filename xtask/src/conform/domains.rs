@@ -146,6 +146,7 @@ impl<'a> Binding<'a> {
     fn measures(
         &self,
         row: &'a str,
+        published: &BTreeMap<Json, &Case>,
         readings: &mut BTreeMap<(Json, &'a str), Reading<'a>>,
         problems: &mut Vec<String>,
     ) -> Option<()> {
@@ -153,7 +154,7 @@ impl<'a> Binding<'a> {
         let &[address, family, case, width, pointer, ref values @ ..] = data.as_slice() else {
             return None;
         };
-        let (field, value) = self.observe.split_once('=')?;
+        let (column, value) = self.observe.split_once('=')?;
         let input = self.case.supplied()?;
         let stated = input.get("line_extent")?.as_integer()?;
         let center = if input.get("writing_mode").and_then(Json::as_text) == Some("vertical-rl") {
@@ -164,7 +165,7 @@ impl<'a> Binding<'a> {
         if (address, Product::parse(family)?, case)
             != (self.rule, self.product, self.case.id.as_str())
             || width != stated.to_string()
-            || pointer.strip_prefix('/')? != field
+            || pointer.strip_prefix('/')? != column
             || values.len() != 6
             || *values.get(center)? != value
         {
@@ -181,6 +182,16 @@ impl<'a> Binding<'a> {
                     return None;
                 };
                 let key = (at_measure(input, mode, measure)?, path);
+                if let Some(known) = published.get(&key.0) {
+                    let (_, result) = known.expected()?;
+                    let answer = field(result, path.strip_prefix('/')?);
+                    if answer != Some(&reading) {
+                        problems.push(format!(
+                            "{address} disagrees with {} at {mode} width {measure}, {path} expected {answer:?}, got {reading:?} (just conform-exhaustive '{address}')",
+                            known.id
+                        ));
+                    }
+                }
                 let expected = readings.entry(key).or_insert_with(|| Reading {
                     rule: address,
                     value: reading.clone(),
@@ -251,6 +262,10 @@ impl Domains {
             return vec![format!("missing rule domain header in {FILE}")];
         }
         let mut problems = Vec::new();
+        let published = cases
+            .iter()
+            .filter_map(|case| Some((super::request_key(case.supplied()?.clone()), case)))
+            .collect::<BTreeMap<_, _>>();
         let mut readings = BTreeMap::new();
         let mut checks = self.measurements.lines().filter(|line| !is_skippable(line));
         if checks.next() != Some(COLUMNS) {
@@ -263,7 +278,9 @@ impl Domains {
                 continue;
             };
             if check
-                .and_then(|values| binding.measures(values, &mut readings, &mut problems))
+                .and_then(|values| {
+                    binding.measures(values, &published, &mut readings, &mut problems)
+                })
                 .is_none()
             {
                 problems.push(format!("missing or incorrect measurements for {row}"));
