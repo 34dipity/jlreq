@@ -6563,6 +6563,82 @@ mod tests {
     }
 
     #[test]
+    fn search_charges_include_forbidden_starts_and_tabbed_spans_on_both_passes() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/pipeline/composition.rs",
+                &[
+                    (
+                        "self.transitions,\n            amount,\n            self.limits.max_search_transitions()",
+                        "0,\n            amount,\n            self.limits.max_search_transitions()",
+                    ),
+                    (
+                        ".and_then(|span| span.checked_add(1))",
+                        ".and_then(|span| span.checked_add(0))",
+                    ),
+                    (
+                        ".get(start_ordinal..end_ordinal)\n            .is_some_and(|signs| signs.iter().any(|sign| *sign))",
+                        ".get(start_ordinal..end_ordinal)\n            .is_some_and(|signs| signs.iter().all(|sign| *sign))",
+                    ),
+                    ("if pass.prunes {", "if !pass.prunes {"),
+                    (
+                        "self.charge_transitions(1)?;\n        let start = *self.nodes.get(edge.start)",
+                        "self.charge_transitions(0)?;\n        let start = *self.nodes.get(edge.start)",
+                    ),
+                    (
+                        "self.prepared.regular = paragraph.constructs.is_empty()",
+                        "self.prepared.regular = true",
+                    ),
+                    (
+                        ".checked_add(pass.input.paragraph.constructs.len())",
+                        ".checked_add(1)",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/limits.rs",
+                &[("if next > limit {", "if next >= limit {")],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/SearchWork.lean",
+                &[
+                    (
+                        "if next > capacity then none",
+                        "if next ≥ capacity then none",
+                    ),
+                    ("if next > limit then none", "if next ≥ limit then none"),
+                    ("| none => [1]", "| none => []"),
+                    ("[distance + constructs]", "[distance]"),
+                    (
+                        "if tab then [distance + 1] else []",
+                        "if tab then [distance] else []",
+                    ),
+                    (
+                        "let tabs := if step.tab then state.active else state.tabs",
+                        "let tabs := state.tabs",
+                    ),
+                    (
+                        "let lengths := state.lengths + step.width * state.active",
+                        "let lengths := state.lengths + step.width",
+                    ),
+                    (
+                        "let extra := tabs * (finish + 1) - tabOrigins",
+                        "let extra := tabs * finish - tabOrigins",
+                    ),
+                    (
+                        "if step.forced then freshWork used",
+                        "if step.forced then freshWork 0",
+                    ),
+                    (
+                        "if retry then cost + cost else cost",
+                        "if retry then cost else cost",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn failed_tables_are_ordered_by_line_start_anchor_and_registration() {
         wire_rejects(&[
             (
