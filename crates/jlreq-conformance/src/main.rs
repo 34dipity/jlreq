@@ -83,6 +83,45 @@ mod tests {
         assert!(!cases.is_empty());
     }
 
+    fn fields(value: &serde_json::Value, path: &str, paths: &mut Vec<String>) {
+        paths.push(path.to_owned());
+        if let Some(members) = value.as_object() {
+            for (key, child) in members {
+                let key = key.replace('~', "~0").replace('/', "~1");
+                fields(child, &format!("{path}/{key}"), paths);
+            }
+        }
+        if let Some(items) = value.as_array() {
+            for (index, child) in items.iter().enumerate() {
+                fields(child, &format!("{path}/{index}"), paths);
+            }
+        }
+    }
+
+    #[test]
+    fn each_suite_field_rejects_a_wrong_json_type() {
+        let mut seen = std::collections::BTreeSet::new();
+        for line in BUILTIN_SUITE.lines() {
+            let mut case = parse_json(line).expect("suite JSON");
+            validate_envelope(&case, true).expect("valid case");
+            let id = case["id"].as_str().expect("case ID").to_owned();
+            let mut pointers = Vec::new();
+            fields(&case, "", &mut pointers);
+            for path in pointers {
+                let field = case.pointer_mut(&path).expect("original field");
+                assert!(!field.is_boolean(), "unexpected boolean at {id} {path}");
+                let saved = std::mem::replace(field, json!(false));
+                assert!(
+                    validate_envelope(&case, true).is_err(),
+                    "{id} {path} accepted false in place of {saved}, rerun just conform"
+                );
+                *case.pointer_mut(&path).expect("changed field") = saved;
+                assert!(seen.insert((id.clone(), path)), "duplicate field in {id}");
+            }
+        }
+        assert_eq!(seen.len(), 27_727);
+    }
+
     #[test]
     fn suite_rule_metadata_is_required_and_never_sent_on_the_wire() {
         let case: serde_json::Value = BUILTIN_SUITE
