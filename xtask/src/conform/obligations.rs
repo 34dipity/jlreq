@@ -61,6 +61,40 @@ struct Obligation<'a> {
     input: Json,
 }
 
+/// Section 3.1.6 withdraws a whole em at wrap.
+/// Under D.1, Table 4 keeps the half em even when the line overflows.
+fn boundary(input: &Json) -> Option<(&'static str, i64)> {
+    let measure = input.get("line_extent")?.as_integer()?;
+    match input.get("source")?.as_text()? {
+        "日？日" => {
+            let [_, mark, _] = input.get("clusters")?.as_array()? else {
+                return None;
+            };
+            if mark.get("role")?.as_text()? != "sentence-terminator" {
+                return None;
+            }
+            Some((
+                "3.1.6",
+                match measure {
+                    ..3000 => 2000,
+                    3000..4000 => 3000,
+                    _ => 4000,
+                },
+            ))
+        },
+        "亜。" => match input
+            .get("style")?
+            .get("adjustment.reduction_table")?
+            .as_text()?
+        {
+            "table-3" if measure < 2000 => Some(("D.1", 1500)),
+            "table-3" | "table-4" => Some(("D.1", 2000)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 impl<'a> Obligation<'a> {
     fn read(row: &'a str) -> Result<(&'a str, Self), String> {
         let (id, rest) = row.split_once('\t').ok_or("missing case ID")?;
@@ -77,13 +111,29 @@ impl<'a> Obligation<'a> {
         if !rules.split_whitespace().eq(case.rules()) {
             return Some(format!("expected rules {rules}, got {:?}", case.rules()));
         }
-        difference_between(Some(&self.input), case.supplied(), &[], "request").map(|at| {
-            format!(
+        if let Some(at) = difference_between(Some(&self.input), case.supplied(), &[], "request") {
+            return Some(format!(
                 "rule {rules} differs at {at}: expected {:?}, got {:?}",
                 self.input,
                 case.supplied()
-            )
-        })
+            ));
+        }
+        if let Some((address, width)) = boundary(&self.input) {
+            let actual = case.expected().and_then(|(_, answer)| {
+                answer
+                    .get("lines")?
+                    .as_array()?
+                    .first()?
+                    .get("inline_extent")?
+                    .as_integer()
+            });
+            if actual != Some(width) {
+                return Some(format!(
+                    "{address} outcome: expected first extent {width}, got {actual:?} (just conform)"
+                ));
+            }
+        }
+        None
     }
 }
 
