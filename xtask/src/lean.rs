@@ -6916,6 +6916,126 @@ mod tests {
         ]);
     }
 
+    const LINE_PRICE_CHANGES: &[(&str, &[(&str, &str)])] = &[
+        (
+            "crates/jlreq-core/src/pipeline/cost.rs",
+            &[
+                ("HALF_UP_FACTOR: u64 = 2;", "HALF_UP_FACTOR: u64 = 1;"),
+                (
+                    "SHORTFALL_CAP_EMS: u64 = 1_000;",
+                    "SHORTFALL_CAP_EMS: u64 = 999;",
+                ),
+                (
+                    "NON_LAST_WEIGHT_EVEN_TEXTURE: u64 = 200;",
+                    "NON_LAST_WEIGHT_EVEN_TEXTURE: u64 = 100;",
+                ),
+                ("LAST_LINE_WEIGHT: u64 = 1;", "LAST_LINE_WEIGHT: u64 = 100;"),
+                (
+                    "multiply_up_to(shortfall, shortfall, COST_CEILING)",
+                    "shortfall",
+                ),
+                (
+                    "parts_per_em * HALF_UP_FACTOR, COST_CEILING),\n        em,",
+                    "parts_per_em * HALF_UP_FACTOR, COST_CEILING),\n        0,",
+                ),
+                (
+                    "FORMULA_BEFORE_OPERATOR_CHARGE: u64 = 5_184_000_000;",
+                    "FORMULA_BEFORE_OPERATOR_CHARGE: u64 = 10_368_000_000;",
+                ),
+            ],
+        ),
+        (
+            "crates/jlreq-core/src/arith.rs",
+            &[
+                (
+                    "first.saturating_mul(second).min(ceiling)",
+                    "first.wrapping_mul(second).min(ceiling)",
+                ),
+                (
+                    "Err(_) if amount == 0 => 0",
+                    "Err(_) if amount == 0 => ceiling",
+                ),
+                (
+                    "const PER_EM: u16 = 720_u16;",
+                    "const PER_EM: u16 = 360_u16;",
+                ),
+            ],
+        ),
+        (
+            "crates/jlreq-core/src/pipeline/composition.rs",
+            &[
+                (
+                    "clamped_wide_difference(measurement.available, measurement.reduced_width)",
+                    "clamped_wide_difference(measurement.available, measurement.natural_width)",
+                ),
+                (
+                    "component_sum(discretionary, warichu)",
+                    "component_sum(discretionary, 0)",
+                ),
+                (
+                    "component_sum(formula, widow)",
+                    "component_sum(formula, formula)",
+                ),
+                ("rest: component_sum(badness, charges)", "rest: charges"),
+            ],
+        ),
+        (
+            "proofs/lean/Jlreq/Wire/EdgeCosts.lean",
+            &[
+                (
+                    "min (a * b) 18446744073709551615",
+                    "min (a + b) 18446744073709551615",
+                ),
+                (
+                    "if rate = 0 then 0 else lineCeiling",
+                    "if rate = 0 then lineCeiling else 0",
+                ),
+                (
+                    "min (available - width).toNat (1000 * em)",
+                    "min (available - width).toNat (100 * em)",
+                ),
+                (
+                    "lineProduct .rust miss (720 * 2)",
+                    "lineProduct .rust miss 720",
+                ),
+                (
+                    "if last then 1 else if even then 200 else 100",
+                    "if last then 1 else if even then 100 else 200",
+                ),
+                (
+                    "lineProduct .rust square weight",
+                    "lineProduct .rust square 1",
+                ),
+                ("(width - available).toNat", "(available - width).toNat"),
+                (
+                    "lineSum .rust formula widow",
+                    "lineSum .rust formula formula",
+                ),
+                (
+                    "min (bad + disc + war + formula + widow) lineCeiling",
+                    "min (bad + disc + war + formula) lineCeiling",
+                ),
+                (
+                    "lineSum .racket (lineSum .racket bad charged) widow",
+                    "lineSum .racket bad charged",
+                ),
+                (
+                    "componentParts reader available width em",
+                    "componentParts reader available none em",
+                ),
+                (
+                    "feeTotal reader bad disc war formula widow",
+                    "feeTotal reader bad disc war formula 0",
+                ),
+            ],
+        ),
+    ];
+
+    #[test]
+    fn line_prices_keep_rounding_saturation_and_the_charge_at_each_boundary() {
+        wire_rejects(LINE_PRICE_CHANGES);
+    }
+
     #[test]
     fn failed_tables_are_ordered_by_line_start_anchor_and_registration() {
         wire_rejects(&[
