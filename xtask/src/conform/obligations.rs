@@ -12,15 +12,15 @@ const ASSIGNMENTS: &str = include_str!("../../../docs/design/rule-cases.tsv");
 
 /// The common fixture gives each Unicode scalar one full-em cluster at 1,000 units.
 /// Any deviation, including the absence of an optional break or role, matters.
-fn request(row: &str) -> Option<Json> {
-    let Json::Object(mut fields) = Json::parse(row).ok()? else {
-        return None;
+fn request(row: &str) -> Result<Json, String> {
+    let Json::Object(mut fields) = Json::parse(row).map_err(|error| error.message())? else {
+        return Err("request conditions must be an object".into());
     };
     let source = fields
         .iter()
-        .find(|(key, _)| key == "source")?
-        .1
-        .as_text()?;
+        .find(|(key, _)| key == "source")
+        .and_then(|(_, value)| value.as_text())
+        .ok_or("missing source text")?;
     if !fields.iter().any(|(key, _)| key == "clusters") {
         let offsets = source
             .char_indices()
@@ -28,7 +28,9 @@ fn request(row: &str) -> Option<Json> {
             .chain([source.len()]);
         let mut entries = Vec::new();
         for (start, end) in offsets.clone().zip(offsets.skip(1)) {
-            let range = [i64::try_from(start).ok()?, i64::try_from(end).ok()?];
+            let offset =
+                |at| i64::try_from(at).map_err(|error| format!("byte offset {at}: {error}"));
+            let range = [offset(start)?, offset(end)?];
             entries.push(Json::Object(vec![
                 (
                     "range".into(),
@@ -45,51 +47,68 @@ fn request(row: &str) -> Option<Json> {
         ("style", r#""jlreq-2020""#),
     ] {
         if !fields.iter().any(|(name, _)| name == key) {
-            fields.push((key.into(), Json::parse(value).ok()?));
+            fields.push((
+                key.into(),
+                Json::parse(value).map_err(|error| error.message())?,
+            ));
         }
     }
-    Some(Json::Object(fields))
+    Ok(Json::Object(fields))
+}
+
+struct Obligation<'a> {
+    rules: &'a str,
+    input: Json,
+}
+
+impl<'a> Obligation<'a> {
+    fn read(row: &'a str) -> Result<(&'a str, Self), String> {
+        let (id, rest) = row.split_once('\t').ok_or("missing case ID")?;
+        let (rules, conditions) = rest.split_once('\t').ok_or("missing request conditions")?;
+        if rules.is_empty() || id.is_empty() {
+            return Err("missing rules or case ID".into());
+        }
+        let input = request(conditions)?;
+        Ok((id, Self { rules, input }))
+    }
+
+    fn mismatch(&self, case: &Case) -> Option<String> {
+        let rules = self.rules;
+        if !rules.split_whitespace().eq(case.rules()) {
+            return Some(format!("expected rules {rules}, got {:?}", case.rules()));
+        }
+        difference_between(Some(&self.input), case.supplied(), &[], "request").map(|at| {
+            format!(
+                "rule {rules} differs at {at}: expected {:?}, got {:?}",
+                self.input,
+                case.supplied()
+            )
+        })
+    }
 }
 
 pub(super) fn assigned(read: Vec<Case>, violations: &mut Vec<String>) -> Vec<Case> {
     let mut cases = Vec::new();
     let mut required = BTreeMap::new();
-    for row in ASSIGNMENTS.lines() {
-        if row.starts_with('#') {
-            continue;
-        }
-        if let Some((id, rest)) = row.split_once('\t')
-            && let Some((rules, conditions)) = rest.split_once('\t')
-            && !rules.is_empty()
-            && let Some(input) = request(conditions)
-            && required.insert(id, (rules, input)).is_none()
-        {
-            continue;
-        }
-        violations.push(format!("invalid or duplicate rule assignment: {row}"));
-    }
-    for case in read {
-        match required.remove(case.id.as_str()) {
-            Some((rules, input)) if rules.split_whitespace().eq(case.rules()) => {
-                if let Some(at) = difference_between(Some(&input), case.supplied(), &[], "request")
-                {
-                    violations.push(format!(
-                        "{}: {} rule {rules} differs at {at}: expected {input:?}, got {:?}",
-                        case.file,
-                        case.id,
-                        case.supplied()
-                    ));
-                } else {
-                    cases.push(case);
+    for row in ASSIGNMENTS.lines().filter(|line| !line.starts_with('#')) {
+        match Obligation::read(row) {
+            Ok((id, obligation)) => {
+                if required.insert(id, obligation).is_some() {
+                    violations.push(format!("duplicate rule assignment: {id}"));
                 }
             },
-            expected => violations.push(format!(
-                "{}: {} expected rules {:?}, got {:?}",
-                case.file,
-                case.id,
-                expected.map(|(rules, _)| rules),
-                case.rules()
-            )),
+            Err(error) => violations.push(format!("invalid rule assignment: {error}: {row}")),
+        }
+    }
+    for case in read {
+        let Some(obligation) = required.remove(case.id.as_str()) else {
+            violations.push(format!("{}: unexpected rule case {}", case.file, case.id));
+            continue;
+        };
+        if let Some(problem) = obligation.mismatch(&case) {
+            violations.push(format!("{}: {} {problem}", case.file, case.id));
+        } else {
+            cases.push(case);
         }
     }
     violations.extend(required.keys().map(|id| format!("missing rule case {id}")));
