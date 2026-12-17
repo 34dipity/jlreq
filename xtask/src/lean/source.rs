@@ -361,6 +361,7 @@ pub(super) fn masked(source: &str, ranges: &[&[Range<usize>]]) -> String {
     mask_spans(source, ranges.iter().flat_map(|kind| kind.iter()))
 }
 
+/// The first span ending after the current byte also starts no later than any remaining span.
 fn mask_spans<'a>(source: &str, ranges: impl Iterator<Item = &'a Range<usize>>) -> String {
     let mut spans: Vec<_> = ranges.collect();
     spans.sort_unstable_by_key(|span| span.start);
@@ -371,8 +372,7 @@ fn mask_spans<'a>(source: &str, ranges: impl Iterator<Item = &'a Range<usize>>) 
         while current.is_some_and(|span| span.end <= at) {
             current = pending.next();
         }
-        let hidden = character != '\n' && current.is_some_and(|span| span.contains(&at));
-        if hidden {
+        if character != '\n' && current.is_some_and(|span| span.start <= at) {
             text.extend(std::iter::repeat_n(' ', character.len_utf8()));
         } else {
             text.push(character);
@@ -776,6 +776,30 @@ mod tests {
         );
         assert_eq!(observed, "  b\n   c   \nz");
         assert_eq!(reads.get(), ranges.len());
+    }
+
+    #[test]
+    fn overlapping_masks_match_the_union_of_the_two_byte_ranges() {
+        let source = "λ\nあb";
+        let ranges: Vec<_> = (0..=8)
+            .flat_map(|first| (0..=8).map(move |end| first..end))
+            .collect();
+        for a in &ranges {
+            for b in &ranges {
+                let mut expected = source.as_bytes().to_vec();
+                for (at, bytes) in [(0, 0..2), (3, 3..6), (6, 6..7)] {
+                    if a.contains(&at) || b.contains(&at) {
+                        expected
+                            .get_mut(bytes)
+                            .expect("fixture character")
+                            .fill(b' ');
+                    }
+                }
+                let actual =
+                    super::masked(source, &[std::slice::from_ref(a), std::slice::from_ref(b)]);
+                assert_eq!(actual.as_bytes(), expected, "{a:?}, {b:?}");
+            }
+        }
     }
 
     #[test]
