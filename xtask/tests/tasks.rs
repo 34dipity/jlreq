@@ -466,6 +466,10 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ("deny", "cargo run --quiet -p xtask -- deny"),
     ("conform", "cargo run --quiet -p xtask -- conform --check"),
     (
+        "conform-alignment",
+        "cargo nextest run --release --no-tests=fail -p jlreq-core --test paragraph_alignment -- --ignored --exact all_indented_lines",
+    ),
+    (
         "conform-ruby",
         "cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::checked_ruby_routes_agree_and_propagate_errors",
     ),
