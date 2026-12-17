@@ -74,8 +74,126 @@ pub(super) fn check(root: &Path) -> io::Result<Vec<String>> {
         errors.push(format!("missing inventory {}", RULES.output));
         return Ok(errors);
     };
-    errors.extend(inventory_errors(&[html], &index, &statements));
+    errors.extend(inventory_errors(
+        std::slice::from_ref(&html),
+        &index,
+        &statements,
+    ));
+    errors.extend(check_roles(&html, &index, &roles));
     Ok(errors)
+}
+
+fn check_roles(html: &str, index: &str, roles: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let lines: Vec<_> = html.lines().collect();
+    for (line, reading) in rows(index).skip(1).zip(rows(roles).skip(1)) {
+        let record: Vec<_> = line.split('\t').collect();
+        let fields: Vec<_> = reading.split('\t').collect();
+        let (&[address, kind, anchor, first, last, _, japanese, _], &[.., en, ja]) =
+            (record.as_slice(), fields.as_slice())
+        else {
+            errors.push(format!("invalid role record {reading}"));
+            continue;
+        };
+        let valid = match kind {
+            "paragraph" => {
+                paragraph(&lines, first, last).is_some_and(|[a, b]| spans(en, a) && spans(ja, b))
+            },
+            "english" => (en, ja) == ("reference", "-"),
+            "japanese" => (en, ja) == ("-", "caption"),
+            "note" | "item" | "example" => en == kind && ja == kind,
+            "table" => {
+                let tag = match address {
+                    "3.1.9" => "alternative",
+                    _ if address.starts_with("A.") => "class-map",
+                    _ => "example",
+                };
+                en == tag && ja == tag
+            },
+            "figure" => {
+                matches!(en, "illustration" | "comparison" | "counterexample")
+                    && ja == if japanese == "-" { "-" } else { en }
+            },
+            _ => false,
+        };
+        if !valid {
+            errors.push(format!(
+                "incomplete roles for {address} {kind} {anchor} {first}-{last}: {en} / {ja}"
+            ));
+        }
+    }
+    errors
+}
+
+fn paragraph(lines: &[&str], first: &str, last: &str) -> Option<[usize; 2]> {
+    let (Ok(start), Ok(end)) = (first.parse::<usize>(), last.parse::<usize>()) else {
+        return None;
+    };
+    let fragment = lines.get(start.checked_sub(1)?..end)?.join(" ");
+    let mut parts = fragment.split("</p>");
+    let (_, english) = parts.next()?.split_once("<p ")?;
+    Some([length(&format!("<p {english}")), length(parts.next()?)])
+}
+
+fn length(markup: &str) -> usize {
+    let mut tag = false;
+    markup
+        .chars()
+        .filter(|&c| match c {
+            '<' => {
+                tag = true;
+                false
+            },
+            '>' => {
+                tag = false;
+                false
+            },
+            _ => !tag,
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .count()
+}
+
+fn spans(reading: &str, total: usize) -> bool {
+    let mut start = 0;
+    for entry in reading.split(' ') {
+        let Some((role, offset)) = entry.split_once('@') else {
+            return false;
+        };
+        if !matches!(
+            role,
+            "context"
+                | "outcome"
+                | "alternative"
+                | "condition"
+                | "example"
+                | "exception"
+                | "preference"
+                | "definition"
+                | "reason"
+                | "reference"
+                | "list"
+                | "formula"
+                | "unspecified"
+                | "history"
+                | "instruction"
+                | "notation"
+        ) {
+            return false;
+        }
+        let Ok(end) = offset.parse::<usize>() else {
+            return false;
+        };
+        if end <= start || end > total || end.to_string() != offset {
+            return false;
+        }
+        start = end;
+    }
+    start == total
 }
 
 fn inventory_errors(snapshot: &[String], index: &str, rules: &str) -> Vec<String> {
