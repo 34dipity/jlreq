@@ -4,7 +4,7 @@
 
 //! Cross each observable rule's line measure with both writing modes.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, io};
 
 use serde_json::Value;
 
@@ -26,43 +26,49 @@ fn rows() -> impl Iterator<Item = &'static str> {
         .skip(1)
 }
 
-fn required() -> BTreeMap<Key, Reading> {
+fn required() -> io::Result<BTreeMap<Key, Reading>> {
     let mut keys = BTreeMap::new();
     for row in rows() {
         let fields = row.split('\t').collect::<Vec<_>>();
-        let &[rule, _, case, measure, field, a, b, c, d, e, f] = fields.as_slice() else {
-            panic!("invalid measurements: {row}");
+        let &[rule, _, case, stated, default_field, ref values @ ..] = fields.as_slice() else {
+            return Err(io::Error::other(format!("invalid measurements: {row}")));
         };
-        let width: i64 = measure.parse().expect("reference measure");
-        let low = width.checked_sub(1).expect("lower measure");
-        let high = width.checked_add(1).expect("upper measure");
-        for (mode, triple) in [("horizontal-tb", [a, b, c]), ("vertical-rl", [d, e, f])] {
-            for (measure, text) in [low, width, high].into_iter().zip(triple) {
+        let width: i64 = stated.parse().map_err(io::Error::other)?;
+        let low = width
+            .checked_sub(1)
+            .ok_or_else(|| io::Error::other("lower measure"))?;
+        let high = width
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("upper measure"))?;
+        let readings: &[&str; 6] = values.try_into().map_err(io::Error::other)?;
+        let (horizontal, vertical) = readings.split_at(3);
+        for (mode, triple) in [("horizontal-tb", horizontal), ("vertical-rl", vertical)] {
+            for (measure, &term) in [low, width, high].into_iter().zip(triple) {
                 let key = (rule, mode, measure);
-                let (field, text) = text.split_once('=').unwrap_or((field, text));
-                let value = parse_json(text).expect("expected observation");
-                assert!(
-                    keys.insert(key, Reading { case, field, value }).is_none(),
-                    "duplicate {key:?}"
-                );
+                let (field, text) = term.split_once('=').unwrap_or((default_field, term));
+                let value = parse_json(text)?;
+                if keys.insert(key, Reading { case, field, value }).is_some() {
+                    return Err(io::Error::other(format!("duplicate {key:?}")));
+                }
             }
         }
     }
-    keys
+    Ok(keys)
 }
 
-fn answer(request: &Value) -> Value {
+fn answer(request: &Value) -> io::Result<Value> {
     match super::parse_request(request) {
         Ok((paragraph, style)) => {
-            let layout = jlreq_core::compose(&paragraph, &style).expect("composition");
-            assert!(
-                jlreq_core::verify::inspect(&layout, &paragraph).is_sound(),
-                "{request}"
-            );
-            super::layout_json(&layout)
+            let layout = jlreq_core::compose(&paragraph, &style).map_err(io::Error::other)?;
+            if !jlreq_core::verify::inspect(&layout, &paragraph).is_sound() {
+                return Err(io::Error::other(format!("unsound layout for {request}")));
+            }
+            Ok(super::layout_json(&layout))
         },
-        Err(super::Unanswered::Refused { code, range }) => super::refusal_json(code, &range),
-        Err(super::Unanswered::Invalid(error)) => panic!("invalid request {request}: {error}"),
+        Err(super::Unanswered::Refused { code, range }) => Ok(super::refusal_json(code, &range)),
+        Err(super::Unanswered::Invalid(error)) => Err(io::Error::other(format!(
+            "invalid request {request}: {error}"
+        ))),
     }
 }
 
@@ -71,47 +77,60 @@ fn compare(
     key: Key,
     id: &str,
     actual: &Value,
-) -> Option<String> {
-    let reading = pending.remove(&key).expect("a distinct scheduled input");
-    assert_eq!(reading.case, id);
+) -> io::Result<()> {
+    let reading = pending
+        .remove(&key)
+        .ok_or_else(|| io::Error::other(format!("duplicate or unexpected input {key:?}")))?;
+    if reading.case != id {
+        return Err(io::Error::other(format!(
+            "expected {}, got {id}",
+            reading.case
+        )));
+    }
     let (rule, mode, width) = key;
     let observed = actual.pointer(reading.field);
-    (observed != Some(&reading.value)).then(|| format!(
-        "rule {rule}, {id} {mode} width {width}, {} expected {}, got {observed:?}, rerun just conform-exhaustive '{rule}'",
-        reading.field, reading.value
-    ))
+    if observed != Some(&reading.value) {
+        return Err(io::Error::other(format!(
+            "rule {rule}, {id} {mode} width {width}, {} expected {}, got {observed:?}, rerun just conform-exhaustive '{rule}'",
+            reading.field, reading.value
+        )));
+    }
+    Ok(())
 }
 
 #[test]
-fn both_modes_and_adjacent_measures_have_exactly_one_answer_per_rule() {
-    let mut pending = required();
-    assert_eq!(pending.len(), 606);
-    let mut faults = Vec::new();
-    for (id, mut request, _) in cases().expect("published cases") {
-        let width = request["line_extent"].as_i64().expect("measure");
+fn both_modes_and_adjacent_measures_have_exactly_one_answer_per_rule()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut pending = required()?;
+    super::check!(
+        pending.len() == 606,
+        "expected 606 measurements, got {}",
+        pending.len()
+    );
+    for (id, mut request, _) in cases()? {
+        let width = request["line_extent"].as_i64().ok_or("measure")?;
         for row in rows() {
             let mut columns = row.split('\t');
-            let rule = columns.next().expect("rule");
+            let rule = columns.next().ok_or("rule")?;
             if columns.nth(1) != Some(&id) {
                 continue;
             }
             for mode in ["horizontal-tb", "vertical-rl"] {
                 for offset in -1..=1 {
-                    let measure = width.checked_add(offset).expect("adjacent width");
+                    let measure = width.checked_add(offset).ok_or("adjacent width")?;
                     request["writing_mode"] = Value::from(mode);
                     request["line_extent"] = Value::from(measure);
-                    let actual = answer(&request);
-                    let key = (rule, mode, measure);
-                    faults.extend(compare(&mut pending, key, &id, &actual));
+                    let actual = answer(&request)?;
+                    compare(&mut pending, (rule, mode, measure), &id, &actual)?;
                 }
             }
         }
     }
-    assert!(faults.is_empty(), "{}", faults.join("\n"));
-    assert!(
+    super::check!(
         pending.is_empty(),
         "{} missing observations, first {:?}",
         pending.len(),
         pending.first_key_value()
     );
+    Ok(())
 }
