@@ -96,10 +96,16 @@ lint: && strict-clippy
 strict-clippy *arguments:
     cargo run --quiet -p xtask -- strict-clippy {{ arguments }}
 
+# The nested Nextest process builds xtask with a different dependency set on Arm.
+# Finish compilation before the fixture starts its ten-second readiness timer.
+[private]
+_nextest-leak-fixture:
+    cargo test --locked -p xtask --test nextest_leaks --no-run
+
 # Run the workspace suite. Nextest runs ordinary harnessed tests process-per-test. Cargo
 # separately runs the harness-free synthetic transport executable and doctests, neither of
 # which nextest currently executes.
-test:
+test: _nextest-leak-fixture
     cargo nextest run --workspace --all-features
     cargo nextest run -p jlreq-core --lib -- --ignored --exact pipeline::tests::ten_thousand_cluster_standard_paragraph_stays_below_the_search_budget
     cargo nextest run --release -p jlreq-core --lib -- --ignored --exact pipeline::tests::zero_width_pathological_paragraph_stops_at_the_default_search_budget
@@ -127,7 +133,7 @@ verify:
         -p jlreq --test geometry --test construct_geometry --test construct_matrix --test behavior_lock
 
 # Run the complete test suite with the non-fail-fast CI profile.
-test-ci:
+test-ci: _nextest-leak-fixture
     cargo nextest run --profile ci --workspace --all-features
     cargo nextest run -p jlreq-core --lib -- --ignored --exact pipeline::tests::ten_thousand_cluster_standard_paragraph_stays_below_the_search_budget
     cargo nextest run --release -p jlreq-core --lib -- --ignored --exact pipeline::tests::zero_width_pathological_paragraph_stops_at_the_default_search_budget
