@@ -6759,6 +6759,64 @@ mod tests {
     }
 
     #[test]
+    fn regular_search_preserves_the_first_strictly_worse_inspection_and_its_lower_bound() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/pipeline/search.rs",
+                &[
+                    ("last) = end.checked_sub(1)", "last) = end.checked_sub(0)"),
+                    (
+                        "range_sum(&prepared.minimum_prefix, start, last)",
+                        "range_sum(&prepared.minimum_prefix, start, end)",
+                    ),
+                    (
+                        "let start = prefix.get(start).copied().unwrap_or(0);",
+                        "let start = prefix.get(0).copied().unwrap_or(0);",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/composition.rs",
+                &[
+                    ("i64::from(cluster_own_advance(paragraph, ordinal))", "0"),
+                    (
+                        "clamped_wide_sum(previous_minimum, minimum)",
+                        "clamped_wide_sum(0, minimum)",
+                    ),
+                    (
+                        "fast_minimum_width(&self.prepared, start_ordinal, end_ordinal)",
+                        "fast_minimum_width(&self.prepared, 0, end_ordinal)",
+                    ),
+                    (
+                        "mandatory_partition_start = end;",
+                        "mandatory_partition_start = 0;",
+                    ),
+                    ("start.cost == UNREACHED", "start.cost != UNREACHED"),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/SearchPruning.lean",
+                &[
+                    (
+                        "if Search.stop low available next.1 then",
+                        "if Search.stop low available next.2.1 then",
+                    ),
+                    ("(some next,1)", "(some next,0)"),
+                    ("| none :: rest => 1 +", "| none :: rest => 0 +"),
+                    (
+                        "min (low - available) lineCeiling",
+                        "min (available - low) lineCeiling",
+                    ),
+                    (
+                        "prefixAt (endPos - 1) - prefixAt startPos",
+                        "prefixAt endPos - prefixAt startPos",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn failed_tables_are_ordered_by_line_start_anchor_and_registration() {
         wire_rejects(&[
             (
