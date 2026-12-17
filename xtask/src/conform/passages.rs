@@ -70,21 +70,26 @@ pub(super) fn check(root: &Path) -> io::Result<Vec<String>> {
         errors.push(format!("{HTML} changed since the review of {ROLES}"));
         return Ok(errors);
     }
-    let Some(rules) = read_if_present(&root.join(RULES.output))? else {
+    let Some(statements) = read_if_present(&root.join(RULES.output))? else {
         errors.push(format!("missing inventory {}", RULES.output));
         return Ok(errors);
     };
-    for (inventory, actual) in [(PASSAGES, &index), (RULES, &rules)] {
-        match (inventory.read)(std::slice::from_ref(&html)) {
-            Ok(expected) if rows(actual).eq(rows(&expected)) => {},
-            Ok(_) => errors.push(format!("{} differs from {HTML}", inventory.output)),
-            Err(error) => errors.push(format!(
-                "cannot read {} from {HTML}: {error}",
-                inventory.output
-            )),
-        }
-    }
+    errors.extend(inventory_errors(&[html], &index, &statements));
     Ok(errors)
+}
+
+fn inventory_errors(snapshot: &[String], index: &str, rules: &str) -> Vec<String> {
+    [(PASSAGES, index), (RULES, rules)]
+        .into_iter()
+        .filter_map(|(inventory, actual)| {
+            let path = inventory.output;
+            match (inventory.read)(snapshot) {
+                Ok(expected) if rows(actual).eq(rows(&expected)) => None,
+                Ok(_) => Some(format!("{path} differs from {HTML}")),
+                Err(error) => Some(format!("cannot read {path} from {HTML}: {error}")),
+            }
+        })
+        .collect()
 }
 
 #[derive(Default)]
@@ -184,7 +189,7 @@ mod tests {
     #[test]
     fn unchanged_anchors_do_not_hide_an_edit_to_the_source_or_an_inventory() {
         let root = crate::shared::workspace_root().expect("workspace");
-        let (index, roles) = readings();
+        let (index, readings) = readings();
         let source = "spec/snapshot/index.html";
         let html = fs::read_to_string(root.join(source)).expect("snapshot");
         let inventory = crate::inventory::RULES.output;
@@ -194,7 +199,7 @@ mod tests {
             &[
                 (source, &html),
                 (PASSAGES.output, &index),
-                (ROLES, &roles),
+                (ROLES, &readings),
                 (inventory, &rules),
             ],
         )
@@ -225,10 +230,10 @@ mod tests {
             let changed = input.replacen(original, edited, 1);
             assert_ne!(*input, changed);
             let file = scratch.path().join(path);
-            fs::write(&file, changed).expect("edit");
+            crate::write::file(&file, changed.as_bytes()).expect("edit");
             let errors = inspect();
             assert!(!errors.is_empty(), "accepted {edited} in {path}");
-            fs::write(file, input).expect("restore");
+            crate::write::file(&file, input.as_bytes()).expect("restore");
         }
     }
 
