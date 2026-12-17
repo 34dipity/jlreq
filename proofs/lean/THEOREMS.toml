@@ -9021,6 +9021,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.line_search_attained"
+module = "Jlreq.Wire.LineSearch"
+statement = "(reader : SavedReader) (price : EdgePrice) (stop : Nat) (forced permitted : Nat → Bool) (entry : LineEntry) (selected : entry ∈ lineTable reader price stop forced permitted) : ∃ full, Arrangement price (lineKeys stop forced permitted) (lineBarriers stop forced permitted) entry.1 full ∧ (min full.1 lineCeiling, min full.2.1 lineCeiling, full.2.2) = entry.2"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (price : Jlreq.Wire.EdgePrice) (stop : Nat) (forced permitted : Nat → Bool) (entry : Jlreq.Wire.LineEntry) (selected : @Membership.mem.{0, 0} Jlreq.Wire.LineEntry (List.{0} Jlreq.Wire.LineEntry) (@List.instMembership.{0} Jlreq.Wire.LineEntry) (Jlreq.Wire.lineTable reader price stop forced permitted) entry), @Exists.{1} Jlreq.Wire.LineRank fun (full : Jlreq.Wire.LineRank) => And (Jlreq.Wire.Arrangement price (Jlreq.Wire.lineKeys stop forced permitted) (Jlreq.Wire.lineBarriers stop forced permitted) (@Prod.fst.{0, 0} Nat Jlreq.Wire.LineRank entry) full) (@Eq.{1} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@Min.min.{0} Nat instMinNat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) full) Jlreq.Wire.lineCeiling) (@Prod.mk.{0, 0} Nat Nat (@Min.min.{0} Nat instMinNat (@Prod.fst.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) full)) Jlreq.Wire.lineCeiling) (@Prod.snd.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) full)))) (@Prod.snd.{0, 0} Nat Jlreq.Wire.LineRank entry))"
+model = "Jlreq.Wire.lineTable"
+spec = "docs/decisions/line-break-cost.md"
+witness = "Jlreq.Wire.line_search_attained_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Wire.line_search_minimum"
 module = "Jlreq.Wire.LineSearch"
 statement = "(reader : SavedReader) (price : EdgePrice) (stop : Nat) (forced permitted : Nat → Bool) (rank other : LineRank) (selected : (stop,rank) ∈ lineTable reader price stop forced permitted) (overrun : rank.1 < lineCeiling) (rest : rank.2.1 < lineCeiling) (admitted : Arrangement price (lineKeys stop forced permitted) (lineBarriers stop forced permitted) stop other) : Arrangement price (lineKeys stop forced permitted) (lineBarriers stop forced permitted) stop rank ∧ Search.precedes other rank = false"

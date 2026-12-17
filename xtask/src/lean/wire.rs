@@ -497,6 +497,7 @@ const fn pagination_bindings() -> &'static [(&'static str, &'static str)] {
         ("search_rank", "search_edge"),
         ("line_keys", "prepare_candidates"),
         ("line_table", "search"),
+        ("line_search_attained", "search"),
         ("line_search_minimum", "search"),
         ("line_path", "backtrack"),
         ("replace_lines", "buy_off_a_widow"),
