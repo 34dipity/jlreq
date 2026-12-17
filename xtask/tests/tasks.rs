@@ -699,15 +699,16 @@ fn each_exhaustive_layout_target_has_a_case_in_normal_ci() -> Result<(), TestErr
 fn the_leak_fixture_build_finishes_before_the_readiness_deadline_starts() -> Result<(), TestError> {
     let compile = "cargo test --locked -p xtask --test nextest_leaks --no-run";
     let recipes = recipes(&read("Justfile")?);
+    let builds_fixture = |dependency: &String| {
+        recipes
+            .get(dependency)
+            .is_some_and(|build| build.body == [compile])
+    };
     for name in ["test", "test-ci", "coverage"] {
         let recipe = recipes.get(name).ok_or_else(|| format!("missing {name}"))?;
         ensure!(
-            recipe
-                .dependencies
-                .iter()
-                .filter_map(|dep| recipes.get(dep))
-                .any(|build| build.body == [compile]),
-            "{name} must build the isolated xtask test before starting the workspace runner"
+            recipe.dependencies.iter().any(builds_fixture),
+            "{name} must build the isolated xtask test before timing the Nextest fixture"
         );
     }
     Ok(())

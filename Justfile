@@ -97,6 +97,7 @@ strict-clippy *arguments:
     cargo run --quiet -p xtask -- strict-clippy {{ arguments }}
 
 # The nested Nextest process builds xtask with a different dependency set on Arm.
+# Cargo also gives coverage tests a separate target directory.
 # Finish compilation before the fixture starts its ten-second readiness timer.
 [private]
 _nextest-leak-fixture:
