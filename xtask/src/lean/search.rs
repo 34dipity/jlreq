@@ -101,6 +101,10 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
         PRODUCT_COST,
     )?;
     primitives(composer, EDGE_CHARGES)?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/pipeline/special.rs")?,
+        DISPLAY_PENALTY,
+    )?;
     primitives(required(tree, "crates/jlreq-core/src/arith.rs")?, ADD_COST)?;
     primitives(required(tree, SEARCH)?, &CANDIDATES.replace("COMPARE", "<"))
 }
@@ -365,6 +369,54 @@ impl Composer {
         }
         false
     }
+}
+";
+
+const DISPLAY_PENALTY: &str = r"
+/// What a break at `offset` costs inside §3.7.4's independent formula line, a formula spanning the paragraph's whole source: nothing before a math symbol (cl-17), [`FORMULA_BEFORE_OPERATOR_CHARGE`] before a math operator (cl-18), and [`FORMULA_BEFORE_OTHER_CHARGE`] before anything else.
+///
+/// What stands after the break is the cluster that begins at `offset`, and it is a math symbol or a math operator by the test that sets a cluster of a formula one em wide and spaces it as one: its source text is a single scalar value Appendix A lists in the class, looked up as classification looks a key up.
+/// A cluster of more than one scalar value is neither, whatever its first scalar is (docs/decisions/line-break-cost.md).
+pub(super) fn formula_break_penalty(paragraph: &Paragraph, offset: usize) -> u64 {
+    let boundary = cluster_index_at_or_after(paragraph, offset);
+    let is_independent_formula = boundary.checked_sub(1).is_some_and(|ordinal| {
+        paragraph
+            .find_construct_containing(ordinal, |construct| {
+                matches!(
+                    construct.structure(),
+                    ConstructKind::Formula(range)
+                        if range.start == 0
+                            && range.end == paragraph.text.source().len()
+                            && range.start < offset
+                            && offset < range.end
+                )
+            })
+            .is_some()
+    });
+    if !is_independent_formula {
+        return 0;
+    }
+    let after = paragraph
+        .text
+        .clusters()
+        .get(boundary)
+        .and_then(|cluster| single_cluster_character(paragraph, cluster));
+    if after.is_some_and(is_math_symbol) {
+        0
+    } else if after.is_some_and(is_math_operator) {
+        FORMULA_BEFORE_OPERATOR_CHARGE
+    } else {
+        FORMULA_BEFORE_OTHER_CHARGE
+    }
+}
+
+pub(super) fn single_cluster_character(
+    paragraph: &Paragraph,
+    cluster: &crate::Cluster,
+) -> Option<char> {
+    let mut characters = paragraph.text.source().get(cluster.range())?.chars();
+    let character = characters.next()?;
+    characters.next().is_none().then_some(character)
 }
 ";
 

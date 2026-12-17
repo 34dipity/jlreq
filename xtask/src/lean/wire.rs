@@ -41,6 +41,7 @@ const SEARCH_REFUSAL: &str = "proofs/lean/Jlreq/Wire/SearchRefusal.lean";
 const SEARCH_PRUNING: &str = "proofs/lean/Jlreq/Wire/SearchPruning.lean";
 const REGULAR_WORK: &str = "proofs/lean/Jlreq/Wire/RegularWork.lean";
 const EDGE_COSTS: &str = "proofs/lean/Jlreq/Wire/EdgeCosts.lean";
+const DISPLAY_FORMULA: &str = "proofs/lean/Jlreq/Wire/DisplayFormula.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -182,6 +183,23 @@ const fn note_bindings() -> &'static [(&'static str, &'static str)] {
         ("registration_calls", "run_stream"),
         ("registration_run", "run_stream"),
         ("registration_pairs", "run_stream"),
+    ]
+}
+
+const fn display_formula_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("class_priority", "formula_break_penalty"),
+        ("display_selection", "formula_break_penalty"),
+        ("display_first", "formula_break_penalty"),
+        ("scalar_math_class", "single_has_class"),
+        ("following_class", "single_cluster_character"),
+        ("inside_display", "formula_break_penalty"),
+        ("display_fee", "formula_break_penalty"),
+        ("inline_fee", "formula_break_penalty"),
+        ("display_duplicate", "formula_break_penalty"),
+        ("display_priority", "formula_break_penalty"),
+        ("display_saving", "candidate_charges"),
+        ("three_token_costs", "candidate_charges"),
     ]
 }
 
@@ -991,6 +1009,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(attachment_bindings())
         .chain(layout_bindings())
         .chain(note_bindings())
+        .chain(display_formula_bindings())
         .chain(edge_costs_bindings())
         .chain(regular_work_bindings())
         .chain(search_pruning_bindings())
@@ -11675,6 +11694,70 @@ fn edge_costs(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, EDGE_COSTS, "Wire")?.check(EDGE_COST_CHECKS)
 }
 
+const DISPLAY_FORMULA_CHECKS: &str = r"def disjointMath (rows : ClassRows) : Prop :=
+  ∀ key, 17 ∈ classNumbers rows key → 18 ∉ classNumbers rows key
+
+def classPriority (numbers : List Nat) : Option Nat :=
+  if 17 ∈ numbers then some 17 else if 18 ∈ numbers then some 18 else none
+
+def scalarMathClass (rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool)
+    (c : Char) : Option Nat :=
+  if scalarListed rows width ideograph c 17 then some 17
+  else if scalarListed rows width ideograph c 18 then some 18 else none
+
+def followingClass (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (piece : List Char) : Option Nat :=
+  match reader with
+  | .rust =>
+    match piece with
+    | [c] => scalarMathClass rows width ideograph c
+    | _ => none
+  | .ocaml => (ocamlSingle piece).bind (scalarMathClass rows width ideograph)
+  | .haskell => selectedMathClass rows width piece
+  | .racket =>
+    let key := racketMathKey rows width piece
+    if piece.length == 1 then (racketListings rows ideograph key).find? formulaClass else none
+  | .spec =>
+    match piece with
+    | [c] => classPriority (classNumbers rows (mathKey rows width c))
+    | _ => none
+
+def insideDisplay (reader : SavedReader) (ranges : List (Nat × Nat)) (stop offset prior : Nat) : Bool :=
+  match reader with
+  | .rust =>
+    prior != 0 && ranges.any (fun r =>
+      r.1 == 0 && r.2 == stop && r.1 < offset && offset < r.2)
+  | .haskell => decide (0 < offset ∧ offset < stop) && ranges.contains (0,stop)
+  | .ocaml | .racket =>
+    ranges.any (fun range =>
+      range.1 == 0 && range.2 == stop && range.1 < offset && offset < range.2)
+  | .spec => decide (((0,stop) ∈ ranges ∧ 0 < offset) ∧ offset < stop)
+
+def tokenFee (number : Option Nat) : Nat :=
+  match number with
+  | some 17 => 0
+  | some 18 => 5184000000
+  | _ => 10368000000
+
+def displayFee (reader : SavedReader) (rows : ClassRows) (width : Char → Option Char)
+    (ideograph : Char → Bool) (ranges : List (Nat × Nat)) (stop offset prior : Nat) (piece : List Char) : Nat :=
+  if insideDisplay reader ranges stop offset prior
+  then tokenFee (followingClass reader rows width ideograph piece)
+  else 0
+
+def threeTokenCosts (reader : SavedReader) (symbolWidth : Nat) (ranges : List (Nat × Nat)) : Nat × Nat :=
+  let available := symbolWidth + 8
+  let rows : ClassRows := [(['='],17),(['+'],18),(['+'],27)]
+  let fee := displayFee reader rows (fun _ => none) (fun _ => false) ranges 3
+  let first := fun w f => (edgeCost reader available (some w) 8 false false 0 0 f 0).2
+  let last := fun w => (edgeCost reader available (some w) 8 true false 0 0 0 0).2
+  (lineSum reader (first 8 (fee 1 1 ['='])) (last available),
+   lineSum reader (first available (fee 2 2 ['+'])) (last 8))";
+
+fn display_formula(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, DISPLAY_FORMULA, "Wire")?.check(DISPLAY_FORMULA_CHECKS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -11732,7 +11815,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     search_refusal(tree)?;
     search_pruning(tree)?;
     regular_work(tree)?;
-    edge_costs(tree)
+    edge_costs(tree)?;
+    display_formula(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

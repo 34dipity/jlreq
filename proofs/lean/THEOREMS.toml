@@ -12621,6 +12621,150 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.class_priority"
+module = "Jlreq.Wire.DisplayFormula"
+statement = "(numbers : List Nat) (selected : Option Nat) (separate : 17 ∈ numbers → 18 ∉ numbers) (any : selected.isSome = numbers.any formulaClass) (listed : ∀ n, selected = some n → n ∈ numbers ∧ formulaClass n = true) : selected = classPriority numbers"
+type = "∀ (numbers : List.{0} Nat) (selected : Option.{0} Nat) (separate : @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) numbers (@OfNat.ofNat.{0} Nat (nat_lit 17) (instOfNatNat (nat_lit 17))) → Not (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) numbers (@OfNat.ofNat.{0} Nat (nat_lit 18) (instOfNatNat (nat_lit 18))))) (any : @Eq.{1} Bool (@Option.isSome.{0} Nat selected) (@List.any.{0} Nat numbers Jlreq.Wire.formulaClass)) (listed : ∀ (n : Nat), @Eq.{1} (Option.{0} Nat) selected (@Option.some.{0} Nat n) → And (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) numbers n) (@Eq.{1} Bool (Jlreq.Wire.formulaClass n) Bool.true)), @Eq.{1} (Option.{0} Nat) selected (Jlreq.Wire.classPriority numbers)"
+model = "Jlreq.Wire.classPriority"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.class_priority_witness"
+rust = "formula_break_penalty"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.display_selection"
+module = "Jlreq.Wire.DisplayFormula"
+statement = "(rows : ClassRows) (separate : disjointMath rows) (width : Char → Option Char) (key : List Char) : selectedMathClass rows width key = classPriority (classNumbers rows (listedKey rows width key))"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (separate : Jlreq.Wire.disjointMath rows) (width : Char → Option.{0} Char) (key : List.{0} Char), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.selectedMathClass rows width key) (Jlreq.Wire.classPriority (Jlreq.Wire.classNumbers rows (Jlreq.Wire.listedKey rows width key)))"
+model = "Jlreq.Wire.selectedMathClass"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.display_selection_witness"
+rust = "formula_break_penalty"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.display_first"
+module = "Jlreq.Wire.DisplayFormula"
+statement = "(rows : ClassRows) (separate : disjointMath rows) (ideograph : Char → Bool) (piece : List Char) : (racketListings rows ideograph piece).find? formulaClass = classPriority (classNumbers rows piece)"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (separate : Jlreq.Wire.disjointMath rows) (ideograph : Char → Bool) (piece : List.{0} Char), @Eq.{1} (Option.{0} Nat) (@List.find?.{0} Nat Jlreq.Wire.formulaClass (Jlreq.Wire.racketListings rows ideograph piece)) (Jlreq.Wire.classPriority (Jlreq.Wire.classNumbers rows piece))"
+model = "Jlreq.Wire.classPriority"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.display_first_witness"
+rust = "formula_break_penalty"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.scalar_math_class"
+module = "Jlreq.Wire.DisplayFormula"
+statement = "(rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool) (c : Char) : scalarMathClass rows width ideograph c = classPriority (classNumbers rows (mathKey rows width c))"
+type = "∀ (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (c : Char), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.scalarMathClass rows width ideograph c) (Jlreq.Wire.classPriority (Jlreq.Wire.classNumbers rows (Jlreq.Wire.mathKey rows width c)))"
+model = "Jlreq.Wire.scalarMathClass"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.scalar_math_class_witness"
+rust = "single_has_class"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.following_class"
+module = "Jlreq.Wire.DisplayFormula"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (separate : disjointMath rows) (width : Char → Option Char) (ideograph : Char → Bool) (piece : List Char) : followingClass reader rows width ideograph piece = followingClass .spec rows width (fun _ => false) piece"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (separate : Jlreq.Wire.disjointMath rows) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (piece : List.{0} Char), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.followingClass reader rows width ideograph piece) (Jlreq.Wire.followingClass Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) piece)"
+model = "Jlreq.Wire.followingClass"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.following_class_witness"
+rust = "single_cluster_character"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.inside_display"
+module = "Jlreq.Wire.DisplayFormula"
+statement = "(reader : SavedReader) (ranges : List (Nat × Nat)) (stop offset prior : Nat) (previous : 0 < offset → 0 < prior) : insideDisplay reader ranges stop offset prior = insideDisplay .spec ranges stop offset prior"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (ranges : List.{0} (Prod.{0, 0} Nat Nat)) (stop offset prior : Nat) (previous : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) offset → @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) prior), @Eq.{1} Bool (Jlreq.Wire.insideDisplay reader ranges stop offset prior) (Jlreq.Wire.insideDisplay Jlreq.Wire.SavedReader.spec ranges stop offset prior)"
+model = "Jlreq.Wire.insideDisplay"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.inside_display_witness"
+rust = "formula_break_penalty"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.display_fee"
+module = "Jlreq.Wire.DisplayFormula"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (separate : disjointMath rows) (width : Char → Option Char) (ideograph : Char → Bool) (ranges : List (Nat × Nat)) (stop offset prior : Nat) (piece : List Char) (previous : 0 < offset → 0 < prior) : displayFee reader rows width ideograph ranges stop offset prior piece = displayFee .spec rows width (fun _ => false) ranges stop offset prior piece"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (separate : Jlreq.Wire.disjointMath rows) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (ranges : List.{0} (Prod.{0, 0} Nat Nat)) (stop offset prior : Nat) (piece : List.{0} Char) (previous : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) offset → @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) prior), @Eq.{1} Nat (Jlreq.Wire.displayFee reader rows width ideograph ranges stop offset prior piece) (Jlreq.Wire.displayFee Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) ranges stop offset prior piece)"
+model = "Jlreq.Wire.displayFee"
+spec = "docs/decisions/line-break-cost.md"
+witness = "Jlreq.Wire.display_fee_witness"
+rust = "formula_break_penalty"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.inline_fee"
+module = "Jlreq.Wire.DisplayFormula"
+statement = "(reader : SavedReader) (rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool) (ranges : List (Nat × Nat)) (stop offset prior : Nat) (piece : List Char) (partialOnly : (0,stop) ∉ ranges) (previous : 0 < offset → 0 < prior) : displayFee reader rows width ideograph ranges stop offset prior piece = 0"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (ranges : List.{0} (Prod.{0, 0} Nat Nat)) (stop offset prior : Nat) (piece : List.{0} Char) (partialOnly : Not (@Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) ranges (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) stop))) (previous : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) offset → @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) prior), @Eq.{1} Nat (Jlreq.Wire.displayFee reader rows width ideograph ranges stop offset prior piece) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))"
+model = "Jlreq.Wire.displayFee"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.inline_fee_witness"
+rust = "formula_break_penalty"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.display_duplicate"
+module = "Jlreq.Wire.DisplayFormula"
+statement = "(reader : SavedReader) (rows : ClassRows) (width : Char → Option Char) (ideograph : Char → Bool) (front back : List (Nat × Nat)) (stop offset prior : Nat) (piece : List Char) (previous : 0 < offset → 0 < prior) : displayFee reader rows width ideograph (front ++ (0,stop) :: back) stop offset prior piece = displayFee reader rows width ideograph [(0,stop)] stop offset prior piece"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (front back : List.{0} (Prod.{0, 0} Nat Nat)) (stop offset prior : Nat) (piece : List.{0} Char) (previous : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) offset → @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) prior), @Eq.{1} Nat (Jlreq.Wire.displayFee reader rows width ideograph (@HAppend.hAppend.{0, 0, 0} (List.{0} (Prod.{0, 0} Nat Nat)) (List.{0} (Prod.{0, 0} Nat Nat)) (List.{0} (Prod.{0, 0} Nat Nat)) (@instHAppendOfAppend.{0} (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instAppend.{0} (Prod.{0, 0} Nat Nat))) front (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) stop) back)) stop offset prior piece) (Jlreq.Wire.displayFee reader rows width ideograph (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) stop) (@List.nil.{0} (Prod.{0, 0} Nat Nat))) stop offset prior piece)"
+model = "Jlreq.Wire.displayFee"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.display_duplicate_witness"
+rust = "formula_break_penalty"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.display_priority"
+module = "Jlreq.Wire.DisplayFormula"
+statement = "(reader : SavedReader) (rows : ClassRows) (checked : singleMathRows rows = true) (separate : disjointMath rows) (width : Char → Option Char) (ideograph : Char → Bool) (ranges : List (Nat × Nat)) (stop offset prior : Nat) (symbol operator other : List Char) (full : (0,stop) ∈ ranges) (interior : 0 < offset) (before : offset < stop) (existsPrior : 0 < prior) (equal : followingClass .spec rows width (fun _ => false) symbol = some 17) (plus : followingClass .spec rows width (fun _ => false) operator = some 18) (neither : followingClass .spec rows width (fun _ => false) other = none) : displayFee reader rows width ideograph ranges stop offset prior symbol = 0 ∧ displayFee reader rows width ideograph ranges stop offset prior symbol < displayFee reader rows width ideograph ranges stop offset prior operator ∧ displayFee reader rows width ideograph ranges stop offset prior operator < displayFee reader rows width ideograph ranges stop offset prior other"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : Jlreq.Wire.ClassRows) (checked : @Eq.{1} Bool (Jlreq.Wire.singleMathRows rows) Bool.true) (separate : Jlreq.Wire.disjointMath rows) (width : Char → Option.{0} Char) (ideograph : Char → Bool) (ranges : List.{0} (Prod.{0, 0} Nat Nat)) (stop offset prior : Nat) (symbol operator other : List.{0} Char) (full : @Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) ranges (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) stop)) (interior : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) offset) (before : @LT.lt.{0} Nat instLTNat offset stop) (existsPrior : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) prior) (equal : @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.followingClass Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) symbol) (@Option.some.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 17) (instOfNatNat (nat_lit 17))))) (plus : @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.followingClass Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) operator) (@Option.some.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 18) (instOfNatNat (nat_lit 18))))) (neither : @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.followingClass Jlreq.Wire.SavedReader.spec rows width (fun (x : Char) => Bool.false) other) (@Option.none.{0} Nat)), And (@Eq.{1} Nat (Jlreq.Wire.displayFee reader rows width ideograph ranges stop offset prior symbol) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (And (@LT.lt.{0} Nat instLTNat (Jlreq.Wire.displayFee reader rows width ideograph ranges stop offset prior symbol) (Jlreq.Wire.displayFee reader rows width ideograph ranges stop offset prior operator)) (@LT.lt.{0} Nat instLTNat (Jlreq.Wire.displayFee reader rows width ideograph ranges stop offset prior operator) (Jlreq.Wire.displayFee reader rows width ideograph ranges stop offset prior other)))"
+model = "Jlreq.Wire.displayFee"
+spec = "3.7.4"
+witness = "Jlreq.Wire.display_priority_witness"
+rust = "formula_break_penalty"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.display_saving"
+module = "Jlreq.Wire.DisplayFormula"
+statement = "(reader : SavedReader) (first second disc war widow : Nat) (lhs rhs : Option Nat) : feeTotal reader first disc war (tokenFee lhs) widow < feeTotal reader second disc war (tokenFee rhs) widow ↔ first + tokenFee lhs < second + tokenFee rhs ∧ first + disc + war + tokenFee lhs + widow < lineCeiling"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (first second disc war widow : Nat) (lhs rhs : Option.{0} Nat), Iff (@LT.lt.{0} Nat instLTNat (Jlreq.Wire.feeTotal reader first disc war (Jlreq.Wire.tokenFee lhs) widow) (Jlreq.Wire.feeTotal reader second disc war (Jlreq.Wire.tokenFee rhs) widow)) (And (@LT.lt.{0} Nat instLTNat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) first (Jlreq.Wire.tokenFee lhs)) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) second (Jlreq.Wire.tokenFee rhs))) (@LT.lt.{0} Nat instLTNat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) first disc) war) (Jlreq.Wire.tokenFee lhs)) widow) Jlreq.Wire.lineCeiling))"
+model = "Jlreq.Wire.tokenFee"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.display_saving_witness"
+rust = "candidate_charges"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.three_token_costs"
+module = "Jlreq.Wire.DisplayFormula"
+statement = "(reader : SavedReader) : (threeTokenCosts reader 80 [(0,3),(0,3)]).1 < (threeTokenCosts reader 80 [(0,3),(0,3)]).2 ∧ (threeTokenCosts reader 81 [(0,3),(0,3)]).2 < (threeTokenCosts reader 81 [(0,3),(0,3)]).1"
+type = "∀ (reader : Jlreq.Wire.SavedReader), And (@LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.threeTokenCosts reader (@OfNat.ofNat.{0} Nat (nat_lit 80) (instOfNatNat (nat_lit 80))) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3)))) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3)))) (@List.nil.{0} (Prod.{0, 0} Nat Nat)))))) (@Prod.snd.{0, 0} Nat Nat (Jlreq.Wire.threeTokenCosts reader (@OfNat.ofNat.{0} Nat (nat_lit 80) (instOfNatNat (nat_lit 80))) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3)))) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3)))) (@List.nil.{0} (Prod.{0, 0} Nat Nat))))))) (@LT.lt.{0} Nat instLTNat (@Prod.snd.{0, 0} Nat Nat (Jlreq.Wire.threeTokenCosts reader (@OfNat.ofNat.{0} Nat (nat_lit 81) (instOfNatNat (nat_lit 81))) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3)))) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3)))) (@List.nil.{0} (Prod.{0, 0} Nat Nat)))))) (@Prod.fst.{0, 0} Nat Nat (Jlreq.Wire.threeTokenCosts reader (@OfNat.ofNat.{0} Nat (nat_lit 81) (instOfNatNat (nat_lit 81))) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3)))) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3)))) (@List.nil.{0} (Prod.{0, 0} Nat Nat)))))))"
+model = "Jlreq.Wire.threeTokenCosts"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.three_token_costs_witness"
+rust = "candidate_charges"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

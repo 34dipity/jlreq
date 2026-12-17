@@ -17,6 +17,7 @@ type Prose = BTreeMap<String, [String; 2]>;
 pub(super) const SNAPSHOT: &str = "spec/snapshot/index.html";
 pub(super) const RESOLUTION: &str = "docs/adr/0007-two-scalars-and-the-fixed-point-unit.md";
 pub(super) const TAB_POLICY: &str = "docs/decisions/tab-line-correspondence.md";
+pub(super) const LINE_COST: &str = "docs/decisions/line-break-cost.md";
 
 fn independent_ceilings(decision: &str) -> bool {
     decision.contains("is ⌈*E* × *u* / 720⌉.")
@@ -162,16 +163,30 @@ pub(crate) fn check_clauses(root: &Path) -> io::Result<Vec<String>> {
     let decision = fs::read_to_string(root.join(RESOLUTION))?;
     let source = fs::read_to_string(root.join(SNAPSHOT))?;
     let tabs = fs::read_to_string(root.join(TAB_POLICY))?;
-    violations.extend(check_sources(&source, &decision, &tabs, &entries));
+    let cost = fs::read_to_string(root.join(LINE_COST))?;
+    let policies = Policies {
+        units: &decision,
+        tabs: &tabs,
+        cost: &cost,
+    };
+    violations.extend(check_sources(&source, policies, &entries));
     Ok(violations)
+}
+
+/// Project decisions that supply premises beyond the bilingual text.
+#[derive(Clone, Copy)]
+pub(super) struct Policies<'a> {
+    pub(super) units: &'a str,
+    pub(super) tabs: &'a str,
+    pub(super) cost: &'a str,
 }
 
 pub(super) fn check_sources(
     source: &str,
-    decision: &str,
-    tabs: &str,
+    policies: Policies<'_>,
     entries: &[Entry],
 ) -> Vec<String> {
+    let Policies { units, tabs, cost } = policies;
     let mut violations = match crate::inventory::prose(source) {
         Ok(prose) => compare(&prose, entries),
         Err(error) => vec![format!("{SNAPSHOT}: {error}")],
@@ -187,7 +202,20 @@ pub(super) fn check_sources(
             "{TAB_POLICY} no longer states the mandatory span and surplus policy"
         ));
     }
-    if !independent_ceilings(decision) {
+    if !cost.contains(concat!(
+        "strictly inside a formula construct that spans the whole of the paragraph's source ",
+        "— §3.7.4's independent formula line — the charge is decided by the character ",
+        "immediately after the break, asked in this order: 0 if it is a math symbol (cl-17), ",
+        "5,184,000,000 if it is a math operator (cl-18), and 10,368,000,000 otherwise."
+    )) || !cost.contains("the cluster that begins at *e*'s offset")
+        || !cost.contains("its source text is exactly one scalar value")
+        || !cost.contains("A cluster of two or more scalar values is neither")
+    {
+        violations.push(format!(
+            "{LINE_COST} no longer fixes the display rates and cluster rule"
+        ));
+    }
+    if !independent_ceilings(units) {
         violations.push(format!(
             "{RESOLUTION} no longer requires independent ceilings"
         ));
@@ -335,6 +363,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "tabRestart" => ("compose", "tab_restart.tsv"),
         "laneReach" => ("outside_lanes", "none"),
         "declaredSplits" => ("validate_construct_breaks", "none"),
+        "displayFee" => ("formula_break_penalty", "none"),
         "intervalCounts" | "tabSupply" => ("validate_tabs", "none"),
         "nextTab" => ("select_tab_stop", "tab_positions.tsv"),
         "tcyEdge" => ("compose", "tcy_edges.tsv"),
@@ -376,6 +405,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         return false;
     };
     let module = match theorem {
+        "Jlreq.Wire.display_fee" | "Jlreq.Wire.display_priority" => "Jlreq.Wire.DisplayFormula",
         "Jlreq.Wire.declared_splits" | "Jlreq.Wire.interval_counts" | "Jlreq.Wire.tab_supply" => {
             "Jlreq.Wire.Breaks"
         },
@@ -1044,7 +1074,7 @@ fn replacement(en: &str, ja: &str) -> bool {
         && ja.contains("元の漢字に変更")
 }
 
-/// The Note supplies the line count and the project decision specifies the validation span and surplus policy.
+/// Check the bilingual rules for tabs, declared sublines, and display formula breaks.
 fn declared_breaks(mut require: impl FnMut(&str, &str, &str, Premise)) {
     require(
         "3.6.1",
@@ -1063,6 +1093,22 @@ fn declared_breaks(mut require: impl FnMut(&str, &str, &str, Premise)) {
         |en, ja| {
             en.contains("When there are line break marks in the furiwake-gyou, the line is broken in the indicated places.")
                 && ja.contains("同一の振分け行とする文字列中に改行の指定がある場合は，その指定箇所で振分け行を分割する．")
+        },
+    );
+    require(
+        "3.7.4",
+        "Jlreq.Wire.display_priority",
+        "displayFee",
+        |en, ja| {
+            en.contains(concat!(
+                "In an independent formula line, when there are more than one place where the line ",
+                "can be broken the first priority is before the math symbols (cl-17), ",
+                "and the next is before the math operators (cl-18)."
+            )) && ja.contains(concat!(
+                "別行式で，2行に分割する位置をある程度任意に選択できる場合は，",
+                "まず等号類（cl-17）の前で2行に分割するとよい．",
+                "それができない場合は，演算記号（cl-18）の前で2行に分割するとよい．"
+            ))
         },
     );
 }
@@ -2423,6 +2469,7 @@ fn pair_links(entries: &[Entry], violations: &mut Vec<String>) {
 fn project_decisions(entries: &[Entry], violations: &mut Vec<String>) {
     for (theorem, address, model) in [
         ("Jlreq.Wire.tab_supply", TAB_POLICY, "tabSupply"),
+        ("Jlreq.Wire.display_fee", LINE_COST, "displayFee"),
         ("Jlreq.Appendix.least_units", RESOLUTION, "layoutUnits"),
     ] {
         if !links(entries, theorem, address, model) {
@@ -2544,7 +2591,13 @@ mod tests {
             assert!(html.contains(fragment));
             let altered = html.replace(fragment, "absent");
             let tabs = include_str!("../../../docs/decisions/tab-line-correspondence.md");
-            let findings = super::check_sources(&altered, decision, tabs, &entries);
+            let cost = include_str!("../../../docs/decisions/line-break-cost.md");
+            let policies = super::Policies {
+                units: decision,
+                tabs,
+                cost,
+            };
+            let findings = super::check_sources(&altered, policies, &entries);
             assert!(
                 findings.iter().any(|line| line.contains("A.27")),
                 "accepted {fragment}"
