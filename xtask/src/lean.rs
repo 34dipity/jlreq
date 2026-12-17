@@ -4357,6 +4357,34 @@ mod tests {
     }
 
     #[test]
+    fn json_whitespace_progress_requires_a_consumed_character() {
+        let root = workspace_root().expect("workspace");
+        let source =
+            std::fs::read_to_string(root.join("crates/jlreq-conformance/src/strict_json.rs"))
+                .expect("reader");
+        let start = source.find("fn space(&mut self)").expect("space");
+        let end = source.find("fn expect(&mut self").expect("expect");
+        let mut example = source.clone();
+        let token = r"self.input.next_if(|ch| matches!(ch, ' ' | '\n' | '\t' | '\r'))";
+        for pattern in ["None", "_", "Some(' ')"] {
+            example.replace_range(
+                start..end,
+                &format!("fn space(&mut self) {{ while let {pattern} = {token} {{}} }}\n"),
+            );
+            assert!(super::wire::json_report(&example).is_err(), "{pattern}");
+            example.clone_from(&source);
+        }
+        example.replace_range(
+            start..end,
+            &format!("fn space(&mut self) {{ while let Some(_space) = {token} {{}} }}\n"),
+        );
+        assert_eq!(
+            super::wire::json_report(&example).expect("each iteration consumes a character"),
+            "json\t127\t1\t2\n"
+        );
+    }
+
+    #[test]
     fn repeated_keys_include_every_object_and_need_the_end_of_the_text() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("sources");
