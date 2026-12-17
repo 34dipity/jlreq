@@ -52,13 +52,17 @@ fn coordinate(label: &str, edge: &str) -> Option<u8> {
 }
 
 fn spacing(key: Key, token: &str, note: &str) -> Result<(), FixtureError> {
-    check_spacing(key, token, note, measurements(), table_one_space_components)
+    check_spacing(
+        key,
+        (token, note),
+        measurements(),
+        table_one_space_components,
+    )
 }
 
 fn check_spacing(
     key: Key,
-    token: &str,
-    note: &str,
+    (token, note): (&str, &str),
     inputs: impl Iterator<Item = Measurement>,
     mut measure: impl FnMut(TableOneBoundary) -> [i32; 2],
 ) -> Result<(), FixtureError> {
@@ -147,14 +151,16 @@ impl Measurement {
             ReductionTable::Table4 => 1,
             ReductionTable::Table5 => 2,
         };
-        left.checked_mul(SIZES.len())?
-            .checked_add(right)?
-            .checked_mul(3)?
-            .checked_add(table)?
-            .checked_mul(2)?
-            .checked_add(usize::from(self.before))?
-            .checked_mul(2)?
-            .checked_add(usize::from(self.after))
+        [
+            (SIZES.len(), right),
+            (3, table),
+            (2, usize::from(self.before)),
+            (2, usize::from(self.after)),
+        ]
+        .into_iter()
+        .try_fold(left, |rank, (radix, digit)| {
+            rank.checked_mul(radix)?.checked_add(digit)
+        })
     }
 
     fn boundary(self, key: Key) -> Result<TableOneBoundary, FixtureError> {
@@ -337,15 +343,14 @@ fn a_duplicate_size_cannot_cover_an_omitted_size_with_the_same_spacing() {
         after: 5,
     };
     let duplicated = measurements().map(|mut input| {
-        if input.right == 7 {
-            input.right = 8;
+        if input.right == 7_i32 {
+            input.right = 8_i32;
         }
         input
     });
     let result = check_spacing(
         key,
-        "1/2 be + 1/4 af",
-        "B.2#5",
+        ("1/2 be + 1/4 af", "B.2#5"),
         duplicated,
         table_one_space_components,
     );
@@ -362,8 +367,7 @@ fn an_unequal_em_pair_must_test_the_visible_side_after_suppression() {
     let mut visited = false;
     let outcome = check_spacing(
         key,
-        "1/2 be + 1/4 af",
-        "B.2#5",
+        ("1/2 be + 1/4 af", "B.2#5"),
         measurements(),
         |boundary| {
             if boundary.order == ReductionTable::Table5
