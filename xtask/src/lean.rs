@@ -6639,6 +6639,77 @@ mod tests {
     }
 
     #[test]
+    fn paragraph_refusals_cross_the_line_note_and_document_calls_without_ending_the_stream() {
+        wire_rejects(&[
+            (
+                "proofs/lean/Jlreq/Wire/Continuous.lean",
+                &[
+                    (
+                        "abbrev RowComposer := JsonDatum →",
+                        "abbrev RowComposer := Bool →",
+                    ),
+                    (
+                        "abbrev ContinuousResult := (String ×",
+                        "abbrev ContinuousResult := (Nat ×",
+                    ),
+                    ("| fatal (message : String)", "| fatal (message : Nat)"),
+                    (
+                        "def transitionCode : String := \"compose.transition-limit\"",
+                        "def transitionCode : String := \"compose.tab-stop-limit\"",
+                    ),
+                    (
+                        "(String.ofList (inputChars input)).utf8ByteSize",
+                        "(String.ofList (inputChars input)).length",
+                    ),
+                    (".exhausted (transitionEnd block.text)", ".exhausted 0"),
+                    ("rangeReply (0,size)", "rangeReply (size,size)"),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/LayoutRows.lean",
+                &[
+                    (
+                        "abbrev ParagraphEngine := JsonDatum →",
+                        "abbrev ParagraphEngine := Bool →",
+                    ),
+                    ("rangeReply (0,transitionEnd value)", "rangeReply (0,0)"),
+                    (
+                        "| .error (.fatal message) => .inl message",
+                        "| .error (.fatal message) => .inr message",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/LineSearch.lean",
+                &[
+                    (
+                        "abbrev LinePreparation := JsonDatum →",
+                        "abbrev LinePreparation := Bool →",
+                    ),
+                    (
+                        "(place input path warning).mapError ParagraphIssue.fatal",
+                        "(place input path warning).mapError (fun _ => .exhausted)",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/ParagraphLimits.lean",
+                &[(
+                    ".inl (block.id,transitionCode,0,sourceEnd reader block.text)",
+                    ".inl (block.id,transitionCode,0,0)",
+                )],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/NoteAdmission.lean",
+                &[(
+                    ".inl (job.1.block.id,transitionCode,0,sourceEnd reader job.1.block.text)",
+                    ".inl (job.1.target,transitionCode,0,sourceEnd reader job.1.block.text)",
+                )],
+            ),
+        ]);
+    }
+
+    #[test]
     fn failed_tables_are_ordered_by_line_start_anchor_and_registration() {
         wire_rejects(&[
             (
