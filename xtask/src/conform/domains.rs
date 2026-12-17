@@ -234,37 +234,51 @@ impl<'a> Binding<'a> {
         {
             for (delta, term) in (-1..=1).zip(triple) {
                 let measure = stated.checked_add(delta)?;
-                if self.rule == "3.8.3" {
-                    let position = super::obligations::middle_letter(input, measure)?;
-                    if pointer != "/lines/0/clusters/2/inline" || *term != position.to_string() {
-                        return None;
-                    }
-                }
                 let (path, text) = term.split_once('=').unwrap_or((pointer, term));
                 let Ok(reading) = Json::parse(text) else {
                     return None;
                 };
-                schedule.compare(
-                    at_measure(input, mode, measure)?,
-                    Reading {
-                        rule: address,
-                        case,
-                        mode,
-                        measure,
-                        path,
-                        value: reading,
-                    },
-                    problems,
-                )?;
+                let entry = Reading {
+                    rule: address,
+                    case,
+                    mode,
+                    measure,
+                    path,
+                    value: reading,
+                };
+                entry.check_boundary(input, problems)?;
+                schedule.compare(at_measure(input, mode, measure)?, entry, problems)?;
             }
         }
-        if self.rule == "3.1.6" {
-            for (delta, expected) in (-1..=1).cycle().zip(values) {
-                let extent = super::obligations::sentence_end(input, stated.checked_add(delta)?)?;
-                if *expected != extent.to_string() {
-                    return None;
-                }
-            }
+        Some(())
+    }
+}
+
+impl Reading<'_> {
+    fn check_boundary(&self, input: &Json, problems: &mut Vec<String>) -> Option<()> {
+        let Self {
+            rule,
+            case,
+            mode,
+            measure,
+            path,
+            ref value,
+        } = *self;
+        let (required, expected) = match rule {
+            "3.1.6" => (
+                "/lines/0/inline_extent",
+                super::obligations::sentence_end(input, measure)?,
+            ),
+            "3.8.3" => (
+                "/lines/0/clusters/2/inline",
+                super::obligations::middle_letter(input, measure)?,
+            ),
+            _ => return Some(()),
+        };
+        if path != required || value.as_integer() != Some(expected) {
+            problems.push(format!(
+                "{rule} {case} at {mode} width {measure}, expected {required}={expected}, got {path}={value:?} (just conform-exhaustive '{rule}')"
+            ));
         }
         Some(())
     }
