@@ -848,6 +848,16 @@ fn document_peers(paths: &std::ffi::OsStr) -> io::Result<Vec<PathBuf>> {
     if peers.len() != 3 {
         return Err(io::Error::other("three reference engines are required"));
     }
+    let mut engines = std::collections::BTreeSet::new();
+    engines.insert(fs::canonicalize(sample_engine().get_program())?);
+    for peer in &peers {
+        if !engines.insert(fs::canonicalize(peer)?) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("duplicate document engine {}", peer.display()),
+            ));
+        }
+    }
     Ok(peers)
 }
 
@@ -877,10 +887,14 @@ fn a_repeated_engine_cannot_supply_six_pairs() -> io::Result<()> {
 }
 
 fn document_exchange(label: &str, input: &[u8]) -> io::Result<Output> {
-    let output = output_with_stdin(wire_engine(), label, input)?;
-    if let Some(paths) = option_env!("JLREQ_DOCUMENT_PEERS") {
+    let Some(paths) = option_env!("JLREQ_DOCUMENT_PEERS") else {
+        return output_with_stdin(wire_engine(), label, input);
+    };
+    let paths = document_peers(paths.as_ref())?;
+    let output = output_with_stdin(sample_engine(), label, input)?;
+    {
         let mut earlier = vec![&output];
-        let peers = document_peers(paths.as_ref())?
+        let peers = paths
             .into_iter()
             .map(|path| output_with_stdin(fixture_process::executable(&path), label, input))
             .collect::<io::Result<Vec<_>>>()?;
