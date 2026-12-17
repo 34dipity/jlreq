@@ -70,6 +70,7 @@ For example, a line one unit shorter moves an end-aligned pair one unit toward t
 In the warichu case in section 3.4.1, a narrower line forces a break at byte 3.
 The first line then has no fourth character, so the check reads the break offset.
 `just conform-documents` compares the complete replies for all six pairs of engines and checks each selected value independently.
+Both `just conform-documents` and `just census-all` reject identical executable files under different names before running a pair.
 
 A missing paragraph setting means the default in `Paragraph::builder`.
 For example, omitting `writing_mode` gives the same request as stating `horizontal-tb`.

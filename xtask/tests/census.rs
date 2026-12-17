@@ -216,7 +216,11 @@ fn a_copied_engine_cannot_supply_two_census_labels() -> io::Result<()> {
     let said = diagnostic(&output)?;
     ensure_eq!(output.status.code(), Some(2));
     ensure!(said.contains("Second duplicates First"), "{said}");
-    ensure!(!root.join("target/census/kind01.requests.ndjson").exists());
+    ensure!(
+        !root
+            .join("target/census/kind01.requests.ndjson")
+            .try_exists()?
+    );
     Ok(())
 }
 

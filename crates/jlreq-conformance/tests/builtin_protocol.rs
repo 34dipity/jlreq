@@ -843,6 +843,29 @@ fn document_message(id: &str, field: &str, body: &Value) -> Value {
     })
 }
 
+fn register_engine(engines: &mut Vec<PathBuf>, peer: &Path) -> io::Result<()> {
+    let path = fs::canonicalize(peer)?;
+    let meta = fs::metadata(&path)?;
+    if !meta.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("invalid document engine {}", peer.display()),
+        ));
+    }
+    for first in engines.iter() {
+        if first == &path
+            || (fs::metadata(first)?.len() == meta.len() && fs::read(first)? == fs::read(&path)?)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("duplicate document engine {}", peer.display()),
+            ));
+        }
+    }
+    engines.push(path);
+    Ok(())
+}
+
 fn document_peers(paths: &std::ffi::OsStr) -> io::Result<[PathBuf; 3]> {
     let peers: [PathBuf; 3] = std::env::split_paths(paths)
         .collect::<Vec<_>>()
@@ -853,28 +876,10 @@ fn document_peers(paths: &std::ffi::OsStr) -> io::Result<[PathBuf; 3]> {
                 format!("expected three reference engines, got {}", found.len()),
             )
         })?;
-    let mut engines = vec![fs::canonicalize(sample_engine().get_program())?];
+    let mut engines = Vec::new();
+    register_engine(&mut engines, Path::new(sample_engine().get_program()))?;
     for peer in &peers {
-        let path = fs::canonicalize(peer)?;
-        let meta = fs::metadata(&path)?;
-        if !meta.is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("invalid document engine {}", peer.display()),
-            ));
-        }
-        for first in &engines {
-            if first == &path
-                || (fs::metadata(first)?.len() == meta.len()
-                    && fs::read(first)? == fs::read(&path)?)
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("duplicate document engine {}", peer.display()),
-                ));
-            }
-        }
-        engines.push(path);
+        register_engine(&mut engines, peer)?;
     }
     Ok(peers)
 }
