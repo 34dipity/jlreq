@@ -103,23 +103,28 @@ impl Body {
 }
 
 fn constant(expr: &syn::Expr, value: bool) -> bool {
-    match expr {
-        syn::Expr::Lit(syn::ExprLit {
-            lit: syn::Lit::Bool(literal),
-            ..
-        }) => literal.value == value,
-        syn::Expr::Paren(paren) => constant(&paren.expr, value),
-        syn::Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Not(_)) => {
-            constant(&unary.expr, !value)
+    if let syn::Expr::Lit(syn::ExprLit {
+        lit: syn::Lit::Bool(literal),
+        ..
+    }) = expr
+    {
+        return literal.value == value;
+    }
+    if let syn::Expr::Paren(paren) = expr {
+        return constant(&paren.expr, value);
+    }
+    if let syn::Expr::Unary(unary) = expr {
+        return matches!(unary.op, syn::UnOp::Not(_)) && constant(&unary.expr, !value);
+    }
+    let syn::Expr::Binary(binary) = expr else {
+        return false;
+    };
+    match (&binary.op, value) {
+        (syn::BinOp::And(_), true) | (syn::BinOp::Or(_), false) => {
+            constant(&binary.left, value) && constant(&binary.right, value)
         },
-        syn::Expr::Binary(binary) => match (&binary.op, value) {
-            (syn::BinOp::And(_), true) | (syn::BinOp::Or(_), false) => {
-                constant(&binary.left, value) && constant(&binary.right, value)
-            },
-            (syn::BinOp::And(_), false) | (syn::BinOp::Or(_), true) => {
-                constant(&binary.left, value) || constant(&binary.right, value)
-            },
-            _ => false,
+        (syn::BinOp::And(_), false) | (syn::BinOp::Or(_), true) => {
+            constant(&binary.left, value) || constant(&binary.right, value)
         },
         _ => false,
     }
@@ -183,12 +188,10 @@ impl Visit<'_> for Body {
     }
 
     fn visit_expr_binary(&mut self, expr: &syn::ExprBinary) {
-        let value = match expr.op {
-            syn::BinOp::And(_) => false,
-            syn::BinOp::Or(_) => true,
-            _ => return visit::visit_expr_binary(self, expr),
-        };
-        if !(constant(&expr.left, value) || constant(&expr.right, value)) {
+        let value = matches!(expr.op, syn::BinOp::Or(_));
+        if !(value || matches!(expr.op, syn::BinOp::And(_)))
+            || !(constant(&expr.left, value) || constant(&expr.right, value))
+        {
             visit::visit_expr_binary(self, expr);
         }
     }
@@ -197,14 +200,10 @@ impl Visit<'_> for Body {
         if !test_build(&branch.attrs) {
             return;
         }
-        if let syn::Expr::Lit(syn::ExprLit {
-            lit: syn::Lit::Bool(literal),
-            ..
-        }) = &*branch.cond
-        {
-            if literal.value {
-                self.visit_block(&branch.then_branch);
-            } else if let Some((_, other)) = &branch.else_branch {
+        if constant(&branch.cond, true) {
+            self.visit_block(&branch.then_branch);
+        } else if constant(&branch.cond, false) {
+            if let Some((_, other)) = &branch.else_branch {
                 self.visit_expr(other);
             }
         } else {

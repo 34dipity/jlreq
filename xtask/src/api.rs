@@ -2924,6 +2924,7 @@ mod tests {
             r#"#[test] fn width() { let x = 1; assert!(x > 0, "{}", jlreq::Existing.units()); }"#,
             "#[test] fn width() { let x = 1; #[cfg(any())] assert_eq!(jlreq::Existing.units(), 7); assert_eq!(x, 1); }",
             "#[test] fn width() { let x = 1; if false { assert_eq!(jlreq::Existing.units(), 7); } assert_eq!(x, 1); }",
+            "#[test] fn width() { let x = 1; if !(false || true) { assert_eq!(jlreq::Existing.units(), 7); } assert_eq!(x, 1); }",
         ] {
             crate::write::file(&path, body.as_bytes())?;
             let rejected = fixture_violations(root)?;
