@@ -537,6 +537,20 @@ fn page_grid_uses_only_the_intervening_gaps_on_each_axis() -> Result<(), Fixture
 }
 
 #[test]
+fn an_endnote_rounds_up_only_when_the_longer_row_fits() -> Result<(), FixtureError> {
+    let note = jlreq_core::Endnote::new();
+    let units = InlineExtent::from_units;
+    for (width, first, inset) in [(13, 7, 6), (14, 14, 0), (15, 14, 1)] {
+        let grid = PageGrid::new(1, width, 1, 1)?;
+        ensure_eq!(
+            note.measure(grid, units(7), false),
+            Some((units(first), units(inset)))
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn endnote_lengths_keep_whole_cells_and_align_both_rows() -> Result<(), FixtureError> {
     use jlreq_core::Endnote;
     let em = InlineExtent::from_units;

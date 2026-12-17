@@ -9176,6 +9176,11 @@ mod tests {
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "entry.0 == key",
+                "entry.1 == key",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
                 "*column == key",
                 "*column != key",
             ),
@@ -10299,6 +10304,22 @@ mod tests {
     }
 
     #[test]
+    fn a_rounded_endnote_can_meet_the_column_edge_in_both_sources() {
+        grid_rejects(&[
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "lower + cell ≤ span then lower + cell",
+                "lower + cell < span then lower + cell",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "upper <= grid.line_extent()",
+                "upper < grid.line_extent()",
+            ),
+        ]);
+    }
+
+    #[test]
     fn endnote_rows_preserve_the_edge_and_the_selected_indent() {
         grid_rejects(&[
             (
@@ -10330,11 +10351,6 @@ mod tests {
                 "crates/jlreq-core/src/region/page_plan/endnote.rs",
                 "if spare > cell.checked_sub(spare)?",
                 "if spare >= cell.checked_sub(spare)?",
-            ),
-            (
-                "crates/jlreq-core/src/region/page_plan/endnote.rs",
-                "upper <= grid.line_extent()",
-                "upper < grid.line_extent()",
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/endnote.rs",
@@ -12861,6 +12877,10 @@ mod tests {
                     (
                         "let Some(dimensions) = expected.get(\"grid\")",
                         "let Some(dimensions) = expected.get(\"lines\")",
+                    ),
+                    (
+                        "grid.zip(expected.get(\"lines\").and_then(Value::as_array))",
+                        "grid.zip(expected.get(\"lines\").and_then(Value::as_array).filter(|rows| rows.len() > 1))",
                     ),
                     (
                         "let Some(rows) = expected.get(\"lines\").and_then(Value::as_array)",
