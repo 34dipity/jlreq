@@ -41,50 +41,59 @@ struct Product {
 }
 
 impl Product {
+    fn check(&mut self, builder: StyleBuilder, domain: Range<usize>) -> Result<(), String> {
+        let base = domain.start;
+        if domain.len() != 1 || self.next != base {
+            return Err(format!("style {domain:?}, expected index {}", self.next));
+        }
+        let actual = core::hint::black_box(builder).build();
+        let expected = refusal(&self.selected);
+        let code = actual.as_ref().err().map(|error| error.code());
+        if code != expected {
+            return Err(format!(
+                "kinsoku.level #{base} {:?}, expected {expected:?}, got {code:?}, rerun just conform-styles",
+                self.selected
+            ));
+        }
+        let count = match actual {
+            Ok(style) => {
+                if style.answers() != self.selected {
+                    return Err(format!(
+                        "style #{base} expected {:?}, got {:?}, rerun just conform-styles",
+                        self.selected,
+                        style.answers()
+                    ));
+                }
+                &mut self.counts.accepted
+            },
+            Err(error) if error.code() == GROUPED => &mut self.counts.grouped_numeral,
+            Err(_) => &mut self.counts.relaxation,
+        };
+        *count = count.checked_add(1).ok_or("style count overflow")?;
+        self.next = self.next.checked_add(1).ok_or("style ordinal overflow")?;
+        Ok(())
+    }
+
     fn visit(
         &mut self,
         builder: StyleBuilder,
         depth: usize,
         domain: Range<usize>,
     ) -> Result<(), String> {
-        let base = domain.start;
-        let size = domain.len();
         let Some(&(name, values)) = EVERY_ANSWER.get(depth) else {
-            if size != 1 || self.next != base {
-                return Err(format!("style {domain:?}, expected index {}", self.next));
-            }
-            let actual = core::hint::black_box(builder).build();
-            let expected = refusal(&self.selected);
-            let code = actual.as_ref().err().map(|error| error.code());
-            if code != expected {
-                return Err(format!(
-                    "kinsoku.level #{base} {:?}, expected {expected:?}, got {code:?}, rerun just conform-styles",
-                    self.selected
-                ));
-            }
-            let count = match actual {
-                Ok(style) => {
-                    if style.answers() != self.selected {
-                        return Err(format!(
-                            "style #{base} expected {:?}, got {:?}, rerun just conform-styles",
-                            self.selected,
-                            style.answers()
-                        ));
-                    }
-                    &mut self.counts.accepted
-                },
-                Err(error) if error.code() == GROUPED => &mut self.counts.grouped_numeral,
-                Err(_) => &mut self.counts.relaxation,
-            };
-            *count = count.checked_add(1).ok_or("style count overflow")?;
-            self.next = self.next.checked_add(1).ok_or("style ordinal overflow")?;
-            return Ok(());
+            return self.check(builder, domain);
         };
-        let stride = size.checked_div(values.len()).ok_or("empty choice")?;
+        let stride = domain
+            .len()
+            .checked_div(values.len())
+            .ok_or("empty choice")?;
         let next = depth.checked_add(1).ok_or("question count overflow")?;
         for (digit, &value) in values.iter().enumerate() {
             let offset = digit.checked_mul(stride).ok_or("style stride overflow")?;
-            let ordinal = base.checked_add(offset).ok_or("style index overflow")?;
+            let ordinal = domain
+                .start
+                .checked_add(offset)
+                .ok_or("style index overflow")?;
             *self.selected.get_mut(depth).ok_or("unknown question")? = (name, value);
             let changed = builder.answer(name, value).map_err(|error| {
                 format!("style #{ordinal} {name}={value} should be permitted, got {error}, rerun just conform-styles")
