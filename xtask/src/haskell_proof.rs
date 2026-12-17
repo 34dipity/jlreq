@@ -685,7 +685,7 @@ fn extract(root: &Path) -> io::Result<process::Finished> {
     )
 }
 
-const REJECTIONS: [(&str, &str, &str, &str); 87] = [
+const REJECTIONS: [(&str, &str, &str, &str); 92] = [
     (
         CONSTRUCTS,
         "tateChuYokoRightMargin (max 0 (baseHeight-sum",
@@ -924,6 +924,36 @@ const REJECTIONS: [(&str, &str, &str, &str); 87] = [
         "engines/haskell/src/Core.hs",
         "let members = filter (contains r . atomRange) allAtoms",
         "let members = filter (contains r . atomRange) atoms",
+        "complete lineCost Core differs from the authenticated let lift",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "inside end whole && Formula whole `elem` requestConstructs req",
+        "inside end whole || Formula whole `elem` requestConstructs req",
+        "complete lineCost Core differs from the authenticated let lift",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "Formula whole `elem` requestConstructs req",
+        "length (filter (==Formula whole) (requestConstructs req)) == 1",
+        "complete lineCost Core differs from the authenticated let lift",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "let whole = Range 0 (sourceEnd req) in",
+        "let whole = Range 0 end in",
+        "complete lineCost Core differs from the authenticated let lift",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "Just 18 -> 5184000000",
+        "Just 18 -> 10368000000",
+        "complete lineCost Core differs from the authenticated let lift",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "Just 17 -> 0\n        Just 18 -> 5184000000",
+        "Just 17 -> 5184000000\n        Just 18 -> 0",
         "complete lineCost Core differs from the authenticated let lift",
     ),
     (
