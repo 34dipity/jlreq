@@ -469,6 +469,10 @@ fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestEr
         ("deny", "cargo run --quiet -p xtask -- deny"),
         ("conform", "cargo run --quiet -p xtask -- conform --check"),
         (
+            "conform",
+            "cargo nextest run --locked --no-tests=fail -p jlreq-conformance --bin jlreq-conformance -- --exact tests::each_suite_field_rejects_a_wrong_json_type",
+        ),
+        (
             "conform-sublines",
             "cargo nextest run --release --no-tests=fail -p jlreq-core --test parallel_sublines -- --ignored --exact all_sublines",
         ),
