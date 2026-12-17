@@ -34,6 +34,33 @@ pub(super) enum Product {
 }
 
 impl Product {
+    fn required(rule: &str) -> Option<Self> {
+        let product = match rule {
+            "3.1.2" | "3.1.3" | "3.1.4" | "3.1.5" | "3.2.2" | "3.2.6" | "B" | "B.2#2" | "B.2#3"
+            | "B.2#4" | "B.2#5" | "B.2#6" | "B.2#12" | "B.2#13" | "B.2#17" => Self::Spacing,
+            "3.1.6" | "C.2#4" => Self::Sentence,
+            "3.1.7" | "3.1.8" | "3.1.10" | "C" | "C.2#1" | "C.2#2" | "C.2#3" | "C.2#5"
+            | "C.2#6" | "C.2#7" | "C.2#9" | "C.2#10" | "C.2#11" | "C.2#12" | "C.2#13" | "C.3" => {
+                Self::Breaks
+            },
+            "3.1.9" | "3.1.12" | "3.8.3" | "D" | "D.1" | "D.2#1" | "D.2#2" | "D.2#3" | "D.2#4"
+            | "D.2#5" => Self::Adjustment,
+            "3.1.11" | "3.3.1" | "3.3.4" | "3.3.5" | "3.3.6" | "3.3.7" | "3.3.8" | "3.3.9"
+            | "3.7.1" | "B.2#1" | "B.2#7" | "B.2#8" | "B.2#9" | "B.2#10" | "B.2#11" | "C.2#8"
+            | "F" | "F.1" | "F.2" | "F.3" | "F.4" => Self::Ruby,
+            "3.2.3" | "3.2.4" | "3.2.5" => Self::Orientation,
+            "3.4.1" | "3.4.2" | "3.4.3" | "3.7.2" | "3.7.4" => Self::Constructs,
+            "3.5.1" | "3.5.2" | "3.5.3" | "3.7.3" => Self::Paragraph,
+            "3.5.4" | "3.8.1" | "3.8.2" => Self::Search,
+            "3.6.1" | "3.6.2" | "3.6.3" => Self::Tab,
+            "3.8.4" | "E" | "E.2#1" | "E.2#2" | "E.2#3" | "E.2#4" | "E.2#5" | "E.2#6" | "E.2#7"
+            | "E.2#8" | "E.2#9" | "E.2#10" | "E.2#11" | "E.2#12" => Self::Expansion,
+            "3.9.1" | "3.9.2" | "B.2#14" | "B.2#15" | "B.2#16" => Self::Classification,
+            _ => return None,
+        };
+        Some(product)
+    }
+
     fn parse(name: &str) -> Option<Self> {
         match name {
             "adjustment" => Some(Self::Adjustment),
@@ -197,6 +224,7 @@ impl<'a> Binding<'a> {
         domains
             .passages
             .contains(&(self.rule.to_owned(), self.line.to_owned()))
+            && Product::required(self.rule) == Some(self.product)
             && self.case.credited().contains(&self.rule)
             && resolves(self.case, self.when, self.observe, self.before).is_some()
     }
