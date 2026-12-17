@@ -445,12 +445,16 @@ fn collect(root: &Path, findings: &mut Vec<String>) -> io::Result<Vec<Package>> 
             None => packages.push(Package { name, harnesses }),
         }
     }
+    check_inventory(&packages, findings);
+    Ok(packages)
+}
+
+fn check_inventory(packages: &[Package], findings: &mut Vec<String>) {
     if packages.iter().all(|each| each.harnesses.is_empty()) {
         findings.push(format!(
             "no `{HARNESS_FILE}` states a harness, so this gate would prove nothing and say it held"
         ));
     }
-    Ok(packages)
 }
 
 /// Where a harness file sits: its package, the module path it makes, and the files that may declare it.
@@ -2033,6 +2037,46 @@ fn helper() -> bool { true }
         let mut findings = Vec::new();
         stray_paths(&root, &mut findings).expect("the sources read");
         assert!(findings.is_empty(), "{findings:?}");
+    }
+
+    #[test]
+    fn complete_packages_cannot_hide_missing_layout_laws() {
+        let root = workspace_root().expect("workspace");
+        let mut findings = Vec::new();
+        let packages = collect(&root, &mut findings).expect("proof sources");
+        assert!(findings.is_empty(), "{findings:?}");
+        for missing in [
+            "search_pruning_threshold_matches_exact_wide_difference",
+            "pruned-width-cannot-improve-search-rank",
+            "equal-overrun-lower-bound",
+            "start-breaks-equal-cost",
+            "line-badness-saturates-at-the-ceiling",
+            "default-composition-cost-fits-u128",
+            "overflow-refused-even-with-maximum-limit",
+            "transition-refusal-preserves-resource-and-bounded-observation",
+            "preserve-the-optimum-at-the-cost-ceiling",
+            "three-line-region-geometry-matches-brute-force",
+            "region-break-penalties-match-independent-model",
+            "unequal-weights-trailing",
+        ] {
+            let mut reduced = packages.clone();
+            for package in &mut reduced {
+                package
+                    .harnesses
+                    .retain(|proof| !proof.id.ends_with(missing));
+                for proof in &mut package.harnesses {
+                    proof.assertions.retain(|name| !name.ends_with(missing));
+                    proof.covers.retain(|name| !name.ends_with(missing));
+                }
+            }
+            assert_ne!(reduced, packages, "{missing}");
+            let mut errors = Vec::new();
+            super::check_inventory(&reduced, &mut errors);
+            assert!(
+                errors.iter().any(|message| message.contains(missing)),
+                "accepted the loss of {missing} with {errors:?}"
+            );
+        }
     }
 
     #[test]
