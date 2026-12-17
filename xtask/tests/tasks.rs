@@ -469,6 +469,10 @@ fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestEr
         ("deny", "cargo run --quiet -p xtask -- deny"),
         ("conform", "cargo run --quiet -p xtask -- conform --check"),
         (
+            "conform-ruby",
+            "cargo nextest run --release --no-tests=fail -p jlreq-core --test ruby_runs -- --ignored --exact all_ruby_runs",
+        ),
+        (
             "conform-orientation",
             "cargo nextest run --release --no-tests=fail -p jlreq-core --test western_orientation -- --ignored --exact all_western_runs",
         ),
