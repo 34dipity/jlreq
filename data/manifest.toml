@@ -199,7 +199,7 @@ sha256 = "2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c"
 
 [[file]]
 path = "xtask/src/api.rs"
-sha256 = "44197254f2590a058adeb7b8ec69c23d0ce3410d1a6e013d4b2b9ec5a0ff1284"
+sha256 = "3669a6cdd9c56d0fbdbe9b52bae922112021ea03968e02263efa93308e6f71e6"
 
 [[file]]
 path = "xtask/src/attest.rs"
@@ -211,7 +211,7 @@ sha256 = "5dc799e65eef269f42ff6da7c5c2bc2a64e504326feb4b682af46e233218ac91"
 
 [[file]]
 path = "xtask/src/conform.rs"
-sha256 = "d3671a61a7b18f1c84d68ae9f15edeba1f0c0dee8ac743f7d2cb24d9edefc7af"
+sha256 = "7ce641610390dfe521cf01114253092645e5fd84d03444442d80d7a3ad70a03f"
 
 [[file]]
 path = "xtask/src/defects.rs"
