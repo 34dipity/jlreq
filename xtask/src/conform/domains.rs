@@ -588,6 +588,27 @@ mod tests {
     }
 
     #[test]
+    fn another_paragraph_in_the_same_section_cannot_supply_the_tested_clause() {
+        let roles = include_str!("../../../docs/design/passage-roles.tsv");
+        check_each_binding(|original, domains| {
+            for passage in roles.lines() {
+                let columns = passage.split('\t').collect::<Vec<_>>();
+                let &[_, "paragraph", _, line, _, _, rule, _, _] = columns.as_slice() else {
+                    continue;
+                };
+                if rule == original.rule && line != original.line {
+                    let redirected = super::Binding { line, ..original };
+                    assert!(
+                        !redirected.applies(domains),
+                        "{rule} moved from {} to {line}",
+                        original.line
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
     fn an_incidental_size_cannot_stand_in_for_the_condition_of_any_rule() {
         check_each_binding(|original, domains| {
             let input = original.case.supplied().expect("request");
