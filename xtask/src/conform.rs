@@ -3942,6 +3942,45 @@ mod tests {
     }
 
     #[test]
+    fn each_measurement_must_exercise_its_assigned_rule_and_boundary() {
+        let root = shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let roles = "docs/design/passage-roles.tsv";
+        let domains = "docs/design/rule-domains.tsv";
+        let schedule = "crates/jlreq-conformance/tests/products/measurements.tsv";
+        let read = |path: &str| std::fs::read_to_string(root.join(path)).expect("fixture");
+        let input = read(schedule);
+        let row = input
+            .lines()
+            .find(|line| line.starts_with("3.1.6\t"))
+            .expect("sentence");
+        for (changed, valid) in [
+            (row.to_owned(), true),
+            (row.replace("3.1.6\t", "3.1.7\t"), false),
+            (row.replace("sentence\t", "ruby\t"), false),
+            (row.replace("2999", "3000"), false),
+            (row.replace("inline_extent", "block_extent"), false),
+            (row.replace("3000", "2000"), false),
+            (row.replace("2000", "3000"), false),
+            (row.replace("at-wrap", "at-end"), false),
+            (String::new(), false),
+        ] {
+            let scratch = crate::write::Scratch::new(
+                "rule-measurements",
+                &[
+                    (roles, &read(roles)),
+                    (domains, &read(domains)),
+                    (schedule, &input.replace(row, &changed)),
+                ],
+            )
+            .expect("fixture");
+            suite.domains = super::domains::Domains::read(scratch.path()).expect("schedule");
+            let (_, errors) = suite.examine();
+            assert_eq!(errors.is_empty(), valid, "{changed}: {errors:?}");
+        }
+    }
+
+    #[test]
     fn a_duplicate_request_cannot_hide_the_missing_side_of_a_boundary() {
         let root = shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
