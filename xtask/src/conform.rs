@@ -3695,6 +3695,29 @@ mod tests {
     }
 
     #[test]
+    fn swapping_rule_numbers_does_not_preserve_coverage() {
+        let root = shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let source = suite.protocol_cases.take().expect("protocol cases");
+        let emphasis = published_case("3.3.9/emphasis-horizontal-mixed-size");
+        let upright = published_case("3.2.3/vertical-full-em-western-upright");
+        suite.protocol_cases = Some(
+            source
+                .replace(emphasis, &emphasis.replace(r#"["3.3.9"]"#, r#"["3.2.3"]"#))
+                .replace(upright, &upright.replace(r#"["3.2.3"]"#, r#"["3.3.9"]"#)),
+        );
+        let (_, found) = suite.examine();
+        for id in ["emphasis-horizontal", "western-upright"] {
+            assert!(
+                found
+                    .iter()
+                    .any(|error| error.contains(id) && error.contains("rule")),
+                "swapped addresses still earn credit for {id}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
     fn protocol_suite_rules_enter_the_same_coverage_set() {
         let source = published_case("3.3.9/emphasis-horizontal-mixed-size");
         {
