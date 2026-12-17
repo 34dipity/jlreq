@@ -9181,8 +9181,8 @@ mod tests {
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
-                "*column == key",
-                "*column != key",
+                "entry.0 == key",
+                "entry.0 != key",
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
@@ -10313,8 +10313,8 @@ mod tests {
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/endnote.rs",
-                "upper <= grid.line_extent()",
-                "upper < grid.line_extent()",
+                "size <= grid.line_extent()",
+                "size < grid.line_extent()",
             ),
         ]);
     }
@@ -12883,8 +12883,8 @@ mod tests {
                         "grid.zip(expected.get(\"lines\").and_then(Value::as_array).filter(|rows| rows.len() > 1))",
                     ),
                     (
-                        "let Some(rows) = expected.get(\"lines\").and_then(Value::as_array)",
-                        "let Some(rows) = expected.get(\"spreads\").and_then(Value::as_array)",
+                        "grid.zip(expected.get(\"lines\").and_then(Value::as_array))",
+                        "grid.zip(expected.get(\"spreads\").and_then(Value::as_array))",
                     ),
                     (
                         "\"width\":width, \"height\":height, \"line_extent\":page.line_extent().units()",
