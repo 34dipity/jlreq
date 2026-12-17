@@ -23,6 +23,7 @@ struct Body {
     observations: Names,
     calls: Names,
     reads: Names,
+    bindings: Vec<(String, Option<String>)>,
 }
 
 fn identifiers(tokens: TokenStream, names: &mut Names) {
@@ -55,9 +56,36 @@ fn identifiers(tokens: TokenStream, names: &mut Names) {
 }
 
 impl Body {
+    fn receiver(&self, base: &syn::Expr) -> Option<String> {
+        if let Some(receiver) = explicit_receiver(base) {
+            return Some(receiver.to_string());
+        }
+        let syn::Expr::Path(variable) = base else {
+            return None;
+        };
+        let name = variable.path.get_ident()?;
+        let (_, receiver) = self.bindings.iter().rev().find(|(key, _)| name == key)?;
+        receiver.clone()
+    }
+
+    fn bind(&mut self, pattern: &syn::Pat, value: &syn::Expr) {
+        if let syn::Pat::Ident(binding) = pattern {
+            let receiver = self.receiver(value);
+            self.bindings.push((binding.ident.to_string(), receiver));
+        } else if let syn::Pat::Type(binding) = pattern {
+            self.bind(&binding.pat, value);
+        } else if let syn::Pat::Paren(binding) = pattern {
+            self.bind(&binding.pat, value);
+        } else if let (syn::Pat::Tuple(bindings), syn::Expr::Tuple(values)) = (pattern, value) {
+            for (binding, expression) in bindings.elems.iter().zip(&values.elems) {
+                self.bind(binding, expression);
+            }
+        }
+    }
+
     fn member(&mut self, base: &syn::Expr, name: &syn::Ident) {
         self.names.insert(name.to_string());
-        let key = match explicit_receiver(base) {
+        let key = match self.receiver(base) {
             Some(receiver) => format!("{receiver}::{name}"),
             None => format!(".{name}"),
         };
@@ -135,7 +163,10 @@ impl Body {
         {
             return;
         }
-        let mut checked = Self::default();
+        let mut checked = Self {
+            bindings: self.bindings.clone(),
+            ..Self::default()
+        };
         for expression in expressions.iter().take(operands) {
             checked.visit_expr(expression);
         }
@@ -211,7 +242,19 @@ impl Visit<'_> for Body {
     fn visit_block(&mut self, block: &syn::Block) {
         let outer = self.reads.clone();
         Shadows(&mut self.reads).hide_locals(block);
-        for statement in block.stmts.iter().rev() {
+        let mut scopes = Vec::new();
+        for statement in &block.stmts {
+            scopes.push(self.bindings.len());
+            if let syn::Stmt::Local(local) = statement {
+                if test_build(&local.attrs) {
+                    if let Some(initializer) = &local.init {
+                        self.bind(&local.pat, &initializer.expr);
+                    }
+                }
+            }
+        }
+        for (statement, scope) in block.stmts.iter().zip(scopes).rev() {
+            self.bindings.truncate(scope);
             self.visit_stmt(statement);
         }
         self.reads.extend(outer);
