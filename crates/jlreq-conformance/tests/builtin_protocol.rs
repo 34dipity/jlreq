@@ -890,24 +890,16 @@ fn a_repeated_engine_cannot_supply_six_pairs() -> io::Result<()> {
     Ok(())
 }
 
+fn document_records(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
+    bytes.split_inclusive(|&byte| byte == b'\n')
+}
+
 fn document_difference(
     label: &str,
     input: &[u8],
     (left, previous): (&str, &Output),
     (right, peer): (&str, &Output),
 ) -> io::Error {
-    let prefix = previous
-        .stdout
-        .split_inclusive(|&byte| byte == b'\n')
-        .zip(peer.stdout.split_inclusive(|&byte| byte == b'\n'))
-        .take_while(|(before, after)| before == after)
-        .count();
-    let line = |bytes: &[u8]| {
-        bytes
-            .split_inclusive(|&byte| byte == b'\n')
-            .nth(prefix)
-            .map_or_else(|| "missing".to_owned(), |row| format!("{:?}", utf8(row)))
-    };
     let detail = if previous.stdout == peer.stdout {
         format!(
             "{left} exited with {} and stderr {:?}, {right} exited with {} and stderr {:?}",
@@ -917,6 +909,15 @@ fn document_difference(
             utf8(&peer.stderr)
         )
     } else {
+        let prefix = document_records(&previous.stdout)
+            .zip(document_records(&peer.stdout))
+            .take_while(|(before, after)| before == after)
+            .count();
+        let line = |bytes: &[u8]| {
+            document_records(bytes)
+                .nth(prefix)
+                .map_or_else(|| "missing".to_owned(), |row| format!("{:?}", utf8(row)))
+        };
         format!(
             "input {}, expected matching replies, {left} returned {}, {right} returned {}",
             line(input),
@@ -962,6 +963,11 @@ fn a_document_difference_names_only_the_first_disagreeing_input() {
         }
         assert!(!message.contains("unrelated") && !message.contains("other-rule"));
     }
+    let mut noisy = first.clone();
+    noisy.stderr = b"unexpected warning".to_vec();
+    let warning =
+        document_difference("measurements", input, ("Rust", &first), ("OCaml", &noisy)).to_string();
+    assert!(warning.contains("unexpected warning") && !warning.contains("other-rule"));
 }
 
 fn document_exchange(label: &str, input: &[u8]) -> io::Result<Output> {
