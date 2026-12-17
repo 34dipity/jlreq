@@ -3233,13 +3233,11 @@ mod tests {
     }
 
     #[test]
-    fn each_cluster_control_changes_one_expression() {
-        let root = shared::workspace_root().expect("workspace");
-        let source = fs::read_to_string(root.join(super::module_path("Protocol"))).expect("reader");
-        for (before, after) in cluster_coverage_changes() {
-            assert_ne!(before, after);
-            assert_eq!(source.matches(before).count(), 1, "{before}");
-        }
+    fn each_cluster_control_changes_one_expression() -> std::io::Result<()> {
+        crate::reader_proof::check_targets(
+            &super::module_path("Protocol"),
+            &cluster_coverage_changes(),
+        )
     }
 
     #[test]

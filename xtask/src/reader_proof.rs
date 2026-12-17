@@ -22,6 +22,19 @@ fn invalid(problem: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, problem.into())
 }
 
+pub(crate) fn check_targets(path: &str, changes: &[(&str, &str)]) -> io::Result<()> {
+    let source = std::fs::read_to_string(crate::shared::workspace_root()?.join(path))?;
+    for &(before, after) in changes {
+        let count = source.matches(before).count();
+        if before == after || count != 1 {
+            return Err(invalid(format!(
+                "{path} contains {count} targets for {before:?} -> {after:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Reader {
     Haskell,
