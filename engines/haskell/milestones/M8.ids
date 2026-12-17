@@ -9,11 +9,15 @@
 3.4.2/warichu-automatic-strict-horizontal
 3.4.2/warichu-offered-very-strict-vertical
 3.4.2/warichu-offered-strict-vertical
+3.4.2/warichu-overhangs-one-unit-at-the-right
+3.4.2/warichu-overhangs-one-unit-below
 3.4.3/warichu-straddles-balanced-main-lines
 3.4.3/broken-warichu-ends-at-the-subline-body
 B.2-note-13/warichu-word-spaces-collapse-at-subline-edges
 3.7.2/furiwake-declared-sublines-horizontal
 3.7.2/furiwake-declared-sublines-vertical
+3.7.2/furiwake-centered-within-a-deeper-line
+3.7.2/furiwake-odd-margin-at-the-right
 3.7.4/inline-formula-full-em-symbol-and-outer-quarter-ems
 3.7.4/display-formula-equality-quarter-em-operator-solid
 3.7.4/adjacent-math-symbol-and-operator-are-solid

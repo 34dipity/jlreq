@@ -1099,7 +1099,7 @@ fn wire_document_migrates_every_legacy_paragraph_including_refusals() {
             &migrated_response(&case["expected"]),
         ));
     }
-    assert_eq!(expected.len(), 186);
+    assert_eq!(expected.len(), 190);
     let output =
         document_exchange("paragraph-migration", input.as_bytes()).expect("document cases");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
@@ -2672,7 +2672,7 @@ fn wire_document_checks_legacy_suite_metadata_without_copying_the_answer() {
         });
         replies.extend_from_slice(format!("{answer}\n").as_bytes());
     }
-    assert_eq!(suite.lines().count(), 186);
+    assert_eq!(suite.lines().count(), 190);
     let output = document_exchange("legacy-records", suite.as_bytes()).expect("complete suite");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
     assert!(output.stderr.is_empty());
