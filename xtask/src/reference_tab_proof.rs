@@ -944,6 +944,13 @@ fn prepare_source_refusal(root: &Path) -> io::Result<()> {
     )))
 }
 
+const ORNAMENT_CONTROL: (&str, &str, &str, &str) = (
+    "engines/ocaml/lib/pipeline.ml",
+    "Layout.attachment_transform = ornament_transform paragraph construct transform;",
+    "Layout.attachment_transform = (let _ = ornament_transform paragraph construct transform in transform);",
+    "annotation output must carry the actual orientation result",
+);
+
 const SOURCE_REFUSALS: [(&str, &str, &str, &str); 64] = [
     (
         "engines/racket/compose.rkt",
@@ -1251,12 +1258,7 @@ const SOURCE_REFUSALS: [(&str, &str, &str, &str); 64] = [
         "         (rename-out [WritingMode WritingMode])\n         Alignment",
         "annotation model must directly export its actual type aliases",
     ),
-    (
-        "engines/ocaml/lib/pipeline.ml",
-        "Layout.attachment_transform = ornament_transform paragraph construct transform;",
-        "Layout.attachment_transform = (let _ = ornament_transform paragraph construct transform in transform);",
-        "annotation output must carry the actual orientation result",
-    ),
+    ORNAMENT_CONTROL,
     (
         "engines/ocaml/lib/pipeline.ml",
         "let frame = Model.cluster_frame text cluster in",
@@ -10079,12 +10081,8 @@ mod tests {
 
     #[test]
     fn the_orientation_control_discards_the_result_but_still_calls_the_helper() {
-        let (_, before, after, _) = super::SOURCE_REFUSALS
-            .iter()
-            .find(|(_, _, _, reason)| {
-                *reason == "annotation output must carry the actual orientation result"
-            })
-            .expect("orientation control");
+        assert!(super::SOURCE_REFUSALS.contains(&super::ORNAMENT_CONTROL));
+        let (_, before, after, _) = super::ORNAMENT_CONTROL;
         let term = before
             .strip_prefix("Layout.attachment_transform = ")
             .and_then(|field| field.strip_suffix(';'))
