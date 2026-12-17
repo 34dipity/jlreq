@@ -130,23 +130,19 @@ fn both_roles_keep_the_slots_of_each_source_in_both_modes() {
     let size = Size::square(500).expect("positive size");
     let style = Style::jlreq_2020();
     for mode in WritingMode::ALL {
-        for role in [ClusterRole::UnitSymbol, ClusterRole::QuantitySymbol] {
-            for (source, clusters) in [
-                (
-                    "cm",
-                    [
-                        Cluster::new(0..1, size.inline()).with_role(role),
-                        Cluster::new(1..2, size.inline()).with_role(role),
-                    ],
-                ),
-                (
-                    "日本",
-                    [
-                        Cluster::new(0..3, size.inline()),
-                        Cluster::new(3..6, size.inline()),
-                    ],
-                ),
-            ] {
+        for role in [
+            None,
+            Some(ClusterRole::UnitSymbol),
+            Some(ClusterRole::QuantitySymbol),
+        ] {
+            for (source, split) in [("cm", "c".len()), ("日本", "日".len())] {
+                let clusters = [0..split, split..source.len()].map(|range| {
+                    let cluster = Cluster::new(range, size.inline());
+                    match role {
+                        Some(label) => cluster.with_role(label),
+                        None => cluster,
+                    }
+                });
                 let text = ShapedText::new(source, size, Frame::Proportional, clusters)
                     .expect("two measured characters");
                 let actual = ruby_spacing_slots(
@@ -163,7 +159,7 @@ fn both_roles_keep_the_slots_of_each_source_in_both_modes() {
                     RubySpacingSlots::Solid => assert_eq!(source, "cm", "{mode:?} {role:?}"),
                     RubySpacingSlots::Distributable(weights) => {
                         assert_eq!(source, "日本", "{mode:?} {role:?}");
-                        assert_eq!(weights, [2], "{mode:?} {role:?}");
+                        assert_eq!(weights, [2_i32], "{mode:?} {role:?}");
                     },
                 }
             }

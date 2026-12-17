@@ -120,6 +120,14 @@ The pair meets all three kinds of break and the case with no break.
 Both modes cover mono and jukugo ruby, both alignments, both jukugo methods, and both values of `adjustment.remainder`.
 The checks compare the bytes of each base and reading, the occupied bands, and every position before and after a break.
 
+For proportional ruby, Kani checks the classes of `c`, `m`, `日`, and `本` in both writing modes.
+A separate proof checks the order of both characters and each argument to the classifier.
+The pair `cm` has no internal slot with either a unit or a quantity label.
+The pair `日本` without a label has one slot with weight 2.
+The source check binds the [slot calculation](../../crates/jlreq-core/src/pipeline/ruby.rs) to `class_of`.
+The Rust test also runs each pair with both labels and without a label.
+The proofs cover the stated pairs at 500 units per em under `Style::jlreq_2020()`.
+
 For [section 3.3.6](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#positioning_of_groupruby_with_respect_to_base_characters), a group of two to four ideographs takes one to eight kana.
 Body sizes run from 4 to 10 units and reading sizes from 1 to 6.
 Each pair meets line widths from 1 to 49 in both modes.

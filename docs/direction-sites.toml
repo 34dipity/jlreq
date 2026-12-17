@@ -629,10 +629,10 @@ names = 2
 
 [[site]]
 file = "crates/jlreq-core/src/pipeline/ruby/kani_laws.rs"
-item = "ruby_spacing_slots_use_the_actual_text_class_before_role_overrides"
+item = "source_mode"
 kind = "mapping"
 rule = "A"
-names = 4
+names = 3
 
 [[site]]
 file = "crates/jlreq-core/src/pipeline/adjustment.rs"

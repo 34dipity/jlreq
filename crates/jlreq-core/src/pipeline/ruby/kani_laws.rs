@@ -933,19 +933,21 @@ fn ruby_source_class(piece: &str) -> Option<u8> {
     }
 }
 
-fn source_mode() -> crate::model::WritingMode {
-    if kani::any::<bool>() {
-        crate::model::WritingMode::HorizontalTb
+fn source_mode() -> (crate::model::WritingMode, bool) {
+    use crate::model::WritingMode;
+
+    let mode = if kani::any::<bool>() {
+        WritingMode::HorizontalTb
     } else {
-        crate::model::WritingMode::VerticalRl
-    }
+        WritingMode::VerticalRl
+    };
+    (mode, mode == WritingMode::VerticalRl)
 }
 
 #[kani::proof]
 #[kani::unwind(14)]
 fn ruby_source_classes_for_latin() {
-    use crate::model::WritingMode;
-    let mode = source_mode();
+    let (mode, vertical) = source_mode();
     let context = proof_classification(mode);
     let first = crate::spec::class_of("c", context);
     let second = crate::spec::class_of("m", context);
@@ -953,22 +955,15 @@ fn ruby_source_classes_for_latin() {
         ruby_source_class("c") == Some(first) && ruby_source_class("m") == Some(second),
         "jlreq-law-assertion:latin-source-classes-match-the-production-classifier",
     );
-    kani::cover!(
-        mode == WritingMode::HorizontalTb,
-        "jlreq-law-branch:horizontal-source-class"
-    );
-    kani::cover!(
-        mode == WritingMode::VerticalRl,
-        "jlreq-law-branch:vertical-source-class"
-    );
+    kani::cover!(!vertical, "jlreq-law-branch:horizontal-source-class");
+    kani::cover!(vertical, "jlreq-law-branch:vertical-source-class");
     kani::cover!(true, "jlreq-law-reached");
 }
 
 #[kani::proof]
 #[kani::unwind(14)]
 fn ruby_source_classes_for_ideographs() {
-    use crate::model::WritingMode;
-    let mode = source_mode();
+    let (mode, vertical) = source_mode();
     let context = proof_classification(mode);
     let first = crate::spec::class_of("日", context);
     let second = crate::spec::class_of("本", context);
@@ -976,14 +971,8 @@ fn ruby_source_classes_for_ideographs() {
         ruby_source_class("日") == Some(first) && ruby_source_class("本") == Some(second),
         "jlreq-law-assertion:ideographs-source-classes-match-the-production-classifier",
     );
-    kani::cover!(
-        mode == WritingMode::HorizontalTb,
-        "jlreq-law-branch:horizontal-source-class"
-    );
-    kani::cover!(
-        mode == WritingMode::VerticalRl,
-        "jlreq-law-branch:vertical-source-class"
-    );
+    kani::cover!(!vertical, "jlreq-law-branch:horizontal-source-class");
+    kani::cover!(vertical, "jlreq-law-branch:vertical-source-class");
     kani::cover!(true, "jlreq-law-reached");
 }
 
@@ -991,9 +980,9 @@ fn ruby_source_classes_for_ideographs() {
 #[kani::unwind(5)]
 fn ruby_spacing_slots_use_the_actual_text_class_before_role_overrides() {
     use crate::axis::InlineExtent;
-    use crate::model::{Cluster, ClusterRole, Frame, ShapedText, Size, WritingMode};
+    use crate::model::{Cluster, ClusterRole, Frame, ShapedText, Size};
     use crate::style::Style;
-    let mode = source_mode();
+    let (mode, vertical) = source_mode();
     let role = if kani::any::<bool>() {
         ClusterRole::UnitSymbol
     } else {
@@ -1066,14 +1055,8 @@ fn ruby_spacing_slots_use_the_actual_text_class_before_role_overrides() {
             "jlreq-law-assertion:japanese-text-keeps-a-slot-under-proportional-metrics",
         );
     }
-    kani::cover!(
-        mode == WritingMode::HorizontalTb,
-        "jlreq-law-branch:actual-text-horizontal"
-    );
-    kani::cover!(
-        mode == WritingMode::VerticalRl,
-        "jlreq-law-branch:actual-text-vertical"
-    );
+    kani::cover!(!vertical, "jlreq-law-branch:actual-text-horizontal");
+    kani::cover!(vertical, "jlreq-law-branch:actual-text-vertical");
     kani::cover!(
         latin && role == ClusterRole::UnitSymbol,
         "jlreq-law-branch:actual-unit-symbol-roles"
