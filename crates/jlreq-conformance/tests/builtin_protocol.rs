@@ -3122,24 +3122,32 @@ fn measured_formulas(count: usize, end: usize) -> Value {
     Value::Array(vec![json!({"kind":"formula","range":[0,end]}); count])
 }
 
-fn paragraph_response(label: &str, text: &Value) -> io::Result<Value> {
-    let [legacy, document] = paragraph_inputs(text)?;
+fn paragraph_response(label: &str, [legacy, document]: [Value; 2]) -> io::Result<Value> {
     let input = format!("{legacy}\n{document}\n");
     let output = document_exchange(label, input.as_bytes())?;
-    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-    assert!(output.stderr.is_empty());
+    if !output.status.success() || !output.stderr.is_empty() {
+        return Err(io::Error::other(format!("{label} failed: {output:?}")));
+    }
     let source = utf8(&output.stdout);
     let mut rows = source.lines();
-    let paragraph = parse_json(rows.next().expect("legacy reply"))?;
-    let continuous = parse_json(rows.next().expect("document reply"))?;
-    assert!(rows.next().is_none());
-    let response = &paragraph["response"];
-    assert_eq!(continuous["response"], migrated_response(response));
-    Ok(response.clone())
+    let mut read = || {
+        let row = rows
+            .next()
+            .ok_or_else(|| io::Error::other("missing reply"))?;
+        parse_json(row)?
+            .get("response")
+            .cloned()
+            .ok_or_else(|| io::Error::other("missing response"))
+    };
+    let paragraph = read()?;
+    if read()? != migrated_response(&paragraph) || rows.next().is_some() {
+        return Err(io::Error::other(format!("migration mismatch: {source}")));
+    }
+    Ok(paragraph)
 }
 
 #[test]
-fn wire_document_keeps_formula_spacing_inside_warichu() -> io::Result<()> {
+fn wire_document_keeps_formula_spacing_inside_warichu() {
     let note = json!({"kind":"warichu","range":[0,3]});
     for (start, step) in [(0, 10), (1, 8)] {
         let formula = json!({"kind":"formula","range":[start,3]});
@@ -3154,7 +3162,8 @@ fn wire_document_keeps_formula_spacing_inside_warichu() -> io::Result<()> {
                 "constructs":constructs,"alignment":"start",
                 "breaks":[{"offset":2,"kind":"allowed"}]
             });
-            let answer = paragraph_response("warichu-formula", &text)?;
+            let inputs = paragraph_inputs(&text).expect("warichu and formula");
+            let answer = paragraph_response("warichu-formula", inputs).expect("both layouts");
             let line = &answer["lines"][0];
             assert_eq!(line["range"], json!([0, 3]));
             assert_eq!(line["inline_extent"], step + 8);
@@ -3166,7 +3175,6 @@ fn wire_document_keeps_formula_spacing_inside_warichu() -> io::Result<()> {
             assert_eq!(members[2]["block"], 4);
         }
     }
-    Ok(())
 }
 
 /// Extending the symbol by one unit makes the operator break preferable despite its charge.
@@ -3188,27 +3196,9 @@ fn wire_document_charges_each_display_formula_break_once() {
             for message in [&mut legacy, &mut document] {
                 message["request"]["line_extent"] = json!(8 + width);
             }
-            let input = format!("{legacy}\n{document}\n");
-            let output = document_exchange("display-charge", input.as_bytes()).expect("formula");
-            assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-            assert!(output.stderr.is_empty());
-            let source = utf8(&output.stdout);
-            let mut rows = source.lines();
-            let paragraph = parse_json(rows.next().expect("legacy reply")).expect("legacy");
-            let continuous = parse_json(rows.next().expect("document reply")).expect("document");
-            assert!(rows.next().is_none());
-            assert_eq!(
-                paragraph["response"]["lines"][0]["range"],
-                json!([0, first_end])
-            );
-            assert_eq!(
-                paragraph["response"]["lines"][1]["range"],
-                json!([first_end, 3])
-            );
-            assert_eq!(
-                continuous["response"],
-                migrated_response(&paragraph["response"])
-            );
+            let reply = paragraph_response("display-charge", [legacy, document]).expect("formula");
+            assert_eq!(reply["lines"][0]["range"], json!([0, first_end]));
+            assert_eq!(reply["lines"][1]["range"], json!([first_end, 3]));
         }
     }
 }
