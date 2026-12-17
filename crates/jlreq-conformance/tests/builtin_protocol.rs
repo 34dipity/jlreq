@@ -843,11 +843,16 @@ fn document_message(id: &str, field: &str, body: &Value) -> Value {
     })
 }
 
-fn document_peers(paths: &std::ffi::OsStr) -> io::Result<Vec<PathBuf>> {
-    let peers = std::env::split_paths(paths).collect::<Vec<_>>();
-    if peers.len() != 3 {
-        return Err(io::Error::other("three reference engines are required"));
-    }
+fn document_peers(paths: &std::ffi::OsStr) -> io::Result<[PathBuf; 3]> {
+    let peers: [PathBuf; 3] = std::env::split_paths(paths)
+        .collect::<Vec<_>>()
+        .try_into()
+        .map_err(|found: Vec<PathBuf>| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("expected three reference engines, got {}", found.len()),
+            )
+        })?;
     let mut engines = std::collections::BTreeSet::new();
     engines.insert(fs::canonicalize(sample_engine().get_program())?);
     for peer in &peers {
@@ -878,10 +883,9 @@ fn a_repeated_engine_cannot_supply_six_pairs() -> io::Result<()> {
         [&test, runner, &test],
     ] {
         let paths = std::env::join_paths(candidates).map_err(io::Error::other)?;
-        assert!(
-            document_peers(&paths).is_err_and(|error| error.kind() == io::ErrorKind::InvalidInput),
-            "accepted {paths:?}"
-        );
+        if !document_peers(&paths).is_err_and(|error| error.kind() == io::ErrorKind::InvalidInput) {
+            return Err(io::Error::other(format!("accepted {paths:?}")));
+        }
     }
     Ok(())
 }
@@ -892,25 +896,23 @@ fn document_exchange(label: &str, input: &[u8]) -> io::Result<Output> {
     };
     let paths = document_peers(paths.as_ref())?;
     let output = output_with_stdin(sample_engine(), label, input)?;
-    {
-        let mut earlier = vec![&output];
-        let peers = paths
-            .into_iter()
-            .map(|path| output_with_stdin(fixture_process::executable(&path), label, input))
-            .collect::<io::Result<Vec<_>>>()?;
-        for peer in &peers {
-            for previous in &earlier {
-                if previous.status.code() != peer.status.code()
-                    || previous.stdout != peer.stdout
-                    || previous.stderr != peer.stderr
-                {
-                    return Err(io::Error::other(format!(
-                        "{label} differs: {previous:?} and {peer:?}"
-                    )));
-                }
+    let mut earlier = vec![&output];
+    let peers = paths
+        .into_iter()
+        .map(|path| output_with_stdin(fixture_process::executable(&path), label, input))
+        .collect::<io::Result<Vec<_>>>()?;
+    for peer in &peers {
+        for previous in &earlier {
+            if previous.status.code() != peer.status.code()
+                || previous.stdout != peer.stdout
+                || previous.stderr != peer.stderr
+            {
+                return Err(io::Error::other(format!(
+                    "{label} differs: {previous:?} and {peer:?}"
+                )));
             }
-            earlier.push(peer);
         }
+        earlier.push(peer);
     }
     Ok(output)
 }
