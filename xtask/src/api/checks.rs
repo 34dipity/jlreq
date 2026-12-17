@@ -55,6 +55,26 @@ fn identifiers(tokens: TokenStream, names: &mut Names) {
     }
 }
 
+fn initializers<'a>(
+    pattern: &syn::Pat,
+    value: &'a syn::Expr,
+    visit: &mut impl FnMut(&syn::Pat, &'a syn::Expr),
+) {
+    match (pattern, value) {
+        (syn::Pat::Type(typed), _) => initializers(&typed.pat, value, visit),
+        (syn::Pat::Paren(group), _) => initializers(&group.pat, value, visit),
+        (_, syn::Expr::Paren(group)) => initializers(pattern, &group.expr, visit),
+        (syn::Pat::Tuple(bindings), syn::Expr::Tuple(values))
+            if bindings.elems.len() == values.elems.len() =>
+        {
+            for (binding, expr) in bindings.elems.iter().zip(&values.elems) {
+                initializers(binding, expr, visit);
+            }
+        },
+        _ => visit(pattern, value),
+    }
+}
+
 impl Body {
     fn receiver(&self, base: &syn::Expr) -> Option<String> {
         if let Some(receiver) = explicit_receiver(base) {
@@ -68,19 +88,21 @@ impl Body {
         receiver.clone()
     }
 
-    fn bind(&mut self, pattern: &syn::Pat, value: &syn::Expr) {
-        if let syn::Pat::Ident(binding) = pattern {
-            let receiver = self.receiver(value);
-            self.bindings.push((binding.ident.to_string(), receiver));
-        } else if let syn::Pat::Type(binding) = pattern {
-            self.bind(&binding.pat, value);
-        } else if let syn::Pat::Paren(binding) = pattern {
-            self.bind(&binding.pat, value);
-        } else if let (syn::Pat::Tuple(bindings), syn::Expr::Tuple(values)) = (pattern, value) {
-            for (binding, expression) in bindings.elems.iter().zip(&values.elems) {
-                self.bind(binding, expression);
-            }
+    fn bind(&mut self, local: &syn::Local) {
+        if !test_build(&local.attrs) {
+            return;
         }
+        Shadows(&mut self.reads).visit_pat(&local.pat);
+        let Some(init) = &local.init else {
+            return;
+        };
+        let mut bindings = Vec::new();
+        initializers(&local.pat, &init.expr, &mut |pattern, expr| {
+            if let syn::Pat::Ident(binding) = pattern {
+                bindings.push((binding.ident.to_string(), self.receiver(expr)));
+            }
+        });
+        self.bindings.extend(bindings);
     }
 
     fn member(&mut self, base: &syn::Expr, name: &syn::Ident) {
@@ -125,29 +147,6 @@ impl Body {
         self.reads.remove(&binding.ident.to_string())
     }
 
-    // Resolve every binding before reading the right side of a simultaneous assignment.
-    fn live_initializers<'a>(
-        &mut self,
-        pattern: &syn::Pat,
-        value: &'a syn::Expr,
-        live: &mut Vec<&'a syn::Expr>,
-    ) {
-        match (pattern, value) {
-            (syn::Pat::Type(typed), _) => self.live_initializers(&typed.pat, value, live),
-            (syn::Pat::Paren(group), _) => self.live_initializers(&group.pat, value, live),
-            (_, syn::Expr::Paren(group)) => self.live_initializers(pattern, &group.expr, live),
-            (syn::Pat::Tuple(bindings), syn::Expr::Tuple(values))
-                if bindings.elems.len() == values.elems.len() =>
-            {
-                for (binding, expr) in bindings.elems.iter().zip(&values.elems) {
-                    self.live_initializers(binding, expr, live);
-                }
-            },
-            _ if self.reads_binding(pattern) => live.push(value),
-            _ => {},
-        }
-    }
-
     fn operands(&mut self, invocation: &syn::Macro, operands: usize) {
         let Ok(expressions) = invocation.parse_body_with(
             syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated,
@@ -178,22 +177,6 @@ impl Body {
 }
 
 struct Shadows<'a>(&'a mut Names);
-
-impl Shadows<'_> {
-    fn hide_locals(&mut self, block: &syn::Block) {
-        for statement in &block.stmts {
-            if self.0.is_empty() {
-                break;
-            }
-            let syn::Stmt::Local(local) = statement else {
-                continue;
-            };
-            if test_build(&local.attrs) {
-                self.visit_pat(&local.pat);
-            }
-        }
-    }
-}
 
 impl Visit<'_> for Shadows<'_> {
     fn visit_pat_ident(&mut self, binding: &syn::PatIdent) {
@@ -241,16 +224,11 @@ impl Visit<'_> for Body {
 
     fn visit_block(&mut self, block: &syn::Block) {
         let outer = self.reads.clone();
-        Shadows(&mut self.reads).hide_locals(block);
         let mut scopes = Vec::new();
         for statement in &block.stmts {
             scopes.push(self.bindings.len());
             if let syn::Stmt::Local(local) = statement {
-                if test_build(&local.attrs) {
-                    if let Some(initializer) = &local.init {
-                        self.bind(&local.pat, &initializer.expr);
-                    }
-                }
+                self.bind(local);
             }
         }
         for (statement, scope) in block.stmts.iter().zip(scopes).rev() {
@@ -289,7 +267,12 @@ impl Visit<'_> for Body {
             return;
         }
         let mut live = Vec::new();
-        self.live_initializers(&local.pat, &init.expr, &mut live);
+        // Read the right side after resolving every simultaneous binding.
+        initializers(&local.pat, &init.expr, &mut |pattern, expr| {
+            if self.reads_binding(pattern) {
+                live.push(expr);
+            }
+        });
         for expr in live {
             self.visit_expr(expr);
         }

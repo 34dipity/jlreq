@@ -2918,6 +2918,36 @@ mod tests {
         Ok(())
     }
 
+    fn reject_unobserved_units(root: &std::path::Path, body: &str) -> std::io::Result<()> {
+        let path = root.join("crates/jlreq/tests/contract.rs");
+        crate::write::file(&path, body.as_bytes())?;
+        let rejected = fixture_violations(root)?;
+        if !rejected
+            .iter()
+            .any(|problem| problem.contains("jlreq::Existing::units"))
+        {
+            return Err(std::io::Error::other(format!(
+                "inactive check passed: {body}"
+            )));
+        }
+        Ok(())
+    }
+
+    fn reject_unrelated_bindings(root: &std::path::Path) -> std::io::Result<()> {
+        let other = "struct Other; impl Other { fn units(self) -> u8 { 7 } }";
+        for bindings in [
+            "let x = Other;",
+            "let x = jlreq::Existing; let x = Other;",
+            "let x: Other = Other; { let x = jlreq::Existing; }",
+            "let x = Other; { let x = jlreq::Existing; }",
+        ] {
+            let body =
+                format!("{other} #[test] fn width() {{ {bindings} assert_eq!(x.units(), 7); }}");
+            reject_unobserved_units(root, &body)?;
+        }
+        Ok(())
+    }
+
     #[test]
     fn a_member_list_without_a_live_check_cannot_cover_an_operation() -> std::io::Result<()> {
         let fixture = redirected_fixture("api-witness", true)?;
@@ -2940,11 +2970,8 @@ mod tests {
 
         crate::write::file(&index, b"jlreq::Existing\tunits\tjlreq/contract#width\n")?;
         let path = root.join("crates/jlreq/tests/contract.rs");
+        reject_unrelated_bindings(root)?;
         for body in [
-            "struct Other; impl Other { fn units(self) -> u8 { 7 } } #[test] fn width() { let x = Other; assert_eq!(x.units(), 7); }",
-            "struct Other; impl Other { fn units(self) -> u8 { 7 } } #[test] fn width() { let x = jlreq::Existing; let x = Other; assert_eq!(x.units(), 7); }",
-            "struct Other; impl Other { fn units(self) -> u8 { 7 } } #[test] fn width() { let x: Other = Other; { let x = jlreq::Existing; } assert_eq!(x.units(), 7); }",
-            "struct Other; impl Other { fn units(self) -> u8 { 7 } } #[test] fn width() { let x = Other; { let x = jlreq::Existing; } assert_eq!(x.units(), 7); }",
             "#[test] fn removed() { assert_eq!(jlreq::Existing.units(), 7); }",
             "#[test] #[ignore] fn width() { assert_eq!(jlreq::Existing.units(), 7); }",
             "#[cfg(any())] #[test] fn width() { assert_eq!(jlreq::Existing.units(), 7); }",
@@ -2983,16 +3010,7 @@ mod tests {
             "#[test] fn width() { let x = 1; if false { assert_eq!(jlreq::Existing.units(), 7); } assert_eq!(x, 1); }",
             "#[test] fn width() { let x = 1; if !(false || true) { assert_eq!(jlreq::Existing.units(), 7); } assert_eq!(x, 1); }",
         ] {
-            crate::write::file(&path, body.as_bytes())?;
-            let rejected = fixture_violations(root)?;
-            if !rejected
-                .iter()
-                .any(|problem| problem.contains("jlreq::Existing::units"))
-            {
-                return Err(std::io::Error::other(format!(
-                    "inactive check passed: {body}"
-                )));
-            }
+            reject_unobserved_units(root, body)?;
         }
         crate::write::file(
             &path,
