@@ -2941,6 +2941,10 @@ mod tests {
         crate::write::file(&index, b"jlreq::Existing\tunits\tjlreq/contract#width\n")?;
         let path = root.join("crates/jlreq/tests/contract.rs");
         for body in [
+            "struct Other; impl Other { fn units(self) -> u8 { 7 } } #[test] fn width() { let x = Other; assert_eq!(x.units(), 7); }",
+            "struct Other; impl Other { fn units(self) -> u8 { 7 } } #[test] fn width() { let x = jlreq::Existing; let x = Other; assert_eq!(x.units(), 7); }",
+            "struct Other; impl Other { fn units(self) -> u8 { 7 } } #[test] fn width() { let x: Other = Other; { let x = jlreq::Existing; } assert_eq!(x.units(), 7); }",
+            "struct Other; impl Other { fn units(self) -> u8 { 7 } } #[test] fn width() { let x = Other; { let x = jlreq::Existing; } assert_eq!(x.units(), 7); }",
             "#[test] fn removed() { assert_eq!(jlreq::Existing.units(), 7); }",
             "#[test] #[ignore] fn width() { assert_eq!(jlreq::Existing.units(), 7); }",
             "#[cfg(any())] #[test] fn width() { assert_eq!(jlreq::Existing.units(), 7); }",
@@ -2992,7 +2996,7 @@ mod tests {
         }
         crate::write::file(
             &path,
-            b"fn measure() -> u8 { jlreq::Existing.units() } #[test] fn width() { let value: u8 = measure(); let (width, value) = (value, 1); assert_eq!(width, 7); assert_eq!(value, 1); }",
+            b"fn measure() -> u8 { let x = jlreq::Existing; x.units() } #[test] fn width() { let value: u8 = measure(); let (width, value) = (value, 1); assert_eq!(width, 7); assert_eq!(value, 1); }",
         )?;
         let accepted = fixture_violations(root)?;
         if !accepted.is_empty() {
