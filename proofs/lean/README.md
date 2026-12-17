@@ -77,6 +77,10 @@ Both statements concern the Lean model.
 The source checks bind the search and replacement decisions to Rust.
 They leave decoding, candidate generation, and the mapping from offsets to text as separate obligations.
 
+The theorem `Jlreq.Wire.line_search_attained` covers every entry, including costs at the ceiling.
+Some legal sequence ends at the recorded endpoint with the same last start.
+Adding the charges without a limit and capping each total once gives the recorded pair.
+
 The theorem `Jlreq.Wire.line_search_minimum` compares each selected final rank with every legal arrangement of an arbitrary paragraph.
 The `Arrangement` relation adds exact charges as each step advances to a later candidate.
 A step may end at any permitted or forced candidate and may cross no forced candidate.
