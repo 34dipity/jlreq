@@ -11,7 +11,7 @@ use crate::inventory::{PASSAGES, RULES};
 
 use super::read_if_present;
 
-const ROLES: &str = "docs/design/passage-roles.tsv";
+pub(super) const ROLES: &str = "docs/design/passage-roles.tsv";
 const HTML: &str = "spec/snapshot/index.html";
 const EDITION: &str = "cfb1def5bf1594d59080a26d8d03c2670bb3116490ab57ef6e131b166a7c832f";
 const HEADER: &str = "address\tkind\tanchor\tfirst\tlast\tparent\trule\ten\tja";

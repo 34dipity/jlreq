@@ -29,6 +29,7 @@ use crate::shared::{self, Gate};
 mod kani_laws;
 
 pub(crate) mod census;
+mod domains;
 mod obligations;
 mod observations;
 mod passages;
@@ -97,6 +98,7 @@ fn accept_arguments(arguments: &[String]) -> io::Result<()> {
 /// Everything the gate reads before it checks anything.
 #[derive(Debug)]
 struct Suite {
+    domains: domains::Domains,
     passage_violations: Vec<String>,
     /// Whether the cases directory exists at all.
     /// The empty set is valid; its absence is reported rather than silently treated as an empty directory.
@@ -133,6 +135,7 @@ impl Suite {
             files.push((name, fs::read_to_string(&path)?));
         }
         Ok(Self {
+            domains: domains::Domains::read(root)?,
             passage_violations: passages::check(root)?,
             directory_exists: fs::metadata(directory).is_ok_and(|metadata| metadata.is_dir()),
             files,
@@ -174,6 +177,7 @@ impl Suite {
             violations.push(format!("missing published suite {PROTOCOL_CASES_FILE}"));
         }
         violations.extend(unique_ids(&cases));
+        violations.extend(self.domains.check(self, &cases));
         violations.extend(frame_pairs(&cases));
         violations.extend(self.coverage(&cases));
         violations.extend(self.protocol_coverage(&cases));
@@ -3647,6 +3651,7 @@ mod tests {
     /// A suite with nothing generated behind it and nothing deferred.
     fn bare_suite() -> Suite {
         Suite {
+            domains: super::domains::Domains::default(),
             passage_violations: Vec::new(),
             directory_exists: false,
             files: Vec::new(),
