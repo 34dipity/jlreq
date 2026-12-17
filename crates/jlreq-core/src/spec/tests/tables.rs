@@ -8,7 +8,8 @@ extern crate std;
 
 use crate::generated::{RawHang, table1};
 use crate::spec::{
-    TableOneBoundary, expansion_cell, reduction_cell, table_one_space_components, table_two_cell,
+    ClassPair, SolidSides, TableOneBoundary, expansion_cell, reduction_cell,
+    table_one_space_components, table_two_cell,
 };
 use crate::style::ReductionTable;
 use crate::tests::FixtureError;
@@ -58,7 +59,7 @@ fn check_spacing(
     key: Key,
     token: &str,
     note: &str,
-    _measure: impl FnMut(TableOneBoundary) -> [i32; 2],
+    mut measure: impl FnMut(TableOneBoundary) -> [i32; 2],
 ) -> Result<(), FixtureError> {
     let cell = table1::cell(key.before, key.after).ok_or("missing Table 1 cell")?;
     let rule = if note.is_empty() { "B.1" } else { note };
@@ -90,7 +91,87 @@ fn check_spacing(
             "expected {rule} {token}, got {cell:?}"
         )));
     }
+    let mut count = 0_usize;
+    for left in SIZES {
+        for right in SIZES {
+            for order in [
+                ReductionTable::Table3,
+                ReductionTable::Table4,
+                ReductionTable::Table5,
+            ] {
+                for before in [false, true] {
+                    for after in [false, true] {
+                        let omit = before
+                            || (order == ReductionTable::Table4
+                                && (key.before, key.after) == (7, 5));
+                        let expected = [
+                            component(terms, false, left, omit)?,
+                            component(terms, true, right, after)?,
+                        ];
+                        let actual = measure(TableOneBoundary {
+                            order,
+                            classes: ClassPair::new(key.before, key.after),
+                            before_size: crate::Size::square(left)?,
+                            after_size: crate::Size::square(right)?,
+                            solid: SolidSides { before, after },
+                        });
+                        if actual != expected {
+                            return Err(FixtureError::Difference(format!(
+                                "{rule} {key:?} {order:?} sizes {left}/{right} solid {before}/{after}: expected {expected:?}, got {actual:?}, rerun just conform-tables"
+                            )));
+                        }
+                        count = count.checked_add(1).ok_or("spacing count overflow")?;
+                    }
+                }
+            }
+        }
+    }
+    if count != 3468 {
+        return Err("missing spacing measurement".into());
+    }
     Ok(())
+}
+
+const SIZES: [i32; 17] = [
+    1,
+    2,
+    3,
+    4,
+    5,
+    7,
+    8,
+    9,
+    503,
+    719,
+    720,
+    721,
+    999,
+    1000,
+    1001,
+    2_147_483_646,
+    i32::MAX,
+];
+
+fn component(
+    terms: &[(bool, i32)],
+    side: bool,
+    size: i32,
+    suppressed: bool,
+) -> Result<i32, FixtureError> {
+    if suppressed {
+        return Ok(0);
+    }
+    let Some((_, units)) = terms.iter().find(|(trailing, _)| *trailing == side) else {
+        return Ok(0);
+    };
+    let divisor = match units {
+        360 => 2,
+        180 => 4,
+        _ => return Err("unknown fraction".into()),
+    };
+    let em = u32::try_from(size).map_err(|error| FixtureError::Difference(format!("{error}")))?;
+    i32::try_from(em.div_ceil(divisor))
+        .map_err(|error| FixtureError::Difference(format!("{error}")))
 }
 
 fn breaks(key: Key, token: &str, note: &str) -> Result<(), FixtureError> {
