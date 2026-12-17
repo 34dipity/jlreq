@@ -54,6 +54,14 @@ fn identifiers(tokens: TokenStream, names: &mut Names) {
 }
 
 impl Body {
+    // Walk backwards so each read reaches only the nearest binding in scope.
+    fn reads_binding(&mut self, pattern: &syn::Pat) -> bool {
+        let syn::Pat::Ident(binding) = pattern else {
+            return !matches!(pattern, syn::Pat::Wild(_));
+        };
+        self.reads.remove(&binding.ident.to_string())
+    }
+
     fn operands(&mut self, invocation: &syn::Macro, operands: usize) {
         let Ok(expressions) = invocation.parse_body_with(
             syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated,
@@ -90,15 +98,9 @@ impl Visit<'_> for Body {
     }
 
     fn visit_local(&mut self, local: &syn::Local) {
-        if matches!(local.pat, syn::Pat::Wild(_)) || !test_build(&local.attrs) {
-            return;
+        if test_build(&local.attrs) && self.reads_binding(&local.pat) {
+            visit::visit_local(self, local);
         }
-        if let syn::Pat::Ident(binding) = &local.pat {
-            if !self.reads.remove(&binding.ident.to_string()) {
-                return;
-            }
-        }
-        visit::visit_local(self, local);
     }
 
     fn visit_path(&mut self, path: &syn::Path) {
