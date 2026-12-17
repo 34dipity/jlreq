@@ -2275,6 +2275,16 @@ let run () =
     (fun () ->
       compose_built ~extent:1000 ~breaks:[ (1, Paragraph.Allowed) ]
         ~constructs:[ Emphasis (0, 2, dot) ] [ p base; p base ]);
+  List.iter
+    (fun constructs ->
+      Check.equal_string "a nested note preserves both outer sublines"
+        ~expected:"(1000/1000) [0:0+500 500:0+500 0:500+500 500:500+500] []"
+        ~actual:(built ~extent:4000 ~constructs [ note base; note base; note base; note base ]))
+    [
+      [ Warichu (0, 4); Warichu (1, 3) ];
+      [ Warichu (1, 3); Warichu (0, 4) ];
+      [ Warichu (0, 4); Warichu (0, 4) ];
+    ];
   Check.equal_string "a warichu divides into two balanced sublines between its brackets"
     ~expected:
       "(2000/1000) [0:0+500 500:0+500 1000:0+500 500:500+500 1000:500+500 1500:0+500] []"

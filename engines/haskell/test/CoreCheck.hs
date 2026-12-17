@@ -295,6 +295,13 @@ preparedPairChecks = do
 
 stackedCenterChecks :: IO ()
 stackedCenterChecks = do
+  let whole = Warichu (Range 0 4)
+      inner = Warichu (Range 0 2)
+  forM_ [[whole,whole],[whole,inner],[inner,whole]] $ \notes ->
+    case layout (tabRequest "abcd" (replicate 4 1000) notes []) of
+      Right (Layout [line] []) -> check "A nested note uses only the two outer sublines."
+        (lineInlineExtent line == 2000 && map placementInline (lineClusters line) == [0,1000,0,1000])
+      other -> fail ("unexpected nested note: " ++ show other)
   let base = Request (ShapedText "（ab）" (Size 1000 1000) FullEm [Cluster (Range 0 3) 1000 Nothing Nothing WarichuBracket,Cluster (Range 3 4) 1000 Nothing (Just Proportional) TextRole,Cluster (Range 4 5) 1000 Nothing (Just Proportional) TextRole,Cluster (Range 5 8) 1000 Nothing Nothing WarichuBracket]) 10000 [] [Warichu (Range 0 8)] [] 0 Start Nothing HorizontalTb (Style "jlreq-2020" Map.empty)
       mixed = base { requestText=ShapedText "日ab" (Size 1000 1000) FullEm [Cluster (Range 0 3) 1000 (Just (Size 1000 2000)) Nothing TextRole,Cluster (Range 3 4) 1000 Nothing (Just Proportional) TextRole,Cluster (Range 4 5) 1000 Nothing (Just Proportional) TextRole],requestConstructs=[Warichu (Range 3 5)] }
   forM_ [HorizontalTb,VerticalRl] $ \mode -> do

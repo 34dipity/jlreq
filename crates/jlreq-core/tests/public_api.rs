@@ -1023,6 +1023,35 @@ fn warichu_note_text(source: &str) -> Result<ShapedText, jlreq_core::InputError>
 }
 
 #[test]
+fn nested_warichu_preserves_the_advance_of_every_member() {
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for inner in [0..3, 1..3, 2..4, 0..4] {
+            let outer = Construct::warichu(0..4);
+            let nested = Construct::warichu(inner);
+            for notes in [[nested.clone(), outer.clone()], [outer, nested]] {
+                let paragraph = Paragraph::builder(
+                    warichu_note_text("abcd").expect("measured note"),
+                    jlreq_core::InlineExtent::from_units(1_000),
+                )
+                .constructs(notes)
+                .writing_mode(mode)
+                .build()
+                .expect("nested notes");
+                let layout = compose_ok!(&paragraph, &Style::default());
+                let line = &layout.lines()[0];
+                assert_eq!(line.inline_extent().units(), 1_000);
+                let positions = line
+                    .clusters()
+                    .iter()
+                    .map(|p| (p.inline().units(), p.advance().units()))
+                    .collect::<Vec<_>>();
+                assert_eq!(positions, [(0, 500), (500, 500), (0, 500), (500, 500)]);
+            }
+        }
+    }
+}
+
+#[test]
 fn warichu_builds_two_balanced_sublines() {
     for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
         let paragraph = Paragraph::builder(

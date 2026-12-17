@@ -3147,6 +3147,58 @@ fn paragraph_response(label: &str, [legacy, document]: [Value; 2]) -> io::Result
 }
 
 #[test]
+fn wire_document_places_nested_warichu_once() {
+    let outer = json!({"kind":"warichu","range":[0,12]});
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for breaks in [json!([]), json!([{"offset":6,"kind":"mandatory"}])] {
+            let place = |constructs: Value| {
+                let mut text = wrap_paragraph(4)["text"].take();
+                text["alignment"] = json!("start");
+                text["breaks"] = breaks.clone();
+                text["constructs"] = constructs;
+                let mut inputs = paragraph_inputs(&text).expect("measured notes");
+                for message in &mut inputs {
+                    message["request"]["writing_mode"] = json!(mode);
+                }
+                paragraph_response("nested-warichu", inputs).expect("stacked layout")
+            };
+            let expected = place(json!([outer]));
+            let first = &expected["lines"][0];
+            let divided = breaks != json!([]);
+            assert_eq!(first["range"], json!([0, if divided { 6 } else { 12 }]));
+            assert_eq!(first["inline_extent"], if divided { 8 } else { 16 });
+            for range in [[0, 6], [3, 9], [6, 12], [0, 12]] {
+                let inner = json!({"kind":"warichu","range":range});
+                assert_eq!(place(json!([inner, outer])), expected);
+                assert_eq!(place(json!([outer, inner])), expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn wire_document_prices_each_warichu_declaration() {
+    let mut text = wrap_paragraph(5)["text"].take();
+    text["alignment"] = json!("start");
+    for (ordinal, advance) in [8, 20, 8, 28, 8].into_iter().enumerate() {
+        text["clusters"][ordinal]["advance"] = json!(advance);
+    }
+    let note = json!({"kind":"warichu","range":[0,15]});
+    for (count, split) in [(1, 12), (2, 9)] {
+        text["constructs"] = Value::Array(vec![note.clone(); count]);
+        let mut inputs = paragraph_inputs(&text).expect("priced notes");
+        for message in &mut inputs {
+            message["request"]["line_extent"] = json!(24);
+        }
+        let response = paragraph_response("warichu-price", inputs).expect("three lines");
+        let lines = &response["lines"];
+        assert_eq!(lines[0]["range"], json!([0, 6]));
+        assert_eq!(lines[1]["range"], json!([6, split]));
+        assert_eq!(lines[2]["range"], json!([split, 15]));
+    }
+}
+
+#[test]
 fn wire_document_keeps_formula_spacing_inside_warichu() {
     let note = json!({"kind":"warichu","range":[0,3]});
     for (start, step) in [(0, 10), (1, 8)] {

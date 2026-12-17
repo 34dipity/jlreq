@@ -874,6 +874,13 @@
                    ((0 0 1000) (1 1000 1000) (2 2000 1000) (3 1000 1000) (4 2000 1000)
                     (5 3000 1000)))))
 
+  (define nested-note
+    (hash-set full-size-note 'constructs
+              (list (hasheq 'kind "warichu" 'range '(1 3))
+                    (hasheq 'kind "warichu" 'range '(0 6)))))
+  (check-equal? (layout-of nested-note) (layout-of full-size-note))
+  (check-equal? (blocks-of nested-note) (blocks-of full-size-note))
+
   (define (note-with-a-gap [extent : Integer] #:breaks [breaks : (Listof Json) '()]) : JsonObject
     (request "※〉〈あ※"
              (list (cluster* 0 3 1000)
