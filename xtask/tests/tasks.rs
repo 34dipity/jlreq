@@ -667,6 +667,14 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ),
 ];
 
+fn runs_in_normal_ci(item: &syn::Item) -> bool {
+    let syn::Item::Fn(function) = item else {
+        return false;
+    };
+    let has = |name: &str| function.attrs.iter().any(|attr| attr.path().is_ident(name));
+    has("test") && !has("ignore") && !has("cfg") && !has("cfg_attr")
+}
+
 #[test]
 fn each_exhaustive_layout_target_has_a_case_in_normal_ci() -> Result<(), TestError> {
     let mut absent = Vec::new();
@@ -679,13 +687,7 @@ fn each_exhaustive_layout_target_has_a_case_in_normal_ci() -> Result<(), TestErr
         };
         let source = read(&format!("crates/jlreq-core/tests/{target}.rs"))?;
         let file = xtask::syntax::parse_file(&source).map_err(io::Error::other)?;
-        if !file.items.iter().any(|item| {
-            let syn::Item::Fn(function) = item else {
-                return false;
-            };
-            let has = |name: &str| function.attrs.iter().any(|attr| attr.path().is_ident(name));
-            has("test") && !has("ignore") && !has("cfg") && !has("cfg_attr")
-        }) {
+        if !file.items.iter().any(runs_in_normal_ci) {
             absent.push(target);
         }
     }

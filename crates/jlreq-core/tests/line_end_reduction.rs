@@ -253,18 +253,18 @@ fn pairs(order: ReductionTable) -> impl Iterator<Item = (Pair, &'static str)> {
 
 #[test]
 fn the_last_dot_loses_both_quarters_at_the_third_stage() {
-    for order in [ReductionTable::Table3, ReductionTable::Table5] {
+    let glyph = |mark| Glyph {
+        mark,
+        em: 8,
+        frame: Frame::HalfEm,
+    };
+    for (order, narrow) in [
+        (ReductionTable::Table3, [8, 12]),
+        (ReductionTable::Table5, [9, 15]),
+    ] {
         let pair = Pair {
-            first: Glyph {
-                mark: Mark::Comma,
-                em: 8,
-                frame: Frame::HalfEm,
-            },
-            last: Glyph {
-                mark: Mark::Dot,
-                em: 8,
-                frame: Frame::HalfEm,
-            },
+            first: glyph(Mark::Comma),
+            last: glyph(Mark::Dot),
             mode: WritingMode::HorizontalTb,
             order,
         };
@@ -272,11 +272,6 @@ fn the_last_dot_loses_both_quarters_at_the_third_stage() {
             .reduction_table(order)
             .build()
             .expect("style");
-        let narrow = if order == ReductionTable::Table3 {
-            [8, 12]
-        } else {
-            [9, 15]
-        };
         for (width, expected) in [(15, narrow), (16, [10, 16])] {
             assert_eq!(pair.expected(width), Some(expected));
             assert_eq!(pair.measure(width, &style).expect("line"), expected);
