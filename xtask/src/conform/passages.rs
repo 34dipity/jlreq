@@ -238,6 +238,45 @@ mod tests {
     }
 
     #[test]
+    fn each_language_needs_a_complete_partition_into_known_roles() {
+        let root = crate::shared::workspace_root().expect("workspace");
+        let (index, readings) = readings();
+        let html = fs::read_to_string(root.join(super::HTML)).expect("snapshot");
+        let rules = fs::read_to_string(root.join(super::RULES.output)).expect("inventory");
+        let scratch = crate::write::Scratch::new(
+            "passage-extents",
+            &[
+                (super::HTML, &html),
+                (PASSAGES.output, &index),
+                (super::RULES.output, &rules),
+                (ROLES, &readings),
+            ],
+        )
+        .expect("copy");
+        let inspect = || super::check(scratch.path()).expect("read");
+        assert!(inspect().is_empty());
+        for (original, edited) in [
+            ("context@153\tcontext@68", "context@152\tcontext@68"),
+            ("context@153\tcontext@68", "context@153\tcontext@69"),
+            ("context@153", "unknown@153"),
+            ("context@153", "context@80 condition@80 example@153"),
+            ("context@153", "context@80 outcome@40 example@153"),
+            ("context@153", "context"),
+            ("context@68", "-"),
+            ("note\tnote", "example\texample"),
+            ("illustration\tillustration", "illustration\t-"),
+            ("reference\t-", "reference\tcaption"),
+            ("class-map\tclass-map", "illustration\tillustration"),
+        ] {
+            let changed = readings.replacen(original, edited, 1);
+            assert_ne!(readings, changed);
+            crate::write::file(&scratch.path().join(ROLES), changed.as_bytes()).expect("edit");
+            let errors = inspect();
+            assert!(!errors.is_empty(), "accepted {edited}");
+        }
+    }
+
+    #[test]
     fn a_nested_paragraph_inherits_its_nearest_parent_and_numbered_rule() {
         let (index, readings) = readings();
         assert!(compare(&index, &readings).is_empty());
