@@ -291,6 +291,13 @@ fn release_acceptance_runs_the_full_local_checks() -> Result<(), TestError> {
                     fuzz-clippy fuzz-check coverage kani smt smt-selftest miri-check \
                     lean-gate lean-selftest-gate haskell-proof reference-tab-proof \
                     semver msrv ocaml-gate racket-gate census-all conform-documents mutants";
+    let peers = ["census-all", "conform-documents"];
+    ensure!(
+        full.dependencies
+            .windows(peers.len())
+            .any(|steps| steps == peers),
+        "compare documents immediately after the census builds the peers"
+    );
     for name in required.split_whitespace() {
         ensure!(
             full.dependencies
