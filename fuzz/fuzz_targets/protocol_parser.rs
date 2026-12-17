@@ -13,9 +13,11 @@ mod entry;
 
 use std::{hint::black_box, str};
 
+#[clippy::msrv = "1.85"]
 #[path = "../../crates/jlreq-conformance/src/strict_json.rs"]
 mod strict_json;
 
+#[clippy::msrv = "1.85"]
 #[path = "../../crates/jlreq-conformance/src/validation.rs"]
 mod validation;
 
