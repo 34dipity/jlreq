@@ -2649,6 +2649,71 @@
                ,(sequence-guard 'check-range 'start 'end 'increment)
                (app (,#'base:letrec-values (((visit) ,loop)) visit) seed start))))))))
 
+;;; Read the fitted overrun and each raw inspection through the first strict excess.
+(: inspection-loop (-> Any))
+(define (inspection-loop)
+  (define edge
+    '(app (local line-cost) para style items start index (literal #f) alignment (literal 0) (literal #f) held))
+  (define total
+    `(app (external "engines/racket/arith.rkt" bounded+) prior (app ,#'unsafe-struct-ref ,edge (literal 0))))
+  (define next
+    `(,#'base:if (app ,#'base:zero? best) (literal 0) (app ,#'base:min best ,total)))
+  (define threshold '(app (external "engines/racket/cost.rkt" line-overrun) low available))
+  (define reached
+    `(,#'base:let-values (((start) (app ,#'unsafe-car slot)))
+       (,#'base:let-values (((low) (app ,#'base:- before (app ,#'unsafe-car (app ,#'unsafe-cdr slot)))))
+         (,#'base:let-values (((prior) (app ,#'unsafe-cdr (app ,#'unsafe-cdr slot))))
+           (,#'base:let-values (((next) ,next))
+             (,#'base:if (app ,#'base:< next ,threshold)
+               (app ,#'base:cons paid next)
+               (app inspect remaining next paid)))))))
+  (define step
+    `(,#'base:let-values (((slot) (app ,#'unsafe-car slots)))
+       (,#'base:let-values (((remaining) (app ,#'unsafe-cdr slots)))
+         (,#'base:let-values (((paid) (app ,#'base:add1 seen)))
+           (,#'base:if slot ,reached (app inspect remaining best paid))))))
+  (define loop
+    `(,#'base:#%plain-lambda (slots best seen)
+       (,#'base:if (app ,#'base:null? slots) (app ,#'base:cons seen best) ,step)))
+  `(,#'base:#%plain-lambda (para style items index before starts alignment held)
+     (,#'base:let-values (((available) ,(note-member 'para 4)))
+       (app (,#'base:letrec-values (((inspect) ,loop)) inspect)
+         starts (external "engines/racket/arith.rkt" cost-ceiling) (literal 0)))))
+
+;;; Track the minimum width before the final item, including mandatory and forbidden boundaries.
+(: regular-work (-> Any))
+(define (regular-work)
+  (define final? `(app ,#'base:eq? kind (literal mandatory)))
+  (define kind
+    `(,#'base:if (app ,#'base:= end count) (literal mandatory) (app ,#'base:hash-ref permitted end (literal #f))))
+  (define own
+    `(,#'base:if (app (local sets-nothing-at-line-head?) items index)
+       (literal 0)
+       (app ,#'unsafe-struct-ref (app ,#'base:vector-ref items index) (literal 3))))
+  (define inspect '(app (local inspect-regular) para style items index before slots alignment held))
+  (define start `(app ,#'base:cons end (app ,#'base:cons through (app ,#'unsafe-cdr result))))
+  (define retained `(,#'base:if ,final? (app ,#'base:list start) (app ,#'base:cons start slots)))
+  (define reached
+    `(,#'base:let-values (((result) ,inspect))
+       (,#'base:let-values (((start) ,start))
+         (,#'base:let-values (((retained) ,retained))
+           (app visit end through retained (app ,#'base:+ used (app ,#'unsafe-car result)))))))
+  (define blocked
+    `(,#'base:if (app ,#'base:hash-has-key? kinds end)
+       (app ,#'base:cons (literal #f) slots) slots))
+  (define step
+    `(,#'base:let-values (((end) (app ,#'base:add1 index)))
+       (,#'base:let-values (((kind) ,kind))
+         (,#'base:let-values (((own) ,own))
+           (,#'base:let-values (((through) (app ,#'base:+ before own)))
+             (,#'base:if kind ,reached (app visit end through ,blocked used)))))))
+  (define done (disjunction `(app ,#'base:= index count) `(app ,#'base:> used (literal 8000000))))
+  (define loop `(,#'base:#%plain-lambda (index before slots used) (,#'base:if ,done used ,step)))
+  (define initial `(app ,#'base:list (app ,#'base:cons (literal 0) (app ,#'base:cons (literal 0) (literal 0)))))
+  `(,#'base:#%plain-lambda (para style items permitted kinds alignment held)
+     (,#'base:let-values (((count) (app ,#'unsafe-vector-length items)))
+       (app (,#'base:letrec-values (((visit) ,loop)) visit) (literal 0) (literal 0) ,initial (literal 0)))))
+
 ;;; Count raw starts separately from reachable spans and from spans containing a tab.
 (: paragraph-work (-> Any))
 (define (paragraph-work)
@@ -2680,8 +2745,9 @@
       `(,#'base:let-values (((,(car field)) ,(cdr field))) ,tail)))
   (define loop
     `(,#'base:#%plain-lambda (index raw active spans tagged marked used special?)
-       (,#'base:if (app ,#'base:= index count) (,#'base:if special? used (literal 0)) ,body)))
-  `(,#'base:#%plain-lambda (para items permitted kinds held)
+       (,#'base:if (app ,#'base:= index count) (,#'base:if special? used
+         (app (local regular-search-work) para style items permitted kinds alignment held)) ,body)))
+  `(,#'base:#%plain-lambda (para style items permitted kinds alignment held)
      (,#'base:let-values (((count) (app ,#'unsafe-vector-length items)))
        (,#'base:let-values (((constructs) (app ,#'base:length ,(note-member 'para 6))))
          (app (,#'base:letrec-values (((visit) ,loop)) visit)
@@ -2691,7 +2757,7 @@
 ;;; The retry reads the same paragraph and adds the full cost of another search.
 (: search-attempts (-> Any))
 (define (search-attempts)
-  (define amount '(app (local special-search-work) para items permitted kinds held))
+  (define amount '(app (local paragraph-search-work) para style items permitted kinds alignment held))
   (define run
     `(,#'base:#%plain-lambda (minimum amount)
         (app (external "engines/racket/refusal.rkt" refuse-search-work) para amount)
@@ -2738,7 +2804,13 @@
        (app (external "engines/racket/refusal.rkt" refused-at?) para
          (app ,#'unsafe-struct-ref (app ,#'base:vector-ref items index) (literal 1)))))
   (verify 'permitted-breaks (permitted-cuts))
-  (verify 'special-search-work (paragraph-work))
+  (verify 'sets-nothing-at-line-head?
+    `(,#'base:#%plain-lambda (items first)
+       ,(disjunction `(app (local word-space?) (app ,#'base:vector-ref items first))
+                     '(app (local carried-one-em?) items first))))
+  (verify 'inspect-regular (inspection-loop))
+  (verify 'regular-search-work (regular-work))
+  (verify 'paragraph-search-work (paragraph-work))
   (verify 'arrange (search-attempts))
   (verify 'widow-satisfied? (last-line-check))
   (verify 'compose-paragraph

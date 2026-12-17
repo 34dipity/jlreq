@@ -1633,17 +1633,65 @@
      (lay-out para style items kept alignment
               (and wanted (not (widow-satisfied? kept wanted held))))]))
 
+;;; A reached slot stores the item index, the minimum width through it and the best overrun.
+;;; A forbidden start contributes one inspection and no possible predecessor.
+(define-type WorkSlot (Option (Pairof Natural (Pairof Integer Integer))))
+(define-type Inspection (Pairof Integer Integer))
+
+(: inspect-regular (-> paragraph Style Items Natural Integer (Listof WorkSlot) Alignment ClusterCount Inspection))
+(define (inspect-regular para style items index before starts alignment held)
+  (define available (paragraph-line-extent para))
+  (let: inspect : Inspection ([slots : (Listof WorkSlot) starts]
+                              [best : Integer cost-ceiling] [seen : Integer 0])
+    (if (null? slots)
+        (cons seen best)
+        (let* ([slot (car slots)] [remaining (cdr slots)] [paid (add1 seen)])
+          (if slot
+              (let* ([start (car slot)]
+                     [low (- before (car (cdr slot)))]
+                     [prior (cdr (cdr slot))]
+                     [next (if (zero? best)
+                               0
+                               (min best
+                                    (bounded+ prior
+                                      (cost-overrun
+                                       (line-cost para style items start index #f alignment 0 #f held)))))])
+                (if (< next (line-overrun low available))
+                    (cons paid next)
+                    (inspect remaining next paid)))
+              (inspect remaining best paid))))))
+
+;;; The floor omits the last item.
+;;; A mandatory cut starts a new list with the accumulated cost at that boundary.
+(: regular-search-work (-> paragraph Style Items BreakMap BreakMap Alignment ClusterCount Integer))
+(define (regular-search-work para style items permitted kinds alignment held)
+  (define count (vector-length items))
+  (let: visit : Integer ([index : Natural 0] [before : Integer 0]
+                         [slots : (Listof WorkSlot) (list (cons 0 (cons 0 0)))] [used : Integer 0])
+    (if (or (= index count) (> used 8000000))
+        used
+        (let* ([end (add1 index)]
+               [kind (if (= end count) 'mandatory (hash-ref permitted end #f))]
+               [own (if (sets-nothing-at-line-head? items index) 0 (item-advance (vector-ref items index)))]
+               [through (+ before own)])
+          (if kind
+              (let* ([result (inspect-regular para style items index before slots alignment held)]
+                     [start (cons end (cons through (cdr result)))]
+                     [retained (if (eq? kind 'mandatory) (list start) (cons start slots))])
+                (visit end through retained (+ used (car result))))
+              (visit end through (if (hash-has-key? kinds end) (cons #f slots) slots) used))))))
+
 ;;; Sum the cluster lengths of all reachable spans and of those that contain a line tab.
 ;;; A mandatory break starts a fresh partition while preserving the accumulated charge.
-(: special-search-work (-> paragraph Items BreakMap BreakMap ClusterCount Integer))
-(define (special-search-work para items permitted kinds held)
+(: paragraph-search-work (-> paragraph Style Items BreakMap BreakMap Alignment ClusterCount Integer))
+(define (paragraph-search-work para style items permitted kinds alignment held)
   (define count (vector-length items))
   (define constructs (length (paragraph-constructs para)))
   (let: visit : Integer ([index : Natural 0] [raw : Integer 0] [active : Integer 1]
                          [spans : Integer 0] [tagged : Integer 0] [marked : Integer 0]
                          [used : Integer 0] [special? : Boolean (positive? constructs)])
     (if (= index count)
-        (if special? used 0)
+        (if special? used (regular-search-work para style items permitted kinds alignment held))
         (let* ([end (add1 index)]
                [kind (if (= end count) 'mandatory (hash-ref permitted end #f))]
                [starts (if (or kind (hash-has-key? kinds end)) (add1 raw) raw)]
@@ -1667,7 +1715,7 @@
    (-> paragraph Style Items BreakMap BreakMap Alignment (Option Positive-Integer) ClusterCount
        BreakRanges))
 (define (arrange para style items permitted kinds alignment wanted held)
-  (define work (special-search-work para items permitted kinds held))
+  (define work (paragraph-search-work para style items permitted kinds alignment held))
   (define (attempt [minimum : (Option Positive-Integer)] [amount : Integer])
     (refuse-search-work para amount)
     (choose-breaks para style items permitted kinds alignment minimum held))
