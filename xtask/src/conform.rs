@@ -196,7 +196,7 @@ impl Suite {
     fn covered<'a>(&'a self, cases: &'a [Case]) -> BTreeSet<&'a str> {
         match self.rules.as_ref() {
             Some(inventory) => declared_addresses(cases, inventory),
-            None => cases.iter().flat_map(Case::rules).collect(),
+            None => cases.iter().flat_map(Case::credited).collect(),
         }
     }
 
@@ -264,7 +264,7 @@ impl Suite {
         let declared: BTreeSet<&str> = cases
             .iter()
             .filter(|case| case.body.get("protocol").is_some())
-            .flat_map(Case::rules)
+            .flat_map(Case::credited)
             .filter(|rule| inventory.contains(*rule))
             .collect();
         let classified = self.deferrals.classified();
@@ -657,6 +657,40 @@ struct Case {
 }
 
 impl Case {
+    fn credited(&self) -> Vec<&str> {
+        let mut credits = self.rules();
+        if self.body.get("protocol").is_some() {
+            credits.retain(|rule| *rule != "3.1.10");
+            if self.prohibited_break() == Some(true) {
+                credits.push("3.1.10");
+            }
+        }
+        credits
+    }
+
+    fn prohibited_break(&self) -> Option<bool> {
+        let input = self.supplied()?;
+        let source = input.get("source")?.as_text()?;
+        if !source.starts_with("——") && !source.starts_with("éé") {
+            return None;
+        }
+        let [first, second, ..] = input.get("clusters")?.as_array()? else {
+            return None;
+        };
+        let width = first.get("advance")?.as_integer()?;
+        let both = width.checked_add(second.get("advance")?.as_integer()?)?;
+        let limit = input.get("line_extent")?.as_integer()?;
+        let offer = input.get("breaks")?.as_array()?.first()?;
+        let line = self.expected()?.1.get("lines")?.as_array()?.first()?;
+        Some(
+            offer.get("offset")?.as_integer()? == 3
+                && offer.get("kind")?.as_text()? == "allowed"
+                && width <= limit
+                && limit < both
+                && line.get("range")?.as_array()?.last()?.as_integer()? >= 6,
+        )
+    }
+
     /// The rule addresses this case declares, unparsed.
     fn rules(&self) -> Vec<&str> {
         self.body
@@ -2749,7 +2783,7 @@ fn object_difference(
 /// A family is what keeps the coverage requirement honest rather than abandoned: table cells are rules, so the inventory is several thousand, and one case that exercises a whole row credits the row.
 /// The dynamic half of the gate is what keeps a family from crediting a cell it never reaches.
 fn declared_addresses<'a>(cases: &'a [Case], inventory: &'a BTreeSet<String>) -> BTreeSet<&'a str> {
-    let mut declared: BTreeSet<&str> = cases.iter().flat_map(Case::rules).collect();
+    let mut declared: BTreeSet<&str> = cases.iter().flat_map(Case::credited).collect();
     let patterns: Vec<RuleAddress> = cases
         .iter()
         .flat_map(Case::covers)
