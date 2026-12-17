@@ -400,7 +400,7 @@ attest:
 # Check applicable rules and compare every expected response with the Rust engine.
 conform: _sample-engine
     cargo run --quiet -p xtask -- conform --check
-    cargo run --quiet -p jlreq-conformance -- run {{ sample_engine }} crates/jlreq-conformance/suite.ndjson
+    cargo run --quiet -p jlreq-conformance -- run --verbose {{ sample_engine }} crates/jlreq-conformance/suite.ndjson
 
 # Check all 23 style choices and the priority of the two exclusions.
 conform-styles:
