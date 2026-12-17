@@ -511,8 +511,20 @@ fn examine_protocol_suite(name: &str, source: &str) -> (Vec<String>, Vec<Case>) 
     (problems, cases)
 }
 
-fn request_key(case: &Case) -> Option<Json> {
-    let mut input = case.supplied()?.clone();
+fn sort_members(value: &mut Json) {
+    match value {
+        Json::Object(fields) => {
+            fields.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+            for (_, field) in fields {
+                sort_members(field);
+            }
+        },
+        Json::Array(elements) => elements.iter_mut().for_each(sort_members),
+        Json::Nothing | Json::Truth(_) | Json::Integer(_) | Json::Text(_) => {},
+    }
+}
+
+fn request_key(mut input: Json) -> Json {
     if let Json::Object(fields) = &mut input {
         fields.retain(|(name, value)| match name.as_str() {
             "alignment" => value.as_text() != Some("justify"),
@@ -522,27 +534,18 @@ fn request_key(case: &Case) -> Option<Json> {
             _ => true,
         });
     }
-    Some(input)
+    sort_members(&mut input);
+    input
 }
 
 fn repeated_inputs(cases: &[Case], problems: &mut Vec<String>) -> BTreeSet<String> {
-    let mut sources = BTreeMap::<Option<&str>, Vec<&Case>>::new();
+    let mut requests = BTreeMap::new();
     let mut disputed = BTreeSet::new();
     for case in cases {
-        let source = case
-            .supplied()
-            .and_then(|input| input.get("source"))
-            .and_then(Json::as_text);
-        let seen = sources.entry(source).or_default();
-        if let Some(first) = seen.iter().find(|other| {
-            difference_between(
-                request_key(other).as_ref(),
-                request_key(case).as_ref(),
-                &[],
-                "request",
-            )
-            .is_none()
-        }) {
+        let Some(input) = case.supplied() else {
+            continue;
+        };
+        if let Some(first) = requests.insert(request_key(input.clone()), case) {
             let problem = match difference_between(
                 first.body.get("expected"),
                 case.body.get("expected"),
@@ -559,7 +562,6 @@ fn repeated_inputs(cases: &[Case], problems: &mut Vec<String>) -> BTreeSet<Strin
             disputed.insert(first.id.clone());
             disputed.insert(case.id.clone());
         }
-        seen.push(case);
     }
     disputed
 }
@@ -2975,7 +2977,7 @@ const MAX_DEPTH: u8 = 32;
 ///
 /// `pub(crate)`, along with [`JsonError`] and the reading methods below, because `xtask::attest`'s own `conformance-cases-agree-with-the-cells` checker reads the published cases too, under the identical "a case file holds one object" grammar this reader already enforces.
 /// Reusing this type is what keeps that a fact checked once rather than a second hand-rolled reader that could disagree with the first about what a case file is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Json {
     /// `null`.
     Nothing,
