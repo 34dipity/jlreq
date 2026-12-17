@@ -394,6 +394,67 @@ fn naturally_fitting_tabbed_ruby_adds_no_spurious_clearance() -> Result<(), Nest
 }
 
 #[test]
+fn suppressed_spaces_keep_the_reading_clearance_for_each_ruby_kind()
+-> Result<(), NestedFixtureError> {
+    use crate::axis::InlineExtent;
+    use crate::style::{
+        GroupRubyDistribution::{Flush, Jis},
+        RubyAlignment,
+    };
+    for mode in crate::WritingMode::ALL {
+        for (kind, policy, source, end) in [
+            (RubyKind::Group, Jis, "かな", 1_000_i32),
+            (RubyKind::Group, Flush, "かな", 1_200_i32),
+            (RubyKind::Mono, Flush, "かな", 800_i32),
+            (RubyKind::Jukugo, Flush, "かな", 800_i32),
+            (RubyKind::Jukugo, Flush, "かなた", 1_100_i32),
+        ] {
+            let shaped = joint_shaped_text(" ", 1_200, InlineExtent::from_units(1_200))?;
+            let annotation = joint_shaped_text(source, 200, InlineExtent::from_units(200))?;
+            let reading = crate::Ruby::new(
+                kind,
+                0..1,
+                annotation,
+                [RubyRun::new(0..1, 0..source.len())],
+            )?;
+            let paragraph = Paragraph::builder(shaped, InlineExtent::from_units(2_400))
+                .writing_mode(mode)
+                .constructs([Construct::ruby(reading.clone())])
+                .build()?;
+            let style = Style::builder()
+                .group_ruby_distribution(policy)
+                .ruby_alignment(RubyAlignment::Nakatsuki)
+                .build()?;
+            let clearance = ruby_span_overhang(
+                ParagraphInput {
+                    paragraph: &paragraph,
+                    style: &style,
+                },
+                &GroupRubyOnLine {
+                    ruby: &reading,
+                    base: &(0..1),
+                    annotation: &(0..source.len()),
+                    line: &(0..1),
+                },
+            )?
+            .ok_or(NestedFixtureError::Missing("space at line end"))?;
+            matching(
+                &(
+                    mode,
+                    kind,
+                    policy,
+                    source,
+                    clearance.leading,
+                    clearance.trailing,
+                ),
+                &(mode, kind, policy, source, 0_i32, end),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn ruby_on_suppressed_word_space_reserves_the_whole_reading() -> Result<(), NestedFixtureError> {
     use crate::axis::{InlineExtent, InlineOffset};
     use crate::construct::Ruby;
