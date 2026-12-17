@@ -61,36 +61,53 @@ struct Obligation<'a> {
     input: Json,
 }
 
-/// Section 3.1.6 withdraws a whole em at wrap.
+/// Section 3.1.6 withdraws a whole em when the sentence ends at a wrap.
+fn sentence_end(input: &Json, measure: i64) -> Option<i64> {
+    let [_, mark, _] = input.get("clusters")?.as_array()? else {
+        return None;
+    };
+    if mark.get("role")?.as_text()? != "sentence-terminator" {
+        return None;
+    }
+    let em = input.get("size")?.get("inline")?.as_integer()?;
+    let body = em.checked_mul(2)?;
+    let padded = body.checked_add(em)?;
+    let whole = padded.checked_add(em)?;
+    Some(if whole <= measure {
+        whole
+    } else if padded <= measure {
+        padded
+    } else {
+        body
+    })
+}
+
 /// Under D.1, Table 4 keeps the half em even when the line overflows.
+fn full_stop(input: &Json, measure: i64) -> Option<i64> {
+    let table = input
+        .get("style")?
+        .get("adjustment.reduction_table")?
+        .as_text()?;
+    let [first, stop] = input.get("clusters")?.as_array()? else {
+        return None;
+    };
+    let body = first
+        .get("advance")?
+        .as_integer()?
+        .checked_add(stop.get("advance")?.as_integer()?)?;
+    let padded = body.checked_add(stop.get("advance")?.as_integer()?)?;
+    match table {
+        "table-3" if measure < padded => Some(body),
+        "table-3" | "table-4" => Some(padded),
+        _ => None,
+    }
+}
+
 fn boundary(input: &Json) -> Option<(&'static str, i64)> {
     let measure = input.get("line_extent")?.as_integer()?;
     match input.get("source")?.as_text()? {
-        "日？日" => {
-            let [_, mark, _] = input.get("clusters")?.as_array()? else {
-                return None;
-            };
-            if mark.get("role")?.as_text()? != "sentence-terminator" {
-                return None;
-            }
-            Some((
-                "3.1.6",
-                match measure {
-                    ..3000 => 2000,
-                    3000..4000 => 3000,
-                    _ => 4000,
-                },
-            ))
-        },
-        "亜。" => match input
-            .get("style")?
-            .get("adjustment.reduction_table")?
-            .as_text()?
-        {
-            "table-3" if measure < 2000 => Some(("D.1", 1500)),
-            "table-3" | "table-4" => Some(("D.1", 2000)),
-            _ => None,
-        },
+        "日？日" => Some(("3.1.6", sentence_end(input, measure)?)),
+        "亜。" => Some(("D.1", full_stop(input, measure)?)),
         _ => None,
     }
 }
