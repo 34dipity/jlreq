@@ -32,6 +32,68 @@ use crate::style::{
 
 use super::{line, mapped_text, placement, text};
 
+// Pick the lexicographically greatest admissible rounding from the requested end.
+fn quota_winner(total: i32, weights: [i32; 3], side: Remainder) -> Option<[i32; 3]> {
+    let positive = weights.map(|weight| weight.max(0_i32));
+    let sum = positive.iter().sum::<i32>();
+    if sum == 0_i32 {
+        return Some([0; 3]);
+    }
+    let scaled = positive.map(|value| value.checked_mul(total));
+    let [Some(a), Some(b), Some(c)] = scaled else {
+        return None;
+    };
+    let choices = |value: i32| {
+        let lower = value.checked_div(sum)?;
+        let upper = lower.checked_add(i32::from(value.checked_rem(sum)? != 0_i32))?;
+        Some([lower, upper])
+    };
+    let mut winners = Vec::new();
+    for first in choices(a)? {
+        for middle in choices(b)? {
+            for last in choices(c)? {
+                let candidate = [first, middle, last];
+                if candidate.iter().sum::<i32>() == total {
+                    winners.push(candidate);
+                }
+            }
+        }
+    }
+    winners
+        .into_iter()
+        .max_by_key(|&[first, middle, last]| match side {
+            Remainder::Leading => [first, middle, last],
+            Remainder::Trailing => [last, middle, first],
+        })
+}
+
+#[test]
+fn every_weight_triple_selects_the_first_admissible_rounding_in_order() {
+    let mut checked = 0_usize;
+    for total in 0_i32..=31_i32 {
+        for first in [-1_i32, 1_i32] {
+            for second in 0_i32..=7_i32 {
+                for third in 0_i32..=7_i32 {
+                    let weights = [first, second, third];
+                    for side in [Remainder::Leading, Remainder::Trailing] {
+                        match side {
+                            Remainder::Leading | Remainder::Trailing => {},
+                        }
+                        let expected = quota_winner(total, weights, side).expect("rounding exists");
+                        let actual = proportional_shares(i64::from(total), &weights, side);
+                        assert_eq!(
+                            actual, expected,
+                            "total {total}, weights {weights:?}, {side:?}"
+                        );
+                        checked = checked.checked_add(1).expect("finite product");
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 8_192);
+}
+
 #[test]
 fn proportional_shares_are_exact_bounded_and_directional() {
     assert_eq!(

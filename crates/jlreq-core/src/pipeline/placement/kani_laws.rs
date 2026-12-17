@@ -597,7 +597,8 @@ fn proportional_shares_preserve_total_quota_and_direction() {
         .map(|weight| i64::from((*weight).max(0_i32)))
         .sum();
     let assigned_sum: i64 = assigned.iter().map(|share| i64::from(*share)).sum();
-    let equal = shares(total, [1_i32; 3], remainder);
+    // The weight domain includes the uniform triple for every total and both directions.
+    let uniform = matches!(weights, [1, 1, 1]);
     let base = total / 3_i64;
     let left = total % 3_i64;
     let expected = if trailing {
@@ -624,10 +625,39 @@ fn proportional_shares_preserve_total_quota_and_direction() {
         "jlreq-law-assertion:proportional-shares-stay-within-one-of-exact",
     );
     kani::assert(
-        i64::from(equal[0]) == expected[0]
-            && i64::from(equal[1]) == expected[1]
-            && i64::from(equal[2]) == expected[2],
+        !uniform
+            || (i64::from(assigned[0]) == expected[0]
+                && i64::from(assigned[1]) == expected[1]
+                && i64::from(assigned[2]) == expected[2]),
         "jlreq-law-assertion:proportional-remainder-follows-the-chosen-direction",
+    );
+    // After scaling by the sum of weights, a positive difference means rounding up.
+    let error =
+        |weight: i32, share: i32| i64::from(share) * weight_sum - i64::from(weight.max(0)) * total;
+    let first = error(weights[0], assigned[0]);
+    let middle = error(weights[1], assigned[1]);
+    let last = error(weights[2], assigned[2]);
+    let (early, late) = if trailing {
+        (last, first)
+    } else {
+        (first, last)
+    };
+    kani::assert(
+        (early >= 0 || (middle <= 0 && late <= 0))
+            && (middle >= 0 || late <= 0)
+            && (weight_sum == 0
+                || [first, middle, last]
+                    .iter()
+                    .all(|delta| delta.abs() < weight_sum)),
+        "jlreq-law-assertion:fractional-sites-round-up-in-remainder-order",
+    );
+    kani::cover!(
+        matches!(weights, [1, 1, 2]) && total == 2 && !trailing && first > 0 && middle < 0,
+        "jlreq-law-branch:unequal-weights-leading"
+    );
+    kani::cover!(
+        matches!(weights, [1, 1, 2]) && total == 2 && trailing && first < 0 && middle > 0,
+        "jlreq-law-branch:unequal-weights-trailing"
     );
     kani::cover!(weight_sum == 0_i64, "jlreq-law-branch:no-positive-weight");
     kani::cover!(
@@ -635,12 +665,21 @@ fn proportional_shares_preserve_total_quota_and_direction() {
         "jlreq-law-branch:ignored-weight"
     );
     kani::cover!(
-        left == 0_i64,
+        uniform && left == 0_i64,
         "jlreq-law-branch:proportional-division-is-exact"
     );
-    kani::cover!(left != 0_i64, "jlreq-law-branch:proportional-remainder");
-    kani::cover!(trailing, "jlreq-law-branch:proportional-trailing");
-    kani::cover!(!trailing, "jlreq-law-branch:proportional-leading");
+    kani::cover!(
+        uniform && left != 0_i64,
+        "jlreq-law-branch:proportional-remainder"
+    );
+    kani::cover!(
+        uniform && trailing && left != 0_i64,
+        "jlreq-law-branch:proportional-trailing"
+    );
+    kani::cover!(
+        uniform && !trailing && left != 0_i64,
+        "jlreq-law-branch:proportional-leading"
+    );
     kani::cover!(true, "jlreq-law-reached");
 }
 
