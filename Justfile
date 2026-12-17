@@ -437,6 +437,8 @@ conform-ruby:
     cargo nextest run --release --no-tests=fail -p jlreq-core --test group_ruby -- --ignored --exact all_group_positions
     cargo nextest run --no-tests=fail -p jlreq-core --test group_ruby -- --exact no_interior_break_can_split_a_group
     cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::checked_ruby_routes_agree_and_propagate_errors
+    cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::ruby::source_tests::serial_readings_require_a_nonempty_base_inside_the_line
+    cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::phonetic_overrides_cannot_hide_a_base_outside_the_line
     cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::suppressed_spaces_keep_the_reading_clearance_for_each_ruby_kind
     cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::joint_duplicate_ruby_shares_clearance_without_losing_attachments
     cargo nextest run --release --no-tests=fail -p jlreq-core --test ruby_runs -- --ignored --exact all_ruby_runs

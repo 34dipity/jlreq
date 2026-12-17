@@ -123,6 +123,33 @@ fn a_ruby_boundary_needs_a_real_preceding_cluster() {
 }
 
 #[test]
+fn serial_readings_require_a_nonempty_base_inside_the_line() {
+    let paragraph = Paragraph::builder(
+        shaped().expect("two characters"),
+        InlineExtent::from_units(MEASURE),
+    )
+    .build()
+    .expect("valid paragraph");
+    let style = Style::jlreq_2020();
+    let ranges = || (0..=3).flat_map(|start| (0..=3).map(move |end| start..end));
+    for base in ranges() {
+        for line in ranges() {
+            let expected = match (base.start, base.end, line.start, line.end) {
+                (0, 1, 0, 1 | 2) | (1, 2, 0 | 1, 2) => Ok(1_000),
+                (0, 2, 0, 2) => Ok(2_000),
+                _ => Err(super::MemberRefusal::InvalidSource),
+            };
+            let width = super::serial_ruby_base_width(&paragraph, &style, &base, &line);
+            assert_eq!(
+                width.map(|width| width.units()),
+                expected,
+                "{base:?} on {line:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_ruby_base_cannot_end_in_the_middle_of_a_cluster() {
     let text = shaped().expect("two measured characters");
     let paragraph = Paragraph::builder(text.clone(), text.size().inline())

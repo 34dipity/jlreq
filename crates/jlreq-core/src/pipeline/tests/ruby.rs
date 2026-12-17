@@ -916,6 +916,61 @@ fn collector_trace_matches_legacy(
 }
 
 #[test]
+fn phonetic_overrides_cannot_hide_a_base_outside_the_line() -> Result<(), NestedFixtureError> {
+    use crate::pipeline::placement::{
+        RubyAttachmentsInput, RubyDistributionOverrides, RubyLineView, RubyTraceBudget,
+        plan_ruby_attachments,
+    };
+    use crate::style::JukugoRubyLayout;
+
+    let annotation = ruby(
+        RubyKind::Jukugo,
+        0..6,
+        "にほんごく",
+        vec![RubyRun::new(0..3, 0..9), RubyRun::new(3..6, 9..15)],
+    )?;
+    let paragraph = Paragraph::builder(text("日本")?, crate::InlineExtent::from_units(10_000))
+        .constructs([Construct::ruby(annotation)])
+        .build()?;
+    let phonetic = Style::builder()
+        .jukugo_ruby_layout(JukugoRubyLayout::Phonetic)
+        .build()?;
+    let body = collector_trace_body(&paragraph)?;
+    let overrides = RubyDistributionOverrides::new();
+    let collect = |context| {
+        plan_ruby_attachments(
+            &RubyAttachmentsInput {
+                paragraph: &paragraph,
+                style: &phonetic,
+                context,
+                line: RubyLineView {
+                    source_range: body.line.range.clone(),
+                    clusters: &body.line.clusters,
+                    exact_inline: &body.positions,
+                },
+            },
+            &RubyTraceBudget {
+                categories: crate::trace::Categories::RUBY,
+                max_events: 8,
+            },
+            Some(&overrides),
+        )
+    };
+    let valid = collect(body.context)?;
+    matching(&valid.spans().count(), &2)?;
+    let outside = collect(LineContext {
+        end: 1,
+        ..body.context
+    });
+    matching(
+        &outside.map(|plan| plan.spans().count()),
+        &Err(crate::ComposeError::invariant(
+            crate::InvariantId::ClusterSourceInvalid,
+        )),
+    )
+}
+
+#[test]
 fn checked_ruby_routes_agree_and_propagate_errors() -> Result<(), NestedFixtureError> {
     use crate::pipeline::ruby::visit_ruby_spans_overlapping;
     use crate::style::JukugoRubyLayout;
