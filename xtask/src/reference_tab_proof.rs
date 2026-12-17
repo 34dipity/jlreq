@@ -1254,7 +1254,7 @@ const SOURCE_REFUSALS: [(&str, &str, &str, &str); 64] = [
     (
         "engines/ocaml/lib/pipeline.ml",
         "Layout.attachment_transform = ornament_transform paragraph construct transform;",
-        "Layout.attachment_transform = transform;",
+        "Layout.attachment_transform = (let _ = ornament_transform paragraph construct transform in transform);",
         "annotation output must carry the actual orientation result",
     ),
     (
