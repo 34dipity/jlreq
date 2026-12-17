@@ -32,6 +32,7 @@ pub(crate) mod census;
 mod obligations;
 mod observations;
 mod passages;
+mod probes;
 mod style_product;
 
 /// The `conform` gate, as the dispatcher sees it.
@@ -658,37 +659,10 @@ struct Case {
 
 impl Case {
     fn credited(&self) -> Vec<&str> {
-        let mut credits = self.rules();
         if self.body.get("protocol").is_some() {
-            credits.retain(|rule| *rule != "3.1.10");
-            if self.prohibited_break() == Some(true) {
-                credits.push("3.1.10");
-            }
+            return probes::credited(self);
         }
-        credits
-    }
-
-    fn prohibited_break(&self) -> Option<bool> {
-        let input = self.supplied()?;
-        let source = input.get("source")?.as_text()?;
-        if !source.starts_with("——") && !source.starts_with("éé") {
-            return None;
-        }
-        let [first, second, ..] = input.get("clusters")?.as_array()? else {
-            return None;
-        };
-        let width = first.get("advance")?.as_integer()?;
-        let both = width.checked_add(second.get("advance")?.as_integer()?)?;
-        let limit = input.get("line_extent")?.as_integer()?;
-        let offer = input.get("breaks")?.as_array()?.first()?;
-        let line = self.expected()?.1.get("lines")?.as_array()?.first()?;
-        Some(
-            offer.get("offset")?.as_integer()? == 3
-                && offer.get("kind")?.as_text()? == "allowed"
-                && width <= limit
-                && limit < both
-                && line.get("range")?.as_array()?.last()?.as_integer()? >= 6,
-        )
+        self.rules()
     }
 
     /// The rule addresses this case declares, unparsed.

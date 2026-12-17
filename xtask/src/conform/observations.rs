@@ -13,7 +13,7 @@ fn number(value: &Json, name: &str) -> Option<i64> {
     value.get(name)?.as_integer()
 }
 
-fn span(value: &Json) -> Option<(i64, i64)> {
+pub(super) fn span(value: &Json) -> Option<(i64, i64)> {
     let [start, end] = value.get("range")?.as_array()? else {
         return None;
     };
