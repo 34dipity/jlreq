@@ -2012,6 +2012,11 @@ mod tests {
     }
 
     #[test]
+    fn backtrack_offsets_partition_the_original_indices() {
+        requires_theorem(super::Projection::Search, "Jlreq.Search.backtrack_offsets");
+    }
+
+    #[test]
     fn search_requires_a_byte_partition_for_every_recovered_path() {
         requires_theorem(
             super::Projection::Search,
@@ -6643,6 +6648,11 @@ mod tests {
                 ),
             ],
         )]);
+    }
+
+    #[test]
+    fn line_passes_partition_even_when_the_widow_pass_replaces_the_path() {
+        requires_theorem(super::Projection::Wire, "Jlreq.Wire.line_passes_partition");
     }
 
     #[test]
