@@ -281,7 +281,10 @@ coverage: _nextest-leak-fixture
     # that can pass by not running. Its threshold is lower than a product's because it is
     # allowed to have argument plumbing and error rendering a product would not, and it is
     # set at today's measurement rather than below it: the only direction it may move is up.
-    cargo llvm-cov -p xtask --ignore-filename-regex '(/tests/)' --fail-under-lines 82 --fail-under-regions 83 --summary-only
+    cargo llvm-cov clean --workspace
+    cargo llvm-cov --locked -p xtask --no-report
+    cargo llvm-cov --locked -p xtask --lib --no-report -- --ignored --test-threads=1 --nocapture lean::tests:: haskell_proof::tests:: reference_tab_proof::tests::
+    cargo llvm-cov report -p xtask --ignore-filename-regex '(/tests/)' --fail-under-lines 82 --fail-under-regions 83 --summary-only
 
 # Run the core and the SFNT readers under Miri, which interprets the program and reports
 # undefined behavior an ordinary run hides.
