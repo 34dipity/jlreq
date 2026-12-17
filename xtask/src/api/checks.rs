@@ -72,6 +72,32 @@ impl Visit<'_> for Body {
                 .iter()
                 .map(|segment| segment.ident.to_string()),
         );
+        visit::visit_path(self, path);
+    }
+
+    fn visit_stmt_macro(&mut self, statement: &syn::StmtMacro) {
+        if test_build(&statement.attrs) {
+            self.visit_macro(&statement.mac);
+        }
+    }
+
+    fn visit_expr_if(&mut self, branch: &syn::ExprIf) {
+        if !test_build(&branch.attrs) {
+            return;
+        }
+        if let syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Bool(literal),
+            ..
+        }) = &*branch.cond
+        {
+            if literal.value {
+                self.visit_block(&branch.then_branch);
+            } else if let Some((_, other)) = &branch.else_branch {
+                self.visit_expr(other);
+            }
+        } else {
+            visit::visit_expr_if(self, branch);
+        }
     }
 
     fn visit_expr_method_call(&mut self, call: &syn::ExprMethodCall) {
@@ -90,8 +116,13 @@ impl Visit<'_> for Body {
 
     fn visit_expr_call(&mut self, call: &syn::ExprCall) {
         if let syn::Expr::Path(path) = &*call.func {
-            if let Some(name) = path.path.get_ident() {
-                self.calls.insert(name.to_string());
+            if path.qself.is_none()
+                && path.path.leading_colon.is_none()
+                && path.path.segments.len() == 1
+            {
+                if let Some(segment) = path.path.segments.first() {
+                    self.calls.insert(segment.ident.to_string());
+                }
             }
         }
         visit::visit_expr_call(self, call);
@@ -109,20 +140,27 @@ impl Visit<'_> for Body {
         ) {
             return;
         }
-        identifiers(invocation.tokens.clone(), &mut names);
-        if matches!(
-            kind.as_str(),
-            "assert"
-                | "assert_eq"
-                | "assert_ne"
-                | "check"
-                | "check_eq"
-                | "ensure"
-                | "ensure_eq"
-                | "ensure_ne"
-        ) {
-            self.observations.extend(names.iter().cloned());
+        let operands = match kind.as_str() {
+            "assert" | "check" | "ensure" => 1,
+            "assert_eq" | "assert_ne" | "check_eq" | "ensure_eq" | "ensure_ne" => 2,
+            _ => 0,
+        };
+        if operands > 0 {
+            let Ok(expressions) = invocation.parse_body_with(
+                syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated,
+            ) else {
+                return;
+            };
+            let mut checked = Self::default();
+            for expression in expressions.iter().take(operands) {
+                checked.visit_expr(expression);
+            }
+            self.observations.extend(checked.names.iter().cloned());
+            self.names.extend(checked.names);
+            self.calls.extend(checked.calls);
+            return;
         }
+        identifiers(invocation.tokens.clone(), &mut names);
         self.calls.extend(names.iter().cloned());
         self.names.extend(names);
     }
