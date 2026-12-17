@@ -74,6 +74,7 @@ pub(super) fn run(domains: &Domains, rule: &str) -> io::Result<()> {
             recipe("conform-styles")?;
             recipe("conform-tables")?;
             recipe("conform-sentences")?;
+            recipe("conform-expansion")?;
             recipe("conform-marks")?;
             recipe("conform-jidori")?;
             recipe("conform-alignment")?;
@@ -83,16 +84,16 @@ pub(super) fn run(domains: &Domains, rule: &str) -> io::Result<()> {
             constructs(rule)?;
             search(rule)
         },
+        Some(Product::Expansion) => {
+            recipe("conform-tables")?;
+            recipe("conform-expansion")
+        },
         Some(Product::Classification) if rule == "3.9.2" => {
             recipe("conform-tables")?;
             recipe("conform-marks")
         },
         Some(
-            Product::Spacing
-            | Product::Breaks
-            | Product::Classification
-            | Product::Adjustment
-            | Product::Expansion,
+            Product::Spacing | Product::Breaks | Product::Classification | Product::Adjustment,
         ) => recipe("conform-tables"),
         Some(Product::Constructs) => constructs(rule),
         Some(Product::Search) => search(rule),
