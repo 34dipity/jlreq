@@ -645,6 +645,43 @@ mod tests {
     }
 
     #[test]
+    fn typed_page_records_reject_a_wrong_type_at_each_field() {
+        let paragraph = |id: &str| {
+            json!({
+                "id": id, "kind": "paragraph", "text": {
+                    "source": "日", "size": {"inline": 8, "block": 8}, "frame": "full-em",
+                    "clusters": [{"range": [0, 3], "advance": 8}]
+                }
+            })
+        };
+        let anchor = json!({"block_id": "a", "offset": 0});
+        let request = json!({
+            "writing_mode": "horizontal-tb",
+            "page": {"em": 8, "characters_per_line": 4, "lines_per_column": 6, "columns": 1,
+                     "line_gap": 4, "column_gap": 8},
+            "blocks": [paragraph("a"), paragraph("b")],
+            "notes": [{"id": "note", "kind": "footnote", "anchor": anchor, "text": {
+                "source": "注", "size": {"inline": 6, "block": 6}, "frame": "full-em",
+                "clusters": [{"range": [0, 3], "advance": 6}], "breaks": []
+            }}],
+            "illustrations": [{"id": "plate", "anchor": anchor, "size": {"inline": 16, "block": 20}}],
+            "tables": [{"id": "table", "anchor": anchor, "inline": 32, "rows": [12, 12, 12], "header": [4]}]
+        });
+        let response = super::document_response(&request).expect("measured page");
+        super::validate_recorded_document(&request, &response).expect("valid record");
+        let outputs = super::validation::check_field_types("page result", &response, |candidate| {
+            super::validate_recorded_document(&request, candidate).is_err()
+        })
+        .expect("response fields");
+        assert_eq!(outputs, 201);
+        let inputs = super::validation::check_field_types("page input", &request, |candidate| {
+            super::read_document(candidate).is_err()
+        })
+        .expect("request fields");
+        assert_eq!(inputs, 82);
+    }
+
+    #[test]
     fn the_paragraph_reader_rejects_a_wrong_type_at_each_request_field() {
         let mut checked = 0_usize;
         for line in include_str!("../suite.ndjson").lines() {
