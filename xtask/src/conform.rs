@@ -31,6 +31,7 @@ mod kani_laws;
 pub(crate) mod census;
 mod obligations;
 mod observations;
+mod style_product;
 
 /// The `conform` gate, as the dispatcher sees it.
 pub(crate) const GATE: Gate = Gate {
@@ -153,7 +154,7 @@ impl Suite {
 
     /// Run every check, and say what was examined either way.
     fn examine(&self) -> (Vec<String>, Vec<String>) {
-        let mut violations = Vec::new();
+        let mut violations = style_product::check(self.questions.as_ref());
         let mut cases = Vec::new();
         for (name, source) in &self.files {
             let (found, read) = examine_file(name, source, self.reference());
