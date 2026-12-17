@@ -3721,6 +3721,31 @@ mod tests {
     }
 
     #[test]
+    fn a_duplicate_request_cannot_hide_the_missing_side_of_a_boundary() {
+        let root = shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let source = suite.protocol_cases.take().expect("protocol cases");
+        let fits = "3.1.6/sentence-terminator-keeps-one-em-when-it-fits";
+        let wraps = "3.1.6/sentence-terminator-space-is-withdrawn-at-wrap";
+        let line = published_case(wraps);
+        for replacement in [
+            published_case(fits).replace(fits, wraps),
+            line.replace(r#""line_extent":2999"#, r#""line_extent":3000"#),
+            line.replace("sentence-terminator\"", "sentence-medial\""),
+        ] {
+            assert_ne!(line, replacement);
+            suite.protocol_cases = Some(source.replace(line, &replacement));
+            let (_, found) = suite.examine();
+            assert!(
+                found
+                    .iter()
+                    .any(|error| error.contains(wraps) && error.contains("request")),
+                "a different request got credit for the missing 2999-unit case: {found:?}"
+            );
+        }
+    }
+
+    #[test]
     fn protocol_suite_rules_enter_the_same_coverage_set() {
         let source = published_case("3.3.9/emphasis-horizontal-mixed-size");
         {
