@@ -368,6 +368,50 @@ mod tests {
     use super::Suite;
 
     #[test]
+    fn agreeing_files_cannot_redirect_the_rule_to_an_unrelated_product() {
+        let root = crate::shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let mut changed = Vec::new();
+        for row in suite
+            .domains
+            .source
+            .clone()
+            .lines()
+            .filter(|line| !super::is_skippable(line))
+            .skip(1)
+        {
+            let [rule, line, product, id, ..] = row.split('\t').collect::<Vec<_>>()[..] else {
+                panic!("invalid binding {row}");
+            };
+            let substitute = if product == "ruby" {
+                "sentence"
+            } else {
+                "ruby"
+            };
+            for (source, prefix) in [
+                (&mut suite.domains.source, format!("{rule}\t{line}")),
+                (&mut suite.domains.measurements, rule.to_owned()),
+            ] {
+                *source = source.replace(
+                    &format!("{prefix}\t{product}\t{id}\t"),
+                    &format!("{prefix}\t{substitute}\t{id}\t"),
+                );
+            }
+            changed.push(format!("{rule}\t{line}\t{substitute}\t{id}\t"));
+        }
+        assert_eq!(changed.len(), 101);
+        let (_, errors) = suite.examine();
+        for row in changed {
+            assert!(
+                errors
+                    .iter()
+                    .any(|problem| problem.contains("rule domain") && problem.contains(&row)),
+                "accepted {row}"
+            );
+        }
+    }
+
+    #[test]
     fn unequal_word_spaces_still_lose_equal_amounts_up_to_either_floor() {
         let root = crate::shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
