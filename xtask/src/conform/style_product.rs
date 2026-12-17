@@ -5,10 +5,28 @@
 //! Compare the exhaustive test's literal choices with the published inventory.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::path::Path;
 
 use syn::{Expr, Item, Lit};
 
-type Questions = BTreeMap<String, BTreeSet<String>>;
+pub(super) type Questions = BTreeMap<String, BTreeSet<String>>;
+
+pub(super) fn inventory(source: &str, path: &Path) -> io::Result<Questions> {
+    let rows = super::inventory_rows(source, &["question", "permits"], path)?;
+    let mut questions = Questions::new();
+    for row in rows {
+        let [question, permits] = row.as_slice() else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "missing style answers",
+            ));
+        };
+        let values = permits.split_whitespace().map(str::to_owned).collect();
+        questions.insert(question.clone(), values);
+    }
+    Ok(questions)
+}
 
 fn literal(expression: &Expr) -> Option<String> {
     let Expr::Lit(node) = expression else {
@@ -50,14 +68,18 @@ fn answers(array: &syn::ExprArray) -> Option<Questions> {
 }
 
 fn product(file: &syn::File) -> Option<Questions> {
-    let module = file.items.iter().find_map(|item| match item {
-        Item::Mod(module) if module.ident == "tests" => Some(module),
-        _ => None,
+    let module = file.items.iter().find_map(|item| {
+        let Item::Mod(module) = item else {
+            return None;
+        };
+        (module.ident == "tests").then_some(module)
     })?;
     let (_, items) = module.content.as_ref()?;
-    let constant = items.iter().find_map(|item| match item {
-        Item::Const(constant) if constant.ident == "EVERY_ANSWER" => Some(constant),
-        _ => None,
+    let constant = items.iter().find_map(|item| {
+        let Item::Const(constant) = item else {
+            return None;
+        };
+        (constant.ident == "EVERY_ANSWER").then_some(constant)
     })?;
     let Expr::Array(array) = constant.expr.as_ref() else {
         return None;

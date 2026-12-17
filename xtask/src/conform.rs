@@ -764,28 +764,10 @@ fn read_inventory(path: &Path, column: &str) -> io::Result<Option<BTreeSet<Strin
 ///
 /// Two columns of one file rather than one, because a case names a (question, choice) pair and only half of it was ever held to the document.
 /// `permits` is the column `xtask/src/policy.rs` derives from the sentence each row quotes, so a choice name it does not list is a name the specification does not permit.
-fn read_questions(path: &Path) -> io::Result<Option<BTreeMap<String, BTreeSet<String>>>> {
-    let Some(source) = read_if_present(path)? else {
-        return Ok(None);
-    };
-    let questions = inventory_rows(&source, &["question", "permits"], path)?;
-    Ok(Some(
-        questions
-            .into_iter()
-            .map(|row| {
-                let permits = row
-                    .get(1)
-                    .map(|permits| {
-                        permits
-                            .split_whitespace()
-                            .map(str::to_owned)
-                            .collect::<BTreeSet<String>>()
-                    })
-                    .unwrap_or_default();
-                (row.first().cloned().unwrap_or_default(), permits)
-            })
-            .collect(),
-    ))
+fn read_questions(path: &Path) -> io::Result<Option<style_product::Questions>> {
+    read_if_present(path)?
+        .map(|source| style_product::inventory(&source, path))
+        .transpose()
 }
 
 /// Several columns of a tab-separated inventory, row by row, read the way one column is.
