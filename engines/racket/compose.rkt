@@ -280,6 +280,7 @@
 (define (plain-item para style one index formulae)
   (define transform (transform-of para one))
   (define formula (construct-containing formulae (cluster-start one)))
+  (define context (and formula (formula-context (display-formula? formula para))))
   (define class
     (or (and formula (math-token-class (cluster-text para one)))
         (classify-cluster para one style)))
@@ -301,24 +302,24 @@
         0
         '()
         (cond
-          [formula (formula-context (display-formula? formula para))]
           [(warichu-containing para (cluster-start one))
            => (lambda ([found : (Pairof construct Natural)])
-                (warichu-structure one (car found) (cdr found)))]
-          [else #f])
+                (warichu-structure one (car found) (cdr found) context))]
+          [else context])
         #f))
 
-;;; What a cluster of the warichu `each`, the paragraph's construct number `at`, is part of: `(warichu at text? last? first?)`.
+;;; Each warichu member keeps its formula context for spacing on its own subline.
 ;;; `last?` and `first?` are whether it stands at the warichu's own last or first position, and `text?` whether it is of the note's interior, set on the note's own sublines: every cluster of the warichu but one declared `warichu-bracket` at either of those positions (docs/decisions/stacked-structure-geometry.md).
 ;;; Such a bracket stands on the main line at the structure's own edge and carries no space of its own, since what Table 1 states beside it stands beside the whole block (§3.4).
-(: warichu-structure (-> cluster construct Natural warichu-context))
-(define (warichu-structure one each at)
+(: warichu-structure (-> cluster construct Natural (Option formula-context) warichu-context))
+(define (warichu-structure one each at formula)
   (define last? (>= (cluster-end one) (construct-end each)))
   (define first? (<= (cluster-start one) (construct-start each)))
   (warichu-context at
                    (not (and (eq? (cluster-role one) 'warichu-bracket) (or last? first?)))
                    last?
-                   first?))
+                   first?
+                   formula))
 
 (: run-item (-> paragraph (Listof cluster) (Listof Natural) Natural item))
 (define (run-item para clusters indices index)

@@ -35,9 +35,10 @@
 (define-type ItemKind (U 'cluster 'tab 'tate-chu-yoko 'furiwake))
 (define-type Owner (U 'before 'after))
 (struct group ([kind : (U 'ruby 'ornament)] [index : Natural] [part : (Option Natural)]) #:transparent)
-(struct warichu-context ([index : Natural] [text? : Boolean] [last? : Boolean] [first? : Boolean])
-  #:transparent)
 (struct formula-context ([display? : Boolean]) #:transparent)
+(struct warichu-context ([index : Natural] [text? : Boolean] [last? : Boolean] [first? : Boolean]
+                        [formula : (Option formula-context)])
+  #:transparent)
 (define-type ItemStructure (U warichu-context formula-context))
 
 (struct item ([index : Natural]
@@ -190,8 +191,9 @@
   (define (beside? one) (and (memv (item-class one) '(21 24 27)) #t))
   (: display? (-> item Boolean))
   (define (display? one)
-    (let ([found (item-structure one)])
-      (and (formula-context? found) (formula-context-display? found))))
+    (define found (item-structure one))
+    (define formula (if (warichu-context? found) (warichu-context-formula found) found))
+    (and formula (formula-context-display? formula)))
   (cond
     [(and (math? before) (beside? after))
      (if (and (display? before) (eqv? (item-class before) 17))
