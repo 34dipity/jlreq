@@ -3849,6 +3849,19 @@ mod tests {
     }
 
     #[test]
+    fn an_unbreakable_line_does_not_exercise_expansion_without_spare_space() {
+        let mut suite = bare_suite();
+        suite.rules = Some(BTreeSet::from(["3.1.11".to_owned()]));
+        let pair = published_case("C.2-note-5/same-inseparable-pair-refuses-break");
+        let ruby = published_case("3.3.1/jukugo-ruby-internal-boundary-does-not-expand");
+        let (_, cases) = examine_protocol_suite("spacing", &format!("{pair}\n{ruby}"));
+        let checked = super::obligations::assigned(cases, &mut Vec::new());
+        assert_eq!(checked.len(), 2);
+        assert!(!suite.covered(&checked[..1]).contains("3.1.11"));
+        assert!(suite.covered(&checked[1..]).contains("3.1.11"));
+    }
+
+    #[test]
     fn a_duplicate_request_cannot_hide_the_missing_side_of_a_boundary() {
         let root = shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
