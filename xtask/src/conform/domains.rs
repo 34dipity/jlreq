@@ -95,6 +95,19 @@ fn resolves(case: &Case, when: &str, observe: &str, before: &str) -> Option<()> 
     (comparable && answer != &other).then_some(())
 }
 
+fn at_measure(input: &Json, mode: &str, measure: i64) -> Option<Json> {
+    let mut fields = input.as_object()?.to_vec();
+    fields.retain(|(name, _)| !matches!(name.as_str(), "line_extent" | "writing_mode"));
+    fields.push(("writing_mode".to_owned(), Json::Text(mode.to_owned())));
+    fields.push(("line_extent".to_owned(), Json::Integer(measure)));
+    Some(super::request_key(Json::Object(fields)))
+}
+
+struct Reading<'a> {
+    rule: &'a str,
+    value: Json,
+}
+
 struct Binding<'a> {
     rule: &'a str,
     line: &'a str,
@@ -132,8 +145,8 @@ impl<'a> Binding<'a> {
 
     fn measures(
         &self,
-        row: &str,
-        readings: &mut BTreeMap<(Json, String), (String, Json)>,
+        row: &'a str,
+        readings: &mut BTreeMap<(Json, &'a str), Reading<'a>>,
         problems: &mut Vec<String>,
     ) -> Option<()> {
         let data = row.split('\t').collect::<Vec<_>>();
@@ -167,21 +180,16 @@ impl<'a> Binding<'a> {
                 let Ok(reading) = Json::parse(text) else {
                     return None;
                 };
-                let Json::Object(mut fields) = input.clone() else {
-                    return None;
-                };
-                fields.retain(|(name, _)| !matches!(name.as_str(), "line_extent" | "writing_mode"));
-                fields.push(("writing_mode".to_owned(), Json::Text(mode.to_owned())));
-                fields.push(("line_extent".to_owned(), Json::Integer(measure)));
-                let key = (super::request_key(Json::Object(fields)), path.to_owned());
-                if let Some((other, expected)) = readings.get(&key) {
-                    if expected != &reading {
-                        problems.push(format!(
-                            "conflicting measurements for {other} and {address} at {mode} width {measure}, {case} {path} expected {expected:?}, got {reading:?} (just conform-exhaustive '{address}')"
-                        ));
-                    }
-                } else {
-                    readings.insert(key, (address.to_owned(), reading));
+                let key = (at_measure(input, mode, measure)?, path);
+                let expected = readings.entry(key).or_insert_with(|| Reading {
+                    rule: address,
+                    value: reading.clone(),
+                });
+                if expected.value != reading {
+                    problems.push(format!(
+                        "conflicting measurements for {} and {address} at {mode} width {measure}, {case} {path} expected {:?}, got {reading:?} (just conform-exhaustive '{address}')",
+                        expected.rule, expected.value
+                    ));
                 }
             }
         }
