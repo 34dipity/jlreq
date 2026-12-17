@@ -2792,7 +2792,9 @@ mod tests {
             &["check", "--workspace", "--offline"].map(std::ffi::OsStr::new),
             &[],
         )?;
-        assert!(checked.succeeded(), "{}", checked.stderr_text()?);
+        if !checked.succeeded() {
+            return Err(std::io::Error::other(checked.stderr_text()?.to_owned()));
+        }
         let mut sources = super::source::Sources::read(root)?;
         let mut violations = Vec::new();
         super::check_zero_one_zero_allowlist(root, &mut sources, &mut violations)?;
@@ -2801,12 +2803,15 @@ mod tests {
             "jlreq::Existing::Nearest",
             "jlreq::Existing::Both",
         ] {
-            assert!(
-                violations.iter().any(|problem| problem.contains(member)),
-                "missing {member}: {violations:?}"
-            );
+            if !violations.iter().any(|problem| problem.contains(member)) {
+                return Err(std::io::Error::other(format!(
+                    "missing {member}: {violations:?}"
+                )));
+            }
         }
-        assert!(!violations.iter().any(|problem| problem.contains("::local")));
+        if violations.iter().any(|problem| problem.contains("::local")) {
+            return Err(std::io::Error::other("private member counted as public"));
+        }
         Ok(())
     }
 

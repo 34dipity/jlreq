@@ -19,7 +19,7 @@ const FILE: &str = "docs/design/public-operations.tsv";
 
 type Members = BTreeMap<String, BTreeSet<String>>;
 
-fn public(vis: &syn::Visibility) -> bool {
+const fn public(vis: &syn::Visibility) -> bool {
     matches!(vis, syn::Visibility::Public(_))
 }
 

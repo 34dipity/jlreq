@@ -320,18 +320,30 @@ impl ModuleSource {
     }
 }
 
+fn verification_condition(condition: &syn::Meta) -> bool {
+    if let syn::Meta::Path(name) = condition {
+        return ["test", "kani", "jlreq_lean_vectors"]
+            .iter()
+            .any(|key| name.is_ident(key));
+    }
+    let syn::Meta::List(group) = condition else {
+        return false;
+    };
+    let Ok(terms) = group.parse_args_with(
+        syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+    ) else {
+        return false;
+    };
+    (group.path.is_ident("any") && terms.iter().all(verification_condition))
+        || (group.path.is_ident("all") && terms.iter().any(verification_condition))
+}
+
 pub(super) fn verification(attributes: &[syn::Attribute]) -> bool {
     attributes.iter().any(|attribute| {
-        if !attribute.path().is_ident("cfg") {
-            return false;
-        }
-        let syn::Meta::List(list) = &attribute.meta else {
-            return false;
-        };
-        matches!(
-            list.tokens.to_string().as_str(),
-            "test" | "kani" | "jlreq_lean_vectors" | "any (kani , all (test , jlreq_lean_vectors))"
-        )
+        attribute.path().is_ident("cfg")
+            && attribute
+                .parse_args::<syn::Meta>()
+                .is_ok_and(|condition| verification_condition(&condition))
     })
 }
 
