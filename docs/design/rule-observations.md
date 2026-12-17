@@ -81,6 +81,14 @@ The pair meets all three kinds of break and the case with no break.
 Both modes cover mono and jukugo ruby, both alignments, both jukugo methods, and both values of `adjustment.remainder`.
 The checks compare the bytes of each base and reading, the occupied bands, and every position before and after a break.
 
+For sections 3.4.2 and 3.7.2, two to four ideographs each advance by 0 to 3 units.
+Each interior boundary can carry any of the three kinds of break or none.
+With no breaks the warichu chooses the closest widths in the [required order](geometry.md#margins-of-a-warichu-or-furiwake).
+With at least one break the furiwake starts a subline at every declared position.
+The gap between sublines is 0 or 1 unit.
+Both modes cover subline sizes 1 to 3, body sizes 3 to 5, and line widths 1 to 10.
+The checks compare the source ranges, cell positions, advances, and both dimensions of the line.
+
 For sections 3.6.1 through 3.6.3, a tab precedes two letters from `B` and `C`.
 Each letter advances by 0 to 3 units.
 The [anchor](../decisions/specified-character-tab-alignment.md) can be the start, center, end, or the first occurrence of either letter.

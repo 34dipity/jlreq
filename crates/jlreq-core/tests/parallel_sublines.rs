@@ -189,12 +189,19 @@ impl Rows<'_> {
     }
 
     fn rank(&self, measure: u8) -> Option<usize> {
-        let (preceding, groups) = match self.advances.len() {
-            2 => (0_usize, 7),
-            3 => (112, 31),
-            4 => (2096, 127),
-            _ => return None,
+        let Ok(count @ 2..=4) = u32::try_from(self.advances.len()) else {
+            return None;
         };
+        // Only the automatic split has no choice of gap.
+        let groups = |length: u32| {
+            4_usize
+                .checked_pow(length.checked_sub(1)?)?
+                .checked_mul(2)?
+                .checked_sub(1)
+        };
+        let preceding = (2..count).try_fold(0_usize, |total, length| {
+            total.checked_add(4_usize.checked_pow(length)?.checked_mul(groups(length)?)?)
+        })?;
         let word = |digits: &[u8]| {
             digits.iter().try_fold(0_usize, |rank, &digit| {
                 if digit >= 4 {
@@ -216,7 +223,7 @@ impl Rows<'_> {
             _ => return None,
         };
         let prefix = preceding
-            .checked_add(word(self.advances)?.checked_mul(groups)?)?
+            .checked_add(word(self.advances)?.checked_mul(groups(count)?)?)?
             .checked_add(group)?;
         [
             (2, usize::from(self.mode == WritingMode::VerticalRl)),

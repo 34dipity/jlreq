@@ -74,7 +74,6 @@ pub(super) fn run(domains: &Domains, rule: &str) -> io::Result<()> {
             recipe("conform-styles")?;
             recipe("conform-tables")?;
             recipe("conform-sentences")?;
-            recipe("conform-sublines")?;
             recipe("conform-ruby")?;
             recipe("conform-orientation")?;
             recipe("conform-tabs")?;
@@ -88,10 +87,7 @@ pub(super) fn run(domains: &Domains, rule: &str) -> io::Result<()> {
             | Product::Adjustment
             | Product::Expansion,
         ) => recipe("conform-tables"),
-        Some(Product::Constructs) => {
-            recipe("conform-sublines")?;
-            constructs(rule)
-        },
+        Some(Product::Constructs) => constructs(rule),
         Some(Product::Search | Product::Paragraph) => search(rule),
         Some(Product::Sentence) => recipe("conform-sentences"),
         Some(Product::Tab) => recipe("conform-tabs"),
@@ -101,6 +97,7 @@ pub(super) fn run(domains: &Domains, rule: &str) -> io::Result<()> {
 }
 
 fn constructs(rule: &str) -> io::Result<()> {
+    recipe("conform-sublines")?;
     tests(rule, &["-p", "jlreq-core", "--test", "construct_ranges"])
 }
 
