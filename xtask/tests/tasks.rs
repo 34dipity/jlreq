@@ -499,6 +499,14 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "conform-ruby",
+        "cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::ruby::source_tests::serial_readings_require_a_nonempty_base_inside_the_line",
+    ),
+    (
+        "conform-ruby",
+        "cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::phonetic_overrides_cannot_hide_a_base_outside_the_line",
+    ),
+    (
+        "conform-ruby",
         "cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::suppressed_spaces_keep_the_reading_clearance_for_each_ruby_kind",
     ),
     (
