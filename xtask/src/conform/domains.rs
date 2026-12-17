@@ -91,40 +91,73 @@ fn resolves(case: &Case, when: &str, observe: &str, before: &str) -> Option<()> 
     (comparable && answer != &other).then_some(())
 }
 
-fn measures(domain: &str, row: &str, cases: &[Case]) -> Option<()> {
-    let fields = domain.split('\t').collect::<Vec<_>>();
-    let &[rule, _, product, id, _, observe, _] = fields.as_slice() else {
-        return None;
-    };
-    let data = row.split('\t').collect::<Vec<_>>();
-    let &[address, family, case, width, pointer, ref values @ ..] = data.as_slice() else {
-        return None;
-    };
-    let (field, value) = observe.split_once('=')?;
-    let input = cases.iter().find(|probe| probe.id == id)?.supplied()?;
-    let stated = input.get("line_extent")?.as_integer()?;
-    let center = if input.get("writing_mode").and_then(Json::as_text) == Some("vertical-rl") {
-        4
-    } else {
-        1
-    };
-    if (address, family, case) != (rule, product, id)
-        || width != stated.to_string()
-        || pointer.strip_prefix('/')? != field
-        || values.len() != 6
-        || *values.get(center)? != value
-    {
-        return None;
+struct Binding<'a> {
+    rule: &'a str,
+    line: &'a str,
+    product: Product,
+    case: &'a Case,
+    when: &'a str,
+    observe: &'a str,
+    before: &'a str,
+}
+
+impl<'a> Binding<'a> {
+    fn read(row: &'a str, cases: &'a [Case]) -> Option<Self> {
+        let fields = row.split('\t').collect::<Vec<_>>();
+        let &[rule, line, product, id, when, observe, before] = fields.as_slice() else {
+            return None;
+        };
+        Some(Self {
+            rule,
+            line,
+            product: Product::parse(product)?,
+            case: cases.iter().find(|case| case.id == id)?,
+            when,
+            observe,
+            before,
+        })
     }
-    if rule == "3.1.6" {
-        for (delta, expected) in (-1..=1).cycle().zip(values) {
-            let extent = super::obligations::sentence_end(input, stated.checked_add(delta)?)?;
-            if *expected != extent.to_string() {
-                return None;
+
+    fn applies(&self, domains: &Domains) -> bool {
+        domains
+            .passages
+            .contains(&(self.rule.to_owned(), self.line.to_owned()))
+            && self.case.credited().contains(&self.rule)
+            && resolves(self.case, self.when, self.observe, self.before).is_some()
+    }
+
+    fn measures(&self, row: &str) -> Option<()> {
+        let data = row.split('\t').collect::<Vec<_>>();
+        let &[address, family, case, width, pointer, ref values @ ..] = data.as_slice() else {
+            return None;
+        };
+        let (field, value) = self.observe.split_once('=')?;
+        let input = self.case.supplied()?;
+        let stated = input.get("line_extent")?.as_integer()?;
+        let center = if input.get("writing_mode").and_then(Json::as_text) == Some("vertical-rl") {
+            4
+        } else {
+            1
+        };
+        if (address, Product::parse(family)?, case)
+            != (self.rule, self.product, self.case.id.as_str())
+            || width != stated.to_string()
+            || pointer.strip_prefix('/')? != field
+            || values.len() != 6
+            || *values.get(center)? != value
+        {
+            return None;
+        }
+        if self.rule == "3.1.6" {
+            for (delta, expected) in (-1..=1).cycle().zip(values) {
+                let extent = super::obligations::sentence_end(input, stated.checked_add(delta)?)?;
+                if *expected != extent.to_string() {
+                    return None;
+                }
             }
         }
+        Some(())
     }
-    Some(())
 }
 
 impl Domains {
@@ -142,21 +175,6 @@ impl Domains {
             measurements: read_if_present(&root.join(MEASUREMENTS))?.unwrap_or_default(),
             passages,
         })
-    }
-
-    fn valid(&self, row: &str, cases: &[Case], required: &mut BTreeSet<&str>) -> bool {
-        let fields = row.split('\t').collect::<Vec<_>>();
-        let &[rule, line, product, id, when, observe, before] = fields.as_slice() else {
-            return false;
-        };
-        let Some(case) = cases.iter().find(|case| case.id == id) else {
-            return false;
-        };
-        self.passages.contains(&(rule.to_owned(), line.to_owned()))
-            && Product::parse(product).is_some()
-            && case.credited().contains(&rule)
-            && resolves(case, when, observe, before).is_some()
-            && required.remove(rule)
     }
 
     pub(super) fn check(&self, suite: &Suite, cases: &[Case]) -> Vec<String> {
@@ -179,14 +197,15 @@ impl Domains {
             problems.push(format!("missing measurements header in {MEASUREMENTS}"));
         }
         for row in rows {
-            if checks
-                .next()
-                .and_then(|check| measures(row, check, cases))
-                .is_none()
-            {
+            let check = checks.next();
+            let Some(binding) = Binding::read(row, cases) else {
+                problems.push(format!("invalid rule domain in {FILE}: {row}"));
+                continue;
+            };
+            if check.and_then(|values| binding.measures(values)).is_none() {
                 problems.push(format!("missing or incorrect measurements for {row}"));
             }
-            if !self.valid(row, cases, &mut required) {
+            if !binding.applies(self) || !required.remove(binding.rule) {
                 problems.push(format!("invalid or repeated rule domain in {FILE}: {row}"));
             }
         }
