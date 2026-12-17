@@ -289,6 +289,43 @@ mod tests {
     use super::Suite;
 
     #[test]
+    fn a_neighbor_cannot_disagree_with_a_published_answer() {
+        let root = crate::shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let source = suite.protocol_cases.as_deref().expect("cases");
+        let id = "B/table-one-japanese-western-quarter-em";
+        let neighboring = source
+            .lines()
+            .find(|row| row.contains(id))
+            .expect("spacing")
+            .replace(id, "B/adjacent-japanese-western-quarter-em")
+            .replace(r#""line_extent":3000"#, r#""line_extent":3001"#)
+            .replace(r#""writing_mode":"horizontal-tb","style""#, r#""style""#);
+        let (errors, cases) =
+            super::super::examine_protocol_suite("suite", &format!("{source}\n{neighboring}\n"));
+        assert!(errors.is_empty(), "{errors:?}");
+        let schedule = suite.domains.measurements.clone();
+        let row = schedule
+            .lines()
+            .find(|line| line.starts_with("3.2.6\t"))
+            .expect("spacing");
+        assert!(suite.domains.check(&suite, &cases).is_empty());
+        for wrong in ["1249", "/lines/8/inline_extent=1250", r#""1250""#] {
+            let changed = row.replacen("\t1250\t1250\t1250", &format!("\t1250\t1250\t{wrong}"), 1);
+            assert_ne!(row, changed);
+            suite.domains.measurements = schedule.replace(row, &changed);
+            let errors = suite.domains.check(&suite, &cases);
+            assert!(
+                errors.iter().any(|error| error.contains("3.2.6")
+                    && error.contains("3001")
+                    && error.contains("horizontal-tb")
+                    && error.contains("B/adjacent-japanese-western")),
+                "missed conflicting published answer {wrong}: {errors:?}"
+            );
+        }
+    }
+
+    #[test]
     fn rules_that_share_an_adjacent_input_must_agree_on_the_same_field() {
         let root = crate::shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
