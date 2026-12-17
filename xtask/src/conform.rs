@@ -30,6 +30,7 @@ mod kani_laws;
 
 pub(crate) mod census;
 mod obligations;
+mod observations;
 
 /// The `conform` gate, as the dispatcher sees it.
 pub(crate) const GATE: Gate = Gate {

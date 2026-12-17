@@ -59,6 +59,7 @@ fn request(row: &str) -> Result<Json, String> {
 struct Obligation<'a> {
     rules: &'a str,
     input: Json,
+    outcome: &'a str,
 }
 
 /// Section 3.1.6 withdraws a whole em when the sentence ends at a wrap.
@@ -115,12 +116,20 @@ fn boundary(input: &Json) -> Option<(&'static str, i64)> {
 impl<'a> Obligation<'a> {
     fn read(row: &'a str) -> Result<(&'a str, Self), String> {
         let (id, rest) = row.split_once('\t').ok_or("missing case ID")?;
-        let (rules, conditions) = rest.split_once('\t').ok_or("missing request conditions")?;
-        if rules.is_empty() || id.is_empty() {
-            return Err("missing rules or case ID".into());
+        let (rules, rest) = rest.split_once('\t').ok_or("missing outcome")?;
+        let (outcome, conditions) = rest.split_once('\t').ok_or("missing request conditions")?;
+        if rules.is_empty() || id.is_empty() || outcome.is_empty() {
+            return Err("missing rules, case ID or outcome".into());
         }
         let input = request(conditions)?;
-        Ok((id, Self { rules, input }))
+        Ok((
+            id,
+            Self {
+                rules,
+                input,
+                outcome,
+            },
+        ))
     }
 
     fn mismatch(&self, case: &Case) -> Option<String> {
@@ -150,7 +159,18 @@ impl<'a> Obligation<'a> {
                 ));
             }
         }
-        None
+        let measured = case
+            .expected()
+            .and_then(|(_, result)| super::observations::observe(&self.input, result));
+        (measured.as_deref() != Some(self.outcome)).then(|| {
+            format!(
+                "rule {rules} outcome: expected {}, got {} (just conform)",
+                self.outcome,
+                measured
+                    .as_deref()
+                    .unwrap_or("invalid source partition or observation")
+            )
+        })
     }
 }
 
