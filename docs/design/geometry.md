@@ -239,7 +239,10 @@ At eight units per em, Table 1 adds two units between `日` and a half-em `4`.
 Reading both as cl-19 would give a width of 12.
 The expected width is 14 in either order.
 A [digit with no role](../decisions/ambiguous-context.md) keeps the same class under the default [width policy](../decisions/grouped-numeral-qualification.md).
-An explicit unit symbol can still select cl-25.
+Appendix A.25 lists only digits 1 through 4 as possible unit symbols.
+An explicit role selects cl-25 for those digits.
+For example, a half-em `0` in `0k` stays in cl-24 even when the caller marks both as unit symbols.
+The tie-break can choose only among classes that match the frame.
 
 The English note on Figure 84 at snapshot line 3725 says the digit follows the unit.
 The Japanese note and the printed pair `4k` put the digit first.

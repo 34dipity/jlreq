@@ -266,7 +266,7 @@ mathClass t = case sort [n | (n,_) <- Map.findWithDefault [] (listedKey t) listi
 classify :: Style -> WritingMode -> Frame -> Size -> Role -> Text -> Int
 classify st mode frame _size role text
   | role == FormulaRole, Just n <- mathClass text = n
-  | frame == HalfEm && setting st "classification.grouped_numeral_qualification" == "by-role" && role == TextRole && Text.all (\c -> c >= '0' && c <= '9') text = 27
+  | halfDigits && byRole && role == TextRole = 27
   | not (null explicit) = choose explicit
   | not (null ordinary) = choose ordinary
   | not (null eligible) = choose eligible
@@ -276,6 +276,8 @@ classify st mode frame _size role text
   | otherwise = 19
   where
     key = listedKey text
+    halfDigits = frame == HalfEm && Text.all (\c -> c >= '0' && c <= '9') text
+    byRole = setting st "classification.grouped_numeral_qualification" == "by-role"
     eligible = [n | (n,r) <- Map.findWithDefault [] key listings, matches n r]
     originalOrdinary = [n | (n,_) <- Map.findWithDefault [] key listings, n `notElem` [17,18,24,25,28,29]]
     matches :: Int -> Text -> Bool
@@ -291,8 +293,8 @@ classify st mode frame _size role text
           | "quarter em width" `Text.isInfixOf` remark = False
           | "full-width" `Text.isInfixOf` remark = frame == FullEm
           | otherwise = True
-        qualification = n /= 24 || setting st "classification.grouped_numeral_qualification" /= "by-role" || role `elem` [GroupedNumeral,DecimalPoint,DigitGroupSeparator]
-          || (role == UnitSymbol && frame == HalfEm && Text.all (\c -> c >= '0' && c <= '9') text)
+        qualification = n /= 24 || not byRole || role `elem` [GroupedNumeral,DecimalPoint,DigitGroupSeparator]
+          || (role == UnitSymbol && halfDigits)
     explicit = filter (\n -> case role of
       GroupedNumeral -> n == 24
       DecimalPoint -> n == 24 || mode == VerticalRl && n == 5
