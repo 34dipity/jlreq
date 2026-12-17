@@ -9,11 +9,12 @@ use jlreq_core::{
     Frame, InlineExtent, InlineHeading, InvariantId, PageError, PageGrid, PageLabels, PagePlan,
     Paragraph, ParallelNoteArea, ParallelNoteEdge, ShapedText, Size, Style, WritingMode,
     style::{LineEndFullStopComma, RubyAlignment, RubyOverhangKana},
-    trace::{Categories, Trace},
+    trace::Categories,
 };
 
 #[test]
 fn page_composition_propagates_the_specific_budget_failure() {
+    assert_eq!(jlreq_core::SPECIFICATION, "jlreq-2020-08-11+unicode-17.0.0");
     let limits = CompositionLimits::DEFAULT;
     assert_eq!(CompositionLimits::DEFAULT_MAX_CLUSTERS, 65_536);
     assert_eq!(CompositionLimits::DEFAULT_MAX_BREAK_CANDIDATES, 65_536);
@@ -76,6 +77,7 @@ fn the_preferred_readings_are_the_initial_policy() {
 
 #[test]
 fn trace_filters_select_disjoint_published_bits() {
+    use jlreq_core::trace::Trace;
     let trace = Trace::new();
     assert_eq!(Trace::DEFAULT_MAX_EVENTS, 100_000);
     assert_eq!(trace.max_events(), 100_000);
@@ -166,6 +168,15 @@ fn suppressing_one_page_label_leaves_the_other_in_place() {
     assert!(number.page_number().is_some());
     let line = FlowLine::new(0..3, BlockExtent::from_units(8), 0).unwrap();
     assert_eq!(line.range(), 0..3);
+    let plan = jlreq_core::RegionPlan::builder(BlockExtent::from_units(8))
+        .build()
+        .unwrap();
+    assert_eq!(
+        jlreq_core::flow(std::slice::from_ref(&line), &plan)
+            .unwrap()
+            .placed(),
+        0..1
+    );
     let placed = grid.place_footnotes(&[line], &[]).unwrap();
     assert!(matches!(
         placed.as_slice(),
@@ -201,7 +212,7 @@ fn an_exact_fit_keeps_the_input_frame_and_costs_nothing() {
     let text = ShapedText::new("日", Size::square(8).unwrap(), Frame::FullEm, [cluster]).unwrap();
     assert_eq!(text.frame(), Frame::FullEm);
     let paragraph = Paragraph::builder(text, width).build().unwrap();
-    let mut trace = Trace::with_categories(Categories::ALL);
+    let mut trace = jlreq_core::trace::Trace::with_categories(Categories::ALL);
     let layout = jlreq_core::compose_traced(&paragraph, &Style::default(), &mut trace).unwrap();
     let line = layout.lines().first().unwrap();
     assert_eq!(line.clusters().first().unwrap().frame(), Frame::FullEm);
@@ -273,7 +284,7 @@ fn the_trace_keeps_both_class_numbers_of_a_spacing_rule() {
     let paragraph = Paragraph::builder(text, InlineExtent::from_units(16))
         .build()
         .unwrap();
-    let mut trace = Trace::with_categories(Categories::ALL);
+    let mut trace = jlreq_core::trace::Trace::with_categories(Categories::ALL);
     jlreq_core::compose_traced(&paragraph, &Style::default(), &mut trace).unwrap();
     let addresses: Vec<_> = trace
         .events()
@@ -281,6 +292,34 @@ fn the_trace_keeps_both_class_numbers_of_a_spacing_rule() {
         .filter_map(|e| e.jlreq()?.cell())
         .collect();
     assert!(addresses.contains(&("B.1", 19, 19)), "{addresses:?}");
+}
+
+fn offset<A: jlreq_core::Axis>(value: jlreq_core::Offset<A>) -> i32 {
+    value.units()
+}
+
+fn length<A: jlreq_core::axis::Axis>(value: jlreq_core::Extent<A>) -> i32 {
+    value.units()
+}
+
+#[test]
+fn both_axis_exports_accept_the_same_typed_coordinates() {
+    assert_eq!(
+        offset::<jlreq_core::Inline>(jlreq_core::InlineOffset::from_units(3)),
+        3
+    );
+    assert_eq!(
+        offset::<jlreq_core::Block>(jlreq_core::BlockOffset::from_units(-7)),
+        -7
+    );
+    assert_eq!(
+        length::<jlreq_core::axis::Inline>(InlineExtent::from_units(11)),
+        11
+    );
+    assert_eq!(
+        length::<jlreq_core::axis::Block>(BlockExtent::from_units(13)),
+        13
+    );
 }
 
 #[test]

@@ -10,8 +10,6 @@ use jlreq::{
     DocumentBuilder, FontLibrary, FontVariation, LayoutError, LayoutOptions, OpenTypeTag,
     OptionKind, PageFormat, ResourceLimits, RubyScale, SpanStyle, Style,
     core::{CompositionLimits, Size},
-    replay,
-    trace::DocumentTrace,
 };
 
 #[test]
@@ -33,6 +31,12 @@ fn page_dimensions_keep_both_column_minima_and_distinct_gaps() {
 
 #[test]
 fn ruby_scale_and_budgets_start_at_the_published_defaults() {
+    assert_eq!(jlreq::replay::DEFAULT_ATTEMPTS, 10_000);
+    assert_eq!(jlreq::trace::DocumentTrace::new().max_events(), 1_000_000);
+    assert_eq!(
+        Style::default().ruby_alignment(),
+        jlreq::style::RubyAlignment::Nakatsuki
+    );
     let options = LayoutOptions::try_new(64.0, 12.0).unwrap();
     assert_eq!(options.ruby_scale(), RubyScale::HALF);
     let glyphs = jlreq::GlyphScale::try_new(0.75, 0.25).unwrap();
@@ -43,8 +47,7 @@ fn ruby_scale_and_budgets_start_at_the_published_defaults() {
     assert_eq!(changed.ruby_scale().inline().to_bits(), 0.25_f32.to_bits());
     assert_eq!(changed.ruby_scale().block().to_bits(), 0.75_f32.to_bits());
     assert_eq!(ResourceLimits::default(), ResourceLimits::DEFAULT);
-    assert_eq!(DocumentTrace::DEFAULT_MAX_EVENTS, 1_000_000);
-    assert_eq!(DocumentTrace::new().max_events(), 1_000_000);
+    assert_eq!(jlreq::trace::DocumentTrace::DEFAULT_MAX_EVENTS, 1_000_000);
 }
 
 #[test]
@@ -122,7 +125,7 @@ fn document_and_replay_failures_distinguish_ranges_from_format_errors() {
     assert!(matches!(error, LayoutError::InvalidDocument { .. }));
     assert_eq!(error.code(), "document.invalid-span-range");
     assert_eq!(error.range(), Some(0..1));
-    let replay_error = replay::read("").unwrap_err();
+    let replay_error = jlreq::replay::read("").unwrap_err();
     assert!(matches!(replay_error, LayoutError::InvalidReplay { .. }));
     assert_eq!(replay_error.code(), "replay.unknown-format");
     assert_eq!(replay_error.range(), None);

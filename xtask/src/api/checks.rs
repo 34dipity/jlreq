@@ -172,6 +172,7 @@ fn module(prefix: &str, items: &[syn::Item], checks: &mut BTreeMap<String, Names
             continue;
         }
         let mut body = Body::default();
+        body.visit_signature(&function.sig);
         body.visit_block(&function.block);
         let functions = if is_test { &mut tests } else { &mut helpers };
         functions.insert(function.sig.ident.to_string(), body);
@@ -192,15 +193,21 @@ impl Checks {
         Ok(Self(checks))
     }
 
-    pub(super) fn observes(&self, test: &str, paths: &str, member: &str) -> bool {
+    pub(super) fn observes(&self, test: &str, path: &str, member: &str) -> bool {
         let Some(names) = self.0.get(test) else {
             return false;
         };
+        let Some((module, name)) = path.rsplit_once("::") else {
+            return false;
+        };
+        if member == "-" {
+            return module
+                .rsplit("::")
+                .next()
+                .is_some_and(|parent| names.contains(&format!("{parent}::{name}")));
+        }
         if member.starts_with(char::is_uppercase) {
-            return paths
-                .split_whitespace()
-                .filter_map(|path| path.rsplit("::").next())
-                .any(|name| names.contains(&format!("{name}::{member}")));
+            return names.contains(&format!("{name}::{member}"));
         }
         names.contains(&format!(".{member}"))
     }

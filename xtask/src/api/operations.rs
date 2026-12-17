@@ -134,7 +134,10 @@ impl Library {
     }
 }
 
-fn operations(sources: &Sources, modules: &[AllowedModule]) -> io::Result<BTreeSet<String>> {
+fn operations(
+    sources: &Sources,
+    modules: &[AllowedModule],
+) -> io::Result<BTreeSet<(String, String)>> {
     let mut required = BTreeSet::new();
     let core = Library::read(sources, "jlreq_core", None)?;
     let facade = Library::read(sources, "jlreq", Some(&core))?;
@@ -144,10 +147,13 @@ fn operations(sources: &Sources, modules: &[AllowedModule]) -> io::Result<BTreeS
                 continue;
             }
             for name in &module.items {
-                if let Some(items) = members.get(name) {
+                let path = format!("{}::{name}", module.path);
+                if let Some(items) = members.get(name).filter(|items| !items.is_empty()) {
                     for operation in items {
-                        required.insert(format!("{}::{name}::{operation}", module.path));
+                        required.insert((path.clone(), operation.clone()));
                     }
+                } else {
+                    required.insert((path, "-".to_owned()));
                 }
             }
         }
@@ -176,11 +182,11 @@ pub(super) fn check(
         };
         for path in paths.split_whitespace() {
             for member in members.split_whitespace() {
-                let name = format!("{path}::{member}");
-                if !required.remove(&name) {
+                let name = label(path, member);
+                if !required.remove(&(path.to_owned(), member.to_owned())) {
                     problems.push(format!("unknown or repeated operation {name}"));
                 }
-                if !checks.observes(test, paths, member) {
+                if !checks.observes(test, path, member) {
                     problems.push(format!("no active check for {name} in {test}"));
                 }
             }
@@ -189,7 +195,15 @@ pub(super) fn check(
     problems.extend(
         required
             .into_iter()
-            .map(|member| format!("untested operation {member}")),
+            .map(|(path, member)| format!("untested operation {}", label(&path, &member))),
     );
     Ok(problems)
+}
+
+fn label(path: &str, member: &str) -> String {
+    if member == "-" {
+        path.to_owned()
+    } else {
+        format!("{path}::{member}")
+    }
 }

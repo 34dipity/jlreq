@@ -493,3 +493,22 @@ jlreq_core::verify::Fault	AttachmentEscapesItsAnnotation AttachmentEscapesItsBas
 jlreq_core::verify::FlowFault	PlacedDisagreesWithTheRegions RegionExtentDisagrees RegionIsEmpty RegionOfferDisagreesWithThePlan RegionOverflowsWithRoomToBreak RegionSpansAForcedBreak RegionsDoNotPartition	jlreq_core/lib#verify::tests::the_flow_fixture_holds_one_of_every_flow_fault
 jlreq_core::verify::FlowReport	faults is_sound	jlreq_core/lib#verify::tests::a_flow_the_search_produced_is_sound_and_says_so
 jlreq_core::verify::Report	faults is_sound	jlreq_core/lib#verify::tests::a_report_reads_as_a_list_of_places
+# A dash denotes a public name without an inherent member.
+jlreq::core	-	jlreq/document_trace#a_narrowed_trace_records_only_what_it_names
+jlreq::layout	-	jlreq/high_level#layouts_are_deterministic_and_partition_their_source
+jlreq::layout_document	-	jlreq/document_pages#endnote_fragments_link_the_rendered_lines_after_a_page_break
+jlreq::replay jlreq::replay::DEFAULT_ATTEMPTS jlreq::style jlreq::trace	-	jlreq/public_contracts#ruby_scale_and_budgets_start_at_the_published_defaults
+jlreq::replay::DOCUMENT_FORMAT jlreq::replay::FORMAT	-	jlreq/document_pages#saved_replays_migrate_to_documents_without_changing_the_request
+jlreq::replay::read jlreq::replay::shrink_within	-	jlreq/document_pages#document_replay_and_shrinking_keep_named_ranges
+jlreq::replay::shrink	-	jlreq/replay#a_predicate_everything_satisfies_reduces_to_almost_nothing
+jlreq::replay::write	-	jlreq/document_pages#replay_restores_the_exact_page_grid_before_layout
+jlreq::replay::write_document	-	jlreq/document_pages#endnote_replay_keeps_the_hanging_indent_in_each_writing_mode
+jlreq::verify jlreq::verify::inspect	-	jlreq/construct_geometry#a_furiwake_fills_the_columns_its_line_reserved
+jlreq_core::Axis jlreq_core::Block jlreq_core::Inline jlreq_core::axis jlreq_core::axis::Axis jlreq_core::axis::Block jlreq_core::axis::Inline	-	jlreq_core/public_contracts#both_axis_exports_accept_the_same_typed_coordinates
+jlreq_core::SPECIFICATION	-	jlreq_core/public_contracts#page_composition_propagates_the_specific_budget_failure
+jlreq_core::compose	-	jlreq_core/annotation_box#an_annotation_is_drawn_inside_the_room_its_own_line_reserved
+jlreq_core::compose_traced jlreq_core::trace	-	jlreq_core/public_contracts#the_trace_keeps_both_class_numbers_of_a_spacing_rule
+jlreq_core::flow	-	jlreq_core/public_contracts#suppressing_one_page_label_leaves_the_other_in_place
+jlreq_core::style	-	jlreq_core/public_contracts#the_preferred_readings_are_the_initial_policy
+jlreq_core::verify jlreq_core::verify::inspect	-	jlreq_core/annotation_box#an_annotation_is_drawn_inside_the_room_its_own_line_reserved
+jlreq_core::verify::inspect_flow	-	jlreq_core/region_flow#among_equal_arrangements_the_last_region_begins_earliest

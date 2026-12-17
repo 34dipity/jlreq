@@ -2765,6 +2765,23 @@ mod tests {
             &fixture.path().join("crates/jlreq/src/actual.rs"),
             b"pub struct Existing;\n",
         )?;
+        let (names, item) = if root_override {
+            ("jlreq::Existing", "jlreq::Existing")
+        } else {
+            (
+                "jlreq::trace jlreq::trace::Existing",
+                "jlreq::trace::Existing",
+            )
+        };
+        crate::write::file(
+            &fixture.path().join("docs/design/public-operations.tsv"),
+            format!("{names}\t-\tjlreq/contract#marker\n").as_bytes(),
+        )?;
+        crate::write::file(
+            &fixture.path().join("crates/jlreq/tests/contract.rs"),
+            format!("#[test] fn marker() {{ assert_eq!(std::mem::size_of::<{item}>(), 0); }}")
+                .as_bytes(),
+        )?;
         let mut restored_sources = super::source::Sources::read(fixture.path())?;
         let mut restored_violations = Vec::new();
         super::check_zero_one_zero_allowlist(
