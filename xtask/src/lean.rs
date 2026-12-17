@@ -6894,6 +6894,33 @@ mod tests {
     }
 
     #[test]
+    fn every_repeat_charges_the_shared_budget_and_refuses_a_failed_repair() {
+        wire_rejects(&[(
+            "crates/jlreq-core/src/pipeline/composition/joint.rs",
+            &[
+                ("if repairs.is_empty() {", "if !repairs.is_empty() {"),
+                ("if repairs.is_empty() {", "if false {"),
+                (
+                    "const REPAIR_TRANSITION: usize = 1;",
+                    "const REPAIR_TRANSITION: usize = 0;",
+                ),
+                (
+                    "composer.charge_transitions(REPAIR_TRANSITION)?;",
+                    "composer.charge_transitions(0)?;",
+                ),
+                (
+                    "composer.charge_transitions(REPAIR_TRANSITION)?;",
+                    "let _ = composer.charge_transitions(REPAIR_TRANSITION);",
+                ),
+                (
+                    "add_pressure(state, &repair)?;",
+                    "let _ = add_pressure(state, &repair);",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn search_charges_include_forbidden_starts_and_tabbed_spans_on_both_passes() {
         wire_rejects(&[
             (
