@@ -12548,10 +12548,16 @@ mod tests {
         )]);
     }
 
-    const SUBSCRIPT_EDITS: &[(&str, &str)] = &[(
-        "some \"subscript\" => some true",
-        "some \"subscript\" => some false",
-    )];
+    const SUBSCRIPT_EDITS: &[(&str, &str)] = &[
+        (
+            "some \"subscript\" => some true\n      | some \"superscript\"",
+            "some \"subscript\" => some false\n      | some \"superscript\"",
+        ),
+        (
+            "some \"subscript\" => some true\n        | _ => none",
+            "some \"subscript\" => some false\n        | _ => none",
+        ),
+    ];
 
     #[test]
     fn subscript_mutations_change_one_reader_at_a_time() {
