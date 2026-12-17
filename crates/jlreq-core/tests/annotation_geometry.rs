@@ -41,10 +41,10 @@ impl Metrics {
     }
 
     fn key(self, advances: usize) -> Option<usize> {
-        let global = FRAMES.iter().position(|f| *f == self.frame)?;
+        let global = frame_index(self.frame)?;
         let local = match self.local {
             None => 0,
-            Some(frame) => FRAMES.iter().position(|f| *f == frame)?.checked_add(1)?,
+            Some(frame) => frame_index(frame)?.checked_add(1)?,
         };
         let size = usize::from(self.size).checked_sub(1)?;
         index(
@@ -59,6 +59,15 @@ impl Metrics {
 
     fn effective(self) -> Frame {
         self.local.unwrap_or(self.frame)
+    }
+}
+
+const fn frame_index(frame: Frame) -> Option<usize> {
+    match frame {
+        Frame::FullEm => Some(0),
+        Frame::HalfEm => Some(1),
+        Frame::Proportional => Some(2),
+        _ => None,
     }
 }
 
@@ -113,7 +122,11 @@ impl Mark {
         match self {
             Self::Dot => Some(0),
             Self::Reading(position, metrics) => {
-                let kind = POSITIONS.iter().position(|p| *p == position)?;
+                let kind = match position {
+                    Position::Above => 0,
+                    Position::Below => 1,
+                    Position::Reference => 2,
+                };
                 index(kind, &[(180, metrics.key(5)?)])?.checked_add(1)
             },
         }
@@ -182,8 +195,16 @@ const fn turn(rotate: bool) -> CoordinateTransform {
 
 impl Example {
     fn key(self, width: u8) -> Option<usize> {
-        let mode = MODES.iter().position(|m| *m == self.mode)?;
-        let group = GROUPS.iter().position(|g| *g == self.group)?;
+        let mode = match self.mode {
+            WritingMode::HorizontalTb => 0,
+            WritingMode::VerticalRl => 1,
+            _ => return None,
+        };
+        let group = match self.group {
+            Group::Absent => 0,
+            Group::First => 1,
+            Group::Last => 2,
+        };
         index(
             mode,
             &[

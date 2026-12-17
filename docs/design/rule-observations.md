@@ -96,6 +96,14 @@ Both modes meet all three frames, with and without a tate-chu-yoko declaration.
 Sizes run from 4 to 12 units.
 Line widths lie at one em and one unit on either side.
 
+For sections 3.3.9, 3.7.1 and 3.9.2, `just conform-marks` checks 9,543,240 cells.
+Each base has a size from 1 to 5 units and an advance from 0 to 6.
+It carries a dot, a superscript, a subscript, or a reference mark.
+Shaped marks have sizes from 1 to 3 and advances from 0 to 4.
+Each base and shaped mark has one of three frames and may override it with any of the three.
+Both modes and widths 1 to 7 cover the two declaration orders for tate-chu-yoko and its absence.
+The checks include the source bytes, the line box, the two orientations, and the overflow warning.
+
 For sections 3.3.4, 3.3.5, 3.3.7, and F.1, each of two bases takes one or two kana.
 Their sizes vary independently from 1 to 4 units.
 Base sizes run from 8 to 12 and line widths from 8 to 25.
