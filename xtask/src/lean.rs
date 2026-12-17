@@ -6710,6 +6710,55 @@ mod tests {
     }
 
     #[test]
+    fn actual_search_charges_reach_the_output_and_leave_the_rest_of_the_stream_readable() {
+        wire_rejects(&[
+            (
+                "proofs/lean/Jlreq/Wire/SearchWork.lean",
+                &[
+                    ("  clusterEnd : Nat → Bool", "  clusterEnd : Bool → Nat"),
+                    ("  tabEnd : Nat → Bool", "  tabEnd : Nat → Nat"),
+                    ("  declared : Nat → Bool", "  declared : Nat → Option Bool"),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/LineSearch.lean",
+                &[
+                    ("  minimum : Option Nat", "  minimum : Option Bool"),
+                    ("  price : Bool → EdgePrice", "  price : Nat → EdgePrice"),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    ("  replies : List (List UInt8)", "  replies : List UInt8"),
+                    ("  messages : Nat", "  messages : Int"),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire/SearchRefusal.lean",
+                &[
+                    (
+                        "chargedLines reader limit problem work",
+                        "chargedLines reader limit problem exampleMeter",
+                    ),
+                    (
+                        "| none => .error .exhausted",
+                        "| none => .error (.fatal transitionCode)",
+                    ),
+                    ("s.messages - 1", "s.messages"),
+                    ("s.stream - 1", "s.stream"),
+                    ("s.number + 1", "s.number"),
+                    (
+                        "output.toUTF8.data.toList ++ [10]",
+                        "output.toUTF8.data.toList",
+                    ),
+                    ("s.replies.reverse ++ [", "[] ++ ["),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn failed_tables_are_ordered_by_line_start_anchor_and_registration() {
         wire_rejects(&[
             (
