@@ -250,6 +250,38 @@ fn an_authored_em_follows_the_same_boundary_as_an_inserted_em() {
     }
 }
 
+fn sentences(spacing: SentenceMedialDividingMark) -> impl Iterator<Item = Sentence> {
+    let roles = [
+        None,
+        Some(ClusterRole::SentenceMedial),
+        Some(ClusterRole::SentenceTerminator),
+    ];
+    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
+        .into_iter()
+        .flat_map(move |mode| {
+            roles.into_iter().flat_map(move |role| {
+                "!?‼⁇⁈⁉！？".chars().flat_map(move |mark| {
+                    [false, true].into_iter().flat_map(move |space| {
+                        [false, true].into_iter().flat_map(move |before| {
+                            Offer::ALL.into_iter().flat_map(move |after| {
+                                (4..=12).map(move |em| Sentence {
+                                    mode,
+                                    spacing,
+                                    role,
+                                    mark,
+                                    space,
+                                    before,
+                                    after,
+                                    em,
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        })
+}
+
 #[test]
 #[ignore = "just conform-sentences checks all 425,088 sentence boundaries"]
 fn all_sentence_boundaries() {
@@ -262,48 +294,16 @@ fn all_sentence_boundaries() {
             .sentence_medial_dividing_mark(spacing)
             .build()
             .expect("style");
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-            for role in [
-                None,
-                Some(ClusterRole::SentenceMedial),
-                Some(ClusterRole::SentenceTerminator),
-            ] {
-                for mark in "!?‼⁇⁈⁉！？".chars() {
-                    for space in [false, true] {
-                        for before in [false, true] {
-                            for after in Offer::ALL {
-                                for em in 4..=12 {
-                                    let row = Sentence {
-                                        mode,
-                                        spacing,
-                                        role,
-                                        mark,
-                                        space,
-                                        before,
-                                        after,
-                                        em,
-                                    };
-                                    for width in 1..=41 {
-                                        assert_eq!(
-                                            row.index(width),
-                                            Some(seen),
-                                            "3.1.6 {row:?} width {width}"
-                                        );
-                                        let expected = row
-                                            .expected(i32::from(width))
-                                            .expect("bounded sentence");
-                                        let actual = row.observed(i32::from(width), &style);
-                                        assert!(
-                                            actual.as_ref().is_ok_and(|lines| *lines == expected),
-                                            "3.1.6 and C.2#4 #{seen} {row:?} width {width} expected {expected:?} got {actual:?}, rerun just conform-exhaustive 3.1.6"
-                                        );
-                                        seen = seen.checked_add(1).expect("input count");
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+        for row in sentences(spacing) {
+            for width in 1..=41 {
+                assert_eq!(row.index(width), Some(seen), "3.1.6 {row:?} width {width}");
+                let expected = row.expected(i32::from(width)).expect("bounded sentence");
+                let actual = row.observed(i32::from(width), &style);
+                assert!(
+                    actual.as_ref().is_ok_and(|lines| *lines == expected),
+                    "3.1.6 and C.2#4 #{seen} {row:?} width {width} expected {expected:?} got {actual:?}, rerun just conform-exhaustive 3.1.6"
+                );
+                seen = seen.checked_add(1).expect("input count");
             }
         }
     }

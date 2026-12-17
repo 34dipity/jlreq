@@ -54,5 +54,18 @@ The page checks compare each choice of mandatory breaks with an independent sear
 Each product covers its stated inputs.
 The [proof catalogue](../../proofs/lean/README.md) states which conclusions extend beyond a finite product.
 
+For sections 3.1.10 and 3.2.6, the digit and the unit symbol `k` trade places.
+Their sizes vary independently from 8 to 16 units.
+Each pair meets both writing modes and 14 line widths from 8 to 21 units.
+Each digit can have a numeral role, a unit role, or no role.
+The checks cover half-em and proportional frames, start and justified alignment, all three reduction tables, and both tie policies.
+The grouped numeral setting can depend on width or role.
+
+For section 3.1.6 and C.2 note 4, eight marks appear between two ideographs.
+Each mark can end a sentence, fall inside one, or have no role.
+The checks vary the space in the source, the breaks on both sides, the writing mode, and both medial settings.
+Mark sizes run from 4 to 12 units and line widths from 1 to 41.
+After a break, a full space in the source keeps its bytes even when it takes no room.
+
 The [Rust operation index](public-operations.tsv) links each public name and member to a contract test.
 Run `just api` to check the links and `just ci` to run the tests.
