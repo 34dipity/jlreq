@@ -281,6 +281,39 @@ fn runs_only_recipes(script: &str) -> bool {
         })
 }
 
+fn ignored_proofs(name: &str) -> Result<Vec<String>, TestError> {
+    let source = read(&format!("xtask/src/{name}.rs"))?;
+    let file = xtask::syntax::parse_file(&source).map_err(io::Error::other)?;
+    let items = file
+        .items
+        .into_iter()
+        .find_map(|item| {
+            let syn::Item::Mod(module) = item else {
+                return None;
+            };
+            if module.ident != "tests" {
+                return None;
+            }
+            module.content.map(|(_, items)| items)
+        })
+        .ok_or_else(|| format!("missing tests in {name}"))?;
+    let mut proofs = Vec::new();
+    for item in items {
+        let syn::Item::Fn(test) = item else { continue };
+        let has = |attribute: &str| {
+            test.attrs
+                .iter()
+                .any(|attr| attr.path().is_ident(attribute))
+        };
+        if has("ignore") {
+            let id = format!("{name}::tests::{}", test.sig.ident);
+            ensure!(has("test"), "{id} is not a test");
+            proofs.push(id);
+        }
+    }
+    Ok(proofs)
+}
+
 #[test]
 fn reader_recipes_run_each_ignored_proof_once() -> Result<(), TestError> {
     let recipes = recipes(&read("Justfile")?);
@@ -296,33 +329,11 @@ fn reader_recipes_run_each_ignored_proof_once() -> Result<(), TestError> {
     }
     let mut missing = Vec::new();
     for name in ["lean", "haskell_proof", "reference_tab_proof"] {
-        let source = read(&format!("xtask/src/{name}.rs"))?;
-        let file = xtask::syntax::parse_file(&source).map_err(io::Error::other)?;
-        for item in file.items {
-            let syn::Item::Mod(module) = item else {
-                continue;
-            };
-            if module.ident != "tests" {
-                continue;
-            }
-            let (_, items) = module
-                .content
-                .ok_or_else(|| format!("missing tests in {name}"))?;
-            for item in items {
-                let syn::Item::Fn(test) = item else { continue };
-                if test.attrs.iter().any(|attr| attr.path().is_ident("ignore")) {
-                    let id = format!("{name}::tests::{}", test.sig.ident);
-                    ensure!(
-                        test.attrs.iter().any(|attr| attr.path().is_ident("test")),
-                        "{id} is not a test"
-                    );
-                    let command = format!(
-                        "cargo test --locked -p xtask --lib {id} -- --ignored --exact --nocapture"
-                    );
-                    if !commands.remove(&command) {
-                        missing.push(id);
-                    }
-                }
+        for id in ignored_proofs(name)? {
+            let command =
+                format!("cargo test --locked -p xtask --lib {id} -- --ignored --exact --nocapture");
+            if !commands.remove(&command) {
+                missing.push(id);
             }
         }
     }
