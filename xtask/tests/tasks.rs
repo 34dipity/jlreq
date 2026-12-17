@@ -290,7 +290,7 @@ fn release_acceptance_runs_the_full_local_checks() -> Result<(), TestError> {
     let required = "ci feature-matrix verify doc examples package no-std wasm wasm-run \
                     fuzz-clippy fuzz-check coverage kani smt smt-selftest miri-check \
                     lean-gate lean-selftest-gate haskell-proof reference-tab-proof \
-                    semver msrv ocaml-gate racket-gate census-all mutants";
+                    semver msrv ocaml-gate racket-gate census-all conform-documents mutants";
     for name in required.split_whitespace() {
         ensure!(
             full.dependencies
