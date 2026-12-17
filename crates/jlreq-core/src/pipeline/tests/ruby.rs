@@ -841,15 +841,15 @@ fn collector_trace_body(paragraph: &Paragraph) -> Result<RubyTraceBody, NestedFi
 }
 
 fn collector_plan(
-    paragraph: &Paragraph,
-    style: &Style,
+    input: ParagraphInput<'_>,
     body: &RubyTraceBody,
     limit: usize,
+    overrides: Option<&crate::pipeline::placement::RubyDistributionOverrides>,
 ) -> Result<crate::pipeline::placement::PlannedRubyAttachments, crate::ComposeError> {
     crate::pipeline::placement::plan_ruby_attachments(
         &crate::pipeline::placement::RubyAttachmentsInput {
-            paragraph,
-            style,
+            paragraph: input.paragraph,
+            style: input.style,
             context: body.context,
             line: crate::pipeline::placement::RubyLineView {
                 source_range: body.line.range.clone(),
@@ -861,7 +861,7 @@ fn collector_plan(
             categories: crate::trace::Categories::RUBY,
             max_events: limit,
         },
-        None,
+        overrides,
     )
 }
 
@@ -874,7 +874,15 @@ fn collector_trace_matches_legacy(
 
     let style = Style::default();
     let categories = Categories::RUBY.with(Categories::ORNAMENT);
-    let planned = collector_plan(paragraph, &style, body, limit)?;
+    let planned = collector_plan(
+        ParagraphInput {
+            paragraph,
+            style: &style,
+        },
+        body,
+        limit,
+        None,
+    )?;
     let mut legacy_line = body.line.clone();
     let mut saved_line = body.line.clone();
     let mut legacy_trace = Trace::with_categories(categories);
@@ -917,10 +925,6 @@ fn collector_trace_matches_legacy(
 
 #[test]
 fn phonetic_overrides_cannot_hide_a_base_outside_the_line() -> Result<(), NestedFixtureError> {
-    use crate::pipeline::placement::{
-        RubyAttachmentsInput, RubyDistributionOverrides, RubyLineView, RubyTraceBudget,
-        plan_ruby_attachments,
-    };
     use crate::style::JukugoRubyLayout;
 
     let annotation = ruby(
@@ -935,33 +939,23 @@ fn phonetic_overrides_cannot_hide_a_base_outside_the_line() -> Result<(), Nested
     let phonetic = Style::builder()
         .jukugo_ruby_layout(JukugoRubyLayout::Phonetic)
         .build()?;
-    let body = collector_trace_body(&paragraph)?;
-    let overrides = RubyDistributionOverrides::new();
-    let collect = |context| {
-        plan_ruby_attachments(
-            &RubyAttachmentsInput {
+    let mut body = collector_trace_body(&paragraph)?;
+    let overrides = crate::pipeline::placement::RubyDistributionOverrides::new();
+    let collect = |line: &RubyTraceBody| {
+        collector_plan(
+            ParagraphInput {
                 paragraph: &paragraph,
                 style: &phonetic,
-                context,
-                line: RubyLineView {
-                    source_range: body.line.range.clone(),
-                    clusters: &body.line.clusters,
-                    exact_inline: &body.positions,
-                },
             },
-            &RubyTraceBudget {
-                categories: crate::trace::Categories::RUBY,
-                max_events: 8,
-            },
+            line,
+            8,
             Some(&overrides),
         )
     };
-    let valid = collect(body.context)?;
+    let valid = collect(&body)?;
     matching(&valid.spans().count(), &2)?;
-    let outside = collect(LineContext {
-        end: 1,
-        ..body.context
-    });
+    body.context.end = 1;
+    let outside = collect(&body);
     matching(
         &outside.map(|plan| plan.spans().count()),
         &Err(crate::ComposeError::invariant(
@@ -1012,7 +1006,15 @@ fn checked_ruby_routes_agree_and_propagate_errors() -> Result<(), NestedFixtureE
                 .jukugo_ruby_layout(JukugoRubyLayout::Phonetic)
                 .build()?;
             body.context.end = 1;
-            match collector_plan(&paragraph, &phonetic, &body, 8) {
+            match collector_plan(
+                ParagraphInput {
+                    paragraph: &paragraph,
+                    style: &phonetic,
+                },
+                &body,
+                8,
+                None,
+            ) {
                 Err(error) => matching(
                     &error,
                     &crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid),

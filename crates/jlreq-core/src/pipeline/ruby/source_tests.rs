@@ -135,13 +135,14 @@ fn serial_readings_require_a_nonempty_base_inside_the_line() {
     for base in ranges() {
         for line in ranges() {
             let expected = match (base.start, base.end, line.start, line.end) {
-                (0, 1, 0, 1 | 2) | (1, 2, 0 | 1, 2) => Ok(1_000),
-                (0, 2, 0, 2) => Ok(2_000),
+                (0, 1, 0, 1 | 2) | (1, 2, 0 | 1, 2) => {
+                    Ok(crate::axis::WideExtent::from_wide(1_000))
+                },
+                (0, 2, 0, 2) => Ok(crate::axis::WideExtent::from_wide(2_000)),
                 _ => Err(super::MemberRefusal::InvalidSource),
             };
-            let width = super::serial_ruby_base_width(&paragraph, &style, &base, &line);
             assert_eq!(
-                width.map(|width| width.units()),
+                super::serial_ruby_base_width(&paragraph, &style, &base, &line),
                 expected,
                 "{base:?} on {line:?}"
             );
