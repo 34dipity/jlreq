@@ -178,6 +178,22 @@ fn constant(expr: &syn::Expr, value: bool) -> bool {
 
 struct Shadows<'a>(&'a mut Names);
 
+impl Shadows<'_> {
+    fn hide_locals(&mut self, block: &syn::Block) {
+        for statement in &block.stmts {
+            if self.0.is_empty() {
+                break;
+            }
+            let syn::Stmt::Local(local) = statement else {
+                continue;
+            };
+            if test_build(&local.attrs) {
+                self.visit_pat(&local.pat);
+            }
+        }
+    }
+}
+
 impl Visit<'_> for Shadows<'_> {
     fn visit_pat_ident(&mut self, binding: &syn::PatIdent) {
         self.0.remove(&binding.ident.to_string());
@@ -190,13 +206,7 @@ impl Visit<'_> for Body {
 
     fn visit_block(&mut self, block: &syn::Block) {
         let outer = self.reads.clone();
-        for statement in &block.stmts {
-            if let syn::Stmt::Local(local) = statement {
-                if test_build(&local.attrs) {
-                    Shadows(&mut self.reads).visit_pat(&local.pat);
-                }
-            }
-        }
+        Shadows(&mut self.reads).hide_locals(block);
         for statement in block.stmts.iter().rev() {
             self.visit_stmt(statement);
         }
