@@ -7715,7 +7715,8 @@ fn listing_table(
     Ok(table)
 }
 
-/// Only the Haskell reader looks up the entire cluster before checking its math class.
+/// Haskell looks up the entire cluster and sorts the math classes.
+/// Racket takes the first math class in source order.
 fn math_tokens(tree: &Tree) -> Result<(), Error> {
     primitives(
         required(tree, "crates/jlreq-core/src/construct.rs")?,
@@ -7726,12 +7727,22 @@ fn math_tokens(tree: &Tree) -> Result<(), Error> {
         MATH_LOOKUP,
     )?;
     let appendix = listing_table(tree, &crate::classes::UNIFIED_APPENDIX_A_TABLE)?;
+    let mut classes = std::collections::BTreeMap::new();
     for row in &appendix.records {
         if let [class, key, ..] = row.fields.as_slice()
             && matches!(class.as_str(), "cl-17" | "cl-18")
-            && key.split_ascii_whitespace().count() != 1
         {
-            return Err(Error::Unsupported("multi-scalar math listing"));
+            if key.split_ascii_whitespace().count() != 1 {
+                return Err(Error::Unsupported("multi-scalar math listing"));
+            }
+            let scalar = u32::from_str_radix(key, 16)
+                .map_err(|error| Error::Syntax(format!("invalid math scalar {key}: {error}")))?;
+            if classes
+                .insert(scalar, class)
+                .is_some_and(|prior| prior != class)
+            {
+                return Err(Error::Unsupported("overlapping math classes"));
+            }
         }
     }
     listing_table(tree, &crate::classes::UNIFIED_FOLDING_TABLE)?;
