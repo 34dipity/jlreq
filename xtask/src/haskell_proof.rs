@@ -2813,11 +2813,10 @@ mod tests {
     }
 
     #[test]
-    fn page_controls_match_the_current_partition() -> std::io::Result<()> {
-        crate::reader_proof::check_targets(
-            &super::module_path("Protocol"),
-            &recorded_partition_changes(),
-        )
+    fn cluster_and_page_controls_change_one_expression_each() -> std::io::Result<()> {
+        let protocol = super::module_path("Protocol");
+        crate::reader_proof::check_targets(&protocol, &cluster_coverage_changes())?;
+        crate::reader_proof::check_targets(&protocol, &recorded_partition_changes())
     }
 
     fn recorded_partition_changes() -> [(&'static str, &'static str); 18] {
@@ -3235,14 +3234,6 @@ mod tests {
                 "ends = 1 : map rangeEnd ranges",
             ),
         ]
-    }
-
-    #[test]
-    fn each_cluster_control_changes_one_expression() -> std::io::Result<()> {
-        crate::reader_proof::check_targets(
-            &super::module_path("Protocol"),
-            &cluster_coverage_changes(),
-        )
     }
 
     #[test]
