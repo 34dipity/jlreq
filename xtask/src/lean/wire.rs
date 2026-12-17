@@ -2872,18 +2872,26 @@ fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
 
 fn page_metric(stmt: &syn::Stmt) -> Result<(&'static str, &'static str), Error> {
     let unsupported = Error::Unsupported("page metric reader");
-    if let syn::Stmt::Local(local) = stmt
-        && let Some(init) = &local.init
-        && let syn::Expr::Try(read) = init.expr.as_ref()
-        && let syn::Expr::Call(call) = read.expr.as_ref()
-        && let syn::Expr::Path(function) = call.func.as_ref()
-    {
-        if function.path.is_ident("count") {
-            return Ok(("count", "true"));
-        }
-        if function.path.is_ident("gap") {
-            return Ok(("gap", "false"));
-        }
+    let syn::Stmt::Local(local) = stmt else {
+        return Err(unsupported);
+    };
+    let Some(init) = &local.init else {
+        return Err(unsupported);
+    };
+    let syn::Expr::Try(read) = init.expr.as_ref() else {
+        return Err(unsupported);
+    };
+    let syn::Expr::Call(call) = read.expr.as_ref() else {
+        return Err(unsupported);
+    };
+    let syn::Expr::Path(function) = call.func.as_ref() else {
+        return Err(unsupported);
+    };
+    if function.path.is_ident("count") {
+        return Ok(("count", "true"));
+    }
+    if function.path.is_ident("gap") {
+        return Ok(("gap", "false"));
     }
     Err(unsupported)
 }
@@ -3213,17 +3221,28 @@ fn endnote_indent(production: &str) -> Result<String, Error> {
         };
         (reader.sig.ident == "endnote_input").then_some(reader)
     });
-    if let Some(reader) = selected
-        && let [_, _, _, _, syn::Stmt::Expr(syn::Expr::If(test), _), _, _] =
-            reader.block.stmts.as_slice()
-        && let [syn::Stmt::Expr(syn::Expr::Match(choice), _)] = test.then_branch.stmts.as_slice()
-        && let [_, normal, _] = choice.arms.as_slice()
-        && let syn::Pat::Lit(pattern) = &normal.pat
-        && let syn::Lit::Int(count) = &pattern.lit
-    {
-        return Ok(count.base10_digits().to_owned());
-    }
-    Err(Error::Unsupported("endnote continuation indent"))
+    let unsupported = Error::Unsupported("endnote continuation indent");
+    let Some(reader) = selected else {
+        return Err(unsupported);
+    };
+    let [_, _, _, _, syn::Stmt::Expr(syn::Expr::If(test), _), _, _] = reader.block.stmts.as_slice()
+    else {
+        return Err(unsupported);
+    };
+    let [syn::Stmt::Expr(syn::Expr::Match(choice), _)] = test.then_branch.stmts.as_slice() else {
+        return Err(unsupported);
+    };
+    let [_, normal, _] = choice.arms.as_slice() else {
+        return Err(unsupported);
+    };
+    let syn::Pat::Lit(syn::ExprLit {
+        lit: syn::Lit::Int(count),
+        ..
+    }) = &normal.pat
+    else {
+        return Err(unsupported);
+    };
+    Ok(count.base10_digits().to_owned())
 }
 
 fn note_fields(model: &Definitions, production: &str) -> Result<(), Error> {
@@ -3304,8 +3323,11 @@ const ELEMENTS: &str = r#"fn shared_heading(block: &Map<String, Value>, cut: boo
             )
             .map_err(|e| e.to_string())?;
     }
-    if let Some(value) = block.get("compact_foot")
-        && value.as_bool().ok_or("invalid compact_foot")?
+    if block
+        .get("compact_foot")
+        .map(|value| value.as_bool().ok_or("invalid compact_foot"))
+        .transpose()?
+        .unwrap_or(false)
     {
         title = title.with_compact_foot().map_err(|e| e.to_string())?;
     }
@@ -3921,10 +3943,9 @@ fn empty_document(
         figures: Vec::new(),
         tables: Vec::new(),
     };
-    if let Some((copy, ..)) = &input.labels
-        && copy.odd.is_none()
-        && (copy.even.is_some() MISSING copy.number.is_none())
-    {
+    if input.labels.as_ref().is_some_and(|(copy, ..)| {
+        copy.odd.is_none() && (copy.even.is_some() MISSING copy.number.is_none())
+    }) {
         return Err(ValidationError::message("invalid page labels"));
     }
     Ok(input)
@@ -6137,13 +6158,13 @@ fn style_literal(value: &syn::Expr) -> Result<String, Error> {
 }
 
 fn style_array(value: &syn::Expr) -> Result<&syn::ExprArray, Error> {
-    if let syn::Expr::Reference(reference) = value
-        && let syn::Expr::Array(array) = reference.expr.as_ref()
-    {
-        Ok(array)
-    } else {
-        Err(Error::Unsupported("style array"))
-    }
+    let syn::Expr::Reference(reference) = value else {
+        return Err(Error::Unsupported("style array"));
+    };
+    let syn::Expr::Array(array) = reference.expr.as_ref() else {
+        return Err(Error::Unsupported("style array"));
+    };
+    Ok(array)
 }
 
 fn style_pair(value: &syn::Expr) -> Result<(String, Vec<String>), Error> {
@@ -6304,15 +6325,19 @@ fn section_reader(section: &str, questions: &[StyleQuestion<'_>]) -> Result<Stri
 fn normalize_style_method(method: &mut syn::ImplItemFn) {
     method.attrs.retain(|attr| !attr.path().is_ident("doc"));
     method.sig.inputs.pop_punct();
-    if method.sig.ident == "answers"
-        && let [syn::Stmt::Expr(syn::Expr::Array(values), None)] = method.block.stmts.as_mut_slice()
-    {
-        for value in &mut values.elems {
-            if let syn::Expr::Tuple(tuple) = value
-                && tuple.elems.len() == 2
-            {
-                tuple.elems.pop_punct();
-            }
+    if method.sig.ident != "answers" {
+        return;
+    }
+    let [syn::Stmt::Expr(syn::Expr::Array(values), None)] = method.block.stmts.as_mut_slice()
+    else {
+        return;
+    };
+    for value in &mut values.elems {
+        let syn::Expr::Tuple(tuple) = value else {
+            continue;
+        };
+        if tuple.elems.len() == 2 {
+            tuple.elems.pop_punct();
         }
     }
 }
@@ -7777,20 +7802,22 @@ fn math_tokens(tree: &Tree) -> Result<(), Error> {
     let appendix = listing_table(tree, &crate::classes::UNIFIED_APPENDIX_A_TABLE)?;
     let mut classes = std::collections::BTreeMap::new();
     for row in &appendix.records {
-        if let [class, key, ..] = row.fields.as_slice()
-            && matches!(class.as_str(), "cl-17" | "cl-18")
+        let [class, key, ..] = row.fields.as_slice() else {
+            continue;
+        };
+        if !matches!(class.as_str(), "cl-17" | "cl-18") {
+            continue;
+        }
+        if key.split_ascii_whitespace().count() != 1 {
+            return Err(Error::Unsupported("multi-scalar math listing"));
+        }
+        let scalar = u32::from_str_radix(key, 16)
+            .map_err(|error| Error::Syntax(format!("invalid math scalar {key}: {error}")))?;
+        if classes
+            .insert(scalar, class)
+            .is_some_and(|prior| prior != class)
         {
-            if key.split_ascii_whitespace().count() != 1 {
-                return Err(Error::Unsupported("multi-scalar math listing"));
-            }
-            let scalar = u32::from_str_radix(key, 16)
-                .map_err(|error| Error::Syntax(format!("invalid math scalar {key}: {error}")))?;
-            if classes
-                .insert(scalar, class)
-                .is_some_and(|prior| prior != class)
-            {
-                return Err(Error::Unsupported("overlapping math classes"));
-            }
+            return Err(Error::Unsupported("overlapping math classes"));
         }
     }
     listing_table(tree, &crate::classes::UNIFIED_FOLDING_TABLE)?;
@@ -8929,9 +8956,7 @@ const DOCUMENT_DISPATCH: &str = r#"fn document_response(request: &Value) -> Resu
     check_paragraphs(&input)?;
     let labels = input.grid.zip(input.labels.take());
     let mut result = place_document(input)?;
-    if let Some(((grid, mode, _), copy)) = labels
-        && result.get("spreads").is_some()
-    {
+    if let Some(((grid, mode, _), copy)) = labels.filter(|_| result.get("spreads").is_some()) {
         let objects = page_objects(&result)?;
         let spreads = result
             .get_mut("spreads")
@@ -8963,9 +8988,7 @@ fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunErro
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
     });
 
-    if let Some(geometry) = &grid
-        && !input.blocks.is_empty()
-    {
+    if let Some(geometry) = grid.as_ref().filter(|_| !input.blocks.is_empty()) {
         return footnotes::paginate(&input, geometry);
     }
 
@@ -13267,8 +13290,7 @@ const EXPECTED_GRID: &str = r#"pub(crate) fn expected_grid(
     expected: &Value,
 ) -> Result<(), ValidationError> {
     if let Some(dimensions) = expected.get("grid") {
-        if let Some((page, _, _)) = grid
-            && let Some(rows) = expected.get("lines").and_then(Value::as_array)
+        if let Some(((page, _, _), rows)) = grid.zip(expected.get("lines").and_then(Value::as_array))
         {
             for row in rows {
                 if non_negative_i32(row.get("column"), "column")? LIMIT page.columns() {
@@ -14768,15 +14790,19 @@ fn json_depth(file: &syn::File) -> Result<u8, Error> {
         };
         (value.ident == "MAX_NESTING").then_some(value)
     });
-    if let Some(value) = depth
-        && let syn::Expr::Lit(literal) = value.expr.as_ref()
-        && let syn::Lit::Int(n) = &literal.lit
-    {
-        return n
-            .base10_parse()
-            .map_err(|error| Error::Syntax(error.to_string()));
-    }
-    Err(Error::Unsupported("JSON nesting bound"))
+    let unsupported = Error::Unsupported("JSON nesting bound");
+    let Some(value) = depth else {
+        return Err(unsupported);
+    };
+    let syn::Expr::Lit(syn::ExprLit {
+        lit: syn::Lit::Int(n),
+        ..
+    }) = value.expr.as_ref()
+    else {
+        return Err(unsupported);
+    };
+    n.base10_parse()
+        .map_err(|error| Error::Syntax(error.to_string()))
 }
 
 const KEY_GUARD: &str = "    if reader.repeated {

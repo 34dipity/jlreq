@@ -245,9 +245,7 @@ impl SpanColumns {
             return Some(());
         }
         let key = ordinal.min(last);
-        if let Some((column, count)) = self.movable.last_mut()
-            && *column == key
-        {
+        if let Some((_, count)) = self.movable.last_mut().filter(|entry| entry.0 == key) {
             *count = count.checked_add(1)?;
         } else {
             self.movable.push((key, 1));
@@ -392,9 +390,7 @@ impl SpanColumns {
             if explicit && start != initial {
                 continue;
             }
-            if let Some(fold) = available(start)
-                && fold.through <= page_end
-            {
+            if let Some(fold) = available(start).filter(|fold| fold.through <= page_end) {
                 return Some(fold);
             }
         }

@@ -310,9 +310,7 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
     check_paragraphs(&input)?;
     let labels = input.grid.zip(input.labels.take());
     let mut result = place_document(input)?;
-    if let Some(((grid, mode, _), copy)) = labels
-        && result.get("spreads").is_some()
-    {
+    if let Some(((grid, mode, _), copy)) = labels.filter(|_| result.get("spreads").is_some()) {
         let objects = page_objects(&result)?;
         let spreads = result
             .get_mut("spreads")
@@ -344,9 +342,7 @@ fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunErro
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
     });
 
-    if let Some(geometry) = &grid
-        && !input.blocks.is_empty()
-    {
+    if let Some(geometry) = grid.as_ref().filter(|_| !input.blocks.is_empty()) {
         return footnotes::paginate(&input, geometry);
     }
 

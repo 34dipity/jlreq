@@ -359,9 +359,7 @@ impl PageGrid {
         mut labels: PageLabels,
         objects: &[((i32, i32), Size)],
     ) -> Result<PageLabelPositions, PageError> {
-        if let Some(number) = labels.number
-            && !objects.is_empty()
-        {
+        if let Some(number) = labels.number.filter(|_| !objects.is_empty()) {
             let only = labels.without_running_head();
             let point = self
                 .place_labels(mode, page, only)?

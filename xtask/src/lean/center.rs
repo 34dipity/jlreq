@@ -268,9 +268,9 @@ impl Definitions {
         let text = required(tree, path)?;
         let prefix = format!("Jlreq.{module}.");
         let mut models = tree.projections.models.borrow_mut();
-        if let Some(model) = models.get(path)
-            && model.prefix == prefix
-            && model.text == text
+        if let Some(model) = models
+            .get(path)
+            .filter(|model| model.prefix == prefix && model.text == text)
         {
             return Ok(Rc::clone(model));
         }

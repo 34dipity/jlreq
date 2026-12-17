@@ -1707,8 +1707,9 @@ mod tests {
         }
         let mut paragraphs = std::collections::BTreeSet::new();
         for line in index.lines() {
-            if let Some((address, _)) = line.split_once("\tparagraph\t")
-                && (address.starts_with("2.") || address.starts_with("4."))
+            if let Some((address, _)) = line
+                .split_once("\tparagraph\t")
+                .filter(|(address, _)| address.starts_with("2.") || address.starts_with("4."))
             {
                 paragraphs.insert(address);
             }

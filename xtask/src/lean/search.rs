@@ -1486,9 +1486,7 @@ impl State {
         } else if self.carried() {
             space = plan.orphan_cost(self.lines);
         }
-        if let Some(booked) = self.booked
-            && step.at.ordinal > booked.ordinal
-        {
+        if let Some(booked) = self.booked.filter(|slot| step.at.ordinal > slot.ordinal) {
             space = space.checked_add(plan.break_cost(booked, 0, None)?)?;
         }
         if self.lines > 0 && (moved || self.carried()) {

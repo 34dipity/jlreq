@@ -416,8 +416,11 @@ fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, Vali
             )
             .map_err(|e| e.to_string())?;
     }
-    if let Some(value) = block.get("compact_foot")
-        && value.as_bool().ok_or("invalid compact_foot")?
+    if block
+        .get("compact_foot")
+        .map(|value| value.as_bool().ok_or("invalid compact_foot"))
+        .transpose()?
+        .unwrap_or(false)
     {
         title = title.with_compact_foot().map_err(|e| e.to_string())?;
     }
@@ -989,10 +992,9 @@ fn empty_document(
         figures: Vec::new(),
         tables: Vec::new(),
     };
-    if let Some((copy, ..)) = &input.labels
-        && copy.odd.is_none()
-        && (copy.even.is_some() || copy.number.is_none())
-    {
+    if input.labels.as_ref().is_some_and(|(copy, ..)| {
+        copy.odd.is_none() && (copy.even.is_some() || copy.number.is_none())
+    }) {
         return Err(ValidationError::message("invalid page labels"));
     }
     Ok(input)
@@ -1609,8 +1611,8 @@ pub(crate) fn expected_grid(
     expected: &Value,
 ) -> Result<(), ValidationError> {
     if let Some(dimensions) = expected.get("grid") {
-        if let Some((page, _, _)) = grid
-            && let Some(rows) = expected.get("lines").and_then(Value::as_array)
+        if let Some(((page, _, _), rows)) =
+            grid.zip(expected.get("lines").and_then(Value::as_array))
         {
             for row in rows {
                 if non_negative_i32(row.get("column"), "column")? >= page.columns() {

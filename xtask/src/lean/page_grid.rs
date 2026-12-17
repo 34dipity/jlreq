@@ -2336,9 +2336,7 @@ impl SpanColumns {
             return Some(());
         }
         let key = ordinal.min(last);
-        if let Some((column, count)) = self.movable.last_mut()
-            && *column == key
-        {
+        if let Some((_, count)) = self.movable.last_mut().filter(|entry| entry.0 == key) {
             *count = count.checked_add(1)?;
         } else {
             self.movable.push((key, 1));
@@ -2483,9 +2481,7 @@ impl SpanColumns {
             if explicit && start != initial {
                 continue;
             }
-            if let Some(fold) = available(start)
-                && fold.through <= page_end
-            {
+            if let Some(fold) = available(start).filter(|fold| fold.through <= page_end) {
                 return Some(fold);
             }
         }
@@ -4308,11 +4304,10 @@ impl Endnote {
             return Some(cell);
         }
         let (lower, spare) = available.whole_cells(cell)?;
-        if spare > cell.checked_sub(spare)?
-            && let Some(upper) = lower.checked_add(cell)
-            && upper <= grid.line_extent()
-        {
-            return Some(upper);
+        if spare > cell.checked_sub(spare)? {
+            if let Some(upper) = lower.checked_add(cell).filter(|&size| size <= grid.line_extent()) {
+                return Some(upper);
+            }
         }
         Some(lower)
     }
@@ -6168,8 +6163,9 @@ impl PagePlan {
         let full = self.grid.size().block();
         loop {
             let before = out.remaining.unwrap_or(full);
-            if let Some(left) = line.take(before, out.remaining.is_none())
-                && self.above_notes(out.at, Some(left), false)
+            if let Some(left) = line
+                .take(before, out.remaining.is_none())
+                .filter(|&left| self.above_notes(out.at, Some(left), false))
             {
                 out.remaining = Some(left);
                 break;
@@ -7212,9 +7208,7 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
     check_paragraphs(&input)?;
     let labels = input.grid.zip(input.labels.take());
     let mut result = place_document(input)?;
-    if let Some(((grid, mode, _), copy)) = labels
-        && result.get("spreads").is_some()
-    {
+    if let Some(((grid, mode, _), copy)) = labels.filter(|_| result.get("spreads").is_some()) {
         let objects = page_objects(&result)?;
         let spreads = result
             .get_mut("spreads")
@@ -7246,9 +7240,7 @@ fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunErro
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
     });
 
-    if let Some(geometry) = &grid
-        && !input.blocks.is_empty()
-    {
+    if let Some(geometry) = grid.as_ref().filter(|_| !input.blocks.is_empty()) {
         return footnotes::paginate(&input, geometry);
     }
 
@@ -8914,9 +8906,7 @@ impl PageGrid {
         mut labels: PageLabels,
         objects: &[((i32, i32), Size)],
     ) -> Result<PageLabelPositions, PageError> {
-        if let Some(number) = labels.number
-            && !objects.is_empty()
-        {
+        if let Some(number) = labels.number.filter(|_| !objects.is_empty()) {
             let only = labels.without_running_head();
             let point = self
                 .place_labels(mode, page, only)?

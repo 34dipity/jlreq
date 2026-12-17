@@ -1109,17 +1109,19 @@ fn lakefile_findings(form: &Form, lakefile: &str) -> Vec<String> {
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .collect();
-    let sections = lines
-        .chunk_by(|_, line| !line.starts_with('['))
-        .filter(|section| path != PROOFS.lakefile || *section != AUDIT_EXECUTABLE);
-    if sections.clone().any(|section| {
+    let sections = || {
+        lines
+            .chunk_by(|_, line| !line.starts_with('['))
+            .filter(|section| path != PROOFS.lakefile || *section != AUDIT_EXECUTABLE)
+    };
+    if sections().any(|section| {
         section.starts_with(&["[[lean_exe]]"]) && section.contains(&"name = \"jlreq-audit\"")
     }) {
         findings.push(format!(
             "{path}: only jlreq-audit may enable interpreter support, with the exact Audit target"
         ));
     }
-    for &line in sections.flatten() {
+    for &line in sections().flatten() {
         if line.starts_with('[') {
             table = line;
             let known =
@@ -3027,8 +3029,8 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "&& !input.blocks.is_empty()",
-            "&& input.blocks.is_empty()",
+            "|_| !input.blocks.is_empty()",
+            "|_| input.blocks.is_empty()",
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
@@ -6611,14 +6613,17 @@ mod tests {
                     "input.grid.zip(input.labels.take().filter(|_| false))",
                 ),
                 (
-                    "&& result.get(\"spreads\").is_some()",
-                    "&& result.get(\"spreads\").is_none()",
+                    "|_| result.get(\"spreads\").is_some()",
+                    "|_| result.get(\"spreads\").is_none()",
                 ),
                 (
                     "let (width, height) = page.dimensions(mode);",
                     "let (height, width) = page.dimensions(mode);",
                 ),
-                ("&& !input.blocks.is_empty()", "&& input.blocks.is_empty()"),
+                (
+                    "|_| !input.blocks.is_empty()",
+                    "|_| input.blocks.is_empty()",
+                ),
                 (
                     "return footnotes::paginate(&input, geometry);",
                     "return footnotes::paginate(&input, &Value::Null);",
@@ -9844,7 +9849,7 @@ mod tests {
                         ".and_then(|page| page.get(\"labels\"))",
                         ".and_then(|page| page.get(\"label\"))",
                     ),
-                    ("&& copy.odd.is_none()", "&& copy.odd.is_some()"),
+                    ("copy.odd.is_none()", "copy.odd.is_some()"),
                 ],
             ),
             (

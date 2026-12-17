@@ -105,11 +105,13 @@ impl Endnote {
             return Some(cell);
         }
         let (lower, spare) = available.whole_cells(cell)?;
-        if spare > cell.checked_sub(spare)?
-            && let Some(upper) = lower.checked_add(cell)
-            && upper <= grid.line_extent()
-        {
-            return Some(upper);
+        if spare > cell.checked_sub(spare)? {
+            if let Some(upper) = lower
+                .checked_add(cell)
+                .filter(|&size| size <= grid.line_extent())
+            {
+                return Some(upper);
+            }
         }
         Some(lower)
     }

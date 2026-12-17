@@ -231,7 +231,7 @@ sha256 = "36fea75a66ff21456bbf18c3dd326eefae02505c6e4c319436e46bd169b5d453"
 
 [[file]]
 path = "xtask/src/inventory.rs"
-sha256 = "7f1d5e288b4e9f35eec821e70ead2c2c8de1bb506e30c55430da37df3c430294"
+sha256 = "f1fe0824e3dd1bc2bda23dcc09d2755582d5bb7e72d0705f5a475e04b58407fa"
 
 [[file]]
 path = "xtask/src/inventory/passages.rs"

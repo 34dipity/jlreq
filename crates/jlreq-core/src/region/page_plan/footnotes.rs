@@ -168,8 +168,9 @@ impl PagePlan {
         let full = self.grid.size().block();
         loop {
             let before = out.remaining.unwrap_or(full);
-            if let Some(left) = line.take(before, out.remaining.is_none())
-                && self.above_notes(out.at, Some(left), false)
+            if let Some(left) = line
+                .take(before, out.remaining.is_none())
+                .filter(|&left| self.above_notes(out.at, Some(left), false))
             {
                 out.remaining = Some(left);
                 break;
