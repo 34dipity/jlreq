@@ -254,12 +254,17 @@ fn the_protocol_harness_preserves_the_conformance_crates_msrv() -> Result<(), Bo
     let version = root
         .get("rust-version")
         .ok_or("missing workspace Rust version")?;
-    let expected = xtask::syntax::parse_file(&format!("#![clippy::msrv = {version}]"))?;
+    let msrv = syn::parse_str::<syn::Meta>(&format!("clippy::msrv = {version}"))?;
     let target = xtask::syntax::parse_file(&read("fuzz/fuzz_targets/protocol_parser.rs")?)?;
-    let msrv = expected.attrs.first().ok_or("missing Clippy attribute")?;
     for name in ["strict_json", "validation"] {
+        let checked = target.items.iter().any(|item| {
+            let syn::Item::Mod(module) = item else {
+                return false;
+            };
+            module.ident == name && module.attrs.iter().any(|attr| attr.meta == msrv)
+        });
         ensure!(
-            target.items.iter().any(|item| matches!(item, syn::Item::Mod(module) if module.ident == name && module.attrs.iter().any(|attr| attr.meta == msrv.meta))),
+            checked,
             "protocol_parser must lint {name} with Rust {version}"
         );
     }
