@@ -511,6 +511,20 @@ fn examine_protocol_suite(name: &str, source: &str) -> (Vec<String>, Vec<Case>) 
     (problems, cases)
 }
 
+fn request_key(case: &Case) -> Option<Json> {
+    let mut input = case.supplied()?.clone();
+    if let Json::Object(fields) = &mut input {
+        fields.retain(|(name, value)| match name.as_str() {
+            "alignment" => value.as_text() != Some("justify"),
+            "writing_mode" => value.as_text() != Some("horizontal-tb"),
+            "first_line_indent" => value.as_integer() != Some(0),
+            "breaks" | "constructs" | "tab_stops" => !value.as_array().is_some_and(<[_]>::is_empty),
+            _ => true,
+        });
+    }
+    Some(input)
+}
+
 fn repeated_inputs(cases: &[Case], problems: &mut Vec<String>) -> BTreeSet<String> {
     let mut sources = BTreeMap::<Option<&str>, Vec<&Case>>::new();
     let mut disputed = BTreeSet::new();
@@ -521,7 +535,13 @@ fn repeated_inputs(cases: &[Case], problems: &mut Vec<String>) -> BTreeSet<Strin
             .and_then(Json::as_text);
         let seen = sources.entry(source).or_default();
         if let Some(first) = seen.iter().find(|other| {
-            difference_between(other.supplied(), case.supplied(), &[], "request").is_none()
+            difference_between(
+                request_key(other).as_ref(),
+                request_key(case).as_ref(),
+                &[],
+                "request",
+            )
+            .is_none()
         }) {
             let problem = match difference_between(
                 first.body.get("expected"),
