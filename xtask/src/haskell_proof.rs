@@ -4985,6 +4985,50 @@ mod tests {
         ),
     ];
 
+    const REGULAR_WORK_CHANGES: &[(&str, &str)] = &[
+        (
+            "regularUsed (foldl' (chargeRegular width (requestLineExtent req) declared permitted) regularStart atoms)",
+            "0",
+        ),
+        ("SearchSlot 0 0 True 0", "SearchSlot 0 0 True 1"),
+        (
+            "slotReachable slot && next < bound",
+            "slotReachable slot && next <= bound",
+        ),
+        ("(1,next)", "(0,next)"),
+        ("1 + fst later", "0 + fst later"),
+        ("before - slotWidth slot - available", "before - available"),
+        ("width (slotOffset slot) end", "width end (slotOffset slot)"),
+        ("slotCost slot + overrun", "overrun"),
+        ("min best total else best", "max best total else best"),
+        ("if next == 0 then 0 else snd later", "snd later + 1"),
+        (
+            "RegularWork used 0 through through",
+            "RegularWork used 0 through base",
+        ),
+        (
+            "admitted || Map.member end stated",
+            "admitted && Map.member end stated",
+        ),
+        (
+            "atomClass atom == 14 && previousTerminator prior",
+            "atomClass atom == 14",
+        ),
+        ("isWordSpace atom || carried", "isWordSpace atom && carried"),
+        ("before + own", "own"),
+        (
+            "foldr (inspectSlot width available end before",
+            "foldr (inspectSlot width available end through",
+        ),
+        ("before - base <= available", "before - base >= available"),
+        ("regularUsed prior + charge", "regularUsed prior + raw"),
+        (
+            "SearchSlot end through admitted",
+            "SearchSlot end before admitted",
+        ),
+        ("if candidate then slot :", "if admitted then slot :"),
+    ];
+
     const CLUSTER_WORK_CHANGES: &[(&str, &str)] = &[
         ("SearchWork used 0 1 0 0 0", "SearchWork used 1 1 0 0 0"),
         (
@@ -5122,8 +5166,12 @@ mod tests {
                     "\\limit -> lastCount first <= limit",
                 ),
                 (
-                    "specialSearchWork req atoms (map candidateOffset candidates)",
-                    "specialSearchWork req atoms (map candidateOffset (drop 2 candidates))",
+                    "paragraphSearchWork req atoms (map candidateOffset candidates)",
+                    "paragraphSearchWork req atoms (map candidateOffset (drop 2 candidates))",
+                ),
+                (
+                    "slice atoms s e) s e False))",
+                    "slice atoms s e) s e True))",
                 ),
                 (
                     "\"compose.transition-limit\" (Range 0 end)",
@@ -5132,6 +5180,7 @@ mod tests {
             ],
         );
         verify("Normalize", CLUSTER_WORK_CHANGES);
+        verify("Normalize", REGULAR_WORK_CHANGES);
     }
 
     #[test]
