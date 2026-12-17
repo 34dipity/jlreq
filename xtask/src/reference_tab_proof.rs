@@ -7762,8 +7762,8 @@ mod tests {
             ),
             ("\"compose.construct-limit\"", "\"compose.tab-stop-limit\""),
             (
-                "0 (bytes-length (paragraph-source para))",
-                "1 (bytes-length (paragraph-source para))",
+                "reason\n                    0 (bytes-length (paragraph-source para))",
+                "reason\n                    1 (bytes-length (paragraph-source para))",
             ),
         ]
     }
