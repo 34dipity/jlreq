@@ -156,6 +156,57 @@ mod tests {
     }
 
     #[test]
+    fn unchanged_anchors_do_not_hide_an_edit_to_the_source_or_an_inventory() {
+        let root = crate::shared::workspace_root().expect("workspace");
+        let (index, roles) = readings();
+        let source = "spec/snapshot/index.html";
+        let html = fs::read_to_string(root.join(source)).expect("snapshot");
+        let inventory = crate::inventory::RULES.output;
+        let rules = fs::read_to_string(root.join(inventory)).expect("rule inventory");
+        let scratch = crate::write::Scratch::new(
+            "stale-passages",
+            &[
+                (source, &html),
+                (PASSAGES.output, &index),
+                (ROLES, &roles),
+                (inventory, &rules),
+            ],
+        )
+        .expect("copy");
+        let inspect = || super::check(scratch.path()).expect("read");
+        assert!(inspect().is_empty());
+        for (path, input, original, edited) in [
+            (source, &html, "Japanese letters\n", "Japanese symbols\n"),
+            (
+                source,
+                &html,
+                "日本語組版に使用する",
+                "日本語組版に指定する",
+            ),
+            (
+                PASSAGES.output,
+                &index,
+                "1037\t1034\t1037",
+                "1037\t1034\t1036",
+            ),
+            (
+                inventory,
+                &rules,
+                "3.1.1\tDIFFERENCES",
+                "3.1.1\tDISTINCTIONS",
+            ),
+        ] {
+            let changed = input.replacen(original, edited, 1);
+            assert_ne!(*input, changed);
+            let file = scratch.path().join(path);
+            fs::write(&file, changed).expect("edit");
+            let errors = inspect();
+            assert!(!errors.is_empty(), "accepted {edited} in {path}");
+            fs::write(file, input).expect("restore");
+        }
+    }
+
+    #[test]
     fn a_nested_paragraph_inherits_its_nearest_parent_and_numbered_rule() {
         let (index, readings) = readings();
         assert!(compare(&index, &readings).is_empty());
