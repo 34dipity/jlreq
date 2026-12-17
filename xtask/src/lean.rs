@@ -169,11 +169,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
 
 pub(crate) fn check_layout_sources(root: &Path, findings: &mut Vec<String>) -> io::Result<()> {
     let tree = Tree::load(root)?;
-    let Some(text) = tree.text(CATALOGUE) else {
-        findings.push(format!("missing Lean catalogue `{CATALOGUE}`"));
-        return Ok(());
-    };
-    let entries = catalogue::entries(text, findings);
+    let entries = catalogue_entries(&tree, findings);
     findings.extend(Projection::findings(&tree, &entries, |projection| {
         matches!(projection, Projection::Search | Projection::Wire)
     }));
@@ -264,23 +260,11 @@ struct Source<'tree> {
 /// Hold the package in `tree` to its catalogue and to the audit's report `audit`, read from `report`, and say what was read.
 fn check(tree: &Tree, report: &str, audit: &str) -> (String, Vec<String>) {
     let mut findings = Vec::new();
-    let entries = match tree.text(CATALOGUE) {
-        Some(text) => catalogue::entries(text, &mut findings),
-        None => {
-            findings.push(format!(
-                "{CATALOGUE}: is not in the repository, so the gate has no entry to hold anything to"
-            ));
-            Vec::new()
-        },
-    };
+    let entries = catalogue_entries(tree, &mut findings);
     let audited = catalogue::audited(report, audit, &mut findings);
     let sources = sources(tree, &mut findings);
     findings.extend(audit_findings(report, &audited, &entries));
-    let index = index(&sources, &mut findings);
-    findings.extend(unlisted_findings(&index, &entries));
-    for entry in &entries {
-        findings.extend(entry_findings(entry, &index));
-    }
+    let index = checked_index(&sources, &entries, &mut findings);
     let tests = vector_tests(tree, &mut findings);
     findings.extend(rust_findings(tree, &entries, &tests));
     findings.extend(spec_findings(tree, &entries));
@@ -426,6 +410,31 @@ fn index<'sources>(sources: &'sources [Source<'_>], findings: &mut Vec<String>) 
                 ));
             }
         }
+    }
+    index
+}
+
+fn catalogue_entries(tree: &Tree, findings: &mut Vec<String>) -> Vec<Entry> {
+    match tree.text(CATALOGUE) {
+        Some(text) => catalogue::entries(text, findings),
+        None => {
+            findings.push(format!(
+                "{CATALOGUE}: is not in the repository, so the gate has no entry to hold anything to"
+            ));
+            Vec::new()
+        },
+    }
+}
+
+fn checked_index<'a>(
+    sources: &'a [Source<'_>],
+    entries: &[Entry],
+    findings: &mut Vec<String>,
+) -> Index<'a> {
+    let index = index(sources, findings);
+    findings.extend(unlisted_findings(&index, entries));
+    for entry in entries {
+        findings.extend(entry_findings(entry, &index));
     }
     index
 }
@@ -616,11 +625,7 @@ impl Projection {
     fn findings(tree: &Tree, entries: &[Entry], selected: impl Fn(Self) -> bool) -> Vec<String> {
         let mut problems = Vec::new();
         let declarations = sources(tree, &mut problems);
-        let index = index(&declarations, &mut problems);
-        problems.extend(unlisted_findings(&index, entries));
-        for entry in entries {
-            problems.extend(entry_findings(entry, &index));
-        }
+        checked_index(&declarations, entries, &mut problems);
         if problems.is_empty() {
             problems.extend(Self::definitions(tree, entries, selected));
         }
