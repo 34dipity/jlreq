@@ -314,17 +314,15 @@ impl Reading<'_> {
 
 impl Domains {
     pub(super) fn product(&self, selected: &str) -> Option<Product> {
+        let required = Product::required(selected)?;
         self.source
             .lines()
-            .filter(|row| !is_skippable(row))
-            .skip(1)
-            .find_map(|line| {
-                let mut fields = line.split('\t');
-                if fields.next()? != selected {
-                    return None;
-                }
-                Product::parse(fields.nth(1)?)
+            .any(|row| {
+                let mut fields = row.split('\t');
+                fields.next() == Some(selected)
+                    && fields.nth(1).and_then(Product::parse) == Some(required)
             })
+            .then_some(required)
     }
 
     pub(super) fn read(root: &Path) -> io::Result<Self> {
@@ -408,9 +406,9 @@ mod tests {
             .filter(|line| !super::is_skippable(line))
             .skip(1)
         {
-            let [rule, line, product, id, ..] = row.split('\t').collect::<Vec<_>>()[..] else {
-                panic!("invalid binding {row}");
-            };
+            let mut fields = row.split('\t');
+            let [rule, line, product, id] =
+                std::array::from_fn(|_| fields.next().expect("binding field"));
             let substitute = if product == "ruby" {
                 "sentence"
             } else {
@@ -420,10 +418,9 @@ mod tests {
                 (&mut suite.domains.source, format!("{rule}\t{line}")),
                 (&mut suite.domains.measurements, rule.to_owned()),
             ] {
-                *source = source.replace(
-                    &format!("{prefix}\t{product}\t{id}\t"),
-                    &format!("{prefix}\t{substitute}\t{id}\t"),
-                );
+                let original = format!("{prefix}\t{product}\t{id}\t");
+                assert!(source.contains(&original), "no {original}");
+                *source = source.replace(&original, &format!("{prefix}\t{substitute}\t{id}\t"));
             }
             changed.push(format!("{rule}\t{line}\t{substitute}\t{id}\t"));
         }
