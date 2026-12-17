@@ -232,46 +232,49 @@ fn a_column_grows_for_a_wide_group_and_keeps_the_odd_margin_on_the_right() {
     }
 }
 
+fn runs(lengths: &[Vec<u8>]) -> impl Iterator<Item = Run<'_>> {
+    ['A', '4', 'Ａ', '４']
+        .into_iter()
+        .flat_map(move |character| {
+            [Frame::FullEm, Frame::HalfEm, Frame::Proportional]
+                .into_iter()
+                .flat_map(move |frame| {
+                    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
+                        .into_iter()
+                        .flat_map(move |mode| {
+                            [false, true].into_iter().flat_map(move |grouped| {
+                                (4..=12).flat_map(move |em| {
+                                    lengths.iter().map(move |advances| Run {
+                                        character,
+                                        frame,
+                                        mode,
+                                        grouped,
+                                        em,
+                                        advances,
+                                    })
+                                })
+                            })
+                        })
+                })
+        })
+}
+
 #[test]
 #[ignore = "just conform-orientation checks all 1,061,424 Western runs"]
 fn all_western_runs() {
     let mut seen = 0_usize;
     let style = Style::default();
     let lengths = lengths().collect::<Vec<_>>();
-    for character in ['A', '4', 'Ａ', '４'] {
-        for frame in [Frame::FullEm, Frame::HalfEm, Frame::Proportional] {
-            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-                for grouped in [false, true] {
-                    for em in 4_u8..=12 {
-                        for advances in &lengths {
-                            let row = Run {
-                                character,
-                                frame,
-                                mode,
-                                grouped,
-                                em,
-                                advances,
-                            };
-                            let expected = row.expected().expect("bounded run");
-                            for width in
-                                em.checked_sub(1).expect("low")..=em.checked_add(1).expect("high")
-                            {
-                                assert_eq!(
-                                    row.key(width),
-                                    Some(seen),
-                                    "3.2.5 {row:?} width {width}"
-                                );
-                                let actual = row.observed(i32::from(width), &style);
-                                assert!(
-                                    actual.as_ref().is_ok_and(|line| *line == expected),
-                                    "3.2.3 to 3.2.5 #{seen} {row:?} width {width} expected {expected:?} got {actual:?}, rerun just conform-exhaustive 3.2.5"
-                                );
-                                seen = seen.checked_add(1).expect("run count");
-                            }
-                        }
-                    }
-                }
-            }
+    for row in runs(&lengths) {
+        let expected = row.expected().expect("bounded run");
+        for width in row.em.checked_sub(1).expect("low")..=row.em.checked_add(1).expect("high") {
+            assert_eq!(row.key(width), Some(seen), "3.2.5 {row:?} width {width}");
+            let actual = row.observed(i32::from(width), &style);
+            assert!(
+                actual.as_ref().is_ok_and(|line| *line == expected),
+                "3.2.3 to 3.2.5 #{seen} {row:?} width {width} expected {expected:?} got {actual:?}, rerun just conform-exhaustive 3.2.5"
+            );
+            seen = seen.checked_add(1).expect("run count");
         }
     }
     assert_eq!(seen, 1_061_424);

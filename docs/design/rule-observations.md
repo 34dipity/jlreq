@@ -67,6 +67,13 @@ The checks vary the space in the source, the breaks on both sides, the writing m
 Mark sizes run from 4 to 12 units and line widths from 1 to 41.
 After a break, a full space in the source keeps its bytes even when it takes no room.
 
+For sections 3.2.3 through 3.2.5, each run repeats `A`, `4`, `Ａ`, or `４` one to three times.
+Each member advances independently by 0 to 8 units.
+The [centering rule](../adr/0030-a-construct-is-centered-in-its-line.md) applies to the whole group in vertical writing.
+Both modes meet all three frames, with and without a tate-chu-yoko declaration.
+Sizes run from 4 to 12 units.
+Line widths lie at one em and one unit on either side.
+
 For sections 3.6.1 through 3.6.3, a tab precedes two letters from `B` and `C`.
 Each letter advances by 0 to 3 units.
 The [anchor](../decisions/specified-character-tab-alignment.md) can be the start, center, end, or the first occurrence of either letter.
