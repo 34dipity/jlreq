@@ -133,7 +133,7 @@ spacing req a next
           let comma = min natural (parts (spacingEm req a) 360)
           in [(4,natural - comma,False),(5,comma,False)]
       | ca == 7 && cb == 5 && table == 5 =
-          let comma = min natural (parts beforeEm 360)
+          let comma = min natural (parts (spacingEm req a) 360)
           in [(stage,max 0 (comma - parts beforeEm 180),False)]
       | Text.isInfixOf "=" token = [(stage,reducible,True)]
       | Text.isInfixOf "-" token && stage > 0 = [(stage,max 0 (reducible-floorAmount),False)]
