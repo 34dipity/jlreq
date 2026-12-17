@@ -7832,6 +7832,65 @@ mod tests {
         assert_eq!(extract("json").expect("restored decoder"), original);
     }
 
+    const RACKET_FORMULA_RATES: &[(&str, &str)] = &[
+        (
+            "[(18) formula-operator-charge]",
+            "[(18) formula-other-charge]",
+        ),
+        ("[(17) 0]", "[(17) 1]"),
+        (
+            "(define formula-operator-charge 5184000000)",
+            "(define formula-operator-charge 5184000001)",
+        ),
+        (
+            "(define formula-other-charge 10368000000)",
+            "(define formula-other-charge 10368000001)",
+        ),
+    ];
+
+    const RACKET_FORMULA_RANGES: &[(&str, &str)] = &[
+        (
+            "#:when (eq? (construct-kind one) 'formula)",
+            "#:when (eq? (construct-kind one) 'warichu)",
+        ),
+        (
+            "(<= (construct-start one) (cluster-start (vector-ref clusters 0)))",
+            "(>= (construct-start one) (cluster-start (vector-ref clusters 0)))",
+        ),
+        (
+            "(>= (construct-end one) (cluster-end (vector-ref clusters (sub1 (vector-length clusters)))))",
+            "(>= (construct-end one) (cluster-end (vector-ref clusters 0)))",
+        ),
+    ];
+
+    const RACKET_FORMULA_TEXT: &[(&str, &str)] = &[(
+        "(source-slice (paragraph-source para) (cluster-start one) (cluster-end one))",
+        "(source-slice (paragraph-source para) 0 (cluster-end one))",
+    )];
+
+    const RACKET_FORMULA_BREAKS: &[(&str, &str)] = &[
+        (
+            "(and (display-formula? each para) (< (construct-start each) offset (construct-end each)))",
+            "(and (display-formula? each para) (<= (construct-start each) offset (construct-end each)))",
+        ),
+        (
+            "(for/or : Boolean ([each : construct (in-list (formula-constructs para))])\n       (and (display-formula?",
+            "(for/and : Boolean ([each : construct (in-list (formula-constructs para))])\n       (and (display-formula?",
+        ),
+        (
+            "(formula-charge (math-token-class (cluster-text para (cluster-at para offset))))",
+            "(formula-charge (math-token-class (cluster-text para (cluster-at para 0))))",
+        ),
+        (
+            "[(= (cluster-start (vector-ref clusters index)) offset)",
+            "[(= (cluster-end (vector-ref clusters index)) offset)",
+        ),
+        (
+            "(vector-ref clusters index)]\n      [else (walk (add1 index))])))",
+            "(vector-ref clusters 0)]\n      [else (walk (add1 index))])))",
+        ),
+    ];
+
     #[test]
     #[ignore = "requires the pinned Racket compiler"]
     fn expanded_math_tokens_accept_only_one_scalar_with_a_matching_listing() {
@@ -7846,12 +7905,10 @@ mod tests {
             &["make", frontend, "engines/racket/main.rkt"],
         )
         .expect("typed modules");
-        let file = project.join("engines/racket/classes.rkt");
-        let source = fs::read_to_string(&file).expect("input");
         let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
         let original = extract("json").expect("expanded decoder");
         assert_eq!(original, "json\t127\t1\t2\n");
-        for (before, after) in [
+        let lookup = &[
             (
                 "(= (string-length text) 1) (math-class-of (folded-key text))",
                 "(>= (string-length text) 1) (math-class-of (folded-key text))",
@@ -7880,19 +7937,30 @@ mod tests {
                 "(append stated (list (cons 19 \"\")))",
                 "(append stated (list (cons 17 \"\")))",
             ),
+        ][..];
+        for (path, changes) in [
+            ("engines/racket/cost.rkt", RACKET_FORMULA_RATES),
+            ("engines/racket/structure.rkt", RACKET_FORMULA_RANGES),
+            ("engines/racket/model.rkt", RACKET_FORMULA_TEXT),
+            ("engines/racket/compose.rkt", RACKET_FORMULA_BREAKS),
+            ("engines/racket/classes.rkt", lookup),
         ] {
-            assert_eq!(source.matches(before).count(), 1, "{before}");
-            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
-            let failure = extract("json").expect_err("unchecked math token lookup");
-            assert!(
-                failure
-                    .to_string()
-                    .contains("reference-tab-proof: reader expression differs"),
-                "{after}: {failure}"
-            );
+            let file = project.join(path);
+            let source = fs::read_to_string(&file).expect("input");
+            for &(before, after) in changes {
+                assert_eq!(source.matches(before).count(), 1, "{before}");
+                write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+                let failure = extract("json").expect_err("unchecked formula break");
+                assert!(
+                    failure
+                        .to_string()
+                        .contains("reference-tab-proof: reader expression differs"),
+                    "{after}: {failure}"
+                );
+            }
+            write::file(&file, source.as_bytes()).expect("restore input");
+            assert_eq!(extract("json").expect("restored decoder"), original);
         }
-        write::file(&file, source.as_bytes()).expect("restore input");
-        assert_eq!(extract("json").expect("restored decoder"), original);
     }
 
     const RACKET_REGULAR_WORK: &[(&str, &str)] = &[
