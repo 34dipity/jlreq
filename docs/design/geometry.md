@@ -228,6 +228,27 @@ Taking two from each space puts `B` at 18 and `C` at 52.
 A proportional split takes one and three, placing `B` at 19 and `C` at 52.
 The [published case](rule-cases.tsv) checks the position of each letter because the line extent alone agrees.
 
+## Half-em digits beside Japanese text
+
+The note after Figure 103 in [section 3.2.6](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#handling_of_western_text_in_japanese_text_using_proportional_western_fonts) assigns half-width digits in Japanese text to cl-24.
+Both languages distinguish proportional digits in cl-27.
+Appendix A also lists digits under cl-19 without a width.
+The specific note takes precedence over the unqualified listing.
+
+At eight units per em, Table 1 adds two units between `日` and a half-em `4`.
+Reading both as cl-19 would give a width of 12.
+The expected width is 14 in either order.
+A [digit with no role](../decisions/ambiguous-context.md) keeps the same class under the default [width policy](../decisions/grouped-numeral-qualification.md).
+An explicit unit symbol can still select cl-25.
+
+The English note on Figure 84 at snapshot line 3725 says the digit follows the unit.
+The Japanese note and the printed pair `4k` put the digit first.
+The example permits a break, as Table 2 does for cl-24 before cl-25.
+Tables 1 and 2 decide the space and break for each order and each digit class.
+At a measure of 9, a half-em `4` and a four-unit `k` in cl-25 need two lines.
+Table 3 permits a one-unit reduction for a proportional `4` of the same width.
+The pair then fits on one line.
+
 ## The step between two cells is not an advance
 
 Two of the three defects lived here, so it is stated rather than left to be inferred.

@@ -377,17 +377,18 @@ fn narrow_by_frame(classes: ClassSet, rows: &'static [Listing], frame: Frame) ->
         let without_half_advance = narrowed.without(FULL_EM_TRIM_CLASSES);
         narrowed = keep(narrowed, without_half_advance);
     }
-    if frame == Frame::HalfEm && narrowed.contains(24) {
-        narrowed = narrowed.without(ClassSet::only(IDEOGRAPH));
+    match frame {
+        Frame::HalfEm if narrowed.contains(GROUPED_NUMERAL) => {
+            narrowed.without(ClassSet::only(IDEOGRAPH))
+        },
+        Frame::Proportional if narrowed.contains(WESTERN_CHARACTER) => {
+            narrowed.without(ClassSet::only(IDEOGRAPH))
+        },
+        Frame::FullEm if narrowed.contains(IDEOGRAPH) => {
+            narrowed.without(ClassSet::only(WESTERN_CHARACTER))
+        },
+        Frame::FullEm | Frame::HalfEm | Frame::Proportional => narrowed,
     }
-    if narrowed.contains(IDEOGRAPH) && narrowed.contains(WESTERN_CHARACTER) {
-        narrowed = match frame {
-            Frame::Proportional => narrowed.without(ClassSet::only(IDEOGRAPH)),
-            Frame::FullEm => narrowed.without(ClassSet::only(WESTERN_CHARACTER)),
-            Frame::HalfEm => narrowed,
-        };
-    }
-    narrowed
 }
 
 fn narrow_by_role(
