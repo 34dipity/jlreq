@@ -48,6 +48,8 @@ const KINDS: [&str; 9] = [
 const FORMULA_LOOKUP: &str = "find ((==end) . rangeStart . atomRange) allAtoms >>= mathClass";
 const COST_BASELINE: &str = "engines/haskell/proof/LineCostBefore.hs";
 const COST_BASELINE_SHA: &str = "052d571d91d2749e50c9c147b6d86d557ff7ad0fa8a12f5cb8cec8f2ca89e99e";
+const ARCHIVED_ROTATION: &str = "                   | requestWritingMode req == VerticalRl && placementFrame q == Proportional = RotateClockwise";
+const SCRIPT_ROTATION: &str = "                   | requestWritingMode req == VerticalRl &&\n                     (placementFrame q == Proportional || or [contains r (placementRange q) | Script r _ _ <- requestConstructs req]) = RotateClockwise";
 const THEOREMS: [&str; 42] = [
     "HaskellClassification.adjacent_correct",
     "HaskellClassification.annotation_first_exact",
@@ -994,8 +996,8 @@ const REJECTIONS: [(&str, &str, &str, &str); 93] = [
     ),
     (
         "engines/haskell/src/Core.hs",
-        "                   | requestWritingMode req == VerticalRl &&\n                     (placementFrame q == Proportional || or [contains r (placementRange q) | Script r _ _ <- requestConstructs req]) = RotateClockwise",
-        "                   | requestWritingMode req == VerticalRl && placementFrame q == Proportional = RotateClockwise",
+        SCRIPT_ROTATION,
+        ARCHIVED_ROTATION,
         "Core source outside the authenticated cost and layout functions changed",
     ),
     (
@@ -2084,8 +2086,8 @@ mod tests {
         let root = shared::workspace_root().expect("workspace root");
         let before = fs::read_to_string(root.join(super::COST_BASELINE)).expect("cost baseline");
         let current = fs::read_to_string(root.join(super::module_path("Core"))).expect("Core");
-        let archived = "                   | requestWritingMode req == VerticalRl && placementFrame q == Proportional = RotateClockwise";
-        let rotated = "                   | requestWritingMode req == VerticalRl &&\n                     (placementFrame q == Proportional || or [contains r (placementRange q) | Script r _ _ <- requestConstructs req]) = RotateClockwise";
+        let archived = super::ARCHIVED_ROTATION;
+        let rotated = super::SCRIPT_ROTATION;
         assert_eq!(before.matches(archived).count(), 1);
         assert_eq!(current.matches(rotated).count(), 1);
         let measurement = |source: &str| {

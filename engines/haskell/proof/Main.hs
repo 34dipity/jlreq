@@ -6693,7 +6693,7 @@ extractClassification modelGroup summaries = do
   liftIO (putStrLn "tcyConsumers\tchecked")
   liftIO (putStrLn "classConsumers\tchecked")
 
--- | Align the pair rule and refusal guards before isolating the cost transformation.
+-- | Align pair handling, refusal guards and script rotation before comparing line costs.
 pairContext :: SourceBytes.ByteString -> Either String SourceBytes.ByteString
 pairContext archived = do
   let original = lines (SourceBytes.unpack archived)
