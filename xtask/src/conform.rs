@@ -33,7 +33,7 @@ mod domains;
 mod exhaustive;
 mod obligations;
 mod observations;
-mod passages;
+pub(crate) mod passages;
 mod probes;
 mod style_product;
 

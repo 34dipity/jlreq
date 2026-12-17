@@ -153,6 +153,32 @@ const NEAR_MISS_FLOOR: usize = 6;
 /// The shortest token worth comparing at all.
 const TOKEN_FLOOR: usize = 4;
 
+fn passage_fields(row: &str) -> Option<(&str, &str)> {
+    let (end, _) = row.match_indices('\t').nth(4)?;
+    row.split_at_checked(end)
+}
+
+// The first five fields quote the passage index only when the entire key matches.
+fn authored_roles(index: &str, text: &str) -> String {
+    let keys = index
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(passage_fields)
+        .map(|(key, _)| key)
+        .collect::<BTreeSet<_>>();
+    text.lines()
+        .map(|row| {
+            if let Some((key, rest)) = passage_fields(row) {
+                if keys.contains(key) {
+                    return rest;
+                }
+            }
+            row
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Run every statement and report what does not hold.
 fn run(_arguments: &[String]) -> io::Result<Vec<String>> {
     let root = shared::workspace_root()?;
@@ -168,6 +194,10 @@ fn run(_arguments: &[String]) -> io::Result<Vec<String>> {
             continue;
         }
         match fs::read_to_string(path) {
+            Ok(text) if name == crate::conform::passages::ROLES => {
+                let index = fs::read_to_string(root.join(crate::inventory::PASSAGES.output))?;
+                corpus.push((name, authored_roles(&index, &text)));
+            },
             Ok(text) => corpus.push((name, text)),
             Err(error) if error.kind() == io::ErrorKind::InvalidData => {},
             Err(error) => return Err(error),
