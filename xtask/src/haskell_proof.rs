@@ -868,8 +868,8 @@ const REJECTIONS: [(&str, &str, &str, &str); 92] = [
     ),
     (
         CONSTRUCTS,
-        "x { atomConstructs = filter ((/=index) . fst) (atomConstructs x) }",
-        "x { atomConstructs = filter ((/=index) . fst) (atomConstructs x),atomSize=Size 1000 1000 }",
+        "x { atomConstructs = filter keepInRow (atomConstructs x) }",
+        "x { atomConstructs = filter keepInRow (atomConstructs x),atomSize=Size 1000 1000 }",
         "TCY member stripping must preserve every effective metric field",
     ),
     (
