@@ -128,6 +128,25 @@ impl Input {
     }
 }
 
+fn metrics() -> impl Iterator<Item = Input> {
+    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
+        .into_iter()
+        .flat_map(|mode| {
+            [None, Some(ClusterRole::Formula)]
+                .into_iter()
+                .flat_map(move |role| {
+                    [7, 8, 9, 17].into_iter().flat_map(move |measured| {
+                        [None, Some(6), Some(10)].into_iter().map(move |em| Input {
+                            mode,
+                            role,
+                            measured,
+                            em,
+                        })
+                    })
+                })
+        })
+}
+
 #[test]
 fn formula_membership_and_warichu_coverage_survive_both_orders() {
     for length in 1..=4_usize {
@@ -145,26 +164,23 @@ fn formula_membership_and_warichu_coverage_survive_both_orders() {
             for &right in &declarations {
                 let spans = [left, right];
                 assert!(seen.insert(spans), "duplicate {spans:?}");
-                for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-                    for role in [None, Some(ClusterRole::Formula)] {
-                        for measured in [7, 8, 9, 17] {
-                            for em in [None, Some(6), Some(10)] {
-                                let input = Input {
-                                    mode,
-                                    role,
-                                    measured,
-                                    em,
-                                };
-                                for token in ["=", "x"] {
-                                    let source = token.repeat(length);
-                                    input.check(&source, spans).unwrap_or_else(|error| {
-                                        panic!("JLReq 3.4 and 3.7.4 {spans:?} {source} {input:?} {error}, rerun cargo test -p jlreq-core --test construct_ranges")
-                                    });
-                                }
-                            }
-                        }
+                let mut checked = BTreeSet::new();
+                for input in metrics() {
+                    for token in ["=", "x"] {
+                        let source = token.repeat(length);
+                        input.check(&source, spans).unwrap_or_else(|error| {
+                            panic!("JLReq 3.4 and 3.7.4 {spans:?} {source} {input:?} {error}, rerun cargo test -p jlreq-core --test construct_ranges")
+                        });
+                        assert!(checked.insert((
+                            source,
+                            input.mode == WritingMode::VerticalRl,
+                            input.role == Some(ClusterRole::Formula),
+                            input.measured,
+                            input.em
+                        )));
                     }
                 }
+                assert_eq!(checked.len(), 96);
             }
         }
         let distinct = length
