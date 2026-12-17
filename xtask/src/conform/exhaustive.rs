@@ -69,26 +69,30 @@ pub(super) fn run(domains: &Domains, rule: &str) -> io::Result<()> {
             "products::selected_measurements",
         ],
     )?;
-    if product.is_none() {
-        recipe("conform-styles")?;
-    }
-    if matches!(
-        product,
-        None | Some(
+    match product {
+        None => {
+            recipe("conform-styles")?;
+            recipe("conform-tables")?;
+            constructs(rule)?;
+            search(rule)
+        },
+        Some(
             Product::Spacing
-                | Product::Breaks
-                | Product::Classification
-                | Product::Adjustment
-                | Product::Expansion
-        )
-    ) {
-        recipe("conform-tables")?;
+            | Product::Breaks
+            | Product::Classification
+            | Product::Adjustment
+            | Product::Expansion,
+        ) => recipe("conform-tables"),
+        Some(Product::Constructs) => constructs(rule),
+        Some(Product::Search | Product::Paragraph) => search(rule),
+        Some(Product::Orientation | Product::Ruby | Product::Sentence | Product::Tab) => Ok(()),
     }
-    if matches!(product, None | Some(Product::Constructs)) {
-        tests(rule, &["-p", "jlreq-core", "--test", "construct_ranges"])?;
-    }
-    if matches!(product, None | Some(Product::Search | Product::Paragraph)) {
-        tests(rule, &["-p", "jlreq-core", "--test", "page_search"])?;
-    }
-    Ok(())
+}
+
+fn constructs(rule: &str) -> io::Result<()> {
+    tests(rule, &["-p", "jlreq-core", "--test", "construct_ranges"])
+}
+
+fn search(rule: &str) -> io::Result<()> {
+    tests(rule, &["-p", "jlreq-core", "--test", "page_search"])
 }

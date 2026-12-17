@@ -82,10 +82,8 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     Ok(violations)
 }
 
-/// Accept the spelling `docs/design/conformance.md` uses, and refuse anything else.
-///
-/// Validating the suite is the only thing this subcommand does — the runner and the judge are `jlreq-conform`'s own binary — so the bare form does the same work.
-/// An unrecognized option is refused rather than ignored, so no caller believes a switch took effect.
+/// The exhaustive form takes one rule or the empty string for every rule.
+/// Both the bare form and `--check` validate the full suite.
 fn accept_arguments(arguments: &[String]) -> io::Result<()> {
     if arguments.is_empty()
         || matches!(arguments, [only] if only == "--check")
