@@ -13,7 +13,7 @@ import qualified Data.Text.Encoding as Encoding
 import Data.Text.Encoding.Error (UnicodeException)
 import Model
 import Normalize (atomText, normalize, prepareSource, preparedSlice, sourceSlice)
-import Protocol (adjacentDifferent, clusterKeyAdmitted, decodeRequest, distinctPositions, encodeResponse)
+import Protocol (adjacentDifferent, clusterKeyAdmitted, decodeRequest, distinctPositions, encodeResponse, respondWith)
 import System.Directory (getTemporaryDirectory, makeAbsolute)
 import System.Environment (getArgs)
 import System.Exit (ExitCode (..))
@@ -33,6 +33,7 @@ main = do
 protocolChecks :: IO ()
 protocolChecks = do
   sourceChecks
+  pageAdmissionChecks
   mapM_ accepted
     [ ("empty source", request "" [] "")
     , ("JSON whitespace", " \t\r\n" ++ oneCluster "" ++ " \t\r\n")
@@ -143,6 +144,22 @@ protocolChecks = do
     check "A listed pair permits exactly two scalars in a fixed-frame cluster." ([clusterKeyAdmitted metricsFrame n True | n <- [0..4]] == [False,True,True,False,False])
   check "Proportional shaping accepts a stream of multiple keys." (all (\n -> clusterKeyAdmitted Proportional n False) [1..4])
   putStrLn "Protocol checks passed."
+
+-- Continuous composition runs for body text in a flow and for notes on a page.
+pageAdmissionChecks :: IO ()
+pageAdmissionChecks = do
+  let block = "{\"id\":\"p\",\"kind\":\"paragraph\",\"text\":{\"source\":\"日\",\"size\":{\"inline\":8,\"block\":8},\"frame\":\"full-em\",\"clusters\":[{\"range\":[0,3],\"advance\":8}]}}"
+      page = "{\"em\":8,\"characters_per_line\":2,\"lines_per_column\":4,\"columns\":1,\"line_gap\":4,\"column_gap\":0}"
+      notes = "[{\"id\":\"n\",\"kind\":\"footnote\",\"anchor\":{\"block_id\":\"p\",\"offset\":0},\"text\":{\"source\":\"日\",\"size\":{\"inline\":6,\"block\":6},\"frame\":\"full-em\",\"clusters\":[{\"range\":[0,3],\"advance\":6}]}}]"
+      message fields = "{\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"calls\",\"request\":{\"writing_mode\":\"horizontal-tb\",\"blocks\":[" ++ block ++ "]," ++ fields ++ "}}"
+      stop _ = Right (Refusal "compose.transition-limit" (Range 0 3))
+      run fields = either fail pure (respondWith stop 1 (message fields))
+  paged <- run ("\"page\":" ++ page)
+  check "the page search measures its own lines" ("\"lines\":[{\"block_id\":\"p\"" `isInfixOf` paged && not ("\"refusal\"" `isInfixOf` paged))
+  note <- run ("\"page\":" ++ page ++ ",\"notes\":" ++ notes)
+  check "the note uses its own paragraph budget" ("\"refusal\":{\"block_id\":\"n\",\"code\":\"compose.transition-limit\",\"range\":[0,3]}" `isInfixOf` note)
+  flow <- run "\"line_extent\":16"
+  check "the continuous block uses its paragraph budget" ("\"refusal\":{\"block_id\":\"p\",\"code\":\"compose.transition-limit\",\"range\":[0,3]}" `isInfixOf` flow)
 
 sourceChecks :: IO ()
 sourceChecks = do

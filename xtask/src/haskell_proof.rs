@@ -3761,11 +3761,23 @@ mod tests {
         let original = extract("json").expect("production decoder");
         assert_eq!(original, "json\t127\t1\t2\n");
         for (before, after) in [
+            (
+                "Just (code,range) <- paragraphRefusal req atoms",
+                "Just (code,range) <- paragraphRefusal req (reverse atoms)",
+            ),
+            (
+                "Right (Refusal code range)",
+                "Right (Refusal code (Range 0 end))",
+            ),
+            (
+                "    end = sourceEnd req\n    refusals",
+                "    end = 0\n    refusals",
+            ),
             ("refusals = sortOn id", "refusals = sortOn negate"),
             ("refused:_ <- refusals", "refused:_ <- reverse refusals"),
             (
-                "Refusal \"input.break-inside-construct\" (Range refused refused)",
-                "Refusal \"input.break-inside-construct\" (Range refused (refused + 1))",
+                "(\"input.break-inside-construct\",Range refused refused)",
+                "(\"input.break-inside-construct\",Range refused (refused + 1))",
             ),
             (
                 "length (requestConstructs req) > 4096",
@@ -3776,12 +3788,12 @@ mod tests {
                 "length (requestTabStops req) >= 4096",
             ),
             (
-                "Refusal \"compose.construct-limit\" (Range 0 end)",
-                "Refusal \"compose.tab-stop-limit\" (Range 0 end)",
+                "(\"compose.construct-limit\",Range 0 end)",
+                "(\"compose.tab-stop-limit\",Range 0 end)",
             ),
             (
-                "Refusal \"compose.tab-stop-limit\" (Range 0 end)",
-                "Refusal \"compose.tab-stop-limit\" (Range end end)",
+                "(\"compose.tab-stop-limit\",Range 0 end)",
+                "(\"compose.tab-stop-limit\",Range end end)",
             ),
             ("o > 0, k <-", "o > 1, k <-"),
             (
@@ -4439,6 +4451,10 @@ mod tests {
         assert_eq!(original, "json\t127\t1\t2\n");
         for (before, after) in [
             (
+                "case Core.paragraphRefusal req (normalize req) of",
+                "case Core.paragraphRefusal req (drop 1 (normalize req)) of",
+            ),
+            (
                 "fromMaybe 0 start + width <= pageColumns grid",
                 "fromMaybe 0 start + width < pageColumns grid",
             ),
@@ -4447,20 +4463,20 @@ mod tests {
                 "spanning (Just (Heading _ _ _ width)) = if isJust width then Nothing else width",
             ),
             (
-                "Right (Refusal code r) -> refused key code r\n        Right Layout",
-                "Right (Refusal code r) -> refused key code (if null key then r else Range 0 0)\n        Right Layout",
+                "Just (code,r) -> refused key code r\n        Nothing",
+                "Just (code,r) -> refused key code (if null key then r else Range 0 0)\n        Nothing",
             ),
             (
-                "Right Layout {} | isJust (asTitle title) && (Spacing.sourceEnd req == 0 || not (fitsColumns grid (asTitle title)))",
-                "Right Layout {} | isJust (asTitle title) && (Spacing.sourceEnd req == 0 && not (fitsColumns grid (asTitle title)))",
+                "Nothing | isJust (asTitle title) && (Spacing.sourceEnd req == 0 || not (fitsColumns grid (asTitle title)))",
+                "Nothing | isJust (asTitle title) && (Spacing.sourceEnd req == 0 && not (fitsColumns grid (asTitle title)))",
             ),
             (
                 "refused key \"layout.heading-does-not-fit\" (Range 0 (Spacing.sourceEnd req))",
                 "refused key \"layout.heading-does-not-fit\" (Range 0 0)",
             ),
             (
-                "Right Layout {} -> validate rest",
-                "Right Layout {} -> validate (reverse rest)",
+                "Nothing -> validate rest",
+                "Nothing -> validate (reverse rest)",
             ),
             (
                 "validate [] = register [] [] footnotes",
