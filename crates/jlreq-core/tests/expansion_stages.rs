@@ -112,7 +112,7 @@ impl Row {
         ceiling.checked_sub(quarter)
     }
 
-    // Each of the first three stages has exactly one candidate.
+    /// Each of the first three stages has exactly one candidate.
     fn gaps(self, extra: u8) -> Option<[u8; 5]> {
         let half = self.em.div_ceil(2);
         let word = extra.min(half.checked_sub(self.space.min(half))?);

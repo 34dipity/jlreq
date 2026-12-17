@@ -1585,7 +1585,6 @@ fn positive_native_center_floor_even_spacing_is_minimal_for_every_smaller_amount
         spacing >= MINIMUM_POSITIVE_GAIN && spacing <= measure,
         "jlreq-law-assertion:finite-floor-center-spacing-bounds-every-smaller-physical-candidate",
     );
-    // The predecessor lies in the same unsigned domain as every smaller distance.
     let smaller = i64::from(kani::any::<u32>());
     let short = smaller < spacing && field.end_after(smaller) < WideOffset::from_wide(measure);
     kani::assert(
@@ -1640,7 +1639,6 @@ fn positive_native_center_floor_odd_spacing_is_minimal_for_every_smaller_amount(
         spacing >= MINIMUM_POSITIVE_GAIN && spacing <= measure,
         "jlreq-law-assertion:finite-floor-center-spacing-bounds-every-smaller-physical-candidate",
     );
-    // The predecessor lies in the same unsigned domain as every smaller distance.
     let smaller = i64::from(kani::any::<u32>());
     let short = smaller < spacing && field.end_after(smaller) < WideOffset::from_wide(measure);
     kani::assert(

@@ -28,6 +28,7 @@ struct Field {
 }
 
 impl Field {
+    /// The prefix always fits, so only the field can run past the measure.
     fn expected(self, width: i32) -> Option<Vec<Line>> {
         let prefix = i32::from(self.prefix);
         let left = i32::from(self.left);
@@ -52,7 +53,6 @@ impl Field {
         let stop = if prefix < first { first } else { last };
         let gap = stop.checked_sub(offset)?.checked_sub(prefix)?.max(0);
         let kept = Line::new(vec![prefix, gap, left, right])?;
-        // The prefix always fits, so only the field can run past the measure.
         if prefix >= last || kept.extent > width && moved.extent < kept.extent {
             Some(vec![Line::new(vec![prefix])?, moved])
         } else {

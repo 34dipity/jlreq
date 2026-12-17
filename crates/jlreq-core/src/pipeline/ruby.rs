@@ -1222,7 +1222,7 @@ fn base_topology(paragraph: &Paragraph, base: &Range<usize>) -> RubyBaseTopology
     }
 }
 
-// Section 3.3.7 applies the mono rule to each single base with at most two reading clusters.
+/// Section 3.3.7 applies the mono rule to each single base with at most two reading clusters.
 pub(super) fn short_jukugo_readings(ruby: &Ruby) -> bool {
     ruby.runs().iter().all(|run| {
         annotation_cluster_count(ruby.annotation(), &run.annotation())

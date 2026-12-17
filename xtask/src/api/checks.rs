@@ -114,7 +114,7 @@ impl Body {
         self.names.insert(key);
     }
 
-    // A method can change a receiver that a later assertion reads.
+    /// A method can change a receiver that a later assertion reads.
     fn discarded(&self, expr: &syn::Expr) -> bool {
         if let syn::Expr::MethodCall(call) = expr {
             if matches!(
@@ -139,7 +139,7 @@ impl Body {
             .is_some_and(|segment| segment.ident == "drop")
     }
 
-    // Walk backwards so each read reaches only the nearest binding in scope.
+    /// Walk backwards so each read reaches only the nearest binding in scope.
     fn reads_binding(&mut self, pattern: &syn::Pat) -> bool {
         let syn::Pat::Ident(binding) = pattern else {
             return !matches!(pattern, syn::Pat::Wild(_));
@@ -267,7 +267,6 @@ impl Visit<'_> for Body {
             return;
         }
         let mut live = Vec::new();
-        // Read the right side after resolving every simultaneous binding.
         initializers(&local.pat, &init.expr, &mut |pattern, expr| {
             if self.reads_binding(pattern) {
                 live.push(expr);

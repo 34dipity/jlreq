@@ -56,8 +56,8 @@ enum Lines {
 }
 
 impl Pair {
+    /// Appendix A.25 lists only the four digits U+0031 through U+0034.
     fn class(self, policy: Policy) -> Class {
-        // Appendix A.25 lists only the four digits U+0031 through U+0034.
         let in_unit = (1..=4).contains(&self.digit);
         if in_unit && self.role == Some(ClusterRole::UnitSymbol) {
             Class::Unit
@@ -74,18 +74,19 @@ impl Pair {
         }
     }
 
+    /// Table 1 bills the quarter em to the preceding character.
+    /// Only two of the four ordered boundaries can shrink in Tables 3 and 4.
+    /// Tables 2 and 6 permit a break and residual expansion only beside cl-24.
     fn expected(self, policy: Policy, width: i32) -> Option<Lines> {
         let first = i32::from(self.left.div_ceil(2));
         let second = i32::from(self.right.div_ceil(2));
         let bodies = first.checked_add(second)?;
         let class = self.class(policy);
-        // Table 1 bills the quarter em to the preceding character.
         let natural = match class {
             Class::Grouped => i32::from(self.left.div_ceil(4)),
             Class::Western if !self.unit_first => i32::from(self.left.div_ceil(4)),
             Class::Western | Class::Unit => 0,
         };
-        // Only two of the four ordered boundaries can shrink in Tables 3 and 4.
         let reducible = matches!(
             (class, self.unit_first),
             (Class::Grouped, true) | (Class::Western, false)
@@ -96,7 +97,6 @@ impl Pair {
             natural
         };
         let room = width.checked_sub(bodies)?;
-        // Tables 2 and 6 permit a break and residual expansion only beside cl-24.
         if room < floor && class == Class::Grouped {
             return Some(Lines::Apart { first, second });
         }

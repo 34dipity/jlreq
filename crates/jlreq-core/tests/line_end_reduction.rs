@@ -96,6 +96,7 @@ impl Pair {
     }
 
     /// The expected pair records the final dot's position and the line extent.
+    /// D.2 note 5 removes both quarters together at stage three.
     fn expected(self, width: i32) -> Option<[i32; 2]> {
         let left = self.following_space();
         let right = if self.last.mark.solid(self.mode) {
@@ -113,7 +114,6 @@ impl Pair {
         let bodies = first.checked_add(self.last.body()?)?;
         let full = bodies.checked_add(gap)?.checked_add(tail)?;
 
-        // D.2 note 5 removes both quarters together at stage three.
         if self.order == ReductionTable::Table3 && width < full {
             gap = left;
             tail = 0;

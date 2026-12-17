@@ -39,6 +39,7 @@ struct Line {
 }
 
 impl Run<'_> {
+    /// Block positions count back from the right edge in vertical writing.
     fn expected(&self) -> Option<Line> {
         let em = i32::from(self.em);
         let total = self
@@ -51,7 +52,6 @@ impl Run<'_> {
         let block = if across { em.max(total) } else { em };
         let inline = if across { em } else { total };
         let mut cells = Vec::new();
-        // Block positions count back from the right edge in vertical writing.
         let margin = block.checked_sub(total)?.checked_div(2)?;
         let mut cursor = 0_i32;
         for &value in self.advances {

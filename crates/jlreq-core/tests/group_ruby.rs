@@ -48,7 +48,7 @@ impl Run {
         )
     }
 
-    // With n cells the balanced method gives each edge 1/(2n) and each gap 1/n.
+    /// With n cells the balanced method gives each edge 1/(2n) and each gap 1/n.
     fn positions(self, policy: Policy, target: i32) -> Option<Vec<i32>> {
         let n = i32::from(self.count);
         let gaps = n.checked_sub(1)?;

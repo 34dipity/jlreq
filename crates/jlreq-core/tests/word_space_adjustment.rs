@@ -91,7 +91,7 @@ impl Row {
         })
     }
 
-    // With two spaces, the exact first share lies in an interval fixed by both limits.
+    /// With two spaces, the exact first share lies in an interval fixed by both limits.
     fn split(self, change: i32) -> Option<[i32; 3]> {
         let grow = change > 0;
         let left = self.left.room(grow)?;
@@ -121,7 +121,7 @@ impl Row {
         ])
     }
 
-    // Table 6 gives all four gaps the last stage at cl-27 and cl-26 boundaries.
+    /// Table 6 gives all four gaps the last stage at cl-27 and cl-26 boundaries.
     fn residual(self, amount: i32) -> Option<[i32; 4]> {
         let weights = [4, i32::from(self.left.em), 4, i32::from(self.right.em)];
         let total = weights.into_iter().try_fold(0_i32, i32::checked_add)?;

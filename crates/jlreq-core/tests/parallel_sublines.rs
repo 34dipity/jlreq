@@ -44,10 +44,10 @@ impl Rows<'_> {
         self.divisions.iter().all(|&code| code == 0)
     }
 
+    /// Every interior boundary between the ideographs permits a split.
     fn ends(&self) -> Option<Vec<usize>> {
         let mut ends = Vec::new();
         if self.automatic() {
-            // Every interior boundary between these ideographs permits a split.
             let mut choices = Vec::new();
             for end in 1..self.advances.len() {
                 let first = width(self.advances.get(..end)?)?;
@@ -188,11 +188,11 @@ impl Rows<'_> {
         })
     }
 
+    /// Only the automatic split has no choice of gap.
     fn rank(&self, measure: u8) -> Option<usize> {
         let Ok(count @ 2..=4) = u32::try_from(self.advances.len()) else {
             return None;
         };
-        // Only the automatic split has no choice of gap.
         let groups = |length: u32| {
             4_usize
                 .checked_pow(length.checked_sub(1)?)?

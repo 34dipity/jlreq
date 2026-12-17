@@ -74,6 +74,7 @@ fn matching<T: core::fmt::Debug + PartialEq + ?Sized>(
     }
 }
 
+/// A JIS reading assigns one share to each edge and two to each interior gap.
 #[test]
 fn ruby_on_a_furiwake_tail_uses_the_members_body() -> Result<(), NestedFixtureError> {
     use crate::axis::BlockExtent;
@@ -401,7 +402,6 @@ fn suppressed_spaces_keep_the_reading_clearance_for_each_ruby_kind()
         GroupRubyDistribution::{Flush, Jis},
         RubyAlignment,
     };
-    // A JIS reading assigns one share to each edge and two to each interior gap.
     let cases: [(_, _, _, &[i32]); 5] = [
         (RubyKind::Group, Jis, "かな", &[200, 800]),
         (RubyKind::Group, Flush, "かな", &[0, 1_000]),
@@ -1687,13 +1687,13 @@ fn joint_shared_readings(
     shared_ruby_layout(&paragraph, style, widths.len())
 }
 
+/// One candidate, three clusters, the note, and four units for tab measurement cost nine.
+/// Each reading adds a construct and each pass charges the shared site once.
 fn shared_ruby_layout(
     paragraph: &Paragraph,
     style: &Style,
     readings: usize,
 ) -> Result<crate::Layout, NestedFixtureError> {
-    // One candidate, three clusters, the note, and four units for the tabbed measurement cost nine.
-    // Each reading adds a construct and each pass charges the shared site once.
     let mut limit = 9_usize
         .checked_add(readings)
         .ok_or(NestedFixtureError::Missing("measurement budget"))?;

@@ -597,7 +597,6 @@ fn proportional_shares_preserve_total_quota_and_direction() {
         .map(|weight| i64::from((*weight).max(0_i32)))
         .sum();
     let assigned_sum: i64 = assigned.iter().map(|share| i64::from(*share)).sum();
-    // The weight domain includes the uniform triple for every total and both directions.
     let uniform = matches!(weights, [1, 1, 1]);
     let base = total / 3_i64;
     let left = total % 3_i64;
@@ -631,7 +630,6 @@ fn proportional_shares_preserve_total_quota_and_direction() {
                 && i64::from(assigned[2]) == expected[2]),
         "jlreq-law-assertion:proportional-remainder-follows-the-chosen-direction",
     );
-    // After scaling by the sum of weights, a positive difference means rounding up.
     let error =
         |weight: i32, share: i32| i64::from(share) * weight_sum - i64::from(weight.max(0)) * total;
     let first = error(weights[0], assigned[0]);

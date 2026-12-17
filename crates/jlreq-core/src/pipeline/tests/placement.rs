@@ -32,7 +32,7 @@ use crate::style::{
 
 use super::{line, mapped_text, placement, text};
 
-// Pick the lexicographically greatest admissible rounding from the requested end.
+/// Pick the lexicographically greatest admissible rounding from the requested end.
 fn quota_winner(total: i32, weights: [i32; 3], side: Remainder) -> Option<[i32; 3]> {
     let positive = weights.map(|weight| weight.max(0_i32));
     let sum = positive.iter().sum::<i32>();

@@ -61,6 +61,7 @@ impl Run<'_> {
         )
     }
 
+    /// Give the first remaining opening its rounded-up share of the space left.
     fn advances(&self, extent: i32) -> Option<Vec<i32>> {
         let mut advances = self
             .text
@@ -80,7 +81,6 @@ impl Run<'_> {
         if self.remainder == Remainder::Trailing {
             slots.reverse();
         }
-        // Give the first remaining opening its rounded-up share of the room left.
         let Ok(mut room) = u32::try_from(extent.checked_sub(self.natural()?)?) else {
             return None;
         };

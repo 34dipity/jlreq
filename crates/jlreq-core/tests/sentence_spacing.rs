@@ -44,6 +44,8 @@ struct Sentence {
 }
 
 impl Sentence {
+    /// A full em fits after the mark or disappears in full.
+    /// At a line head the author's space still consumes its own source bytes.
     fn expected(self, width: i32) -> Option<Vec<Line>> {
         let end = self.role == Some(ClusterRole::SentenceTerminator);
         let medial = self.role == Some(ClusterRole::SentenceMedial)
@@ -71,14 +73,12 @@ impl Sentence {
             return Some(vec![line]);
         }
 
-        // A full em fits after the mark or disappears in full.
         let double = em.checked_mul(2)?;
         let advance = if end && first.checked_add(double)? <= width {
             double
         } else {
             em
         };
-        // At a new line head the author's space still consumes its own source bytes.
         let last = if self.space {
             vec![if end { 0 } else { em }, 8]
         } else {
