@@ -282,6 +282,56 @@ fn runs_only_recipes(script: &str) -> bool {
 }
 
 #[test]
+fn reader_recipes_run_each_ignored_proof_once() -> Result<(), TestError> {
+    let recipes = recipes(&read("Justfile")?);
+    let mut commands = BTreeSet::new();
+    for engine in ["rust", "haskell", "ocaml", "racket"] {
+        let name = format!("{engine}-reader-proof");
+        let recipe = recipes
+            .get(&name)
+            .ok_or_else(|| format!("missing {name}"))?;
+        for line in &recipe.body {
+            ensure!(commands.insert(line.clone()), "duplicate {line}");
+        }
+    }
+    let mut missing = Vec::new();
+    for name in ["lean", "haskell_proof", "reference_tab_proof"] {
+        let source = read(&format!("xtask/src/{name}.rs"))?;
+        let file = xtask::syntax::parse_file(&source).map_err(io::Error::other)?;
+        for item in file.items {
+            let syn::Item::Mod(module) = item else {
+                continue;
+            };
+            if module.ident != "tests" {
+                continue;
+            }
+            let (_, items) = module
+                .content
+                .ok_or_else(|| format!("missing tests in {name}"))?;
+            for item in items {
+                let syn::Item::Fn(test) = item else { continue };
+                if test.attrs.iter().any(|attr| attr.path().is_ident("ignore")) {
+                    let id = format!("{name}::tests::{}", test.sig.ident);
+                    ensure!(
+                        test.attrs.iter().any(|attr| attr.path().is_ident("test")),
+                        "{id} is not a test"
+                    );
+                    let command = format!(
+                        "cargo test --locked -p xtask --lib {id} -- --ignored --exact --nocapture"
+                    );
+                    if !commands.remove(&command) {
+                        missing.push(id);
+                    }
+                }
+            }
+        }
+    }
+    ensure!(missing.is_empty(), "missing proof tests {missing:?}");
+    ensure!(commands.is_empty(), "unknown proof commands {commands:?}");
+    Ok(())
+}
+
+#[test]
 fn release_acceptance_runs_the_full_local_checks() -> Result<(), TestError> {
     let recipes = recipes(&read("Justfile")?);
     let full = recipes
