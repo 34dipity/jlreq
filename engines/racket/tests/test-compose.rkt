@@ -322,6 +322,16 @@
             (placed-block each)))))
 
 (module+ test
+  (define dense-paragraph
+    (request (make-string 4000 #\日)
+             (for/list : (Listof Json) ([i : Natural (in-range 4000)])
+               (cluster* (* 3 i) (* 3 (add1 i)) 1000))
+             4000000
+             #:breaks (for/list : (Listof Json) ([i : Natural (in-range 1 4000)])
+                        (break* (* 3 i) "allowed"))))
+  (check-exn #rx"compose[.]transition-limit"
+             (lambda () (ranges-of dense-paragraph))
+             "a fitting paragraph still charges all 8,002,000 raw starts")
   (check-exn #rx"input.invalid-indent"
              (lambda ()
                (parse-request (request "日" (list (cluster* 0 3 1000)) 1000 #:indent -1))))
