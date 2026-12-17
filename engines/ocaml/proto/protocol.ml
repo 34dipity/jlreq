@@ -1424,7 +1424,11 @@ let build_block ~document request =
 
 module Block_ids = Set.Make (String)
 
-let compose_paragraph (paragraph, style) = Pipeline.compose paragraph style
+let compose_paragraph (paragraph, style) =
+  match Pipeline.compose paragraph style with
+  | layout -> Ok layout
+  | exception Pipeline.Transition_limit ->
+    Error ("compose.transition-limit", (0, String.length paragraph.Paragraph.text.Model.source))
 
 
 type note_mark = { target : string; byte : int64; inset : int; source_end : int; parallel : bool }
@@ -2383,16 +2387,17 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
        | Some (_,row),_ -> Error (refuse row.key "layout.line-does-not-fit" row.item.Layout.line_range)
        | None,None -> Ok (ordinary,List.map snd band,List.rev reports)
        | None,Some (_,row) -> Error (refuse row.key (if grid.vertical then "layout.sidenote-does-not-fit" else "layout.footnote-does-not-fit") row.item.Layout.line_range))
-    | (key,_,Error (code,range))::_ -> Error (refuse key code range)
-    | (key,mark,Ok input)::tail ->
-      let result = compose_paragraph input in
-      let tagged = List.map (fun item ->
-        Int64.to_int mark.byte,{key;mark;item;surplus=0}) result.Layout.lines in
-      let entries = By_id.update mark.target (fun old ->
-        Some (Option.value ~default:[] old @ tagged)) entries in
-      let reports = List.fold_left (fun kept d ->
-        Json.Object [("block_id",Json.String key);("diagnostic",json_of_diagnostic d)] :: kept) reports result.Layout.diagnostics in
-      register entries reports tail in
+    | (key,mark,input)::tail ->
+      match Result.bind input compose_paragraph with
+      | Error (code,range) -> Error (refuse key code range)
+      | Ok result ->
+        let tagged = List.map (fun item ->
+          Int64.to_int mark.byte,{key;mark;item;surplus=0}) result.Layout.lines in
+        let entries = By_id.update mark.target (fun old ->
+          Some (Option.value ~default:[] old @ tagged)) entries in
+        let reports = List.fold_left (fun kept d ->
+          Json.Object [("block_id",Json.String key);("diagnostic",json_of_diagnostic d)] :: kept) reports result.Layout.diagnostics in
+        register entries reports tail in
   let invalid = List.find_opt (fun pic -> oversized pic ||
       (Option.is_some pic.wrap && By_id.mem pic.paragraph_id headings)) pictures in
   match invalid, paragraphs with
@@ -2737,17 +2742,18 @@ let document_response number body =
     | [] ->
       Json.Object [ ("grid", grid); ("diagnostics", Json.Array (List.rev notes));
                     ("lines", Json.Array (List.rev lines)); ("spreads", Json.Array []) ]
-    | (id, (_, _, Error (code, range))) :: _ ->
-      Json.Object [ ("refusal", Json.Object
-        [ ("block_id", Json.String id); ("code", Json.String code);
-          ("range", json_of_range range) ]) ]
-    | (id, (_, _, Ok measured)) :: rest ->
-      let layout = compose_paragraph measured in
-      let rows = List.fold_left (fun acc one -> Json.Object (tag id "line" (json_of_line one)) :: acc)
-        lines layout.Layout.lines in
-      let reports = List.fold_left (fun acc note -> Json.Object (tag id "diagnostic" (json_of_diagnostic note)) :: acc)
-        notes layout.Layout.diagnostics in
-      continuous rows reports rest
+    | (id, (_, _, measured)) :: rest ->
+      match Result.bind measured compose_paragraph with
+      | Error (code, range) ->
+        Json.Object [ ("refusal", Json.Object
+          [ ("block_id", Json.String id); ("code", Json.String code);
+            ("range", json_of_range range) ]) ]
+      | Ok layout ->
+        let rows = List.fold_left (fun acc one -> Json.Object (tag id "line" (json_of_line one)) :: acc)
+          lines layout.Layout.lines in
+        let reports = List.fold_left (fun acc note -> Json.Object (tag id "diagnostic" (json_of_diagnostic note)) :: acc)
+          notes layout.Layout.diagnostics in
+        continuous rows reports rest
   in
   let response = match plan with
   | Some page when not (List.is_empty paragraphs) ->
@@ -2774,8 +2780,8 @@ let answer (request : request) : Json.t =
     else (
       (try measured_fields ~document:false request.body
        with Invalid reason -> fail "line %d: %s" request.number reason);
-      match build_block ~document:false request.body with
-      | Ok measured -> json_of_layout (compose_paragraph measured)
+      match Result.bind (build_block ~document:false request.body) compose_paragraph with
+      | Ok layout -> json_of_layout layout
       | Error (code, range) -> refusal_response code range)
   in
   wrap request.version ~id:request.id ~response

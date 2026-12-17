@@ -3623,6 +3623,37 @@ let render_measures (source : Paragraph.t) (style : Style.t) (cuts : (int * int 
   in
   { Layout.lines = ordered_lines; Layout.diagnostics = ordered_diagnostics }
 
+exception Transition_limit
+
+(** Count reachable starts and sum their cluster ordinals.
+    The most recent line tab fixes the subset whose spans include a tab.
+    Every raw start since the last mandatory break also costs one inspection. *)
+let special_search_work (paragraph : Paragraph.t) (style : Style.t) (candidates : candidate array) =
+  let constructs = Array.length paragraph.Paragraph.constructs in
+  let rec covers_tab first stop =
+    first < stop && (is_line_tab paragraph first || covers_tab (first + 1) stop)
+  in
+  let rec visit finish previous partition reached origins tagged tagged_origins used =
+    if finish = Array.length candidates || used > 8_000_000 then used
+    else
+      let item = candidates.(finish) in
+      let offset = item.candidate_offset in
+      let ordinal = Paragraph.cluster_index_at_or_after paragraph offset in
+      let tabs, tab_origins =
+        if covers_tab previous ordinal then (reached, origins) else (tagged, tagged_origins)
+      in
+      if item.candidate_mandatory || break_is_legal paragraph style offset then
+        let raw = finish - partition in
+        let spans = reached * (ordinal + constructs) - origins in
+        let extra = tabs * (ordinal + 1) - tab_origins in
+        let total = used + raw + spans + extra in
+        if item.candidate_mandatory then visit (finish + 1) ordinal finish 1 ordinal 0 0 total
+        else visit (finish + 1) ordinal partition (reached + 1) (origins + ordinal) tabs tab_origins total
+      else visit (finish + 1) ordinal partition reached origins tabs tab_origins used
+  in
+  if constructs = 0 && not (covers_tab 0 (Array.length paragraph.Paragraph.text.clusters)) then 0
+  else visit 1 0 0 1 0 0 0 0
+
 (** Compose one validated paragraph. *)
 let compose (paragraph : Paragraph.t) (style : Style.t) : Layout.t =
   if Array.length paragraph.Paragraph.text.clusters = 0 then Layout.empty
@@ -3642,10 +3673,14 @@ let compose (paragraph : Paragraph.t) (style : Style.t) : Layout.t =
           (Paragraph.cluster_index_at_or_after paragraph start)
         >= minimum
     in
+    let work = special_search_work paragraph style candidates in
+    let spend amount = if amount > 8_000_000 then raise Transition_limit in
+    spend work;
     let natural = backtrack (search paragraph style Paragraph.No_widow candidates) in
     let chosen =
       if satisfied natural then natural
       else begin
+        spend (work + work);
         let bought = backtrack (search paragraph style paragraph.Paragraph.widow candidates) in
         if Array.length bought = Array.length natural && satisfied bought then bought
         else natural

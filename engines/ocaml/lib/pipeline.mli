@@ -37,6 +37,9 @@ val line_cost :
   Style.t ->
   Paragraph.widow ->
   start:candidate -> finish:candidate -> line_index:int -> is_last:bool -> cost
+exception Transition_limit
+
+(** Raise [Transition_limit] if the paragraph exceeds the shared search budget. *)
 val compose : Paragraph.t -> Style.t -> Layout.t
 
 val interlinear_before : Paragraph.t -> Layout.line -> int

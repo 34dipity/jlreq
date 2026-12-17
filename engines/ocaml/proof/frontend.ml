@@ -4241,6 +4241,110 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
            | _ -> refuse "reader block exception differs")
       | _ -> refuse "reader block validation differs"
 
+    (** Inspect the counts and ordinal sums in the search loop, including unreachable starts. *)
+    let search_work info =
+      let paragraph = Name "paragraph" and style = Name "style" and candidates = Name "candidates" in
+      let first = Name "first" and stop = Name "stop" and offset = Name "offset" in
+      let covers i j = Local ("covers_tab",[i;j]) in
+      let sign = Local ("is_line_tab",[paragraph;first]) in
+      let test = both (less first stop) (binary "||" sign (covers (plus first (Number 1)) stop)) in
+      let finish = Name "finish" and previous = Name "previous" and partition = Name "partition" in
+      let reached = Name "reached" and origins = Name "origins" and tagged = Name "tagged" in
+      let from = Name "tagged_origins" and used = Name "used" and ordinal = Name "ordinal" in
+      let inputs = [finish;previous;partition;reached;origins;tagged;from;used] in
+      let item = Standard (["Array";"get"],[candidates;finish]) in
+      let field k = Project (type_path info "candidate",k,Name "item") in
+      let index = Exposed (exported (page_module "Paragraph") "cluster_index_at_or_after",[paragraph;offset]) in
+      let point = ["item",item;"offset",field "candidate_offset";"ordinal",index] in
+      let forced = field "candidate_mandatory" and tabs = Name "tabs" and heads = Name "tab_origins" in
+      let subset = choose (covers previous ordinal) (Pair (reached,origins)) (Pair (tagged,from)) in
+      let permitted = binary "||" forced (Local ("break_is_legal",[paragraph;style;offset])) in
+      let total = Name "total" and one = Number 1 and zero = Number 0 in
+      let advance args = Local ("visit",plus finish one :: ordinal :: args) in
+      let reset = advance [finish;one;ordinal;zero;zero;total] in
+      let keep = advance [partition;plus reached one;plus origins ordinal;tabs;heads;total] in
+      let skip = advance [partition;reached;origins;tabs;heads;used] in
+      let spans n extra start = subtract (binary "*" n (plus ordinal extra)) start in
+      let amount = plus (plus (plus used (Name "raw")) (Name "spans")) (Name "extra") in
+      let charges = ["raw",subtract finish partition;"spans",spans reached (Name "constructs") origins;
+                     "extra",spans tabs one heads;"total",amount] in
+      let update = choose permitted (note_lets charges (choose forced reset keep)) skip in
+      let body = note_lets point (Unpack (Tuple [tabs;heads],subset,update)) in
+      let length array = Standard (["Array";"length"],[array]) in
+      let done_ = binary "||" (eq finish (length candidates)) (binary ">" used (Number 8000000)) in
+      let arg k = Project (paragraph_path "t",k,paragraph) in
+      let clusters = Project (model_path "shaped_text","clusters",arg "text") in
+      let plain = both (eq (Name "constructs") zero) (Standard (["not"],[covers zero (length clusters)])) in
+      let initial = Local ("visit",[one;zero;zero;one;zero;zero;zero;zero]) in
+      let loop = Recursion ("visit",inputs,choose done_ used body,choose plain zero initial) in
+      Closure ([paragraph;style;candidates],Let ("constructs",length (arg "constructs"),
+        Recursion ("covers_tab",[first;stop],test,loop)))
+
+    (** Follow both calls to the same search and check the retry against the natural last line. *)
+    let paragraph_search ctx =
+      let info = annotation (page_module "Pipeline") "engines/ocaml/lib/pipeline.ml" in
+      let definitions = native_bindings info in
+      let names = ["prepare_candidates";"special_search_work";"break_is_legal";"is_line_tab";
+                   "search";"backtrack";"render_measures"] in
+      let verify = inspect {ctx with datum = paragraph_path "widow"} (bindings_for definitions names) definitions in
+      let paragraph = Name "paragraph" and style = Name "style" and ordinal = Name "ordinal" in
+      let external_call kind name args = Exposed (exported (page_module kind) name,args) in
+      verify "is_line_tab" (Closure ([paragraph;ordinal],external_call "Paragraph" "is_line_tab" [paragraph;ordinal]));
+      verify "special_search_work" (search_work info);
+      let field key = Project (paragraph_path "t",key,paragraph) in
+      let clusters = Project (model_path "shaped_text","clusters",field "text") in
+      let candidates = Name "candidates" and chosen = Name "chosen" and last = Name "last" in
+      let zero = Number 0 and one = Number 1 and minimum = Name "minimum" and index = Name "i" in
+      let length array = Standard (["Array";"length"],[array]) in
+      let get array i = Standard (["Array";"get"],[array;i]) in
+      let at i = Project (type_path info "candidate","candidate_offset",get candidates (get chosen i)) in
+      let boundary key = external_call "Paragraph" "cluster_index_at_or_after" [paragraph;Name key] in
+      let count = external_call "Num" "usub" [boundary "finish";boundary "start"] in
+      let enough = note_lets ["start",at last;"finish",at (plus last one)] (binary ">=" count minimum) in
+      let checked = Let ("last",subtract (length chosen) (Number 2),binary "||" (less last zero) enough) in
+      let widow = field "widow" and plain = Tag ("No_widow",[]) in
+      let satisfied = Closure ([chosen],Cases (widow,[
+        case plain truth;case (Tag ("Minimum_clusters",[minimum])) checked])) in
+      let amount = Name "amount" and work = Name "work" and natural = Name "natural" and bought = Name "bought" in
+      let limit = Record_error (local_exception info "Transition_limit") in
+      let spend = Closure ([amount],when_ (binary ">" amount (Number 8000000)) (Standard (["raise"],[limit]))) in
+      let search policy = Local ("backtrack",[Local ("search",[paragraph;style;policy;candidates])]) in
+      let enough lines = Local ("satisfied",[lines]) in
+      let accept = both (eq (length bought) (length natural)) (enough bought) in
+      let retry = Local ("spend",[plus work work]) >> Let ("bought",search widow,choose accept bought natural) in
+      let cut = Tuple [at index;at (plus index one);field "line_extent"] in
+      let cuts = Standard (["Array";"init"],[subtract (length chosen) one;Closure ([index],cut)]) in
+      let output = Local ("render_measures",[paragraph;style;Name "cuts"]) in
+      let render = note_lets ["natural",search plain;"chosen",choose (enough natural) natural retry;"cuts",cuts] output in
+      let prepare = ["candidates",Local ("prepare_candidates",[paragraph]);"satisfied",satisfied;
+                     "work",Local ("special_search_work",[paragraph;style;candidates]);"spend",spend] in
+      let body = note_lets prepare (Local ("spend",[work]) >> render) in
+      let blank = External (exported (page_module "Layout") "empty") in
+      verify "compose" (Closure ([paragraph;style],choose (eq (length clusters) zero) blank body))
+
+    let compose_result input = Standard (["Result";"bind"],[input;Name "compose_paragraph"])
+
+    (** Only the limit raised by the selected pipeline becomes a paragraph refusal. *)
+    let paragraph_limit ctx definitions =
+      let pipeline = page_module "Pipeline" in
+      let limited = exported_exception pipeline "Transition_limit" in
+      let paragraph = Name "paragraph" and style = Name "style" and layout = Name "layout" in
+      let result = {ctx with datum=Path.Pdot (Path.Pident (Ident.create_persistent "Stdlib"),"result")} in
+      match (named_binding definitions "compose_paragraph").vb_expr.exp_desc with
+      | Texp_function (params,Tfunction_body {exp_desc=Texp_match (body,[success;refused],[],Total);_}) ->
+          let scope = parameters ctx [] [Tuple [paragraph;style]] params in
+          read ctx scope (Exposed (exported pipeline "compose",[paragraph;style])) body;
+          read_case result scope (case layout (Tag ("Ok",[layout]))) success;
+          check (Option.is_none refused.c_guard);
+          (match refused.c_lhs.pat_desc with
+           | Tpat_exception {pat_desc=Tpat_construct (_,ctor,[],None);_} when Uid.equal limited ctor.cstr_uid ->
+               let text = Project (paragraph_path "t","text",paragraph) in
+               let length = string_length (Project (model_path "shaped_text","source",text)) in
+               let failure = Pair (Text "compose.transition-limit",Pair (Number 0,length)) in
+               read result scope (Tag ("Error",[failure])) refused.c_rhs
+           | _ -> refuse "reader paragraph limit exception differs")
+      | _ -> refuse "reader paragraph limit handler differs"
+
     (** Match each constructor of a measured block and preserve the two independent accumulators. *)
     let continuous_rows ctx env tag compose =
       let layout = Path.Pdot (Path.Pdot (Path.Pident (Ident.create_persistent "Jlreq"),"Layout"),"t") in
@@ -4257,19 +4361,20 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
                             Pair (Text "spreads",array empty)] in
       let range = Local ("json_of_range",[Name "range"]) in
       let stop = object_ [block;Pair (Text "code",str (Name "code"));Pair (Text "range",range)] in
-      let pattern kind payload rest =
-        let status = Typed_pattern (result,Tag (kind,[payload])) in
-        Tag ("::",[Tuple [id;Tuple [Any;Any;status]];rest]) in
+      let status kind payload = Typed_pattern (result,Tag (kind,[payload])) in
       let group field code =
         let fields = Local ("tag",[id;Text code;Local ("json_of_" ^ code,[item])]) in
         let acc = Name "acc" in
         let step = Closure ([acc;item],Tag ("::",[Tag ("Object",[fields]);acc])) in
         Standard (["List";"fold_left"],[step;Name field;Project (layout,field,Name "layout")]) in
       let recur = Local ("continuous",[Name "rows";Name "reports";Name "rest"]) in
-      let pass = Let ("layout",Local ("compose_paragraph",[Name "measured"]),
-        Let ("rows",group "lines" "line",Let ("reports",group "diagnostics" "diagnostic",recur))) in
-      let choices = [empty,finish;pattern "Error" (Tuple [Name "code";Name "range"]) Any,object_ [Pair (Text "refusal",stop)];
-                     pattern "Ok" (Name "measured") (Name "rest"),pass] in
+      let pass = Let ("rows",group "lines" "line",Let ("reports",group "diagnostics" "diagnostic",recur)) in
+      let measured = Name "measured" in
+      let pattern = Tag ("::",[Tuple [id;Tuple [Any;Any;measured]];Name "rest"]) in
+      let reject = status "Error" (Tuple [Name "code";Name "range"]) in
+      let step = Cases (compose_result measured,[
+        case reject (object_ [Pair (Text "refusal",stop)]);case (status "Ok" (Name "layout")) pass]) in
+      let choices = [empty,finish;pattern,step] in
       read ctx local (Parameter_cases ([Name "lines";Name "diagnostics"],choices)) compose.vb_expr;
       local
 
@@ -4421,18 +4526,12 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let keep = Closure ([Name "kept";Name "d"],Tag ("::",[report;Name "kept"])) in
       let collect = Standard (["List";"fold_left"],[keep;Name "reports";result "diagnostics"]) in
       let recur = Local ("register",[Name "entries";Name "reports";Name "tail"]) in
-      let bindings = ["result",Local ("compose_paragraph",[input]);"tagged",tagged;"entries",updated;"reports",collect] in
-      let step = note mark (Tag ("Ok",[input])) (Name "tail") in
-      match expression.exp_desc with
-      | Texp_function (params,Tfunction_cases {cases=[done_;stop;proceed];partial=Total;_}) ->
-          let scope = parameters ctx env [Name "entries";Name "reports"] params in
-          let branch expected arm =
-            check (Option.is_none arm.c_guard);
-            bind ctx scope expected arm.c_lhs in
-          read ctx (branch empty done_) (registered_notes info) done_.c_rhs;
-          read ctx (branch (note Any rejected_input Any) stop) admission_error stop.c_rhs;
-          read ctx (branch step proceed) (note_lets bindings recur) proceed.c_rhs
-      | _ -> refuse "reader note registration differs"
+      let bindings = ["tagged",tagged;"entries",updated;"reports",collect] in
+      let step = note mark input (Name "tail") in
+      let pass = case (Tag ("Ok",[Name "result"])) (note_lets bindings recur) in
+      let proceed = Cases (compose_result input,[case rejected_input admission_error;pass]) in
+      let alternatives = [empty,registered_notes info;step,proceed] in
+      read ctx env (Parameter_cases ([Name "entries";Name "reports"],alternatives)) expression
 
     (** Look only along the executed sequence of let bindings.
         A definition in an unused closure cannot substitute for the actual search. *)
@@ -4821,6 +4920,8 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
                     "column_depth";"note_depth";"page_search"] in
       let env = bindings_for definitions layout @ reference_reader ctx info definitions env in
       block_validation ctx env definitions;
+      paragraph_limit ctx definitions;
+      paragraph_search ctx;
       note_capacity ctx info env definitions;
       picture_priority ctx info env definitions;
       heading_search ctx info definitions;
@@ -4958,10 +5059,10 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
                read ctx env number at;
                check (references reason message)
            | _ -> refuse "reader paragraph diagnostic differs");
-          read ctx env parse input;
-          let result = Local ("json_of_layout",[Local ("compose_paragraph",[Name "measured"])]) in
+          read ctx env (compose_result parse) input;
+          let result = Local ("json_of_layout",[Name "layout"]) in
           let status kind fields = Typed_pattern (result_type,Tag (kind,fields)) in
-          read_case ctx env (case (status "Ok" [Name "measured"]) result) layout;
+          read_case ctx env (case (status "Ok" [Name "layout"]) result) layout;
           let fields = [Name "code";Name "range"] in
           let reply = Local ("refusal_response",fields) in
           read_case ctx env (case (status "Error" [Tuple fields]) reply) refused

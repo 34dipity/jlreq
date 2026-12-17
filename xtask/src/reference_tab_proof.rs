@@ -4211,7 +4211,7 @@ mod tests {
             ),
             (
                 "then (reached, origins) else (tagged, tagged_origins)",
-                "then (reached, origins) else (tagged, origins)",
+                "then (reached, origins) else (tagged, tagged_origins + 1)",
             ),
             (
                 "item.candidate_mandatory || break_is_legal paragraph style offset",
@@ -4358,8 +4358,8 @@ mod tests {
                 "Error (code, range) -> refusal_response (String.trim code) range",
             ),
             (
-                "match build_block ~document:false request.body with",
-                "match build_block ~document:true request.body with",
+                "match Result.bind (build_block ~document:false request.body) compose_paragraph with",
+                "match Result.bind (build_block ~document:true request.body) compose_paragraph with",
             ),
             (
                 "if String.equal request.version document_protocol then document_response",
@@ -4721,8 +4721,8 @@ mod tests {
                 "(\"diagnostics\", Json.Array (List.rev notes));\n                    (\"lines\", Json.Array lines)",
             ),
             (
-                "(\"range\", json_of_range range) ]) ]\n    | (id,",
-                "(\"range\", json_of_range (snd range, fst range)) ]) ]\n    | (id,",
+                "(\"range\", json_of_range range) ]) ]\n      | Ok layout ->",
+                "(\"range\", json_of_range (snd range, fst range)) ]) ]\n      | Ok layout ->",
             ),
             (
                 "tag id \"line\" (json_of_line one)",
@@ -4733,8 +4733,8 @@ mod tests {
                 "tag id \"line\" (json_of_diagnostic note)",
             ),
             (
-                "notes layout.Layout.diagnostics in\n      continuous rows reports rest",
-                "notes (List.rev layout.Layout.diagnostics) in\n      continuous rows reports rest",
+                "notes layout.Layout.diagnostics in\n        continuous rows reports rest",
+                "notes (List.rev layout.Layout.diagnostics) in\n        continuous rows reports rest",
             ),
             (
                 "      continuous rows reports rest",
@@ -4856,8 +4856,8 @@ mod tests {
                 "(match register By_id.empty [] (List.rev footnotes) with",
             ),
             (
-                "(key,_,Error (code,range))::_ -> Error (refuse key code range)",
-                "(key,_,Error (code,range))::_ -> Error (refuse key code (snd range,snd range))",
+                "| Error (code,range) -> Error (refuse key code range)",
+                "| Error (code,range) -> Error (refuse key code (snd range,snd range))",
             ),
         ] {
             assert_eq!(source.matches(before).count(), 1, "{before}");
