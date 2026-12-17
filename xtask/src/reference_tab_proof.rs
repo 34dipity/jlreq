@@ -7725,6 +7725,86 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned Racket compiler"]
+    fn expanded_paragraph_search_charges_raw_starts_tabs_and_both_attempts() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-paragraph-budget").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let extract = || super::checked(project, "racket", &[frontend, "json"]);
+        let original = extract().expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (path, changes) in [
+            (
+                "engines/racket/compose.rkt",
+                &[
+                    (
+                        "(define work (special-search-work para items permitted kinds held))",
+                        "(define work (special-search-work para items kinds permitted held))",
+                    ),
+                    (
+                        "(or kind (hash-has-key? kinds end))",
+                        "(or kind (hash-has-key? permitted end))",
+                    ),
+                    ("(held index index)", "(held 0 index)"),
+                    ("(if tab? active tagged)", "(if tab? tagged active)"),
+                    ("(* active constructs)", "(+ active constructs)"),
+                    (
+                        "(visit end 0 1 0 0 0 total seen?)",
+                        "(visit end 0 1 0 0 0 used seen?)",
+                    ),
+                    (
+                        "(refuse-search-work para amount)",
+                        "(refuse-search-work para 0)",
+                    ),
+                    ("(attempt wanted (+ work work))", "(attempt wanted work)"),
+                    (
+                        "(not (widow-satisfied? natural wanted held))",
+                        "(widow-satisfied? natural wanted held)",
+                    ),
+                ][..],
+            ),
+            (
+                "engines/racket/refusal.rkt",
+                &[
+                    ("(> amount 8000000)", "(>= amount 8000000)"),
+                    (
+                        "(define reason \"compose.transition-limit\")",
+                        "(define reason \"compose.construct-limit\")",
+                    ),
+                    (
+                        "reason 0 (bytes-length (paragraph-source para))",
+                        "reason 1 (bytes-length (paragraph-source para))",
+                    ),
+                ][..],
+            ),
+        ] {
+            let file = project.join(path);
+            let source = fs::read_to_string(&file).expect("input");
+            for &(before, after) in changes {
+                assert_eq!(source.matches(before).count(), 1, "{before}");
+                write::file(&file, source.replace(before, after).as_bytes()).expect("change input");
+                let failure = extract().expect_err("unverified paragraph budget");
+                assert!(
+                    failure
+                        .to_string()
+                        .contains("reference-tab-proof: reader expression differs"),
+                    "{after}: {failure}"
+                );
+            }
+            write::file(&file, source.as_bytes()).expect("restore input");
+            assert_eq!(extract().expect("restored decoder"), original);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
     fn expanded_paragraphs_check_tabs_and_refusals_before_any_lines() {
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("racket-construct-break-callers").expect("fixture");

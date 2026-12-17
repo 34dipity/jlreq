@@ -841,6 +841,7 @@ racket-reader-proof:
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_document_notes_preserve_references_and_complete_cells -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_writer_preserves_scalar_values_and_uses_decimal_indices -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_replies_preserve_the_raised_refusal_and_original_id -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_paragraph_search_charges_raw_starts_tabs_and_both_attempts -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_paragraphs_check_tabs_and_refusals_before_any_lines -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_math_tokens_accept_only_one_scalar_with_a_matching_listing -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_refusals_keep_the_least_internal_blocked_break -- --ignored --exact --nocapture
