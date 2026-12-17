@@ -9,6 +9,13 @@ use std::fmt;
 pub(crate) enum FixtureError {
     Input(InputError),
     Composition(ComposeError),
+    Difference(String),
+}
+
+impl From<String> for FixtureError {
+    fn from(message: String) -> Self {
+        Self::Difference(message)
+    }
 }
 
 impl From<InputError> for FixtureError {
@@ -28,6 +35,7 @@ impl fmt::Display for FixtureError {
         match self {
             Self::Input(error) => error.fmt(formatter),
             Self::Composition(error) => error.fmt(formatter),
+            Self::Difference(message) => formatter.write_str(message),
         }
     }
 }

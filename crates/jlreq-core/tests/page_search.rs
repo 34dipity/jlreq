@@ -118,15 +118,11 @@ fn short_text(source: &str) -> Result<ShapedText, jlreq_core::InputError> {
 
 fn measured_plan(
     grid: PageGrid,
-    cells: [usize; 3],
-) -> Result<PagePlan, Box<dyn std::error::Error>> {
+    widths: [InlineExtent; 3],
+) -> Result<PagePlan, jlreq_core::InputError> {
     let mut plan = PagePlan::new(grid).with_minima(2, 2);
-    for (slot, n) in (0_i32..).zip(cells) {
-        let units = i32::try_from(n)?
-            .checked_mul(1000)
-            .ok_or("measure overflow")?;
-        let stop = slot.checked_add(1).ok_or("slot overflow")?;
-        plan = plan.with_measure(0, slot..stop, InlineExtent::from_units(units))?;
+    for (slot, measure) in [0..1, 1..2, 2..3].into_iter().zip(widths) {
+        plan = plan.with_measure(0, slot, measure)?;
     }
     Ok(plan)
 }
@@ -139,7 +135,11 @@ fn every_short_page_prefers_the_minimal_score_then_the_earliest_cuts() {
         let cells =
             [0, 2, 4].map(|shift| ((band >> shift) & 3_usize).checked_add(1).expect("1 to 4"));
         assert!(bands.insert(cells), "duplicate measures {cells:?}");
-        let plan = measured_plan(grid, cells).expect("bounded page measures");
+        let widths = cells.map(|count| {
+            let em = i32::try_from(count).expect("one to four cells");
+            InlineExtent::from_units(em.checked_mul(1000).expect("up to four em"))
+        });
+        let plan = measured_plan(grid, widths).expect("bounded page measures");
         for count in 1..=7_usize {
             let source = "あ".repeat(count);
             let text = short_text(&source).expect("text");

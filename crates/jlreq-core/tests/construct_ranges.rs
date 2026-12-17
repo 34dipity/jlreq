@@ -4,8 +4,10 @@
 
 //! Check membership and effective metrics for equal, nested and crossing ranges.
 
+mod composition_support;
 mod text_support;
 
+use composition_support::FixtureError;
 use jlreq_core::{
     Cluster, ClusterRole, Construct, Frame, InlineExtent, InputErrorCode, Paragraph, ShapedText,
     Size, Style, WritingMode, compose,
@@ -34,6 +36,15 @@ fn duplicate_members_cannot_hide_omissions_at_equal_width() {
 enum Kind {
     Warichu,
     Formula,
+}
+
+impl Kind {
+    const ALL: [Self; 2] = {
+        match Self::Warichu {
+            Self::Warichu | Self::Formula => {},
+        }
+        [Self::Warichu, Self::Formula]
+    };
 }
 
 #[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
@@ -66,7 +77,7 @@ struct Input {
 }
 
 impl Input {
-    fn check(self, source: &str, spans: [Span; 2]) -> Result<(), Box<dyn std::error::Error>> {
+    fn check(self, source: &str, spans: [Span; 2]) -> Result<(), FixtureError> {
         let size = self.em.map(Size::square).transpose()?;
         let clusters = text_support::characters(source).map(|(range, _)| {
             let cluster = Cluster::new(range, InlineExtent::from_units(self.measured));
@@ -90,7 +101,7 @@ impl Input {
         if left.crosses(right) || right.crosses(left) {
             let expected = left.start.min(right.start)..left.end.max(right.end);
             let Err(error) = result else {
-                return Err("accepted a crossing pair".into());
+                return Err(FixtureError::Difference("accepted a crossing pair".into()));
             };
             if error.code() != InputErrorCode::CrossingConstructs
                 || error.range() != Some(expected.clone())
@@ -154,7 +165,7 @@ fn formula_membership_and_warichu_coverage_survive_both_orders() {
         for width in 1..=length {
             for start in 0..=length.checked_sub(width).expect("bounded width") {
                 let end = start.checked_add(width).expect("bounded end");
-                for kind in [Kind::Warichu, Kind::Formula] {
+                for kind in Kind::ALL {
                     declarations.push(Span { kind, start, end });
                 }
             }
