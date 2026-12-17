@@ -784,11 +784,15 @@ mod tests {
             } else {
                 fields.remove(field).expect("required field exists");
             }
-            let result = super::parse_request(&candidate);
-            assert!(
-                matches!(result, Err(super::Unanswered::Invalid(ref error)) if error.to_string() == expected),
-                "{path} in {candidate} expected {expected}, got {result:?}"
-            );
+            // A second error at paragraph construction must leave the decoding error intact.
+            for measure in [1_000_i32, 0_i32] {
+                candidate["line_extent"] = json!(measure);
+                let result = super::parse_request(&candidate);
+                assert!(
+                    matches!(result, Err(super::Unanswered::Invalid(ref error)) if error.to_string() == expected),
+                    "{path} in {candidate} expected {expected}, got {result:?}"
+                );
+            }
         }
     }
 
