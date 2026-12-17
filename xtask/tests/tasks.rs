@@ -466,6 +466,10 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ("deny", "cargo run --quiet -p xtask -- deny"),
     ("conform", "cargo run --quiet -p xtask -- conform --check"),
     (
+        "conform-jidori",
+        "cargo nextest run --release --no-tests=fail -p jlreq-core --test jidori_spacing -- --ignored --exact all_jidori_runs",
+    ),
+    (
         "conform-documents",
         "JLREQ_DOCUMENT_PEERS=\"$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}\" cargo test --quiet -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_measurements_match_all_six_pairs",
     ),
