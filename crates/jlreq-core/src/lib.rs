@@ -78,6 +78,8 @@ mod pipeline;
 mod region;
 mod spec;
 pub mod style;
+#[cfg(test)]
+mod tests;
 pub mod trace;
 pub mod verify;
 

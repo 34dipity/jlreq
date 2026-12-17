@@ -21,52 +21,12 @@ use crate::model::{Cluster, Frame, ShapedText, Size, WritingMode};
 use crate::paragraph::{Break, Paragraph, Widow};
 use crate::pipeline::composition::{Composer, LineContext, LineInput};
 use crate::style::Style;
+use crate::tests::FixtureError;
 use crate::trace::SearchCost;
 
 const FIXTURE_EM: i32 = 1_000;
 const PLACEMENT_EM: i32 = 9;
 const FIXTURE_LINE_EXTENT: i32 = 10_000;
-
-#[derive(Debug)]
-enum FixtureError {
-    Input(crate::InputError),
-    Compose(crate::ComposeError),
-    Style(crate::style::StyleError),
-    Missing(&'static str),
-    Difference(String),
-}
-
-impl core::fmt::Display for FixtureError {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Input(error) => error.fmt(formatter),
-            Self::Compose(error) => error.fmt(formatter),
-            Self::Style(error) => error.fmt(formatter),
-            Self::Missing(message) => formatter.write_str(message),
-            Self::Difference(message) => formatter.write_str(message),
-        }
-    }
-}
-
-impl core::error::Error for FixtureError {}
-
-impl From<crate::InputError> for FixtureError {
-    fn from(error: crate::InputError) -> Self {
-        Self::Input(error)
-    }
-}
-
-impl From<crate::ComposeError> for FixtureError {
-    fn from(error: crate::ComposeError) -> Self {
-        Self::Compose(error)
-    }
-}
-
-impl From<crate::style::StyleError> for FixtureError {
-    fn from(error: crate::style::StyleError) -> Self {
-        Self::Style(error)
-    }
-}
 
 fn equal<T: core::fmt::Debug + PartialEq>(
     actual: &T,

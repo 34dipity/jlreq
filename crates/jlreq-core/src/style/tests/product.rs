@@ -5,8 +5,8 @@
 //! Check every combination of the published policy choices.
 
 use super::{EVERY_ANSWER, Style};
-use crate::StyleBuilder;
-use alloc::{format, string::String};
+use crate::{StyleBuilder, tests::FixtureError};
+use alloc::format;
 use core::ops::Range;
 
 type Answers = [(&'static str, &'static str); Style::QUESTIONS];
@@ -41,19 +41,22 @@ struct Product {
 }
 
 impl Product {
-    fn check(&mut self, builder: StyleBuilder, domain: Range<usize>) -> Result<(), String> {
+    fn check(&mut self, builder: StyleBuilder, domain: Range<usize>) -> Result<(), FixtureError> {
         let base = domain.start;
         if domain.len() != 1 || self.next != base {
-            return Err(format!("style {domain:?}, expected index {}", self.next));
+            return Err(format!("style {domain:?}, expected index {}", self.next).into());
         }
         let actual = core::hint::black_box(builder).build();
         let expected = refusal(&self.selected);
-        let code = actual.as_ref().err().map(|error| error.code());
+        let code = match &actual {
+            Ok(_) => None,
+            Err(error) => Some(error.code()),
+        };
         if code != expected {
             return Err(format!(
                 "kinsoku.level #{base} {:?}, expected {expected:?}, got {code:?}, rerun just conform-styles",
                 self.selected
-            ));
+            ).into());
         }
         let count = match actual {
             Ok(style) => {
@@ -62,7 +65,8 @@ impl Product {
                         "style #{base} expected {:?}, got {:?}, rerun just conform-styles",
                         self.selected,
                         style.answers()
-                    ));
+                    )
+                    .into());
                 }
                 &mut self.counts.accepted
             },
@@ -79,7 +83,7 @@ impl Product {
         builder: StyleBuilder,
         depth: usize,
         domain: Range<usize>,
-    ) -> Result<(), String> {
+    ) -> Result<(), FixtureError> {
         let Some(&(name, values)) = EVERY_ANSWER.get(depth) else {
             return self.check(builder, domain);
         };

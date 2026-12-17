@@ -9,8 +9,9 @@ extern crate std;
 use crate::generated::{RawHang, table1};
 use crate::spec::{expansion_cell, reduction_cell, table_two_cell};
 use crate::style::ReductionTable;
+use crate::tests::FixtureError;
 use alloc::collections::BTreeSet;
-use alloc::{format, string::String, vec::Vec};
+use alloc::{format, vec::Vec};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct Key {
@@ -47,7 +48,7 @@ fn coordinate(label: &str, edge: &str) -> Option<u8> {
     (number > 0 && label == format!("cl-{number:02}")).then_some(number)
 }
 
-fn spacing(key: Key, token: &str, note: &str) -> Result<(), String> {
+fn spacing(key: Key, token: &str, note: &str) -> Result<(), FixtureError> {
     let cell = table1::cell(key.before, key.after).ok_or("missing Table 1 cell")?;
     let rule = if note.is_empty() { "B.1" } else { note };
     let terms: &[(bool, i32)] = match token {
@@ -58,7 +59,7 @@ fn spacing(key: Key, token: &str, note: &str) -> Result<(), String> {
         "1/4 af" | "1/4 af hang" => &[(true, 180)],
         "1/2 be + 1/4 af" => &[(false, 360), (true, 180)],
         "1/4 be + 1/4 af" => &[(false, 180), (true, 180)],
-        _ => return Err(format!("unknown spacing {token}")),
+        _ => return Err(FixtureError::Difference(format!("unknown spacing {token}"))),
     };
     let hanging = match token {
         "ruby hang" => RawHang::OverCharacter,
@@ -74,26 +75,30 @@ fn spacing(key: Key, token: &str, note: &str) -> Result<(), String> {
             .map(|term| (term.trailing, term.amount))
             .eq(terms.iter().copied())
     {
-        return Err(format!("expected {rule} {token}, got {cell:?}"));
+        return Err(FixtureError::Difference(format!(
+            "expected {rule} {token}, got {cell:?}"
+        )));
     }
     Ok(())
 }
 
-fn breaks(key: Key, token: &str, note: &str) -> Result<(), String> {
+fn breaks(key: Key, token: &str, note: &str) -> Result<(), FixtureError> {
     let cell = table_two_cell(key.before, key.after).ok_or("missing Table 2 cell")?;
     let rule = if note.is_empty() { "C" } else { note };
     let levels = match token {
         "blank" => 0,
         "not" | "×" => 15,
-        _ => return Err(format!("unknown break {token}")),
+        _ => return Err(FixtureError::Difference(format!("unknown break {token}"))),
     };
     if (cell.rule, cell.prohibited, cell.levels) != (rule, token == "×", levels) {
-        return Err(format!("expected {rule} {token}, got {cell:?}"));
+        return Err(FixtureError::Difference(format!(
+            "expected {rule} {token}, got {cell:?}"
+        )));
     }
     Ok(())
 }
 
-fn adjustment(key: Key, token: &str, note: &str) -> Result<(), String> {
+fn adjustment(key: Key, token: &str, note: &str) -> Result<(), FixtureError> {
     let reduction = |order| reduction_cell(order, key.before, key.after);
     let cell = match key.table {
         3 => reduction(ReductionTable::Table3),
@@ -119,7 +124,11 @@ fn adjustment(key: Key, token: &str, note: &str) -> Result<(), String> {
         "0-1/4 stage 3" | "1/2-1/4 stage 3" => (3, Some(180_i32)),
         "1/4-1/8 stage 4" => (4, Some(90_i32)),
         "1/4-1/8 stage 6" => (6, Some(90_i32)),
-        _ => return Err(format!("unknown adjustment {token}")),
+        _ => {
+            return Err(FixtureError::Difference(format!(
+                "unknown adjustment {token}"
+            )));
+        },
     };
     if (
         cell.rule,
@@ -129,7 +138,9 @@ fn adjustment(key: Key, token: &str, note: &str) -> Result<(), String> {
         cell.residual,
     ) != (rule, stage, limit, token.contains('='), token == "residual")
     {
-        return Err(format!("expected {rule} {token}, got {cell:?}"));
+        return Err(FixtureError::Difference(format!(
+            "expected {rule} {token}, got {cell:?}"
+        )));
     }
     Ok(())
 }
@@ -139,14 +150,18 @@ fn examine(
     table: u8,
     language: &str,
     line: &str,
-) -> Result<(), String> {
+) -> Result<(), FixtureError> {
     let fields: Vec<_> = line.split('\t').collect();
     let &[source, number, left, right, token, note] = fields.as_slice() else {
-        return Err(format!("expected six columns in {line}"));
+        return Err(FixtureError::Difference(format!(
+            "expected six columns in {line}"
+        )));
     };
     let file = table.checked_add(1).ok_or("table number overflow")?;
     if number != format!("{table}") || source != format!("table_{language}{file}.pdf") {
-        return Err(format!("expected {language} Table {table}, got {line}"));
+        return Err(FixtureError::Difference(format!(
+            "expected {language} Table {table}, got {line}"
+        )));
     }
     let key = Key {
         table,
@@ -155,13 +170,15 @@ fn examine(
     };
     key.compare(token, note)?;
     if !pending.remove(&key) {
-        return Err(format!("duplicate or unknown {key:?}"));
+        return Err(FixtureError::Difference(format!(
+            "duplicate or unknown {key:?}"
+        )));
     }
     Ok(())
 }
 
 impl Key {
-    fn compare(self, token: &str, note: &str) -> Result<(), String> {
+    fn compare(self, token: &str, note: &str) -> Result<(), FixtureError> {
         match self.table {
             1 => spacing(self, token, note),
             2 => breaks(self, token, note),
