@@ -80,6 +80,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
 pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
     let composer = required(tree, COMPOSER)?;
     primitives(composer, LINE_SEARCH)?;
+    primitives(composer, SEARCH_CHARGES)?;
     primitives(composer, WIDOW)?;
     primitives(required(tree, TRACE)?, ORDER)?;
     primitives(required(tree, COST)?, OVERRUN)?;
@@ -87,6 +88,136 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, "crates/jlreq-core/src/arith.rs")?, ADD_COST)?;
     primitives(required(tree, SEARCH)?, &CANDIDATES.replace("COMPARE", "<"))
 }
+
+const SEARCH_CHARGES: &str = r"
+impl Composer {
+    fn charge_transitions(&mut self, amount: usize) -> Result<(), ComposeError> {
+        self.transitions = crate::limits::charged_search_transitions(
+            self.transitions,
+            amount,
+            self.limits.max_search_transitions(),
+        )?;
+        Ok(())
+    }
+
+    fn measure_candidate_line(
+        &mut self,
+        input: ParagraphInput<'_>,
+        line: CandidateLine,
+    ) -> Result<CandidateMeasurement, ComposeError> {
+        let ParagraphInput { paragraph, style } = input;
+        let CandidateLine {
+            context,
+            source_start,
+            candidate,
+            is_last,
+            ..
+        } = line;
+        let LineContext {
+            start: start_ordinal,
+            end: end_ordinal,
+            index: line_number,
+        } = context;
+        let tabbed = paragraph
+            .line_tabs
+            .get(start_ordinal..end_ordinal)
+            .is_some_and(|signs| signs.iter().any(|sign| *sign));
+        let measured_width = if tabbed {
+            let work = end_ordinal
+                .checked_sub(start_ordinal)
+                .and_then(|span| span.checked_add(1))
+                .ok_or_else(|| ComposeError::invariant(InvariantId::ClusterSourceInvalid))?;
+            self.charge_transitions(work)?;
+            self.prepare_line_body(
+                &LinePreparation {
+                    paragraph,
+                    style,
+                    context: LineContext {
+                        start: start_ordinal,
+                        end: end_ordinal,
+                        index: line_number,
+                    },
+                    is_last,
+                },
+                &mut Trace::off(),
+            )?
+            .fitting_width
+        } else if self.prepared.fast_measure {
+            fast_measure_line(&self.prepared, context.with_style(paragraph, style))
+        } else {
+            measure_line(input, source_start, candidate.offset, line_number)?
+        };
+        let available = i64::from(paragraph.line_extent_units());
+        let reduced_extent = if tabbed {
+            measured_width
+        } else if self.prepared.fast_measure {
+            fast_width_after_available_reduction(
+                &self.prepared,
+                context.with_style(paragraph, style),
+                LineMeasure {
+                    natural: measured_width,
+                    available,
+                },
+            )
+        } else {
+            width_after_available_reduction_with_scratch(
+                input,
+                &(source_start..candidate.offset),
+                LineMeasure {
+                    natural: measured_width,
+                    available,
+                },
+                &mut self.line_scratch.reduction_sites,
+            )
+        };
+        Ok(CandidateMeasurement {
+            natural_width: measured_width,
+            reduced_width: reduced_extent,
+            available,
+        })
+    }
+
+    fn search_bound_stops(
+        &self,
+        pass: &SearchPass<'_>,
+        evaluation: &CandidateEvaluation,
+        trace: &mut Trace,
+    ) -> bool {
+        let CandidateLine {
+            edge: CandidateEdge { start, end },
+            context,
+            source_start,
+            candidate,
+            ..
+        } = evaluation.line;
+        let LineContext {
+            start: start_ordinal,
+            end: end_ordinal,
+            ..
+        } = context;
+        let available = evaluation.measurement.available;
+        if pass.prunes {
+            let minimum_width = fast_minimum_width(&self.prepared, start_ordinal, end_ordinal);
+            if search_lower_bound_exceeds(minimum_width, available, evaluation.best_cost) {
+                if trace.wants(Categories::SEARCH_CANDIDATES) {
+                    trace.push(
+                        Site::paragraph(start_ordinal..end_ordinal, source_start..candidate.offset),
+                        Fact::SearchBoundStop {
+                            start_candidate: start,
+                            end_candidate: end,
+                            minimum_width,
+                            available,
+                            best_cost: evaluation.best_cost,
+                        },
+                    );
+                }
+                return true;
+            }
+        }
+        false
+    }
+}
+";
 
 const ADD_COST: &str = r"
 /// `first + second`, or `ceiling` where the sum is greater.

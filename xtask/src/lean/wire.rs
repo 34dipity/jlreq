@@ -36,6 +36,7 @@ const PAGE_FAILURE: &str = "proofs/lean/Jlreq/Wire/PageFailure.lean";
 const HEADING_PAIR: &str = "proofs/lean/Jlreq/Wire/HeadingPair.lean";
 const TABLE_FAILURE: &str = "proofs/lean/Jlreq/Wire/TableFailure.lean";
 const LINE_ADDRESSES: &str = "proofs/lean/Jlreq/Wire/LineAddresses.lean";
+const SEARCH_WORK: &str = "proofs/lean/Jlreq/Wire/SearchWork.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
@@ -177,6 +178,34 @@ const fn note_bindings() -> &'static [(&'static str, &'static str)] {
         ("registration_calls", "run_stream"),
         ("registration_run", "run_stream"),
         ("registration_pairs", "run_stream"),
+    ]
+}
+
+const fn search_work_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("checked_charge", "charged_search_transitions"),
+        ("charge_all", "charge_transitions"),
+        ("charge_span", "search_edge"),
+        ("grow_totals", "measure_candidate_line"),
+        ("span_charge", "search_edge"),
+        ("work_step", "search_edge"),
+        ("work_total", "search"),
+        ("merge_visit", "search_edge"),
+        ("final_charge", "search"),
+        ("origin_charge", "search_edge"),
+        ("origin_step", "search_edge"),
+        ("origin_capacity", "charged_search_transitions"),
+        ("origin_run", "charge_transitions"),
+        ("origin_total", "search"),
+        ("compact_visits", "search"),
+        ("counted_work", "search"),
+        ("pass_charges", "buy_off_a_widow"),
+        ("retry_work", "buy_off_a_widow"),
+        ("unpruned_work", "search"),
+        ("unpruned_pairs", "search"),
+        ("charged_positions", "prepare_indexes"),
+        ("charged_lines", "buy_off_a_widow"),
+        ("charge_decision", "compose_inner"),
     ]
 }
 
@@ -871,6 +900,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .chain(attachment_bindings())
         .chain(layout_bindings())
         .chain(note_bindings())
+        .chain(search_work_bindings())
         .chain(line_addresses_bindings())
         .chain(table_failure_bindings())
         .chain(heading_pair_bindings())
@@ -10834,6 +10864,185 @@ fn line_addresses(tree: &Tree) -> Result<(), Error> {
     Definitions::read(tree, LINE_ADDRESSES, "Wire")?.check(LINE_ADDRESSES_CHECKS)
 }
 
+const SEARCH_WORK_CHECKS: &str = r"def searchLimit : Nat := 8000000
+
+def checkedCharge (capacity limit used amount : Nat) : Option Nat :=
+  let next := used + amount
+  if next > capacity then none else if next > limit then none else some next
+
+def chargeAll (capacity limit : Nat) : Nat → List Nat → Option Nat
+  | used,[] => some used
+  | used,amount :: rest => (checkedCharge capacity limit used amount).bind
+      fun next => chargeAll capacity limit next rest
+
+def reachedEnd (step : ChargeStep) : Bool := step.forced || step.permitted
+
+def growSpan (step : ChargeStep) (start : SearchStart) : SearchStart :=
+  start.map fun (distance,tab) => (distance + step.width,tab || step.tab)
+
+def chargeSpan (constructs : Nat) : SearchStart → List Nat
+  | none => [1]
+  | some (distance,tab) => [1] ++ [distance + constructs] ++ if tab then [distance + 1] else []
+
+def collectSpan (n : Nat) (tab : Bool) (state : SpanTotals) : SpanTotals :=
+  ⟨state.active + 1,state.lengths + n,state.tabs + (if tab then 1 else 0),
+    state.tabLengths + (if tab then n else 0)⟩
+
+def spanTotals : List SearchStart → SpanTotals
+  | [] => ⟨0,0,0,0⟩
+  | none :: rest => spanTotals rest
+  | some (n,tab) :: rest => collectSpan n tab (spanTotals rest)
+
+def growTotals (step : ChargeStep) (state : SpanTotals) : SpanTotals :=
+  let lengths := state.lengths + step.width * state.active
+  let tabs := if step.tab then state.active else state.tabs
+  let marked := if step.tab then lengths else state.tabLengths + step.width * tabs
+  ⟨state.active,lengths,tabs,marked⟩
+
+def spanCharge (constructs raw : Nat) (s : SpanTotals) : Nat :=
+  raw + s.lengths + s.active * constructs + s.tabLengths + s.tabs
+
+def initialStarts : List SearchStart := [some (0,false)]
+
+def endCharges (constructs : Nat) (step : ChargeStep) (moved : List SearchStart) : List Nat :=
+  if reachedEnd step then moved.flatMap (chargeSpan constructs) else []
+
+def keepStarts (step : ChargeStep) (moved : List SearchStart) : List SearchStart :=
+  if step.forced then initialStarts
+  else if step.permitted then some (0,false) :: moved
+  else if step.declared then none :: moved
+  else moved
+
+def searchCharges (constructs : Nat) (starts : List SearchStart) : List ChargeStep → List Nat
+  | [] => []
+  | step :: rest =>
+    let moved := starts.map (growSpan step)
+    endCharges constructs step moved ++ searchCharges constructs (keepStarts step moved) rest
+
+def exampleWork : List ChargeStep :=
+  [⟨1,true,false,false,false⟩,⟨1,false,true,false,true⟩,⟨1,true,false,true,false⟩,⟨1,false,true,false,false⟩]
+
+def freshWork (used : Nat) : WorkState := ⟨used,0,⟨1,0,0,0⟩⟩
+
+def workStep (constructs : Nat) (state : WorkState) (step : ChargeStep) : WorkState :=
+  let admitted := reachedEnd step
+  let raw := if admitted || step.declared then state.raw + 1 else state.raw
+  let moved := growTotals step state.spans
+  let used := if admitted then state.used + spanCharge constructs raw moved else state.used
+  if step.forced then freshWork used
+  else ⟨used,raw,if admitted then collectSpan 0 false moved else moved⟩
+
+def pendingWork (used : Nat) (starts : List SearchStart) : WorkState :=
+  ⟨used,starts.length - 1,spanTotals starts⟩
+
+def mergeVisit (n : Nat) (tab : Bool) (step : ChargeStep) : ChargeStep :=
+  { step with width := n + step.width, tab := tab || step.tab }
+
+def silentVisit (n : Nat) (tab : Bool) : ChargeStep := ⟨n,false,false,false,tab⟩
+
+def originState (s : OriginState) (w : WorkState) : Prop :=
+  s.used = w.used ∧ s.candidate = s.partition + (w.raw + 1) ∧
+  s.reached = w.spans.active ∧ s.marked = w.spans.tabs ∧
+  s.origins + w.spans.lengths = s.reached * s.position ∧
+  s.markedOrigins + w.spans.tabLengths = s.marked * s.position
+
+def initialOrigin : OriginState := ⟨0,1,0,1,0,0,0,0⟩
+
+def originCharge (constructs : Nat) (s : OriginState) (step : ChargeStep) : Nat :=
+  let finish := s.position + step.width
+  let tabs := if step.tab then s.reached else s.marked
+  let tabOrigins := if step.tab then s.origins else s.markedOrigins
+  let spans := s.reached * (finish + constructs) - s.origins
+  let extra := tabs * (finish + 1) - tabOrigins
+  s.candidate - s.partition + spans + extra
+
+def originStep (constructs : Nat) (s : OriginState) (step : ChargeStep) : OriginState :=
+  let finish := s.position + step.width
+  let admitted := reachedEnd step
+  let tabs := if step.tab then s.reached else s.marked
+  let tabOrigins := if step.tab then s.origins else s.markedOrigins
+  let index := if admitted || step.declared then s.candidate + 1 else s.candidate
+  let used := if admitted then s.used + originCharge constructs s step else s.used
+  if step.forced then ⟨finish,index,s.candidate,1,finish,0,0,used⟩
+  else ⟨finish,index,s.partition,if admitted then s.reached + 1 else s.reached,
+    if admitted then s.origins + finish else s.origins,tabs,tabOrigins,used⟩
+
+def withinWork (limit amount : Nat) : Option Nat :=
+  if amount ≤ limit then some amount else none
+
+def originRun (limit constructs : Nat) (s : OriginState) : List ChargeStep → Option Nat
+  | [] => withinWork limit s.used
+  | step :: rest =>
+    if s.used > limit then none
+    else originRun limit constructs (originStep constructs s step) rest
+
+def compactVisits : List ChargeStep → List ChargeStep
+  | [] => []
+  | step :: rest =>
+    let tail := compactVisits rest
+    if step.declared || reachedEnd step then step :: tail
+    else match tail with
+      | [] => []
+      | last :: more => mergeVisit step.width step.tab last :: more
+
+def countedWork (constructs : Nat) (steps : List ChargeStep) : Nat :=
+  (steps.foldl (workStep constructs) (freshWork 0)).used
+
+def bothPasses (retry : Bool) (cost : Nat) : Nat :=
+  if retry then cost + cost else cost
+
+def passCharges (retry : Bool) (amounts : List Nat) : List Nat :=
+  if retry then amounts ++ amounts else amounts
+
+def retryWork (limit : Nat) (retry : Bool) : Option Nat → Option Nat
+  | none => none
+  | some used => if retry then withinWork limit (used + used) else some used
+
+def unprunedWork (reader : SavedReader) (capacity limit constructs : Nat)
+    (steps : List ChargeStep) (retry : Bool) : Option Nat :=
+  let inspections := searchCharges constructs initialStarts steps
+  match reader with
+  | .rust => chargeAll capacity limit 0 (passCharges retry inspections)
+  | .ocaml => retryWork limit retry (originRun limit constructs initialOrigin (compactVisits steps))
+  | .haskell => retryWork limit retry (withinWork limit (countedWork constructs steps))
+  | .racket => retryWork limit retry (withinWork limit (countedWork constructs (compactVisits steps)))
+  | .spec => withinWork limit (bothPasses retry inspections.sum)
+
+def chargeAt (problem : BreakProblem) (input : WorkInput) (k : Nat) : ChargeStep :=
+  ⟨if input.clusterEnd k then 1 else 0,input.declared k,problem.permitted k,
+    k == problem.stop || problem.forced k,input.tabEnd k⟩
+
+def workPositions (stop : Nat) : List Nat :=
+  if stop = 0 then [] else ((List.range stop).filter fun k => k != 0) ++ [stop]
+
+def workVisits (problem : BreakProblem) (input : WorkInput) : List ChargeStep :=
+  (workPositions problem.stop).map (chargeAt problem input)
+
+def exampleMeter : WorkInput :=
+  ⟨1,(fun n => n == 3 || n == 6),(fun n => n % 3 == 0),(fun _ => false)⟩
+
+def needsWidowPass (problem : BreakProblem) (path : List Nat) : Bool :=
+  problem.minimum.any fun wanted =>
+    decide (problem.stop ≠ 0 ∧ lastClusters problem path < wanted)
+
+def requiredWork (problem : BreakProblem) (input : WorkInput) : Nat :=
+  let natural := linePath .spec (problem.price false) problem.stop problem.forced problem.permitted
+  let retry := needsWidowPass problem (natural.getD [])
+  bothPasses retry (countedWork input.constructs (workVisits problem input))
+
+def chargedLines (reader : SavedReader) (limit : Nat) (problem : BreakProblem)
+    (input : WorkInput) : Option (List Nat × Bool) := do
+  let pass := fun retry => linePath reader (problem.price retry) problem.stop problem.forced problem.permitted
+  let natural ← pass false
+  let retry := needsWidowPass problem natural
+  let _ ← unprunedWork reader (2^64 - 1) limit input.constructs (workVisits problem input) retry
+  let alternate ← if retry then pass true else some natural
+  return selectLines reader problem natural alternate";
+
+fn search_work(tree: &Tree) -> Result<(), Error> {
+    Definitions::read(tree, SEARCH_WORK, "Wire")?.check(SEARCH_WORK_CHECKS)
+}
+
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
     primitives(
@@ -10886,7 +11095,8 @@ fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     page_failure(tree)?;
     heading_pair(tree)?;
     table_failure(tree)?;
-    line_addresses(tree)
+    line_addresses(tree)?;
+    search_work(tree)
 }
 
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {

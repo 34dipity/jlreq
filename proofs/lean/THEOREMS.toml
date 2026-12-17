@@ -11541,6 +11541,282 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.checked_charge"
+module = "Jlreq.Wire.SearchWork"
+statement = "(capacity limit used amount : Nat) (fits : limit ≤ capacity) : checkedCharge capacity limit used amount = if used + amount ≤ limit then some (used + amount) else none"
+type = "∀ (capacity limit used amount : Nat) (fits : @LE.le.{0} Nat instLENat limit capacity), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.checkedCharge capacity limit used amount) (@ite.{1} (Option.{0} Nat) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) used amount) limit) (Nat.decLe (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) used amount) limit) (@Option.some.{0} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) used amount)) (@Option.none.{0} Nat))"
+model = "Jlreq.Wire.checkedCharge"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.checked_charge_witness"
+rust = "charged_search_transitions"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.charge_all"
+module = "Jlreq.Wire.SearchWork"
+statement = "(capacity limit used : Nat) (amounts : List Nat) (fits : limit ≤ capacity) (initial : used ≤ limit) : chargeAll capacity limit used amounts = if used + amounts.sum ≤ limit then some (used + amounts.sum) else none"
+type = "∀ (capacity limit used : Nat) (amounts : List.{0} Nat) (fits : @LE.le.{0} Nat instLENat limit capacity) (initial : @LE.le.{0} Nat instLENat used limit), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.chargeAll capacity limit used amounts) (@ite.{1} (Option.{0} Nat) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) used (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) amounts)) limit) (Nat.decLe (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) used (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) amounts)) limit) (@Option.some.{0} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) used (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) amounts))) (@Option.none.{0} Nat))"
+model = "Jlreq.Wire.chargeAll"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.charge_all_witness"
+rust = "charge_transitions"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.charge_span"
+module = "Jlreq.Wire.SearchWork"
+statement = "(constructs : Nat) (start : SearchStart) : (chargeSpan constructs start).sum = 1 + match start with | none => 0 | some (n,tab) => n + constructs + (if tab then n + 1 else 0)"
+type = "∀ (constructs : Nat) (start : Jlreq.Wire.SearchStart), @Eq.{1} Nat (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (Jlreq.Wire.chargeSpan constructs start)) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (Jlreq.Wire.chargeSpan.match_1.{1} (fun (start : Jlreq.Wire.SearchStart) => Nat) start (fun (_ : Unit) => @OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) fun (n : Nat) (tab : Bool) => @HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) n constructs) (@ite.{1} Nat (@Eq.{1} Bool tab Bool.true) (instDecidableEqBool tab Bool.true) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) n (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))))"
+model = "Jlreq.Wire.chargeSpan"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.charge_span_witness"
+rust = "search_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.grow_totals"
+module = "Jlreq.Wire.SearchWork"
+statement = "(step : ChargeStep) (starts : List SearchStart) : spanTotals (starts.map (growSpan step)) = growTotals step (spanTotals starts)"
+type = "∀ (step : Jlreq.Wire.ChargeStep) (starts : List.{0} Jlreq.Wire.SearchStart), @Eq.{1} Jlreq.Wire.SpanTotals (Jlreq.Wire.spanTotals (@List.map.{0, 0} Jlreq.Wire.SearchStart Jlreq.Wire.SearchStart (Jlreq.Wire.growSpan step) starts)) (Jlreq.Wire.growTotals step (Jlreq.Wire.spanTotals starts))"
+model = "Jlreq.Wire.growTotals"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.grow_totals_witness"
+rust = "measure_candidate_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.span_charge"
+module = "Jlreq.Wire.SearchWork"
+statement = "(constructs : Nat) (starts : List SearchStart) : (starts.flatMap (chargeSpan constructs)).sum = spanCharge constructs starts.length (spanTotals starts)"
+type = "∀ (constructs : Nat) (starts : List.{0} Jlreq.Wire.SearchStart), @Eq.{1} Nat (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (@List.flatMap.{0, 0} Jlreq.Wire.SearchStart Nat (Jlreq.Wire.chargeSpan constructs) starts)) (Jlreq.Wire.spanCharge constructs (@List.length.{0} Jlreq.Wire.SearchStart starts) (Jlreq.Wire.spanTotals starts))"
+model = "Jlreq.Wire.spanCharge"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.span_charge_witness"
+rust = "search_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.work_step"
+module = "Jlreq.Wire.SearchWork"
+statement = "(constructs used : Nat) (starts : List SearchStart) (step : ChargeStep) (nonempty : starts ≠ []) : workStep constructs (pendingWork used starts) step = pendingWork (used + (endCharges constructs step (starts.map (growSpan step))).sum) (keepStarts step (starts.map (growSpan step)))"
+type = "∀ (constructs used : Nat) (starts : List.{0} Jlreq.Wire.SearchStart) (step : Jlreq.Wire.ChargeStep) (nonempty : @Ne.{1} (List.{0} Jlreq.Wire.SearchStart) starts (@List.nil.{0} Jlreq.Wire.SearchStart)), @Eq.{1} Jlreq.Wire.WorkState (Jlreq.Wire.workStep constructs (Jlreq.Wire.pendingWork used starts) step) (Jlreq.Wire.pendingWork (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) used (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (Jlreq.Wire.endCharges constructs step (@List.map.{0, 0} Jlreq.Wire.SearchStart Jlreq.Wire.SearchStart (Jlreq.Wire.growSpan step) starts)))) (Jlreq.Wire.keepStarts step (@List.map.{0, 0} Jlreq.Wire.SearchStart Jlreq.Wire.SearchStart (Jlreq.Wire.growSpan step) starts)))"
+model = "Jlreq.Wire.workStep"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.work_step_witness"
+rust = "search_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.work_total"
+module = "Jlreq.Wire.SearchWork"
+statement = "(constructs used : Nat) (starts : List SearchStart) (steps : List ChargeStep) (nonempty : starts ≠ []) : (steps.foldl (workStep constructs) (pendingWork used starts)).used = used + (searchCharges constructs starts steps).sum"
+type = "∀ (constructs used : Nat) (starts : List.{0} Jlreq.Wire.SearchStart) (steps : List.{0} Jlreq.Wire.ChargeStep) (nonempty : @Ne.{1} (List.{0} Jlreq.Wire.SearchStart) starts (@List.nil.{0} Jlreq.Wire.SearchStart)), @Eq.{1} Nat (Jlreq.Wire.WorkState.used (@List.foldl.{0, 0} Jlreq.Wire.WorkState Jlreq.Wire.ChargeStep (Jlreq.Wire.workStep constructs) (Jlreq.Wire.pendingWork used starts) steps)) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) used (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (Jlreq.Wire.searchCharges constructs starts steps)))"
+model = "Jlreq.Wire.searchCharges"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.work_total_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.merge_visit"
+module = "Jlreq.Wire.SearchWork"
+statement = "(constructs : Nat) (starts : List SearchStart) (n : Nat) (tab : Bool) (step : ChargeStep) (rest : List ChargeStep) : searchCharges constructs starts (silentVisit n tab :: step :: rest) = searchCharges constructs starts (mergeVisit n tab step :: rest)"
+type = "∀ (constructs : Nat) (starts : List.{0} Jlreq.Wire.SearchStart) (n : Nat) (tab : Bool) (step : Jlreq.Wire.ChargeStep) (rest : List.{0} Jlreq.Wire.ChargeStep), @Eq.{1} (List.{0} Nat) (Jlreq.Wire.searchCharges constructs starts (@List.cons.{0} Jlreq.Wire.ChargeStep (Jlreq.Wire.silentVisit n tab) (@List.cons.{0} Jlreq.Wire.ChargeStep step rest))) (Jlreq.Wire.searchCharges constructs starts (@List.cons.{0} Jlreq.Wire.ChargeStep (Jlreq.Wire.mergeVisit n tab step) rest))"
+model = "Jlreq.Wire.mergeVisit"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.merge_visit_witness"
+rust = "search_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.final_charge"
+module = "Jlreq.Wire.SearchWork"
+statement = "(constructs : Nat) (starts : List SearchStart) (step : ChargeStep) : searchCharges constructs starts [{ step with permitted := true }] = searchCharges constructs starts [{ step with forced := true }]"
+type = "∀ (constructs : Nat) (starts : List.{0} Jlreq.Wire.SearchStart) (step : Jlreq.Wire.ChargeStep), @Eq.{1} (List.{0} Nat) (Jlreq.Wire.searchCharges constructs starts (@List.cons.{0} Jlreq.Wire.ChargeStep (Jlreq.Wire.ChargeStep.mk (Jlreq.Wire.ChargeStep.width step) (Jlreq.Wire.ChargeStep.declared step) Bool.true (Jlreq.Wire.ChargeStep.forced step) (Jlreq.Wire.ChargeStep.tab step)) (@List.nil.{0} Jlreq.Wire.ChargeStep))) (Jlreq.Wire.searchCharges constructs starts (@List.cons.{0} Jlreq.Wire.ChargeStep (Jlreq.Wire.ChargeStep.mk (Jlreq.Wire.ChargeStep.width step) (Jlreq.Wire.ChargeStep.declared step) (Jlreq.Wire.ChargeStep.permitted step) Bool.true (Jlreq.Wire.ChargeStep.tab step)) (@List.nil.{0} Jlreq.Wire.ChargeStep)))"
+model = "Jlreq.Wire.searchCharges"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.final_charge_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.origin_charge"
+module = "Jlreq.Wire.SearchWork"
+statement = "(constructs : Nat) (s : OriginState) (w : WorkState) (step : ChargeStep) (same : originState s w) : originCharge constructs s step = spanCharge constructs (w.raw + 1) (growTotals step w.spans)"
+type = "∀ (constructs : Nat) (s : Jlreq.Wire.OriginState) (w : Jlreq.Wire.WorkState) (step : Jlreq.Wire.ChargeStep) (same : Jlreq.Wire.originState s w), @Eq.{1} Nat (Jlreq.Wire.originCharge constructs s step) (Jlreq.Wire.spanCharge constructs (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (Jlreq.Wire.WorkState.raw w) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (Jlreq.Wire.growTotals step (Jlreq.Wire.WorkState.spans w)))"
+model = "Jlreq.Wire.originCharge"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.origin_charge_witness"
+rust = "search_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.origin_step"
+module = "Jlreq.Wire.SearchWork"
+statement = "(constructs : Nat) (s : OriginState) (w : WorkState) (step : ChargeStep) (same : originState s w) : originState (originStep constructs s step) (workStep constructs w step)"
+type = "∀ (constructs : Nat) (s : Jlreq.Wire.OriginState) (w : Jlreq.Wire.WorkState) (step : Jlreq.Wire.ChargeStep) (same : Jlreq.Wire.originState s w), Jlreq.Wire.originState (Jlreq.Wire.originStep constructs s step) (Jlreq.Wire.workStep constructs w step)"
+model = "Jlreq.Wire.originStep"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.origin_step_witness"
+rust = "search_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.origin_capacity"
+module = "Jlreq.Wire.SearchWork"
+statement = "(constructs : Nat) (s : OriginState) (step : ChargeStep) (items : s.position + step.width ≤ 65536) (starts : s.candidate ≤ 65536) (reachable : s.reached ≤ s.candidate) (marked : s.marked ≤ s.reached) (count : constructs ≤ 4096) (budget : s.used ≤ searchLimit) : s.reached * (s.position + step.width + constructs) < 2^62 ∧ s.reached * (s.position + step.width + 1) < 2^62 ∧ s.used + originCharge constructs s step < 2^62"
+type = "∀ (constructs : Nat) (s : Jlreq.Wire.OriginState) (step : Jlreq.Wire.ChargeStep) (items : @LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (Jlreq.Wire.OriginState.position s) (Jlreq.Wire.ChargeStep.width step)) (@OfNat.ofNat.{0} Nat (nat_lit 65536) (instOfNatNat (nat_lit 65536)))) (starts : @LE.le.{0} Nat instLENat (Jlreq.Wire.OriginState.candidate s) (@OfNat.ofNat.{0} Nat (nat_lit 65536) (instOfNatNat (nat_lit 65536)))) (reachable : @LE.le.{0} Nat instLENat (Jlreq.Wire.OriginState.reached s) (Jlreq.Wire.OriginState.candidate s)) (marked : @LE.le.{0} Nat instLENat (Jlreq.Wire.OriginState.marked s) (Jlreq.Wire.OriginState.reached s)) (count : @LE.le.{0} Nat instLENat constructs (@OfNat.ofNat.{0} Nat (nat_lit 4096) (instOfNatNat (nat_lit 4096)))) (budget : @LE.le.{0} Nat instLENat (Jlreq.Wire.OriginState.used s) Jlreq.Wire.searchLimit), And (@LT.lt.{0} Nat instLTNat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (Jlreq.Wire.OriginState.reached s) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (Jlreq.Wire.OriginState.position s) (Jlreq.Wire.ChargeStep.width step)) constructs)) (@HPow.hPow.{0, 0, 0} Nat Nat Nat (@instHPow.{0, 0} Nat Nat (@instPowNat.{0} Nat instNatPowNat)) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 62) (instOfNatNat (nat_lit 62))))) (And (@LT.lt.{0} Nat instLTNat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (Jlreq.Wire.OriginState.reached s) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (Jlreq.Wire.OriginState.position s) (Jlreq.Wire.ChargeStep.width step)) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (@HPow.hPow.{0, 0, 0} Nat Nat Nat (@instHPow.{0, 0} Nat Nat (@instPowNat.{0} Nat instNatPowNat)) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 62) (instOfNatNat (nat_lit 62))))) (@LT.lt.{0} Nat instLTNat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (Jlreq.Wire.OriginState.used s) (Jlreq.Wire.originCharge constructs s step)) (@HPow.hPow.{0, 0, 0} Nat Nat Nat (@instHPow.{0, 0} Nat Nat (@instPowNat.{0} Nat instNatPowNat)) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 62) (instOfNatNat (nat_lit 62))))))"
+model = "Jlreq.Wire.originCharge"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.origin_capacity_witness"
+rust = "charged_search_transitions"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.origin_run"
+module = "Jlreq.Wire.SearchWork"
+statement = "(limit constructs : Nat) (steps : List ChargeStep) (s : OriginState) : originRun limit constructs s steps = withinWork limit (steps.foldl (originStep constructs) s).used"
+type = "∀ (limit constructs : Nat) (steps : List.{0} Jlreq.Wire.ChargeStep) (s : Jlreq.Wire.OriginState), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.originRun limit constructs s steps) (Jlreq.Wire.withinWork limit (Jlreq.Wire.OriginState.used (@List.foldl.{0, 0} Jlreq.Wire.OriginState Jlreq.Wire.ChargeStep (Jlreq.Wire.originStep constructs) s steps)))"
+model = "Jlreq.Wire.originRun"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.origin_run_witness"
+rust = "charge_transitions"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.origin_total"
+module = "Jlreq.Wire.SearchWork"
+statement = "(constructs : Nat) (steps : List ChargeStep) : (steps.foldl (originStep constructs) initialOrigin).used = (searchCharges constructs initialStarts steps).sum"
+type = "∀ (constructs : Nat) (steps : List.{0} Jlreq.Wire.ChargeStep), @Eq.{1} Nat (Jlreq.Wire.OriginState.used (@List.foldl.{0, 0} Jlreq.Wire.OriginState Jlreq.Wire.ChargeStep (Jlreq.Wire.originStep constructs) Jlreq.Wire.initialOrigin steps)) (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (Jlreq.Wire.searchCharges constructs Jlreq.Wire.initialStarts steps))"
+model = "Jlreq.Wire.searchCharges"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.origin_total_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.compact_visits"
+module = "Jlreq.Wire.SearchWork"
+statement = "(constructs : Nat) (starts : List SearchStart) (steps : List ChargeStep) : searchCharges constructs starts (compactVisits steps) = searchCharges constructs starts steps"
+type = "∀ (constructs : Nat) (starts : List.{0} Jlreq.Wire.SearchStart) (steps : List.{0} Jlreq.Wire.ChargeStep), @Eq.{1} (List.{0} Nat) (Jlreq.Wire.searchCharges constructs starts (Jlreq.Wire.compactVisits steps)) (Jlreq.Wire.searchCharges constructs starts steps)"
+model = "Jlreq.Wire.compactVisits"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.compact_visits_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.counted_work"
+module = "Jlreq.Wire.SearchWork"
+statement = "(constructs : Nat) (steps : List ChargeStep) : countedWork constructs steps = (searchCharges constructs initialStarts steps).sum"
+type = "∀ (constructs : Nat) (steps : List.{0} Jlreq.Wire.ChargeStep), @Eq.{1} Nat (Jlreq.Wire.countedWork constructs steps) (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (Jlreq.Wire.searchCharges constructs Jlreq.Wire.initialStarts steps))"
+model = "Jlreq.Wire.countedWork"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.counted_work_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.pass_charges"
+module = "Jlreq.Wire.SearchWork"
+statement = "(retry : Bool) (amounts : List Nat) : (passCharges retry amounts).sum = bothPasses retry amounts.sum"
+type = "∀ (retry : Bool) (amounts : List.{0} Nat), @Eq.{1} Nat (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (Jlreq.Wire.passCharges retry amounts)) (Jlreq.Wire.bothPasses retry (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) amounts))"
+model = "Jlreq.Wire.passCharges"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.pass_charges_witness"
+rust = "buy_off_a_widow"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.retry_work"
+module = "Jlreq.Wire.SearchWork"
+statement = "(limit : Nat) (retry : Bool) (used : Nat) : retryWork limit retry (withinWork limit used) = withinWork limit (bothPasses retry used)"
+type = "∀ (limit : Nat) (retry : Bool) (used : Nat), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.retryWork limit retry (Jlreq.Wire.withinWork limit used)) (Jlreq.Wire.withinWork limit (Jlreq.Wire.bothPasses retry used))"
+model = "Jlreq.Wire.retryWork"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.retry_work_witness"
+rust = "buy_off_a_widow"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.unpruned_work"
+module = "Jlreq.Wire.SearchWork"
+statement = "(reader : SavedReader) (capacity limit constructs : Nat) (steps : List ChargeStep) (retry : Bool) (fits : limit ≤ capacity) : unprunedWork reader capacity limit constructs steps retry = unprunedWork .spec capacity limit constructs steps retry"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (capacity limit constructs : Nat) (steps : List.{0} Jlreq.Wire.ChargeStep) (retry : Bool) (fits : @LE.le.{0} Nat instLENat limit capacity), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.unprunedWork reader capacity limit constructs steps retry) (Jlreq.Wire.unprunedWork Jlreq.Wire.SavedReader.spec capacity limit constructs steps retry)"
+model = "Jlreq.Wire.unprunedWork"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.unpruned_work_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.unpruned_pairs"
+module = "Jlreq.Wire.SearchWork"
+statement = "(first second : SavedReader) (capacity limit constructs : Nat) (steps : List ChargeStep) (retry : Bool) (fits : limit ≤ capacity) : unprunedWork first capacity limit constructs steps retry = unprunedWork second capacity limit constructs steps retry ∧ ((unprunedWork first capacity limit constructs steps retry).isSome = true ↔ bothPasses retry (countedWork constructs steps) ≤ limit)"
+type = "∀ (first second : Jlreq.Wire.SavedReader) (capacity limit constructs : Nat) (steps : List.{0} Jlreq.Wire.ChargeStep) (retry : Bool) (fits : @LE.le.{0} Nat instLENat limit capacity), And (@Eq.{1} (Option.{0} Nat) (Jlreq.Wire.unprunedWork first capacity limit constructs steps retry) (Jlreq.Wire.unprunedWork second capacity limit constructs steps retry)) (Iff (@Eq.{1} Bool (@Option.isSome.{0} Nat (Jlreq.Wire.unprunedWork first capacity limit constructs steps retry)) Bool.true) (@LE.le.{0} Nat instLENat (Jlreq.Wire.bothPasses retry (Jlreq.Wire.countedWork constructs steps)) limit))"
+model = "Jlreq.Wire.unprunedWork"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.unpruned_pairs_witness"
+rust = "search"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.charged_positions"
+module = "Jlreq.Wire.SearchWork"
+statement = "(reader : SavedReader) (problem : BreakProblem) (input : WorkInput) (retry : Bool) : 0 :: ((workPositions problem.stop).filter fun k => reachedEnd (chargeAt problem input k)) = (lineTable reader (problem.price retry) problem.stop problem.forced problem.permitted).map Prod.fst"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (problem : Jlreq.Wire.BreakProblem) (input : Jlreq.Wire.WorkInput) (retry : Bool), @Eq.{1} (List.{0} Nat) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@List.filter.{0} Nat (fun (k : Nat) => Jlreq.Wire.reachedEnd (Jlreq.Wire.chargeAt problem input k)) (Jlreq.Wire.workPositions (Jlreq.Wire.BreakProblem.stop problem)))) (@List.map.{0, 0} (Prod.{0, 0} Nat Jlreq.Wire.LineRank) Nat (@Prod.fst.{0, 0} Nat Jlreq.Wire.LineRank) (Jlreq.Wire.lineTable reader (Jlreq.Wire.BreakProblem.price problem retry) (Jlreq.Wire.BreakProblem.stop problem) (Jlreq.Wire.BreakProblem.forced problem) (Jlreq.Wire.BreakProblem.permitted problem)))"
+model = "Jlreq.Wire.chargeAt"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.charged_positions_witness"
+rust = "prepare_indexes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.charged_lines"
+module = "Jlreq.Wire.SearchWork"
+statement = "(reader : SavedReader) (limit : Nat) (problem : BreakProblem) (input : WorkInput) (bound : limit ≤ 2^64 - 1) : chargedLines reader limit problem input = if requiredWork problem input ≤ limit then linePasses .spec problem else none"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (limit : Nat) (problem : Jlreq.Wire.BreakProblem) (input : Jlreq.Wire.WorkInput) (bound : @LE.le.{0} Nat instLENat limit (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HPow.hPow.{0, 0, 0} Nat Nat Nat (@instHPow.{0, 0} Nat Nat (@instPowNat.{0} Nat instNatPowNat)) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 64) (instOfNatNat (nat_lit 64)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))), @Eq.{1} (Option.{0} (Prod.{0, 0} (List.{0} Nat) Bool)) (Jlreq.Wire.chargedLines reader limit problem input) (@ite.{1} (Option.{0} (Prod.{0, 0} (List.{0} Nat) Bool)) (@LE.le.{0} Nat instLENat (Jlreq.Wire.requiredWork problem input) limit) (Nat.decLe (Jlreq.Wire.requiredWork problem input) limit) (Jlreq.Wire.linePasses Jlreq.Wire.SavedReader.spec problem) (@Option.none.{0} (Prod.{0, 0} (List.{0} Nat) Bool)))"
+model = "Jlreq.Wire.chargedLines"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.charged_lines_witness"
+rust = "buy_off_a_widow"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.charge_decision"
+module = "Jlreq.Wire.SearchWork"
+statement = "(reader : SavedReader) (problem : BreakProblem) (input : WorkInput) : chargedLines reader searchLimit problem input = chargedLines .spec searchLimit problem input ∧ ((chargedLines reader searchLimit problem input).isSome = true ↔ requiredWork problem input ≤ searchLimit)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (problem : Jlreq.Wire.BreakProblem) (input : Jlreq.Wire.WorkInput), And (@Eq.{1} (Option.{0} (Prod.{0, 0} (List.{0} Nat) Bool)) (Jlreq.Wire.chargedLines reader Jlreq.Wire.searchLimit problem input) (Jlreq.Wire.chargedLines Jlreq.Wire.SavedReader.spec Jlreq.Wire.searchLimit problem input)) (Iff (@Eq.{1} Bool (@Option.isSome.{0} (Prod.{0, 0} (List.{0} Nat) Bool) (Jlreq.Wire.chargedLines reader Jlreq.Wire.searchLimit problem input)) Bool.true) (@LE.le.{0} Nat instLENat (Jlreq.Wire.requiredWork problem input) Jlreq.Wire.searchLimit))"
+model = "Jlreq.Wire.chargedLines"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.charge_decision_witness"
+rust = "compose_inner"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
