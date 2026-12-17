@@ -6864,9 +6864,11 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    const RACKET_PROTOCOL: &str = "engines/racket/protocol.rkt";
+
     #[test]
-    fn illustration_controls_preserve_the_parallel_column() -> std::io::Result<()> {
-        crate::reader_proof::check_targets("engines/racket/protocol.rkt", &racket_object_changes())
+    fn each_object_control_changes_one_expression() -> std::io::Result<()> {
+        crate::reader_proof::check_targets(RACKET_PROTOCOL, &racket_object_changes())
     }
 
     fn racket_object_changes() -> [(&'static str, &'static str); 15] {
@@ -6937,7 +6939,7 @@ mod tests {
         )
         .expect("typed modules");
         super::prepare_lean(project).expect("pinned Lean");
-        let file = project.join("engines/racket/protocol.rkt");
+        let file = project.join(RACKET_PROTOCOL);
         let source = fs::read_to_string(&file).expect("object");
         let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
         let original = extract("json").expect("expanded decoder");
