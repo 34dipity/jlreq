@@ -4713,6 +4713,53 @@ mod tests {
     }
 
     #[test]
+    fn display_charges_require_the_rates_and_single_cluster_rule_in_the_cost_decision() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(super::spec_findings(&tree, &list).is_empty());
+        let file = "docs/decisions/line-break-cost.md";
+        let original = tree.text(file).expect("line cost decision").to_owned();
+        for (before, after) in [
+            (
+                "strictly inside a formula construct",
+                "at an endpoint of a formula construct",
+            ),
+            (
+                "spans the whole of the paragraph's source",
+                "spans part of the paragraph's source",
+            ),
+            ("0 if it is a math symbol", "1 if it is a math symbol"),
+            (
+                "5,184,000,000 if it is a math operator",
+                "0 if it is a math operator",
+            ),
+            ("10,368,000,000 otherwise", "0 otherwise"),
+            ("the cluster that begins at", "the cluster that ends at"),
+            (
+                "its source text is exactly one scalar value",
+                "its source text starts with one scalar value",
+            ),
+            (
+                "two or more scalar values is neither",
+                "two or more scalar values uses the first class",
+            ),
+        ] {
+            assert!(original.contains(before));
+            tree.texts
+                .insert(file.to_owned(), original.replace(before, after));
+            assert!(
+                super::spec_findings(&tree, &list)
+                    .iter()
+                    .any(|msg| msg.contains(file)),
+                "accepted {after}"
+            );
+        }
+    }
+
+    #[test]
     fn tab_supply_requires_the_declared_span_and_surplus_policy() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("sources");
