@@ -229,10 +229,12 @@ constructCostChecks = do
         { requestLineExtent=1000,requestBreaks=[Break offset Allowed | offset <- [3,6,9,12]] }
       formula = (tabRequest "a=b+c" (replicate 5 1000) [Formula (Range 0 5)] [])
         { requestLineExtent=4250,requestBreaks=[Break 1 Allowed,Break 3 Allowed] }
+      western = formula { requestText=(requestText formula) { shapedFrame=Proportional } }
       changed = formula { requestText=(requestText formula) { shapedSource="a+b+c" } }
   forM_
     [ ("Warichu costs count both complete sides of each candidate break.",warichu,[Range 0 6,Range 6 9,Range 9 15],[1000,1000,1000])
-    , ("Formula costs inspect the next cluster outside the selected line.",formula,[Range 0 1,Range 1 5],[1000,4250])
+    , ("Formula costs inspect the next cluster outside the selected line.",formula,[Range 0 1,Range 1 5],[1000,4000])
+    , ("A proportional operand takes a quarter em beside the symbol.",western,[Range 0 1,Range 1 5],[1000,4250])
     , ("A same-sized Formula source update uses its current operator text.",changed,[Range 0 3,Range 3 5],[3000,2000])
     ] $ \(label,input,ranges,widths) -> case layout input of
       Right (Layout lines' diagnostics) -> check label (map lineRange lines' == ranges && map lineInlineExtent lines' == widths && null diagnostics)
