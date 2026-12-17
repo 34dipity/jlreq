@@ -1240,6 +1240,16 @@ const REJECTIONS: [(&str, &str, &str, &str); 92] = [
     ),
 ];
 
+fn unique_control(path: &str, source: &str, before: &str) -> io::Result<()> {
+    let count = source.matches(before).count();
+    if count != 1 {
+        return Err(invalid(format!(
+            "{path} contains {count} copies of {before}"
+        )));
+    }
+    Ok(())
+}
+
 fn source_rejections(root: &Path, mode: &ProofMode) -> io::Result<()> {
     for (file, before, after, expected) in REJECTIONS {
         if *mode == ProofMode::TcyControls && !expected.starts_with("TCY right margin") {
@@ -1247,9 +1257,7 @@ fn source_rejections(root: &Path, mode: &ProofMode) -> io::Result<()> {
         }
         let path = root.join(file);
         let original = fs::read_to_string(&path)?;
-        if original.matches(before).count() != 1 {
-            return Err(invalid("source-rejection control is absent or ambiguous"));
-        }
+        unique_control(file, &original, before)?;
         write::file(&path, original.replace(before, after).as_bytes())?;
         let output = extract(root)?;
         if output.succeeded() || !output.stderr_text()?.contains(expected) {
@@ -1615,11 +1623,7 @@ fn negative_control(root: &Path, admitted: &str, case: &Counterexample) -> io::R
     let path = root.join(case.path);
     let original = fs::read_to_string(&path)?;
     let (before, after) = case.source;
-    if original.matches(before).count() != 1 {
-        return Err(invalid(
-            "negative-control source branch is absent or ambiguous",
-        ));
-    }
+    unique_control(case.path, &original, before)?;
     write::file(&path, original.replace(before, after).as_bytes())?;
     let broken = frontend(root)?;
     if broken != admitted.replace(case.generated.0, case.generated.1) {
@@ -2062,9 +2066,8 @@ mod tests {
         let mut errors = Vec::new();
         for (path, before) in rejections.into_iter().chain(counterexamples) {
             let source = fs::read_to_string(root.join(path)).expect("Haskell source");
-            let count = source.matches(before).count();
-            if count != 1 {
-                errors.push(format!("{path} contains {count} copies of {before}"));
+            if let Err(error) = super::unique_control(path, &source, before) {
+                errors.push(error.to_string());
             }
         }
         assert!(errors.is_empty(), "{}", errors.join("\n"));
