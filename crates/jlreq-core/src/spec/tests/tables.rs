@@ -91,45 +91,75 @@ fn check_spacing(
             "expected {rule} {token}, got {cell:?}"
         )));
     }
-    let mut count = 0_usize;
-    for left in SIZES {
-        for right in SIZES {
-            for order in [
-                ReductionTable::Table3,
-                ReductionTable::Table4,
-                ReductionTable::Table5,
-            ] {
-                for before in [false, true] {
-                    for after in [false, true] {
-                        let omit = before
-                            || (order == ReductionTable::Table4
-                                && (key.before, key.after) == (7, 5));
-                        let expected = [
-                            component(terms, false, left, omit)?,
-                            component(terms, true, right, after)?,
-                        ];
-                        let actual = measure(TableOneBoundary {
-                            order,
-                            classes: ClassPair::new(key.before, key.after),
-                            before_size: crate::Size::square(left)?,
-                            after_size: crate::Size::square(right)?,
-                            solid: SolidSides { before, after },
-                        });
-                        if actual != expected {
-                            return Err(FixtureError::Difference(format!(
-                                "{rule} {key:?} {order:?} sizes {left}/{right} solid {before}/{after}: expected {expected:?}, got {actual:?}, rerun just conform-tables"
-                            )));
-                        }
-                        count = count.checked_add(1).ok_or("spacing count overflow")?;
-                    }
-                }
-            }
+    let mut measured = 0_usize;
+    for (ordinal, input) in measurements().enumerate() {
+        let Measurement {
+            order,
+            left,
+            right,
+            before,
+            after,
+        } = input;
+        let omit = before || (order == ReductionTable::Table4 && (key.before, key.after) == (7, 5));
+        let expected = [
+            component(terms, false, if omit { 0 } else { left })?,
+            component(terms, true, if after { 0 } else { right })?,
+        ];
+        let actual = measure(input.boundary(key)?);
+        if actual != expected {
+            return Err(FixtureError::Difference(format!(
+                "{rule} {key:?} #{ordinal} {input:?}: expected {expected:?}, got {actual:?}, rerun just conform-tables"
+            )));
         }
+        measured = ordinal.checked_add(1).ok_or("spacing count overflow")?;
     }
-    if count != 3468 {
+    if measured != 3_468 {
         return Err("missing spacing measurement".into());
     }
     Ok(())
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Measurement {
+    order: ReductionTable,
+    left: i32,
+    right: i32,
+    before: bool,
+    after: bool,
+}
+
+impl Measurement {
+    fn boundary(self, key: Key) -> Result<TableOneBoundary, FixtureError> {
+        Ok(TableOneBoundary {
+            order: self.order,
+            classes: ClassPair::new(key.before, key.after),
+            before_size: crate::Size::square(self.left)?,
+            after_size: crate::Size::square(self.right)?,
+            solid: SolidSides {
+                before: self.before,
+                after: self.after,
+            },
+        })
+    }
+}
+
+fn measurements() -> impl Iterator<Item = Measurement> {
+    use ReductionTable::{Table3, Table4, Table5};
+    SIZES.into_iter().flat_map(|left| {
+        SIZES.into_iter().flat_map(move |right| {
+            [Table3, Table4, Table5].into_iter().flat_map(move |order| {
+                [(false, false), (false, true), (true, false), (true, true)]
+                    .into_iter()
+                    .map(move |(before, after)| Measurement {
+                        order,
+                        left,
+                        right,
+                        before,
+                        after,
+                    })
+            })
+        })
+    })
 }
 
 const SIZES: [i32; 17] = [
@@ -152,21 +182,13 @@ const SIZES: [i32; 17] = [
     i32::MAX,
 ];
 
-fn component(
-    terms: &[(bool, i32)],
-    side: bool,
-    size: i32,
-    suppressed: bool,
-) -> Result<i32, FixtureError> {
-    if suppressed {
-        return Ok(0);
-    }
-    let Some((_, units)) = terms.iter().find(|(trailing, _)| *trailing == side) else {
+fn component(terms: &[(bool, i32)], following: bool, size: i32) -> Result<i32, FixtureError> {
+    let Some((_, units)) = terms.iter().find(|(trailing, _)| *trailing == following) else {
         return Ok(0);
     };
     let divisor = match units {
-        360 => 2,
-        180 => 4,
+        360_i32 => 2_u32,
+        180_i32 => 4_u32,
         _ => return Err("unknown fraction".into()),
     };
     let em = u32::try_from(size).map_err(|error| FixtureError::Difference(format!("{error}")))?;
