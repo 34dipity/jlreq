@@ -410,10 +410,11 @@ conform-exhaustive rule="":
 conform-styles:
     cargo nextest run --release -p jlreq-core --lib -- --ignored --exact style::tests::product::every_style_has_the_required_outcome
 
-# Check both transcriptions of all six tables and compose every final dot pair.
+# Check both transcriptions and compose the punctuation and word space products.
 conform-tables:
     cargo nextest run -p jlreq-core --lib -- --ignored --exact spec::tests::tables::every_lookup_matches_both_transcriptions
     cargo nextest run --release --no-tests=fail -p jlreq-core --test line_end_reduction -- --ignored --exact all_final_dot_pairs
+    cargo nextest run --release --no-tests=fail -p jlreq-core --test word_space_adjustment -- --ignored --exact all_two_space_lines
 
 # Compare each document fixture across all six pairs of built engines.
 conform-documents:
