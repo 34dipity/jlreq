@@ -145,7 +145,7 @@ protocolChecks = do
   check "Proportional shaping accepts a stream of multiple keys." (all (\n -> clusterKeyAdmitted Proportional n False) [1..4])
   putStrLn "Protocol checks passed."
 
--- Continuous composition runs for body text in a flow and for notes on a page.
+-- | Continuous composition runs for body text in a flow and for notes on a page.
 pageAdmissionChecks :: IO ()
 pageAdmissionChecks = do
   let block = "{\"id\":\"p\",\"kind\":\"paragraph\",\"text\":{\"source\":\"日\",\"size\":{\"inline\":8,\"block\":8},\"frame\":\"full-em\",\"clusters\":[{\"range\":[0,3],\"advance\":8}]}}"

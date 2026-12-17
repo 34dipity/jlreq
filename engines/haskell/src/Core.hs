@@ -2,7 +2,7 @@
 --
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 {-# LANGUAGE OverloadedStrings #-}
-module Core (layout, layoutValidated, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, bodyDepth, lineCost, slice, pairedEdges) where
+module Core (layout, layoutValidated, paragraphRefusal, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, bodyDepth, lineCost, slice, pairedEdges) where
 
 import Data.List (find, minimumBy, sortOn)
 import qualified Data.Map.Strict as Map
@@ -41,11 +41,22 @@ layout req
   where
     splitPair = any (or . pairedEdges) (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation _ -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])
 
+paragraphRefusal :: Request -> [Atom] -> Maybe (String,Range)
+paragraphRefusal req atoms
+  | refused:_ <- refusals = Just ("input.break-inside-construct",Range refused refused)
+  | length (requestConstructs req) > 4096 = Just ("compose.construct-limit",Range 0 end)
+  | length (requestTabStops req) > 4096 = Just ("compose.tab-stop-limit",Range 0 end)
+  | otherwise = Nothing
+  where
+    end = sourceEnd req
+    refusals = sortOn id [o | Break o _ <- requestBreaks req, o > 0, k <- requestConstructs req, inside o (constructRange k), refuses k o]
+    refuses :: Construct -> Int -> Bool
+    refuses Furiwake {} _ = False
+    refuses k o = not (canSplitConstruct atoms k o)
+
 layoutValidated :: Request -> Either EngineError Response
 layoutValidated req
-  | refused:_ <- refusals = Right (Refusal "input.break-inside-construct" (Range refused refused))
-  | length (requestConstructs req) > 4096 = Right (Refusal "compose.construct-limit" (Range 0 end))
-  | length (requestTabStops req) > 4096 = Right (Refusal "compose.tab-stop-limit" (Range 0 end))
+  | Just (code,range) <- paragraphRefusal req atoms = Right (Refusal code range)
   | null atoms = Right (Layout [] [])
   | otherwise = do
       first <- search False
@@ -62,10 +73,6 @@ layoutValidated req
   where
     atoms = normalize req
     end = sourceEnd req
-    refusals = sortOn id [o | Break o _ <- requestBreaks req, o > 0, k <- requestConstructs req, inside o (constructRange k), refuses k o]
-    refuses :: Construct -> Int -> Bool
-    refuses Furiwake {} _ = False
-    refuses k o = not (canSplitConstruct atoms k o)
     candidates = choices req atoms
     search :: Bool -> Either EngineError Kept
     search widow = case Map.lookup end (foldl visit (Map.singleton 0 (Kept 0 0 [])) (drop 1 candidates)) of

@@ -5,7 +5,7 @@ module Main (main) where
 
 import Control.Monad (forM_, unless)
 import Control.Monad.IO.Class (liftIO)
-import Data.List (elemIndex, sort)
+import Data.List (elemIndex, isPrefixOf, sort)
 import Data.Data (Data, cast, gmapQ)
 import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.ByteString.Char8 as SourceBytes
@@ -577,10 +577,20 @@ pageLoop (HsValBinds _ (XValBindsLR (NValBinds groups []))) wanted = case
   _ -> Left ("missing page loop " ++ wanted)
 pageLoop _ _ = Left "unexpected page loop bindings"
 
+-- | The caller passes the code and both endpoints from the same optional pair.
+refusalPair :: LPat GhcRn -> Either String (ReadTerm,ReadTerm)
+refusalPair pat = do
+  pair <- constructorField "GHC.Internal.Maybe.Just" pat
+  case unLoc pair of
+    TuplePat _ [code,range] Boxed -> (,) <$> pageVariable code <*> pageVariable range
+    _ -> Left "expected a refusal code and range"
+
 -- | A heading error must cover the complete source and precede the next body block.
 pageHeading :: Name -> Name -> Name -> (ReadTerm,ReadTerm,ReadTerm,ReadTerm) -> [EnvelopeArm] -> Either String ()
-pageHeading grid refuse recur (key,role,request,rest) [(rejected,bad),(admitted,ok)] = do
-  mapM_ layout [rejected,admitted]
+pageHeading grid refuse recur (key,role,request,rest) [(reason,stop),(rejected,bad),(admitted,ok)] = do
+  (code,range) <- refusalPair reason
+  unguarded stop >>= \answer -> expectRead "page paragraph refusal" answer (Bound refuse [key,code,range])
+  mapM_ permitted [rejected,admitted]
   let title = protocolTerm "asTitle" [role]
       end = Primitive "Spacing.sourceEnd" [request]
       outside = pageNot (protocolTerm "fitsColumns" [variable grid,title])
@@ -590,12 +600,9 @@ pageHeading grid refuse recur (key,role,request,rest) [(rejected,bad),(admitted,
   next <- unguarded ok
   expectRead "next body block" next (Bound recur [rest])
   where
-    layout pat = do
-      result <- constructorField "GHC.Internal.Data.Either.Right" pat
-      case unLoc result of
-        ConPat {pat_con=ctor,pat_args=RecCon (HsRecFields _ [] Nothing)}
-          | qualified (unWithUserRdr (unLoc ctor)) == "Model.Layout" -> pure ()
-        _ -> Left "expected a successful paragraph"
+    permitted (L _ ConPat {pat_con=ctor,pat_args=PrefixCon []})
+      | qualified (unWithUserRdr (unLoc ctor)) == "GHC.Internal.Maybe.Nothing" = pure ()
+    permitted _ = Left "expected a paragraph without a refusal"
 pageHeading _ _ _ _ _ = Left "unexpected heading alternatives"
 
 -- | Each row keeps its byte position, the current note's identifier and the original line.
@@ -1369,9 +1376,10 @@ pageAdmission local compose grid blocks notes tables = do
           (headPat,tailPat) <- consPattern more
           case unLoc headPat of
             TuplePat _ [key,role,request] Boxed -> do
-              args@(blockId,_,input,_) <- (,,,) <$> pageVariable key <*> pageVariable role <*>
+              args@(_,_,input,_) <- (,,,) <$> pageVariable key <*> pageVariable role <*>
                 pageVariable request <*> pageVariable tailPat
-              unguarded step >>= pageComposition compose refuse blockId input >>=
+              let atoms = Primitive "Normalize.normalize" [input]
+              unguarded step >>= envelopeCase (lineTerm "paragraphRefusal" [input,atoms]) >>=
                 pageHeading grid refuse validate args
               pure validate
             _ -> Left "expected a paragraph with its own heading and identifier"
@@ -2871,6 +2879,8 @@ searchChecks group = do
   stop <- namedOuter group entry "end"
   case args of
     [request] -> do
+      bindingBody group atoms >>= \value ->
+        expectRead "refusal atoms" value (Primitive "Normalize.normalize" [variable request])
       bindingBody group records >>= \value ->
         expectRead "visited candidates" value (lineTerm "choices" [variable request,variable atoms])
       bindingBody group stop >>= \value ->
@@ -3006,19 +3016,13 @@ searchCalls group search request atoms = do
   draw <- namedOuter group key "renderLines"
   case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == key] of
     [[L _ Match {m_grhss=GRHSs {grhssGRHSs=branches}}]]
-      | [_,L _ (GRHS _ [L _ (BodyStmt _ tooManyConstructs _ _)] constructError),
-          L _ (GRHS _ [L _ (BodyStmt _ tooManyStops _ _)] stopError),
+      | [L _ (GRHS _ [L _ (BindStmt _ reason test)] refusal),
           L _ (GRHS _ [L _ (BodyStmt _ empty _ _)] blank),
           L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] action)] <- NonEmpty.toList branches
       , refers "GHC.Internal.Base.otherwise" fallback -> do
-          end <- namedOuter group key "end"
-          let limitTest field = comparisonTerm ">" [pageLength (modelTerm field [request]),Decimal "4096"]
-              whole = modelTerm "Range" [Decimal "0",variable end]
-              refuse code = Primitive "GHC.Internal.Data.Either.Right" [modelTerm "Refusal" [Message code,whole]]
-          expectRead "construct count" tooManyConstructs (limitTest "requestConstructs")
-          expectRead "construct limit" constructError (refuse "compose.construct-limit")
-          expectRead "tab stop count" tooManyStops (limitTest "requestTabStops")
-          expectRead "tab stop limit" stopError (refuse "compose.tab-stop-limit")
+          expectRead "line admission" test (lineTerm "paragraphRefusal" [request,atoms])
+          (code,range) <- refusalPair reason
+          expectRead "line refusal" refusal (Primitive "GHC.Internal.Data.Either.Right" [modelTerm "Refusal" [code,range]])
           expectRead "empty layout test" empty (pageNull atoms)
           expectRead "empty layout" blank (Primitive "GHC.Internal.Data.Either.Right"
             [modelTerm "Layout" [emptyListTerm,emptyListTerm]])
@@ -3105,24 +3109,35 @@ searchCeiling costModule = do
 -- | Read the first guard and the exact comprehension that supplies its ordered offsets.
 refusalChecks :: HsGroup GhcRn -> Either String ()
 refusalChecks group = do
-  let entry = "Core.layoutValidated"
+  let entry = "Core.paragraphRefusal"
   names <- functionArguments group entry
   offsets <- namedOuter group entry "refusals"
-  atoms <- namedOuter group entry "atoms"
+  end <- namedOuter group entry "end"
   blocks <- namedOuter group entry "refuses"
   case (names,[unLoc ms | (name,MG _ ms) <- functions group,qualified name == entry]) of
-    ([request],[[L _ Match {m_grhss=GRHSs {grhssGRHSs=branches}}]])
-      | L _ (GRHS _ [L _ (BindStmt _ pat source)] response) <- NonEmpty.head branches -> do
+    ([request,atoms],[[L _ Match {m_grhss=GRHSs {grhssGRHSs=branches}}]])
+      | [L _ (GRHS _ [L _ (BindStmt _ pat source)] response),
+          L _ (GRHS _ [L _ (BodyStmt _ tooManyConstructs _ _)] constructError),
+          L _ (GRHS _ [L _ (BodyStmt _ tooManyStops _ _)] stopError),
+          L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] success)] <- NonEmpty.toList branches
+      , refers "GHC.Internal.Base.otherwise" fallback -> do
           (headPat,tailPat) <- consPattern pat
           case unLoc tailPat of
             WildPat {} -> pure ()
             _ -> Left "a single refused break must suffice"
           point <- pageVariable headPat
           expectRead "refusal guard" source (variable offsets)
-          let refusal = modelTerm "Refusal" [Message "input.break-inside-construct",modelTerm "Range" [point,point]]
-          expectRead "refused range" response (Primitive "GHC.Internal.Data.Either.Right" [refusal])
-          inputAtoms <- bindingBody group atoms
-          expectRead "refusal atoms" inputAtoms (Primitive "Normalize.normalize" [variable request])
+          let refusal code range = Primitive "GHC.Internal.Maybe.Just" [ReadPair (Message code) range]
+              limitTest field = comparisonTerm ">" [pageLength (modelTerm field [variable request]),Decimal "4096"]
+              whole = modelTerm "Range" [Decimal "0",variable end]
+          expectRead "refused range" response (refusal "input.break-inside-construct" (modelTerm "Range" [point,point]))
+          bindingBody group end >>= \value ->
+            expectRead "refusal endpoint" value (Primitive "Spacing.sourceEnd" [variable request])
+          expectRead "construct count" tooManyConstructs (limitTest "requestConstructs")
+          expectRead "construct limit" constructError (refusal "compose.construct-limit" whole)
+          expectRead "tab stop count" tooManyStops (limitTest "requestTabStops")
+          expectRead "tab stop limit" stopError (refusal "compose.tab-stop-limit" whole)
+          expectRead "accepted paragraph" success (Primitive "GHC.Internal.Maybe.Nothing" [])
           refusalCases group blocks atoms
           bindingBody group offsets >>= refusalOffsets request blocks
     _ -> Left "missing first break refusal"
@@ -3130,7 +3145,7 @@ refusalChecks group = do
 -- | A furiwake split controls sublines and never produces an indivisibility refusal.
 refusalCases :: HsGroup GhcRn -> Name -> Name -> Either String ()
 refusalCases group blocks atoms = do
-  bindings <- outerBindings group "Core.layoutValidated"
+  bindings <- outerBindings group "Core.paragraphRefusal"
   case [unLoc ms | FunBind {fun_id=name,fun_matches=MG _ ms} <- bindings,unLoc name == blocks] of
     [[L _ Match {m_pats=first,m_grhss=no},L _ Match {m_pats=second,m_grhss=other}]]
       | [tag,L _ WildPat {}] <- unLoc first,[item,at] <- unLoc second -> do
@@ -6305,17 +6320,30 @@ extractClassification modelGroup summaries = do
 pairContext :: SourceBytes.ByteString -> Either String SourceBytes.ByteString
 pairContext archived = do
   let original = lines (SourceBytes.unpack archived)
+      tests = take 4 (dropWhile (not . isPrefixOf "    refusals = ") original)
+      admission =
+        [ "paragraphRefusal :: Request -> [Atom] -> Maybe (String,Range)"
+        , "paragraphRefusal req atoms"
+        , "  | refused:_ <- refusals = Just (\"input.break-inside-construct\",Range refused refused)"
+        , "  | length (requestConstructs req) > 4096 = Just (\"compose.construct-limit\",Range 0 end)"
+        , "  | length (requestTabStops req) > 4096 = Just (\"compose.tab-stop-limit\",Range 0 end)"
+        , "  | otherwise = Nothing"
+        , "  where"
+        , "    end = sourceEnd req"
+        ] ++ tests ++ ["","layoutValidated :: Request -> Either EngineError Response","layoutValidated req"]
       edits =
-        [ ("module Core (layout, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, bodyDepth, lineCost, slice) where",["module Core (layout, layoutValidated, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, bodyDepth, lineCost, slice, pairedEdges) where"])
-        , ("  | splitPair = Left (EngineError \"a shaped boundary splits an Appendix A pair\")",["  | splitPair = Left (EngineError \"a shaped boundary splits an Appendix A pair\")","  | otherwise = layoutValidated req","  where","    splitPair = any (or . pairedEdges) (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation _ -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])","","layoutValidated :: Request -> Either EngineError Response","layoutValidated req"])
+        [ ("module Core (layout, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, bodyDepth, lineCost, slice) where",["module Core (layout, layoutValidated, paragraphRefusal, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, bodyDepth, lineCost, slice, pairedEdges) where"])
+        , ("  | splitPair = Left (EngineError \"a shaped boundary splits an Appendix A pair\")",["  | splitPair = Left (EngineError \"a shaped boundary splits an Appendix A pair\")","  | otherwise = layoutValidated req","  where","    splitPair = any (or . pairedEdges) (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation _ -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])",""] ++ admission)
         , ("    splitPair = any shapedPairSplit (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation _ -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])",[])
-        , ("  | refused:_ <- refusals = Right (Refusal (Range refused refused))",["  | refused:_ <- refusals = Right (Refusal \"input.break-inside-construct\" (Range refused refused))","  | length (requestConstructs req) > 4096 = Right (Refusal \"compose.construct-limit\" (Range 0 end))","  | length (requestTabStops req) > 4096 = Right (Refusal \"compose.tab-stop-limit\" (Range 0 end))"])
+        , ("  | refused:_ <- refusals = Right (Refusal (Range refused refused))",["  | Just (code,range) <- paragraphRefusal req atoms = Right (Refusal code range)"])
         , ("shapedPairSplit :: ShapedText -> Bool",["pairedEdges :: ShapedText -> [Bool]"])
         , ("shapedPairSplit shape = any splits (zip texts (drop 1 texts))",["pairedEdges shape = map splits (zip texts (drop 1 texts))"])
         ]
       uniqueLine (line,_) = length (filter (== line) original) == 1
-      adjust line = maybe [line] id (lookup line edits)
-  unless (all uniqueLine edits) (Left "archived pair declarations differ")
+      adjust line
+        | line `elem` tests = []
+        | otherwise = maybe [line] id (lookup line edits)
+  unless (length tests == 4 && all uniqueLine edits) (Left "archived pair declarations differ")
   pure (SourceBytes.pack (unlines (concatMap adjust original)))
 
 costSharing :: ModSummary -> Ghc ()

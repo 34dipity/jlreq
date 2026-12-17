@@ -1567,12 +1567,11 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
                   (Just _,PageCut _ _ col _ _ _ _ _ _:_) -> (col `div` pageColumns grid+1)*pageColumns grid
                   _ -> protected
             in headingRows ++ balance limit rest
-      validate ((key,title,req):rest) = case compose req of
-        Left (EngineError message) -> Left (Text.unpack message)
-        Right (Refusal code r) -> refused key code r
-        Right Layout {} | isJust (asTitle title) && (Spacing.sourceEnd req == 0 || not (fitsColumns grid (asTitle title))) ->
+      validate ((key,title,req):rest) = case Core.paragraphRefusal req (normalize req) of
+        Just (code,r) -> refused key code r
+        Nothing | isJust (asTitle title) && (Spacing.sourceEnd req == 0 || not (fitsColumns grid (asTitle title))) ->
           refused key "layout.heading-does-not-fit" (Range 0 (Spacing.sourceEnd req))
-        Right Layout {} -> validate rest
+        Nothing -> validate rest
       validate [] = register [] [] footnotes
       register blocks reports (note:rest) =
         let key = noteKey note
