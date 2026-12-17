@@ -186,7 +186,13 @@ lineCost req atoms geometry end kind widow = (overrun,costBound (badness+discret
     discretionary = if kind == Discretionary && not final then 5184000 else 0
     allAtoms = normalize req
     warichu = sum [51840000*abs (toInteger (length (filter ((<=end) . rangeEnd . atomRange) members))-toInteger (length (filter ((>=end) . rangeStart . atomRange) members))) | Warichu r <- requestConstructs req, inside end r, let members = filter (contains r . atomRange) allAtoms]
-    formula = sum [case find ((==end) . rangeStart . atomRange) allAtoms >>= mathClass . atomText of Just 17 -> 0; Just 18 -> 5184000000; _ -> 10368000000 | Formula r <- requestConstructs req, r == Range 0 (sourceEnd req), inside end r]
+    formula = let whole = Range 0 (sourceEnd req) in
+      if inside end whole && Formula whole `elem` requestConstructs req
+      then case find ((==end) . rangeStart . atomRange) allAtoms >>= mathClass . atomText of
+        Just 17 -> 0
+        Just 18 -> 5184000000
+        _ -> 10368000000
+      else 0
     widowCharge = if widow && final then maybe 0 (\n -> 51840000000*toInteger (max 0 (n-length atoms))) (requestWidowMinimum req) else 0
 
 measure :: Request -> [Atom] -> [Atom] -> Int -> Int -> Bool -> Measured

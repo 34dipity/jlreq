@@ -84,7 +84,8 @@ It is not a byte equality claim about coercion proofs or a verification of GHC.
 Two kernel theorems establish pointwise equality of the defined pure old let and supplied-producer forms and lift it through an arbitrary unchanged context by function extensionality and congruence.
 Their source connection requires every preceding native check; a generic theorem without the complete body and caller comparison is insufficient.
 The gate admits a renamed cache parameter and rejects changed request ownership, an eager force, selected-list substitutions, a changed penalty, discarded cost, changed tie selection, and a modified unchanged helper.
-The gate restores the source after each of 87 native checks and 21 mutations that must fail a proof.
+The gate rejects changes to the display formula range, presence check, and penalty classes.
+The gate restores the source after each of 92 native checks and 21 mutations that must fail a proof.
 These refactoring obligations do not establish the correctness of the owned cost algorithms, complete layout semantics, termination, exception behavior, or a performance bound.
 The source digest includes production modules, embedded specification inputs, compiler entrypoints, the frontend, the theorem template, the inventory, the audit, and the Rust gate.
 Source changes during a run fail the gate.
