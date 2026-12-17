@@ -5674,10 +5674,7 @@ mod tests {
                         "(\"strict\", KinsokuLevel::Strict)",
                         "(\"strict\", KinsokuLevel::VeryStrict)",
                     ),
-                    (
-                        "Ok(Style::builder())",
-                        "Ok(Style::book_2020().to_builder())",
-                    ),
+                    ("Style::builder()", "Style::book_2020().to_builder()"),
                 ],
             ),
             (
@@ -5749,7 +5746,7 @@ mod tests {
                 "crates/jlreq-conformance/src/sample_engine/protocol.rs",
                 &[
                     (
-                        "cluster.with_frame(parse_frame(cluster_frame)?)",
+                        "cluster.with_frame(parse_frame(string(entry, \"frame\")?)?)",
                         "cluster.with_frame(frame)",
                     ),
                     (

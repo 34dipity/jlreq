@@ -166,14 +166,14 @@ pub(crate) fn parse_request(value: &Value) -> Result<(Paragraph, Style), Unanswe
         }
         builder = builder.tab_stops(stops);
     }
-    if let Some(indent) = request.get("first_line_indent").and_then(Value::as_i64) {
-        builder = builder.first_line_indent(InlineExtent::from_units(to_i32(
-            indent,
+    if request.contains_key("first_line_indent") {
+        builder = builder.first_line_indent(InlineExtent::from_units(integer(
+            request,
             "first_line_indent",
         )?));
     }
-    if let Some(alignment) = request.get("alignment").and_then(Value::as_str) {
-        builder = builder.alignment(match alignment {
+    if request.contains_key("alignment") {
+        builder = builder.alignment(match string(request, "alignment")? {
             "start" => Alignment::Start,
             "center" => Alignment::Center,
             "end" => Alignment::End,
@@ -181,17 +181,12 @@ pub(crate) fn parse_request(value: &Value) -> Result<(Paragraph, Style), Unanswe
             other => return Err(format!("unknown alignment {other:?}").into()),
         });
     }
-    if let Some(minimum) = request
-        .get("widow_minimum_clusters")
-        .and_then(Value::as_u64)
-    {
-        builder = builder
-            .widow(Widow::MinimumClusters(u16::try_from(minimum).map_err(
-                |error| format!("widow minimum is too large: {error}"),
-            )?));
+    if request.contains_key("widow_minimum_clusters") {
+        let count = u16_integer(request, "widow_minimum_clusters")?;
+        builder = builder.widow(Widow::MinimumClusters(count));
     }
-    if let Some(mode) = request.get("writing_mode").and_then(Value::as_str) {
-        builder = builder.writing_mode(parse_writing_mode(mode)?);
+    if request.contains_key("writing_mode") {
+        builder = builder.writing_mode(parse_writing_mode(string(request, "writing_mode")?)?);
     }
     let style = request
         .get("style")
@@ -226,11 +221,11 @@ fn parse_shaped_text(value: &Value) -> Result<ShapedText, RequestError> {
         if let Some(cluster_size) = entry.get("size") {
             cluster = cluster.with_size(parse_size(cluster_size)?);
         }
-        if let Some(cluster_frame) = entry.get("frame").and_then(Value::as_str) {
-            cluster = cluster.with_frame(parse_frame(cluster_frame)?);
+        if entry.contains_key("frame") {
+            cluster = cluster.with_frame(parse_frame(string(entry, "frame")?)?);
         }
-        if let Some(role) = entry.get("role").and_then(Value::as_str) {
-            cluster = cluster.with_role(match role {
+        if entry.contains_key("role") {
+            cluster = cluster.with_role(match string(entry, "role")? {
                 "text" => ClusterRole::Text,
                 "decimal-point" => ClusterRole::DecimalPoint,
                 "digit-group-separator" => ClusterRole::DigitGroupSeparator,
@@ -358,13 +353,11 @@ pub(crate) fn parse_style(value: &Value) -> Result<Style, RequestError> {
         return profile_style(profile);
     }
     let settings = object(value, "style")?;
-    let mut builder = settings
-        .get("profile")
-        .and_then(Value::as_str)
-        .map_or_else(
-            || Ok(Style::builder()),
-            |profile| Ok::<_, RequestError>(profile_style(profile)?.to_builder()),
-        )?;
+    let mut builder = if settings.contains_key("profile") {
+        profile_style(string(settings, "profile")?)?.to_builder()
+    } else {
+        Style::builder()
+    };
 
     for (name, setting_value) in settings {
         if name == "profile" {
