@@ -242,6 +242,29 @@ fn the_fuzz_workspace_is_held_to_the_root_lint_table() -> Result<(), Box<dyn Err
     Ok(())
 }
 
+/// Clippy checks the included protocol modules against the Rust version that builds them.
+#[test]
+fn the_protocol_harness_preserves_the_conformance_crates_msrv() -> Result<(), Box<dyn Error>> {
+    let package = lint_table(&read("crates/jlreq-conformance/Cargo.toml")?, &["package"])?;
+    ensure_eq!(
+        package.get("rust-version.workspace").map(String::as_str),
+        Some("true")
+    );
+    let root = lint_table(&read("Cargo.toml")?, &["workspace", "package"])?;
+    let version = root
+        .get("rust-version")
+        .ok_or("missing workspace Rust version")?;
+    let expected = xtask::syntax::parse_file(&format!("#![clippy::msrv = {version}]"))?;
+    let target = xtask::syntax::parse_file(&read("fuzz/fuzz_targets/protocol_parser.rs")?)?;
+    ensure!(
+        target
+            .attrs
+            .contains(expected.attrs.first().ok_or("missing Clippy attribute")?),
+        "protocol_parser must lint the shared validator with Rust {version}"
+    );
+    Ok(())
+}
+
 /// An entry is found however TOML lets it be written, and its value is read as TOML reads it.
 #[test]
 fn an_entry_is_found_under_every_form_of_its_key() -> Result<(), Box<dyn Error>> {
