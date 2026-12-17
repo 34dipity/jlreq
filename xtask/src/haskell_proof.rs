@@ -2812,6 +2812,14 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    #[test]
+    fn page_controls_match_the_current_partition() -> std::io::Result<()> {
+        crate::reader_proof::check_targets(
+            &super::module_path("Protocol"),
+            &recorded_partition_changes(),
+        )
+    }
+
     fn recorded_partition_changes() -> [(&'static str, &'static str); 18] {
         [
             ("null labels || not (null cols)", "null labels || null cols"),
