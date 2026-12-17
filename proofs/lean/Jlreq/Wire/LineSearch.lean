@@ -739,30 +739,34 @@ private theorem line_passes_witness :
     linePasses .haskell widowChoice = linePasses .spec widowChoice ∧ (linePasses .haskell widowChoice).isSome = true :=
   line_passes .haskell widowChoice
 
+/-- Selection preserves a partition shared by the ordinary and replacement paths. -/
+private theorem selected_partition (reader : SavedReader) (problem : BreakProblem)
+    (natural alternate : List Nat)
+    (first : (Partition.lines natural).flatMap Partition.span = List.range problem.stop)
+    (second : (Partition.lines alternate).flatMap Partition.span = List.range problem.stop) :
+    (Partition.lines (selectLines reader problem natural alternate).1).flatMap Partition.span =
+      List.range problem.stop := by
+  unfold selectLines
+  split
+  · exact first
+  · split
+    · exact first
+    · split
+      · exact second
+      · exact first
+
 /-- The chosen lines partition the original offsets even after a retry for a short final line. -/
 theorem line_passes_partition (reader : SavedReader) (problem : BreakProblem) :
     ∃ result, linePasses reader problem = some result ∧
       (Partition.lines result.1).flatMap Partition.span = List.range problem.stop := by
   obtain ⟨natural,_,ordinary⟩ := pass_result problem false
   obtain ⟨alternate,_,bought⟩ := pass_result problem true
-  have a := Search.backtrack_offsets _ problem.stop natural (ordinary reader)
-  have b := Search.backtrack_offsets _ problem.stop alternate (bought reader)
-  have chosen (path : List Nat)
-      (covers : (Partition.lines path).flatMap Partition.span = List.range problem.stop) :
-      (Partition.lines (selectLines reader problem natural path).1).flatMap Partition.span =
-        List.range problem.stop := by
-    unfold selectLines
-    split
-    · exact a
-    · split
-      · exact a
-      · split
-        · exact covers
-        · exact a
+  have first := Search.backtrack_offsets _ problem.stop natural (ordinary reader)
+  have second := Search.backtrack_offsets _ problem.stop alternate (bought reader)
   simp only [linePasses,ordinary,bought,bind,Option.bind,pure]
   split
-  · exact ⟨_,rfl,chosen alternate b⟩
-  · exact ⟨_,rfl,chosen natural a⟩
+  · exact ⟨_,rfl,selected_partition reader problem natural alternate first second⟩
+  · exact ⟨_,rfl,selected_partition reader problem natural natural first first⟩
 
 /-- The path that moves a cluster to the final line covers all nine original bytes. -/
 private theorem line_passes_partition_witness :

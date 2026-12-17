@@ -70,6 +70,13 @@ Each width counts the bytes between consecutive candidates.
 The theorem covers empty input and any finite number of candidates, including candidates that the selected path skips.
 It assumes that the widths describe the source intervals.
 
+The theorem `Jlreq.Search.backtrack_offsets` covers the original indices in order.
+The theorem `Jlreq.Wire.line_passes_partition` proves that the selected lines cover each offset exactly once for every finite input.
+It includes both the ordinary pass and the retry for a short final line.
+Both statements concern the Lean model.
+The source checks bind the search and replacement decisions to Rust.
+They leave decoding, candidate generation, and the mapping from offsets to text as separate obligations.
+
 The theorem `Jlreq.Wire.line_search_minimum` compares each selected final rank with every legal arrangement of an arbitrary paragraph.
 The `Arrangement` relation adds exact charges as each step advances to a later candidate.
 A step may end at any permitted or forced candidate and may cross no forced candidate.
