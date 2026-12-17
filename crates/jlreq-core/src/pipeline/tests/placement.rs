@@ -48,22 +48,15 @@ fn quota_winner(total: i32, weights: [i32; 3], side: Remainder) -> Option<[i32; 
         let upper = lower.checked_add(i32::from(value.checked_rem(sum)? != 0_i32))?;
         Some([lower, upper])
     };
-    let mut winners = Vec::new();
-    for first in choices(a)? {
-        for middle in choices(b)? {
-            for last in choices(c)? {
-                let candidate = [first, middle, last];
-                if candidate.iter().sum::<i32>() == total {
-                    winners.push(candidate);
-                }
-            }
-        }
-    }
-    winners
+    let [first, middle, last] = [choices(a)?, choices(b)?, choices(c)?];
+    first
         .into_iter()
-        .max_by_key(|&[first, middle, last]| match side {
-            Remainder::Leading => [first, middle, last],
-            Remainder::Trailing => [last, middle, first],
+        .flat_map(|head| middle.into_iter().map(move |center| [head, center]))
+        .flat_map(|[head, center]| last.into_iter().map(move |tail| [head, center, tail]))
+        .filter(|candidate| candidate.iter().sum::<i32>() == total)
+        .max_by_key(|&[head, center, tail]| match side {
+            Remainder::Leading => [head, center, tail],
+            Remainder::Trailing => [tail, center, head],
         })
 }
 
