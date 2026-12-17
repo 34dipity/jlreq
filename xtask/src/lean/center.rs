@@ -8,7 +8,10 @@
 //! Unrecognized statements, duplicate bindings and conditional definitions fail closed.
 //! The inverse accepts both extrema and emits a distinct Lean expression for each.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::fmt;
+use std::rc::Rc;
 
 use syn::{ImplItem, Item};
 
@@ -26,7 +29,7 @@ const PLAN: &str = "crates/jlreq-core/src/pipeline/adjustment/expansion_plan.rs"
 const COMPOSITION: &str = "crates/jlreq-core/src/pipeline/composition.rs";
 const CAPACITY: &str = "proofs/lean/Jlreq/CenterCapacity.lean";
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) enum Error {
     Missing(String),
     Unsupported(&'static str),
@@ -136,6 +139,59 @@ fn documentation(attribute: &syn::Attribute) -> bool {
     attribute.path().is_ident("doc")
 }
 
+/// Retain comparisons only within the tree under examination.
+/// Both inputs must match byte for byte before a result can be reused.
+#[derive(Debug, Default)]
+pub(super) struct Projections {
+    rust: Comparisons,
+    links: Comparisons,
+    models: RefCell<BTreeMap<String, Rc<Definitions>>>,
+}
+
+type Outcome = Result<(), Error>;
+
+#[derive(Debug, Default)]
+struct Comparisons(RefCell<BTreeMap<String, BTreeMap<String, Outcome>>>);
+
+impl Comparisons {
+    fn compare(&self, text: &str, expected: &str, run: impl FnOnce() -> Outcome) -> Outcome {
+        if let Some(result) = self
+            .0
+            .borrow()
+            .get(text)
+            .and_then(|known| known.get(expected))
+        {
+            return result.clone();
+        }
+        let result = run();
+        let mut cache = self.0.borrow_mut();
+        if let Some(known) = cache.get_mut(text) {
+            known.insert(expected.to_owned(), result.clone());
+        } else {
+            cache.insert(
+                text.to_owned(),
+                BTreeMap::from([(expected.to_owned(), result.clone())]),
+            );
+        }
+        result
+    }
+}
+
+impl Tree {
+    pub(super) fn primitives(&self, text: &str, grammar: &str) -> Outcome {
+        self.projections
+            .rust
+            .compare(text, grammar, || primitives(text, grammar))
+    }
+
+    pub(super) fn module_link(&self, path: &str, name: &str) -> Outcome {
+        let text = required(self, path)?;
+        self.projections.links.compare(text, name, || {
+            smt::core_module_link(text, name).map_err(|error| Error::Syntax(error.to_string()))
+        })
+    }
+}
+
 pub(super) fn primitives(text: &str, grammar: &str) -> Result<(), Error> {
     let mut items = primitive_items(text)?;
     for expected in primitive_items(grammar)? {
@@ -194,6 +250,8 @@ pub(super) fn definitions(
 /// Read one Lean module once for the projections compared during a single check.
 #[derive(Debug)]
 pub(super) struct Definitions {
+    text: String,
+    rust: Comparisons,
     prefix: String,
     items: Vec<source::Definition>,
     code: String,
@@ -201,20 +259,37 @@ pub(super) struct Definitions {
 
 impl Definitions {
     /// Keep the declarations and the code with comments masked from the same source text.
-    pub(super) fn read(tree: &Tree, path: &str, module: &str) -> Result<Self, Error> {
+    pub(super) fn read(tree: &Tree, path: &str, module: &str) -> Result<Rc<Self>, Error> {
         let text = required(tree, path)?;
+        let prefix = format!("Jlreq.{module}.");
+        let mut models = tree.projections.models.borrow_mut();
+        if let Some(model) = models.get(path)
+            && model.prefix == prefix
+            && model.text == text
+        {
+            return Ok(Rc::clone(model));
+        }
         let reading = source::read(path, Part::Library, text);
         let lexemes =
             comments::lean_lexemes(text).map_err(|error| Error::Syntax(error.to_string()))?;
-        Ok(Self {
-            prefix: format!("Jlreq.{module}."),
+        let model = Rc::new(Self {
+            text: text.to_owned(),
+            rust: Comparisons::default(),
+            prefix,
             items: reading
                 .definitions
                 .into_iter()
                 .chain(reading.types)
                 .collect(),
             code: source::masked(text, &[&lexemes.documentation, &lexemes.comments]),
-        })
+        });
+        models.insert(path.to_owned(), Rc::clone(&model));
+        Ok(model)
+    }
+
+    pub(super) fn primitives(&self, text: &str, grammar: &str) -> Outcome {
+        self.rust
+            .compare(text, grammar, || primitives(text, grammar))
     }
 
     /// Require exactly one public declaration for each projected term or type.

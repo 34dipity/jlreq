@@ -7,9 +7,8 @@
 //! All ranks here are reachable candidates with nonnegative widths on a regular line.
 //! The minimum applies to the predecessors offered at one endpoint.
 
-use super::center::{Error, definitions, primitives, required};
+use super::center::{Error, definitions, required};
 use super::{Entry, Tree};
-use crate::smt;
 
 const ROOT: &str = "crates/jlreq-core/src/lib.rs";
 const MODEL: &str = "proofs/lean/Jlreq/Search.lean";
@@ -55,20 +54,22 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         }
     }
     for module in ["search", "cost", "composition"] {
-        smt::core_module_link(required(tree, PIPELINE)?, module)
-            .map_err(|error| Error::Syntax(error.to_string()))?;
+        tree.module_link(PIPELINE, module)?;
     }
-    primitives(required(tree, TRACE)?, ORDER)?;
-    primitives(required(tree, COST)?, OVERRUN)?;
-    primitives(
+    tree.primitives(required(tree, TRACE)?, ORDER)?;
+    tree.primitives(required(tree, COST)?, OVERRUN)?;
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/arith.rs")?,
         DIFFERENCE,
     )?;
-    primitives(required(tree, COMPOSER)?, WIDOW)?;
+    tree.primitives(required(tree, COMPOSER)?, WIDOW)?;
     check_page_search(tree)?;
     let search = required(tree, SEARCH)?;
     for comparison in ["<", ">"] {
-        if primitives(search, &CANDIDATES.replace("COMPARE", comparison)).is_ok() {
+        if tree
+            .primitives(search, &CANDIDATES.replace("COMPARE", comparison))
+            .is_ok()
+        {
             let projection = TERMS.replace("COMPARE", comparison);
             return definitions(tree, MODEL, "Search", &projection);
         }
@@ -79,34 +80,34 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
 /// Check both passes of the paragraph search, including the stored predecessor and both cost components.
 pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
     let composer = required(tree, COMPOSER)?;
-    primitives(composer, LINE_SEARCH)?;
-    primitives(composer, SEARCH_CHARGES)?;
-    primitives(composer, WIDTH_PREFIX)?;
-    primitives(required(tree, SEARCH)?, WIDTH_FLOOR)?;
-    primitives(
+    tree.primitives(composer, LINE_SEARCH)?;
+    tree.primitives(composer, SEARCH_CHARGES)?;
+    tree.primitives(composer, WIDTH_PREFIX)?;
+    tree.primitives(required(tree, SEARCH)?, WIDTH_FLOOR)?;
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/pipeline/adjustment.rs")?,
         OWN_ADVANCE,
     )?;
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/arith.rs")?,
         WIDTH_SUMS,
     )?;
-    primitives(composer, WIDOW)?;
-    primitives(required(tree, TRACE)?, ORDER)?;
-    primitives(required(tree, COST)?, OVERRUN)?;
-    primitives(required(tree, COST)?, PREFIX_COST)?;
-    primitives(required(tree, COST)?, LINE_PRICES)?;
-    primitives(
+    tree.primitives(composer, WIDOW)?;
+    tree.primitives(required(tree, TRACE)?, ORDER)?;
+    tree.primitives(required(tree, COST)?, OVERRUN)?;
+    tree.primitives(required(tree, COST)?, PREFIX_COST)?;
+    tree.primitives(required(tree, COST)?, LINE_PRICES)?;
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/arith.rs")?,
         PRODUCT_COST,
     )?;
-    primitives(composer, EDGE_CHARGES)?;
-    primitives(
+    tree.primitives(composer, EDGE_CHARGES)?;
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/pipeline/special.rs")?,
         DISPLAY_PENALTY,
     )?;
-    primitives(required(tree, "crates/jlreq-core/src/arith.rs")?, ADD_COST)?;
-    primitives(required(tree, SEARCH)?, &CANDIDATES.replace("COMPARE", "<"))
+    tree.primitives(required(tree, "crates/jlreq-core/src/arith.rs")?, ADD_COST)?;
+    tree.primitives(required(tree, SEARCH)?, &CANDIDATES.replace("COMPARE", "<"))
 }
 
 const OWN_ADVANCE: &str = r#"
@@ -1017,9 +1018,8 @@ impl Composer {
 
 /// Check the entry point, page plan validation and the search for reachable continuations.
 pub(super) fn check_page_search(tree: &Tree) -> Result<(), Error> {
-    smt::core_module_link(required(tree, COMPOSER)?, "pagination")
-        .map_err(|error| Error::Syntax(error.to_string()))?;
-    primitives(required(tree, PAGINATION)?, GRAPH)?;
+    tree.module_link(COMPOSER, "pagination")?;
+    tree.primitives(required(tree, PAGINATION)?, GRAPH)?;
     page_terms(tree)
 }
 
@@ -1049,7 +1049,10 @@ fn page_terms(tree: &Tree) -> Result<(), Error> {
                     "b < a",
                 ),
             ] {
-                if primitives(rust, &pattern.replace("PICTURE_ORDER", order)).is_ok() {
+                if tree
+                    .primitives(rust, &pattern.replace("PICTURE_ORDER", order))
+                    .is_ok()
+                {
                     let projected = PAGE_TERMS
                         .replace("OVERRUN_KEY", overrun)
                         .replace("SOURCE_TEST", relation)

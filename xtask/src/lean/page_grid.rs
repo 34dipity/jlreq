@@ -8,8 +8,7 @@
 //! The constructors must apply the operation to the line, column and block axes in order.
 
 use super::Tree;
-use super::center::{Error, definitions, primitives, required};
-use crate::smt;
+use super::center::{Error, definitions, required};
 
 const ROOT: &str = "crates/jlreq-core/src/lib.rs";
 const AXIS: &str = "crates/jlreq-core/src/axis.rs";
@@ -63,8 +62,7 @@ fn page_modules(tree: &Tree) -> Result<(), Error> {
         ("crates/jlreq/src/replay.rs", "parallel"),
         (GRID, "spanning"),
     ] {
-        smt::core_module_link(required(tree, file)?, module)
-            .map_err(|error| Error::Syntax(error.to_string()))?;
+        tree.module_link(file, module)?;
     }
     Ok(())
 }
@@ -77,25 +75,25 @@ pub(super) fn check_pagination(tree: &Tree) -> Result<(), Error> {
 }
 
 fn reservations(tree: &Tree) -> Result<(), Error> {
-    primitives(required(tree, GRID)?, GEOMETRY)?;
-    primitives(required(tree, CURSOR)?, HEADING)?;
-    primitives(required(tree, PLAN)?, HEADING_PLAN)?;
-    primitives(
+    tree.primitives(required(tree, GRID)?, GEOMETRY)?;
+    tree.primitives(required(tree, CURSOR)?, HEADING)?;
+    tree.primitives(required(tree, PLAN)?, HEADING_PLAN)?;
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/region/page_plan/endnote.rs")?,
         ENDNOTE,
     )?;
-    primitives(required(tree, TABLE)?, TABLE_FLOW)?;
-    primitives(required(tree, RESERVATIONS)?, RESERVE_NOTES)?;
-    primitives(
+    tree.primitives(required(tree, TABLE)?, TABLE_FLOW)?;
+    tree.primitives(required(tree, RESERVATIONS)?, RESERVE_NOTES)?;
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/region/page_plan/tables.rs")?,
         TABLE_PLAN,
     )?;
-    primitives(required(tree, "crates/jlreq-core/src/model.rs")?, NOTE_SIZE)?;
-    primitives(required(tree, FOOTNOTES)?, NOTES)?;
-    primitives(required(tree, AXIS)?, PAGE_UNITS)?;
-    primitives(required(tree, DOCUMENT)?, PAGE_RESPONSE)?;
-    primitives(required(tree, DOCUMENT)?, NOTE_ROWS)?;
-    primitives(required(tree, FIGURE)?, ILLUSTRATION)
+    tree.primitives(required(tree, "crates/jlreq-core/src/model.rs")?, NOTE_SIZE)?;
+    tree.primitives(required(tree, FOOTNOTES)?, NOTES)?;
+    tree.primitives(required(tree, AXIS)?, PAGE_UNITS)?;
+    tree.primitives(required(tree, DOCUMENT)?, PAGE_RESPONSE)?;
+    tree.primitives(required(tree, DOCUMENT)?, NOTE_ROWS)?;
+    tree.primitives(required(tree, FIGURE)?, ILLUSTRATION)
 }
 
 pub(super) fn check(tree: &Tree) -> Result<(), Error> {
@@ -104,34 +102,37 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     }
     page_modules(tree)?;
     reservations(tree)?;
-    primitives(required(tree, DOCUMENT)?, TABLE_ROW)?;
-    primitives(required(tree, PLAN)?, LINE_PLAN)?;
-    primitives(required(tree, PLAN)?, BREAK_COST)?;
-    primitives(required(tree, PLAN)?, CLOSING)?;
-    primitives(required(tree, PLAN)?, BLANK_LINES)?;
-    primitives(required(tree, ELEMENTS)?, COLUMN)?;
-    primitives(required(tree, WRAPPING)?, WRAP_SLOTS)?;
-    primitives(
+    tree.primitives(required(tree, DOCUMENT)?, TABLE_ROW)?;
+    tree.primitives(required(tree, PLAN)?, LINE_PLAN)?;
+    tree.primitives(required(tree, PLAN)?, BREAK_COST)?;
+    tree.primitives(required(tree, PLAN)?, CLOSING)?;
+    tree.primitives(required(tree, PLAN)?, BLANK_LINES)?;
+    tree.primitives(required(tree, ELEMENTS)?, COLUMN)?;
+    tree.primitives(required(tree, WRAPPING)?, WRAP_SLOTS)?;
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/region/page_plan/relative.rs")?,
         RELATIVE,
     )?;
-    primitives(required(tree, PLAN)?, NEXT_SLOT)?;
+    tree.primitives(required(tree, PLAN)?, NEXT_SLOT)?;
     let geometry = required(tree, DRAWING)?;
-    let edge = if primitives(geometry, &TRANSLATION.replace("EDGE", "checked_add")).is_ok() {
+    let edge = if tree
+        .primitives(geometry, &TRANSLATION.replace("EDGE", "checked_add"))
+        .is_ok()
+    {
         "+"
     } else {
-        primitives(geometry, &TRANSLATION.replace("EDGE", "checked_sub"))?;
+        tree.primitives(geometry, &TRANSLATION.replace("EDGE", "checked_sub"))?;
         "-"
     };
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq/src/engine/layout/footnotes.rs")?,
         ROW_ORDER,
     )?;
-    primitives(required(tree, "crates/jlreq/src/pages.rs")?, FRAGMENTS)?;
-    primitives(required(tree, FACADE)?, SOURCE_INDEX)?;
-    primitives(required(tree, "crates/jlreq/src/result.rs")?, CARET_INDEX)?;
-    primitives(required(tree, "crates/jlreq/src/units.rs")?, METRIC)?;
-    primitives(
+    tree.primitives(required(tree, "crates/jlreq/src/pages.rs")?, FRAGMENTS)?;
+    tree.primitives(required(tree, FACADE)?, SOURCE_INDEX)?;
+    tree.primitives(required(tree, "crates/jlreq/src/result.rs")?, CARET_INDEX)?;
+    tree.primitives(required(tree, "crates/jlreq/src/units.rs")?, METRIC)?;
+    tree.primitives(
         required(tree, "crates/jlreq/src/engine/preparation.rs")?,
         SCALE,
     )?;
@@ -147,11 +148,11 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
 }
 
 fn parallel_paragraphs(tree: &Tree) -> Result<(), Error> {
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq/src/document.rs")?,
         PARALLEL_ROLE,
     )?;
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq/src/replay.rs")?,
         PARALLEL_RECORD,
     )?;
@@ -160,7 +161,10 @@ fn parallel_paragraphs(tree: &Tree) -> Result<(), Error> {
         ("area.uses_spread()", "perSpread"),
         ("!area.uses_spread()", "!perSpread"),
     ] {
-        if primitives(source, &PARALLEL_PARAGRAPH.replace("SELECTION", test)).is_ok() {
+        if tree
+            .primitives(source, &PARALLEL_PARAGRAPH.replace("SELECTION", test))
+            .is_ok()
+        {
             let model = PARALLEL_BINDING.replace("PER_SPREAD", choice);
             return definitions(tree, MODEL, "PageGrid", &model);
         }
@@ -546,18 +550,21 @@ impl Rows {
 "#;
 
 fn saved_areas(tree: &Tree) -> Result<(), Error> {
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq/src/replay/parallel.rs")?,
         AREA_CODEC,
     )?;
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq/src/pages/parallel.rs")?,
         AREA_FORMAT,
     )?;
-    primitives(required(tree, "crates/jlreq/src/replay.rs")?, AREA_RECORD)?;
+    tree.primitives(required(tree, "crates/jlreq/src/replay.rs")?, AREA_RECORD)?;
     let options = required(tree, "crates/jlreq/src/options.rs")?;
     for (conflict, same) in [("!=", "=="), ("==", "!=")] {
-        if primitives(options, &AREA_OPTIONS.replace("CONFLICT", conflict)).is_ok() {
+        if tree
+            .primitives(options, &AREA_OPTIONS.replace("CONFLICT", conflict))
+            .is_ok()
+        {
             let model = AREA_FIELDS.replace("MATCH", same);
             return definitions(tree, MODEL, "PageGrid", &model);
         }
@@ -987,7 +994,10 @@ impl Reader {
 fn parallel_positions(tree: &Tree) -> Result<(), Error> {
     let source = required(tree, NOTE_PLACEMENT)?;
     for left in ["left", "!left"] {
-        if primitives(source, &BAND_POINTS.replace("LEFT", left)).is_ok() {
+        if tree
+            .primitives(source, &BAND_POINTS.replace("LEFT", left))
+            .is_ok()
+        {
             let model = POSITION_TERMS.replace("LEFT", left);
             return definitions(tree, MODEL, "PageGrid", &model);
         }
@@ -1090,7 +1100,10 @@ def parallelEdge (vertical : Bool) (limit start depth : Nat) : Option Nat :=
 fn parallel_area(tree: &Tree) -> Result<(), Error> {
     let source = required(tree, NOTE_AREA)?;
     for (guard, test) in [(">=", "<"), (">", "≤")] {
-        if primitives(source, &NOTE_BAND.replace("GUARD", guard)).is_ok() {
+        if tree
+            .primitives(source, &NOTE_BAND.replace("GUARD", guard))
+            .is_ok()
+        {
             let model = BAND_TERMS.replace("GUARD", test);
             return definitions(tree, MODEL, "PageGrid", &model);
         }
@@ -1290,7 +1303,10 @@ fn parallel_notes(tree: &Tree) -> Result<(), Error> {
         for lower in ["max", "min"] {
             let scan = grammar.replace("FLOOR", lower);
             for split in ["max", "min"] {
-                if primitives(source, &scan.replace("REQUIRED", split)).is_ok() {
+                if tree
+                    .primitives(source, &scan.replace("REQUIRED", split))
+                    .is_ok()
+                {
                     let model = PARALLEL_TERMS
                         .replace("SAME_PAGE", same)
                         .replace("FLOOR", lower)
@@ -1646,7 +1662,7 @@ impl PageGrid {
 }"#;
 
 fn interlinear_marks(tree: &Tree) -> Result<(), Error> {
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/pipeline/composition.rs")?,
         RENDER_MARKS,
     )?;
@@ -1654,7 +1670,10 @@ fn interlinear_marks(tree: &Tree) -> Result<(), Error> {
     for (method, shift) in [("retreated_by", "-"), ("advanced_by", "+")] {
         let expected = MARKS.replace("SHIFT", method);
         for edge in ["max", "min"] {
-            if primitives(source, &expected.replace("EDGE", edge)).is_ok() {
+            if tree
+                .primitives(source, &expected.replace("EDGE", edge))
+                .is_ok()
+            {
                 return definitions(
                     tree,
                     MODEL,
@@ -2062,7 +2081,7 @@ fn folded_prefix(tree: &Tree) -> Result<(), Error> {
         for (cmp, relation) in [("<", "<"), ("<=", "≤")] {
             for (collect, member) in [(">=", "≤"), (">", "<")] {
                 let expected = grammar.replace("FOOT", cmp).replace("COLLECT", collect);
-                if primitives(source, &expected).is_ok() {
+                if tree.primitives(source, &expected).is_ok() {
                     return definitions(
                         tree,
                         MODEL,
@@ -2522,7 +2541,10 @@ def retryPage (page : Nat) (paired : Bool) : Nat :=
 fn spanning_column(tree: &Tree) -> Result<(), Error> {
     let source = required(tree, "crates/jlreq-core/src/region/grid/spanning.rs")?;
     for (comparison, relation) in [("<", "<"), ("<=", "≤")] {
-        if primitives(source, &SPANNING.replace("MIDPOINT", comparison)).is_ok() {
+        if tree
+            .primitives(source, &SPANNING.replace("MIDPOINT", comparison))
+            .is_ok()
+        {
             return definitions(
                 tree,
                 MODEL,
@@ -2617,13 +2639,13 @@ const FIRST_COLUMN: &str = r"def spanColumn (columns lines width column line : N
   else none";
 
 fn label_axes(tree: &Tree) -> Result<(&'static str, &'static str), Error> {
-    primitives(required(tree, FACADE)?, LABEL_ENTRY)?;
-    primitives(
+    tree.primitives(required(tree, FACADE)?, LABEL_ENTRY)?;
+    tree.primitives(
         required(tree, "crates/jlreq/src/engine/preparation.rs")?,
         LABEL_LIMIT,
     )?;
-    primitives(required(tree, "crates/jlreq/src/replay.rs")?, SAVED_LABELS)?;
-    primitives(required(tree, "crates/jlreq/src/pages.rs")?, LABEL_CONFIG)?;
+    tree.primitives(required(tree, "crates/jlreq/src/replay.rs")?, SAVED_LABELS)?;
+    tree.primitives(required(tree, "crates/jlreq/src/pages.rs")?, LABEL_CONFIG)?;
     let source = required(tree, "crates/jlreq/src/engine/layout/labels.rs")?;
     let axes = [("height", "2"), ("width", "1")];
     for (fore, vertical) in axes {
@@ -2631,7 +2653,7 @@ fn label_axes(tree: &Tree) -> Result<(&'static str, &'static str), Error> {
             let body = PRINT_LABELS
                 .replace("FORE_LENGTH", fore)
                 .replace("FLAT_LENGTH", flat);
-            if primitives(source, &body).is_ok() {
+            if tree.primitives(source, &body).is_ok() {
                 return Ok((vertical, horizontal));
             }
         }
@@ -2640,8 +2662,8 @@ fn label_axes(tree: &Tree) -> Result<(&'static str, &'static str), Error> {
 }
 
 fn picture_method(tree: &Tree) -> Result<&'static str, Error> {
-    primitives(required(tree, FACADE)?, REGISTER)?;
-    primitives(
+    tree.primitives(required(tree, FACADE)?, REGISTER)?;
+    tree.primitives(
         required(tree, "crates/jlreq/src/replay.rs")?,
         SAVED_PICTURES,
     )?;
@@ -2656,7 +2678,10 @@ fn picture_method(tree: &Tree) -> Result<&'static str, Error> {
             "!=",
         ),
     ] {
-        if primitives(images, &IMAGES.replace("WRAP_KIND", test)).is_ok() {
+        if tree
+            .primitives(images, &IMAGES.replace("WRAP_KIND", test))
+            .is_ok()
+        {
             return Ok(relation);
         }
     }
@@ -2672,7 +2697,10 @@ fn inline_terms(tree: &Tree) -> Result<(&'static str, &'static str), Error> {
     for last in ["20", "21"] {
         let grammar = INLINE_LINES.replace("CUT_LAST", last);
         for (cmp, term) in [("<", "<"), ("<=", "≤")] {
-            if primitives(source, &grammar.replace("SPACE_FOR_BODY", cmp)).is_ok() {
+            if tree
+                .primitives(source, &grammar.replace("SPACE_FOR_BODY", cmp))
+                .is_ok()
+            {
                 return Ok((term, last));
             }
         }
@@ -2685,22 +2713,31 @@ fn page_coordinates(tree: &Tree, edge: &str) -> Result<(), Error> {
     let kind = picture_method(tree)?;
     let (fore, flat) = label_axes(tree)?;
     let engine = required(tree, ENGINE)?;
-    let parity = if primitives(engine, &PAGE_DISPATCH.replace("EVEN_PAGE", "0")).is_ok() {
+    let parity = if tree
+        .primitives(engine, &PAGE_DISPATCH.replace("EVEN_PAGE", "0"))
+        .is_ok()
+    {
         "0"
     } else {
-        primitives(engine, &PAGE_DISPATCH.replace("EVEN_PAGE", "1"))?;
+        tree.primitives(engine, &PAGE_DISPATCH.replace("EVEN_PAGE", "1"))?;
         "1"
     };
     let labels = required(tree, MARGINS)?;
-    let test = if primitives(labels, &LABELS.replace("GAP_TEST", ">")).is_ok() {
+    let test = if tree
+        .primitives(labels, &LABELS.replace("GAP_TEST", ">"))
+        .is_ok()
+    {
         "<"
     } else {
-        primitives(labels, &LABELS.replace("GAP_TEST", ">="))?;
+        tree.primitives(labels, &LABELS.replace("GAP_TEST", ">="))?;
         "≤"
     };
     let axis = required(tree, AXIS)?;
     for decrement in ["0", "1"] {
-        if primitives(axis, &EXTENT.replace("SUBTRACT", decrement)).is_ok() {
+        if tree
+            .primitives(axis, &EXTENT.replace("SUBTRACT", decrement))
+            .is_ok()
+        {
             let projected = TERMS
                 .replace("SUBTRACT", decrement)
                 .replace("EDGE", edge)

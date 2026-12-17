@@ -182,6 +182,7 @@ struct Tree {
     paths: BTreeSet<String>,
     /// The text of every file the gate reads, by path.
     texts: BTreeMap<String, String>,
+    projections: center::Projections,
 }
 
 impl Tree {
@@ -551,26 +552,29 @@ fn test_parent<'tree>(
     Some(parent.as_str())
 }
 
+fn implementation_source(path: &str) -> bool {
+    let Some((_, file)) = path
+        .strip_prefix("crates/")
+        .and_then(|p| p.split_once("/src/"))
+    else {
+        return false;
+    };
+    extension(file) == Some("rs")
+        && !file.split('/').any(|part| {
+            matches!(
+                part,
+                "tests" | "tests.rs" | "kani_laws.rs" | rust::TEST_FILE
+            )
+        })
+}
+
 fn implementations<'a>(
     tree: &'a Tree,
     findings: &mut Vec<String>,
 ) -> BTreeMap<&'a str, BTreeSet<String>> {
     let mut index = BTreeMap::new();
     for (path, text) in &tree.texts {
-        let Some((_, file)) = path
-            .strip_prefix("crates/")
-            .and_then(|p| p.split_once("/src/"))
-        else {
-            continue;
-        };
-        if extension(file) != Some("rs")
-            || file.split('/').any(|part| {
-                matches!(
-                    part,
-                    "tests" | "tests.rs" | "kani_laws.rs" | rust::TEST_FILE
-                )
-            })
-        {
+        if !implementation_source(path) {
             continue;
         }
         match rust::functions(text) {
@@ -583,37 +587,55 @@ fn implementations<'a>(
     index
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Projection {
+    NativeCenter,
+    Expansion,
+    Occurrence,
+    LineComposition,
+    Appendix,
+    Search,
+    PageGrid,
+    Wire,
+}
+
+impl Projection {
+    const ALL: [Self; 8] = [
+        Self::NativeCenter,
+        Self::Expansion,
+        Self::Occurrence,
+        Self::LineComposition,
+        Self::Appendix,
+        Self::Search,
+        Self::PageGrid,
+        Self::Wire,
+    ];
+
+    fn finding(self, tree: &Tree, entries: &[Entry]) -> Option<String> {
+        let error = match self {
+            Self::NativeCenter => center::check(tree, entries).err()?.to_string(),
+            Self::Expansion => expansion::check(tree, entries).err()?.to_string(),
+            Self::Occurrence => occurrence::check(tree).err()?.to_string(),
+            Self::LineComposition => clauses::tab_lanes(tree).err()?.to_string(),
+            Self::Appendix => clauses::pair_lookup(tree).err()?.to_string(),
+            Self::Search => search::check(tree, entries).err()?.to_string(),
+            Self::PageGrid => page_grid::check(tree).err()?.to_string(),
+            Self::Wire => wire::check(tree, entries).err()?.to_string(),
+        };
+        Some(format!("Jlreq.{self:?}: {error}"))
+    }
+}
+
 /// Whether one entry's Rust function and vectors are where it says, and every vectors file is some entry's.
 fn rust_findings(
     tree: &Tree,
     entries: &[Entry],
     tests: &BTreeMap<String, Vec<(&str, &str)>>,
 ) -> Vec<String> {
-    let mut findings = Vec::new();
-    if let Err(error) = center::check(tree, entries) {
-        findings.push(format!("Jlreq.NativeCenter: {error}"));
-    }
-    if let Err(error) = expansion::check(tree, entries) {
-        findings.push(format!("Jlreq.Expansion: {error}"));
-    }
-    if let Err(error) = occurrence::check(tree) {
-        findings.push(format!("Jlreq.Occurrence: {error}"));
-    }
-    if let Err(error) = clauses::tab_lanes(tree) {
-        findings.push(format!("Jlreq.LineComposition: {error}"));
-    }
-    if let Err(error) = clauses::pair_lookup(tree) {
-        findings.push(format!("Jlreq.Appendix: {error}"));
-    }
-    if let Err(error) = search::check(tree, entries) {
-        findings.push(format!("Jlreq.Search: {error}"));
-    }
-    if let Err(error) = page_grid::check(tree) {
-        findings.push(format!("Jlreq.PageGrid: {error}"));
-    }
-    if let Err(error) = wire::check(tree, entries) {
-        findings.push(format!("Jlreq.Wire: {error}"));
-    }
+    let mut findings: Vec<_> = Projection::ALL
+        .into_iter()
+        .filter_map(|projection| projection.finding(tree, entries))
+        .collect();
     let functions = implementations(tree, &mut findings);
     for entry in entries {
         let at = format!("{CATALOGUE}:{}", entry.line);
@@ -1904,13 +1926,11 @@ mod tests {
             assert_eq!(original.matches(before).count(), 1, "{before}");
             tree.texts
                 .insert(path.to_owned(), original.replace(before, after));
-            let tests = super::vector_tests(&tree, &mut errors);
-            let findings = super::rust_findings(&tree, &catalogue, &tests);
             assert!(
-                findings
-                    .iter()
-                    .any(|finding| finding.contains("NativeCenter")),
-                "accepted {after} in {path}: {findings:?}"
+                super::Projection::NativeCenter
+                    .finding(&tree, &catalogue)
+                    .is_some(),
+                "accepted {after} in {path}"
             );
             tree.texts.insert(path.to_owned(), original);
         }
@@ -1974,9 +1994,9 @@ mod tests {
         let composition = "crates/jlreq-core/src/pipeline/composition.rs";
         let cost = "crates/jlreq-core/src/trace.rs";
         let rejects = |source: &Tree| {
-            super::rust_findings(source, &catalogue, &BTreeMap::new())
-                .iter()
-                .any(|message| message.contains("Jlreq.Search:"))
+            super::Projection::Search
+                .finding(source, &catalogue)
+                .is_some()
         };
         assert!(errors.is_empty(), "{errors:?}");
         assert!(!rejects(&tree));
@@ -2145,9 +2165,9 @@ mod tests {
         let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
         super::page_grid::check(&tree).expect("production page grid");
         let rejects = |source: &Tree| {
-            super::rust_findings(source, &catalogue, &BTreeMap::new())
-                .iter()
-                .any(|message| message.contains("Jlreq.PageGrid:"))
+            super::Projection::PageGrid
+                .finding(source, &catalogue)
+                .is_some()
         };
         assert!(errors.is_empty(), "{errors:?}");
         assert!(!rejects(&tree));
@@ -4422,9 +4442,9 @@ mod tests {
         let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
         let rejects = |source: &Tree| {
-            super::rust_findings(source, &catalogue, &BTreeMap::new())
-                .iter()
-                .any(|message| message.contains("Jlreq.Appendix:"))
+            super::Projection::Appendix
+                .finding(source, &catalogue)
+                .is_some()
         };
         assert!(!rejects(&tree));
         let path = "crates/jlreq-core/src/spec.rs";
@@ -4480,11 +4500,7 @@ mod tests {
                 })
                 .collect(),
         );
-        let rejects = |source: &Tree| {
-            super::rust_findings(source, &[], &BTreeMap::new())
-                .iter()
-                .any(|message| message.contains("Jlreq.Occurrence:"))
-        };
+        let rejects = |source: &Tree| super::Projection::Occurrence.finding(source, &[]).is_some();
         assert!(!rejects(&input));
         for &(file, edits) in changes {
             let original = input.text(file).expect("source").to_owned();
@@ -4724,9 +4740,9 @@ mod tests {
         let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
         let rejects = |source: &Tree| {
-            super::rust_findings(source, &catalogue, &BTreeMap::new())
-                .iter()
-                .any(|message| message.contains("Jlreq.LineComposition:"))
+            super::Projection::LineComposition
+                .finding(source, &catalogue)
+                .is_some()
         };
         assert!(!rejects(&tree));
         let path = "crates/jlreq-core/src/paragraph.rs";
@@ -13328,9 +13344,9 @@ mod tests {
         let adjustment = "crates/jlreq-core/src/pipeline/adjustment.rs";
         let model = "proofs/lean/Jlreq/Expansion.lean";
         let rejects = |source: &Tree| {
-            super::rust_findings(source, &catalogue, &BTreeMap::new())
-                .iter()
-                .any(|message| message.contains("Jlreq.Expansion:"))
+            super::Projection::Expansion
+                .finding(source, &catalogue)
+                .is_some()
         };
         assert!(errors.is_empty(), "{errors:?}");
         assert!(!rejects(&tree));

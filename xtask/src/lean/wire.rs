@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use super::center::{Definitions, Error, primitives, required};
+use super::center::{Definitions, Error, required};
 use super::{Entry, Tree};
 use crate::syntax;
 
@@ -1041,14 +1041,17 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
 }
 
 fn saved_titles(tree: &Tree, model: &Definitions) -> Result<(), Error> {
-    primitives(required(tree, "crates/jlreq/src/document.rs")?, NOTE_SOURCE)?;
-    primitives(required(tree, "crates/jlreq/src/pages.rs")?, NOTE_ROLE)?;
+    tree.primitives(required(tree, "crates/jlreq/src/document.rs")?, NOTE_SOURCE)?;
+    tree.primitives(required(tree, "crates/jlreq/src/pages.rs")?, NOTE_ROLE)?;
     let source = required(tree, "crates/jlreq/src/replay.rs")?;
     for (compact, selected) in [
         ("compact.is_none()", "compact.isNone"),
         ("compact.is_some()", "compact.isSome"),
     ] {
-        if primitives(source, &SAVED_ROLES.replace("COMPACT", compact)).is_ok() {
+        if tree
+            .primitives(source, &SAVED_ROLES.replace("COMPACT", compact))
+            .is_ok()
+        {
             return model.check(&TITLE_FIELDS.replace("COMPACT", selected));
         }
     }
@@ -1771,7 +1774,10 @@ def savedSpan (height width first : Option Int) : Option (Int × Int × Option I
 
 fn envelope(root: &str, model: &Definitions) -> Result<(), Error> {
     for comparison in ["!=", "=="] {
-        if primitives(root, &ENTRY.replace("METADATA", comparison)).is_ok() {
+        if model
+            .primitives(root, &ENTRY.replace("METADATA", comparison))
+            .is_ok()
+        {
             return model.check(&ENVELOPE.replace("METADATA", comparison));
         }
     }
@@ -1917,7 +1923,7 @@ def headerMessage : Nat → String
 fn framing(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     let reader = required(tree, TRANSPORT)?;
     envelope(required(tree, ROOT)?, model)?;
-    primitives(
+    tree.primitives(
         required(
             tree,
             "crates/jlreq-conformance/src/sample_engine/protocol.rs",
@@ -1928,7 +1934,10 @@ fn framing(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     let grammar = READER.replace("PATTERNS", &patterns);
     model.check(&STREAM.replace("TESTS", &tests))?;
     for (rust, lean) in [("<", "<"), ("<=", "≤"), (">", ">"), (">=", "≥")] {
-        if primitives(reader, &grammar.replace("ORDER", rust)).is_ok() {
+        if tree
+            .primitives(reader, &grammar.replace("ORDER", rust))
+            .is_ok()
+        {
             return model.check(&CAPACITY.replace("ORDER", lean));
         }
     }
@@ -1941,7 +1950,10 @@ fn document_order(tree: &Tree, model: &Definitions) -> Result<(), Error> {
         ("body.chain(notes)", "body ++ notes"),
         ("notes.chain(body)", "notes ++ body"),
     ] {
-        if primitives(source, &SCAN.replace("BLOCKS", scan)).is_ok() {
+        if tree
+            .primitives(source, &SCAN.replace("BLOCKS", scan))
+            .is_ok()
+        {
             return model.check(&FAULT.replace("ORDER", order));
         }
     }
@@ -2817,7 +2829,7 @@ def racketBlank (chars : List Char) : Bool :=
 
 fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     let production = required(tree, "crates/jlreq-conformance/src/validation.rs")?;
-    primitives(production, IDENTITY)?;
+    model.primitives(production, IDENTITY)?;
     recorded_fields(model, production)?;
     measured_fields(model, production)?;
     page_fields(model, production)?;
@@ -2965,7 +2977,10 @@ fn document_fields(model: &Definitions, production: &str) -> Result<(), Error> {
         projected = projected.replacen("POSITIVE_METRIC", positive, 1);
     }
     for comparison in ["==", "!="] {
-        if primitives(production, &grammar.replace("PRESENCE", comparison)).is_ok() {
+        if model
+            .primitives(production, &grammar.replace("PRESENCE", comparison))
+            .is_ok()
+        {
             model.check(&FRAME.replace("PRESENCE", comparison))?;
             return model.check(&projected);
         }
@@ -3212,7 +3227,10 @@ fn note_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     let indent = endnote_indent(production)?;
     let elements = ELEMENTS.replace("INDENT", &indent);
     for operator in ["!=", "=="] {
-        if primitives(production, &elements.replace("OPERATOR", operator)).is_ok() {
+        if model
+            .primitives(production, &elements.replace("OPERATOR", operator))
+            .is_ok()
+        {
             model.check(&BLOCK_INPUT.replace("INDENT", &indent))?;
             model.check(&NOTE_KINDS.replace("OPERATOR", operator))?;
             return model.check(TARGETS);
@@ -3678,7 +3696,10 @@ fn requested_labels(model: &Definitions, production: &str) -> Result<(), Error> 
     ] {
         let fields = LABEL_FIELDS.replace("DUPLICATE", guard);
         for missing in ["||", "&&"] {
-            if primitives(production, &fields.replace("MISSING", missing)).is_ok() {
+            if model
+                .primitives(production, &fields.replace("MISSING", missing))
+                .is_ok()
+            {
                 let labels = REQUESTED_LABELS.replace("DUPLICATE", duplicate);
                 return model.check(&labels.replace("MISSING", missing));
             }
@@ -3914,7 +3935,10 @@ fn page_fields(model: &Definitions, production: &str) -> Result<(), Error> {
 
 fn parallel_area(model: &Definitions, production: &str) -> Result<(), Error> {
     for operator in ["!=", "=="] {
-        if primitives(production, &PARALLEL_AREA.replace("OPERATOR", operator)).is_ok() {
+        if model
+            .primitives(production, &PARALLEL_AREA.replace("OPERATOR", operator))
+            .is_ok()
+        {
             return model.check(&PARALLEL_FIELDS.replace("OPERATOR", operator));
         }
     }
@@ -4058,7 +4082,10 @@ fn requested_grid(model: &Definitions, production: &str) -> Result<(), Error> {
     for (mode, vertical) in [("VerticalRl", "true"), ("HorizontalTb", "false")] {
         let grid = GRID_READER.replace("DIRECTION", mode);
         for orphan in ["orphan_minimum_lines", "widow_minimum_lines"] {
-            if primitives(production, &grid.replace("ORPHAN_KEY", orphan)).is_ok() {
+            if model
+                .primitives(production, &grid.replace("ORPHAN_KEY", orphan))
+                .is_ok()
+            {
                 let page = REQUEST_GRID.replace("VERTICAL_MODE", vertical);
                 return model.check(&page.replace("ORPHAN_KEY", orphan));
             }
@@ -4856,25 +4883,28 @@ def checkedRuby (reader : SavedReader) (keys : List (Nat × Nat)) (group mono : 
     else runs.findSome? (rubyBaseError reader mono baseEdge body size)"#;
 
 fn paragraph(tree: &Tree, model: &Definitions) -> Result<(), Error> {
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/construct.rs")?,
         RUBY_ASSOCIATIONS,
     )?;
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/model.rs")?,
         INPUT_MESSAGES,
     )?;
     model.check(RUBY_CHECKS)?;
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/normalize.rs")?,
         EDGE_CHECK,
     )?;
     model.check(LAYOUT_EDGES)?;
     let source = required(tree, "crates/jlreq-core/src/paragraph.rs")?;
-    primitives(source, BREAK_INPUT)?;
-    primitives(source, TAB_INPUT)?;
+    tree.primitives(source, BREAK_INPUT)?;
+    tree.primitives(source, TAB_INPUT)?;
     for (end, test) in [(">=", "≥"), (">", ">")] {
-        if primitives(source, &BUILDER.replace("TERMINAL", end)).is_ok() {
+        if tree
+            .primitives(source, &BUILDER.replace("TERMINAL", end))
+            .is_ok()
+        {
             return model.check(&STOPS.replace("TERMINAL", test));
         }
     }
@@ -5481,13 +5511,16 @@ fn script_placement(tree: &Tree, model: &Definitions) -> Result<(), Error> {
         "crates/jlreq-conformance/src/sample_engine/protocol.rs",
     )?;
     let placement = required(tree, "crates/jlreq-core/src/pipeline/placement.rs")?;
-    primitives(placement, SCRIPT_EDGES)?;
-    primitives(
+    tree.primitives(placement, SCRIPT_EDGES)?;
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/limits.rs")?,
         COMPOSITION_LIMITS,
     )?;
     for (side, below) in [("Subscript", "true"), ("Superscript", "false")] {
-        if primitives(protocol, &SCRIPT_INPUT.replace("SIDE", side)).is_ok() {
+        if tree
+            .primitives(protocol, &SCRIPT_INPUT.replace("SIDE", side))
+            .is_ok()
+        {
             return model.check(&SCRIPT_POSITION.replace("BELOW", below));
         }
     }
@@ -6374,7 +6407,7 @@ fn typed_styles(tree: &Tree, questions: &mut [StyleQuestion<'_>]) -> Result<(), 
     for section in ["kinsoku", "spacing", "ruby", "adjustment", "classification"] {
         expected.push_str(&section_reader(section, questions)?);
     }
-    primitives(protocol, &expected)?;
+    tree.primitives(protocol, &expected)?;
     let mut grammar = STYLE_BUILDERS.replace("PROJECTION", &projection);
     for (index, label) in [
         "DEFAULT_FIELDS",
@@ -7737,11 +7770,11 @@ fn listing_table(
 /// Haskell looks up the entire cluster and sorts the math classes.
 /// Racket takes the first math class in source order.
 fn math_tokens(tree: &Tree) -> Result<(), Error> {
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/construct.rs")?,
         MATH_PREDICATES,
     )?;
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/spec.rs")?,
         MATH_LOOKUP,
     )?;
@@ -8293,15 +8326,15 @@ def noteDomain (notes : List PreparedNote) (request : BlockRequest) : Prop :=
   | .document body frame _ => measuredNotes .spec body frame = .ok notes"#;
 
 fn note_inputs(tree: &Tree) -> Result<(), Error> {
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/axis.rs")?,
         NOTE_EXTENTS,
     )?;
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/region/grid.rs")?,
         NOTE_GRID,
     )?;
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/region/grid/parallel/area.rs")?,
         NOTE_AREA,
     )?;
@@ -8658,23 +8691,23 @@ def attachmentDomain (assets : Attachments) (request : BlockRequest) : Prop :=
   | .document body frame _ => readAttachmentsAfterNotes .spec assets.notes body frame = .ok assets"#;
 
 fn attachment_inputs(tree: &Tree) -> Result<(), Error> {
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/region/grid/illustration.rs")?,
         ILLUSTRATION_INPUT,
     )?;
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/region/page_plan/wrapping.rs")?,
         WRAPPED_INPUT,
     )?;
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/region/grid/cursor/table.rs")?,
         DIVIDABLE_INPUT,
     )?;
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/region/grid.rs")?,
         WRAPPING_UNIT,
     )?;
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-conformance/src/validation.rs")?,
         TABLE_PARAMETERS,
     )?;
@@ -8891,7 +8924,7 @@ def referenceDomain (assets : Attachments) (line : Nat) (request : BlockRequest)
   | .document _ frame blocks => resolvedReferences line frame blocks assets"#;
 
 fn document_references(tree: &Tree, production: &str) -> Result<(), Error> {
-    primitives(production, REFERENCE_RECORDS)?;
+    tree.primitives(production, REFERENCE_RECORDS)?;
     Definitions::read(tree, REFERENCES, "Wire")?.check(REFERENCE_FIELDS)
 }
 
@@ -9037,7 +9070,7 @@ def layoutDomain (rows : ClassRows) (width : Char → Option Char) (route : Layo
   selectLayout .spec rows width (fun _ => false) assets input = .ok (route,points)"#;
 
 fn document_dispatch(tree: &Tree) -> Result<(), Error> {
-    primitives(required(tree, ROOT)?, DOCUMENT_DISPATCH)?;
+    tree.primitives(required(tree, ROOT)?, DOCUMENT_DISPATCH)?;
     Definitions::read(tree, PREFLIGHT, "Wire")?.check(PREFLIGHT_FIELDS)
 }
 
@@ -9246,7 +9279,7 @@ def continuousMessage : List UInt8 :=
    "\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"n\",\"text\":{\"source\":\"注\",\"frame\":\"full-em\",\"size\":{\"inline\":6,\"block\":6},\"clusters\":[{\"range\":[0,3],\"advance\":6}]}}]}}\n").toUTF8.data.toList"#;
 
 fn continuous_layout(tree: &Tree) -> Result<(), Error> {
-    primitives(required(tree, ROOT)?, CONTINUOUS_DOCUMENT)?;
+    tree.primitives(required(tree, ROOT)?, CONTINUOUS_DOCUMENT)?;
     Definitions::read(tree, CONTINUOUS, "Wire")?.check(CONTINUOUS_FIELDS)
 }
 
@@ -9497,7 +9530,7 @@ def paragraphMessages : List UInt8 :=
    "\"source\":\"注\",\"frame\":\"full-em\",\"size\":{\"inline\":6,\"block\":6},\"clusters\":[{\"range\":[0,3],\"advance\":6}]}}\n").toUTF8.data.toList ++ continuousMessage"#;
 
 fn paragraph_output(tree: &Tree) -> Result<(), Error> {
-    primitives(
+    tree.primitives(
         required(
             tree,
             "crates/jlreq-conformance/src/sample_engine/protocol.rs",
@@ -11760,18 +11793,18 @@ fn display_formula(tree: &Tree) -> Result<(), Error> {
 
 fn paragraph_options(tree: &Tree, production: &str) -> Result<(), Error> {
     math_tokens(tree)?;
-    primitives(
+    tree.primitives(
         required(
             tree,
             "crates/jlreq-conformance/src/sample_engine/protocol.rs",
         )?,
         SHAPED_ARGUMENTS,
     )?;
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/model.rs")?,
         CLUSTER_OVERRIDES,
     )?;
-    primitives(
+    tree.primitives(
         required(tree, "crates/jlreq-core/src/normalize.rs")?,
         SHAPED_COVERAGE,
     )?;
@@ -11825,7 +11858,10 @@ fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     for (end, test) in [(">=", "≥"), (">", ">")] {
         let settings = SETTINGS.replace("SAFETY", end);
         for (start, inside) in [("<", "≤"), ("<=", "<")] {
-            if primitives(production, &settings.replace("START", start)).is_ok() {
+            if model
+                .primitives(production, &settings.replace("START", start))
+                .is_ok()
+            {
                 model.check(&RUBY_RANGES.replace("START", inside))?;
                 return model.check(&ENDPOINTS.replace("SAFETY", test));
             }
@@ -12328,7 +12364,10 @@ fn measured_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     for (gate, test) in [("<=", "≤"), ("<", "<")] {
         let fields = MEASURED.replace("POSITIVE", gate);
         for start in ["!=", "=="] {
-            if primitives(production, &fields.replace("START", start)).is_ok() {
+            if model
+                .primitives(production, &fields.replace("START", start))
+                .is_ok()
+            {
                 model.check(&SOURCE_RANGES.replace("START", start))?;
                 return model.check(&UNITS.replace("POSITIVE", test));
             }
@@ -12707,7 +12746,7 @@ fn recorded_pages(model: &Definitions, production: &str) -> Result<(), Error> {
         let source = RECORDED.replace("SIDE", side);
         for (moved, kind) in [("!=", "!="), ("==", "!="), ("!=", "=="), ("==", "==")] {
             let candidate = source.replace("MOVED", moved).replace("MIXED", kind);
-            if primitives(production, &candidate).is_ok() {
+            if model.primitives(production, &candidate).is_ok() {
                 let leaves = LEAVES.replace("SIDE", side);
                 return model.check(&leaves.replace("MOVED", moved).replace("MIXED", kind));
             }
@@ -13126,7 +13165,10 @@ fn recorded_settings(model: &Definitions, production: &str) -> Result<(), Error>
     for (operator, bound) in [(">=", "≥"), (">", ">")] {
         let source = EXPECTED_GRID.replace("LIMIT", operator);
         for grid in ["!=", "=="] {
-            if primitives(production, &source.replace("GRID", grid)).is_ok() {
+            if model
+                .primitives(production, &source.replace("GRID", grid))
+                .is_ok()
+            {
                 return model.check(&SAVED_DOCUMENT.replace("LIMIT", bound).replace("GRID", grid));
             }
         }
@@ -13245,7 +13287,10 @@ fn recorded_notes(model: &Definitions, production: &str) -> Result<(), Error> {
     for operator in ["!", ""] {
         let source = SEPARATOR.replace("NEGATE", operator);
         for parity in ["!=", "=="] {
-            if primitives(production, &source.replace("PARITY", parity)).is_ok() {
+            if model
+                .primitives(production, &source.replace("PARITY", parity))
+                .is_ok()
+            {
                 let selected = SAVED_NOTES.replace("NEGATE", operator);
                 return model.check(&selected.replace("PARITY", parity));
             }
@@ -13503,7 +13548,10 @@ fn validate_separator(
 
 fn recorded_objects(model: &Definitions, production: &str) -> Result<(), Error> {
     for operator in ["!", ""] {
-        if primitives(production, &TABLE_FRAGMENT.replace("NEGATE", operator)).is_ok() {
+        if model
+            .primitives(production, &TABLE_FRAGMENT.replace("NEGATE", operator))
+            .is_ok()
+        {
             return model.check(&SAVED_OBJECTS.replace("NEGATE", operator));
         }
     }
@@ -13647,7 +13695,10 @@ const TABLE_FRAGMENT: &str = r#"fn validate_table(value: &Value) -> Result<(), V
 
 fn page_partition(model: &Definitions, production: &str) -> Result<(), Error> {
     for operator in ["", "!"] {
-        if primitives(production, &PAGE_LABELS.replace("NEGATE", operator)).is_ok() {
+        if model
+            .primitives(production, &PAGE_LABELS.replace("NEGATE", operator))
+            .is_ok()
+        {
             return model.check(&SAVED_PARTITION.replace("NEGATE", operator));
         }
     }
@@ -13812,7 +13863,10 @@ const PAGE_LABELS: &str = r#"fn validate_labels(page: &Map<String, Value>, blank
 
 fn continuous_result(model: &Definitions, production: &str) -> Result<(), Error> {
     for operator in ["!", ""] {
-        if primitives(production, &DOCUMENT_ROWS.replace("NEGATE", operator)).is_ok() {
+        if model
+            .primitives(production, &DOCUMENT_ROWS.replace("NEGATE", operator))
+            .is_ok()
+        {
             return model.check(&CONTINUOUS_RESULT.replace("NEGATE", operator));
         }
     }
@@ -13929,7 +13983,10 @@ const DOCUMENT_ROWS: &str = r#"fn validate_document_rows(
 
 fn document_outcome(model: &Definitions, production: &str) -> Result<(), Error> {
     for operator in ["!=", "=="] {
-        if primitives(production, &DOCUMENT_RESPONSE.replace("HEADING", operator)).is_ok() {
+        if model
+            .primitives(production, &DOCUMENT_RESPONSE.replace("HEADING", operator))
+            .is_ok()
+        {
             return model.check(&DOCUMENT_REFUSAL.replace("HEADING", operator));
         }
     }
@@ -14100,7 +14157,10 @@ fn paragraph_fields(model: &Definitions, production: &str) -> Result<(), Error> 
         ("non_negative_i32", ".extent"),
         ("i32_value", ".coordinate"),
     ] {
-        if primitives(production, &LINE_CHECKS.replace("WIDTH", function)).is_ok() {
+        if model
+            .primitives(production, &LINE_CHECKS.replace("WIDTH", function))
+            .is_ok()
+        {
             return model.check(&PARAGRAPH_RESULT.replace("WIDTH", domain));
         }
     }
@@ -14406,7 +14466,10 @@ fn suite_fields(model: &Definitions, production: &str) -> Result<(), Error> {
         ("!insert(rule)", "!seen.contains label"),
         ("insert(rule)", "seen.contains label"),
     ] {
-        if primitives(production, &SUITE_RULES.replace("REPEATED", guard)).is_ok() {
+        if model
+            .primitives(production, &SUITE_RULES.replace("REPEATED", guard))
+            .is_ok()
+        {
             return model.check(&LABELS.replace("FRESH", predicate));
         }
     }
