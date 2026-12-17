@@ -134,11 +134,40 @@ impl Visit<'_> for Body {
     fn visit_item(&mut self, _: &syn::Item) {}
 
     fn visit_block(&mut self, block: &syn::Block) {
-        let outer = std::mem::take(&mut self.reads);
+        let outer = self.reads.clone();
         for statement in block.stmts.iter().rev() {
             self.visit_stmt(statement);
         }
         self.reads.extend(outer);
+    }
+
+    fn visit_stmt(&mut self, statement: &syn::Stmt) {
+        if let syn::Stmt::Expr(expr, Some(_)) = statement {
+            if let syn::Expr::MethodCall(call) = expr {
+                let mut receiver = Body::default();
+                receiver.visit_expr(&call.receiver);
+                if !matches!(
+                    call.method.to_string().as_str(),
+                    "unwrap" | "expect" | "unwrap_err" | "expect_err"
+                ) && receiver.reads.is_disjoint(&self.reads)
+                {
+                    return;
+                }
+            }
+            if let syn::Expr::Call(call) = expr {
+                if let syn::Expr::Path(path) = &*call.func {
+                    if path
+                        .path
+                        .segments
+                        .last()
+                        .is_some_and(|segment| segment.ident == "drop")
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+        visit::visit_stmt(self, statement);
     }
 
     fn visit_expr_path(&mut self, path: &syn::ExprPath) {
