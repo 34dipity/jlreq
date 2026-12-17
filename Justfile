@@ -402,6 +402,10 @@ conform: _sample-engine
     cargo run --quiet -p xtask -- conform --check
     cargo run --quiet -p jlreq-conformance -- run --verbose {{ sample_engine }} crates/jlreq-conformance/suite.ndjson
 
+# Check the full finite domains or repeat one rule with its related products.
+conform-exhaustive rule="":
+    cargo run --quiet -p xtask -- conform --exhaustive {{ quote(rule) }}
+
 # Check all 23 style choices and the priority of the two exclusions.
 conform-styles:
     cargo nextest run --release -p jlreq-core --lib -- --ignored --exact style::tests::product::every_style_has_the_required_outcome
@@ -1045,7 +1049,7 @@ ci: check test-ci deny haskell-gate
     @echo "local CI passed"
 
 # Run the complete verification suite with every reference toolchain present.
-local-check: ci feature-matrix verify doc examples package no-std wasm wasm-run fuzz-clippy fuzz-check coverage kani smt smt-selftest miri-check lean-gate lean-selftest-gate haskell-proof rust-reader-proof haskell-reader-proof ocaml-reader-proof racket-reader-proof reference-tab-proof semver msrv ocaml-gate racket-gate census-all conform-documents mutants
+local-check: ci feature-matrix verify doc examples package no-std wasm wasm-run fuzz-clippy fuzz-check coverage kani smt smt-selftest miri-check lean-gate lean-selftest-gate haskell-proof rust-reader-proof haskell-reader-proof ocaml-reader-proof racket-reader-proof reference-tab-proof semver msrv ocaml-gate racket-gate census-all conform-documents conform-exhaustive mutants
     @echo "full local checks passed"
 
 # Verify a clean candidate without publishing or tagging it.

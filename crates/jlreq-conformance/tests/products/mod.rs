@@ -98,39 +98,65 @@ fn compare(
     Ok(())
 }
 
-#[test]
-fn both_modes_and_adjacent_measures_have_exactly_one_answer_per_rule()
--> Result<(), Box<dyn std::error::Error>> {
+fn exercise(selected: &str) -> io::Result<()> {
     let mut pending = required()?;
-    super::check!(
-        pending.len() == 606,
-        "expected 606 measurements, got {}",
-        pending.len()
-    );
+    let wanted = |rule: &str| selected.is_empty() || selected == rule;
+    pending.retain(|(rule, _, _), _| wanted(rule));
+    let count = if selected.is_empty() { 606 } else { 6 };
+    if pending.len() != count {
+        return Err(io::Error::other(format!(
+            "rule {selected:?} requires {count} measurements, got {}",
+            pending.len()
+        )));
+    }
     for (id, mut request, _) in cases()? {
-        let width = request["line_extent"].as_i64().ok_or("measure")?;
+        let width = request
+            .get("line_extent")
+            .and_then(Value::as_i64)
+            .ok_or_else(|| io::Error::other("measure"))?;
         for row in rows() {
             let mut columns = row.split('\t');
-            let rule = columns.next().ok_or("rule")?;
-            if columns.nth(1) != Some(&id) {
+            let rule = columns.next().ok_or_else(|| io::Error::other("rule"))?;
+            if !wanted(rule) || columns.nth(1) != Some(&id) {
                 continue;
             }
             for mode in ["horizontal-tb", "vertical-rl"] {
                 for offset in -1..=1 {
-                    let measure = width.checked_add(offset).ok_or("adjacent width")?;
-                    request["writing_mode"] = Value::from(mode);
-                    request["line_extent"] = Value::from(measure);
+                    let measure = width
+                        .checked_add(offset)
+                        .ok_or_else(|| io::Error::other("adjacent width"))?;
+                    let fields = request
+                        .as_object_mut()
+                        .ok_or_else(|| io::Error::other("request"))?;
+                    fields.insert("writing_mode".into(), Value::from(mode));
+                    fields.insert("line_extent".into(), Value::from(measure));
                     let actual = answer(&request)?;
                     compare(&mut pending, (rule, mode, measure), &id, &actual)?;
                 }
             }
         }
     }
-    super::check!(
-        pending.is_empty(),
-        "{} missing observations, first {:?}",
-        pending.len(),
-        pending.first_key_value()
-    );
+    if let Some(first) = pending.first_key_value() {
+        return Err(io::Error::other(format!(
+            "{} missing observations, first {first:?}",
+            pending.len()
+        )));
+    }
     Ok(())
+}
+
+#[test]
+fn both_modes_and_adjacent_measures_have_exactly_one_answer_per_rule() -> io::Result<()> {
+    exercise("")
+}
+
+#[test]
+#[ignore = "just conform-exhaustive selects one rule or all rules"]
+fn selected_measurements() -> io::Result<()> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Only the explicit local selection reads the rule supplied by xtask."
+    )]
+    let rule = std::env::var("JLREQ_MEASURE_RULE").map_err(io::Error::other)?;
+    exercise(&rule)
 }

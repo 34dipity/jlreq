@@ -30,6 +30,7 @@ mod kani_laws;
 
 pub(crate) mod census;
 mod domains;
+mod exhaustive;
 mod obligations;
 mod observations;
 mod passages;
@@ -75,6 +76,9 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     for line in &census {
         println!("{name}: {line}", name = GATE.name);
     }
+    if let ([_, rule], []) = (arguments, violations.as_slice()) {
+        exhaustive::run(&suite.domains, rule)?;
+    }
     Ok(violations)
 }
 
@@ -83,13 +87,16 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
 /// Validating the suite is the only thing this subcommand does — the runner and the judge are `jlreq-conform`'s own binary — so the bare form does the same work.
 /// An unrecognized option is refused rather than ignored, so no caller believes a switch took effect.
 fn accept_arguments(arguments: &[String]) -> io::Result<()> {
-    if arguments.is_empty() || matches!(arguments, [only] if only == "--check") {
+    if arguments.is_empty()
+        || matches!(arguments, [only] if only == "--check")
+        || matches!(arguments,[flag,_] if flag=="--exhaustive")
+    {
         return Ok(());
     }
     Err(io::Error::new(
         io::ErrorKind::InvalidInput,
         format!(
-            "conform takes `--check` or no argument; got `{given}`",
+            "expected conform, conform --check or conform --exhaustive RULE, got `{given}`",
             given = arguments.join(" ")
         ),
     ))

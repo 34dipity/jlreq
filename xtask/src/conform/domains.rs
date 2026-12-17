@@ -161,6 +161,20 @@ impl<'a> Binding<'a> {
 }
 
 impl Domains {
+    pub(super) fn product(&self, selected: &str) -> Option<Product> {
+        self.source
+            .lines()
+            .filter(|row| !is_skippable(row))
+            .skip(1)
+            .find_map(|line| {
+                let mut fields = line.split('\t');
+                if fields.next()? != selected {
+                    return None;
+                }
+                Product::parse(fields.nth(1)?)
+            })
+    }
+
     pub(super) fn read(root: &Path) -> io::Result<Self> {
         let roles = read_if_present(&root.join(super::passages::ROLES))?.unwrap_or_default();
         let mut passages = BTreeSet::new();
