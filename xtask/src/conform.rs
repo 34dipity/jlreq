@@ -5188,6 +5188,17 @@ mod tests {
     fn the_gate_takes_the_spelling_the_design_uses_and_nothing_else() {
         accept_arguments(&[]).unwrap();
         accept_arguments(&["--check".to_owned()]).unwrap();
+        for rule in ["", "3.1.6", "B.2#5"] {
+            accept_arguments(&["--exhaustive".to_owned(), rule.to_owned()]).unwrap();
+        }
+        assert!(
+            accept_arguments(&[
+                "--exhaustive".to_owned(),
+                "3.1.6".to_owned(),
+                "D".to_owned()
+            ])
+            .is_err()
+        );
         assert!(accept_arguments(&["--fix".to_owned()]).is_err());
     }
 

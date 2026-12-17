@@ -290,7 +290,8 @@ fn release_acceptance_runs_the_full_local_checks() -> Result<(), TestError> {
     let required = "ci feature-matrix verify doc examples package no-std wasm wasm-run \
                     fuzz-clippy fuzz-check coverage kani smt smt-selftest miri-check \
                     lean-gate lean-selftest-gate haskell-proof reference-tab-proof \
-                    semver msrv ocaml-gate racket-gate census-all conform-documents mutants";
+                    semver msrv ocaml-gate racket-gate census-all conform-documents \
+                    conform-exhaustive mutants";
     let peers = ["census-all", "conform-documents"];
     ensure!(
         full.dependencies
@@ -467,6 +468,10 @@ fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestEr
         ),
         ("deny", "cargo run --quiet -p xtask -- deny"),
         ("conform", "cargo run --quiet -p xtask -- conform --check"),
+        (
+            "conform-exhaustive",
+            "cargo run --quiet -p xtask -- conform --exhaustive {{ quote(rule) }}",
+        ),
         (
             "conform",
             "cargo run --quiet -p jlreq-conformance -- run --verbose {{ sample_engine }} crates/jlreq-conformance/suite.ndjson",
