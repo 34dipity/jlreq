@@ -668,6 +668,32 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
 ];
 
 #[test]
+fn each_exhaustive_layout_target_has_a_case_in_normal_ci() -> Result<(), TestError> {
+    let mut absent = Vec::new();
+    for &(_, command) in REQUIRED_COMMANDS {
+        let Some((_, arguments)) = command.split_once("-p jlreq-core --test ") else {
+            continue;
+        };
+        let Some((target, _)) = arguments.split_once(" -- --ignored --exact ") else {
+            continue;
+        };
+        let source = read(&format!("crates/jlreq-core/tests/{target}.rs"))?;
+        let file = xtask::syntax::parse_file(&source).map_err(io::Error::other)?;
+        if !file.items.iter().any(|item| {
+            let syn::Item::Fn(function) = item else {
+                return false;
+            };
+            let has = |name: &str| function.attrs.iter().any(|attr| attr.path().is_ident(name));
+            has("test") && !has("ignore") && !has("cfg") && !has("cfg_attr")
+        }) {
+            absent.push(target);
+        }
+    }
+    ensure!(absent.is_empty(), "no active layout cases in {absent:?}");
+    Ok(())
+}
+
+#[test]
 fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestError> {
     let justfile = read("Justfile")?;
     ensure!(
