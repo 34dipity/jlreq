@@ -12,22 +12,30 @@ use syn::{Expr, Item, Lit};
 
 pub(super) type Questions = BTreeMap<String, BTreeSet<String>>;
 
+fn exclusions(question: &str, ordinal: &str) -> String {
+    if question != "kinsoku.level" {
+        return String::new();
+    }
+    [
+        ("kinsoku.grouped_numeral_before_western", "breakable"),
+        ("kinsoku.relaxation_mechanism", "reclassify"),
+    ]
+    .map(|(other, choice)| format!("very-strict|{other}|{choice}|{ordinal}"))
+    .join(";")
+}
+
 pub(super) fn inventory(source: &str, path: &Path) -> io::Result<Questions> {
-    let rows = super::inventory_rows(source, &["question", "permits", "excludes"], path)?;
+    let rows = super::inventory_rows(source, &["question", "permits", "excludes", "rule"], path)?;
     let mut questions = Questions::new();
     for row in rows {
-        let [question, permits, excludes] = row.as_slice() else {
+        let [question, permits, excludes, ordinal] = row.as_slice() else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "missing style answers",
             ));
         };
-        let expected = if question == "kinsoku.level" {
-            "very-strict|kinsoku.grouped_numeral_before_western|breakable|50;very-strict|kinsoku.relaxation_mechanism|reclassify|50"
-        } else {
-            ""
-        };
-        if excludes != expected {
+        let expected = exclusions(question, ordinal);
+        if *excludes != expected {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("{question}: expected ordered exclusions {expected:?}, got {excludes:?}"),
