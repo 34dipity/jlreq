@@ -14,7 +14,7 @@ import Arithmetic
 import Constructs (tabGap)
 import Core (layout, lineCost, measure, slice)
 import Model
-import Normalize (atomClass, normalize, paragraphSearchWork)
+import Normalize (atomClass, atomOwn, normalize, paragraphSearchWork)
 
 constructPriorityChecks :: IO ()
 constructPriorityChecks = do
@@ -246,6 +246,13 @@ coreChecks = do
 
 displayFormulaChecks :: IO ()
 displayFormulaChecks = do
+  let sign = Range 0 1
+      mark = EmphasisDots sign '•'
+      math = Formula sign
+      body declarations = map atomOwn (normalize (tabRequest "=" [1700] declarations []))
+  check "An ordinary sign keeps its measured advance." (body [] == [1700])
+  check "A formula sign uses its inline em even under emphasis."
+    (all ((== [1000]) . body) [[math],[mark,math],[math,mark]])
   let cost source point declarations =
         let input = (tabRequest source (replicate 3 1000) declarations [])
               { requestLineExtent=1000 * toInteger point }

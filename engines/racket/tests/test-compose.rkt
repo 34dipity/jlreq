@@ -505,6 +505,11 @@
                   `(((0 3) 0 ,(+ step 8) ((0 0 ,step) (1 ,step 8) (2 0 8))))
                   "a display formula keeps its quarter em beside the symbol on a warichu subline"))
 
+  (define sign (request "=" (list (cluster* 0 1 1700)) 2500 #:alignment "start"))
+  (check-equal? (layout-of sign) '(((0 1) 0 1700 ((0 0 1700)))))
+  (check-equal? (layout-of (hash-set sign 'constructs (list (hasheq 'kind "formula" 'range '(0 1)))))
+                '(((0 1) 0 1000 ((0 0 1000)))))
+
   (define (independent-formula [source : String]) : JsonObject
     (request source
              (list (cluster* 0 1 1000) (cluster* 1 2 1000) (cluster* 2 3 1000))

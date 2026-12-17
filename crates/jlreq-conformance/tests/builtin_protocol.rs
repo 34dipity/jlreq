@@ -3199,6 +3199,40 @@ fn wire_document_prices_each_warichu_declaration() {
 }
 
 #[test]
+fn wire_document_projects_only_math_tokens_inside_declared_formulas() {
+    for (source, frame, role, em, token) in [
+        ("=", "full-em", "text", 8, true),
+        ("＋", "half-em", "formula", 11, true),
+        ("−", "proportional", "formula", 9, true),
+        ("a", "full-em", "text", 8, false),
+        ("=\u{0338}", "proportional", "text", 8, false),
+    ] {
+        let end = source.len();
+        let formula = json!({"kind":"formula","range":[0,end]});
+        let mark = json!({"kind":"emphasis-dots","range":[0,end],"mark":"•"});
+        for (declared, constructs) in [
+            (false, json!([])),
+            (false, json!([mark])),
+            (true, json!([formula])),
+            (true, json!([mark, formula])),
+            (true, json!([formula, mark])),
+        ] {
+            let text = json!({
+                "source":source,"frame":frame,"size":{"inline":8,"block":8},
+                "clusters":[{"range":[0,end],"advance":17,"role":role,"size":{"inline":em,"block":8}}],
+                "alignment":"start","constructs":constructs
+            });
+            let inputs = paragraph_inputs(&text).expect("measured cluster");
+            let reply = paragraph_response("math-body", inputs).expect("one sign");
+            let line = &reply["lines"][0];
+            let expected = if declared && token { em } else { 17 };
+            assert_eq!(line["inline_extent"], expected, "{text}");
+            assert_eq!(line["clusters"][0]["advance"], expected, "{text}");
+        }
+    }
+}
+
+#[test]
 fn wire_document_keeps_formula_spacing_inside_warichu() {
     let note = json!({"kind":"warichu","range":[0,3]});
     for (start, step) in [(0, 10), (1, 8)] {
