@@ -437,6 +437,75 @@ mod tests {
     }
 
     #[test]
+    fn every_field_and_value_must_follow_the_rule_at_both_adjacent_widths() {
+        let root = crate::shared::workspace_root().expect("workspace");
+        let suite = Suite::read(&root).expect("published suite");
+        let source = suite.protocol_cases.as_deref().expect("cases");
+        let (errors, cases) = super::super::examine_protocol_suite("suite", source);
+        assert!(errors.is_empty(), "{errors:?}");
+        let rows = |text: &str| !super::is_skippable(text);
+        let mut count = 0_usize;
+        for (row, schedule) in suite
+            .domains
+            .source
+            .lines()
+            .filter(|line| rows(line))
+            .skip(1)
+            .zip(
+                suite
+                    .domains
+                    .measurements
+                    .lines()
+                    .filter(|line| rows(line))
+                    .skip(1),
+            )
+        {
+            let binding = super::Binding::read(row, &cases).expect("binding");
+            let accepts = |values: &str| {
+                let mut problems = Vec::new();
+                let mut isolated = super::Schedule::new(&[]);
+                binding
+                    .measures(values, &mut isolated, &mut problems)
+                    .is_some()
+                    && problems.is_empty()
+            };
+            assert!(accepts(schedule), "rejected {schedule}");
+            for (index, term) in schedule.split('\t').enumerate().skip(5) {
+                let (path, expected) = term.split_once('=').unwrap_or(("", term));
+                let altered = match expected.parse::<i64>() {
+                    Ok(number) => number.checked_add(1).expect("neighbor").to_string(),
+                    Err(_) => r#""other""#.to_owned(),
+                };
+                let wrong = if path.is_empty() {
+                    altered
+                } else {
+                    format!("{path}={altered}")
+                };
+                for replacement in [wrong, format!("/lines/0/range/0={expected}")] {
+                    let changed = schedule
+                        .split('\t')
+                        .enumerate()
+                        .map(|(i, field)| {
+                            if i == index {
+                                replacement.as_str()
+                            } else {
+                                field
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\t");
+                    assert!(
+                        !accepts(&changed),
+                        "accepted {changed} instead of {schedule}"
+                    );
+                }
+                count = count.checked_add(1).expect("cell count");
+            }
+        }
+        assert_eq!(count, 606);
+    }
+
+    #[test]
     fn unequal_word_spaces_still_lose_equal_amounts_up_to_either_floor() {
         let root = crate::shared::workspace_root().expect("workspace");
         let mut suite = Suite::read(&root).expect("published suite");
