@@ -264,58 +264,66 @@ fn policies() -> impl Iterator<Item = Policy> {
     })
 }
 
+fn pairs() -> impl Iterator<Item = Pair> {
+    let roles = [
+        None,
+        Some(ClusterRole::GroupedNumeral),
+        Some(ClusterRole::UnitSymbol),
+    ];
+    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
+        .into_iter()
+        .flat_map(move |mode| {
+            [Alignment::Start, Alignment::Justify]
+                .into_iter()
+                .flat_map(move |alignment| {
+                    [Frame::HalfEm, Frame::Proportional]
+                        .into_iter()
+                        .flat_map(move |frame| {
+                            roles.into_iter().flat_map(move |role| {
+                                [false, true].into_iter().flat_map(move |unit_first| {
+                                    (0..=9).flat_map(move |digit| {
+                                        (8..=16).flat_map(move |left| {
+                                            (8..=16).map(move |right| Pair {
+                                                mode,
+                                                alignment,
+                                                frame,
+                                                role,
+                                                unit_first,
+                                                digit,
+                                                left,
+                                                right,
+                                            })
+                                        })
+                                    })
+                                })
+                            })
+                        })
+                })
+        })
+}
+
 #[test]
 #[ignore = "just conform-tables checks all 6,531,840 boundaries in both orders"]
 fn all_digit_unit_pairs() {
     let mut seen = 0_usize;
     for policy in policies() {
         let style = policy.style().expect("valid style");
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-            for alignment in [Alignment::Start, Alignment::Justify] {
-                for frame in [Frame::HalfEm, Frame::Proportional] {
-                    for role in [
-                        None,
-                        Some(ClusterRole::GroupedNumeral),
-                        Some(ClusterRole::UnitSymbol),
-                    ] {
-                        for unit_first in [false, true] {
-                            for digit in 0..=9 {
-                                for left in 8..=16 {
-                                    for right in 8..=16 {
-                                        let pair = Pair {
-                                            mode,
-                                            alignment,
-                                            frame,
-                                            role,
-                                            unit_first,
-                                            digit,
-                                            left,
-                                            right,
-                                        };
-                                        for width in 8..=21 {
-                                            assert_eq!(
-                                                pair.key(policy, width),
-                                                Some(seen),
-                                                "3.1.10 {pair:?} {policy:?} width {width}"
-                                            );
-                                            let expected = pair
-                                                .expected(policy, i32::from(width))
-                                                .expect("bounded widths");
-                                            let actual = pair.observe(i32::from(width), &style);
-                                            assert!(
-                                                actual
-                                                    .as_ref()
-                                                    .is_ok_and(|value| *value == expected),
-                                                "3.1.10 and 3.2.6 #{seen} {pair:?} {policy:?} width {width} expected {expected:?} got {actual:?}, rerun just conform-exhaustive 3.1.10"
-                                            );
-                                            seen = seen.checked_add(1).expect("pair count");
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+        for pair in pairs() {
+            for width in 8..=21 {
+                assert_eq!(
+                    pair.key(policy, width),
+                    Some(seen),
+                    "3.1.10 {pair:?} {policy:?} width {width}"
+                );
+                let expected = pair
+                    .expected(policy, i32::from(width))
+                    .expect("bounded widths");
+                let actual = pair.observe(i32::from(width), &style);
+                assert!(
+                    actual.as_ref().is_ok_and(|value| *value == expected),
+                    "3.1.10 and 3.2.6 #{seen} {pair:?} {policy:?} width {width} expected {expected:?} got {actual:?}, rerun just conform-exhaustive 3.1.10"
+                );
+                seen = seen.checked_add(1).expect("pair count");
             }
         }
     }
