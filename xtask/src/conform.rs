@@ -3787,6 +3787,48 @@ mod tests {
     }
 
     #[test]
+    fn the_right_extent_cannot_excuse_a_wrong_placement_or_refusal() {
+        let root = shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let source = suite.protocol_cases.take().expect("protocol cases");
+        for (id, correct, wrong) in [
+            (
+                "3.3.9/emphasis-horizontal-mixed-size",
+                r#""inline":1150"#,
+                r#""inline":1151"#,
+            ),
+            (
+                "3.2.3/vertical-proportional-western-rotated",
+                "rotate-clockwise",
+                "identity",
+            ),
+            (
+                "F.3/expansion-is-proportional-to-reading-length",
+                r#""advance":1322"#,
+                r#""advance":1321"#,
+            ),
+            ("quick-start/two-lines", r#""cluster":1"#, r#""cluster":0"#),
+            (
+                "3.7.4/break-beside-no-math-token-is-refused",
+                r#""range":[3,3]"#,
+                r#""range":[4,4]"#,
+            ),
+        ] {
+            let case = published_case(id);
+            let changed = case.replace(correct, wrong);
+            assert_ne!(case, changed, "{id}");
+            suite.protocol_cases = Some(source.replace(case, &changed));
+            let (_, found) = suite.examine();
+            assert!(
+                found
+                    .iter()
+                    .any(|error| error.contains(id) && error.contains("outcome")),
+                "{id} passed despite a wrong observation: {found:?}"
+            );
+        }
+    }
+
+    #[test]
     fn protocol_suite_rules_enter_the_same_coverage_set() {
         let source = published_case("3.3.9/emphasis-horizontal-mixed-size");
         {
