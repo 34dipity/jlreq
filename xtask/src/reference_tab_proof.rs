@@ -4189,11 +4189,91 @@ mod tests {
         assert_eq!(extract("json").expect("restored decoder"), original);
     }
 
+    const OCAML_REGULAR_WORK: &[(&str, &str)] = &[
+        (
+            "then regular_search_work paragraph style candidates",
+            "then regular_search_work paragraph style candidates + 1",
+        ),
+        ("if first >= stop then width", "if first > stop then width"),
+        (
+            "if sets_nothing_at_line_head paragraph style first then 0",
+            "if sets_nothing_at_line_head paragraph style first then 1",
+        ),
+        (
+            "lower (first + 1) stop (width + own)",
+            "lower (first + 1) stop (width - own)",
+        ),
+        (
+            "inspect item before rest best (seen + 1)",
+            "inspect item before rest best seen",
+        ),
+        (
+            "Num.usub (Num.usub before minimum) available",
+            "Num.usub (Num.usub before minimum) 0",
+        ),
+        (
+            "~line_index:(if start.candidate_offset = 0 then 0 else 1)",
+            "~line_index:0",
+        ),
+        (
+            "min best (Num.cadd prior edge.overrun)",
+            "min best (Num.cadd prior edge.rest)",
+        ),
+        (
+            "if next < bound then (seen + 1, next)",
+            "if next <= bound then (seen + 1, next)",
+        ),
+        (
+            "if next < bound then (seen + 1, next)",
+            "if next < bound then (seen, next)",
+        ),
+        (
+            "used > 8_000_000 || index = count",
+            "used >= 8_000_000 || index = count",
+        ),
+        (
+            "lower previous (ordinal - 1) width",
+            "lower previous ordinal width",
+        ),
+        (
+            "lower (ordinal - 1) ordinal before",
+            "lower ordinal ordinal before",
+        ),
+        (
+            "if item.candidate_mandatory || break_is_legal paragraph style item.candidate_offset",
+            "if item.candidate_mandatory && break_is_legal paragraph style item.candidate_offset",
+        ),
+        (
+            "inspect item before slots max_int 0",
+            "inspect item through slots max_int 0",
+        ),
+        (
+            "Some (item, through, cost)",
+            "Some (item, through, cost + 1)",
+        ),
+        (
+            "then [ start ] else start :: slots",
+            "then start :: slots else [ start ]",
+        ),
+        (
+            "ordinal through retained (used + charge)",
+            "ordinal through retained (used + charge + 1)",
+        ),
+        (
+            "ordinal through (None :: slots) used",
+            "ordinal through slots used",
+        ),
+        (
+            "[ Some (candidates.(0), 0, 0) ] 0",
+            "[ Some (candidates.(0), 0, 1) ] 0",
+        ),
+    ];
+
     fn ocaml_budget_changes() -> [(&'static str, &'static str); 22] {
         [
             (
-                "special_search_work paragraph style candidates in",
-                "special_search_work paragraph style (Array.sub candidates 0 1) in",
+                "paragraph_search_work paragraph style candidates in",
+                "paragraph_search_work paragraph style (Array.sub candidates 0 1) in",
             ),
             (
                 "first < stop && (is_line_tab paragraph first",
@@ -4277,6 +4357,7 @@ mod tests {
         assert_eq!(original, "json\t127\t1\t2\n");
         for (path, changes) in [
             ("engines/ocaml/lib/pipeline.ml", &ocaml_budget_changes()[..]),
+            ("engines/ocaml/lib/pipeline.ml", OCAML_REGULAR_WORK),
             (
                 "engines/ocaml/proto/protocol.ml",
                 &[
