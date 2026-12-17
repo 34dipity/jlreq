@@ -83,6 +83,9 @@ impl Library {
         sources.visit(name, &mut |item| {
             inspect(item, &mut library.members);
             if let syn::Item::Type(alias) = item {
+                if !public(&alias.vis) || verification(&alias.attrs) {
+                    return;
+                }
                 if let syn::Type::Path(target) = &*alias.ty {
                     if let Some(segment) = target.path.segments.last() {
                         library
@@ -92,7 +95,10 @@ impl Library {
                 }
             } else if let (Some(core), syn::Item::Use(import)) = (core, item) {
                 if let syn::UseTree::Path(path) = &import.tree {
-                    if public(&import.vis) && path.ident == "jlreq_core" {
+                    if public(&import.vis)
+                        && path.ident == "jlreq_core"
+                        && !verification(&import.attrs)
+                    {
                         library.import(core, &path.tree);
                     }
                 }

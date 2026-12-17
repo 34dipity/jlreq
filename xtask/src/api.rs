@@ -2779,14 +2779,7 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn a_frozen_name_cannot_hide_an_untested_operation_or_variant() -> std::io::Result<()> {
-        let fixture = redirected_fixture("api-members", true)?;
-        let root = fixture.path();
-        crate::write::file(
-            &root.join("crates/jlreq/src/actual.rs"),
-            b"pub enum Existing { Nearest, Both }\nimpl Existing { pub fn units(&self) -> u8 { 0 } fn local(&self) {} }\n",
-        )?;
+    fn fixture_violations(root: &std::path::Path) -> std::io::Result<Vec<String>> {
         let checked = crate::process::cargo(
             root,
             &["check", "--workspace", "--offline"].map(std::ffi::OsStr::new),
@@ -2798,6 +2791,18 @@ mod tests {
         let mut sources = super::source::Sources::read(root)?;
         let mut violations = Vec::new();
         super::check_zero_one_zero_allowlist(root, &mut sources, &mut violations)?;
+        Ok(violations)
+    }
+
+    #[test]
+    fn a_frozen_name_cannot_hide_an_untested_operation_or_variant() -> std::io::Result<()> {
+        let fixture = redirected_fixture("api-members", true)?;
+        let root = fixture.path();
+        crate::write::file(
+            &root.join("crates/jlreq/src/actual.rs"),
+            b"pub enum Existing { Nearest, Both }\nimpl Existing { pub fn units(&self) -> u8 { 0 } fn local(&self) {} }\n",
+        )?;
+        let violations = fixture_violations(root)?;
         for member in [
             "jlreq::Existing::units",
             "jlreq::Existing::Nearest",
@@ -2839,17 +2844,7 @@ mod tests {
             &root.join("docs/public-api.toml"),
             b"[[module]]\npath = \"jlreq\"\nitems = [\"Existing\", \"Choice\"]\n",
         )?;
-        let checked = crate::process::cargo(
-            root,
-            &["check", "--workspace", "--offline"].map(std::ffi::OsStr::new),
-            &[],
-        )?;
-        if !checked.succeeded() {
-            return Err(std::io::Error::other(checked.stderr_text()?.to_owned()));
-        }
-        let mut sources = super::source::Sources::read(root)?;
-        let mut violations = Vec::new();
-        super::check_zero_one_zero_allowlist(root, &mut sources, &mut violations)?;
+        let violations = fixture_violations(root)?;
         for member in [
             "jlreq::Existing::get",
             "jlreq::Choice::Start",
