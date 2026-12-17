@@ -1474,7 +1474,31 @@ let expansion_classes () =
         [ ideographic_iteration_mark; prolonged_sound_mark; "ぁ"; "ァ"; hiragana_iteration_mark ])
     kinsoku_combinations
 
+(** A regular search charges each inspected slot, even when its break is forbidden. *)
+let regular_search_charges () =
+  let work extent forced pieces =
+    let breaks =
+      List.init 5 (fun i ->
+          let point = i + 1 in
+          (point, if point = forced then Paragraph.Mandatory else Paragraph.Allowed))
+    in
+    let paragraph, _ = built_paragraph ~extent ~breaks ~constructs:[] pieces in
+    Pipeline.special_search_work paragraph (Style.default ()) (Pipeline.prepare_candidates paragraph)
+  in
+  let plain = List.init 6 (fun _ -> p ideograph) in
+  let blocked = List.mapi (fun i item -> if i = 3 then p closing_bracket else item) plain in
+  Check.equal_int "a fitting partition charges every start" ~expected:21 ~actual:(work 6000 0 plain);
+  Check.equal_int "a forbidden end still contributes to later searches"
+    ~expected:18 ~actual:(work 6000 0 blocked);
+  Check.equal_int "a required break separates the candidate lists"
+    ~expected:12 ~actual:(work 6000 3 plain);
+  Check.equal_int "a tied floor does not stop the search"
+    ~expected:15 ~actual:(work 1000 0 plain);
+  Check.equal_int "the accumulated overrun delays the stopping point"
+    ~expected:21 ~actual:(work 1 0 plain)
+
 let run () =
+  regular_search_charges ();
   grouped_signs ();
   expansion_classes ();
   annotation_declaration_order ();
