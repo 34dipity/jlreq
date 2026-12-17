@@ -402,6 +402,7 @@ conform: _sample-engine
     cargo run --quiet -p xtask -- conform --check
     cargo nextest run --locked --no-tests=fail -p jlreq-conformance --bin jlreq-conformance -- --exact tests::suite_limits_never_turn_a_prefix_into_a_complete_run
     cargo nextest run --locked --no-tests=fail -p jlreq-conformance --bin jlreq-conformance -- --exact tests::each_suite_field_rejects_a_wrong_json_type
+    cargo nextest run --locked --no-tests=fail -p jlreq-conformance --bin jlreq-sample-engine -- --exact tests::invalid_paragraph_values_return_the_first_protocol_error
     cargo run --quiet -p jlreq-conformance -- run --verbose {{ sample_engine }} crates/jlreq-conformance/suite.ndjson
 
 # Check the full finite domains or repeat one rule with its related products.

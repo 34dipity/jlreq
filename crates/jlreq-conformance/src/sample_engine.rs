@@ -723,6 +723,76 @@ mod tests {
     }
 
     #[test]
+    fn invalid_paragraph_values_return_the_first_protocol_error() {
+        let envelope = parse_json(&request("error")).expect("valid envelope");
+        let base = &envelope["request"];
+        super::parse_request(base).expect("valid paragraph");
+        for (path, replacement, expected) in [
+            ("/size", None, "size is required"),
+            ("/clusters", None, "clusters are required"),
+            ("/clusters/0/range", None, "cluster range is required"),
+            ("/frame", Some(json!("wide")), r#"unknown frame "wide""#),
+            (
+                "/clusters/0/frame",
+                Some(json!("wide")),
+                r#"unknown frame "wide""#,
+            ),
+            (
+                "/tab_stops",
+                Some(json!([{"alignment":"character","character":"","position":1}])),
+                "tab character is empty",
+            ),
+            (
+                "/tab_stops",
+                Some(json!([{"alignment":"character","character":"ab","position":1}])),
+                "tab character must contain one Unicode scalar",
+            ),
+            (
+                "/tab_stops",
+                Some(json!([{"alignment":"start","position":0}])),
+                "input.invalid-tab-stop: tab stops must have positive positions",
+            ),
+            (
+                "/writing_mode",
+                Some(json!("up")),
+                r#"unknown writing mode "up""#,
+            ),
+            (
+                "/style",
+                Some(json!({"profile":"unknown"})),
+                r#"unknown style profile "unknown""#,
+            ),
+            (
+                "/style",
+                Some(json!({"kinsoku.level":"unknown"})),
+                r#"unknown value "unknown" for style setting "kinsoku.level""#,
+            ),
+            (
+                "/style",
+                Some(json!({"kinsoku.level":"very-strict"})),
+                "style.very-strict-grouped-numeral: very-strict kinsoku excludes a breakable grouped-numeral boundary",
+            ),
+        ] {
+            let (parent, field) = path.rsplit_once('/').expect("field path");
+            let mut candidate = base.clone();
+            let fields = candidate
+                .pointer_mut(parent)
+                .and_then(Value::as_object_mut)
+                .expect("parent object");
+            if let Some(value) = replacement {
+                fields.insert(field.to_owned(), value);
+            } else {
+                fields.remove(field).expect("required field exists");
+            }
+            let result = super::parse_request(&candidate);
+            assert!(
+                matches!(result, Err(super::Unanswered::Invalid(ref error)) if error.to_string() == expected),
+                "{path} in {candidate} expected {expected}, got {result:?}"
+            );
+        }
+    }
+
+    #[test]
     fn the_paragraph_reader_distinguishes_absent_options_from_malformed_values() {
         let envelope = parse_json(&request("options")).expect("valid envelope");
         let base = &envelope["request"];
