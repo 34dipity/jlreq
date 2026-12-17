@@ -266,6 +266,12 @@ mod tests {
     }
 
     #[test]
+    fn core_fixtures_stay_within_the_declared_layers() {
+        let violations = super::run(&[]).expect("read the core modules");
+        assert!(violations.is_empty(), "{violations:#?}");
+    }
+
+    #[test]
     fn every_declared_dependency_is_an_earlier_layer() {
         for (index, layer) in super::LAYERS.iter().enumerate() {
             for dependency in layer.may_depend_on {
