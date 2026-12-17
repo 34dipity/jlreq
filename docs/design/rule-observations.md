@@ -153,5 +153,14 @@ Both writing modes and both values of `adjustment.remainder` meet em sizes 4 to 
 The line width differs by at most one unit from the greater of the natural and declared lengths.
 The checks cover refusals, source ranges, positions, advances, and overruns.
 
+[Section 3.8.4](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#procedures_for_intercharacter_space_expansion) gives four stages.
+In `just conform-expansion`, the run `AB C` precedes a pair drawn from `あ`, `ア`, and `日`.
+Reversing all six characters puts the pair first.
+Both modes cover em sizes from 1 to 12 units, word spaces from 0 to 7 units, and surplus widths from 0 to 24 units.
+The [first three stages](../decisions/expansion-ladder-scope.md) open the word space, the mixed boundary, and the Japanese pair in order.
+The last stage shares the rest across eligible gaps.
+The [choice for two Western letters](../decisions/western-character-fourth-order-expansion.md), the three ceilings, the three reduction tables, and both values of `adjustment.remainder` give 36 policies.
+All 3,110,400 lines have checks on the source break, the six positions and advances, and the line width.
+
 The [Rust operation index](public-operations.tsv) links each public name and member to a contract test.
 Run `just api` to check the links and `just ci` to run the tests.

@@ -21,6 +21,17 @@ struct Policy {
     end: Remainder,
 }
 
+impl Policy {
+    fn style(self) -> Result<Style, jlreq_core::StyleError> {
+        Style::builder()
+            .reduction_table(self.table)
+            .japanese_latin_expansion_ceiling(self.limit)
+            .expansion_order(self.order)
+            .remainder(self.end)
+            .build()
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Row {
     policy: Policy,
@@ -136,6 +147,17 @@ impl Row {
             }
         }
         Some(gaps)
+    }
+
+    fn line_width(self, extra: u8) -> Option<i32> {
+        let letters = self.em.div_ceil(2).checked_mul(3)?;
+        let pair = self.em.checked_mul(2)?;
+        let width = letters
+            .checked_add(pair)?
+            .checked_add(self.space)?
+            .checked_add(self.em.div_ceil(4))?
+            .checked_add(extra)?;
+        Some(i32::from(width))
     }
 
     fn expected(self, extra: u8) -> Option<Geometry> {
@@ -288,17 +310,44 @@ fn rows(policy: Policy) -> impl Iterator<Item = Row> {
 }
 
 #[test]
+fn the_fourth_stage_can_open_the_western_pair() {
+    let row = Row {
+        policy: Policy {
+            table: ReductionTable::Table3,
+            limit: Ceiling::HalfEm,
+            order: ExpansionOrder::Jis,
+            end: Remainder::Leading,
+        },
+        mode: WritingMode::HorizontalTb,
+        reverse: false,
+        adjacent: '日',
+        other: '日',
+        em: 12,
+        space: 4,
+    };
+    assert_eq!(row.line_width(11), Some(60));
+    let mut alternate = row;
+    alternate.policy.order = ExpansionOrder::Implementation;
+    for (input, cells) in [
+        (row, [(0, 6), (6, 6), (13, 4), (20, 9), (33, 12), (48, 12)]),
+        (
+            alternate,
+            [(0, 6), (7, 6), (14, 4), (21, 9), (33, 12), (48, 12)],
+        ),
+    ] {
+        let style = input.policy.style().expect("style");
+        let observed = input.compose(60, &style).expect("mixed line");
+        assert_eq!(observed, Geometry { cells, width: 60 });
+        assert_eq!(input.expected(11), Some(observed));
+    }
+}
+
+#[test]
 #[ignore = "just conform-expansion checks all 3,110,400 lines"]
 fn all_expansion_stages() {
     let mut index = 0_usize;
     for policy in policies() {
-        let style = Style::builder()
-            .reduction_table(policy.table)
-            .japanese_latin_expansion_ceiling(policy.limit)
-            .expansion_order(policy.order)
-            .remainder(policy.end)
-            .build()
-            .expect("style");
+        let style = policy.style().expect("style");
         for row in rows(policy) {
             for extra in 0..=24 {
                 assert_eq!(
@@ -307,7 +356,9 @@ fn all_expansion_stages() {
                     "3.8.4 input {row:?} extra {extra}"
                 );
                 let expected = row.expected(extra).expect("bounded geometry");
-                let observed = row.compose(expected.width, &style);
+                let width = row.line_width(extra).expect("bounded line width");
+                assert_eq!(expected.width, width, "3.8.4 input {row:?} extra {extra}");
+                let observed = row.compose(width, &style);
                 assert!(
                     observed.as_ref().is_ok_and(|actual| actual == &expected),
                     "3.8.4 input #{index} {row:?} extra {extra}, expected {expected:?}, got {observed:?}, rerun just conform-exhaustive 3.8.4"
