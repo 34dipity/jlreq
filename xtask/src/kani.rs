@@ -732,7 +732,17 @@ impl<'ast> Visit<'ast> for Statements {
         if matches!(&*call.func, Expr::Path(called) if path_is(&called.path, &["kani", "assert"])) {
             let arguments: Vec<&Expr> = call.args.iter().collect();
             match arguments.as_slice() {
-                [_, label] if string_literal(label).is_some() => {
+                [condition, label] if string_literal(label).is_some() => {
+                    if syntax::constant(condition, true)
+                        || matches!(condition, Expr::Binary(compare)
+                            if matches!(compare.op, syn::BinOp::Eq(_) | syn::BinOp::Le(_) | syn::BinOp::Ge(_))
+                                && syntax::same_binding(&compare.left, &compare.right))
+                    {
+                        self.unreadable.push(format!(
+                            "assertion `{}` is always true or compares a binding with itself",
+                            string_literal(label).unwrap_or_default()
+                        ));
+                    }
                     self.assertions.extend(string_literal(label));
                 },
                 _ => self.unreadable.push(

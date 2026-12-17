@@ -136,45 +136,7 @@ impl Body {
     }
 }
 
-fn ungrouped(mut expr: &syn::Expr) -> &syn::Expr {
-    while let syn::Expr::Paren(group) = expr {
-        expr = &group.expr;
-    }
-    expr
-}
-
-fn same_binding(left: &syn::Expr, right: &syn::Expr) -> bool {
-    let left = ungrouped(left);
-    matches!(left, syn::Expr::Path(_)) && left == ungrouped(right)
-}
-
-fn constant(expr: &syn::Expr, value: bool) -> bool {
-    if let syn::Expr::Lit(syn::ExprLit {
-        lit: syn::Lit::Bool(literal),
-        ..
-    }) = expr
-    {
-        return literal.value == value;
-    }
-    if let syn::Expr::Paren(paren) = expr {
-        return constant(&paren.expr, value);
-    }
-    if let syn::Expr::Unary(unary) = expr {
-        return matches!(unary.op, syn::UnOp::Not(_)) && constant(&unary.expr, !value);
-    }
-    let syn::Expr::Binary(binary) = expr else {
-        return false;
-    };
-    match (&binary.op, value) {
-        (syn::BinOp::And(_), true) | (syn::BinOp::Or(_), false) => {
-            constant(&binary.left, value) && constant(&binary.right, value)
-        },
-        (syn::BinOp::And(_), false) | (syn::BinOp::Or(_), true) => {
-            constant(&binary.left, value) || constant(&binary.right, value)
-        },
-        _ => false,
-    }
-}
+use crate::syntax::{constant, same_binding};
 
 struct Shadows<'a>(&'a mut Names);
 
