@@ -75,6 +75,13 @@ impl fmt::Display for ReadError {
     }
 }
 
+/// A line feed counts toward the stream total and stays out of the line buffer.
+pub(crate) fn has_line_feed(line: &[u8], before: usize, after: usize) -> bool {
+    after
+        .checked_sub(before)
+        .is_some_and(|read| read > line.len())
+}
+
 /// Read one bounded NDJSON line into reusable storage.
 ///
 /// The returned boolean is false only when the reader reaches EOF before producing another line.

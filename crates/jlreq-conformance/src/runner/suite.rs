@@ -63,10 +63,10 @@ fn parse_reader(
     let mut line = Vec::new();
     let mut total = 0_usize;
     let mut line_number = 0_usize;
+    let mut previous_total = 0_usize;
     let mut read_next = true;
-    while read_next {
-        let previous_total = total;
-        if !read_limited_line(
+    while read_next
+        && read_limited_line(
             reader,
             LineBuffer {
                 line: &mut line,
@@ -77,13 +77,13 @@ fn parse_reader(
                 total_bytes: options.max_suite_bytes,
             },
             stream_name,
-        )? {
-            break;
-        }
+        )?
+    {
         if total == previous_total {
             return Err(format!("{stream_name} reader made no progress").into());
         }
-        read_next = total.checked_sub(previous_total) != Some(line.len());
+        read_next = crate::transport::has_line_feed(&line, previous_total, total);
+        previous_total = total;
         line_number = line_number
             .checked_add(1)
             .ok_or("suite line count overflow")?;

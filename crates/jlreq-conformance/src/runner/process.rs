@@ -245,16 +245,14 @@ async fn read_responses(
     let mut total = 0_usize;
     let mut line_number = 0_usize;
     let mut response_count = 0_usize;
+    let mut previous_total = 0_usize;
     let mut read_next = true;
-    while read_next {
-        let previous_total = total;
-        if !read_line(&mut reader, &mut line, options, &mut total).await? {
-            return Ok(());
-        }
+    while read_next && read_line(&mut reader, &mut line, options, &mut total).await? {
         if total == previous_total {
             return Err("engine stdout reader made no progress".into());
         }
-        read_next = total.checked_sub(previous_total) != Some(line.len());
+        read_next = crate::transport::has_line_feed(&line, previous_total, total);
+        previous_total = total;
         line_number = line_number
             .checked_add(1)
             .ok_or("engine line count overflow")?;

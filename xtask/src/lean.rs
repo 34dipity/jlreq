@@ -4389,9 +4389,10 @@ mod tests {
                 "run_stream(&mut input, &mut output, 1)",
             ),
             ("ExitCode::from(2)", "ExitCode::from(0)"),
+            ("&& read_limited_line(", "|| read_limited_line("),
             (
-                "return Ok(());\n        }\n        if total_bytes",
-                "continue;\n        }\n        if total_bytes",
+                "transport::has_line_feed(&line, previous_total, total_bytes)",
+                "true",
             ),
             ("Ok(None) => continue", "Ok(None) => break"),
             ("*count <= max_messages", "*count < max_messages"),
@@ -5369,6 +5370,14 @@ mod tests {
             terms.replace("b == 9 || b == 10", "b == 12 || b == 10"),
         );
         super::wire::check(&tree, &list).expect("the changed branch must reach Lean");
+    }
+
+    #[test]
+    fn the_reader_distinguishes_a_line_feed_from_eof() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/transport.rs",
+            &[("read > line.len()", "read >= line.len()")],
+        )]);
     }
 
     #[test]

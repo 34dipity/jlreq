@@ -545,10 +545,10 @@ fn run_stream(
     let mut line = Vec::new();
     let mut line_number = 0_usize;
     let mut message_count = 0_usize;
+    let mut previous_total = 0_usize;
     let mut read_next = true;
-    while read_next {
-        let previous_total = total_bytes;
-        if !read_limited_line(
+    while read_next
+        && read_limited_line(
             input,
             LineBuffer {
                 line: &mut line,
@@ -559,13 +559,13 @@ fn run_stream(
                 total_bytes: MAX_STREAM_BYTES,
             },
             "input",
-        )? {
-            return Ok(());
-        }
+        )?
+    {
         if total_bytes == previous_total {
             return Err("input reader made no progress".into());
         }
-        read_next = total_bytes.checked_sub(previous_total) != Some(line.len());
+        read_next = transport::has_line_feed(&line, previous_total, total_bytes);
+        previous_total = total_bytes;
         line_number = line_number
             .checked_add(1)
             .ok_or("input line count overflow")?;
