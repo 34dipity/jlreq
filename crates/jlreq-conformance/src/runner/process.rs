@@ -492,7 +492,23 @@ mod tests {
     use tokio::process::Command;
 
     fn stderr_input(bytes: &[u8]) -> impl tokio::io::AsyncRead + Unpin + '_ {
-        bytes
+        struct End(Option<()>);
+
+        impl tokio::io::AsyncRead for End {
+            fn poll_read(
+                mut self: std::pin::Pin<&mut Self>,
+                _: &mut std::task::Context<'_>,
+                _: &mut tokio::io::ReadBuf<'_>,
+            ) -> std::task::Poll<io::Result<()>> {
+                std::task::Poll::Ready(
+                    self.0
+                        .take()
+                        .ok_or_else(|| io::Error::other("polled stderr after EOF")),
+                )
+            }
+        }
+
+        bytes.chain(End(Some(())))
     }
 
     #[test]
