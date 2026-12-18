@@ -9372,12 +9372,12 @@ mod tests {
     #[test]
     fn illustrated_text_advances_exactly_to_the_reserved_band() {
         grid_rejects(&[
+            (FIGURE, "self.line..until", "self.line..=until"),
             (
                 FIGURE,
-                "while self.line < until {",
-                "while self.line >= until {",
+                "self.line = line.checked_add(1)?",
+                "self.line = line",
             ),
-            (FIGURE, "self.line.checked_add(1)?", "self.line"),
             (FIGURE, "self.slot.checked_add(1)?", "self.slot"),
         ]);
     }

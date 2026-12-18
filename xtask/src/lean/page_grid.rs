@@ -5578,13 +5578,10 @@ impl Band {
 
 impl Placement {
     fn text(&mut self, grid: PageGrid, mode: WritingMode, until: usize) -> Option<()> {
-        while self.line < until {
+        for line in self.line..until {
             let position = grid.slot_position(mode, self.slot)?;
-            self.rows.push(IllustratedRow::Text {
-                line: self.line,
-                position,
-            });
-            self.line = self.line.checked_add(1)?;
+            self.rows.push(IllustratedRow::Text { line, position });
+            self.line = line.checked_add(1)?;
             self.slot = self.slot.checked_add(1)?;
         }
         Some(())
