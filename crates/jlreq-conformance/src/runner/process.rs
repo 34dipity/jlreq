@@ -610,32 +610,44 @@ mod tests {
         );
         let complete = format!("{prefix}{}", reply(one));
         assert_eq!(compare_pipe(&cases, &complete).expect("last reply"), 0);
+        let reject = |suffix: &serde_json::Value, expected: &str| {
+            let failure = compare_pipe(&cases, &format!("{prefix}{suffix}"))
+                .expect_err("the last reply must be rejected");
+            assert_eq!(failure.to_string(), expected, "{suffix}");
+        };
         let mut changed = reply(one);
-        changed["protocol"] = serde_json::json!(crate::validation::DOCUMENT_PROTOCOL);
-        changed["response"] = serde_json::json!({
-            "lines": [], "diagnostics": [], "grid": null, "spreads": []
-        });
-        let switched = compare_pipe(&cases, &format!("{prefix}{changed}"))
-            .expect_err("the protocol belongs to the case");
-        assert_eq!(
-            switched.to_string(),
-            format!("engine changed the protocol of response {:?}", one.id)
+        let (version, response) = if one.protocol == crate::validation::PROTOCOL {
+            (
+                crate::validation::DOCUMENT_PROTOCOL,
+                serde_json::json!({
+                    "lines": [], "diagnostics": [], "grid": null, "spreads": []
+                }),
+            )
+        } else {
+            (
+                crate::validation::PROTOCOL,
+                serde_json::json!({"lines": [], "diagnostics": []}),
+            )
+        };
+        changed["protocol"] = serde_json::json!(version);
+        changed["response"] = response;
+        reject(
+            &changed,
+            &format!("engine changed the protocol of response {:?}", one.id),
         );
-        let mut invalid = reply(one);
-        invalid["id"] = serde_json::Value::Null;
-        let wrong_id = compare_pipe(&cases, &format!("{prefix}{invalid}"))
-            .expect_err("a null id is not an empty string");
-        assert_eq!(wrong_id.to_string(), "engine line 4: id must be a string");
-        invalid["id"] = serde_json::json!("");
-        let empty = compare_pipe(&cases, &format!("{prefix}{invalid}")).expect_err("empty id");
-        assert_eq!(empty.to_string(), "engine line 4: id must not be empty");
+        for (id, reason) in [
+            (serde_json::Value::Null, "id must be a string"),
+            (serde_json::json!(""), "id must not be empty"),
+        ] {
+            let mut invalid = reply(one);
+            invalid["id"] = id;
+            reject(&invalid, &format!("engine line 4: {reason}"));
+        }
         let mut duplicate = reply(one);
-        duplicate["expected"] = one.expected.clone();
-        let mixed = compare_pipe(&cases, &format!("{prefix}{duplicate}"))
-            .expect_err("a response cannot set its own expectation");
-        assert_eq!(
-            mixed.to_string(),
-            "engine line 4: an engine response cannot contain expected"
+        duplicate["expected"].clone_from(&one.expected);
+        reject(
+            &duplicate,
+            "engine line 4: an engine response cannot contain expected",
         );
     }
 
