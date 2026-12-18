@@ -555,6 +555,19 @@ struct PageRows {
     count: usize,
 }
 
+fn take_row<T: Copy, R>(
+    pending: &mut std::iter::Peekable<impl Iterator<Item = T>>,
+    select: impl FnOnce(T) -> Result<Option<R>, RunError>,
+) -> Result<Option<R>, RunError> {
+    let Some(&item) = pending.peek() else {
+        return Ok(None);
+    };
+    let Some(row) = select(item)? else {
+        return Ok(None);
+    };
+    Ok(pending.next().map(|_| row))
+}
+
 impl PageRows {
     fn table(&mut self, table: &TableInput<'_>, group: &[(usize, jlreq_core::TableFragment)]) {
         let mut previous = None;
@@ -633,19 +646,20 @@ impl PageRows {
             .zip(result.positions().iter().zip(result.measures()))
             .enumerate()
         {
-            while let Some(&&(index, at)) = figures.peek() {
+            while let Some((row, at)) = take_row(&mut figures, |&(index, at)| {
                 let (anchor, item, wrap) = self
                     .wrapped
                     .get(index)
                     .and_then(|i| input.figures.get(*i))
                     .ok_or("missing illustration")?;
                 if anchor.target != id || !body.range().contains(&anchor.byte) {
-                    break;
+                    return Ok(None);
                 }
                 let (side, _) = wrap.as_ref().ok_or("missing side")?;
-                self.rows.push(illustration(anchor, item.size(), side));
+                Ok(Some((illustration(anchor, item.size(), side), at)))
+            })? {
+                self.rows.push(row);
                 self.positions.push(at);
-                figures.next().ok_or("missing illustration")?;
                 self.count = self.count.checked_add(1).ok_or("too many illustrations")?;
             }
             self.rows
@@ -654,26 +668,30 @@ impl PageRows {
             if block.heading.is_some() && n.checked_add(1) != Some(lines.len()) {
                 continue;
             }
-            while let Some(&&(index, at, kind)) = plates.peek() {
+            while let Some((row, at)) = take_row(&mut plates, |&(index, at, kind)| {
                 let pic = self
                     .relative
                     .get(index)
                     .and_then(|i| input.figures.get(*i))
                     .ok_or("missing picture")?;
                 if pic.0.target != id || pic.0.byte >= body.range().end {
-                    break;
+                    return Ok(None);
                 }
-                self.rows.push(figure_row(pic, kind)?);
+                Ok(Some((figure_row(pic, kind)?, at)))
+            })? {
+                self.rows.push(row);
                 self.positions.push(at);
-                plates.next().ok_or("missing picture")?;
                 self.count = self.count.checked_add(1).ok_or("too many illustrations")?;
             }
-            while let Some(&(index, _)) = tables.peek().and_then(|g| g.first()) {
+            while let Some((table, parts)) = take_row(&mut tables, |group| {
+                let &(index, _) = group.first().ok_or("missing table part")?;
                 let table = input.tables.get(index).ok_or("missing table")?;
                 if table.mark.target != id || !body.range().contains(&table.mark.byte) {
-                    break;
+                    return Ok(None);
                 }
-                self.table(table, tables.next().ok_or("missing table part")?);
+                Ok(Some((table, group)))
+            })? {
+                self.table(table, parts);
             }
         }
         if tables.next().is_some() {
