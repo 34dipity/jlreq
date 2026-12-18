@@ -5541,6 +5541,17 @@ fn page_sequence_carries_sidenotes_ahead_of_marks_on_the_following_spread() {
         ]
     );
     assert_eq!(layout[1].positions()[0].page(), 2);
+    let mut depths = layout
+        .iter()
+        .flat_map(jlreq_core::PageLayout::sidenotes)
+        .map(|(_, part)| part.position().line_depth().units())
+        .collect::<std::collections::BTreeSet<_>>();
+    for boundary in [665..=667, 998..=1_000, 1_331..=1_333, 1_997..=1_998] {
+        for depth in boundary {
+            assert!(depths.remove(&depth), "unchecked sidenote depth {depth}");
+        }
+    }
+    assert_eq!(depths, std::collections::BTreeSet::from([700]));
 }
 
 #[test]
