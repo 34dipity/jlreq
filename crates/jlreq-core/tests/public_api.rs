@@ -4270,6 +4270,9 @@ fn page_sequence_reserves_a_note_before_choosing_the_next_paragraph_measure() {
         .build()
         .expect("line");
     let paragraphs = [(&line, &style); 3];
+    let mut missing = (0..paragraphs.len())
+        .flat_map(|mark| (664..=666).map(move |depth| (mark, depth)))
+        .collect::<std::collections::BTreeSet<_>>();
     for (depth, expected) in [(665, 0), (666, 1)] {
         let plan = PagePlan::new(grid)
             .with_footnote(0, 0, &[(em(700), BlockExtent::from_units(depth))])
@@ -4294,7 +4297,15 @@ fn page_sequence_reserves_a_note_before_choosing_the_next_paragraph_measure() {
         assert_eq!(position.origin().coordinates(), (500, 4_000 - depth));
         assert_eq!(rule.coordinates(), (0, 4_000 - depth - (depth + 1) / 2 - 2));
         assert!(pages[1].footnotes().is_empty());
+        for (mark, paragraph) in pages.iter().enumerate() {
+            for (_, note) in paragraph.footnotes() {
+                let (_, top) = note.position().origin().coordinates();
+                let key = (mark, 4_000_i32.checked_sub(top).expect("inside column"));
+                assert!(missing.remove(&key), "unexpected footnote {key:?}");
+            }
+        }
     }
+    assert!(missing.is_empty(), "unchecked footnotes {missing:?}");
 }
 
 #[test]
