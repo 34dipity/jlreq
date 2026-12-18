@@ -4996,7 +4996,7 @@ impl Column {
         if count > grid.lines {
             return None;
         }
-        loop {
+        for _ in 0..3_usize {
             let last = self.cursor.slot.checked_add(count)?;
             if last <= grid.lines && self.used(last)? <= self.edge()? {
                 let first = cell.grid_origin(self.cursor.slot, grid.lines, grid.line_gap)?;
@@ -5012,6 +5012,7 @@ impl Column {
             }
             self.advance()?;
         }
+        None
     }
 
     fn note_room(&self, note: FootnoteLine) -> Option<BlockExtent> {
@@ -5025,18 +5026,16 @@ impl Column {
         if self.cursor.mode != WritingMode::HorizontalTb || !note.fits_column(grid) {
             return None;
         }
-        loop {
+        for _ in 0..3_usize {
             if let Some(space) = self.note_room(note) {
                 self.remaining = space;
                 self.numbers.push(index);
                 self.notes.push(note);
                 return Some(());
             }
-            if !self.occupied() {
-                return None;
-            }
             self.advance()?;
         }
+        None
     }
 
     fn heading(
@@ -5082,11 +5081,8 @@ impl Column {
             self.advance()?;
         }
         let mut start = 0;
-        loop {
+        for _ in 0..=table.row_count() {
             let Some((part, after)) = table.fragment(self.cursor, start, self.edge()?) else {
-                if !self.occupied() {
-                    return None;
-                }
                 self.advance()?;
                 continue;
             };
@@ -5103,6 +5099,7 @@ impl Column {
             }
             self.advance()?;
         }
+        None
     }
 
     fn first_movable(&self, item: Illustration) -> Option<usize> {

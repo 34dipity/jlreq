@@ -9501,9 +9501,10 @@ mod tests {
         grid_rejects(&[
             (
                 ELEMENTS,
-                "if !self.occupied() {\n                return None;",
-                "if self.occupied() {\n                return None;",
+                "!self.occupied() && self.deferred.is_none()",
+                "false",
             ),
+            (ELEMENTS, "for _ in 0..=table.row_count() {", "loop {"),
             (
                 RESERVATIONS,
                 "..position\n                });\n                return Some(());",

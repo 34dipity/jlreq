@@ -178,6 +178,7 @@ impl Column {
         Some(())
     }
 
+    /// Lines and notes can try the current column, a deferred figure's column and an empty one.
     fn line(&mut self, index: usize, depth: BlockExtent) -> Option<()> {
         let grid = self.cursor.grid;
         let cell = block_extent(grid.em);
@@ -185,7 +186,7 @@ impl Column {
         if count > grid.lines {
             return None;
         }
-        loop {
+        for _ in 0..3_usize {
             let last = self.cursor.slot.checked_add(count)?;
             if last <= grid.lines && self.used(last)? <= self.edge()? {
                 let first = cell.grid_origin(self.cursor.slot, grid.lines, grid.line_gap)?;
@@ -201,6 +202,7 @@ impl Column {
             }
             self.advance()?;
         }
+        None
     }
 
     fn note_room(&self, note: FootnoteLine) -> Option<BlockExtent> {
@@ -214,18 +216,16 @@ impl Column {
         if self.cursor.mode != WritingMode::HorizontalTb || !note.fits_column(grid) {
             return None;
         }
-        loop {
+        for _ in 0..3_usize {
             if let Some(space) = self.note_room(note) {
                 self.remaining = space;
                 self.numbers.push(index);
                 self.notes.push(note);
                 return Some(());
             }
-            if !self.occupied() {
-                return None;
-            }
             self.advance()?;
         }
+        None
     }
 
     fn heading(
@@ -271,11 +271,9 @@ impl Column {
             self.advance()?;
         }
         let mut start = 0;
-        loop {
+        // Only the initial column can lack room for a fragment that fits an empty column.
+        for _ in 0..=table.row_count() {
             let Some((part, after)) = table.fragment(self.cursor, start, self.edge()?) else {
-                if !self.occupied() {
-                    return None;
-                }
                 self.advance()?;
                 continue;
             };
@@ -292,6 +290,7 @@ impl Column {
             }
             self.advance()?;
         }
+        None
     }
 
     fn first_movable(&self, item: Illustration) -> Option<usize> {
