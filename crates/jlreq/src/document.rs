@@ -1620,9 +1620,10 @@ impl DocumentBuilder {
 
     /// Distribute a range over aligned sublines (振分け).
     ///
-    /// When no [`mandatory_break`](Self::mandatory_break) falls strictly inside the range, layout balances the range's shaped clusters across the requested columns automatically, earlier columns taking the remainder.
-    /// Supplying any break inside the range takes over completely:
-    /// exactly `columns - 1` splits are then required, and layout reports `input.furiwake-split-count` otherwise.
+    /// Layout balances shaped clusters across the requested columns and assigns the remainder to the first columns.
+    /// A [`mandatory_break`](Self::mandatory_break) or [`discretionary_break`](Self::discretionary_break) strictly inside the range disables balancing for that range alone.
+    /// A mandatory break separates shaping runs, whereas a discretionary break preserves shaping across the split.
+    /// An explicit split count other than `columns - 1` produces `input.furiwake-split-count`.
     /// Automatic balancing needs at least one cluster per column and every synthesized split to be a legal break point (a split cannot fall inside an indivisible nested construct); outside those bounds, supply the splits explicitly.
     ///
     /// # Errors

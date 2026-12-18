@@ -1462,18 +1462,21 @@ fn furiwake_splits_follow_each_construct_and_paragraph() -> Result<(), Box<dyn E
     for text in ["AB MN PZ", "AB\nMN PZ", "AB MN\nPZ"] {
         for reverse in [false, true] {
             let mut builder = DocumentBuilder::new(text);
+            let mut declarations = [0..2, 3..5, 6..8];
             if reverse {
-                builder.furiwake(6..8, 2, 1.0)?;
-                builder.furiwake(3..5, 2, 1.0)?;
-                builder.formula(0..2)?;
-            } else {
-                builder.formula(0..2)?;
-                builder.furiwake(3..5, 2, 1.0)?;
-                builder.furiwake(6..8, 2, 1.0)?;
+                declarations.reverse();
+            }
+            for range in declarations {
+                if range.start == 0 {
+                    builder.formula(range)?;
+                } else {
+                    builder.furiwake(range, 2, 1.0)?;
+                }
             }
             let auto = builder.clone().build()?;
             builder.mandatory_break(4)?;
             let mixed = builder.clone().build()?;
+            // A discretionary split preserves the kerning of PZ during shaping.
             builder.discretionary_break(7)?;
             let manual = builder.build()?;
             for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
