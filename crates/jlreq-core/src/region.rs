@@ -566,10 +566,8 @@ fn consumed(
     own.with_gaps(gap, pairs)
 }
 
-/// What breaking a region before line `at` costs beyond the slack it leaves.
-///
-/// Both halves are statements about a paragraph rather than about a region, so neither depends on where the region began: an orphan is the paragraph's own first lines left at a foot, and a widow its own last lines left at a head.
-/// A run's own end is not a break and costs nothing.
+/// Charge for a short paragraph fragment on either side of an optional region break.
+/// A requested break or a change of paragraph costs nothing.
 fn break_penalty(lines: &[FlowLine], orphan: u16, widow: u16, at: usize) -> u128 {
     let (Some(before), Some(after)) = (lines.get(..at), lines.get(at)) else {
         return 0;
@@ -580,41 +578,21 @@ fn break_penalty(lines: &[FlowLine], orphan: u16, widow: u16, at: usize) -> u128
     if after.starts_region || previous.paragraph != after.paragraph {
         return 0;
     }
-    let mut head_lines = 0_usize;
-    let mut cursor = at;
-    while let Some(index) = cursor.checked_sub(1) {
-        let Some(line) = lines.get(index) else {
-            break;
-        };
-        if line.paragraph != previous.paragraph {
-            break;
-        }
-        let Some(next) = head_lines.checked_add(1) else {
-            break;
-        };
-        head_lines = next;
-        cursor = index;
-    }
+    let head_lines = before
+        .iter()
+        .rev()
+        .take_while(|line| line.paragraph == previous.paragraph)
+        .count();
     let orphan = if head_lines < usize::from(orphan) {
         BREAK_PENALTY
     } else {
         0
     };
-    let mut tail = 0_usize;
-    let mut after_cursor = at;
-    while let Some(line) = lines.get(after_cursor) {
-        if line.paragraph != after.paragraph {
-            break;
-        }
-        let Some(next_tail) = tail.checked_add(1) else {
-            break;
-        };
-        tail = next_tail;
-        let Some(next) = after_cursor.checked_add(1) else {
-            break;
-        };
-        after_cursor = next;
-    }
+    let tail = lines
+        .iter()
+        .skip(at)
+        .take_while(|line| line.paragraph == after.paragraph)
+        .count();
     let widow = if tail < usize::from(widow) {
         BREAK_PENALTY
     } else {
@@ -624,17 +602,11 @@ fn break_penalty(lines: &[FlowLine], orphan: u16, widow: u16, at: usize) -> u128
 }
 
 fn lowest_start(lines: &[FlowLine], end: usize) -> usize {
-    let mut cursor = end;
-    while let Some(at) = cursor.checked_sub(1) {
-        if at == 0 {
-            break;
-        }
-        if lines.get(at).is_some_and(FlowLine::starts_region) {
-            return at;
-        }
-        cursor = at;
-    }
-    0
+    lines
+        .iter()
+        .take(end)
+        .rposition(FlowLine::starts_region)
+        .unwrap_or_default()
 }
 
 /// The slack a region leaves, as demerits.

@@ -3861,13 +3861,13 @@ mod tests {
         grid_rejects(&[
             (
                 FLOW,
-                "if line.paragraph != previous.paragraph {\n            break;",
-                "if line.paragraph != previous.paragraph {\n            continue;",
+                ".take_while(|line| line.paragraph == previous.paragraph)",
+                ".filter(|line| line.paragraph == previous.paragraph)",
             ),
             (
                 FLOW,
-                "if line.paragraph != after.paragraph {\n            break;",
-                "if line.paragraph != after.paragraph {\n            continue;",
+                ".take_while(|line| line.paragraph == after.paragraph)",
+                ".filter(|line| line.paragraph == after.paragraph)",
             ),
             (
                 FLOW,
@@ -3882,8 +3882,8 @@ mod tests {
             (FLOW, "after.starts_region ||", "after.starts_region &&"),
             (
                 FLOW,
-                "lines.get(at).is_some_and(FlowLine::starts_region)",
-                "false",
+                ".rposition(FlowLine::starts_region)",
+                ".position(FlowLine::starts_region)",
             ),
         ]);
     }
