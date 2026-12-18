@@ -2150,10 +2150,40 @@ fn document_replay_and_shrinking_keep_named_ranges() -> Result<(), FixtureError>
         minimal.blocks().first().map(jlreq::DocumentBlock::range),
         Some(0..6)
     );
-    let checked = std::collections::BTreeSet::from([(
+    let mut checked = std::collections::BTreeSet::from([(
         minimal.tables().count(),
         minimal.illustrations().count(),
     )]);
+    for (table, figure) in [(true, false), (false, true), (true, true)] {
+        let make = |source: &str, start: usize| -> Result<jlreq::Document, FixtureError> {
+            let mut body = DocumentBuilder::new(source);
+            body.paragraph(id, start..source.len())?;
+            if table {
+                body.table(
+                    "rows",
+                    jlreq::Anchor::new(id, 0),
+                    jlreq::Table::try_new(8.0, &[8.0, 16.0])?,
+                )?;
+            }
+            if figure {
+                body.illustration(
+                    "plate",
+                    jlreq::Anchor::new(id, 3),
+                    jlreq::Illustration::try_new(8.0, 8.0)?,
+                )?;
+            }
+            Ok(body.build()?)
+        };
+        let full = make("abc\n日本", 4)?;
+        let encoded = jlreq::replay::write(&full, &options, &fonts()?);
+        let bundle = jlreq::replay::read(&encoded)?;
+        ensure_eq!(bundle.document(), &full);
+        let short = jlreq::replay::shrink_within(&bundle, 64, |_| true);
+        let held = short.bundle().document();
+        ensure_eq!(held, &make("日本", 0)?);
+        ensure!(!short.is_exhausted());
+        ensure!(checked.insert((held.tables().count(), held.illustrations().count())));
+    }
     for pair in [(0, 0), (0, 1), (1, 0), (1, 1)] {
         ensure!(checked.contains(&pair), "unchecked anchored items {pair:?}");
     }
