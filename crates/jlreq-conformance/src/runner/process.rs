@@ -491,6 +491,29 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::process::Command;
 
+    fn stderr_input(bytes: &[u8]) -> impl tokio::io::AsyncRead + Unpin + '_ {
+        bytes
+    }
+
+    #[test]
+    fn the_stderr_fixture_rejects_a_read_after_eof() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        for input in [b"".as_slice(), b"x", b"\0\xff\n"] {
+            let mut source = stderr_input(input);
+            let mut captured = Vec::new();
+            runtime
+                .block_on(source.read_to_end(&mut captured))
+                .expect("one EOF");
+            assert_eq!(captured, input);
+            let error = runtime
+                .block_on(source.read(&mut [0]))
+                .expect_err("second EOF");
+            assert_eq!(error.kind(), io::ErrorKind::Other);
+        }
+    }
+
     #[test]
     fn excess_stderr_bytes_must_have_an_exact_count() {
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -501,11 +524,11 @@ mod tests {
             discarded: usize::MAX - 1,
         };
         runtime
-            .block_on(drain_stderr(b"x".as_slice(), &mut captured))
+            .block_on(drain_stderr(stderr_input(b"x"), &mut captured))
             .expect("the last byte fits");
         assert_eq!(captured.discarded, usize::MAX);
         let failure = runtime
-            .block_on(drain_stderr(b"y".as_slice(), &mut captured))
+            .block_on(drain_stderr(stderr_input(b"y"), &mut captured))
             .expect_err("one more byte must fail");
         assert_eq!(failure.to_string(), "engine stderr byte count overflow");
         assert_eq!(captured.retained.len(), crate::STDERR_RETAIN_BYTES);
