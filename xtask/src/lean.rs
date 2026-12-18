@@ -9446,6 +9446,24 @@ mod tests {
     }
 
     #[test]
+    fn footnote_columns_require_progress_and_retain_unplaced_rows() {
+        grid_rejects(&[
+            (NOTES, "progress != text.end()", "progress == text.end()"),
+            (NOTES, "(at != start).then_some(at)", "Some(start)"),
+            (
+                NOTES,
+                "note.take(space, first) else {\n                    break;",
+                "note.take(space, first) else {\n                    continue;",
+            ),
+            (
+                RESERVATIONS,
+                "if !self.above_notes(at, Some(left), false) {\n                break;",
+                "if !self.above_notes(at, Some(left), false) {\n                continue;",
+            ),
+        ]);
+    }
+
+    #[test]
     fn footnote_search_stops_on_placement_or_an_empty_column_refusal() {
         grid_rejects(&[
             (
