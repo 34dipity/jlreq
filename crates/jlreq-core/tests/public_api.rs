@@ -4936,6 +4936,39 @@ fn spanning_sample(
     .build()
 }
 
+#[test]
+fn a_forced_heading_clears_the_whole_spanning_heading() {
+    use jlreq_core::{BlockHeading, HeadingStart, PageGrid, PagePlan, SpanningHeading};
+    let grid = PageGrid::new(1_000, 4, 6, 4).expect("four columns");
+    let style = Style::default();
+    let heading = BlockHeading::new(2).expect("two slots");
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let title = spanning_sample(mode, 2, Break::allowed).expect("title");
+        let body = spanning_sample(mode, 1, Break::allowed).expect("text");
+        for (width, page, column) in [(2, 1, 2), (3, 1, 3), (4, 2, 0)] {
+            let span = SpanningHeading::new(heading, width).expect("span");
+            let plan = PagePlan::new(grid)
+                .with_spanning_heading(0, span)
+                .expect("spanning heading")
+                .with_heading(1, heading.with_start(HeadingStart::Column))
+                .expect("column heading");
+            let pages = Composer::new()
+                .compose_page_sequence(
+                    &[(&title, &style), (&title, &style), (&body, &style)],
+                    &plan,
+                )
+                .expect("first unreserved column");
+            assert_eq!(pages.len(), 3);
+            let start = pages[0].positions()[0];
+            assert_eq!((start.page(), start.column()), (1, 0));
+            for block in &pages[1..] {
+                let at = block.positions()[0];
+                assert_eq!((at.page(), at.column()), (page, column), "{mode:?} {width}");
+            }
+        }
+    }
+}
+
 /// Figure 228 leaves the missing lines in the last column before the heading.
 #[test]
 fn page_sequence_turns_text_before_a_spanning_heading_and_resumes_below_it() {
