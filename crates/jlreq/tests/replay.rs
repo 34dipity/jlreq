@@ -747,17 +747,24 @@ fn a_reduction_nothing_accepts_changes_nothing() -> Result<(), Box<dyn Error>> {
     ensure_eq!(none.bundle(), &bundle);
     ensure_eq!(none.tried(), 0);
     ensure!(none.is_exhausted());
+    Ok(())
+}
+
+#[test]
+fn a_budget_stops_at_the_first_untried_reduction() -> Result<(), Box<dyn Error>> {
+    let fonts = fonts()?;
     let mut interrupted = std::collections::BTreeSet::new();
     let pair = DocumentBuilder::new("日b").build()?;
     let plain = LayoutOptions::try_new(240.0, 16.0)?.with_alignment(Alignment::Start);
     let original = replay::read(&replay::write(&pair, &plain, &fonts))?;
+    let sequences = [
+        (None, ["", "b", "日"].as_slice()),
+        (Some(""), [""].as_slice()),
+        (Some("b"), ["", "b", ""].as_slice()),
+        (Some("日"), ["", "b", "日", ""].as_slice()),
+    ];
     for budget in 0..=5 {
-        for (accepted, sequence) in [
-            (None, &["", "b", "日"][..]),
-            (Some(""), &[""][..]),
-            (Some("b"), &["", "b", ""][..]),
-            (Some("日"), &["", "b", "日", ""][..]),
-        ] {
+        for (accepted, sequence) in sequences {
             let mut offered = Vec::new();
             let small = replay::shrink_within(&original, budget, |candidate| {
                 let text = candidate.document().text();
@@ -780,7 +787,7 @@ fn a_reduction_nothing_accepts_changes_nothing() -> Result<(), Box<dyn Error>> {
     for calls in 0..3 {
         ensure!(
             interrupted.contains(&calls),
-            "no check for a pass interrupted after {calls} rejected candidates"
+            "unchecked rejection count {calls}"
         );
     }
     Ok(())
