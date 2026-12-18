@@ -491,7 +491,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::process::Command;
 
-    fn stderr_input(bytes: &[u8]) -> impl tokio::io::AsyncRead + Unpin + '_ {
+    fn pipe_input(bytes: &[u8]) -> impl tokio::io::AsyncRead + Unpin + '_ {
         struct End(Option<()>);
 
         impl tokio::io::AsyncRead for End {
@@ -503,7 +503,7 @@ mod tests {
                 std::task::Poll::Ready(
                     self.0
                         .take()
-                        .ok_or_else(|| io::Error::other("polled stderr after EOF")),
+                        .ok_or_else(|| io::Error::other("read past the end of the pipe")),
                 )
             }
         }
@@ -517,7 +517,7 @@ mod tests {
             .build()
             .expect("runtime");
         for input in [b"".as_slice(), b"x", b"\0\xff\n"] {
-            let mut source = stderr_input(input);
+            let mut source = pipe_input(input);
             let mut captured = Vec::new();
             runtime
                 .block_on(source.read_to_end(&mut captured))
@@ -540,11 +540,11 @@ mod tests {
             discarded: usize::MAX - 1,
         };
         runtime
-            .block_on(drain_stderr(stderr_input(b"x"), &mut captured))
+            .block_on(drain_stderr(pipe_input(b"x"), &mut captured))
             .expect("the last byte fits");
         assert_eq!(captured.discarded, usize::MAX);
         let failure = runtime
-            .block_on(drain_stderr(stderr_input(b"y"), &mut captured))
+            .block_on(drain_stderr(pipe_input(b"y"), &mut captured))
             .expect_err("one more byte must fail");
         assert_eq!(failure.to_string(), "engine stderr byte count overflow");
         assert_eq!(captured.retained.len(), crate::STDERR_RETAIN_BYTES);
@@ -553,29 +553,13 @@ mod tests {
 
     #[test]
     fn the_response_reader_stops_on_the_first_empty_read() {
-        struct End(Option<()>);
-
-        impl tokio::io::AsyncRead for End {
-            fn poll_read(
-                mut self: std::pin::Pin<&mut Self>,
-                _: &mut std::task::Context<'_>,
-                _: &mut tokio::io::ReadBuf<'_>,
-            ) -> std::task::Poll<io::Result<()>> {
-                std::task::Poll::Ready(
-                    self.0
-                        .take()
-                        .ok_or_else(|| io::Error::other("polled stdout after EOF")),
-                )
-            }
-        }
-
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .expect("runtime");
         for text in ["", " ", "\t\r", "\n", " \n "] {
             runtime
                 .block_on(read_responses(
-                    text.as_bytes().chain(End(Some(()))),
+                    pipe_input(text.as_bytes()),
                     &Options::standard(),
                     &mut Responses::new(&[]),
                     &Mutex::new(clock()),
