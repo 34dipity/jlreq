@@ -429,6 +429,9 @@ pub(super) fn line_unit_next_local(
     local: usize,
 ) -> Result<usize, crate::ComposeError> {
     let refuse = || crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid);
+    if line.end > paragraph.text.clusters().len() {
+        return Err(refuse());
+    }
     let ordinal = line.start.checked_add(local).ok_or_else(refuse)?;
     let unit = parallel_unit_at(paragraph, ordinal, line)?;
     let next = unit
