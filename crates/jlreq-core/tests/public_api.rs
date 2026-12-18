@@ -5012,11 +5012,7 @@ fn page_sequence_turns_text_before_a_spanning_heading_and_resumes_below_it() {
 
 #[test]
 fn page_sequence_balances_the_previous_page_when_a_full_span_would_end_at_the_foot() {
-    use jlreq_core::{
-        BlockHeading,
-        HeadingStart::{Auto, Page, Recto},
-        PageGrid, PagePlan, SpanningHeading,
-    };
+    use jlreq_core::{BlockHeading, HeadingStart, PageGrid, PagePlan, SpanningHeading};
     let grid = PageGrid::new(1_000, 4, 6, 3).expect("three columns");
     let style = Style::default();
     for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
@@ -5024,20 +5020,20 @@ fn page_sequence_balances_the_previous_page_when_a_full_span_would_end_at_the_fo
         let label = spanning_sample(mode, 2, Break::allowed).expect("label");
         let body = spanning_sample(mode, 1, Break::mandatory).expect("text");
         let blocks = [(&front, &style), (&label, &style), (&body, &style)];
-        let expected = if mode == WritingMode::HorizontalTb {
+        let balanced_columns = if mode == WritingMode::HorizontalTb {
             [0, 0, 0, 0, 1, 1, 1, 1, 2, 2]
         } else {
             [0, 0, 0, 0, 0, 0, 1, 1, 1, 1]
         };
         let mut checked = std::collections::BTreeSet::new();
         for (width, first, start, page, column) in [
-            (3, None, Auto, 2, 0),
-            (3, None, Page, 2, 0),
-            (3, None, Recto, 3, 0),
-            (2, None, Auto, 1, 1),
-            (2, Some(0), Auto, 2, 0),
-            (2, Some(1), Auto, 1, 1),
-            (3, Some(0), Auto, 2, 0),
+            (3, None, HeadingStart::Auto, 2, 0),
+            (3, None, HeadingStart::Page, 2, 0),
+            (3, None, HeadingStart::Recto, 3, 0),
+            (2, None, HeadingStart::Auto, 1, 1),
+            (2, Some(0), HeadingStart::Auto, 2, 0),
+            (2, Some(1), HeadingStart::Auto, 1, 1),
+            (3, Some(0), HeadingStart::Auto, 2, 0),
         ] {
             let block = BlockHeading::new(2).expect("two slots").with_start(start);
             let mut title = SpanningHeading::new(block, width).expect("spanning heading");
@@ -5072,7 +5068,7 @@ fn page_sequence_balances_the_previous_page_when_a_full_span_would_end_at_the_fo
                 [jlreq_core::InlineExtent::from_units(width * 4_000)]
             );
             assert_eq!(pages[2].positions()[0].page(), page);
-            if start == Auto {
+            if start == HeadingStart::Auto {
                 assert!(checked.insert((title.columns(), title.requested_column())));
             }
             if width == 3 {
@@ -5081,7 +5077,7 @@ fn page_sequence_balances_the_previous_page_when_a_full_span_would_end_at_the_fo
                     .iter()
                     .map(|p| p.column())
                     .collect::<Vec<_>>();
-                assert_eq!(columns, expected);
+                assert_eq!(columns, balanced_columns);
             }
         }
         require_span_starts(checked);
@@ -5089,14 +5085,12 @@ fn page_sequence_balances_the_previous_page_when_a_full_span_would_end_at_the_fo
 }
 
 fn require_span_starts(mut checked: std::collections::BTreeSet<(i32, Option<i32>)>) {
-    for span in 2..=3 {
-        for first in [None, Some(0), Some(1)] {
-            if first.unwrap_or(0) <= 3_i32.saturating_sub(span) {
-                assert!(
-                    checked.remove(&(span, first)),
-                    "unchecked span {span} at {first:?}"
-                );
-            }
+    for (span, last) in [(2, 1), (3, 0)] {
+        for first in std::iter::once(None).chain((0..=last).map(Some)) {
+            assert!(
+                checked.remove(&(span, first)),
+                "unchecked span {span} at {first:?}"
+            );
         }
     }
     assert!(checked.is_empty());
