@@ -556,8 +556,6 @@ fn endnote_lengths_keep_whole_cells_and_align_both_rows() -> Result<(), FixtureE
     let em = InlineExtent::from_units;
     let grid = PageGrid::new(9, 43, 20, 1)?.with_gaps(block(8), em(0))?;
     let note = Endnote::new();
-    ensure_eq!(note.measure(grid, em(7), false), Some((em(371), em(16))));
-    ensure_eq!(note.measure(grid, em(7), true), Some((em(357), em(30))));
     ensure_eq!(note.line_gap(grid), block(4));
     let shorter = note
         .with_first_line_characters(52)?
@@ -569,9 +567,24 @@ fn endnote_lengths_keep_whole_cells_and_align_both_rows() -> Result<(), FixtureE
     let tie = PageGrid::new(5, 5, 1, 1)?;
     ensure_eq!(note.measure(tie, em(6), false), Some((em(12), em(13))));
     let mut checked = std::collections::BTreeSet::new();
-    for cell in [-1, 0, 388] {
-        ensure_eq!(note.measure(grid, em(cell), false), None);
-        ensure!(checked.insert((grid.line_extent().units(), cell, false)));
+    for page in [grid, PageGrid::new(9, 1, 1, 1)?] {
+        for continuation in [false, true] {
+            for cell in [-1, 0, 7, 388] {
+                let key = (page.line_extent().units(), cell, continuation);
+                let expected = match key {
+                    (9, 7, false) => Some((em(7), em(2))),
+                    (387, 7, false) => Some((em(371), em(16))),
+                    (387, 7, true) => Some((em(357), em(30))),
+                    _ => None,
+                };
+                ensure_eq!(
+                    note.measure(page, em(cell), continuation),
+                    expected,
+                    "endnote {key:?}"
+                );
+                ensure!(checked.insert(key), "repeated endnote {key:?}");
+            }
+        }
     }
     for width in [9, 387] {
         for cell in [-1, 0, 7, 388] {
