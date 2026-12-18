@@ -5012,7 +5012,11 @@ fn page_sequence_turns_text_before_a_spanning_heading_and_resumes_below_it() {
 
 #[test]
 fn page_sequence_balances_the_previous_page_when_a_full_span_would_end_at_the_foot() {
-    use jlreq_core::{BlockHeading, HeadingStart, PageGrid, PagePlan, SpanningHeading};
+    use jlreq_core::{
+        BlockHeading,
+        HeadingStart::{Auto, Page, Recto},
+        PageGrid, PagePlan, SpanningHeading,
+    };
     let grid = PageGrid::new(1_000, 4, 6, 3).expect("three columns");
     let style = Style::default();
     for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
@@ -5020,49 +5024,82 @@ fn page_sequence_balances_the_previous_page_when_a_full_span_would_end_at_the_fo
         let label = spanning_sample(mode, 2, Break::allowed).expect("label");
         let body = spanning_sample(mode, 1, Break::mandatory).expect("text");
         let blocks = [(&front, &style), (&label, &style), (&body, &style)];
+        let expected = if mode == WritingMode::HorizontalTb {
+            [0, 0, 0, 0, 1, 1, 1, 1, 2, 2]
+        } else {
+            [0, 0, 0, 0, 0, 0, 1, 1, 1, 1]
+        };
         let mut checked = std::collections::BTreeSet::new();
-        for start in [HeadingStart::Auto, HeadingStart::Page, HeadingStart::Recto] {
-            let title = SpanningHeading::new(
-                BlockHeading::new(2).expect("two slots").with_start(start),
-                3,
-            )
-            .expect("all columns");
+        for (width, first, start, page, column) in [
+            (3, None, Auto, 2, 0),
+            (3, None, Page, 2, 0),
+            (3, None, Recto, 3, 0),
+            (2, None, Auto, 1, 1),
+            (2, Some(0), Auto, 2, 0),
+            (2, Some(1), Auto, 1, 1),
+            (3, Some(0), Auto, 2, 0),
+        ] {
+            let block = BlockHeading::new(2).expect("two slots").with_start(start);
+            let mut title = SpanningHeading::new(block, width).expect("spanning heading");
+            if let Some(index) = first {
+                title = title.with_first_column(index).expect("valid start");
+            }
             let plan = PagePlan::new(grid)
                 .with_spanning_heading(1, title)
                 .expect("title");
             let pages = Composer::new()
                 .compose_page_sequence(&blocks, &plan)
-                .expect("move title");
-            let target = if start == HeadingStart::Recto { 3 } else { 2 };
-            assert_eq!(pages[1].positions()[0].page(), target);
-            assert_eq!(pages[2].positions()[0].page(), target);
-            if start == HeadingStart::Auto {
+                .expect("turn");
+            let position = pages[1].positions()[0];
+            assert_eq!(
+                (position.page(), position.column()),
+                (page, column),
+                "{mode:?} {title:?}"
+            );
+            let (x, y) = position.origin().coordinates();
+            let offset = if mode == WritingMode::HorizontalTb {
+                y
+            } else {
+                5_000 - x
+            };
+            assert_eq!(
+                offset,
+                if page == 1 { 2_500 } else { 500 },
+                "{mode:?} {title:?}"
+            );
+            assert_eq!(
+                pages[1].measures(),
+                [jlreq_core::InlineExtent::from_units(width * 4_000)]
+            );
+            assert_eq!(pages[2].positions()[0].page(), page);
+            if start == Auto {
                 assert!(checked.insert((title.columns(), title.requested_column())));
             }
-            let columns = pages[0]
-                .positions()
-                .iter()
-                .map(|p| p.column())
-                .collect::<Vec<_>>();
-            let expected = if mode == WritingMode::HorizontalTb {
-                [0, 0, 0, 0, 1, 1, 1, 1, 2, 2]
-            } else {
-                [0, 0, 0, 0, 0, 0, 1, 1, 1, 1]
-            };
-            assert_eq!(columns, expected);
-        }
-        for span in 2..=3 {
-            for first in [None, Some(0), Some(1)] {
-                if first.unwrap_or(0) + span <= 3 {
-                    assert!(
-                        checked.remove(&(span, first)),
-                        "unchecked span {span} at {first:?}"
-                    );
-                }
+            if width == 3 {
+                let columns = pages[0]
+                    .positions()
+                    .iter()
+                    .map(|p| p.column())
+                    .collect::<Vec<_>>();
+                assert_eq!(columns, expected);
             }
         }
-        assert!(checked.is_empty());
+        require_span_starts(checked);
     }
+}
+
+fn require_span_starts(mut checked: std::collections::BTreeSet<(i32, Option<i32>)>) {
+    for span in 2..=3 {
+        for first in [None, Some(0), Some(1)] {
+            if first.unwrap_or(0) <= 3_i32.saturating_sub(span) {
+                assert!(
+                    checked.remove(&(span, first)),
+                    "unchecked span {span} at {first:?}"
+                );
+            }
+        }
+    }
+    assert!(checked.is_empty());
 }
 
 /// Columns before every possible start cannot affect the next turn.
