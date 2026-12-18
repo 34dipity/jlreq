@@ -3247,7 +3247,7 @@ mod tests {
             ),
             (
                 "require (picture image); state",
-                "require (picture image); (marks, body, ids, margin, None)",
+                "require (picture image); (marks, body, ids, margin, None, parallel, pending)",
             ),
         ]
     }
