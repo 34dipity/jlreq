@@ -85,6 +85,31 @@ fn ranges(bundle: &replay::Bundle) -> Vec<Range<usize>> {
     bundle.document().spans().map(|(range, _)| range).collect()
 }
 
+#[test]
+fn every_scalar_can_be_deleted_at_the_start_middle_or_end() -> Result<(), Box<dyn Error>> {
+    let fonts = fonts()?;
+    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    for scalar in ['日', 'a', 'é', '𠮷'] {
+        for (left, right) in [("", "b"), ("b", "c"), ("b", "")] {
+            let source = format!("{left}{scalar}{right}");
+            let expected = format!("{left}{right}");
+            let document = DocumentBuilder::new(source.clone()).build()?;
+            let bundle = replay::read(&replay::write(&document, &options, &fonts))?;
+            let reduced = replay::shrink_within(&bundle, BUDGET, |candidate| {
+                let text = candidate.document().text();
+                text == source || text == expected
+            });
+            converged(&reduced);
+            ensure_eq!(
+                reduced.bundle().document().text(),
+                expected,
+                "source {source:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// A range that ends where the cut begins, and one that begins where it ends.
 ///
 /// Both survive — the cut touches neither — and the second moves back by the width of what was removed.
