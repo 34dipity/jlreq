@@ -460,3 +460,30 @@ impl PageGrid {
         Ok(column.rows)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Column, FootnoteLine, Illustration, PageGrid, WritingMode, block_extent};
+    use crate::{InlineExtent, Size};
+
+    #[test]
+    fn only_content_or_a_deferred_figure_can_advance_a_column() {
+        let grid = PageGrid::new(8, 4, 4, 1).expect("grid");
+        let width = InlineExtent::from_units(6);
+        let depth = block_extent(6);
+        let mut column = Column::new(grid, WritingMode::HorizontalTb);
+        assert_eq!(column.advance(), None);
+        assert_eq!(column.cursor.ordinal, 0);
+        column.line(0, depth).expect("body");
+        column.advance().expect("body alone");
+        let note = FootnoteLine::new(0, width, depth).expect("note");
+        column.note(1, note).expect("room for the separator");
+        column.advance().expect("note alone");
+        assert_eq!(column.advance(), None);
+        column.deferred = Some((2, Illustration::new(Size::new(width, depth).expect("size"))));
+        column.advance().expect("deferred figure");
+        assert_eq!(column.cursor.ordinal, 3);
+        assert!(column.deferred.is_none());
+        assert_eq!(column.rows.len(), 3);
+    }
+}
