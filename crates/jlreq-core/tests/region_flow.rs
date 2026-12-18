@@ -566,6 +566,33 @@ fn endnote_lengths_keep_whole_cells_and_align_both_rows() -> Result<(), FixtureE
     ensure_eq!(shorter.line_gap(grid), block(3));
     let tie = PageGrid::new(5, 5, 1, 1)?;
     ensure_eq!(note.measure(tie, em(6), false), Some((em(12), em(13))));
+    check_endnote_rows(grid)?;
+    for count in [-1, 0] {
+        ensure!(note.with_first_line_characters(count).is_err());
+    }
+    ensure!(note.with_line_gap(block(-1)).is_err());
+    ensure_eq!(
+        note.with_first_line_characters(56)?
+            .measure(grid, em(7), false),
+        None
+    );
+    ensure_eq!(
+        note.with_first_line_characters(i32::MAX)?
+            .measure(grid, em(7), false),
+        None
+    );
+    let narrow = PageGrid::new(i32::MAX, 1, 1, 1)?;
+    ensure_eq!(
+        note.measure(narrow, em(i32::MAX), false),
+        Some((em(i32::MAX), em(0)))
+    );
+    ensure_eq!(note.measure(narrow, em(i32::MAX), true), None);
+    Ok(())
+}
+
+fn check_endnote_rows(grid: PageGrid) -> Result<(), FixtureError> {
+    let note = jlreq_core::Endnote::new();
+    let em = InlineExtent::from_units;
     let mut checked = std::collections::BTreeSet::new();
     for page in [grid, PageGrid::new(9, 1, 1, 1)?] {
         for continuation in [false, true] {
@@ -595,26 +622,6 @@ fn endnote_lengths_keep_whole_cells_and_align_both_rows() -> Result<(), FixtureE
         }
     }
     ensure!(checked.is_empty());
-    for count in [-1, 0] {
-        ensure!(note.with_first_line_characters(count).is_err());
-    }
-    ensure!(note.with_line_gap(block(-1)).is_err());
-    ensure_eq!(
-        note.with_first_line_characters(56)?
-            .measure(grid, em(7), false),
-        None
-    );
-    ensure_eq!(
-        note.with_first_line_characters(i32::MAX)?
-            .measure(grid, em(7), false),
-        None
-    );
-    let narrow = PageGrid::new(i32::MAX, 1, 1, 1)?;
-    ensure_eq!(
-        note.measure(narrow, em(i32::MAX), false),
-        Some((em(i32::MAX), em(0)))
-    );
-    ensure_eq!(note.measure(narrow, em(i32::MAX), true), None);
     Ok(())
 }
 
