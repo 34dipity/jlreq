@@ -360,6 +360,42 @@ fn ruby_tabs_ignore_unresolved_shaped_tab_advances() -> Result<(), NestedFixture
 }
 
 #[test]
+fn ruby_tabs_charge_each_part_of_the_measurement() -> Result<(), NestedFixtureError> {
+    use crate::{CompositionResource, InlineExtent, TabAlignment};
+
+    for mode in crate::WritingMode::ALL {
+        let tab = ("\t", 0..1, None, InlineExtent::from_units(5_000));
+        let exact = RubyTabDimensions {
+            tab_advance: InlineExtent::zero(),
+            measure: InlineExtent::from_units(5_000),
+            transitions: 5,
+        };
+        for (transitions, observed) in [(0, 1), (1, 3), (2, 3), (3, 5), (4, 5)] {
+            let limits = RubyTabDimensions {
+                transitions,
+                ..exact
+            };
+            let Err(NestedFixtureError::Compose(error)) =
+                ruby_tab_layout_in_measure(tab.clone(), mode, TabAlignment::Start, limits)
+            else {
+                return Err(NestedFixtureError::Missing("refused tab measurement"));
+            };
+            matching(
+                &error.resource_limit(),
+                &Some((
+                    CompositionResource::SearchTransitions,
+                    limits.transitions,
+                    observed,
+                )),
+            )?;
+        }
+        let layout = ruby_tab_layout_in_measure(tab, mode, TabAlignment::Start, exact)?;
+        matching(&layout.lines().len(), &1_usize)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn naturally_fitting_tabbed_ruby_adds_no_spurious_clearance() -> Result<(), NestedFixtureError> {
     use crate::axis::{InlineExtent, InlineOffset};
     use crate::paragraph::TabAlignment;
@@ -377,6 +413,7 @@ fn naturally_fitting_tabbed_ruby_adds_no_spurious_clearance() -> Result<(), Nest
             RubyTabDimensions {
                 tab_advance: InlineExtent::from_units(10),
                 measure: InlineExtent::from_units(5_500),
+                transitions: JOINT_TRANSITION_LIMIT,
             },
         )?;
         matching(&layout.diagnostics().is_empty(), &true)?;
@@ -1055,6 +1092,7 @@ fn ruby_tab_layout(
         RubyTabDimensions {
             tab_advance,
             measure: crate::InlineExtent::from_units(10_000),
+            transitions: JOINT_TRANSITION_LIMIT,
         },
     )
 }
@@ -1063,6 +1101,7 @@ fn ruby_tab_layout(
 struct RubyTabDimensions {
     tab_advance: crate::InlineExtent,
     measure: crate::InlineExtent,
+    transitions: usize,
 }
 
 fn ruby_tab_layout_in_measure(
