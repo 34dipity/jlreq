@@ -5369,6 +5369,21 @@ mod tests {
         wire_rejects(HEADER_CHANGES);
     }
 
+    #[test]
+    fn construct_lookup_keeps_nested_ranges_and_releases_both_endpoints() {
+        wire_rejects(&[(
+            "crates/jlreq-core/src/paragraph.rs",
+            &[
+                ("left.2.cmp(&right.2)", "right.2.cmp(&left.2)"),
+                ("*end <= start", "*end < start"),
+                ("*end <= cluster", "*end < cluster"),
+                ("range.0 == cluster", "range.0 != cluster"),
+                ("*slot = Some(parent);", "*slot = None;"),
+                ("open.end <= current.start", "open.end < current.start"),
+            ],
+        )]);
+    }
+
     fn wire_rejects(changes: &[(&str, &[(&str, &str)])]) {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("sources");
