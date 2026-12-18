@@ -13,91 +13,61 @@ fn origin() -> Node {
     }
 }
 
+fn assert_invalid_path(nodes: impl IntoIterator<Item = Node>) {
+    let mut work = Composer::new();
+    work.nodes.extend(nodes);
+    assert_eq!(
+        work.backtrack(),
+        Err(crate::ComposeError::Invariant(
+            crate::InvariantId::SearchOriginMissing
+        ))
+    );
+    assert!(work.chosen.is_empty());
+}
+
+fn predecessor(previous: usize) -> Node {
+    Node {
+        previous,
+        ..origin()
+    }
+}
+
 #[test]
 fn backtracking_never_fabricates_a_line_for_an_unreached_endpoint() {
-    let mut work = Composer::new();
-    work.nodes.extend([
+    assert_invalid_path([
         origin(),
         Node {
             cost: UNREACHED,
             ..origin()
         },
     ]);
-    assert_eq!(
-        work.backtrack(),
-        Err(crate::ComposeError::Invariant(
-            crate::InvariantId::SearchOriginMissing
-        ))
-    );
-    assert!(work.chosen.is_empty());
 }
 
 #[test]
 fn backtracking_rejects_a_predecessor_outside_the_search_graph() {
-    let mut work = Composer::new();
-    work.nodes.extend([
+    assert_invalid_path([
         origin(),
         Node {
-            previous: usize::MAX,
             line_count: 1,
-            ..origin()
+            ..predecessor(usize::MAX)
         },
     ]);
-    assert_eq!(
-        work.backtrack(),
-        Err(crate::ComposeError::Invariant(
-            crate::InvariantId::SearchOriginMissing
-        ))
-    );
-    assert!(work.chosen.is_empty());
 }
 
 #[test]
 fn backtracking_discards_a_suffix_if_the_previous_edge_forms_a_cycle() {
-    let mut work = Composer::new();
-    work.nodes.extend([
-        origin(),
-        Node {
-            previous: 1,
-            ..origin()
-        },
-        Node {
-            previous: 1,
-            ..origin()
-        },
-    ]);
-    assert_eq!(
-        work.backtrack(),
-        Err(crate::ComposeError::Invariant(
-            crate::InvariantId::SearchOriginMissing
-        ))
-    );
-    assert!(work.chosen.is_empty());
+    assert_invalid_path([0, 1, 1].map(predecessor));
 }
 
 #[test]
 fn backtracking_rejects_a_forward_edge_even_when_the_path_reaches_the_origin() {
-    let mut work = Composer::new();
-    work.nodes.extend([0, 2, 0, 1].map(|previous| Node {
-        previous,
-        ..origin()
-    }));
-    assert_eq!(
-        work.backtrack(),
-        Err(crate::ComposeError::Invariant(
-            crate::InvariantId::SearchOriginMissing
-        ))
-    );
-    assert!(work.chosen.is_empty());
+    assert_invalid_path([0, 2, 0, 1].map(predecessor));
 }
 
 #[test]
 fn backtracking_can_visit_every_candidate_including_the_origin() {
     let mut work = Composer::new();
-    work.nodes.extend([0, 0, 1, 2].map(|previous| Node {
-        previous,
-        ..origin()
-    }));
+    work.nodes.extend([0, 0, 1, 2].map(predecessor));
     work.backtrack().expect("strictly descending path");
     assert_eq!(work.chosen, [0, 1, 2, 3]);
 }
