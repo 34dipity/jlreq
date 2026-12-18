@@ -102,6 +102,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     }
     page_modules(tree)?;
     reservations(tree)?;
+    tree.primitives(required(tree, REGION)?, REGION_BREAKS)?;
     tree.primitives(required(tree, DOCUMENT)?, TABLE_ROW)?;
     tree.primitives(required(tree, PLAN)?, LINE_PLAN)?;
     tree.primitives(required(tree, PLAN)?, BREAK_COST)?;
@@ -6547,6 +6548,79 @@ impl PagePlan {
         }
         Some(())
     }
+}
+";
+
+const REGION_BREAKS: &str = r"
+/// What breaking a region before line `at` costs beyond the slack it leaves.
+///
+/// Both halves are statements about a paragraph rather than about a region, so neither depends on where the region began: an orphan is the paragraph's own first lines left at a foot, and a widow its own last lines left at a head.
+/// A run's own end is not a break and costs nothing.
+fn break_penalty(lines: &[FlowLine], orphan: u16, widow: u16, at: usize) -> u128 {
+    let (Some(before), Some(after)) = (lines.get(..at), lines.get(at)) else {
+        return 0;
+    };
+    let Some(previous) = before.last() else {
+        return 0;
+    };
+    if after.starts_region || previous.paragraph != after.paragraph {
+        return 0;
+    }
+    let mut head_lines = 0_usize;
+    let mut cursor = at;
+    while let Some(index) = cursor.checked_sub(1) {
+        let Some(line) = lines.get(index) else {
+            break;
+        };
+        if line.paragraph != previous.paragraph {
+            break;
+        }
+        let Some(next) = head_lines.checked_add(1) else {
+            break;
+        };
+        head_lines = next;
+        cursor = index;
+    }
+    let orphan = if head_lines < usize::from(orphan) {
+        BREAK_PENALTY
+    } else {
+        0
+    };
+    let mut tail = 0_usize;
+    let mut after_cursor = at;
+    while let Some(line) = lines.get(after_cursor) {
+        if line.paragraph != after.paragraph {
+            break;
+        }
+        let Some(next_tail) = tail.checked_add(1) else {
+            break;
+        };
+        tail = next_tail;
+        let Some(next) = after_cursor.checked_add(1) else {
+            break;
+        };
+        after_cursor = next;
+    }
+    let widow = if tail < usize::from(widow) {
+        BREAK_PENALTY
+    } else {
+        0
+    };
+    crate::axis::clamped_demerits(orphan, widow)
+}
+
+fn lowest_start(lines: &[FlowLine], end: usize) -> usize {
+    let mut cursor = end;
+    while let Some(at) = cursor.checked_sub(1) {
+        if at == 0 {
+            break;
+        }
+        if lines.get(at).is_some_and(FlowLine::starts_region) {
+            return at;
+        }
+        cursor = at;
+    }
+    0
 }
 ";
 
