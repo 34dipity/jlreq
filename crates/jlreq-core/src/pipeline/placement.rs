@@ -340,7 +340,7 @@ pub(super) fn resolve_line_tabs_with_pressure(
     let refuse = || crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid);
     while local < result.advances.len() {
         let ordinal = line.start.checked_add(local).ok_or_else(refuse)?;
-        let next_local = line_unit_next_local(paragraph, &(line.start..line.end), local)?;
+        let next_local = line_unit_next_local(paragraph, &(line.start..line.end), local)?.get();
         let charge = inputs.charge(&(local..next_local))?;
         let tab_cursor = cursor;
         let advance = result.advances.get_mut(local).ok_or_else(refuse)?;
@@ -427,7 +427,7 @@ pub(super) fn line_unit_next_local(
     paragraph: &Paragraph,
     line: &Range<usize>,
     local: usize,
-) -> Result<usize, crate::ComposeError> {
+) -> Result<core::num::NonZeroUsize, crate::ComposeError> {
     let refuse = || crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid);
     if line.end > paragraph.text.clusters().len() {
         return Err(refuse());
@@ -440,6 +440,7 @@ pub(super) fn line_unit_next_local(
         .ok_or_else(refuse)?;
     next.checked_sub(line.start)
         .filter(|next_local| *next_local > local && next <= line.end)
+        .and_then(core::num::NonZeroUsize::new)
         .ok_or_else(refuse)
 }
 

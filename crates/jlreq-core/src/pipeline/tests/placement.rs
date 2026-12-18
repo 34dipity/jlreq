@@ -330,7 +330,8 @@ fn local_unit_end_requires_a_line_inside_the_paragraph() {
         );
     }
     for (local, end) in [(0, 1), (1, 2)] {
-        assert_eq!(line_unit_next_local(&paragraph, &(1..3), local), Ok(end));
+        let next = line_unit_next_local(&paragraph, &(1..3), local).expect("valid suffix");
+        assert_eq!(next.get(), end);
     }
 }
 

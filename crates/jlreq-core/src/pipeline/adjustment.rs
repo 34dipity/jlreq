@@ -556,7 +556,7 @@ fn collect_line_expansion_sites(
     sites.resize((1..count).len(), ExpansionSite::None);
     let mut local = 0;
     while local < count {
-        let next = line_unit_next_local(paragraph, &line, local)?;
+        let next = line_unit_next_local(paragraph, &line, local)?.get();
         if let Some(boundary) = consumed_expansion_boundary(next, count)? {
             let site = sites.get_mut(boundary).ok_or_else(|| {
                 crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid)
@@ -1875,11 +1875,10 @@ pub(super) fn parallel_unit_containing(
     };
     while cursor <= ordinal {
         if let Some(unit) = parallel_unit_at(paragraph, cursor, line)? {
-            let next = checked_unit_end(cursor, unit.range(), line)?;
             if unit.range().contains(&ordinal) {
                 return Ok(Some(unit));
             }
-            cursor = next;
+            cursor = unit.range().end;
         } else {
             cursor = cursor.checked_add(1).ok_or_else(|| {
                 crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid)
