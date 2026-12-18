@@ -7409,12 +7409,21 @@ fn wire_document_script_positions_are_closed_and_versioned() -> io::Result<()> {
 
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
-    let mut validator = conformance();
-    validator.arg("validate");
-    let output = output_with_stdin(validator, "ideographic-space", "\u{3000}\n".as_bytes())
-        .expect("the validator reads the line");
-    assert_eq!(output.status.code(), Some(2));
-    assert!(utf8(&output.stderr).contains("line 1: invalid JSON"));
+    let mut checked = std::collections::BTreeSet::new();
+    for name in ["validate"] {
+        let mut validator = conformance();
+        validator.arg(name);
+        let output = output_with_stdin(validator, "ideographic-space", "\u{3000}\n".as_bytes())
+            .expect("the validator reads the line");
+        assert_eq!(output.status.code(), Some(2));
+        assert!(utf8(&output.stderr).contains("line 1: invalid JSON"));
+        assert!(checked.insert(name));
+    }
+    assert_eq!(
+        checked,
+        std::collections::BTreeSet::from(["list", "run", "validate"]),
+        "unchecked suite commands"
+    );
 }
 
 #[test]
