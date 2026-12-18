@@ -359,6 +359,8 @@ fn ruby_tabs_ignore_unresolved_shaped_tab_advances() -> Result<(), NestedFixture
     matching(failures.as_slice(), &[])
 }
 
+/// The edge, cluster, reading and two tab inspections cost five transitions.
+/// Measurement and placement each charge one repair.
 #[test]
 fn ruby_tabs_charge_each_part_of_the_measurement() -> Result<(), NestedFixtureError> {
     use crate::{CompositionResource, InlineExtent, TabAlignment};
@@ -368,9 +370,9 @@ fn ruby_tabs_charge_each_part_of_the_measurement() -> Result<(), NestedFixtureEr
         let exact = RubyTabDimensions {
             tab_advance: InlineExtent::zero(),
             measure: InlineExtent::from_units(5_001),
-            transitions: 5,
+            transitions: 7,
         };
-        for (transitions, observed) in [(0, 1), (1, 3), (2, 3), (3, 5), (4, 5)] {
+        for (transitions, observed) in [(0, 1), (1, 3), (2, 3), (3, 5), (4, 5), (5, 6), (6, 7)] {
             let limits = RubyTabDimensions {
                 transitions,
                 ..exact
