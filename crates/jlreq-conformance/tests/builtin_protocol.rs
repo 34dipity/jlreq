@@ -7601,13 +7601,57 @@ fn validator_returns_two_for_a_protocol_error() {
             utf8(&output.stderr).contains(diagnostic),
             "stderr reports the protocol error"
         );
-        let message = parse_json(input).expect("JSON envelope");
-        if let Some(version) = message["protocol"].as_str() {
-            assert!(observed.insert((
-                version.to_owned(),
-                message.get("request").is_some(),
-                message.get("response").is_some()
-            )));
+    }
+    let paragraph = parse_json(&utf8(&empty_request(b"p"))).expect("paragraph request");
+    let document = document_message(
+        "d",
+        "request",
+        &page_request("horizontal-tb", [8, 19, 40, 2], [4, 16]),
+    );
+    for (template, response) in [
+        (paragraph, json!({"lines": [], "diagnostics": []})),
+        (
+            document,
+            json!({
+                "lines": [], "diagnostics": [], "spreads": [],
+                "grid": {"width": 320, "height": 476, "line_extent": 152}
+            }),
+        ),
+    ] {
+        for request in [false, true] {
+            for answer in [false, true] {
+                let mut envelope = template.clone();
+                if !request {
+                    envelope
+                        .as_object_mut()
+                        .expect("protocol message")
+                        .remove("request");
+                }
+                if answer {
+                    envelope["response"].clone_from(&response);
+                }
+                let output = suite_command("validate", &envelope.to_string()).expect("validator");
+                let error = utf8(&output.stderr);
+                if request == answer {
+                    assert_eq!(output.status.code(), Some(2), "{envelope} {error}");
+                    assert!(
+                        error.contains("exactly one of request or response"),
+                        "{envelope} {error}"
+                    );
+                } else {
+                    assert_eq!(output.status.code(), Some(0), "{envelope} {error}");
+                    assert!(
+                        error.contains("validated 1 message(s)"),
+                        "{envelope} {error}"
+                    );
+                }
+                assert!(output.stdout.is_empty());
+                let version = envelope["protocol"].as_str().expect("protocol");
+                assert!(
+                    observed.insert((version.to_owned(), request, answer)),
+                    "{envelope}"
+                );
+            }
         }
     }
     let expected = ["jlreq.conformance/1", "jlreq.conformance/2"]
