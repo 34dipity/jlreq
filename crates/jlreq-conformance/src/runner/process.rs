@@ -245,7 +245,8 @@ async fn read_responses(
     let mut total = 0_usize;
     let mut line_number = 0_usize;
     let mut response_count = 0_usize;
-    loop {
+    let mut read_next = true;
+    while read_next {
         let previous_total = total;
         if !read_line(&mut reader, &mut line, options, &mut total).await? {
             return Ok(());
@@ -253,6 +254,7 @@ async fn read_responses(
         if total == previous_total {
             return Err("engine stdout reader made no progress".into());
         }
+        read_next = total.checked_sub(previous_total) != Some(line.len());
         line_number = line_number
             .checked_add(1)
             .ok_or("engine line count overflow")?;
@@ -278,6 +280,7 @@ async fn read_responses(
         mark_activity(activity).map_err(|poisoned| poisoned.to_string())?;
         responses.accept(&value, options.verbose)?;
     }
+    Ok(())
 }
 
 async fn read_line<R: AsyncRead + Unpin>(

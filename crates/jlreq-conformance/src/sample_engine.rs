@@ -545,7 +545,8 @@ fn run_stream(
     let mut line = Vec::new();
     let mut line_number = 0_usize;
     let mut message_count = 0_usize;
-    loop {
+    let mut read_next = true;
+    while read_next {
         let previous_total = total_bytes;
         if !read_limited_line(
             input,
@@ -564,6 +565,7 @@ fn run_stream(
         if total_bytes == previous_total {
             return Err("input reader made no progress".into());
         }
+        read_next = total_bytes.checked_sub(previous_total) != Some(line.len());
         line_number = line_number
             .checked_add(1)
             .ok_or("input line count overflow")?;
@@ -609,6 +611,7 @@ fn run_stream(
             .and_then(|()| output.flush())
             .map_err(|error| format!("could not write response {id:?}: {error}"))?;
     }
+    Ok(())
 }
 
 #[cfg(test)]
