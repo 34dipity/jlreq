@@ -4977,6 +4977,9 @@ impl Column {
     }
 
     fn advance(&mut self) -> Option<()> {
+        if !self.occupied() && self.deferred.is_none() {
+            return None;
+        }
         self.close_notes()?;
         self.trailing.clear();
         self.cursor = self.cursor.next_column()?;
