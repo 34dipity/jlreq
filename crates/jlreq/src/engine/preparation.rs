@@ -256,14 +256,16 @@ impl<'a> StyleResolver<'a> {
         &mut self,
         global: &Range<usize>,
     ) -> Result<Arc<EffectiveStyle>, LayoutError> {
-        while self
+        let expired = self
             .spans
-            .get(self.next)
-            .is_some_and(|(range, _)| range.end <= global.start)
-        {
+            .iter()
+            .skip(self.next)
+            .take_while(|(range, _)| range.end <= global.start)
+            .count();
+        if expired != 0 {
             self.next = self
                 .next
-                .checked_add(1)
+                .checked_add(expired)
                 .ok_or_else(|| super::bidi::invalid_state(global.clone()))?;
             self.selected = None;
         }

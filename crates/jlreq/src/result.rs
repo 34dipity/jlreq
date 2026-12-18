@@ -1444,13 +1444,8 @@ impl TextLayout {
         let mut clusters: Vec<EditingCell> = Vec::new();
         let mut glyphless = line.glyphless_cells.iter().peekable();
         for (ordinal, glyph) in line.glyphs.iter().enumerate() {
-            while glyphless
-                .peek()
-                .is_some_and(|cell| cell.before_glyph <= ordinal)
-            {
-                if let Some(cell) = glyphless.next() {
-                    clusters.push(cell.cell.clone());
-                }
+            while let Some(cell) = glyphless.next_if(|cell| cell.before_glyph <= ordinal) {
+                clusters.push(cell.cell.clone());
             }
             if glyph.annotation.is_some() {
                 continue;

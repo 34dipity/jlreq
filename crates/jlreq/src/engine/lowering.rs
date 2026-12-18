@@ -204,7 +204,10 @@ pub(super) fn collect_tab_stops(
     );
     let mut position = interval;
     let mut result = Vec::new();
-    while position < line_extent && result.len() < options.limits.constructs {
+    for _ in 0..options.limits.constructs {
+        if position >= line_extent {
+            break;
+        }
         result.push(jlreq_core::TabStop::new(
             position,
             jlreq_core::TabAlignment::Start,
