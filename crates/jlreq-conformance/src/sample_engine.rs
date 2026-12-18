@@ -686,16 +686,23 @@ mod tests {
         let request = page_with_table_figure_and_note();
         let response = super::document_response(&request).expect("measured page");
         super::validate_recorded_document(&request, &response).expect("valid record");
+        for (spread, head, number) in [(0, "節", "1"), (1, "章", "2")] {
+            let leaf = response
+                .pointer(&format!("/spreads/{spread}/pages/0"))
+                .expect("printed page");
+            assert_eq!(leaf.pointer("/running_head/text"), Some(&json!(head)));
+            assert_eq!(leaf.pointer("/page_number/text"), Some(&json!(number)));
+        }
         let outputs = super::validation::check_field_types("page result", &response, |candidate| {
             super::validate_recorded_document(&request, candidate).is_err()
         })
         .expect("response fields");
-        assert_eq!(outputs, 201);
+        assert_eq!(outputs, 201 + 4 * 8);
         let inputs = super::validation::check_field_types("page input", &request, |candidate| {
             super::read_document(candidate).is_err()
         })
         .expect("request fields");
-        assert_eq!(inputs, 82);
+        assert_eq!(inputs, 82 + 14);
         let record = json!({
             "protocol": super::DOCUMENT_PROTOCOL, "spec": super::SPEC,
             "id": "typed-document", "rules": ["case"],
@@ -706,7 +713,33 @@ mod tests {
             super::validate_envelope(candidate, true).is_err()
         })
         .expect("envelope fields");
-        assert_eq!(fields, 289);
+        assert_eq!(fields, 289 + 14 + 4 * 8);
+    }
+
+    #[test]
+    fn a_blank_page_rejects_each_label_on_its_own() {
+        let request = page_with_table_figure_and_note();
+        let mut response = super::document_response(&request).expect("two printed leaves");
+        response
+            .pointer_mut("/spreads/1/pages")
+            .and_then(Value::as_array_mut)
+            .expect("second spread")
+            .push(json!({"number": 3, "side": "right", "columns": []}));
+        let validate = super::validation::validate_document_response;
+        validate(&response).expect("blank last leaf");
+        for field in ["page_number", "running_head"] {
+            let mut changed = response.clone();
+            let label = response
+                .pointer(&format!("/spreads/0/pages/0/{field}"))
+                .expect("printed label");
+            changed
+                .pointer_mut("/spreads/1/pages/1")
+                .expect("blank leaf")[field] = label.clone();
+            assert!(
+                validate(&changed).is_err(),
+                "accepted {field} on a blank page"
+            );
+        }
     }
 
     #[test]
