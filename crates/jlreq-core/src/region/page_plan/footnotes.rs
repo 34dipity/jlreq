@@ -166,7 +166,7 @@ impl PagePlan {
         spans: &SpanColumns,
     ) -> Option<()> {
         let full = self.grid.size().block();
-        loop {
+        for _ in 0..spans.placement_attempts(1)? {
             let before = out.remaining.unwrap_or(full);
             if let Some(left) = line
                 .take(before, out.remaining.is_none())
@@ -187,6 +187,7 @@ impl PagePlan {
             out.at = next;
             out.remaining = None;
         }
+        None
     }
 
     pub(crate) fn reserve_notes(

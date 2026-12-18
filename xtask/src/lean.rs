@@ -9373,6 +9373,22 @@ mod tests {
     fn heading_reservations_control_each_table_continuation() {
         grid_rejects(&[
             (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "self.reserved.len().checked_mul(2)?",
+                "self.reserved.len()",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/tables.rs",
+                "self.after.used == 0_i32 && self.remaining.is_none()",
+                "false",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/tables.rs",
+                "attempts.next()?;",
+                "",
+            ),
+            (TABLE, "for _ in table.rows {", "loop {"),
+            (
                 "proofs/lean/Jlreq/PageGrid.lean",
                 "start ≤ column ∧ column < stop",
                 "start ≤ column ∧ column ≤ stop",
@@ -9453,6 +9469,11 @@ mod tests {
     #[test]
     fn footnote_columns_require_progress_and_retain_unplaced_rows() {
         grid_rejects(&[
+            (
+                RESERVATIONS,
+                "for _ in 0..spans.placement_attempts(1)? {",
+                "loop {",
+            ),
             (NOTES, "progress != text.end()", "progress == text.end()"),
             (NOTES, ".filter(|next| *next != progress)", ""),
             (NOTES, "bodies.checked_add(notes)?", "bodies"),

@@ -89,7 +89,9 @@ impl PlacedTables {
         let table = source.measured();
         let mut row = 0;
         self.rows = self.rows.checked_add(source.rows.len())?;
+        let mut attempts = 0..spans.placement_attempts(source.rows.len())?;
         while row < source.rows.len() {
+            attempts.next()?;
             let Some((part, after)) = self.step(plan.grid, mode, (table, row)) else {
                 self.advance(plan, spans)?;
                 continue;
@@ -218,14 +220,14 @@ mod tests {
         let plan = PagePlan::new(PageGrid::new(8, 4, 4, 1).expect("grid"));
         let spans = SpanColumns::default();
         for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-            for used in [0, 1] {
+            for used in [0_i32, 1_i32] {
                 for remaining in [None, Some(BlockExtent::from_units(8))] {
                     let at = PageSlot { ordinal: 0, used };
                     let mut cursor = plan
                         .place_tables((at, remaining), (mode, &spans), (0, 0)..(0, 0))
                         .expect("no tables");
                     let moved = cursor.advance(&plan, &spans);
-                    if used == 0 && remaining.is_none() {
+                    if used == 0_i32 && remaining.is_none() {
                         assert_eq!(moved, None);
                         assert_eq!(cursor.after, at);
                         assert_eq!(cursor.slack, 0);

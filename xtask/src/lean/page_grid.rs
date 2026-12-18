@@ -2267,6 +2267,11 @@ impl SpanColumns {
         Some(next)
     }
 
+    pub(super) fn placement_attempts(&self, rows: usize) -> Option<usize> {
+        let edges = self.reserved.len().checked_mul(2)?;
+        rows.checked_add(1)?.checked_add(edges)
+    }
+
     pub(super) fn carry(
         &self,
         plan: &PagePlan,
@@ -5389,7 +5394,7 @@ impl PageCursor {
         let mut cursor = self.available()?;
         let mut start = 0;
         let mut result = Vec::new();
-        loop {
+        for _ in table.rows {
             let step = table.fragment(cursor, start, self.grid.size.block());
             let (part, after) = if step.is_none() && cursor.slot != 0_i32 {
                 table.fragment(cursor.next_column()?, start, self.grid.size.block())?
@@ -5404,6 +5409,7 @@ impl PageCursor {
             }
             cursor = after.next_column()?;
         }
+        None
     }
 }
 ";
@@ -5960,7 +5966,9 @@ impl PlacedTables {
         let table = source.measured();
         let mut row = 0;
         self.rows = self.rows.checked_add(source.rows.len())?;
+        let mut attempts = 0..spans.placement_attempts(source.rows.len())?;
         while row < source.rows.len() {
+            attempts.next()?;
             let Some((part, after)) = self.step(plan.grid, mode, (table, row)) else {
                 self.advance(plan, spans)?;
                 continue;
@@ -6197,7 +6205,7 @@ impl PagePlan {
         spans: &SpanColumns,
     ) -> Option<()> {
         let full = self.grid.size().block();
-        loop {
+        for _ in 0..spans.placement_attempts(1)? {
             let before = out.remaining.unwrap_or(full);
             if let Some(left) = line
                 .take(before, out.remaining.is_none())
@@ -6218,6 +6226,7 @@ impl PagePlan {
             out.at = next;
             out.remaining = None;
         }
+        None
     }
 
     pub(crate) fn reserve_notes(

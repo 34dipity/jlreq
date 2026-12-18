@@ -173,6 +173,14 @@ impl SpanColumns {
         Some(next)
     }
 
+    /// A fragment consumes at least one row.
+    /// The first failure can leave a partly occupied column.
+    /// Each later failure must cross an edge of a reserved span.
+    pub(super) fn placement_attempts(&self, rows: usize) -> Option<usize> {
+        let edges = self.reserved.len().checked_mul(2)?;
+        rows.checked_add(1)?.checked_add(edges)
+    }
+
     pub(super) fn carry(
         &self,
         plan: &PagePlan,

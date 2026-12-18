@@ -235,7 +235,7 @@ impl PageCursor {
         let mut cursor = self.available()?;
         let mut start = 0;
         let mut result = Vec::new();
-        loop {
+        for _ in table.rows {
             let step = table.fragment(cursor, start, self.grid.size.block());
             let (part, after) = if step.is_none() && cursor.slot != 0_i32 {
                 table.fragment(cursor.next_column()?, start, self.grid.size.block())?
@@ -250,5 +250,6 @@ impl PageCursor {
             }
             cursor = after.next_column()?;
         }
+        None
     }
 }
