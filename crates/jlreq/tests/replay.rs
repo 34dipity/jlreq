@@ -747,6 +747,13 @@ fn a_reduction_nothing_accepts_changes_nothing() -> Result<(), Box<dyn Error>> {
     ensure_eq!(none.bundle(), &bundle);
     ensure_eq!(none.tried(), 0);
     ensure!(none.is_exhausted());
+    let interrupted = std::collections::BTreeSet::from([none.tried()]);
+    for calls in 0..3 {
+        ensure!(
+            interrupted.contains(&calls),
+            "no check for a pass interrupted after {calls} rejected candidates"
+        );
+    }
     Ok(())
 }
 
