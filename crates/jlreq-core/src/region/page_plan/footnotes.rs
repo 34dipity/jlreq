@@ -438,3 +438,33 @@ impl PagePlan {
         Some(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{NoteRow, PagePlan, PageSlot, Vec};
+    use crate::PageGrid;
+
+    #[test]
+    fn ending_a_block_must_account_for_each_pending_sidenote() {
+        let plan = PagePlan::new(PageGrid::new(8, 4, 4, 2).expect("grid"));
+        let at = PageSlot {
+            ordinal: 1,
+            used: 2,
+        };
+        let missing = NoteRow {
+            ordinal: 1,
+            note: 0,
+            row: 0,
+        };
+        let mut rows = Vec::new();
+        let mut offsets = Vec::new();
+        for (pending, expected) in [(None, Some((at, 0))), (Some(missing), None)] {
+            assert_eq!(
+                plan.end_sidenotes((at, &mut None), (pending, 0), (&mut rows, &mut offsets)),
+                expected
+            );
+            assert!(rows.is_empty());
+            assert!(offsets.is_empty());
+        }
+    }
+}
