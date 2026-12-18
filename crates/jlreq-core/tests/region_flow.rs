@@ -568,9 +568,20 @@ fn endnote_lengths_keep_whole_cells_and_align_both_rows() -> Result<(), FixtureE
     ensure_eq!(shorter.line_gap(grid), block(3));
     let tie = PageGrid::new(5, 5, 1, 1)?;
     ensure_eq!(note.measure(tie, em(6), false), Some((em(12), em(13))));
+    let mut checked = std::collections::BTreeSet::new();
     for cell in [-1, 0, 388] {
         ensure_eq!(note.measure(grid, em(cell), false), None);
+        ensure!(checked.insert((grid.line_extent().units(), cell, false)));
     }
+    for width in [9, 387] {
+        for cell in [-1, 0, 7, 388] {
+            for continuation in [false, true] {
+                let key = (width, cell, continuation);
+                ensure!(checked.remove(&key), "unchecked endnote {key:?}");
+            }
+        }
+    }
+    ensure!(checked.is_empty());
     for count in [-1, 0] {
         ensure!(note.with_first_line_characters(count).is_err());
     }
