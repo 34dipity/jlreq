@@ -2931,4 +2931,42 @@ mod tests {
             Err("unknown refusal field \"message\"".into())
         );
     }
+
+    #[test]
+    fn field_checks_need_an_accepted_document_refusal_as_their_starting_point() {
+        let rejects = |value: &Value| super::validate_document_response(value).is_err();
+        for (code, range) in [
+            ("input.break-inside-construct", [1, 1]),
+            ("compose.construct-limit", [0, 1]),
+            ("compose.tab-stop-limit", [0, 0]),
+            ("compose.transition-limit", [0, 2]),
+            ("layout.heading-does-not-fit", [0, 1]),
+            ("layout.footnote-does-not-fit", [1, 2]),
+            ("layout.sidenote-does-not-fit", [0, 2]),
+            ("layout.line-does-not-fit", [0, 1]),
+            ("layout.illustration-does-not-fit", [0, 0]),
+            ("layout.table-does-not-fit", [0, 0]),
+            ("layout.label-does-not-fit", [0, 0]),
+        ] {
+            let valid = json!({"refusal":{"block_id":"p","code":code,"range":range}});
+            let checked = super::check_field_types(code, &valid, rejects).expect("valid record");
+            assert_eq!(checked, 7, "{code}");
+            let mut beside = valid.clone();
+            beside["lines"] = json!([]);
+            let mut extra = valid.clone();
+            extra["refusal"]["message"] = json!("detail");
+            let mut empty = valid.clone();
+            empty["refusal"]["block_id"] = json!("");
+            let missing = json!({"refusal":{"code":code,"range":range}});
+            for invalid in [beside, extra, empty, missing] {
+                let error = super::check_field_types(code, &invalid, rejects)
+                    .expect_err("rejecting every input cannot establish field coverage");
+                assert_eq!(
+                    error.to_string(),
+                    format!("{code} rejected the original input"),
+                    "{invalid}"
+                );
+            }
+        }
+    }
 }
