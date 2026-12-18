@@ -65,6 +65,16 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         DIFFERENCE,
     )?;
     tree.primitives(required(tree, COMPOSER)?, WIDOW)?;
+    tree.module_link(PIPELINE, "ruby")?;
+    if !entries.iter().any(|entry| {
+        entry.name == "Jlreq.Bisect.probes_length" && entry.rust == "search_phonetic_expansion"
+    }) {
+        return Err(Error::Missing("Jlreq.Bisect.probes_length".to_owned()));
+    }
+    tree.primitives(
+        required(tree, "crates/jlreq-core/src/pipeline/ruby.rs")?,
+        RUBY_BISECTION,
+    )?;
     check_page_search(tree)?;
     let search = required(tree, SEARCH)?;
     for comparison in ["<", ">"] {
@@ -116,6 +126,39 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
     tree.primitives(required(tree, "crates/jlreq-core/src/arith.rs")?, ADD_COST)?;
     tree.primitives(required(tree, SEARCH)?, &CANDIDATES.replace("COMPARE", "<"))
 }
+
+const RUBY_BISECTION: &str = r"
+/// The plan `build` makes at the total a jukugo compound is opened by, which `phonetic_jukugo_plan` searches for by bisection over the totals from zero to `maximum_expansion` (`docs/decisions/ruby-distribution-and-rounding.md`).
+///
+/// `build` answers the plan at a total, or `None` where the compound does not fit at it, and `maximum_expansion` is never negative.
+/// The search asks about zero first, and answers its plan where there is one.
+/// Otherwise it asks about `maximum_expansion`, answers `None` where there is no plan there either, and halves `[1, maximum_expansion]` until one total is left, whose plan it answers.
+/// It is `Jlreq.Bisect.bisect` of `proofs/lean/Jlreq/Bisect.lean` with `lo` zero and `hi` `maximum_expansion`, and that module's documentation sets the two side by side.
+/// It asks `build` about the totals `Jlreq.Bisect.probes` lists, in that order, then once more about its answer unless the answer is zero or `maximum_expansion`, whose plans it kept, and the vectors beside it hold it to both, total for total.
+fn search_phonetic_expansion<Plan>(
+    maximum_expansion: i64,
+    mut build: impl FnMut(i64) -> Option<Plan>,
+) -> Option<Plan> {
+    build(0).or_else(|| {
+        let mut lower = 1_i64;
+        let mut upper = maximum_expansion;
+        let upper_plan = build(upper)?;
+        while lower < upper {
+            let middle = lower.checked_add(upper.checked_sub(lower)?.checked_div(2)?)?;
+            if build(middle).is_some() {
+                upper = middle;
+            } else {
+                lower = middle.checked_add(1)?;
+            }
+        }
+        if lower == maximum_expansion {
+            Some(upper_plan)
+        } else {
+            build(lower)
+        }
+    })
+}
+";
 
 const OWN_ADVANCE: &str = r#"
 /// The width a cluster of the paragraph's own text occupies, in the geometry composition works in.
