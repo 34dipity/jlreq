@@ -367,7 +367,7 @@ fn ruby_tabs_charge_each_part_of_the_measurement() -> Result<(), NestedFixtureEr
         let tab = ("\t", 0..1, None, InlineExtent::from_units(5_000));
         let exact = RubyTabDimensions {
             tab_advance: InlineExtent::zero(),
-            measure: InlineExtent::from_units(5_000),
+            measure: InlineExtent::from_units(5_001),
             transitions: 5,
         };
         for (transitions, observed) in [(0, 1), (1, 3), (2, 3), (3, 5), (4, 5)] {
@@ -375,11 +375,12 @@ fn ruby_tabs_charge_each_part_of_the_measurement() -> Result<(), NestedFixtureEr
                 transitions,
                 ..exact
             };
-            let Err(NestedFixtureError::Compose(error)) =
-                ruby_tab_layout_in_measure(tab.clone(), mode, TabAlignment::Start, limits)
-            else {
-                return Err(NestedFixtureError::Missing("refused tab measurement"));
-            };
+            let error =
+                match ruby_tab_layout_in_measure(tab.clone(), mode, TabAlignment::Start, limits) {
+                    Err(NestedFixtureError::Compose(error)) => error,
+                    Err(error) => return Err(error),
+                    Ok(_) => return Err(NestedFixtureError::Missing("refused tab measurement")),
+                };
             matching(
                 &error.resource_limit(),
                 &Some((
