@@ -747,7 +747,36 @@ fn a_reduction_nothing_accepts_changes_nothing() -> Result<(), Box<dyn Error>> {
     ensure_eq!(none.bundle(), &bundle);
     ensure_eq!(none.tried(), 0);
     ensure!(none.is_exhausted());
-    let interrupted = std::collections::BTreeSet::from([none.tried()]);
+    let mut interrupted = std::collections::BTreeSet::new();
+    let pair = DocumentBuilder::new("日b").build()?;
+    let plain = LayoutOptions::try_new(240.0, 16.0)?.with_alignment(Alignment::Start);
+    let original = replay::read(&replay::write(&pair, &plain, &fonts))?;
+    for budget in 0..=5 {
+        for (accepted, sequence) in [
+            (None, &["", "b", "日"][..]),
+            (Some(""), &[""][..]),
+            (Some("b"), &["", "b", ""][..]),
+            (Some("日"), &["", "b", "日", ""][..]),
+        ] {
+            let mut offered = Vec::new();
+            let small = replay::shrink_within(&original, budget, |candidate| {
+                let text = candidate.document().text();
+                offered.push(text.to_owned());
+                Some(text) == accepted
+            });
+            let expected = sequence.iter().take(budget).copied().collect::<Vec<_>>();
+            let kept = accepted.filter(|text| expected.contains(text));
+            ensure_eq!(offered, expected, "budget {budget}, accept {accepted:?}");
+            ensure_eq!(small.bundle().document().text(), kept.unwrap_or("日b"));
+            ensure_eq!(small.tried(), expected.len());
+            ensure_eq!(small.kept(), usize::from(kept.is_some()));
+            ensure_eq!(small.rounds(), if kept.is_some() { 2 } else { 1 });
+            ensure_eq!(small.is_exhausted(), budget < sequence.len());
+            if accepted.is_none() && small.is_exhausted() {
+                ensure!(interrupted.insert(small.tried()));
+            }
+        }
+    }
     for calls in 0..3 {
         ensure!(
             interrupted.contains(&calls),
