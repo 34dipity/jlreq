@@ -4283,9 +4283,10 @@ fn page_sequence_reserves_a_note_before_choosing_the_next_paragraph_measure() {
         let pages = Composer::new()
             .compose_page_sequence(&paragraphs, &plan)
             .expect("which column");
-        let tight = depth == 666;
-        let body_column = i32::from(tight && mark < 2);
-        let note_column = i32::from(tight && mark == 2);
+        let rule_top = 4_000 - depth - (depth + 1) / 2 - 2;
+        let overflows = rule_top < 3_000;
+        let body_column = i32::from(overflows && mark < 2);
+        let note_column = i32::from(overflows && mark == 2);
         assert_eq!(
             pages[2].positions()[0].column(),
             body_column,
@@ -4304,21 +4305,24 @@ fn page_sequence_reserves_a_note_before_choosing_the_next_paragraph_measure() {
         else {
             panic!("one note and its rule")
         };
-        assert_eq!(position.column(), note_column, "{mark} {depth}");
+        assert_eq!(
+            (position.page(), position.column()),
+            (1, note_column),
+            "{mark} {depth}"
+        );
         let left = note_column * 4_000;
         assert_eq!(position.origin().coordinates(), (left + 500, 4_000 - depth));
+        assert_eq!(rule.coordinates(), (left, rule_top));
         assert_eq!(
-            rule.coordinates(),
-            (left, 4_000 - depth - (depth + 1) / 2 - 2)
+            pages
+                .iter()
+                .flat_map(jlreq_core::PageLayout::footnotes)
+                .count(),
+            1
         );
-        for (index, paragraph) in pages.iter().enumerate() {
-            assert_eq!(paragraph.footnotes().is_empty(), mark != index);
-            for (_, note) in paragraph.footnotes() {
-                let (_, top) = note.position().origin().coordinates();
-                let key = (index, 4_000_i32.checked_sub(top).expect("inside column"));
-                assert!(missing.remove(&key), "unexpected footnote {key:?}");
-            }
-        }
+        let (_, top) = position.origin().coordinates();
+        let key = (mark, 4_000_i32.checked_sub(top).expect("inside column"));
+        assert!(missing.remove(&key), "unexpected footnote {key:?}");
     }
     assert!(missing.is_empty(), "unchecked footnotes {missing:?}");
 }
