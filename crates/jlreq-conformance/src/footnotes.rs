@@ -569,6 +569,13 @@ fn take_row<T: Copy, R>(
 }
 
 impl PageRows {
+    fn record_figure(&mut self, row: Value, at: PagePosition) -> Result<(), RunError> {
+        self.count = self.count.checked_add(1).ok_or("too many illustrations")?;
+        self.rows.push(row);
+        self.positions.push(at);
+        Ok(())
+    }
+
     fn table(&mut self, table: &TableInput<'_>, group: &[(usize, jlreq_core::TableFragment)]) {
         let mut previous = None;
         let mut parts = group.iter().peekable();
@@ -658,9 +665,7 @@ impl PageRows {
                 let (side, _) = wrap.as_ref().ok_or("missing side")?;
                 Ok(Some((illustration(anchor, item.size(), side), at)))
             })? {
-                self.rows.push(row);
-                self.positions.push(at);
-                self.count = self.count.checked_add(1).ok_or("too many illustrations")?;
+                self.record_figure(row, at)?;
             }
             self.rows
                 .push(self.text_row(block, result, (n, line, *measure))?);
@@ -679,9 +684,7 @@ impl PageRows {
                 }
                 Ok(Some((figure_row(pic, kind)?, at)))
             })? {
-                self.rows.push(row);
-                self.positions.push(at);
-                self.count = self.count.checked_add(1).ok_or("too many illustrations")?;
+                self.record_figure(row, at)?;
             }
             while let Some((table, parts)) = take_row(&mut tables, |group| {
                 let &(index, _) = group.first().ok_or("missing table part")?;
