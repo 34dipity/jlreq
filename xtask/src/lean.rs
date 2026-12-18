@@ -9370,6 +9370,19 @@ mod tests {
     }
 
     #[test]
+    fn illustrated_text_advances_exactly_to_the_reserved_band() {
+        grid_rejects(&[
+            (
+                FIGURE,
+                "while self.line < until {",
+                "while self.line >= until {",
+            ),
+            (FIGURE, "self.line.checked_add(1)?", "self.line"),
+            (FIGURE, "self.slot.checked_add(1)?", "self.slot"),
+        ]);
+    }
+
+    #[test]
     fn heading_reservations_control_each_table_continuation() {
         grid_rejects(&[
             (
