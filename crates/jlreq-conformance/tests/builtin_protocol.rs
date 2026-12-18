@@ -7571,6 +7571,12 @@ fn runner_returns_one_when_an_engine_differs() {
         diagnostic.contains("1 conformance case(s) differed"),
         "stderr reports the mismatch count"
     );
+    let observed = std::collections::BTreeSet::from([diagnostic.contains("path=")]);
+    assert_eq!(
+        observed,
+        std::collections::BTreeSet::from([false, true]),
+        "unchecked diagnostic mode"
+    );
 }
 
 #[test]
