@@ -568,6 +568,47 @@ mod tests {
         }
     }
 
+    fn compare_pipe(cases: &[super::Case], input: &str) -> Result<usize, super::RunnerError> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .map_err(|error| error.to_string())?;
+        let mut answers = Responses::new(cases);
+        runtime.block_on(read_responses(
+            pipe_input(input.as_bytes()),
+            &Options::standard(),
+            &mut answers,
+            &Mutex::new(clock()),
+        ))?;
+        Ok(answers.differences())
+    }
+
+    #[test]
+    fn blank_lines_do_not_hide_missing_or_invalid_responses() {
+        let mut lines = crate::BUILTIN_SUITE.lines();
+        let first = lines.next().expect("first case");
+        let second = lines.next().expect("second case");
+        let suite = format!("\n{first}\n \t\r\n{second}");
+        let cases = crate::runner::suite::parse_cases(&suite).expect("two cases");
+        let [one, two] = cases.as_slice() else {
+            panic!("each nonempty line must supply a case");
+        };
+        let reply = |case: &super::Case| {
+            serde_json::json!({
+                "spec": crate::SPEC, "protocol": case.protocol,
+                "id": case.id, "response": case.expected
+            })
+        };
+        let prefix = format!("\n{}\n \t\r\n", reply(two));
+        let error =
+            compare_pipe(&cases, &prefix).expect_err("the fixture accepted a missing answer");
+        assert_eq!(
+            error.to_string(),
+            format!("engine omitted 1 response(s): {}", one.id)
+        );
+        let complete = format!("{prefix}{}", reply(one));
+        assert_eq!(compare_pipe(&cases, &complete).expect("last reply"), 0);
+    }
+
     struct ReadyFlood {
         started: Instant,
     }
