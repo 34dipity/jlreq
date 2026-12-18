@@ -248,7 +248,7 @@ async fn read_responses(
     loop {
         let previous_total = total;
         if !read_line(&mut reader, &mut line, options, &mut total).await? {
-            break;
+            return Ok(());
         }
         if total == previous_total {
             return Err("engine stdout reader made no progress".into());
@@ -278,7 +278,6 @@ async fn read_responses(
         mark_activity(activity).map_err(|poisoned| poisoned.to_string())?;
         responses.accept(&value, options.verbose)?;
     }
-    Ok(())
 }
 
 async fn read_line<R: AsyncRead + Unpin>(

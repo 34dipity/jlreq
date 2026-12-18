@@ -2493,7 +2493,7 @@ fn run_stream(
             },
             "input",
         )? {
-            break;
+            return Ok(());
         }
         if total_bytes == previous_total {
             return Err("input reader made no progress".into());
@@ -2543,7 +2543,6 @@ fn run_stream(
             .and_then(|()| output.flush())
             .map_err(|error| format!("could not write response {id:?}: {error}"))?;
     }
-    Ok(())
 }
 "#;
 
