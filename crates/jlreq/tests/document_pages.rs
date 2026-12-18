@@ -2125,6 +2125,31 @@ fn named_headings_keep_their_reservation_and_blank_pages() -> Result<(), Fixture
     Ok(())
 }
 
+fn anchored_paragraph(
+    id: &str,
+    source: &str,
+    start: usize,
+    (table, figure): (bool, bool),
+) -> Result<jlreq::Document, FixtureError> {
+    let mut body = DocumentBuilder::new(source);
+    body.paragraph(id, start..source.len())?;
+    if table {
+        body.table(
+            "rows",
+            jlreq::Anchor::new(id, 0),
+            jlreq::Table::try_new(8.0, &[8.0, 16.0])?,
+        )?;
+    }
+    if figure {
+        body.illustration(
+            "plate",
+            jlreq::Anchor::new(id, 3),
+            jlreq::Illustration::try_new(8.0, 8.0)?,
+        )?;
+    }
+    Ok(body.build()?)
+}
+
 #[test]
 fn document_replay_and_shrinking_keep_named_ranges() -> Result<(), FixtureError> {
     let mut builder = DocumentBuilder::new("abc\n日本");
@@ -2132,7 +2157,8 @@ fn document_replay_and_shrinking_keep_named_ranges() -> Result<(), FixtureError>
     builder.paragraph(id, 4..10)?;
     let document = builder.build()?;
     let options = LayoutOptions::try_new(32.0, 16.0)?;
-    let written = jlreq::replay::write(&document, &options, &fonts()?);
+    let fonts = fonts()?;
+    let written = jlreq::replay::write(&document, &options, &fonts);
     ensure!(written.starts_with("jlreq.replay/2\n"));
     ensure!(written.contains("block range=4..10 id=\"本文 \\\"左\\\"\\\\注\\n節\"\n"));
     let replay = jlreq::replay::read(&written)?;
@@ -2154,33 +2180,14 @@ fn document_replay_and_shrinking_keep_named_ranges() -> Result<(), FixtureError>
         minimal.tables().count(),
         minimal.illustrations().count(),
     )]);
-    for (table, figure) in [(true, false), (false, true), (true, true)] {
-        let make = |source: &str, start: usize| -> Result<jlreq::Document, FixtureError> {
-            let mut body = DocumentBuilder::new(source);
-            body.paragraph(id, start..source.len())?;
-            if table {
-                body.table(
-                    "rows",
-                    jlreq::Anchor::new(id, 0),
-                    jlreq::Table::try_new(8.0, &[8.0, 16.0])?,
-                )?;
-            }
-            if figure {
-                body.illustration(
-                    "plate",
-                    jlreq::Anchor::new(id, 3),
-                    jlreq::Illustration::try_new(8.0, 8.0)?,
-                )?;
-            }
-            Ok(body.build()?)
-        };
-        let full = make("abc\n日本", 4)?;
-        let encoded = jlreq::replay::write(&full, &options, &fonts()?);
+    for items in [(true, false), (false, true), (true, true)] {
+        let full = anchored_paragraph(id, "abc\n日本", 4, items)?;
+        let encoded = jlreq::replay::write(&full, &options, &fonts);
         let bundle = jlreq::replay::read(&encoded)?;
         ensure_eq!(bundle.document(), &full);
         let short = jlreq::replay::shrink_within(&bundle, 64, |_| true);
         let held = short.bundle().document();
-        ensure_eq!(held, &make("日本", 0)?);
+        ensure_eq!(held, &anchored_paragraph(id, "日本", 0, items)?);
         ensure!(!short.is_exhausted());
         ensure!(checked.insert((held.tables().count(), held.illustrations().count())));
     }
