@@ -9409,8 +9409,13 @@ mod tests {
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
-                "edge > column",
-                "edge >= column",
+                "edge.checked_sub(column)?",
+                "column.checked_sub(edge)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "first.ordinal.checked_add(distance.get())?",
+                "first.ordinal",
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
@@ -9542,8 +9547,8 @@ mod tests {
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
-                "self.next_edge(next.ordinal)?",
-                "self.next_edge(at.ordinal)?",
+                "self.edge_distance(next.ordinal)?",
+                "self.edge_distance(at.ordinal)?",
             ),
             (
                 "proofs/lean/Jlreq/PageGrid.lean",

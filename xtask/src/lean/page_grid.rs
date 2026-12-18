@@ -2207,11 +2207,11 @@ impl SpanColumns {
         at
     }
 
-    fn next_edge(&self, column: usize) -> Option<usize> {
+    fn edge_distance(&self, column: usize) -> Option<core::num::NonZeroUsize> {
         self.reserved
             .iter()
             .flat_map(|&(first, end, _)| [first, end])
-            .filter(|&edge| edge > column)
+            .filter_map(|edge| core::num::NonZeroUsize::new(edge.checked_sub(column)?))
             .min()
     }
 
@@ -2231,8 +2231,9 @@ impl SpanColumns {
             && (heading.start() != HeadingStart::Auto
                 || heading.line_span() >= plan.grid.lines_per_column().checked_sub(first.used)?)
         {
+            let distance = self.edge_distance(first.ordinal)?;
             first = self.start(PageSlot {
-                ordinal: self.next_edge(first.ordinal)?,
+                ordinal: first.ordinal.checked_add(distance.get())?,
                 used: 0,
             });
         }
@@ -2257,8 +2258,9 @@ impl SpanColumns {
     ) -> Option<PageSlot> {
         let mut next = self.start(at.next()?);
         while !fits(next) {
+            let distance = self.edge_distance(next.ordinal)?;
             next = self.start(PageSlot {
-                ordinal: self.next_edge(next.ordinal)?,
+                ordinal: next.ordinal.checked_add(distance.get())?,
                 used: 0,
             });
         }
@@ -2274,7 +2276,8 @@ impl SpanColumns {
         let cost = plan.break_cost(at, 0, remaining)?;
         let mut next = at.next()?;
         if remaining.is_none() && at.used > 0_i32 && self.start(PageSlot { used: 0, ..at }) == at {
-            next.ordinal = self.next_edge(at.ordinal)?;
+            let distance = self.edge_distance(at.ordinal)?;
+            next.ordinal = at.ordinal.checked_add(distance.get())?;
         }
         let Ok(count) = u128::try_from(next.ordinal.checked_sub(at.ordinal)?) else {
             return None;
