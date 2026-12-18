@@ -2165,6 +2165,7 @@ mod tests {
     const INLINE_HEADING: &str = "crates/jlreq-core/src/region/page_plan/inline_heading.rs";
     const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
     const NOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
+    const RESERVATIONS: &str = "crates/jlreq-core/src/region/page_plan/footnotes.rs";
     const ELEMENTS: &str = "crates/jlreq-core/src/region/grid/cursor/elements.rs";
 
     const TABLE: &str = "crates/jlreq-core/src/region/grid/cursor/table.rs";
@@ -3317,71 +3318,55 @@ mod tests {
             "n.checked_mul(BREAK_PENALTY)",
             "Some(BREAK_PENALTY)",
         ),
+        (RESERVATIONS, "n.mark <= mark", "n.mark < mark"),
         (
-            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
-            "n.mark <= mark",
-            "n.mark < mark",
-        ),
-        (
-            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            RESERVATIONS,
             "let start = self.notes.partition_point(|n| n.mark < range.start)",
             "let start = self.notes.partition_point(|n| n.mark <= range.start)",
         ),
         (
-            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            RESERVATIONS,
             "let note = self.notes.partition_point(|n| n.mark < range.start)",
             "let note = self.notes.partition_point(|n| n.mark <= range.start)",
         ),
         (
-            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            RESERVATIONS,
             ".take_while(|(_, n)| n.mark < range.end)",
             ".take_while(|(_, n)| n.mark <= range.end)",
         ),
         (
-            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            RESERVATIONS,
             "let stop = self.notes.partition_point(|n| n.mark < range.end)",
             "let stop = self.notes.partition_point(|n| n.mark <= range.end)",
         ),
         (
-            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            RESERVATIONS,
             "self.above_notes(out.at, Some(left), false)",
             "self.above_notes(out.at, Some(left), true)",
         ),
         (
-            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            RESERVATIONS,
             ".take(before, out.remaining.is_none())",
             ".take(before, true)",
         ),
         (
-            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            RESERVATIONS,
             "out.remaining = None;",
             "out.remaining = Some(full);",
         ),
+        (RESERVATIONS, "out.at = next;", "out.at = out.at;"),
         (
-            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
-            "out.at = next;",
-            "out.at = out.at;",
-        ),
-        (
-            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            RESERVATIONS,
             "Some(space) => space.checked_sub(self.grid.line_gap())",
             "Some(space) => Some(space)",
         ),
+        (RESERVATIONS, "occupied == edge", "occupied != edge"),
         (
-            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
-            "occupied == edge",
-            "occupied != edge",
-        ),
-        (
-            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            RESERVATIONS,
             "a.ordinal == b.ordinal",
             "a.ordinal != b.ordinal",
         ),
-        (
-            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
-            "index: address.row,",
-            "index: 0,",
-        ),
+        (RESERVATIONS, "index: address.row,", "index: 0,"),
         (
             "crates/jlreq-core/src/region/page_plan.rs",
             "cursor.heading(heading, depths)?",
@@ -7858,7 +7843,7 @@ mod tests {
                 ],
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 &[
                     (
                         "(mode != WritingMode::HorizontalTb) != note.side",
@@ -9377,7 +9362,7 @@ mod tests {
                 "if self.occupied() {\n                return None;",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "..position\n                });\n                return Some(());",
                 "..position\n                });\n                continue;",
             ),
@@ -9403,27 +9388,27 @@ mod tests {
                 "(reservedRow column walls) 0) gap depth",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "out.at.used == 0_i32 && out.remaining.is_none()",
                 "out.at.used != 0_i32 && out.remaining.is_none()",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "spans.carry(self, out.at, out.remaining)?",
                 "spans.carry(self, out.at, None)?",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "out.slack = out.slack.checked_add(cost)?;",
                 "out.slack = cost;",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "out.remaining = Some(left);",
                 "out.remaining = Some(before);",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "self.insert_note_line(&mut out, (position, line), spans)?;",
                 "self.insert_note_line(&mut out, (position, line), &SpanColumns::default())?;",
             ),
@@ -11191,37 +11176,33 @@ mod tests {
                 "",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "(mode != WritingMode::HorizontalTb) != note.side",
                 "(mode == WritingMode::HorizontalTb) != note.side",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "while first.ordinal <= at.ordinal",
                 "while first.ordinal < at.ordinal",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "line.take(free, remaining.is_none())",
                 "line.take(free, false)",
             ),
+            (RESERVATIONS, "*carry = Some(first);", "*carry = None;"),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
-                "*carry = Some(first);",
-                "*carry = None;",
-            ),
-            (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "line.take(full, true)?",
                 "line.take(full, false)?",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "let at = group.first()?.ordinal;",
                 "let at = 0;",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "self.grid.left_notes(at, &lines, shift)?",
                 "self.grid.bottom_notes(at, &lines)?",
             ),
@@ -11232,37 +11213,37 @@ mod tests {
     fn sidenote_overflow_keeps_the_last_body_and_the_break_in_order() {
         grid_rejects(&[
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "self.side_overflow(at.ordinal)?",
                 "at.ordinal.checked_add(1)?",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "self.notes.partition_point(|n| n.mark.0 <= block)",
                 "self.notes.len()",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "at != initial && next == first",
                 "at == initial && next == first",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "first.ordinal = at.ordinal;",
                 "first.ordinal = initial.ordinal;",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "self.side_space(at, free)?",
                 "BlockExtent::zero()",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "cost.checked_add(self.break_cost(at, 0, remaining)?)?",
                 "cost",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "self.available(at, Some(remaining))?",
                 "remaining",
             ),
@@ -11422,17 +11403,17 @@ mod tests {
                 "self.closed.clear();",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 "slot.ordinal < first.ordinal",
                 "slot.ordinal <= first.ordinal",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 ".filter(|slot| slot.ordinal == first.ordinal)",
                 ".filter(|slot| slot.ordinal != first.ordinal)",
             ),
             (
-                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                RESERVATIONS,
                 ".map_or(0_i32, |slot| slot.used)",
                 ".map_or(0_i32, |_| 0_i32)",
             ),
