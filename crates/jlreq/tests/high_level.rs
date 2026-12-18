@@ -1457,6 +1457,40 @@ fn script_positions_place_annotations_on_opposite_block_sides() -> Result<(), Bo
 }
 
 #[test]
+fn furiwake_splits_follow_each_construct_and_paragraph() -> Result<(), Box<dyn Error>> {
+    let (fonts, _, _) = fixture_fonts()?;
+    for text in ["AB MN PZ", "AB\nMN PZ", "AB MN\nPZ"] {
+        for reverse in [false, true] {
+            let mut builder = DocumentBuilder::new(text);
+            if reverse {
+                builder.furiwake(6..8, 2, 1.0)?;
+                builder.furiwake(3..5, 2, 1.0)?;
+                builder.formula(0..2)?;
+            } else {
+                builder.formula(0..2)?;
+                builder.furiwake(3..5, 2, 1.0)?;
+                builder.furiwake(6..8, 2, 1.0)?;
+            }
+            let auto = builder.clone().build()?;
+            builder.mandatory_break(4)?;
+            let mixed = builder.clone().build()?;
+            builder.discretionary_break(7)?;
+            let manual = builder.build()?;
+            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+                let options = LayoutOptions::try_new(240.0, 16.0)?.with_writing_mode(mode);
+                let reference = jlreq::layout_document(&manual, &fonts, options.clone())?;
+                ensure!(reference.glyphs().count() > 0);
+                for document in [&auto, &mixed] {
+                    let layout = jlreq::layout_document(document, &fonts, options.clone())?;
+                    ensure_eq!(layout, reference, "{text:?} {reverse} {mode:?}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn furiwake_without_manual_breaks_balances_clusters_across_columns() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
     let options = LayoutOptions::try_new(240.0, 16.0)?;
