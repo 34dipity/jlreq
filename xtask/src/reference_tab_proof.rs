@@ -3173,6 +3173,8 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    const OCAML_PICTURE_RESULT: &str = "require (picture image); state";
+
     #[test]
     fn the_ocaml_illustration_control_clears_only_the_endnote() {
         let protocol = include_str!("../../engines/ocaml/proto/protocol.ml");
@@ -3183,7 +3185,7 @@ mod tests {
             .expect("recorded row state");
         let (before, after) = ocaml_object_changes()
             .into_iter()
-            .find(|(before, _)| *before == "require (picture image); state")
+            .find(|(before, _)| *before == OCAML_PICTURE_RESULT)
             .expect("illustration state control");
         assert_eq!(fields.matches(", ending, ").count(), 1);
         let dropped = fields.replace(", ending, ", ", None, ");
@@ -3246,7 +3248,7 @@ mod tests {
                 "count row 7; require (picture image)",
             ),
             (
-                "require (picture image); state",
+                OCAML_PICTURE_RESULT,
                 "require (picture image); (marks, body, ids, margin, None, parallel, pending)",
             ),
         ]
