@@ -60,6 +60,49 @@ const fn inline(rect: Rect, mode: WritingMode) -> Result<(i32, i32), FixtureErro
 }
 
 #[test]
+fn styled_text_preserves_each_tab_stop_and_selection_edge() -> Result<(), FixtureError> {
+    let mut fonts = FontLibrary::new();
+    fonts.register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))?;
+    let mut builder = DocumentBuilder::new("日\t\t本\t文");
+    builder.span(0..3, jlreq::SpanStyle::plain().with_font_size(8.0)?)?;
+    builder.span(5..8, jlreq::SpanStyle::plain().with_font_size(24.0)?)?;
+    let document = builder.build()?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let options = LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
+            .with_writing_mode(mode)
+            .with_tab_width(2)?;
+        let layout = jlreq::layout_document(&document, &fonts, options)?;
+        for (range, start, advance) in [
+            (0..3, 0, 512),
+            (3..4, 512, 1536),
+            (4..5, 2048, 2048),
+            (5..8, 4096, 1536),
+            (8..9, 5632, 512),
+            (9..12, 6144, 1024),
+        ] {
+            let selected = layout.selection_rects(range.clone());
+            let [rect] = selected.as_slice() else {
+                return Err(FixtureError::Missing("styled selection"));
+            };
+            ensure_eq!(inline(*rect, mode)?, (start, advance), "{mode:?} {range:?}");
+            let end = start
+                .checked_add(advance)
+                .ok_or(FixtureError::Overflow("styled tab edge"))?;
+            for (offset, affinity, edge) in [
+                (range.start, Affinity::Upstream, start),
+                (range.end, Affinity::Downstream, end),
+            ] {
+                let caret = layout
+                    .caret_rect(offset, affinity)
+                    .ok_or(FixtureError::Missing("styled caret"))?;
+                ensure_eq!(inline(caret, mode)?.0, edge, "{mode:?} {range:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn selecting_each_tab_paints_its_composed_advance() -> Result<(), FixtureError> {
     for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
         let layout = layout("\t\tB", mode)?;
