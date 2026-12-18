@@ -208,3 +208,34 @@ impl PagePlan {
         Ok(placed)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{BlockExtent, PageGrid, PagePlan, PageSlot, SpanColumns, WritingMode};
+
+    #[test]
+    fn a_table_continuation_leaves_only_an_occupied_column() {
+        let plan = PagePlan::new(PageGrid::new(8, 4, 4, 1).expect("grid"));
+        let spans = SpanColumns::default();
+        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+            for used in [0, 1] {
+                for remaining in [None, Some(BlockExtent::from_units(8))] {
+                    let at = PageSlot { ordinal: 0, used };
+                    let mut cursor = plan
+                        .place_tables((at, remaining), (mode, &spans), (0, 0)..(0, 0))
+                        .expect("no tables");
+                    let moved = cursor.advance(&plan, &spans);
+                    if used == 0 && remaining.is_none() {
+                        assert_eq!(moved, None);
+                        assert_eq!(cursor.after, at);
+                        assert_eq!(cursor.slack, 0);
+                    } else {
+                        assert_eq!(moved, Some(()));
+                        assert_eq!(cursor.after, at.next().expect("next column"));
+                        assert_eq!(cursor.remaining, None);
+                    }
+                }
+            }
+        }
+    }
+}
