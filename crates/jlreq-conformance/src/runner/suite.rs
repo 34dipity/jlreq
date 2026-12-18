@@ -173,3 +173,30 @@ pub(crate) fn parse_messages(input: &str, cases: bool) -> Result<Vec<Value>, Run
 pub(crate) fn parse_cases(input: &str) -> Result<Vec<Case>, RunnerError> {
     cases_from_values(parse_messages(input, true)?)
 }
+
+#[test]
+fn the_suite_reader_stops_on_the_first_empty_read() {
+    struct End(Option<usize>);
+
+    impl io::Read for End {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            self.0
+                .take()
+                .ok_or_else(|| io::Error::other("read suite after EOF"))
+        }
+    }
+
+    let first = BUILTIN_SUITE.lines().next().expect("first case");
+    for text in [first, &format!("{first}\n"), &format!("{first}\n ")] {
+        let bytes = io::Read::chain(text.as_bytes(), End(Some(0)));
+        let mut source = BufReader::new(bytes);
+        let messages = parse_reader(
+            &mut source,
+            Envelope::SuiteCase,
+            &Options::standard(),
+            "suite",
+        )
+        .expect("last case");
+        assert_eq!(messages.len(), 1);
+    }
+}

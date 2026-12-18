@@ -635,10 +635,14 @@ mod tests {
             }
         }
 
-        let mut input = std::io::BufReader::new(End(Some(0)));
-        let mut output = Vec::new();
-        run_stream(&mut input, &mut output, 0).expect("empty stream");
-        assert!(output.is_empty());
+        let row = request("last");
+        for text in ["", " ", "\t\r", "\n", &row, &format!("{row}\n")] {
+            let bytes = std::io::Read::chain(text.as_bytes(), End(Some(0)));
+            let mut input = std::io::BufReader::new(bytes);
+            let mut output = Vec::new();
+            run_stream(&mut input, &mut output, 1).expect("single EOF");
+            assert_eq!(output.is_empty(), text.trim().is_empty());
+        }
     }
 
     fn request(id: &str) -> String {

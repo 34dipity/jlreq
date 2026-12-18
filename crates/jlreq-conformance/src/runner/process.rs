@@ -529,16 +529,19 @@ mod tests {
             }
         }
 
-        tokio::runtime::Builder::new_current_thread()
+        let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
-            .expect("runtime")
-            .block_on(read_responses(
-                End(Some(())),
-                &Options::standard(),
-                &mut Responses::new(&[]),
-                &Mutex::new(clock()),
-            ))
-            .expect("empty stream");
+            .expect("runtime");
+        for text in ["", " ", "\t\r", "\n", " \n "] {
+            runtime
+                .block_on(read_responses(
+                    text.as_bytes().chain(End(Some(()))),
+                    &Options::standard(),
+                    &mut Responses::new(&[]),
+                    &Mutex::new(clock()),
+                ))
+                .expect("blank stream");
+        }
     }
 
     struct ReadyFlood {
