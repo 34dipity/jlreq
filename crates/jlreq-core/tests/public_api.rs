@@ -5020,6 +5020,7 @@ fn page_sequence_balances_the_previous_page_when_a_full_span_would_end_at_the_fo
         let label = spanning_sample(mode, 2, Break::allowed).expect("label");
         let body = spanning_sample(mode, 1, Break::mandatory).expect("text");
         let blocks = [(&front, &style), (&label, &style), (&body, &style)];
+        let mut checked = std::collections::BTreeSet::new();
         for start in [HeadingStart::Auto, HeadingStart::Page, HeadingStart::Recto] {
             let title = SpanningHeading::new(
                 BlockHeading::new(2).expect("two slots").with_start(start),
@@ -5035,6 +5036,9 @@ fn page_sequence_balances_the_previous_page_when_a_full_span_would_end_at_the_fo
             let target = if start == HeadingStart::Recto { 3 } else { 2 };
             assert_eq!(pages[1].positions()[0].page(), target);
             assert_eq!(pages[2].positions()[0].page(), target);
+            if start == HeadingStart::Auto {
+                assert!(checked.insert((title.columns(), title.requested_column())));
+            }
             let columns = pages[0]
                 .positions()
                 .iter()
@@ -5047,6 +5051,17 @@ fn page_sequence_balances_the_previous_page_when_a_full_span_would_end_at_the_fo
             };
             assert_eq!(columns, expected);
         }
+        for span in 2..=3 {
+            for first in [None, Some(0), Some(1)] {
+                if first.unwrap_or(0) + span <= 3 {
+                    assert!(
+                        checked.remove(&(span, first)),
+                        "unchecked span {span} at {first:?}"
+                    );
+                }
+            }
+        }
+        assert!(checked.is_empty());
     }
 }
 
