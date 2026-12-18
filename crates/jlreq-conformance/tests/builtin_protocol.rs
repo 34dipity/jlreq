@@ -7586,6 +7586,7 @@ fn runner_returns_one_when_an_engine_differs() {
 #[test]
 fn validator_returns_two_for_a_protocol_error() {
     let mixed_bodies = r#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"mixed-bodies","request":{"source":"a","size":{"inline":1000,"block":1000},"frame":"full-em","clusters":[{"range":[0,1],"advance":500}],"line_extent":1000},"response":null}"#;
+    let mut observed = std::collections::BTreeSet::new();
     for (input, diagnostic) in [
         ("{}", "protocol is required and must be a string"),
         (mixed_bodies, "exactly one of request or response"),
@@ -7600,7 +7601,21 @@ fn validator_returns_two_for_a_protocol_error() {
             utf8(&output.stderr).contains(diagnostic),
             "stderr reports the protocol error"
         );
+        let message = parse_json(input).expect("JSON envelope");
+        if let Some(version) = message["protocol"].as_str() {
+            assert!(observed.insert((
+                version.to_owned(),
+                message.get("request").is_some(),
+                message.get("response").is_some()
+            )));
+        }
     }
+    let expected = ["jlreq.conformance/1", "jlreq.conformance/2"]
+        .into_iter()
+        .flat_map(|version| {
+            (0..4).map(move |bits| (version.to_owned(), bits & 1 != 0, bits & 2 != 0))
+        });
+    assert_eq!(observed, expected.collect(), "missing body combinations");
 }
 
 #[test]
