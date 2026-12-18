@@ -1185,28 +1185,28 @@ fn dividable_table_headers_follow_physical_page_parity() -> Result<(), FixtureEr
         .filter(|part| part.rows().start == 0 && part.has_header())
         .map(|part| part.position().page() % 2)
         .collect::<std::collections::BTreeSet<_>>();
-    let mut measured = std::collections::BTreeSet::new();
     for count in 1..=7 {
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-            for columns in 1..=4 {
+        for columns in 1..=4 {
+            let mut measured = std::collections::BTreeSet::new();
+            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
                 for prefix in 0..=1 {
                     for repeat in [false, true] {
-                        let first = one_row_columns(count, mode, columns, prefix, repeat)?;
+                        let first = one_row_columns((count, columns), mode, prefix, repeat)?;
                         starts.insert(first % 2);
-                        let key = (
-                            count,
-                            mode == WritingMode::VerticalRl,
-                            columns,
-                            prefix,
-                            repeat,
-                        );
+                        let key = (mode == WritingMode::VerticalRl, prefix, repeat);
                         ensure!(measured.insert(key), "duplicate table {key:?}");
                     }
                 }
             }
+            let expected =
+                (0..8).map(|bits| (bits & 4 != 0, usize::from(bits & 2 != 0), bits & 1 != 0));
+            ensure_eq!(
+                measured,
+                expected.collect(),
+                "rows={count} columns={columns}"
+            );
         }
     }
-    ensure_eq!(measured.len(), 224);
     ensure_eq!(
         starts,
         std::collections::BTreeSet::from([0, 1]),
@@ -1216,13 +1216,12 @@ fn dividable_table_headers_follow_physical_page_parity() -> Result<(), FixtureEr
 }
 
 fn one_row_columns(
-    count: usize,
+    (count, columns): (usize, i32),
     mode: WritingMode,
-    columns: i32,
     prefix: usize,
     repeat: bool,
 ) -> Result<usize, FixtureError> {
-    use jlreq_core::{DividableTable, PageElement, PageElementKind};
+    use jlreq_core::{DividableTable, PageElement};
     let grid = PageGrid::new(8, 4, 1, columns)?;
     let body = vec![block(7); count];
     let header = [block(1)];
@@ -1239,43 +1238,54 @@ fn one_row_columns(
     let placed = grid.place_elements(mode, &items).map_err(|error| {
         FixtureError::Mismatch(format!("{case}, refused element {}", error.index()))
     })?;
-    let mut fragments = placed.iter().skip(prefix);
+    let fragments = placed.get(prefix..).ok_or(FixtureError::Missing("table"))?;
     ensure_eq!(fragments.len(), count, "{case}");
-    let mut first = None;
-    let slots = (1..=8_usize)
+    let mut slots = (1..=8_usize)
         .flat_map(|page| (0..columns).map(move |column| (page, column)))
         .skip(prefix);
-    for ((row, item), (page, column)) in fragments.by_ref().enumerate().zip(slots) {
-        let PageElementKind::Table(part) = item.kind() else {
-            return Err(FixtureError::Mismatch(format!(
-                "{case}, missing fragment {row}"
-            )));
-        };
+    for (row, item) in fragments.iter().enumerate() {
+        let (page, column) = slots.next().ok_or(FixtureError::Missing("column"))?;
         let carries_header =
             row == 0 || repeat || mode == WritingMode::HorizontalTb || page % 2 == 0;
-        let end = row.checked_add(1).ok_or(FixtureError::Missing("row end"))?;
         ensure_eq!(item.index(), prefix, "{case}");
-        ensure_eq!(item.position(), part.position(), "{case}");
         ensure_eq!(
             (item.position().page(), item.position().column()),
             (page, column),
             "{case}"
         );
-        ensure_eq!(part.rows(), row..end, "{case}");
-        ensure_eq!(part.has_header(), carries_header, "{case}");
-        ensure_eq!(
-            part.depth(),
-            block(if carries_header { 8 } else { 7 }),
-            "{case}"
-        );
-        ensure!(part.leading_rule(), "{case}");
-        ensure_eq!(part.trailing_rule(), end == count, "{case}");
-        if row == 0 {
-            first = Some(part.position().page());
-        }
+        check_table_row(item, (row, count), carries_header, &case)?;
     }
-    ensure_eq!(fragments.len(), 0, "{case}");
-    first.ok_or_else(|| FixtureError::Mismatch(case))
+    Ok(fragments
+        .first()
+        .ok_or(FixtureError::Missing("first fragment"))?
+        .position()
+        .page())
+}
+
+fn check_table_row(
+    item: &jlreq_core::PlacedElement,
+    (row, count): (usize, usize),
+    carries_header: bool,
+    case: &str,
+) -> Result<(), FixtureError> {
+    use jlreq_core::PageElementKind;
+    let PageElementKind::Table(part) = item.kind() else {
+        return Err(FixtureError::Mismatch(format!(
+            "{case}, missing fragment {row}"
+        )));
+    };
+    let end = row.checked_add(1).ok_or(FixtureError::Missing("row end"))?;
+    ensure_eq!(item.position(), part.position(), "{case}");
+    ensure_eq!(part.rows(), row..end, "{case}");
+    ensure_eq!(part.has_header(), carries_header, "{case}");
+    ensure_eq!(
+        part.depth(),
+        block(if carries_header { 8 } else { 7 }),
+        "{case}"
+    );
+    ensure!(part.leading_rule(), "{case}");
+    ensure_eq!(part.trailing_rule(), end == count, "{case}");
+    Ok(())
 }
 
 #[test]
