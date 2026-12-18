@@ -312,6 +312,29 @@ fn malformed_tab_input_rejects_a_missing_character_field_source() {
 }
 
 #[test]
+fn local_unit_end_requires_a_line_inside_the_paragraph() {
+    use crate::pipeline::placement::line_unit_next_local;
+    let paragraph = Paragraph::builder(
+        text("前後末").expect("three clusters"),
+        crate::InlineExtent::from_units(4_000),
+    )
+    .build()
+    .expect("a two-cluster suffix");
+    for (line, local) in [(1..4, 0), (1..3, 2), (1..1, 0), (1..3, usize::MAX)] {
+        assert_eq!(
+            line_unit_next_local(&paragraph, &line, local),
+            Err(crate::ComposeError::Invariant(
+                crate::InvariantId::ClusterSourceInvalid
+            )),
+            "line {line:?} at {local}"
+        );
+    }
+    for (local, end) in [(0, 1), (1, 2)] {
+        assert_eq!(line_unit_next_local(&paragraph, &(1..3), local), Ok(end));
+    }
+}
+
+#[test]
 fn malformed_tab_input_rejects_an_ordinary_advance_beyond_the_last_cluster() {
     use crate::axis::InlineExtent;
     let unit = InlineExtent::from_units(1_000);
