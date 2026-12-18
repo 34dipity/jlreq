@@ -3173,6 +3173,23 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    #[test]
+    fn the_ocaml_illustration_control_clears_only_the_endnote() {
+        let protocol = include_str!("../../engines/ocaml/proto/protocol.ml");
+        let fields = protocol
+            .split_once("let record_row (")
+            .and_then(|(_, rest)| rest.split_once(" as state) row ="))
+            .map(|(fields, _)| fields)
+            .expect("recorded row state");
+        let (before, after) = ocaml_object_changes()
+            .into_iter()
+            .find(|(before, _)| *before == "require (picture image); state")
+            .expect("illustration state control");
+        assert_eq!(fields.matches(", ending, ").count(), 1);
+        let dropped = fields.replace(", ending, ", ", None, ");
+        assert_eq!(after, before.replace("state", &format!("({dropped})")));
+    }
+
     fn ocaml_object_changes() -> [(&'static str, &'static str); 15] {
         [
             (
