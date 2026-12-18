@@ -7409,16 +7409,80 @@ fn wire_document_script_positions_are_closed_and_versioned() -> io::Result<()> {
 
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
+    let mut cases = include_str!("../suite.ndjson").lines();
+    let first = cases.next().expect("first case");
+    let second = cases.next().expect("second case");
+    let one = parse_json(first).expect("first message");
+    let two = parse_json(second).expect("second message");
+    let ids = [
+        one["id"].as_str().expect("first id"),
+        two["id"].as_str().expect("second id"),
+    ];
+    assert_ne!(ids[0], ids[1]);
+    let suite = format!("{first}\n \t\r\n{second}");
+    let mut wrong = two.clone();
+    wrong["expected"] = Value::Null;
+    let mut mixed = parse_json(&utf8(&empty_request(b"mixed"))).expect("valid request");
+    mixed["response"] = json!({"lines": [], "diagnostics": []});
     let mut checked = std::collections::BTreeSet::new();
-    for name in ["validate"] {
-        let mut validator = conformance();
-        validator.arg(name);
-        let output = output_with_stdin(validator, "ideographic-space", "\u{3000}\n".as_bytes())
-            .expect("the validator reads the line");
-        assert_eq!(output.status.code(), Some(2));
-        assert!(utf8(&output.stderr).contains("line 1: invalid JSON"));
+    for name in ["list", "run", "validate"] {
+        let invoke = |input: &str| {
+            let mut command = conformance();
+            command.args(["--", name]);
+            if name == "run" {
+                command.arg(env!("CARGO_BIN_EXE_jlreq-sample-engine"));
+            }
+            command.arg("-");
+            output_with_stdin(command, "suite-command", input.as_bytes()).expect("read stdin")
+        };
+        let valid = invoke(&suite);
+        assert_eq!(
+            valid.status.code(),
+            Some(0),
+            "{name} {}",
+            utf8(&valid.stderr)
+        );
+        if name == "list" {
+            assert_eq!(utf8(&valid.stdout).lines().collect::<Vec<_>>(), ids);
+        } else {
+            assert!(valid.stdout.is_empty());
+        }
+        if name == "validate" {
+            assert!(utf8(&valid.stderr).contains("validated 2 message(s)"));
+        }
+        let diagnostic = if name == "validate" {
+            "line 3: response must be an object"
+        } else {
+            "line 3: a suite case needs object-valued request and expected fields"
+        };
+        for (input, reason) in [
+            ("\u{3000}\n".to_owned(), "line 1: invalid JSON"),
+            (
+                " \t\n\n".to_owned(),
+                "the NDJSON stream contains no messages",
+            ),
+            (format!("{suite}\n\u{3000}"), "line 4: invalid JSON"),
+            (format!("{first}\n\n{wrong}"), diagnostic),
+            (
+                format!("{first}\n\n{mixed}"),
+                "line 3: a protocol message needs exactly one of request or response",
+            ),
+        ] {
+            let output = invoke(&input);
+            let message = utf8(&output.stderr);
+            assert_eq!(output.status.code(), Some(2), "{name} {reason} {message}");
+            assert!(message.contains(reason), "{name} {reason} {message}");
+            assert!(output.stdout.is_empty(), "{name} emitted a prefix");
+        }
         assert!(checked.insert(name));
     }
+    let invalid = conformance()
+        .args(["--", "--help"])
+        .output()
+        .expect("literal command");
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(invalid.stdout.is_empty());
+    assert!(utf8(&invalid.stderr).contains("unknown command \"--help\""));
     assert_eq!(
         checked,
         std::collections::BTreeSet::from(["list", "run", "validate"]),
