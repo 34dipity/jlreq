@@ -5028,6 +5028,7 @@ mod tests {
         super::search::check(&tree, &list).expect("production search");
         let original = tree.text(file).expect("composer").to_owned();
         for (before, after) in [
+            ("for _ in &self.nodes {", "loop {"),
             ("node.previous >= cursor", "node.previous > cursor"),
             ("node.cost == UNREACHED", "node.cost != UNREACHED"),
             (

@@ -75,6 +75,33 @@ fn backtracking_discards_a_suffix_if_the_previous_edge_forms_a_cycle() {
     assert!(work.chosen.is_empty());
 }
 
+#[test]
+fn backtracking_rejects_a_forward_edge_even_when_the_path_reaches_the_origin() {
+    let mut work = Composer::new();
+    work.nodes.extend([0, 2, 0, 1].map(|previous| Node {
+        previous,
+        ..origin()
+    }));
+    assert_eq!(
+        work.backtrack(),
+        Err(crate::ComposeError::Invariant(
+            crate::InvariantId::SearchOriginMissing
+        ))
+    );
+    assert!(work.chosen.is_empty());
+}
+
+#[test]
+fn backtracking_can_visit_every_candidate_including_the_origin() {
+    let mut work = Composer::new();
+    work.nodes.extend([0, 0, 1, 2].map(|previous| Node {
+        previous,
+        ..origin()
+    }));
+    work.backtrack().expect("strictly descending path");
+    assert_eq!(work.chosen, [0, 1, 2, 3]);
+}
+
 fn one_cell() -> crate::Paragraph {
     let advance = crate::InlineExtent::from_units(1000);
     let text = crate::ShapedText {
