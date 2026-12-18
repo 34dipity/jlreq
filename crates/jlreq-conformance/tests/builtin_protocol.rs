@@ -7549,29 +7549,25 @@ fn runner_returns_one_when_an_engine_differs() {
     .expect("the first built-in case is JSON");
     case["expected"]["lines"][0]["inline_extent"] = Value::from(3999);
 
-    let mut observed = std::collections::BTreeSet::new();
-    for detailed in [false, true] {
-        let output = with_suite("mismatch", format!("{case}\n").as_bytes(), |path| {
-            let mut command = conformance();
-            command.arg("run");
-            if detailed {
-                command.arg("--verbose");
-            }
-            command
+    let [brief, verbose] = with_suite("mismatch", format!("{case}\n").as_bytes(), |path| {
+        let run = |options: &[&str]| {
+            conformance()
+                .arg("run")
+                .args(options)
                 .arg(env!("CARGO_BIN_EXE_jlreq-sample-engine"))
                 .arg(path)
                 .output()
-        })
-        .expect("the conformance runner reads the mismatching suite");
+        };
+        Ok([run(&[])?, run(&["--verbose"])?])
+    })
+    .expect("the conformance runner reads the mismatching suite");
+    let id = case["id"].as_str().expect("case id");
+    let mismatch = r#" path=$["lines"][0]["inline_extent"] expected=3999 actual=4000"#;
+    let mut observed = std::collections::BTreeSet::new();
+    for (output, detail) in [(brief, ""), (verbose, mismatch)] {
         assert_eq!(output.status.code(), Some(1));
         assert!(output.stdout.is_empty());
         let diagnostic = utf8(&output.stderr);
-        let id = case["id"].as_str().expect("case id");
-        let detail = if detailed {
-            r#" path=$["lines"][0]["inline_extent"] expected=3999 actual=4000"#
-        } else {
-            ""
-        };
         let line = format!("DIFF {id}{detail}");
         assert_eq!(
             diagnostic.lines().collect::<Vec<_>>(),
