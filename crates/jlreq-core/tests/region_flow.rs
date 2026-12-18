@@ -1180,17 +1180,102 @@ fn dividable_table_headers_follow_physical_page_parity() -> Result<(), FixtureEr
             .map(|p| (p.page(), p.origin().coordinates())),
         Some((15, (0, 0)))
     );
-    let starts = placed
+    let mut starts = placed
         .iter()
         .filter(|part| part.rows().start == 0 && part.has_header())
         .map(|part| part.position().page() % 2)
         .collect::<std::collections::BTreeSet<_>>();
+    let mut measured = std::collections::BTreeSet::new();
+    for count in 1..=7 {
+        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+            for columns in 1..=4 {
+                for prefix in 0..=1 {
+                    for repeat in [false, true] {
+                        let first = one_row_columns(count, mode, columns, prefix, repeat)?;
+                        starts.insert(first % 2);
+                        let key = (
+                            count,
+                            mode == WritingMode::VerticalRl,
+                            columns,
+                            prefix,
+                            repeat,
+                        );
+                        ensure!(measured.insert(key), "duplicate table {key:?}");
+                    }
+                }
+            }
+        }
+    }
+    ensure_eq!(measured.len(), 224);
     ensure_eq!(
         starts,
         std::collections::BTreeSet::from([0, 1]),
         "JLReq 4.4.6 needs first fragments with headers on both odd and even pages"
     );
     Ok(())
+}
+
+fn one_row_columns(
+    count: usize,
+    mode: WritingMode,
+    columns: i32,
+    prefix: usize,
+    repeat: bool,
+) -> Result<usize, FixtureError> {
+    use jlreq_core::{DividableTable, PageElement, PageElementKind};
+    let grid = PageGrid::new(8, 4, 1, columns)?;
+    let body = vec![block(7); count];
+    let header = [block(1)];
+    let table = DividableTable::new(grid.line_extent(), &body).with_header(&header);
+    let mut items = vec![PageElement::Line(block(8)); prefix];
+    items.push(PageElement::Table(if repeat {
+        table.repeat_every_header()
+    } else {
+        table
+    }));
+    let case = format!(
+        "JLReq 4.4.6 rows={count} {mode:?} columns={columns} prefix={prefix} repeat={repeat}, rerun cargo test -p jlreq-core --test region_flow dividable_table"
+    );
+    let placed = grid.place_elements(mode, &items).map_err(|error| {
+        FixtureError::Mismatch(format!("{case}, refused element {}", error.index()))
+    })?;
+    let mut fragments = placed.iter().skip(prefix);
+    ensure_eq!(fragments.len(), count, "{case}");
+    let mut first = None;
+    let slots = (1..=8_usize)
+        .flat_map(|page| (0..columns).map(move |column| (page, column)))
+        .skip(prefix);
+    for ((row, item), (page, column)) in fragments.by_ref().enumerate().zip(slots) {
+        let PageElementKind::Table(part) = item.kind() else {
+            return Err(FixtureError::Mismatch(format!(
+                "{case}, missing fragment {row}"
+            )));
+        };
+        let carries_header =
+            row == 0 || repeat || mode == WritingMode::HorizontalTb || page % 2 == 0;
+        let end = row.checked_add(1).ok_or(FixtureError::Missing("row end"))?;
+        ensure_eq!(item.index(), prefix, "{case}");
+        ensure_eq!(item.position(), part.position(), "{case}");
+        ensure_eq!(
+            (item.position().page(), item.position().column()),
+            (page, column),
+            "{case}"
+        );
+        ensure_eq!(part.rows(), row..end, "{case}");
+        ensure_eq!(part.has_header(), carries_header, "{case}");
+        ensure_eq!(
+            part.depth(),
+            block(if carries_header { 8 } else { 7 }),
+            "{case}"
+        );
+        ensure!(part.leading_rule(), "{case}");
+        ensure_eq!(part.trailing_rule(), end == count, "{case}");
+        if row == 0 {
+            first = Some(part.position().page());
+        }
+    }
+    ensure_eq!(fragments.len(), 0, "{case}");
+    first.ok_or_else(|| FixtureError::Mismatch(case))
 }
 
 #[test]
