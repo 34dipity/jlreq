@@ -6400,6 +6400,9 @@ impl PagePlan {
         let mut cost = 0_u128;
         loop {
             if let Some(mut first) = pending {
+                if first.note >= stop {
+                    return None;
+                }
                 first.ordinal = at.ordinal;
                 let next = self.side_prefix(rows, (first, stop), (at, &mut remaining))?;
                 if at != initial && next == first {
