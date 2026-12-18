@@ -237,6 +237,14 @@ impl PagePlan {
         open: &[Reservation],
     ) -> Option<LineSpace> {
         let (range, depth) = line;
+        for band in open {
+            if band.first < 0_i32
+                || band.first >= band.end
+                || band.end > self.grid.lines_per_column()
+            {
+                return None;
+            }
+        }
         let released = self.release(at, range, open)?;
         let mut active = open.to_vec();
         active.extend_from_slice(&released);
