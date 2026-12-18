@@ -2937,6 +2937,20 @@ mod tests {
         );
     }
 
+    fn invalid_refusals(valid: &Value) -> [Value; 4] {
+        let [mut beside, mut extra, mut empty, mut missing] =
+            std::array::from_fn(|_| valid.clone());
+        beside["lines"] = json!([]);
+        extra["refusal"]["message"] = json!("detail");
+        empty["refusal"]["block_id"] = json!("");
+        missing["refusal"]
+            .as_object_mut()
+            .expect("refusal object")
+            .remove("block_id")
+            .expect("block identifier");
+        [beside, extra, empty, missing]
+    }
+
     #[test]
     fn field_checks_need_an_accepted_document_refusal_as_their_starting_point() {
         let rejects = |value: &Value| super::validate_document_response(value).is_err();
@@ -2956,14 +2970,7 @@ mod tests {
             let valid = json!({"refusal":{"block_id":"p","code":code,"range":range}});
             let checked = super::check_field_types(code, &valid, rejects).expect("valid record");
             assert_eq!(checked, 7, "{code}");
-            let mut beside = valid.clone();
-            beside["lines"] = json!([]);
-            let mut extra = valid.clone();
-            extra["refusal"]["message"] = json!("detail");
-            let mut empty = valid.clone();
-            empty["refusal"]["block_id"] = json!("");
-            let missing = json!({"refusal":{"code":code,"range":range}});
-            for invalid in [beside, extra, empty, missing] {
+            for invalid in invalid_refusals(&valid) {
                 let error = super::check_field_types(code, &invalid, rejects)
                     .expect_err("rejecting every input cannot establish field coverage");
                 assert_eq!(
