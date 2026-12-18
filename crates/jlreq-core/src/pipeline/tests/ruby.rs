@@ -367,14 +367,15 @@ fn ruby_tabs_charge_each_part_of_the_measurement() -> Result<(), NestedFixtureEr
 
     for mode in crate::WritingMode::ALL {
         let tab = ("\t", 0..1, None, InlineExtent::from_units(5_000));
-        let exact = RubyTabDimensions {
+        let exact = RubyTabSettings {
             tab_advance: InlineExtent::zero(),
             measure: InlineExtent::from_units(5_001),
-            transitions: 7,
+            transition_limit: 7,
         };
-        for (transitions, observed) in [(0, 1), (1, 3), (2, 3), (3, 5), (4, 5), (5, 6), (6, 7)] {
-            let limits = RubyTabDimensions {
-                transitions,
+        for (transition_limit, observed) in [(0, 1), (1, 3), (2, 3), (3, 5), (4, 5), (5, 6), (6, 7)]
+        {
+            let limits = RubyTabSettings {
+                transition_limit,
                 ..exact
             };
             let error =
@@ -387,7 +388,7 @@ fn ruby_tabs_charge_each_part_of_the_measurement() -> Result<(), NestedFixtureEr
                 &error.resource_limit(),
                 &Some((
                     CompositionResource::SearchTransitions,
-                    limits.transitions,
+                    limits.transition_limit,
                     observed,
                 )),
             )?;
@@ -413,10 +414,10 @@ fn naturally_fitting_tabbed_ruby_adds_no_spurious_clearance() -> Result<(), Nest
             ),
             mode,
             TabAlignment::Start,
-            RubyTabDimensions {
+            RubyTabSettings {
                 tab_advance: InlineExtent::from_units(10),
                 measure: InlineExtent::from_units(5_500),
-                transitions: JOINT_TRANSITION_LIMIT,
+                transition_limit: JOINT_TRANSITION_LIMIT,
             },
         )?;
         matching(&layout.diagnostics().is_empty(), &true)?;
@@ -1092,26 +1093,26 @@ fn ruby_tab_layout(
         fixture,
         mode,
         alignment,
-        RubyTabDimensions {
+        RubyTabSettings {
             tab_advance,
             measure: crate::InlineExtent::from_units(10_000),
-            transitions: JOINT_TRANSITION_LIMIT,
+            transition_limit: JOINT_TRANSITION_LIMIT,
         },
     )
 }
 
 #[derive(Clone, Copy)]
-struct RubyTabDimensions {
+struct RubyTabSettings {
     tab_advance: crate::InlineExtent,
     measure: crate::InlineExtent,
-    transitions: usize,
+    transition_limit: usize,
 }
 
 fn ruby_tab_layout_in_measure(
     (source, base, structure, stop): RubyTabFixture,
     mode: crate::WritingMode,
     alignment: crate::TabAlignment,
-    dimensions: RubyTabDimensions,
+    settings: RubyTabSettings,
 ) -> Result<crate::Layout, NestedFixtureError> {
     use crate::axis::InlineExtent;
     use crate::construct::Ruby;
@@ -1130,7 +1131,7 @@ fn ruby_tab_layout_in_measure(
                 Cluster::new(
                     index..end,
                     if byte == b'\t' {
-                        dimensions.tab_advance
+                        settings.tab_advance
                     } else {
                         InlineExtent::from_units(1_000)
                     },
@@ -1149,7 +1150,7 @@ fn ruby_tab_layout_in_measure(
         annotation,
         [RubyRun::new(base, 0..1)],
     )?;
-    let paragraph = Paragraph::builder(shaped, dimensions.measure)
+    let paragraph = Paragraph::builder(shaped, settings.measure)
         .writing_mode(mode)
         .constructs(structure.into_iter().chain([Construct::ruby(reading)]))
         .tab_stops([TabStop::new(stop, alignment)?])
@@ -1158,9 +1159,12 @@ fn ruby_tab_layout_in_measure(
         .ruby_overhang_indent(crate::style::RubyOverhangIndent::Prohibited)
         .hanging_punctuation(crate::style::HangingPunctuation::None)
         .build()?;
-    let limits =
-        crate::CompositionLimits::DEFAULT.with_max_search_transitions(dimensions.transitions);
-    Ok(crate::pipeline::composition::Composer::with_limits(limits).compose(&paragraph, &style)?)
+    Ok(joint_composer(settings.transition_limit).compose(&paragraph, &style)?)
+}
+
+fn joint_composer(transition_limit: usize) -> crate::pipeline::composition::Composer {
+    let limits = crate::CompositionLimits::DEFAULT.with_max_search_transitions(transition_limit);
+    crate::pipeline::composition::Composer::with_limits(limits)
 }
 
 #[test]
@@ -1489,10 +1493,7 @@ fn joint_fixed_parallel_phonetic_keeps_per_run_readings() -> Result<(), NestedFi
             ],
             crate::TabAlignment::Start,
         )?;
-        let limits =
-            crate::CompositionLimits::DEFAULT.with_max_search_transitions(JOINT_TRANSITION_LIMIT);
-        let layout = crate::pipeline::composition::Composer::with_limits(limits)
-            .compose(&paragraph, &style)?;
+        let layout = joint_composer(JOINT_TRANSITION_LIMIT).compose(&paragraph, &style)?;
         matching(&layout.diagnostics().is_empty(), &true)?;
         let [line] = layout.lines() else {
             return Err(NestedFixtureError::Missing("one fixed parallel joint line"));
