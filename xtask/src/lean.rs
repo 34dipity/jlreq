@@ -9594,6 +9594,33 @@ mod tests {
     }
 
     #[test]
+    fn each_anchored_row_consumes_its_placement() {
+        let file = "crates/jlreq-conformance/src/footnotes.rs";
+        grid_rejects(&[
+            (
+                file,
+                "pending.next().map(|_| row)",
+                "pending.peek().map(|_| row)",
+            ),
+            (
+                file,
+                "let Some(&item) = pending.peek()",
+                "let Some(&item) = pending.next().as_ref()",
+            ),
+            (
+                file,
+                "pic.0.byte >= body.range().end",
+                "pic.0.byte > body.range().end",
+            ),
+            (
+                file,
+                "!body.range().contains(&anchor.byte)",
+                "body.range().contains(&anchor.byte)",
+            ),
+        ]);
+    }
+
+    #[test]
     fn document_pages_match_labels_with_every_object_on_that_leaf() {
         grid_rejects(&[
             (
