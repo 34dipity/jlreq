@@ -1180,6 +1180,16 @@ fn dividable_table_headers_follow_physical_page_parity() -> Result<(), FixtureEr
             .map(|p| (p.page(), p.origin().coordinates())),
         Some((15, (0, 0)))
     );
+    let starts = placed
+        .iter()
+        .filter(|part| part.rows().start == 0 && part.has_header())
+        .map(|part| part.position().page() % 2)
+        .collect::<std::collections::BTreeSet<_>>();
+    ensure_eq!(
+        starts,
+        std::collections::BTreeSet::from([0, 1]),
+        "JLReq 4.4.6 needs first fragments with headers on both odd and even pages"
+    );
     Ok(())
 }
 
