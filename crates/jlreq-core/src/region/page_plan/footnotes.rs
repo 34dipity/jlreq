@@ -173,7 +173,11 @@ impl PagePlan {
                 .filter(|&left| self.above_notes(out.at, Some(left), false))
             {
                 out.remaining = Some(left);
-                break;
+                out.placed.push(NoteRow {
+                    ordinal: out.at.ordinal,
+                    ..position
+                });
+                return Some(());
             }
             if out.at.used == 0_i32 && out.remaining.is_none() {
                 return None;
@@ -183,11 +187,6 @@ impl PagePlan {
             out.at = next;
             out.remaining = None;
         }
-        out.placed.push(NoteRow {
-            ordinal: out.at.ordinal,
-            ..position
-        });
-        Some(())
     }
 
     pub(crate) fn reserve_notes(

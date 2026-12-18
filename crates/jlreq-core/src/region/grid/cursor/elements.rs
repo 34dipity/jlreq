@@ -218,6 +218,9 @@ impl Column {
                 self.notes.push(note);
                 return Some(());
             }
+            if !self.occupied() {
+                return None;
+            }
             self.advance()?;
         }
     }
