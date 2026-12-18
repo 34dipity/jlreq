@@ -2150,6 +2150,13 @@ fn document_replay_and_shrinking_keep_named_ranges() -> Result<(), FixtureError>
         minimal.blocks().first().map(jlreq::DocumentBlock::range),
         Some(0..6)
     );
+    let checked = std::collections::BTreeSet::from([(
+        minimal.tables().count(),
+        minimal.illustrations().count(),
+    )]);
+    for pair in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+        ensure!(checked.contains(&pair), "unchecked anchored items {pair:?}");
+    }
     let legacy = written.replacen(jlreq::replay::DOCUMENT_FORMAT, jlreq::replay::FORMAT, 1);
     ensure!(jlreq::replay::read(&legacy).is_err());
     for extra in [
