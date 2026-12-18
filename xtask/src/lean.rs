@@ -11383,6 +11383,8 @@ mod tests {
     #[test]
     fn sidenote_overflow_keeps_the_last_body_and_the_break_in_order() {
         grid_rejects(&[
+            (RESERVATIONS, "first.note >= stop", "first.note > stop"),
+            (RESERVATIONS, "let Some(_) = pending else {", "if false {"),
             (
                 RESERVATIONS,
                 "self.side_overflow(at.ordinal)?",

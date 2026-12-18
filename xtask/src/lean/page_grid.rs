@@ -6418,10 +6418,10 @@ impl PagePlan {
                 return Some((at, 0));
             }
             cost = cost.checked_add(self.break_cost(at, 0, remaining)?)?;
-            if pending.is_none() {
+            let Some(_) = pending else {
                 at.used = self.grid.lines_per_column();
                 return Some((at, cost));
-            }
+            };
             let ordinal = if at == initial {
                 self.side_overflow(at.ordinal)?
             } else {
