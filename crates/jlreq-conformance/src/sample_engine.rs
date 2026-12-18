@@ -625,17 +625,17 @@ mod tests {
 
     #[test]
     fn the_request_reader_stops_on_the_first_empty_read() {
-        struct End(bool);
+        struct End(Option<usize>);
 
         impl std::io::Read for End {
             fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
-                assert!(!self.0, "read stdin after EOF");
-                self.0 = true;
-                Ok(0)
+                self.0
+                    .take()
+                    .ok_or_else(|| std::io::Error::other("read stdin after EOF"))
             }
         }
 
-        let mut input = std::io::BufReader::new(End(false));
+        let mut input = std::io::BufReader::new(End(Some(0)));
         let mut output = Vec::new();
         run_stream(&mut input, &mut output, 0).expect("empty stream");
         assert!(output.is_empty());

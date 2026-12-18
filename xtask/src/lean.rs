@@ -4373,7 +4373,7 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
         let file = "crates/jlreq-conformance/src/sample_engine.rs";
         let original = tree.text(file).expect("engine").to_owned();
-        let (_, tests) = original.split_once("\n#[cfg(test)]").expect("engine tests");
+        let (entry, _) = original.split_once("\n#[cfg(test)]").expect("engine tests");
         super::wire::check(&tree, &list).expect("production entry point");
         for (before, after) in [
             (
@@ -4390,8 +4390,8 @@ mod tests {
             ),
             ("ExitCode::from(2)", "ExitCode::from(0)"),
             (
-                ")? {\n            return Ok(());\n        }\n        if total_bytes",
-                ")? {\n            continue;\n        }\n        if total_bytes",
+                "return Ok(());\n        }\n        if total_bytes",
+                "continue;\n        }\n        if total_bytes",
             ),
             ("Ok(None) => continue", "Ok(None) => break"),
             ("*count <= max_messages", "*count < max_messages"),
@@ -4407,10 +4407,9 @@ mod tests {
                 "total_bytes != previous_total",
             ),
         ] {
-            let mutated = original.replace(before, after);
-            assert!(mutated.ends_with(tests), "altered a test with {before}");
-            assert_eq!(original.matches(before).count(), 1, "{before}");
-            tree.texts.insert(file.to_owned(), mutated);
+            assert_eq!(entry.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(file.to_owned(), original.replacen(before, after, 1));
             assert!(
                 super::wire::check(&tree, &list).is_err(),
                 "accepted {after}"

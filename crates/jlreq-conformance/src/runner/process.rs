@@ -513,7 +513,7 @@ mod tests {
 
     #[test]
     fn the_response_reader_stops_on_the_first_empty_read() {
-        struct End(bool);
+        struct End(Option<()>);
 
         impl tokio::io::AsyncRead for End {
             fn poll_read(
@@ -521,9 +521,11 @@ mod tests {
                 _: &mut std::task::Context<'_>,
                 _: &mut tokio::io::ReadBuf<'_>,
             ) -> std::task::Poll<io::Result<()>> {
-                assert!(!self.0, "polled stdout after EOF");
-                self.0 = true;
-                std::task::Poll::Ready(Ok(()))
+                std::task::Poll::Ready(
+                    self.0
+                        .take()
+                        .ok_or_else(|| io::Error::other("polled stdout after EOF")),
+                )
             }
         }
 
@@ -531,7 +533,7 @@ mod tests {
             .build()
             .expect("runtime")
             .block_on(read_responses(
-                End(false),
+                End(Some(())),
                 &Options::standard(),
                 &mut Responses::new(&[]),
                 &Mutex::new(clock()),
