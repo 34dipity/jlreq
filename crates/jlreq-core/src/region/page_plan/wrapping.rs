@@ -275,3 +275,32 @@ impl PagePlan {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{InlineExtent, PageGrid, PagePlan, PageSlot, Reservation, block_extent};
+
+    #[test]
+    fn only_nonempty_reservations_inside_the_column_can_narrow_a_line() {
+        let plan = PagePlan::new(PageGrid::new(8, 4, 4, 1).expect("grid"));
+        let prefix = InlineExtent::from_units(8);
+        for first in -1_i32..=4 {
+            for end in -1_i32..=5 {
+                let open = [
+                    Reservation::heading(0, 1, prefix),
+                    Reservation::heading(first, end, prefix),
+                ];
+                let line = plan.line_space(
+                    PageSlot::default(),
+                    ((0, 0)..(0, 1), block_extent(8)),
+                    &open,
+                );
+                assert_eq!(
+                    line.is_some(),
+                    (0..4).contains(&first) && (1..=4).contains(&end) && first < end,
+                    "reservation {first}..{end}"
+                );
+            }
+        }
+    }
+}
