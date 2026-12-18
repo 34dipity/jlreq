@@ -5375,6 +5375,10 @@ mod tests {
             "crates/jlreq-core/src/paragraph.rs",
             &[
                 ("left.2.cmp(&right.2)", "right.2.cmp(&left.2)"),
+                (
+                    ".rposition(|entry| !closed(entry))",
+                    ".position(|entry| !closed(entry))",
+                ),
                 ("*end <= start", "*end < start"),
                 ("*end <= cluster", "*end < cluster"),
                 ("range.0 == cluster", "range.0 != cluster"),

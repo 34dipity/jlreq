@@ -17,6 +17,15 @@ pub(crate) struct ConstructLookup {
     by_start: IndexVec<ConstructIndex, ConstructIndex>,
 }
 
+fn discard_closed<T>(stack: &mut Vec<T>, closed: impl Fn(&T) -> bool) {
+    let depth = stack
+        .iter()
+        .rposition(|entry| !closed(entry))
+        .and_then(|index| index.checked_add(1))
+        .unwrap_or_default();
+    stack.truncate(depth);
+}
+
 impl ConstructLookup {
     fn new(text: &ShapedText, constructs: &[Construct]) -> Self {
         if constructs.is_empty() {
@@ -55,12 +64,9 @@ impl ConstructLookup {
         let mut parents = IndexVec::from_vec(vec![None; constructs.len()]);
         let mut stack = Vec::new();
         for &(start, _, ordinal) in &ranges {
-            while stack
-                .last()
-                .is_some_and(|parent| ends.get(*parent).is_none_or(|end| *end <= start))
-            {
-                stack.pop();
-            }
+            discard_closed(&mut stack, |parent| {
+                ends.get(*parent).is_none_or(|end| *end <= start)
+            });
             if let Some(parent) = stack.last().copied() {
                 if let Some(slot) = parents.get_mut(ordinal) {
                     *slot = Some(parent);
@@ -74,12 +80,9 @@ impl ConstructLookup {
         let mut starting = ranges.iter().peekable();
         for cluster in 0..innermost.len() {
             let cluster = ClusterIndex::new(cluster);
-            while stack
-                .last()
-                .is_some_and(|active| ends.get(*active).is_none_or(|end| *end <= cluster))
-            {
-                stack.pop();
-            }
+            discard_closed(&mut stack, |active| {
+                ends.get(*active).is_none_or(|end| *end <= cluster)
+            });
             while let Some(range) = starting.next_if(|range| range.0 == cluster) {
                 stack.push(range.2);
             }
@@ -705,12 +708,9 @@ fn validate_construct_nesting(constructs: &[Construct]) -> Result<(), InputError
     });
     let mut stack = Vec::new();
     for current in ordered {
-        while stack
-            .last()
-            .is_some_and(|open: &core::ops::Range<usize>| open.end <= current.start)
-        {
-            stack.pop();
-        }
+        discard_closed(&mut stack, |open: &core::ops::Range<usize>| {
+            open.end <= current.start
+        });
         if let Some(open) = stack.last() {
             if current.end > open.end {
                 return Err(InputError::new(
