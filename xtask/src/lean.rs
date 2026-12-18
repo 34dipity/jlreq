@@ -5007,6 +5007,33 @@ mod tests {
     }
 
     #[test]
+    fn ruby_bisection_stops_at_a_single_total() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        let file = "crates/jlreq-core/src/pipeline/ruby.rs";
+        assert!(errors.is_empty(), "{errors:?}");
+        super::search::check(&tree, &list).expect("production search");
+        let original = tree.text(file).expect("ruby").to_owned();
+        for (before, after) in [
+            ("while lower < upper", "while lower <= upper"),
+            ("upper = middle;", "upper = maximum_expansion;"),
+            ("lower = middle.checked_add(1)?;", "lower = middle;"),
+            ("build(upper)?", "build(lower)?"),
+        ] {
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(file.to_owned(), original.replace(before, after));
+            assert!(
+                super::search::check(&tree, &list).is_err(),
+                "accepted {after}"
+            );
+        }
+        requires_theorem(super::Projection::Search, "Jlreq.Bisect.probes_length");
+    }
+
+    #[test]
     fn backtracking_requires_a_reachable_strictly_earlier_node() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("sources");
