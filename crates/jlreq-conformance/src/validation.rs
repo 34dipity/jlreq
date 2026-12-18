@@ -2576,6 +2576,11 @@ pub(crate) fn check_field_types(
     original: &Value,
     rejects: impl Fn(&Value) -> bool,
 ) -> std::io::Result<usize> {
+    if rejects(original) {
+        return Err(std::io::Error::other(format!(
+            "{id} rejected the original input"
+        )));
+    }
     let mut case = original.clone();
     let mut seen = BTreeSet::new();
     let mut pointers = Vec::new();
