@@ -248,7 +248,8 @@ impl PagePlan {
         let released = self.release(at, range, open)?;
         let mut active = open.to_vec();
         active.extend_from_slice(&released);
-        'place: loop {
+        // Each retry passes the end of a distinct reservation.
+        'place: for _ in 0..=active.len() {
             let (after, measure) = self.fit(at, depth)?;
             let mut edges = InlineExtent::zero()..self.grid.line_extent();
             for band in &active {
@@ -281,6 +282,7 @@ impl PagePlan {
                 released,
             });
         }
+        None
     }
 }
 
@@ -292,8 +294,8 @@ mod tests {
     fn only_nonempty_reservations_inside_the_column_can_narrow_a_line() {
         let plan = PagePlan::new(PageGrid::new(8, 4, 4, 1).expect("grid"));
         let prefix = InlineExtent::from_units(8);
-        for first in -1_i32..=4 {
-            for end in -1_i32..=5 {
+        for first in -1_i32..=4_i32 {
+            for end in -1_i32..=5_i32 {
                 let open = [
                     Reservation::heading(0, 1, prefix),
                     Reservation::heading(first, end, prefix),
@@ -303,11 +305,9 @@ mod tests {
                     ((0, 0)..(0, 1), block_extent(8)),
                     &open,
                 );
-                assert_eq!(
-                    line.is_some(),
-                    (0..4).contains(&first) && (1..=4).contains(&end) && first < end,
-                    "reservation {first}..{end}"
-                );
+                let rows = first..end;
+                let valid = !rows.is_empty() && rows.clone().all(|n| (0_i32..4_i32).contains(&n));
+                assert_eq!(line.is_some(), valid, "reservation {first}..{end}");
             }
         }
     }

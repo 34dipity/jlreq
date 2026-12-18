@@ -4879,14 +4879,17 @@ impl PagePlan {
     ) -> Option<LineSpace> {
         let (range, depth) = line;
         for band in open {
-            if band.first < 0_i32 || band.first >= band.end || band.end > self.grid.lines_per_column() {
+            if band.first < 0_i32
+                || band.first >= band.end
+                || band.end > self.grid.lines_per_column()
+            {
                 return None;
             }
         }
         let released = self.release(at, range, open)?;
         let mut active = open.to_vec();
         active.extend_from_slice(&released);
-        'place: loop {
+        'place: for _ in 0..=active.len() {
             let (after, measure) = self.fit(at, depth)?;
             let mut edges = InlineExtent::zero()..self.grid.line_extent();
             for band in &active {
@@ -4919,6 +4922,7 @@ impl PagePlan {
                 released,
             });
         }
+        None
     }
 }
 ";

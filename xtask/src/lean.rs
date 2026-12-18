@@ -9372,6 +9372,13 @@ mod tests {
     #[test]
     fn illustrated_text_advances_exactly_to_the_reserved_band() {
         grid_rejects(&[
+            (WRAPPING, "band.first >= band.end", "band.first > band.end"),
+            (WRAPPING, "band.intersects(at.used, after.used)", "true"),
+            (
+                WRAPPING,
+                "'place: for _ in 0..=active.len()",
+                "'place: loop",
+            ),
             (FIGURE, "self.line..until", "self.line..=until"),
             (
                 FIGURE,
