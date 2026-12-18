@@ -5923,6 +5923,9 @@ pub(crate) struct PlacedTables {
 
 impl PlacedTables {
     fn advance(&mut self, plan: &PagePlan, spans: &SpanColumns) -> Option<()> {
+        if self.after.used == 0_i32 && self.remaining.is_none() {
+            return None;
+        }
         let (next, cost) = spans.carry(plan, self.after, self.remaining)?;
         self.slack = self.slack.checked_add(cost)?;
         if plan.has_sidenotes() {
@@ -5959,9 +5962,6 @@ impl PlacedTables {
         self.rows = self.rows.checked_add(source.rows.len())?;
         while row < source.rows.len() {
             let Some((part, after)) = self.step(plan.grid, mode, (table, row)) else {
-                if self.after.used == 0_i32 && self.remaining.is_none() {
-                    return None;
-                }
                 self.advance(plan, spans)?;
                 continue;
             };
