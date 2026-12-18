@@ -4931,6 +4931,7 @@ fn paragraph(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     )?;
     model.check(LAYOUT_EDGES)?;
     let source = required(tree, "crates/jlreq-core/src/paragraph.rs")?;
+    tree.primitives(source, CONSTRUCT_LOOKUP)?;
     tree.primitives(source, BREAK_INPUT)?;
     tree.primitives(source, TAB_INPUT)?;
     for (end, test) in [(">=", "≥"), (">", ">")] {
@@ -5111,6 +5112,89 @@ impl ParagraphBuilder {
         self
     }
 }";
+
+const CONSTRUCT_LOOKUP: &str = r"
+impl ConstructLookup {
+    fn new(text: &ShapedText, constructs: &[Construct]) -> Self {
+        if constructs.is_empty() {
+            return Self {
+                parents: IndexVec::empty(),
+                innermost: IndexVec::empty(),
+                starts: Vec::new(),
+                by_start: IndexVec::empty(),
+            };
+        }
+        let indexed = IndexVec::<ConstructIndex, _>::from_vec(constructs.iter().collect());
+        let mut ranges: Vec<_> = indexed
+            .iter_enumerated()
+            .filter_map(|(ordinal, construct)| {
+                let range = construct.range();
+                Some((
+                    ClusterIndex::new(text.cluster_ordinal(range.start)?),
+                    ClusterIndex::new(text.cluster_ordinal(range.end)?),
+                    ordinal,
+                ))
+            })
+            .collect();
+        ranges.sort_by(|left, right| {
+            left.0
+                .cmp(&right.0)
+                .then_with(|| right.1.cmp(&left.1))
+                .then_with(|| left.2.cmp(&right.2))
+        });
+
+        let mut ends = IndexVec::from_vec(vec![ClusterIndex::new(0); constructs.len()]);
+        for &(_, end, ordinal) in &ranges {
+            if let Some(value) = ends.get_mut(ordinal) {
+                *value = end;
+            }
+        }
+        let mut parents = IndexVec::from_vec(vec![None; constructs.len()]);
+        let mut stack = Vec::new();
+        for &(start, _, ordinal) in &ranges {
+            while stack
+                .last()
+                .is_some_and(|parent| ends.get(*parent).is_none_or(|end| *end <= start))
+            {
+                stack.pop();
+            }
+            if let Some(parent) = stack.last().copied() {
+                if let Some(slot) = parents.get_mut(ordinal) {
+                    *slot = Some(parent);
+                }
+            }
+            stack.push(ordinal);
+        }
+
+        let mut innermost = IndexVec::from_vec(vec![None; text.clusters().len()]);
+        stack.clear();
+        let mut starting = ranges.iter().peekable();
+        for cluster in 0..innermost.len() {
+            let cluster = ClusterIndex::new(cluster);
+            while stack
+                .last()
+                .is_some_and(|active| ends.get(*active).is_none_or(|end| *end <= cluster))
+            {
+                stack.pop();
+            }
+            while let Some(range) = starting.next_if(|range| range.0 == cluster) {
+                stack.push(range.2);
+            }
+            if let Some(slot) = innermost.get_mut(cluster) {
+                *slot = stack.last().copied();
+            }
+        }
+        let starts = ranges.iter().map(|range| range.0).collect();
+        let by_start = IndexVec::from_vec(ranges.iter().map(|range| range.2).collect());
+        Self {
+            parents,
+            innermost,
+            starts,
+            by_start,
+        }
+    }
+}
+";
 
 const BUILDER: &str = r#"use crate::construct::{Construct, ConstructKind, is_math_token};
 
