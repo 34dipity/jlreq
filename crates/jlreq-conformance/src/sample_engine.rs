@@ -670,7 +670,11 @@ mod tests {
         json!({
             "writing_mode": "horizontal-tb",
             "page": {"em": 8, "characters_per_line": 4, "lines_per_column": 6, "columns": 1,
-                     "line_gap": 4, "column_gap": 8},
+                     "line_gap": 4, "column_gap": 8, "labels": {
+                         "odd_head": {"text": "節", "size": {"inline": 8, "block": 4}},
+                         "even_head": {"text": "章", "size": {"inline": 8, "block": 4}},
+                         "page_number": {"inline": 4, "block": 4}
+                     }},
             "blocks": [paragraph("a"), paragraph("b")],
             "notes": [{"id": "note", "kind": "footnote", "anchor": anchor, "text": {
                 "source": "注", "size": {"inline": 6, "block": 6}, "frame": "full-em",
