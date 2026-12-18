@@ -286,25 +286,21 @@ fn text_deletions(bundle: &Bundle, found: &mut Vec<Bundle>) {
         return;
     }
 
-    let mut cuts: Vec<Range<usize>> = Vec::new();
-    let mut span = text.len();
-    loop {
-        for start in (0..text.len()).step_by(span) {
-            let end = start
-                .checked_add(span)
-                .filter(|&end| end <= text.len())
-                .unwrap_or(text.len());
-            cuts.push(start..end);
-        }
-        if span == 1 {
-            break;
+    let mut span = text.chars().count();
+    for _ in 0..=span.next_power_of_two().ilog2() {
+        let ends = text
+            .char_indices()
+            .step_by(span)
+            .skip(1)
+            .map(|(offset, _)| offset);
+        let mut start = 0;
+        for end in ends.chain([text.len()]) {
+            if let Some(candidate) = delete(bundle, &(start..end)) {
+                found.push(candidate);
+            }
+            start = end;
         }
         span = span.div_ceil(HALVES_PER_REDUCTION);
-    }
-    for cut in cuts {
-        if let Some(candidate) = delete(bundle, &cut) {
-            found.push(candidate);
-        }
     }
 }
 
