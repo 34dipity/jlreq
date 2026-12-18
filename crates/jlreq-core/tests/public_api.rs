@@ -4273,14 +4273,24 @@ fn page_sequence_reserves_a_note_before_choosing_the_next_paragraph_measure() {
     let mut missing = (0..paragraphs.len())
         .flat_map(|mark| (664..=666).map(move |depth| (mark, depth)))
         .collect::<std::collections::BTreeSet<_>>();
-    for (depth, expected) in [(665, 0), (666, 1)] {
+    for (mark, depth) in [664, 665, 666]
+        .into_iter()
+        .flat_map(|d| [(0, d), (1, d), (2, d)])
+    {
         let plan = PagePlan::new(grid)
-            .with_footnote(0, 0, &[(em(700), BlockExtent::from_units(depth))])
+            .with_footnote(mark, 0, &[(em(700), BlockExtent::from_units(depth))])
             .expect("one footnote");
         let pages = Composer::new()
             .compose_page_sequence(&paragraphs, &plan)
             .expect("which column");
-        assert_eq!(pages[2].positions()[0].column(), expected);
+        let tight = depth == 666;
+        let body_column = i32::from(tight && mark < 2);
+        let note_column = i32::from(tight && mark == 2);
+        assert_eq!(
+            pages[2].positions()[0].column(),
+            body_column,
+            "{mark} {depth}"
+        );
         let [
             (
                 0,
@@ -4290,17 +4300,22 @@ fn page_sequence_reserves_a_note_before_choosing_the_next_paragraph_measure() {
                     rule: Some(rule),
                 },
             ),
-        ] = pages[0].footnotes()
+        ] = pages[mark].footnotes()
         else {
             panic!("one note and its rule")
         };
-        assert_eq!(position.origin().coordinates(), (500, 4_000 - depth));
-        assert_eq!(rule.coordinates(), (0, 4_000 - depth - (depth + 1) / 2 - 2));
-        assert!(pages[1].footnotes().is_empty());
-        for (mark, paragraph) in pages.iter().enumerate() {
+        assert_eq!(position.column(), note_column, "{mark} {depth}");
+        let left = note_column * 4_000;
+        assert_eq!(position.origin().coordinates(), (left + 500, 4_000 - depth));
+        assert_eq!(
+            rule.coordinates(),
+            (left, 4_000 - depth - (depth + 1) / 2 - 2)
+        );
+        for (index, paragraph) in pages.iter().enumerate() {
+            assert_eq!(paragraph.footnotes().is_empty(), mark != index);
             for (_, note) in paragraph.footnotes() {
                 let (_, top) = note.position().origin().coordinates();
-                let key = (mark, 4_000_i32.checked_sub(top).expect("inside column"));
+                let key = (index, 4_000_i32.checked_sub(top).expect("inside column"));
                 assert!(missing.remove(&key), "unexpected footnote {key:?}");
             }
         }
