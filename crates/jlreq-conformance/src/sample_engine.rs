@@ -687,10 +687,14 @@ mod tests {
 
     #[test]
     fn typed_page_records_reject_a_wrong_type_at_each_field() {
+        const LABEL_INPUTS: usize = 1 + 2 * 5 + 3;
+        const LABEL_FIELDS: usize = 8;
+        const ENVELOPE_FIELDS: usize = 6;
+        let pages = [(0, "節", "1"), (1, "章", "2")];
         let request = page_with_table_figure_and_note();
         let response = super::document_response(&request).expect("measured page");
         super::validate_recorded_document(&request, &response).expect("valid record");
-        for (spread, head, number) in [(0, "節", "1"), (1, "章", "2")] {
+        for (spread, head, number) in pages {
             let leaf = response
                 .pointer(&format!("/spreads/{spread}/pages/0"))
                 .expect("printed page");
@@ -701,12 +705,12 @@ mod tests {
             super::validate_recorded_document(&request, candidate).is_err()
         })
         .expect("response fields");
-        assert_eq!(outputs, 201 + 4 * 8);
+        assert_eq!(outputs, 201 + pages.len() * 2 * LABEL_FIELDS);
         let inputs = super::validation::check_field_types("page input", &request, |candidate| {
             super::read_document(candidate).is_err()
         })
         .expect("request fields");
-        assert_eq!(inputs, 82 + 14);
+        assert_eq!(inputs, 82 + LABEL_INPUTS);
         let record = json!({
             "protocol": super::DOCUMENT_PROTOCOL, "spec": super::SPEC,
             "id": "typed-document", "rules": ["case"],
@@ -717,7 +721,7 @@ mod tests {
             super::validate_envelope(candidate, true).is_err()
         })
         .expect("envelope fields");
-        assert_eq!(fields, 289 + 14 + 4 * 8);
+        assert_eq!(fields, inputs + outputs + ENVELOPE_FIELDS);
     }
 
     #[test]
