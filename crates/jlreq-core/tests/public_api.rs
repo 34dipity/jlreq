@@ -5505,9 +5505,9 @@ fn page_sequence_carries_sidenotes_ahead_of_marks_on_the_following_spread() {
         .expect("long")
         .with_sidenote(1, 0, &[row])
         .expect("later");
-    let input = [(&line, &style); 2];
+    let body = (&line, &style);
     let layout = Composer::new()
-        .compose_page_sequence(&input, &plan)
+        .compose_page_sequence(&[body; 2], &plan)
         .expect("successive spreads");
     let notes = layout
         .iter()
@@ -5546,78 +5546,111 @@ fn page_sequence_carries_sidenotes_ahead_of_marks_on_the_following_spread() {
         .flat_map(jlreq_core::PageLayout::sidenotes)
         .map(|(_, part)| part.position().line_depth().units())
         .collect::<std::collections::BTreeSet<_>>();
-    for (depth, first, later) in [
-        (665, 2, 3),
-        (666, 2, 3),
-        (667, 1, 2),
-        (998, 1, 2),
-        (999, 1, 2),
-        (1_000, 1, 1),
-        (1_331, 1, 1),
-        (1_332, 1, 1),
-        (1_333, 0, 1),
-        (1_997, 0, 1),
-        (1_998, 0, 1),
-    ] {
-        let row = (cell(4_000), BlockExtent::from_units(depth));
-        let mut counts = std::collections::BTreeSet::new();
-        for count in 1..=7 {
-            let case = format!(
-                "JLReq 4.2.6 depth={depth} rows={count}, rerun cargo test -p jlreq-core --test public_api page_sequence_carries_sidenotes"
-            );
-            let plan = PagePlan::new(grid)
-                .with_sidenote(0, 0, &vec![row; count])
-                .expect("measured note");
-            let pages = Composer::new()
-                .compose_page_sequence(&[(&line, &style)], &plan)
-                .unwrap_or_else(|error| panic!("{case}, placement failed {error:?}"));
-            let [body] = pages.as_slice() else {
-                panic!("{case}, expected a single paragraph")
-            };
-            let expected = (1..=15_usize).step_by(2).flat_map(|page| {
-                let capacity = if page == 1 { first } else { later };
-                (0..capacity).map(move |index| (page, index == 0))
-            });
-            let actual = body.sidenotes();
-            assert_eq!(actual.len(), count, "{case}");
-            for (index, ((id, part), (page, separator))) in actual.iter().zip(expected).enumerate()
-            {
-                let FootnotePlacement::Note {
-                    index: number,
-                    position,
-                    rule,
-                } = part
-                else {
-                    panic!("{case}, expected note row {index}")
-                };
-                assert_eq!((*id, *number), (0, index), "{case}");
-                assert_eq!((position.page(), position.column()), (page, 0), "{case}");
-                assert_eq!(position.line_depth(), row.1, "{case}");
-                assert_eq!(rule.is_some(), separator, "{case}");
-            }
-            assert!(counts.insert(actual.len()), "repeated {case}");
-        }
-        assert_eq!(counts, (1..=7).collect());
+    for (depth, first, later) in SIDENOTE_CAPACITIES {
+        check_sidenote_capacity(grid, body, depth, (first, later)).expect("checked spreads");
         assert!(depths.insert(depth), "duplicate depth {depth}");
     }
     let oversized = (cell(4_000), BlockExtent::from_units(1_999));
     for rows in [vec![oversized], vec![row, oversized], vec![oversized, row]] {
-        let plan = PagePlan::new(grid)
+        let invalid = PagePlan::new(grid)
             .with_sidenote(0, 0, &rows)
             .expect("positive note sizes");
         assert_eq!(
             Composer::new()
-                .compose_page_sequence(&[(&line, &style)], &plan)
+                .compose_page_sequence(&[body], &invalid)
                 .expect_err("each row must fit an empty column"),
             jlreq_core::PageError::NoPlacement
         );
     }
-    for boundary in [665..=667, 998..=1_000, 1_331..=1_333, 1_997..=1_998] {
-        for depth in boundary {
-            assert!(depths.remove(&depth), "unchecked sidenote depth {depth}");
-        }
+    let boundaries = [665..=667, 998..=1_000, 1_331..=1_333, 1_997..=1_998];
+    for depth in boundaries.into_iter().flatten() {
+        assert!(depths.remove(&depth), "unchecked sidenote depth {depth}");
     }
     assert_eq!(depths, std::collections::BTreeSet::from([700]));
+}
+
+const SIDENOTE_CAPACITIES: [(i32, usize, usize); 11] = [
+    (665, 2, 3),
+    (666, 2, 3),
+    (667, 1, 2),
+    (998, 1, 2),
+    (999, 1, 2),
+    (1_000, 1, 1),
+    (1_331, 1, 1),
+    (1_332, 1, 1),
+    (1_333, 0, 1),
+    (1_997, 0, 1),
+    (1_998, 0, 1),
+];
+
+fn check_sidenote_capacity(
+    grid: jlreq_core::PageGrid,
+    input: (&Paragraph, &Style),
+    depth: i32,
+    (first, later): (usize, usize),
+) -> Result<(), String> {
+    use jlreq_core::{BlockExtent, FootnotePlacement, InlineExtent, PagePlan};
+    let row = (
+        InlineExtent::from_units(4_000),
+        BlockExtent::from_units(depth),
+    );
+    let mut counts = std::collections::BTreeSet::new();
+    for count in 1..=7 {
+        let case = format!(
+            "JLReq 4.2.6 depth={depth} rows={count}, rerun cargo test -p jlreq-core --test public_api page_sequence_carries_sidenotes"
+        );
+        let plan = PagePlan::new(grid)
+            .with_sidenote(0, 0, &vec![row; count])
+            .map_err(|error| format!("{case}, invalid note {error:?}"))?;
+        let pages = Composer::new()
+            .compose_page_sequence(&[input], &plan)
+            .map_err(|error| format!("{case}, placement failed {error:?}"))?;
+        let [body] = pages.as_slice() else {
+            return Err(format!("{case}, expected a single paragraph"));
+        };
+        let mut expected = (1..=15_usize).step_by(2).flat_map(|page| {
+            let capacity = if page == 1 { first } else { later };
+            (0..capacity).map(move |index| (page, index == 0))
+        });
+        let actual = body.sidenotes();
+        if actual.len() != count {
+            return Err(format!(
+                "{case}, expected {count} rows, got {}",
+                actual.len()
+            ));
+        }
+        for (index, (id, part)) in actual.iter().enumerate() {
+            let (page, separator) = expected
+                .next()
+                .ok_or_else(|| format!("{case}, no slot for row {index}"))?;
+            let FootnotePlacement::Note {
+                index: number,
+                position,
+                rule,
+            } = part
+            else {
+                return Err(format!("{case}, expected note row {index}"));
+            };
+            let observed = (
+                (*id, *number),
+                position.page(),
+                position.column(),
+                position.line_depth(),
+                rule.is_some(),
+            );
+            let required = ((0, index), page, 0, row.1, separator);
+            if observed != required {
+                return Err(format!("{case}, expected {required:?}, got {observed:?}"));
+            }
+        }
+        if !counts.insert(actual.len()) {
+            return Err(format!("repeated {case}"));
+        }
+    }
+    if counts != (1..=7).collect() {
+        return Err(format!("depth={depth}, expected 1..=7, got {counts:?}"));
+    }
+    Ok(())
 }
 
 #[test]
