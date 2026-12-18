@@ -17,6 +17,20 @@ const FIRST_END: usize = "日".len();
 const EM: i32 = 1_000;
 const MEASURE: i32 = 10_000;
 
+#[test]
+fn ruby_bisection_covers_the_full_nonnegative_width() {
+    for first in [0, 1, 1_i64 << 62_u32, i64::MAX] {
+        let mut calls = vec::Vec::new();
+        let answer = super::search_phonetic_expansion(i64::MAX, |total| {
+            calls.push(total);
+            (total >= first).then_some(total)
+        });
+        assert_eq!(answer, Some(first));
+        assert!(calls.len() <= 66);
+        assert!(calls.iter().all(|total| *total >= 0));
+    }
+}
+
 fn shaped() -> Result<ShapedText, crate::InputError> {
     let size = Size::square(EM)?;
     ShapedText::new(

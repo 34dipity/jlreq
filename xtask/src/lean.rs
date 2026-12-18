@@ -5017,7 +5017,8 @@ mod tests {
         super::search::check(&tree, &list).expect("production search");
         let original = tree.text(file).expect("ruby").to_owned();
         for (before, after) in [
-            ("while lower < upper", "while lower <= upper"),
+            ("for _ in 1..i64::BITS {", "loop {"),
+            ("if lower >= upper {", "if lower > upper {"),
             ("upper = middle;", "upper = maximum_expansion;"),
             ("lower = middle.checked_add(1)?;", "lower = middle;"),
             ("build(upper)?", "build(lower)?"),

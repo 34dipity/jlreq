@@ -18,10 +18,12 @@ Where the interval is one point at which `p` does not hold, it asks about that p
 The recursion is on the interval's width, `hi - lo`, which every step at least halves, and the kernel checks that it ends; `probes_length` says how soon.
 
 The Rust search builds a plan at each point `probes` lists, in the same order, and reaches the same answer.
-Beyond that it differs from the model in three ways, none of which changes the answer.
-It builds the plan once more at its answer, unless the answer is `lo` or `hi`, whose plans it kept: that is a point it has already asked about, so `probes_within` covers it, and it builds at most one plan more than `probes_length` counts questions.
-It answers `hi` should a step leave the interval as it was, which no step does, since every step at least halves the interval's width.
-Its arithmetic saturates at the bounds of `i64`, and none of it reaches them, since every total it computes lies between zero and `maximum_expansion`.
+The Rust search keeps the plans at the endpoints and rebuilds an interior answer once.
+The extra call repeats a point covered by `probes_within`.
+For nonnegative `i64` endpoints the width is at most 2^63, so `probes_length` allows 63 halvings after the two endpoint probes.
+The loop has one iteration per magnitude bit and stops as soon as the bounds meet.
+Checked arithmetic computes the midpoint from the nonnegative difference.
+Each midpoint lies below the upper bound, so advancing the lower bound by one past the midpoint also fits in `i64`.
 Lean's `/` on `Int` rounds toward negative infinity where Rust's rounds toward zero; the two agree here, because the search divides only a width that is not negative.
 
 A predicate rises over `[lo, hi]` when holding at a point of the interval makes it hold at every later point of the interval: `∀ a b : Int, lo ≤ a → a ≤ b → b ≤ hi → p a = true → p b = true`.

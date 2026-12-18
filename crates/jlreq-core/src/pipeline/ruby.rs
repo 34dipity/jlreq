@@ -287,13 +287,10 @@ pub(super) fn phonetic_jukugo_plan(
     })
 }
 
-/// The plan `build` makes at the total a jukugo compound is opened by, which `phonetic_jukugo_plan` searches for by bisection over the totals from zero to `maximum_expansion` (`docs/decisions/ruby-distribution-and-rounding.md`).
+/// Find a fitting expansion for a jukugo compound by the bisection in `Jlreq.Bisect`.
 ///
-/// `build` answers the plan at a total, or `None` where the compound does not fit at it, and `maximum_expansion` is never negative.
-/// The search asks about zero first, and answers its plan where there is one.
-/// Otherwise it asks about `maximum_expansion`, answers `None` where there is no plan there either, and halves `[1, maximum_expansion]` until one total is left, whose plan it answers.
-/// It is `Jlreq.Bisect.bisect` of `proofs/lean/Jlreq/Bisect.lean` with `lo` zero and `hi` `maximum_expansion`, and that module's documentation sets the two side by side.
-/// It asks `build` about the totals `Jlreq.Bisect.probes` lists, in that order, then once more about its answer unless the answer is zero or `maximum_expansion`, whose plans it kept, and the vectors beside it hold it to both, total for total.
+/// The search retains both endpoint plans and rebuilds an interior answer once.
+/// The nonnegative `i64` interval needs at most 63 halvings by `Jlreq.Bisect.probes_length`.
 fn search_phonetic_expansion<Plan>(
     maximum_expansion: i64,
     mut build: impl FnMut(i64) -> Option<Plan>,
@@ -302,7 +299,10 @@ fn search_phonetic_expansion<Plan>(
         let mut lower = 1_i64;
         let mut upper = maximum_expansion;
         let upper_plan = build(upper)?;
-        while lower < upper {
+        for _ in 1..i64::BITS {
+            if lower >= upper {
+                break;
+            }
             let middle = lower.checked_add(upper.checked_sub(lower)?.checked_div(2)?)?;
             if build(middle).is_some() {
                 upper = middle;
