@@ -102,25 +102,22 @@ where
     let mut exhausted = false;
 
     let mut calls = 1..=attempts;
-    while let Some(round) = rounds.checked_add(1) {
+    // Each improvement spends at least one call, and one last pass can establish a fixed point.
+    'passes: for round in 1..=attempts.saturating_add(1) {
         rounds = round;
-        let mut improved = false;
         for candidate in candidates(&best) {
             let Some(attempt) = calls.next() else {
                 exhausted = true;
-                break;
+                break 'passes;
             };
             tried = attempt;
             if interesting(&candidate) {
                 best = candidate;
                 kept = round;
-                improved = true;
-                break;
+                continue 'passes;
             }
         }
-        if exhausted || !improved {
-            break;
-        }
+        break;
     }
     Shrunk {
         bundle: best,
@@ -276,9 +273,9 @@ fn with_options(bundle: &Bundle, options: LayoutOptions) -> Bundle {
     }
 }
 
-/// Delete a run of text, in halves and then in characters, moving every range after it.
+/// Try deleting the whole text, then progressively smaller runs down to one Unicode scalar.
 ///
-/// Halves first: one accepted candidate then does the work of every single-character one under it, which is what makes a greedy shrinker converge on a chapter rather than crawl.
+/// Count in scalars and pass byte offsets to the range adjustments.
 fn text_deletions(bundle: &Bundle, found: &mut Vec<Bundle>) {
     const HALVES_PER_REDUCTION: usize = 2;
     let text = bundle.document().text();
