@@ -624,6 +624,24 @@ mod tests {
     use serde_json::{Value, json};
     use std::io::Cursor;
 
+    #[test]
+    fn the_request_reader_stops_on_the_first_empty_read() {
+        struct End(bool);
+
+        impl std::io::Read for End {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                assert!(!self.0, "read stdin after EOF");
+                self.0 = true;
+                Ok(0)
+            }
+        }
+
+        let mut input = std::io::BufReader::new(End(false));
+        let mut output = Vec::new();
+        run_stream(&mut input, &mut output, 0).expect("empty stream");
+        assert!(output.is_empty());
+    }
+
     fn request(id: &str) -> String {
         json!({
             "protocol": "jlreq.conformance/1",

@@ -4389,6 +4389,10 @@ mod tests {
                 "run_stream(&mut input, &mut output, 1)",
             ),
             ("ExitCode::from(2)", "ExitCode::from(0)"),
+            (
+                ")? {\n            return Ok(());\n        }\n        if total_bytes",
+                ")? {\n            continue;\n        }\n        if total_bytes",
+            ),
             ("Ok(None) => continue", "Ok(None) => break"),
             ("*count <= max_messages", "*count < max_messages"),
             ("decode_line(&line)", "decode_line(&[])"),
