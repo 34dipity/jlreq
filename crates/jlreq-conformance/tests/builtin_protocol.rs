@@ -7407,6 +7407,16 @@ fn wire_document_script_positions_are_closed_and_versioned() -> io::Result<()> {
     check_diagnostic("mark-position", &message.to_string(), reason)
 }
 
+fn suite_command(name: &str, input: &str) -> io::Result<Output> {
+    let mut command = conformance();
+    command.args(["--", name]);
+    if name == "run" {
+        command.arg(env!("CARGO_BIN_EXE_jlreq-sample-engine"));
+    }
+    command.arg("-");
+    output_with_stdin(command, "suite-command", input.as_bytes())
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut cases = include_str!("../suite.ndjson").lines();
@@ -7425,36 +7435,30 @@ fn validator_reports_ideographic_space_as_invalid_json() {
     let mut mixed = parse_json(&utf8(&empty_request(b"mixed"))).expect("valid request");
     mixed["response"] = json!({"lines": [], "diagnostics": []});
     let mut checked = std::collections::BTreeSet::new();
-    for name in ["list", "run", "validate"] {
-        let invoke = |input: &str| {
-            let mut command = conformance();
-            command.args(["--", name]);
-            if name == "run" {
-                command.arg(env!("CARGO_BIN_EXE_jlreq-sample-engine"));
-            }
-            command.arg("-");
-            output_with_stdin(command, "suite-command", input.as_bytes()).expect("read stdin")
-        };
-        let valid = invoke(&suite);
+    let missing = "line 3: a suite case needs object-valued request and expected fields";
+    for (name, stdout, stderr, diagnostic) in [
+        ("list", ids.as_slice(), "", missing),
+        ("run", &[], "", missing),
+        (
+            "validate",
+            &[],
+            "validated 2 message(s)",
+            "line 3: response must be an object",
+        ),
+    ] {
+        let valid = suite_command(name, &suite).expect("valid suite");
         assert_eq!(
             valid.status.code(),
             Some(0),
             "{name} {}",
             utf8(&valid.stderr)
         );
-        if name == "list" {
-            assert_eq!(utf8(&valid.stdout).lines().collect::<Vec<_>>(), ids);
-        } else {
-            assert!(valid.stdout.is_empty());
-        }
-        if name == "validate" {
-            assert!(utf8(&valid.stderr).contains("validated 2 message(s)"));
-        }
-        let diagnostic = if name == "validate" {
-            "line 3: response must be an object"
-        } else {
-            "line 3: a suite case needs object-valued request and expected fields"
-        };
+        assert_eq!(
+            utf8(&valid.stdout).lines().collect::<Vec<_>>(),
+            stdout,
+            "{name}"
+        );
+        assert_eq!(utf8(&valid.stderr).trim(), stderr, "{name}");
         for (input, reason) in [
             ("\u{3000}\n".to_owned(), "line 1: invalid JSON"),
             (
@@ -7468,7 +7472,7 @@ fn validator_reports_ideographic_space_as_invalid_json() {
                 "line 3: a protocol message needs exactly one of request or response",
             ),
         ] {
-            let output = invoke(&input);
+            let output = suite_command(name, &input).expect("malformed suite");
             let message = utf8(&output.stderr);
             assert_eq!(output.status.code(), Some(2), "{name} {reason} {message}");
             assert!(message.contains(reason), "{name} {reason} {message}");
@@ -7476,13 +7480,6 @@ fn validator_reports_ideographic_space_as_invalid_json() {
         }
         assert!(checked.insert(name));
     }
-    let invalid = conformance()
-        .args(["--", "--help"])
-        .output()
-        .expect("literal command");
-    assert_eq!(invalid.status.code(), Some(2));
-    assert!(invalid.stdout.is_empty());
-    assert!(utf8(&invalid.stderr).contains("unknown command \"--help\""));
     assert_eq!(
         checked,
         std::collections::BTreeSet::from(["list", "run", "validate"]),
@@ -7598,6 +7595,14 @@ fn validator_returns_two_for_a_protocol_error() {
 
 #[test]
 fn cli_help_version_and_stdin_contract_are_executable() {
+    let invalid = conformance()
+        .args(["--", "--help"])
+        .output()
+        .expect("literal command");
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(invalid.stdout.is_empty());
+    assert!(utf8(&invalid.stderr).contains("unknown command \"--help\""));
+
     let help = conformance()
         .arg("--help")
         .output()
