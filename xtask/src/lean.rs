@@ -3856,6 +3856,39 @@ mod tests {
     ];
 
     #[test]
+    fn region_break_costs_stop_at_paragraph_and_requested_boundaries() {
+        const FLOW: &str = "crates/jlreq-core/src/region.rs";
+        grid_rejects(&[
+            (
+                FLOW,
+                "if line.paragraph != previous.paragraph {\n            break;",
+                "if line.paragraph != previous.paragraph {\n            continue;",
+            ),
+            (
+                FLOW,
+                "if line.paragraph != after.paragraph {\n            break;",
+                "if line.paragraph != after.paragraph {\n            continue;",
+            ),
+            (
+                FLOW,
+                "head_lines < usize::from(orphan)",
+                "head_lines <= usize::from(orphan)",
+            ),
+            (
+                FLOW,
+                "tail < usize::from(widow)",
+                "tail <= usize::from(widow)",
+            ),
+            (FLOW, "after.starts_region ||", "after.starts_region &&"),
+            (
+                FLOW,
+                "lines.get(at).is_some_and(FlowLine::starts_region)",
+                "false",
+            ),
+        ]);
+    }
+
+    #[test]
     fn page_grid_rejects_early_or_skipped_boundaries() {
         grid_rejects(BOUNDARY_REWRITES);
     }
