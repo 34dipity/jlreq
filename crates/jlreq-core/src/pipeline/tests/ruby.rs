@@ -1158,7 +1158,9 @@ fn ruby_tab_layout_in_measure(
         .ruby_overhang_indent(crate::style::RubyOverhangIndent::Prohibited)
         .hanging_punctuation(crate::style::HangingPunctuation::None)
         .build()?;
-    Ok(crate::pipeline::composition::Composer::new().compose(&paragraph, &style)?)
+    let limits =
+        crate::CompositionLimits::DEFAULT.with_max_search_transitions(dimensions.transitions);
+    Ok(crate::pipeline::composition::Composer::with_limits(limits).compose(&paragraph, &style)?)
 }
 
 #[test]
