@@ -9449,6 +9449,13 @@ mod tests {
     fn footnote_columns_require_progress_and_retain_unplaced_rows() {
         grid_rejects(&[
             (NOTES, "progress != text.end()", "progress == text.end()"),
+            (NOTES, ".filter(|next| *next != progress)", ""),
+            (NOTES, "bodies.checked_add(notes)?", "bodies"),
+            (
+                RESERVATIONS,
+                ".filter(|ordinal| *ordinal > first.ordinal)",
+                "",
+            ),
             (NOTES, "(at != start).then_some(at)", "Some(start)"),
             (
                 NOTES,
@@ -9457,7 +9464,7 @@ mod tests {
             ),
             (
                 RESERVATIONS,
-                "if !self.above_notes(at, Some(left), false) {\n                break;",
+                "if !self.above_notes(at, Some(left), false) {\n                return Some(first);",
                 "if !self.above_notes(at, Some(left), false) {\n                continue;",
             ),
         ]);

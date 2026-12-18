@@ -128,7 +128,9 @@ impl Text<'_> {
     fn fill(&self, start: Progress) -> Option<Progress> {
         let mut at = start;
         let mut free = self.grid.size.block();
-        while at != self.end() {
+        let bodies = self.body.len().checked_sub(start.body)?;
+        let notes = self.notes.len().checked_sub(start.notes)?;
+        for _ in 0..bodies.checked_add(notes)? {
             let first = start.notes == at.notes;
             if let Some(note) = self
                 .notes
@@ -296,6 +298,7 @@ impl PageGrid {
         while progress != text.end() {
             progress = text
                 .column(ordinal, progress, &mut rows)
+                .filter(|next| *next != progress)
                 .ok_or_else(invalid)?;
             ordinal = ordinal.checked_add(1).ok_or_else(invalid)?;
         }

@@ -248,10 +248,10 @@ impl PagePlan {
             let line = self.notes.get(first.note)?.lines.get(first.row)?;
             let free = remaining.unwrap_or(self.grid.size().block());
             let Some(left) = line.take(free, remaining.is_none()) else {
-                break;
+                return Some(first);
             };
             if !self.above_notes(at, Some(left), false) {
-                break;
+                return Some(first);
             }
             *remaining = Some(left);
             rows.push(first);
@@ -299,7 +299,10 @@ impl PagePlan {
                 return Some(());
             }
             first = NoteRow {
-                ordinal: self.grid.sidenote_column(first.ordinal.checked_add(1)?)?,
+                ordinal: self
+                    .grid
+                    .sidenote_column(first.ordinal.checked_add(1)?)
+                    .filter(|ordinal| *ordinal > first.ordinal)?,
                 ..next
             };
         }

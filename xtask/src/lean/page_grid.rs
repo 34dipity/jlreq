@@ -5748,6 +5748,7 @@ impl PageGrid {
         while progress != text.end() {
             progress = text
                 .column(ordinal, progress, &mut rows)
+                .filter(|next| *next != progress)
                 .ok_or_else(invalid)?;
             ordinal = ordinal.checked_add(1).ok_or_else(invalid)?;
         }
@@ -5800,7 +5801,9 @@ impl Text<'_> {
     fn fill(&self, start: Progress) -> Option<Progress> {
         let mut at = start;
         let mut free = self.grid.size.block();
-        while at != self.end() {
+        let bodies = self.body.len().checked_sub(start.body)?;
+        let notes = self.notes.len().checked_sub(start.notes)?;
+        for _ in 0..bodies.checked_add(notes)? {
             let first = start.notes == at.notes;
             if let Some(note) = self
                 .notes
@@ -6273,10 +6276,10 @@ impl PagePlan {
             let line = self.notes.get(first.note)?.lines.get(first.row)?;
             let free = remaining.unwrap_or(self.grid.size().block());
             let Some(left) = line.take(free, remaining.is_none()) else {
-                break;
+                return Some(first);
             };
             if !self.above_notes(at, Some(left), false) {
-                break;
+                return Some(first);
             }
             *remaining = Some(left);
             rows.push(first);
@@ -6324,7 +6327,10 @@ impl PagePlan {
                 return Some(());
             }
             first = NoteRow {
-                ordinal: self.grid.sidenote_column(first.ordinal.checked_add(1)?)?,
+                ordinal: self
+                    .grid
+                    .sidenote_column(first.ordinal.checked_add(1)?)
+                    .filter(|ordinal| *ordinal > first.ordinal)?,
                 ..next
             };
         }
