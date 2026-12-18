@@ -5727,6 +5727,32 @@ impl PageGrid {
         text.set_notes((position, inline), 0..notes.len(), &mut rows)?;
         Some(rows)
     }
+    pub fn place_footnotes(
+        self,
+        body: &[FlowLine],
+        notes: &[FootnoteLine],
+    ) -> Result<Vec<FootnotePlacement>, InputError> {
+        if !notes.is_sorted_by_key(|note| note.anchor)
+            || notes.last().is_some_and(|note| note.anchor >= body.len())
+        {
+            return Err(invalid());
+        }
+        let text = Text {
+            grid: self,
+            body,
+            notes,
+        };
+        let mut rows = Vec::new();
+        let mut progress = Progress::default();
+        let mut ordinal = 0_usize;
+        while progress != text.end() {
+            progress = text
+                .column(ordinal, progress, &mut rows)
+                .ok_or_else(invalid)?;
+            ordinal = ordinal.checked_add(1).ok_or_else(invalid)?;
+        }
+        Ok(rows)
+    }
 }
 impl FootnoteLine {
     pub const fn new(
