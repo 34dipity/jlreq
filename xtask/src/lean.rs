@@ -9369,6 +9369,22 @@ mod tests {
     }
 
     #[test]
+    fn footnote_search_stops_on_placement_or_an_empty_column_refusal() {
+        grid_rejects(&[
+            (
+                ELEMENTS,
+                "if !self.occupied() {\n                return None;",
+                "if self.occupied() {\n                return None;",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "..position\n                });\n                return Some(());",
+                "..position\n                });\n                continue;",
+            ),
+        ]);
+    }
+
+    #[test]
     fn carried_notes_require_a_fresh_separator_below_each_heading() {
         grid_rejects(&[
             (
