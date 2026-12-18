@@ -1373,7 +1373,10 @@ impl Composer {
         let Some(mut cursor) = self.nodes.len().checked_sub(1) else {
             return Err(ComposeError::invariant(InvariantId::SearchOriginMissing));
         };
-        while let Some(node) = self.nodes.get(cursor) {
+        for _ in &self.nodes {
+            let Some(node) = self.nodes.get(cursor) else {
+                break;
+            };
             if node.cost == UNREACHED {
                 break;
             }
