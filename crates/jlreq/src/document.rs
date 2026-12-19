@@ -2064,9 +2064,9 @@ mod tests {
             .with_families(Vec::<String>::new())
             .with_features([])
             .with_variations([]);
-        assert!(cleared.families().is_empty());
-        assert!(cleared.features().is_empty());
-        assert!(cleared.variations().is_empty());
+        assert_eq!(cleared.families(), Vec::<String>::new());
+        assert_eq!(cleared.features(), []);
+        assert_eq!(cleared.variations(), []);
     }
 
     #[test]
@@ -2085,11 +2085,11 @@ mod tests {
     #[test]
     fn plain_spans_have_no_authored_overrides() {
         let defaults = SpanStyle::plain();
-        assert!(defaults.families().is_empty());
+        assert_eq!(defaults.families(), Vec::<String>::new());
         assert_eq!(defaults.font_size(), None);
         assert_eq!(defaults.language(), None);
-        assert!(defaults.features().is_empty());
-        assert!(defaults.variations().is_empty());
+        assert_eq!(defaults.features(), []);
+        assert_eq!(defaults.variations(), []);
         assert_eq!(defaults.role(), TextRole::Text);
     }
     #[test]

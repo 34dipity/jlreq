@@ -36,10 +36,7 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: write
-  id-token: write
-  actions: read
+permissions: {}
 
 concurrency:
   group: release
@@ -51,6 +48,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: release
+    permissions:
+      contents: write # Push the version tag and create the GitHub release.
+      id-token: write # Authenticate to crates.io through Trusted Publishing.
+      actions: read # Verify the release check and download its artifacts.
     env:
       VERSION: ${{ inputs.version }}
       CANDIDATE_COMMIT: ${{ inputs.commit }}
@@ -68,10 +69,8 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.commit }}
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
-        with:
-          toolchain: "1.98.1"
-      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+      - run: rustup toolchain install 1.98.1 --profile minimal
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.50.0
       - name: verify candidate identity and finalized notes

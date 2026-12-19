@@ -248,7 +248,7 @@ fn a_bundle_carries_every_field_of_the_layout_it_replays() -> Result<(), Box<dyn
 /// The SHA-256 of `font_test_data::NOTO_SANS_JP_CFF`, stated rather than recomputed.
 ///
 /// A test that asked this crate for the digest and compared it with this crate's own answer would agree with itself whatever the answer was.
-/// The value is `NotoSansJP-Regular.subset.otf` from `font-test-data 0.9.1`, pinned by `=` in `Cargo.toml`, so a fixture that changed underneath would fail here rather than quietly redefine what the bundle records.
+/// The digest identifies `NotoSansJP-Regular.subset.otf` from `font-test-data 0.10.1`.
 const NOTO_SANS_JP_CFF_SHA256: [u8; 32] = [
     0xd3, 0xca, 0x35, 0xb7, 0x08, 0x36, 0x7b, 0xfc, 0xbd, 0xa2, 0x88, 0x04, 0x8f, 0xcd, 0x64, 0x83,
     0xe6, 0x09, 0xd6, 0x18, 0x51, 0x1a, 0x91, 0x3e, 0xce, 0x34, 0xf4, 0x27, 0x8e, 0x93, 0xa2, 0x58,

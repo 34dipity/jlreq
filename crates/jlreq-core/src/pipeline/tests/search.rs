@@ -514,12 +514,12 @@ fn prepared_and_composer_reset_clear_every_cached_field() {
     prepared.line_end_reduction.push(5);
     prepared.regular = true;
     prepared.clear();
-    assert!(prepared.candidate_ordinals.is_empty());
-    assert!(prepared.legal_candidates.is_empty());
-    assert!(prepared.natural_prefix.is_empty());
-    assert!(prepared.minimum_prefix.is_empty());
-    assert!(prepared.reduction_prefix.is_empty());
-    assert!(prepared.line_end_reduction.is_empty());
+    assert_eq!(prepared.candidate_ordinals, []);
+    assert_eq!(prepared.legal_candidates, []);
+    assert_eq!(prepared.natural_prefix, []);
+    assert_eq!(prepared.minimum_prefix, []);
+    assert_eq!(prepared.reduction_prefix, []);
+    assert_eq!(prepared.line_end_reduction, []);
     assert!(!prepared.regular);
 }
 
@@ -562,12 +562,12 @@ fn composer_reset_clears_every_cached_field() {
     assert!(composer.candidates.is_empty());
     assert!(composer.nodes.is_empty());
     assert!(composer.natural_nodes.is_empty());
-    assert!(composer.chosen.is_empty());
-    assert!(composer.line_advances.is_empty());
-    assert!(composer.line_adjustments.is_empty());
-    assert!(composer.line_scratch.expansion_sites.is_empty());
-    assert!(composer.line_scratch.construct_ordinals.is_empty());
-    assert!(composer.line_scratch.distribution.assigned.is_empty());
+    assert_eq!(composer.chosen, []);
+    assert_eq!(composer.line_advances, []);
+    assert_eq!(composer.line_adjustments, []);
+    assert_eq!(composer.line_scratch.expansion_sites, []);
+    assert_eq!(composer.line_scratch.construct_ordinals, []);
+    assert_eq!(composer.line_scratch.distribution.assigned, []);
     assert!(!composer.prepared.regular);
     assert!(!composer.prepared.fast_measure);
 }

@@ -1812,8 +1812,8 @@ mod tests {
             "the absent case is the one this check exists for, so it is never silent:              {violations:?} {notes:?}"
         );
         assert!(SEAM.is_empty());
-        assert!(violations.is_empty());
-        assert!(notes.is_empty());
+        assert_eq!(violations, Vec::<String>::new());
+        assert_eq!(notes, Vec::<String>::new());
     }
 
     #[test]

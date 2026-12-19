@@ -6,6 +6,7 @@
 name = "jlreq-fuzz"
 version = "0.1.0"
 publish = false
+license = "MIT OR Apache-2.0"
 edition = "2024"
 
 [package.metadata]
@@ -13,7 +14,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "=0.4.13"
-font-test-data = "=0.9.1"
+font-test-data = "=0.10.1"
 jlreq = { path = "../crates/jlreq" }
 jlreq-core = { path = "../crates/jlreq-core" }
 xtask = { path = "../xtask" }

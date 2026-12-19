@@ -5,7 +5,7 @@
 //! Table 2, "Possibilities for Line-breaking between Characters" (Appendix C).
 //!
 //! Source: `spec/captured/table2.en.tsv` (`3e93d1104a5c730bc9eca01880ef989520b7c3ebb1ef98833be0424a44edbd66`).
-//! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`bcab70676edbb983d347c4160682876b1cad3b8ab6405d5124a906a1b67b9587`).
+//! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`13d81729a80ac53ad59fdedd3a853bee9f6fdd85d1161939d8b745af3b6907aa`).
 //! JLReq 2020-08-11; 784 entries.
 
 use crate::generated::RawBreakCell;

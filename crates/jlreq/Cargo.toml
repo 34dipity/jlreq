@@ -53,8 +53,8 @@ features = ["system", "fontconfig-dlopen"]
 optional = true
 
 [dev-dependencies]
-font-test-data = "=0.9.1"
-rwml-fonts = "=0.1.3"
+font-test-data = "=0.10.1"
+rwml-fonts = "=0.1.5"
 
 [lints]
 workspace = true

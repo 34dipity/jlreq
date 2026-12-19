@@ -74,8 +74,8 @@ fn plain_horizontal_and_vertical_text_are_draw_ready() -> Result<(), Box<dyn Err
     let (fonts, _, _) = fixture_fonts()?;
     let text = "日本語A12";
     let horizontal = jlreq::layout(text, &fonts, LayoutOptions::try_new(240.0, 16.0)?)?;
-    ensure!(!horizontal.lines().is_empty());
-    ensure!(!horizontal.fonts().is_empty());
+    ensure_ne!(horizontal.lines(), []);
+    ensure_ne!(horizontal.fonts(), []);
     ensure!(horizontal.glyphs().all(|glyph| {
         let range = glyph.source_range();
         range.start <= range.end && range.end <= text.len()
@@ -298,7 +298,7 @@ fn paragraph_breaks_tabs_and_empty_input_are_defined() -> Result<(), Box<dyn Err
         &fonts,
         LayoutOptions::try_new(160.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
     )?;
-    ensure!(empty.lines().is_empty());
+    ensure_eq!(empty.lines(), []);
     ensure_eq!(empty.glyphs().count(), 0);
     ensure_eq!(empty.writing_mode(), WritingMode::VerticalRl);
     ensure_eq!(empty.options().writing_mode(), WritingMode::VerticalRl);
@@ -376,7 +376,7 @@ fn resolved_size_variations_and_draw_cells_match_shaping_runs() -> Result<(), Bo
     let resource = layout
         .font(&id)
         .ok_or_else(|| std::io::Error::other("variable font was not retained"))?;
-    ensure!(resource.default_variations().is_empty());
+    ensure_eq!(resource.default_variations(), []);
     ensure!(resource.synthesis().is_empty());
     ensure!(layout.bounds().is_some());
     Ok(())
@@ -553,7 +553,7 @@ fn limits_fail_atomically_and_engine_remains_reusable() -> Result<(), Box<dyn Er
     ));
 
     let recovered = engine.layout("A", &fonts, LayoutOptions::try_new(200.0, 16.0)?)?;
-    ensure!(!recovered.lines().is_empty());
+    ensure_ne!(recovered.lines(), []);
     let one_shot = jlreq::layout("A", &fonts, LayoutOptions::try_new(200.0, 16.0)?)?;
     ensure_eq!(recovered, one_shot);
     Ok(())
@@ -579,7 +579,7 @@ fn hit_caret_and_selection_round_trip_in_both_writing_modes() -> Result<(), Box<
                 .caret_rect(hit.byte_offset(), hit.affinity())
                 .is_some()
         );
-        ensure!(!layout.selection_rects(0..layout.source().len()).is_empty());
+        ensure_ne!(layout.selection_rects(0..layout.source().len()), []);
     }
     Ok(())
 }
@@ -643,8 +643,24 @@ fn public_configuration_and_font_metadata_are_observable() -> Result<(), Box<dyn
     ensure_eq!(resource.family(), "Primary");
     ensure_eq!(resource.style(), style);
     ensure_eq!(resource.bytes(), font_test_data::NOTO_SANS_JP_CFF);
-    ensure!(!format!("{resource:?} {fonts:?}").is_empty());
+    ensure_ne!(format!("{resource:?} {fonts:?}"), "");
+    check_foreign_font_ids(&mut fonts)?;
 
+    #[cfg(feature = "system-fonts")]
+    ensure_eq!(
+        expected_layout_error(
+            fonts.register_system_family(
+                "jlreq-family-that-cannot-exist-7f721b83",
+                FontStyle::NORMAL,
+            )
+        )?
+        .code(),
+        "font.system-family-not-found"
+    );
+    Ok(())
+}
+
+fn check_foreign_font_ids(fonts: &mut FontLibrary) -> Result<(), FixtureError> {
     let mut foreign = FontLibrary::new();
     let in_bounds = foreign.register_font(bytes(font_test_data::TINOS_SUBSET))?;
     foreign.register_font(bytes(font_test_data::TINOS_SUBSET))?;
@@ -662,22 +678,14 @@ fn public_configuration_and_font_metadata_are_observable() -> Result<(), Box<dyn
             "font.unknown-id"
         );
     }
-    let layout = jlreq::layout("A", &fonts, LayoutOptions::try_new(160.0, 16.0)?)?;
+    let layout = jlreq::layout("A", fonts, LayoutOptions::try_new(160.0, 16.0)?)?;
     ensure!(layout.font(&in_bounds).is_none());
-    let retained = layout.fonts()[0].id();
+    let retained = layout
+        .fonts()
+        .first()
+        .ok_or_else(|| FixtureError::Mismatch("layout of A retained no font".into()))?
+        .id();
     ensure!(layout.font(retained).is_some());
-
-    #[cfg(feature = "system-fonts")]
-    ensure_eq!(
-        expected_layout_error(
-            fonts.register_system_family(
-                "jlreq-family-that-cannot-exist-7f721b83",
-                FontStyle::NORMAL,
-            )
-        )?
-        .code(),
-        "font.system-family-not-found"
-    );
     Ok(())
 }
 
@@ -1112,7 +1120,7 @@ fn visual_caret_motion_walks_lines_and_crosses_them() -> Result<(), Box<dyn Erro
         line_trailing,
         "the first selected line fills to its trailing edge"
     );
-    ensure!(layout.selection_rects_filled(0..0).is_empty());
+    ensure_eq!(layout.selection_rects_filled(0..0), []);
     Ok(())
 }
 
@@ -1715,8 +1723,8 @@ fn layout_options_validate_quantize_and_reach_layout() -> Result<(), Box<dyn Err
     ensure_eq!(replaced.features(), [feature, feature]);
     ensure_eq!(replaced.variations(), [variation]);
     let cleared = replaced.with_features([]).with_variations([]);
-    ensure!(cleared.features().is_empty());
-    ensure!(cleared.variations().is_empty());
+    ensure_eq!(cleared.features(), []);
+    ensure_eq!(cleared.variations(), []);
     let options = options.with_limits(ResourceLimits::default());
     ensure_eq!(options.limits(), ResourceLimits::default());
     expected_layout_error(LayoutOptions::try_new(100.0, 16.0)?.with_language(""))?;
@@ -1724,6 +1732,11 @@ fn layout_options_validate_quantize_and_reach_layout() -> Result<(), Box<dyn Err
     expected_layout_error(LayoutOptions::try_new(100.0, 16.0)?.with_line_gap(-1.0))?;
     expected_layout_error(LayoutOptions::try_new(100.0, 16.0)?.with_tab_width(0))?;
 
+    check_alignment_and_direction(&options)?;
+    Ok(())
+}
+
+fn check_alignment_and_direction(options: &LayoutOptions) -> Result<(), FixtureError> {
     let (fonts, _, _) = fixture_fonts()?;
     for alignment in [
         Alignment::Start,
@@ -1732,7 +1745,7 @@ fn layout_options_validate_quantize_and_reach_layout() -> Result<(), Box<dyn Err
         Alignment::Justify,
     ] {
         let layout = jlreq::layout("ABC", &fonts, options.clone().with_alignment(alignment))?;
-        ensure!(!layout.lines().is_empty());
+        ensure_ne!(layout.lines(), []);
     }
     for direction in [BaseDirection::LeftToRight, BaseDirection::RightToLeft] {
         let layout = jlreq::layout(
@@ -1740,10 +1753,11 @@ fn layout_options_validate_quantize_and_reach_layout() -> Result<(), Box<dyn Err
             &fonts,
             options.clone().with_base_direction(direction),
         )?;
-        ensure!(!layout.lines().is_empty());
+        ensure_ne!(layout.lines(), []);
     }
     Ok(())
 }
+
 #[test]
 fn span_roles_and_document_validation_are_typed() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
@@ -1777,7 +1791,7 @@ fn span_roles_and_document_validation_are_typed() -> Result<(), Box<dyn Error>> 
     let document = builder.build()?;
     ensure_eq!(document.text(), text);
     let layout = jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(200.0, 16.0)?)?;
-    ensure!(!layout.lines().is_empty());
+    ensure_ne!(layout.lines(), []);
     expected_layout_error(SpanStyle::plain().with_font_size(0.0))?;
     expected_layout_error(SpanStyle::plain().with_language("ja_JP"))?;
 
@@ -1990,7 +2004,7 @@ fn every_high_level_resource_limit_has_a_stable_error() -> Result<(), Box<dyn Er
             LayoutError::ResourceLimit { resource, .. } if resource == expected_resource
         ));
         ensure_eq!(error.code(), expected_code);
-        ensure!(!error.to_string().is_empty());
+        ensure_ne!(error.to_string(), "");
         ensure_eq!(
             engine.layout("A", &fonts, options.clone())?,
             expected,
@@ -2064,9 +2078,9 @@ fn error_codes_ranges_displays_and_sources_are_stable() -> Result<(), Box<dyn Er
         (core_input, None, true),
         (core_composition, None, true),
     ] {
-        ensure!(!error.code().is_empty());
+        ensure_ne!(error.code(), "");
         ensure_eq!(error.range(), range);
-        ensure!(!error.to_string().is_empty());
+        ensure_ne!(error.to_string(), "");
         ensure_eq!(error.source().is_some(), has_source);
     }
     Ok(())
@@ -2181,12 +2195,8 @@ fn editing_accessors_refuse_invalid_coordinates() -> Result<(), Box<dyn Error>> 
             .is_none()
     );
     ensure!(layout.caret_rect(1, Affinity::Downstream).is_none());
-    ensure!(layout.selection_rects(0..0).is_empty());
-    ensure!(
-        layout
-            .selection_rects(0..layout.source().len() + 1)
-            .is_empty()
-    );
+    ensure_eq!(layout.selection_rects(0..0), []);
+    ensure_eq!(layout.selection_rects(0..layout.source().len() + 1), []);
     for rect in layout.selection_rects(0..layout.source().len()) {
         let (x, y, width, height) = rect.as_26_6();
         for (raw, value) in [

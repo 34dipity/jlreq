@@ -266,7 +266,7 @@ fn reduction_site_special_cases_are_a_closed_table() {
         9,
         &mut sites
     ));
-    assert!(sites.is_empty());
+    assert_eq!(sites, []);
 }
 
 #[test]
@@ -300,7 +300,7 @@ fn reduction_rounding_and_site_guards_preserve_exact_units() {
             ..site
         },
     );
-    assert!(sites.is_empty());
+    assert_eq!(sites, []);
     push_reduction_site(&mut sites, site);
     assert_eq!(
         sites,
@@ -432,7 +432,7 @@ fn reductions_reject_empty_lines_and_distribute_exactly() {
     )
     .build()
     .expect("valid closing bracket");
-    assert!(reduction_sites(&closing, &Style::default(), 1, 1).is_empty());
+    assert_eq!(reduction_sites(&closing, &Style::default(), 1, 1), []);
 
     let sites = [
         ReductionSite {

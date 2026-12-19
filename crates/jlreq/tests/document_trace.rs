@@ -22,10 +22,12 @@ mod boundary_support;
 mod condition_support;
 mod equality_support;
 mod golden_support;
+mod inequality_support;
 
 use boundary_support::FixtureError;
 use condition_support::ensure;
 use equality_support::ensure_eq;
+use inequality_support::ensure_ne;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -459,7 +461,7 @@ fn a_narrowed_trace_records_only_what_it_names() -> Result<(), Box<dyn Error>> {
     }
 
     ensure!(everything.events().len() > faces_only.events().len());
-    ensure!(!faces_only.events().is_empty());
+    ensure_ne!(faces_only.events(), []);
     ensure!(
         faces_only
             .events()

@@ -129,7 +129,7 @@ fn proportional_shares_are_exact_bounded_and_directional() {
         proportional_shares(5, &[0_i32, -1_i32], Remainder::Leading),
         [0_i32, 0_i32]
     );
-    assert!(proportional_shares(5, &[], Remainder::Leading).is_empty());
+    assert_eq!(proportional_shares(5, &[], Remainder::Leading), []);
     assert_eq!(
         proportional_shares(i64::MAX, &[i32::MAX, i32::MAX], Remainder::Leading),
         [i32::MAX, i32::MAX]
@@ -255,7 +255,7 @@ fn widow_penalty_and_diagnostic_have_exact_thresholds() {
         );
     layout.diagnostics.clear();
     add_widow_diagnostic(&paragraph, &mut layout);
-    assert!(layout.diagnostics.is_empty());
+    assert_eq!(layout.diagnostics, []);
 }
 
 #[test]

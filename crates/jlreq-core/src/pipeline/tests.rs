@@ -425,7 +425,7 @@ fn an_untraced_composition_records_nothing() {
     composer
         .compose_traced(&paragraph, &Style::default(), &mut trace)
         .expect("small fixture composes");
-    assert!(trace.events().is_empty());
+    assert_eq!(trace.events(), []);
 }
 
 /// The search's own reasoning is recoverable: what it weighed, what it charged, and what a rejected line would have cost.
@@ -466,7 +466,7 @@ fn the_search_records_what_it_weighed_and_what_it_refused() {
             }
         })
         .collect();
-    assert!(!candidates.is_empty());
+    assert_ne!(candidates, []);
     assert!(trace.events().iter().any(|event| matches!(
         *event.fact(),
         crate::trace::Fact::SearchCandidate { accepted: true, .. }

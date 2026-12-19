@@ -26,14 +26,14 @@ just = "1.50.0"
 # `just wasm` proved it compiled; wasmtime is what lets `just wasm-run` execute its whole test suite there, which is the difference between "the target accepts this crate" and "this crate behaves the same with no operating system under it".
 wasmtime = "48.0.2"
 
-typos = "1.48.0"
+typos = "1.49.0"
 taplo = "0.10.0"
 actionlint = "1.7.12"
 zizmor = "1.28.0"
 shellcheck = "0.11.0"
 
 # REUSE runs through uvx.
-uv = "0.11.32"
+uv = "0.13.6"
 
 cargo-binstall = "1.21.1"
 

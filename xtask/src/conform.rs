@@ -3715,13 +3715,13 @@ mod tests {
         let (found, cases) = examine_file("cases/3.1.9.json", WORKED_CASE, plain());
         assert!(found.is_empty(), "{found:#?}");
         assert_eq!(cases.len(), 2, "the worked case is a pair");
-        assert!(unique_ids(&cases).is_empty());
+        assert_eq!(unique_ids(&cases), Vec::<String>::new());
         assert!(frame_pairs(&cases).is_empty(), "the pair agrees");
     }
 
     #[test]
     fn the_minimal_case_validates() {
-        assert!(examine(&file_with(MINIMAL)).is_empty());
+        assert_eq!(examine(&file_with(MINIMAL)), Vec::<String>::new());
     }
 
     fn published_case(id: &str) -> &'static str {
@@ -4229,7 +4229,10 @@ mod tests {
         let (complete_found, complete_cases) = examine_protocol_suite("suite.ndjson", &complete);
         assert!(complete_found.is_empty(), "{complete_found:#?}");
         suite.protocol_cases = Some(complete);
-        assert!(suite.protocol_coverage(&complete_cases).is_empty());
+        assert_eq!(
+            suite.protocol_coverage(&complete_cases),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
@@ -4672,11 +4675,11 @@ mod tests {
     fn a_trim_names_the_sentence_that_took_the_unit() {
         let stated =
             json(r#"[{ "cluster": 1, "amount": 500, "side": "before", "rule": "3.1.2" }]"#);
-        assert!(check_trims(&stated, "trims", false).is_empty());
+        assert_eq!(check_trims(&stated, "trims", false), Vec::<String>::new());
         let celled = json(
             r#"[{ "cluster": 1, "amount": 250, "side": "after", "rule": "B.1@cl-05,cl-05" }]"#,
         );
-        assert!(check_trims(&celled, "trims", false).is_empty());
+        assert_eq!(check_trims(&celled, "trims", false), Vec::<String>::new());
         let invented =
             json(r#"[{ "cluster": 1, "amount": 500, "side": "before", "rule": "3.8.1" }]"#);
         let found = check_trims(&invented, "trims", false);
@@ -4685,7 +4688,10 @@ mod tests {
             "{found:#?}"
         );
         let anonymous = json(r#"[{ "cluster": 1, "amount": 500, "side": "before" }]"#);
-        assert!(!check_trims(&anonymous, "trims", false).is_empty());
+        assert_ne!(
+            check_trims(&anonymous, "trims", false),
+            Vec::<String>::new()
+        );
         assert!(
             check_trims(&anonymous, "trims", true).is_empty(),
             "a forbidden expectation states only what it forbids"
@@ -4699,7 +4705,10 @@ mod tests {
         );
         let two_sided =
             json(r#"[{ "cluster": 1, "amount": 500, "side": "either", "rule": "3.1.2" }]"#);
-        assert!(!check_trims(&two_sided, "trims", false).is_empty());
+        assert_ne!(
+            check_trims(&two_sided, "trims", false),
+            Vec::<String>::new()
+        );
         let empty = json(r#"[{ "cluster": 1, "amount": 0, "side": "before", "rule": "3.1.2" }]"#);
         assert!(
             !check_trims(&empty, "trims", false).is_empty(),
@@ -4899,7 +4908,7 @@ mod tests {
     #[test]
     fn historical_empty_inputs_do_not_impersonate_the_protocol_suite() {
         let suite = bare_suite();
-        assert!(suite.coverage(&[]).is_empty());
+        assert_eq!(suite.coverage(&[]), Vec::<String>::new());
         let census = suite.census(&[]);
         assert!(
             census
@@ -5112,7 +5121,10 @@ mod tests {
             "\"rules\": [\"3.1.9\"], \"covers\": [\"B.1@cl-05,*\"],",
         );
         let cases = cases_of(&file_with(&row));
-        assert!(unresolved_addresses(&cases, &inventory(), None).is_empty());
+        assert_eq!(
+            unresolved_addresses(&cases, &inventory(), None),
+            Vec::<String>::new()
+        );
         assert_eq!(
             declared_addresses(&cases, &inventory()).len(),
             3,
@@ -5133,7 +5145,7 @@ mod tests {
 
     #[test]
     fn the_committed_schema_states_the_same_contract() {
-        assert!(check_schema(None, false).is_empty());
+        assert_eq!(check_schema(None, false), Vec::<String>::new());
         let missing = check_schema(None, true);
         assert!(
             missing
@@ -5152,7 +5164,7 @@ mod tests {
             .flat_map(|(_, fields)| fields.iter().map(|field| format!("\"{field}\"")))
             .collect();
         let whole = format!("{{ \"required\": [{fields}] }}", fields = names.join(", "));
-        assert!(check_schema(Some(&whole), true).is_empty());
+        assert_eq!(check_schema(Some(&whole), true), Vec::<String>::new());
     }
 
     #[test]

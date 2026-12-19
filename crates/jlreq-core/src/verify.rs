@@ -1686,7 +1686,7 @@ mod tests {
     #[test]
     fn an_attachment_naming_no_construct_is_not_sound() {
         let paragraph = paragraph("日本語", 20_000);
-        assert!(paragraph.constructs().is_empty());
+        assert_eq!(paragraph.constructs(), []);
         let mut only = line(0..9, BlockOffset::zero());
         only.attachments = vec![attachment(7, 0..3), attachment(8, 0..3)];
         let report = inspect(&layout(vec![only], Vec::new()), &paragraph);

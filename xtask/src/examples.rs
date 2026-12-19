@@ -4,12 +4,12 @@
 
 //! Every documentation example compiles, and the runnable ones run.
 //!
-//! The crate READMEs are already compiled by rustdoc through `#![doc = include_str!]`, but the root `README.md` and `docs/guide.ja.md` are rendered by GitHub and crates.io without any compiler ever reading them — the classic way documentation rots.
-//! This gate extracts every Rust fence from those two files, synthesizes a scratch crate under `target/doc-examples/` with a path dependency on the facade, compiles each fence as its own binary, and executes the ones not marked `no_run` against the packaged fixture font, so the documented programs demonstrably work.
+//! Rustdoc compiles the crate READMEs.
+//! The example checks compile Rust code from the root README, both guides, and the design documents.
+//! Runnable examples receive a fixture font.
 //!
-//! Fences may be named by an HTML comment on a preceding line:
-//! `<!-- jlreq-example: NAME -->`.
-//! The same name appearing in more than one checked file — the crate README included — requires the fence bodies to be byte-identical, which is what keeps the root README's claim of showing "the same example" as the compiled doctest mechanically true.
+//! The `<!-- jlreq-example: NAME -->` marker gives a code block a shared name.
+//! Every copy of a named example must match byte for byte.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -31,6 +31,7 @@ pub(crate) const GATE: Gate = Gate {
 /// Files whose fences are compiled, and run unless marked `no_run`.
 const SOURCES: &[&str] = &[
     "README.md",
+    "docs/guide.md",
     "docs/guide.ja.md",
     "docs/design/tracing.md",
     "docs/design/geometry.md",
@@ -38,12 +39,10 @@ const SOURCES: &[&str] = &[
     "docs/design/api-spine.md",
 ];
 
-/// The files that must additionally keep at least one example this gate *executes*.
-///
-/// A gate that can pass by having nothing to check is not a gate, and for the pages a reader arrives at — the two READMEs, the guide, and the three design documents that state a contract a caller can hold — "it compiles" is not the claim being made.
-/// It is for `api-spine.md`, whose one example needs real font bytes to do anything at all, so that file is compiled and not run.
+/// Each reader guide and executable design document must include a runnable example.
 const RUNNABLE_SOURCES: &[&str] = &[
     "README.md",
+    "docs/guide.md",
     "docs/guide.ja.md",
     "docs/design/tracing.md",
     "docs/design/geometry.md",
@@ -54,6 +53,7 @@ const RUNNABLE_SOURCES: &[&str] = &[
 /// The crate README is compiled by rustdoc already, so it is only cross-checked here.
 const SYNC_SOURCES: &[&str] = &[
     "README.md",
+    "docs/guide.md",
     "crates/jlreq/README.md",
     "crates/jlreq-core/README.md",
     "docs/guide.ja.md",
@@ -318,7 +318,7 @@ fn write_example_sources(scratch: &Path, checked: &[&Fence]) -> io::Result<()> {
          [dependencies]\n\
          jlreq = { path = \"../../crates/jlreq\" }\n\
          jlreq-core = { path = \"../../crates/jlreq-core\" }\n\
-         font-test-data = \"=0.9.1\"\n",
+         font-test-data = \"=0.10.1\"\n",
     )?;
     write::file(
         &sources.join("doc_example_fixture_font.rs"),
@@ -418,9 +418,12 @@ fn binary_name(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+    use std::fs;
+
     use super::{
-        Fence, Mode, binary_name, check_shared_identity, extract_fences, fence_mode, run,
-        shown_line,
+        Fence, Mode, SOURCES, SYNC_SOURCES, binary_name, check_shared_identity, extract_fences,
+        fence_mode, run, shared_names, shown_line, workspace_root,
     };
 
     fn extract(text: &str) -> (Vec<Fence>, Vec<String>) {
@@ -557,6 +560,59 @@ fn main() {}
     fn binary_names_are_sanitized_and_prefixed() {
         assert_eq!(binary_name("quickstart"), "doc_example_quickstart");
         assert_eq!(binary_name("guide.ja-1"), "doc_example_guide_ja_1");
+    }
+
+    #[test]
+    fn documentation_inventory_preserves_examples_and_shared_partners() {
+        let root = workspace_root().expect("the workspace root exists");
+        let mut fences = Vec::new();
+        let mut violations = Vec::new();
+        for file in SYNC_SOURCES {
+            let text = fs::read_to_string(root.join(file)).expect("the example source is readable");
+            extract_fences(file, &text, &mut fences, &mut violations);
+        }
+        check_shared_identity(&fences, &mut violations);
+        assert_eq!(violations, Vec::<String>::new());
+
+        let checked: Vec<&Fence> = fences
+            .iter()
+            .filter(|fence| SOURCES.contains(&fence.file) && fence.mode != Mode::Skip)
+            .collect();
+        assert_eq!(checked.len(), 22);
+        assert_eq!(
+            checked
+                .iter()
+                .filter(|fence| fence.mode == Mode::Run)
+                .count(),
+            11
+        );
+        assert_eq!(
+            checked
+                .iter()
+                .filter(|fence| fence.file == "README.md" && fence.mode == Mode::Run)
+                .count(),
+            1
+        );
+
+        let partners: BTreeMap<&str, Vec<&str>> = shared_names(&fences)
+            .into_iter()
+            .map(|(name, group)| {
+                let mut files: Vec<&str> = group.iter().map(|fence| fence.file).collect();
+                files.sort_unstable();
+                (name, files)
+            })
+            .collect();
+        assert_eq!(
+            partners,
+            BTreeMap::from([
+                ("baseline", vec!["docs/guide.ja.md", "docs/guide.md"]),
+                ("document", vec!["crates/jlreq/README.md", "docs/guide.md"]),
+                (
+                    "quickstart",
+                    vec!["crates/jlreq/README.md", "docs/guide.md"]
+                ),
+            ])
+        );
     }
 
     #[test]

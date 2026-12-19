@@ -1885,7 +1885,7 @@ fn ruby_span_visitation_switches_between_runs_groups_and_phonetic_layout() {
     visit_ruby_spans(&grouped_paragraph, &phonetic, |_, base, annotation| {
         spans.push((base, annotation));
     });
-    assert!(spans.is_empty());
+    assert_eq!(spans, []);
     visit_ruby_spans(&paragraph, &phonetic, |_, base, annotation| {
         spans.push((base, annotation));
     });

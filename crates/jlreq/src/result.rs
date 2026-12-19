@@ -2623,8 +2623,8 @@ mod tests {
             layout.selection_rects(2..5)[0].as_26_6(),
             (128_i32, 128_i32, 256_i32, 192_i32)
         );
-        assert!(layout.selection_rects(0..2).is_empty());
-        assert!(layout.selection_rects(5..6).is_empty());
+        assert_eq!(layout.selection_rects(0..2), Vec::<Rect>::new());
+        assert_eq!(layout.selection_rects(5..6), Vec::<Rect>::new());
 
         let mut rtl = layout;
         rtl.lines[0].glyphs[0].bidi_level = 1;
@@ -3244,7 +3244,7 @@ mod tests {
             128_i32,
             "a selection flush with the line end keeps the glyph edge"
         );
-        assert!(layout.selection_rects_filled(3..3).is_empty());
+        assert_eq!(layout.selection_rects_filled(3..3), Vec::<Rect>::new());
     }
     #[test]
     fn indexed_result_queries_match_full_linear_scans_across_lines() {

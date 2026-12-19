@@ -1,39 +1,41 @@
 # Repository settings required for release
 
-These controls live in GitHub and cannot be made reproducible by a workflow in this tree.
-A repository administrator must verify them against the candidate and record the reviewer and verification date in the release handoff.
+GitHub stores these controls outside the workflow source.
+A repository administrator must verify the controls for the candidate and record the reviewer and verification date in the release handoff.
 No crate credential belongs in these settings during preparation.
 
 ## Actions and branch protection
 
-- Require every third-party GitHub Action to be pinned to a full 40-character commit SHA.
-  The checked-in workflows already satisfy this; keep the platform setting enabled so a later workflow cannot weaken it.
-- Require the branch to be current before merge and prevent required checks from being bypassed by ordinary maintainers.
-- Confirm Mend-hosted Renovate has no open update pull request and code/dependency scanning has no high or critical alert before approving a release candidate.
+Pin every third-party GitHub Action to a full 40-character commit SHA.
+Keep the platform setting enabled to enforce immutable action references.
 
-Protect `main` with the `required` status.
-It requires `ci-required` to confirm a successful Linux run of `just ci`.
+Protect `main` with the `required` status from GitHub Actions.
+The `ci-required` job requires Linux to pass `just ci` with Rust and Haskell.
+Require the branch to be current before merge, signed commits, linear history, pull requests, and resolved conversations.
+Keep required checks protected from bypass.
 
-Before publication, verify CodeQL, dependency review, `just reuse`, API compatibility, and the manual **Release check** for the candidate commit.
-Run all four shards for each of the three Rust products in the manual **Mutants** workflow.
+Run CodeQL and the Release check workflow manually before approving a release candidate.
+The Release check workflow also runs the Windows and macOS tests and checks the independent OCaml and Racket engines.
+Release acceptance includes dependency policy, license checks through `just reuse`, API compatibility, coverage, package verification, all nine fuzz targets, and full mutation testing for all three products.
+The manual Mutants workflow retains the three-product, four-shard campaign.
+Don't require manual campaigns as ordinary pull-request status checks.
+Confirm Mend-hosted Renovate has no open update pull requests and code and dependency scanning have no high or critical alerts before approving a release candidate.
 
 ## `release` environment
 
-- Restrict deployment branches to `main` only.
-- Configure at least one required reviewer who is not the workflow initiator.
-- Disable administrator/self-review bypass where the repository policy permits it.
-- Do not store `CRATES_IO_TOKEN` during preparation.
-- For the first publication only, add a narrowly scoped crates.io token immediately before approval, then remove and revoke it after Trusted Publishing is verified.
+Restrict deployment branches to `main` only.
+Configure at least one required reviewer who isn't the workflow initiator.
+Turn off administrator and self-review bypass where the repository policy permits it.
+Don't store `CRATES_IO_TOKEN` during preparation.
+For the first publication only, add a narrowly scoped crates.io token immediately before approval.
+Remove and revoke the token after verifying Trusted Publishing.
 
-The manual [Release workflow](workflows/release.yml) names this environment and requires an exact candidate SHA, successful Release Check run ID, version, authentication mode, and confirmation phrase.
-Merging workflow files cannot trigger publication.
+The manual [Release workflow](workflows/release.yml) names this environment and requires an exact candidate SHA, successful Release check run ID, version, authentication mode, and confirmation phrase.
+Merging workflow files can't trigger publication.
+Verify the environment settings before publication.
+The workflow source doesn't establish their current provider state.
 
 ## Handoff record
 
-Before the first irreversible action, record outside the repository:
-
-- repository administrator who verified these controls;
-- required reviewer identity;
-- verification timestamp;
-- candidate commit SHA and successful Release Check run ID; and
-- the result of checking crates.io names, existing tags/releases, open dependency PRs, and high/critical alerts.
+Before the first irreversible action, record the verifying repository administrator, required reviewer identity, verification timestamp, candidate commit SHA, and successful Release check run ID outside the repository.
+Also record the results of checking crates.io names, existing tags and releases, open dependency pull requests, and high or critical alerts.
