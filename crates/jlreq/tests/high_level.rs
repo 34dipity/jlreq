@@ -1456,6 +1456,7 @@ fn script_positions_place_annotations_on_opposite_block_sides() -> Result<(), Bo
     Ok(())
 }
 
+/// A discretionary split preserves the kerning of PZ during shaping.
 #[test]
 fn furiwake_splits_follow_each_construct_and_paragraph() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
@@ -1476,7 +1477,6 @@ fn furiwake_splits_follow_each_construct_and_paragraph() -> Result<(), Box<dyn E
             let auto = builder.clone().build()?;
             builder.mandatory_break(4)?;
             let mixed = builder.clone().build()?;
-            // A discretionary split preserves the kerning of PZ during shaping.
             builder.discretionary_break(7)?;
             let manual = builder.build()?;
             for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {

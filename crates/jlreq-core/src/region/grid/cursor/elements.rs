@@ -263,6 +263,7 @@ impl Column {
         Some(())
     }
 
+    /// Only the initial column can lack room for a fragment that fits an empty column.
     fn table(&mut self, index: usize, table: DividableTable<'_>) -> Option<()> {
         if !table.valid(self.cursor.grid.line_extent) {
             return None;
@@ -271,7 +272,6 @@ impl Column {
             self.advance()?;
         }
         let mut start = 0;
-        // Only the initial column can lack room for a fragment that fits an empty column.
         for _ in 0..=table.row_count() {
             let Some((part, after)) = table.fragment(self.cursor, start, self.edge()?) else {
                 self.advance()?;

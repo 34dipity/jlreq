@@ -230,6 +230,7 @@ impl PagePlan {
         PageSlot { used, ..at }
     }
 
+    /// Each retry passes the end of a distinct reservation.
     pub(crate) fn line_space(
         &self,
         mut at: PageSlot,
@@ -248,7 +249,6 @@ impl PagePlan {
         let released = self.release(at, range, open)?;
         let mut active = open.to_vec();
         active.extend_from_slice(&released);
-        // Each retry passes the end of a distinct reservation.
         'place: for _ in 0..=active.len() {
             let (after, measure) = self.fit(at, depth)?;
             let mut edges = InlineExtent::zero()..self.grid.line_extent();

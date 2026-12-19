@@ -92,7 +92,8 @@ where
     shrink_within(bundle, DEFAULT_ATTEMPTS, interesting)
 }
 
-/// The same, with a stated budget of predicate calls.
+/// Reduce the bundle within a budget of predicate calls.
+/// Each improvement costs at least one call, and one last pass can establish a fixed point.
 pub fn shrink_within<F>(bundle: &Bundle, attempts: usize, mut interesting: F) -> Shrunk
 where
     F: FnMut(&Bundle) -> bool,
@@ -102,7 +103,6 @@ where
     let mut exhausted = false;
 
     let mut calls = 1..=attempts;
-    // Each improvement spends at least one call, and one last pass can establish a fixed point.
     'passes: for round in (1..=attempts).chain(attempts.checked_add(1)) {
         rounds = round;
         for candidate in candidates(&best) {
