@@ -9,7 +9,7 @@ This engine implements the language-independent NDJSON protocol using a pure Has
 Its implementation is derived from `spec/`, the public protocol, and the published readings under `docs/decisions/`.
 It does not import, execute, or translate another engine's algorithms.
 
-GHC 9.14.1 and Cabal 3.16.1.0 are the pinned toolchain.
+GHC 9.14.2 and Cabal 3.18.2.0 are the pinned toolchain.
 Every dependency ships with that compiler, so the repository's direct GHC commands need no package download.
 Run `just haskell-build`, `just haskell-test`, and `just haskell-gate` from the repository root.
 The executable is `target/haskell/jlreq-engine-haskell` and takes no arguments.

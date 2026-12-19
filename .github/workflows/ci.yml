@@ -31,12 +31,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install 1.98.1 --profile minimal --component clippy,rustfmt
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: >-
             just@1.50.0,nextest@0.9.140,cargo-deny@0.20.2,cargo-shear@1.13.3,
-            taplo-cli@0.10.0,typos@1.49.0,shellcheck@0.11.0,zizmor@1.28.0
+            taplo-cli@0.10.0,typos@1.53.0,shellcheck@0.11.0,zizmor@1.28.0
       - name: install checksum-verified actionlint
         env:
           ACTIONLINT_VERSION: 1.7.12
@@ -53,13 +53,13 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -version
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: 0.13.6
-      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d # v2.12.1
+      - uses: haskell-actions/setup@32491538473d282b03c60123adbd44def9677079 # v2.13.0
         with:
-          ghc-version: "9.14.1"
-          cabal-version: "3.16.1.0"
+          ghc-version: "9.14.2"
+          cabal-version: "3.18.2.0"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: just ci
 

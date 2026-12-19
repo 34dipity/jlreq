@@ -30,4 +30,4 @@ executable haskell-classifier-frontend
   import: strict
   hs-source-dirs: proof
   main-is: Main.hs
-  build-depends: ghc ==9.14.1
+  build-depends: ghc ==9.14.2

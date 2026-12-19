@@ -10,6 +10,6 @@
 # Full verification builds the no_std core for thumbv7em-none-eabi.
 
 [toolchain]
-channel = "1.98.1"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 profile = "minimal"

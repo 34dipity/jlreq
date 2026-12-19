@@ -1281,8 +1281,8 @@ fn source_rejections(root: &Path, mode: &ProofMode) -> io::Result<()> {
 }
 
 fn prepare(root: &Path) -> io::Result<()> {
-    if checked(root, "ghc", &["--numeric-version"])?.trim() != "9.14.1" {
-        return Err(invalid("expected GHC 9.14.1"));
+    if checked(root, "ghc", &["--numeric-version"])?.trim() != "9.14.2" {
+        return Err(invalid("expected GHC 9.14.2"));
     }
     checked(
         root,

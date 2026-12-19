@@ -12,9 +12,9 @@
 ghc = "asdf:mise-plugins/mise-ghcup"
 
 [tools]
-rust = "1.98.1"
-ghc = "ref:9.14.1"
-cabal = "3.16.1.0"
+rust = "1.100.1"
+ghc = "ref:9.14.2"
+cabal = "3.18.2.0"
 racket = "9.3"
 opam = "2.6.1"
 
@@ -24,9 +24,9 @@ just = "1.50.0"
 
 # The core is `no_std + alloc` and integer-only, so it *runs* in a WebAssembly sandbox with nothing else present.
 # `just wasm` proved it compiled; wasmtime is what lets `just wasm-run` execute its whole test suite there, which is the difference between "the target accepts this crate" and "this crate behaves the same with no operating system under it".
-wasmtime = "48.0.2"
+wasmtime = "48.0.11"
 
-typos = "1.49.0"
+typos = "1.53.0"
 taplo = "0.10.0"
 actionlint = "1.7.12"
 zizmor = "1.28.0"
