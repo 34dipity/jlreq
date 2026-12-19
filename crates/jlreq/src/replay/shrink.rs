@@ -103,7 +103,7 @@ where
 
     let mut calls = 1..=attempts;
     // Each improvement spends at least one call, and one last pass can establish a fixed point.
-    'passes: for round in 1..=attempts.saturating_add(1) {
+    'passes: for round in (1..=attempts).chain(attempts.checked_add(1)) {
         rounds = round;
         for candidate in candidates(&best) {
             let Some(attempt) = calls.next() else {

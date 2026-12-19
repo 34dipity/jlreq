@@ -763,7 +763,7 @@ fn a_budget_stops_at_the_first_untried_reduction() -> Result<(), Box<dyn Error>>
         (Some("b"), ["", "b", ""].as_slice()),
         (Some("日"), ["", "b", "日", ""].as_slice()),
     ];
-    for budget in 0..=5 {
+    for budget in (0..=5).chain([usize::MAX - 1, usize::MAX]) {
         for (accepted, sequence) in sequences {
             let mut offered = Vec::new();
             let small = replay::shrink_within(&original, budget, |candidate| {
