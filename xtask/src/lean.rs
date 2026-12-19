@@ -9390,7 +9390,7 @@ mod tests {
     }
 
     #[test]
-    fn heading_reservations_control_each_table_continuation() {
+    fn table_continuation_retries_are_bounded_by_edges_and_rows() {
         grid_rejects(&[
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
@@ -9408,6 +9408,12 @@ mod tests {
                 "",
             ),
             (TABLE, "for _ in table.rows {", "loop {"),
+        ]);
+    }
+
+    #[test]
+    fn heading_reservations_control_each_table_continuation() {
+        grid_rejects(&[
             (
                 "proofs/lean/Jlreq/PageGrid.lean",
                 "start ≤ column ∧ column < stop",
