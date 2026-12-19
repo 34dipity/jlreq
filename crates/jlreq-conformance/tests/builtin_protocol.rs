@@ -884,18 +884,25 @@ fn document_peers(paths: &std::ffi::OsStr) -> io::Result<[PathBuf; 3]> {
     Ok(peers)
 }
 
+fn expect_duplicate_engine(candidates: [&Path; 3]) -> io::Result<()> {
+    let paths = std::env::join_paths(candidates).map_err(io::Error::other)?;
+    let Err(error) = document_peers(&paths) else {
+        return Err(io::Error::other(format!("accepted {paths:?}")));
+    };
+    if error.kind() != io::ErrorKind::InvalidInput
+        || !error.to_string().starts_with("duplicate document engine ")
+    {
+        return Err(error);
+    }
+    Ok(())
+}
+
 #[test]
 fn a_copied_engine_cannot_supply_another_document_pair() -> io::Result<()> {
     let runner = Path::new(env!("CARGO_BIN_EXE_jlreq-conformance"));
     let test = std::env::current_exe()?;
     with_suite("copied-engine", &fs::read(runner)?, |copy| {
-        let paths = std::env::join_paths([runner, &test, copy]).map_err(io::Error::other)?;
-        if !document_peers(&paths).is_err_and(|error| error.kind() == io::ErrorKind::InvalidInput) {
-            return Err(io::Error::other(
-                "the copied engine supplied two document pairs",
-            ));
-        }
-        Ok(())
+        expect_duplicate_engine([runner, &test, copy])
     })
 }
 
@@ -914,8 +921,16 @@ fn engine_alias(engine: &Path) -> io::Result<PathBuf> {
 fn a_document_engine_alias_resolves_outside_cargo() -> io::Result<()> {
     with_suite("engine-alias", b"engine", |engine| {
         let alias = engine_alias(engine)?;
-        assert_ne!(alias, engine);
-        assert_eq!(fs::canonicalize(&alias)?, fs::canonicalize(engine)?);
+        if alias == engine {
+            return Err(io::Error::other(format!("alias repeats {engine:?}")));
+        }
+        let expected = fs::canonicalize(engine)?;
+        let actual = fs::canonicalize(&alias)?;
+        if actual != expected {
+            return Err(io::Error::other(format!(
+                "{alias:?} resolved to {actual:?}, expected {expected:?}"
+            )));
+        }
         Ok(())
     })
 }
@@ -932,10 +947,7 @@ fn a_repeated_engine_cannot_supply_six_pairs() -> io::Result<()> {
         [runner, &test, &alias],
         [&test, runner, &test],
     ] {
-        let paths = std::env::join_paths(candidates).map_err(io::Error::other)?;
-        if !document_peers(&paths).is_err_and(|error| error.kind() == io::ErrorKind::InvalidInput) {
-            return Err(io::Error::other(format!("accepted {paths:?}")));
-        }
+        expect_duplicate_engine(candidates)?;
     }
     Ok(())
 }
