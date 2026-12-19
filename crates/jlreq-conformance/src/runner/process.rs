@@ -550,7 +550,8 @@ mod tests {
             .build()
             .expect("runtime");
         let message = "日\n".as_bytes();
-        for capacity in 0..=message.len().saturating_add(1) {
+        let spare = message.len().checked_add(1).expect("one spare byte");
+        for capacity in 0..=spare {
             let (prefix, rest) = message.split_at(capacity.min(message.len()));
             let mut buffer = vec![0; capacity];
             let mut pipe = OutputPipe {
