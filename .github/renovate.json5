@@ -7,6 +7,21 @@
   "extends": ["github>P4suta/renovate-config"],
   "packageRules": [
     {
+      "matchManagers": ["mise"],
+      "matchDepNames": ["ghc"],
+      "overrideDatasource": "github-tags",
+      "overridePackageName": "ghc/ghc",
+      "extractVersion": "^ghc-(?<version>\\d+\\.\\d+\\.\\d+)-release$",
+      "versioning": "regex:^(?:ref:)?(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "matchManagers": ["mise"],
+      "matchDepNames": ["cabal"],
+      "overridePackageName": "haskell/cabal",
+      "extractVersion": "^cabal-install-v(?<version>\\d+\\.\\d+\\.\\d+\\.\\d+)$",
+      "versioning": "loose"
+    },
+    {
       "matchDatasources": ["crate"],
       "matchPackageNames": ["harfrust", "icu_segmenter", "fontique"],
       "groupName": null,
