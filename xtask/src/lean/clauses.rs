@@ -339,7 +339,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "futureStart" => "window",
         "keepColumn" => "remember",
         "reservedRow" => "start",
-        "columnRun" => "next_edge",
+        "columnRun" => "edge_distance",
         "firstOpening" => "next_fit",
         "headingLimit" | "headingColumn" => "ordinary_heading",
         "headingFoot" | "pictureFloor" => "over",

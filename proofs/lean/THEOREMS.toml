@@ -2488,7 +2488,7 @@ type = "∀ (column boundary here : Nat) (walls : List.{0} (Prod.{0, 0} Nat (Pro
 model = "Jlreq.PageGrid.columnRun"
 spec = "4.1.11"
 witness = "Jlreq.PageGrid.column_run_witness"
-rust = "next_edge"
+rust = "edge_distance"
 vectors = "none"
 exported = true
 
