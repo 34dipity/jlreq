@@ -466,26 +466,38 @@ impl PageGrid {
 #[cfg(test)]
 mod tests {
     use super::{Column, FootnoteLine, Illustration, PageGrid, WritingMode, block_extent};
-    use crate::{InlineExtent, Size};
+    use crate::axis::InlineExtent;
+    use crate::model::Size;
 
     #[test]
     fn only_content_or_a_deferred_figure_can_advance_a_column() {
         let grid = PageGrid::new(8, 4, 4, 1).expect("grid");
-        let width = InlineExtent::from_units(6);
+        let extent = InlineExtent::from_units(6);
         let depth = block_extent(6);
-        let mut column = Column::new(grid, WritingMode::HorizontalTb);
-        assert_eq!(column.advance(), None);
-        assert_eq!(column.cursor.ordinal, 0);
-        column.line(0, depth).expect("body");
-        column.advance().expect("body alone");
-        let note = FootnoteLine::new(0, width, depth).expect("note");
-        column.note(1, note).expect("room for the separator");
-        column.advance().expect("note alone");
-        assert_eq!(column.advance(), None);
-        column.deferred = Some((2, Illustration::new(Size::new(width, depth).expect("size"))));
-        column.advance().expect("deferred figure");
-        assert_eq!(column.cursor.ordinal, 3);
-        assert!(column.deferred.is_none());
-        assert_eq!(column.rows.len(), 3);
+        let [horizontal, vertical] = WritingMode::ALL;
+        for (mode, accepts_note) in [(horizontal, true), (vertical, false)] {
+            let mut column = Column::new(grid, mode);
+            assert_eq!(column.advance(), None);
+            assert_eq!(column.cursor.ordinal, 0);
+            column.line(0, depth).expect("body");
+            column.advance().expect("body alone");
+            let note = FootnoteLine::new(0, extent, depth).expect("note");
+            if accepts_note {
+                column.note(1, note).expect("room for the separator");
+                column.advance().expect("note alone");
+            } else {
+                assert_eq!(column.note(1, note), None);
+            }
+            assert_eq!(column.advance(), None);
+            column.deferred = Some((
+                2,
+                Illustration::new(Size::new(extent, depth).expect("size")),
+            ));
+            column.advance().expect("deferred figure");
+            let expected = 2 + usize::from(accepts_note);
+            assert_eq!(column.cursor.ordinal, expected);
+            assert!(column.deferred.is_none());
+            assert_eq!(column.rows.len(), expected);
+        }
     }
 }

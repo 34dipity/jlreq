@@ -26,6 +26,7 @@ enum FixtureError {
     Composition(jlreq_core::ComposeError),
     Style(jlreq_core::StyleError),
     Missing(&'static str),
+    Mismatch(String),
 }
 
 impl From<jlreq_core::InputError> for FixtureError {
@@ -53,6 +54,7 @@ impl core::fmt::Display for FixtureError {
             Self::Composition(error) => error.fmt(output),
             Self::Style(error) => error.fmt(output),
             Self::Missing(context) => output.write_str(context),
+            Self::Mismatch(context) => output.write_str(context),
         }
     }
 }
@@ -5588,7 +5590,8 @@ fn check_sidenote_capacity(
     input: (&Paragraph, &Style),
     depth: i32,
     (first, later): (usize, usize),
-) -> Result<(), String> {
+) -> Result<(), FixtureError> {
+    use FixtureError::Mismatch;
     use jlreq_core::{BlockExtent, FootnotePlacement, InlineExtent, PagePlan};
     let row = (
         InlineExtent::from_units(4_000),
@@ -5601,12 +5604,12 @@ fn check_sidenote_capacity(
         );
         let plan = PagePlan::new(grid)
             .with_sidenote(0, 0, &vec![row; count])
-            .map_err(|error| format!("{case}, invalid note {error:?}"))?;
+            .map_err(|error| Mismatch(format!("{case}, invalid note {error:?}")))?;
         let pages = Composer::new()
             .compose_page_sequence(&[input], &plan)
-            .map_err(|error| format!("{case}, placement failed {error:?}"))?;
+            .map_err(|error| Mismatch(format!("{case}, placement failed {error:?}")))?;
         let [body] = pages.as_slice() else {
-            return Err(format!("{case}, expected a single paragraph"));
+            return Err(Mismatch(format!("{case}, expected a single paragraph")));
         };
         let mut expected = (1..=15_usize).step_by(2).flat_map(|page| {
             let capacity = if page == 1 { first } else { later };
@@ -5614,22 +5617,22 @@ fn check_sidenote_capacity(
         });
         let actual = body.sidenotes();
         if actual.len() != count {
-            return Err(format!(
+            return Err(Mismatch(format!(
                 "{case}, expected {count} rows, got {}",
                 actual.len()
-            ));
+            )));
         }
         for (index, (id, part)) in actual.iter().enumerate() {
             let (page, separator) = expected
                 .next()
-                .ok_or_else(|| format!("{case}, no slot for row {index}"))?;
+                .ok_or_else(|| Mismatch(format!("{case}, no slot for row {index}")))?;
             let FootnotePlacement::Note {
                 index: number,
                 position,
                 rule,
             } = part
             else {
-                return Err(format!("{case}, expected note row {index}"));
+                return Err(Mismatch(format!("{case}, expected note row {index}")));
             };
             let observed = (
                 (*id, *number),
@@ -5640,15 +5643,19 @@ fn check_sidenote_capacity(
             );
             let required = ((0, index), page, 0, row.1, separator);
             if observed != required {
-                return Err(format!("{case}, expected {required:?}, got {observed:?}"));
+                return Err(Mismatch(format!(
+                    "{case}, expected {required:?}, got {observed:?}"
+                )));
             }
         }
         if !counts.insert(actual.len()) {
-            return Err(format!("repeated {case}"));
+            return Err(Mismatch(format!("repeated {case}")));
         }
     }
     if counts != (1..=7).collect() {
-        return Err(format!("depth={depth}, expected 1..=7, got {counts:?}"));
+        return Err(Mismatch(format!(
+            "depth={depth}, expected 1..=7, got {counts:?}"
+        )));
     }
     Ok(())
 }

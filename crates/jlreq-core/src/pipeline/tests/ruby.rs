@@ -363,7 +363,9 @@ fn ruby_tabs_ignore_unresolved_shaped_tab_advances() -> Result<(), NestedFixture
 /// Measurement and placement each charge one repair.
 #[test]
 fn ruby_tabs_charge_each_part_of_the_measurement() -> Result<(), NestedFixtureError> {
-    use crate::{CompositionResource, InlineExtent, TabAlignment};
+    use crate::axis::InlineExtent;
+    use crate::limits::CompositionResource;
+    use crate::paragraph::TabAlignment;
 
     for mode in crate::WritingMode::ALL {
         let tab = ("\t", 0..1, None, InlineExtent::from_units(5_000));

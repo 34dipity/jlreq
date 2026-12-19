@@ -219,7 +219,7 @@ mod tests {
     fn a_table_continuation_leaves_only_an_occupied_column() {
         let plan = PagePlan::new(PageGrid::new(8, 4, 4, 1).expect("grid"));
         let spans = SpanColumns::default();
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             for used in [0_i32, 1_i32] {
                 for remaining in [None, Some(BlockExtent::from_units(8))] {
                     let at = PageSlot { ordinal: 0, used };
