@@ -1296,6 +1296,7 @@ fn prepare(root: &Path) -> io::Result<()> {
             "-",
             "-package",
             "ghc",
+            "-XHaskell2010",
             "-Wall",
             "-Werror",
             "-Wincomplete-uni-patterns",
