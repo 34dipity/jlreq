@@ -11,7 +11,7 @@ import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.ByteString.Char8 as SourceBytes
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as Encoding
-import GHC
+import GHC hiding (entry)
 import GHC.Builtin.Names (eqName, minusName, fromIntegerName)
 import GHC.Builtin.Types (falseDataCon, trueDataCon, unitDataCon, integerTy, intTy, integerTyConName, boolTy, mkListTy, consDataCon, nilDataCon, tupleDataCon)
 import GHC.Core.Type (mkVisFunTysMany, mkTyConTy, mkTyConApp)
@@ -6903,6 +6903,7 @@ checkReflection parsed = do
     paths = ["spec/derived/" ++ name ++ ".tsv" | name <- ["appendix-a", "folding", "ideographs", "scripts", "questions"]]
       ++ ["spec/captured/table" ++ show index ++ ".en.tsv" | index <- [1 :: Int .. 6]]
     allowed = ["$(embed " ++ show path ++ ")" | path <- paths]
+    check :: HsExpr GhcPs -> IO ()
     check expression = case expression of
       HsUntypedSplice {} -> unless (normalized expression `elem` allowed) (fail ("unsupported splice: " ++ normalized expression))
       HsTypedSplice {} -> fail "typed splices are outside the fragment"
@@ -8018,6 +8019,7 @@ consumedExpressions group wanted = case [matches | (name,matches) <- functions g
   [matches] -> Right (walk [] (visibleExpressions matches) (renamedBindings matches))
   _ -> Left "consumed caller binding differs"
   where
+    walk :: [Name] -> [HsExpr GhcRn] -> [HsBind GhcRn] -> [HsExpr GhcRn]
     walk _ [] _ = []
     walk seen (value:rest) bindings = value : case value of
       HsVar _ reference | let identity = unWithUserRdr (unLoc reference), identity `notElem` seen ->
