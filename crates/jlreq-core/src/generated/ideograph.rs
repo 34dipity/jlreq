@@ -4,8 +4,8 @@
 
 //! The ideographs in cl-19 that the table in Appendix A.19 omits.
 //!
-//! Source: `spec/derived/ideographs.tsv` (`ec5be42048104442e4709a8052a26546a5751d08474a74c1a0a266d4c98ffca3`).
-//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`d274cf7d15a9d4c5ea05f575d9d034031d8223097afca1a5b718266f0f1f726f`).
+//! Source: `spec/derived/ideographs.tsv` (`91dbe600d5c014c531a02647f36f04b607229af0aa417839c3ed6b4705eebf9f`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`80eba5f5e5af9cd29a859998a3a996c7a5848d68d4a9ebc4cf89727eaa6273f6`).
 //! JLReq 2020-08-11; 16 entries.
 
 /// One range of code points the Unicode Character Database gives `Unified_Ideograph=Yes`.

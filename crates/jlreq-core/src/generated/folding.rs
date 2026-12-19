@@ -4,8 +4,8 @@
 
 //! The Wide and Narrow decompositions: the only folding §A's preamble permits.
 //!
-//! Source: `spec/derived/folding.tsv` (`9c9dd92c1366f0e2b9ba2d6a52977986a526fb85971f0644af55cfe77ec899ac`).
-//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`d274cf7d15a9d4c5ea05f575d9d034031d8223097afca1a5b718266f0f1f726f`).
+//! Source: `spec/derived/folding.tsv` (`3527f23c31950f80df0cef550b336d5a6d18db84ddd224bc82f57be5d50915ad`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`80eba5f5e5af9cd29a859998a3a996c7a5848d68d4a9ebc4cf89727eaa6273f6`).
 //! JLReq 2020-08-11; 226 entries.
 
 use super::appendix_a::{FRAME_FULL_EM, FRAME_HALF_EM};
@@ -36,11 +36,9 @@ impl Fold {
 
 /// Every fold, sorted by source.
 ///
-/// Only the Wide and Narrow decomposition mappings: full compatibility folding
-/// would fold `U+2160` Ⅰ, a genuine cl-19 member, onto `I`. A source that
-/// Appendix A itself enumerates is keyed in its own right — `U+3000` is cl-14 and
-/// folds onto `U+0020`, which is cl-26 — so a lookup tries the literal key before
-/// it tries the folded one.
+/// The table contains only Wide and Narrow decomposition mappings.
+/// Full compatibility folding would map the cl-19 character `U+2160` to `I`.
+/// Lookup tries the literal key first because `U+3000` in cl-14 folds to `U+0020` in cl-26.
 ///
 /// JLReq: §A preamble
 pub(crate) const FOLDS: &[Fold] = &[

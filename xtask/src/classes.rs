@@ -1832,11 +1832,9 @@ fn folding_emission(rows: &[(u32, u32, &str)]) -> Emission {
          \n\
          /// Every fold, sorted by source.\n\
          ///\n\
-         /// Only the Wide and Narrow decomposition mappings: full compatibility folding\n\
-         /// would fold `U+2160` Ⅰ, a genuine cl-19 member, onto `I`. A source that\n\
-         /// Appendix A itself enumerates is keyed in its own right — `U+3000` is cl-14 and\n\
-         /// folds onto `U+0020`, which is cl-26 — so a lookup tries the literal key before\n\
-         /// it tries the folded one.\n\
+         /// The table contains only Wide and Narrow decomposition mappings.\n\
+         /// Full compatibility folding would map the cl-19 character `U+2160` to `I`.\n\
+         /// Lookup tries the literal key first because `U+3000` in cl-14 folds to `U+0020` in cl-26.\n\
          ///\n\
          /// JLReq: §A preamble\n\
          pub(crate) const FOLDS: &[Fold] = &[\n",
@@ -1925,9 +1923,8 @@ fn emit_script(table: &Table) -> Result<Emission, SpecificationError> {
          \n\
          /// Every such range, sorted by first code point and disjoint.\n\
          ///\n\
-         /// §C.2 note 3 permits a small kana to be treated as the full-size one at a line\n\
-         /// head, and the fallback needs to know a kana when it sees one beyond the forty\n\
-         /// §A.11 enumerates.\n\
+         /// Under §C.2 note 3, small kana at the start of a line can follow the rules for full-size kana.\n\
+         /// The fallback uses script ranges to identify kana beyond the entries in §A.11.\n\
          ///\n\
          /// JLReq: §C.2#3\n\
          pub(crate) const RANGES: &[Range] = &[\n",
@@ -1994,9 +1991,8 @@ fn key_length_item(listings: &[Listing]) -> String {
     format!(
         "/// The longest key Appendix A enumerates, in code points.\n\
          ///\n\
-         /// Measured from the table below rather than assumed.\n\
-         /// `xtask attest` asserts the value this engine is written against, so a revision adding a\n\
-         /// three-code-point member is a build failure rather than a silent truncation.\n\
+         /// The generator measures the longest key and rejects keys longer than two code points.\n\
+         /// `xtask attest` checks the source record for the JLReq snapshot.\n\
          ///\n\
          /// JLReq: §A\n\
          pub(crate) const MAX_KEY_LEN: usize = {longest};\n\n",
@@ -2070,9 +2066,8 @@ fn remark_items() -> String {
          \n\
          /// Every distinct Remarks cell the published Appendix A writes.\n\
          ///\n\
-         /// The Remarks column is where Appendix A states the axis that separates two\n\
-         /// classes naming one key, so a cell nobody read is a qualification lost. The\n\
-         /// generator enumerates them and refuses a cell it has not seen.\n\
+         /// Remarks distinguish classes that share a key by frame, writing direction, or role.\n\
+         /// The generator rejects unknown remarks.\n\
          ///\n\
          /// JLReq: §A Remarks\n\
          pub(crate) const REMARKS: &[Remark] = &[\n",

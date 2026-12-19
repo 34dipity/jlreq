@@ -4,8 +4,8 @@
 
 //! The two kana scripts §C.2 note 3's small-kana fallback reads.
 //!
-//! Source: `spec/derived/scripts.tsv` (`a50bfd96a77e4c90c72077c26df39e1fde1494ad6ea5152a2aa942b918b66b09`).
-//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`d274cf7d15a9d4c5ea05f575d9d034031d8223097afca1a5b718266f0f1f726f`).
+//! Source: `spec/derived/scripts.tsv` (`fd53098887c9b7138407e07e0e2456ac9adf5b38f92d5f8911a6f7643f7dcf07`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`80eba5f5e5af9cd29a859998a3a996c7a5848d68d4a9ebc4cf89727eaa6273f6`).
 //! JLReq 2020-08-11; 22 entries.
 
 /// The `Script=Hiragana` tag.
@@ -44,9 +44,8 @@ impl Range {
 
 /// Every such range, sorted by first code point and disjoint.
 ///
-/// §C.2 note 3 permits a small kana to be treated as the full-size one at a line
-/// head, and the fallback needs to know a kana when it sees one beyond the forty
-/// §A.11 enumerates.
+/// Under §C.2 note 3, small kana at the start of a line can follow the rules for full-size kana.
+/// The fallback uses script ranges to identify kana beyond the entries in §A.11.
 ///
 /// JLReq: §C.2#3
 pub(crate) const RANGES: &[Range] = &[

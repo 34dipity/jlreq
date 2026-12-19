@@ -4,15 +4,14 @@
 
 //! Appendix A: every enumerated key, the classes naming it, and the Remarks cell.
 //!
-//! Source: `spec/derived/appendix-a.tsv` (`9ef67ad3e52f8271de679109c07528172388fca70cbea219b22dec0a84b7a5a5`).
-//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`d274cf7d15a9d4c5ea05f575d9d034031d8223097afca1a5b718266f0f1f726f`).
+//! Source: `spec/derived/appendix-a.tsv` (`2c2ffa26371f349253f4d03332cdd7e50b5f0970ce9ffc99716608e8c4746f4b`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`80eba5f5e5af9cd29a859998a3a996c7a5848d68d4a9ebc4cf89727eaa6273f6`).
 //! JLReq 2020-08-11; 1686 entries.
 
 /// The longest key Appendix A enumerates, in code points.
 ///
-/// Measured from the table below rather than assumed.
-/// `xtask attest` asserts the value this engine is written against, so a revision adding a
-/// three-code-point member is a build failure rather than a silent truncation.
+/// The generator measures the longest key and rejects keys longer than two code points.
+/// `xtask attest` checks the source record for the JLReq snapshot.
 ///
 /// JLReq: §A
 pub(crate) const MAX_KEY_LEN: usize = 2;
@@ -97,9 +96,8 @@ pub(crate) struct Remark {
 
 /// Every distinct Remarks cell the published Appendix A writes.
 ///
-/// The Remarks column is where Appendix A states the axis that separates two
-/// classes naming one key, so a cell nobody read is a qualification lost. The
-/// generator enumerates them and refuses a cell it has not seen.
+/// Remarks distinguish classes that share a key by frame, writing direction, or role.
+/// The generator rejects unknown remarks.
 ///
 /// JLReq: §A Remarks
 pub(crate) const REMARKS: &[Remark] = &[

@@ -10,7 +10,7 @@
 # Source: spec/snapshot/ucd/UnicodeData.txt
 # Source SHA-256: 2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c
 # Reader: xtask/src/classes.rs, xtask/src/derive.rs
-# Reader SHA-256: 2605ba4df4523277b273029def6efe47ae1b765b62eec102f59b6d65864d2730
+# Reader SHA-256: 599b8524d64bc59b8f6cdca2eac501ab427e571453cb52276625f08bb3efdd84
 
 source	target	frame
 3000	0020	full-em
