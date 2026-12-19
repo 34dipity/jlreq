@@ -4,22 +4,30 @@ SPDX-FileCopyrightText: 2026 jlreq contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# Reading: nothing before the line head
+# Prevent reduction before the first visible character
 
-- Applies to: line measurement, adjustment and placement
-- Standing: `Unstated`
-- JLReq: §3.1.5, §3.1.6, §3.8.1–§3.8.4, §B.2 note 13, §D.2 note 4
+## Context
 
-## Contract
+A collapsed leading space contributes no width that the line can give back.
 
-These clusters set no width at a line head:
+## Decision
 
-- a Western word space as defined by [line-edge-word-space](line-edge-word-space.md);
-- the ideographic space carried after a cl-04 cluster whose role is `sentence-terminator`.
+Remove the following boundary from expansion and reduction after a leading Western word space or a carried sentence-final ideographic space.
+Preserve opening bracket indentation after a Western space.
+Clamp pattern ③ at zero.
 
-Their following Table 1 boundary supplies no reduction or expansion site.
-An opening bracket after a collapsed Western word space still receives [§3.1.5's line-head pattern](line-head-opening-bracket.md).
-The sentence-final space has no such exception because §3.1.6 explicitly requires tentsuki.
+## Alternatives
 
-Pattern ③ clamps its first-line indent at zero.
-A line that still cannot fit is overfull; adjustment never moves content before the line origin.
+Giving the reduction pass the original width could push the next item behind the origin.
+
+## Consequences
+
+A line that still exceeds the measure remains overfull.
+[ADR 0032](../adr/0032-a-forced-break-leaves-a-line-that-under-reports-itself.md) records the forced-break example.
+
+## Confirmation
+
+Check the first visible position at narrow measures.
+Revisit the boundary if a rule gives a collapsed leading space a positive advance.
+
+[Full reading](../readings/nothing-before-the-line-head.md)

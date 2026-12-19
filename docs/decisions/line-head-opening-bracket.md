@@ -4,20 +4,30 @@ SPDX-FileCopyrightText: 2026 jlreq contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# Reading: line-head opening brackets
+# Keep opening brackets inside the line origin
 
-- Applies to: `spacing.line_head_opening_bracket`
-- Standing: `Unstated` for integer geometry
-- JLReq: §3.1.5, §B.2 note 17
+## Context
 
-## Contract
+Section 3.1.5 distinguishes three patterns for an opening bracket at the first visible position.
 
-Let *I* be the ordinary line indent and *h* be half the bracket's inline em, rounded up.
-The bracket is the first visible line item, including when one collapsed Western word space precedes it.
+## Decision
 
-- Pattern ① uses *I*.
-- Pattern ② uses *I* + *h*.
-- Pattern ③ uses max(0, *I* − *h*) on the first line and zero on wrapped lines.
+Let `I` be the indent and `h` half the bracket's inline em rounded up.
+Use `I` for pattern ① and `I + h` for pattern ②.
+For pattern ③ use `max(0, I − h)` on the first line and zero on wrapped lines.
 
-The synthesized half em belongs to the bracket, is rigid, and cites §3.1.5.
-No pattern places a bracket before the line origin.
+## Alternatives
+
+Subtracting a half em unconditionally could place the bracket before the line origin.
+
+## Consequences
+
+The extra half em belongs to the bracket and stays rigid.
+A collapsed Western word space leaves the bracket first.
+
+## Confirmation
+
+Test indents below and at half an em, including a wrapped line.
+Revisit the floor if negative indentation becomes part of the contract.
+
+[Full reading](../readings/line-head-opening-bracket.md)
