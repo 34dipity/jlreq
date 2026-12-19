@@ -104,6 +104,7 @@ const REMOVED: [&str; 8] = [
     "LAKE_PACKAGES_DIR",
     "ELAN_TOOLCHAIN",
 ];
+const CABAL_MANIFEST: &str = "engines/haskell/jlreq-engine-haskell.cabal";
 const FRONTEND: &str = "engines/haskell/proof/Main.hs";
 const CLASSIFIER: &str = "engines/haskell/src/Model.hs";
 const CONSTRUCTS: &str = "engines/haskell/src/Constructs.hs";
@@ -204,7 +205,7 @@ fn build_identity(root: &Path) -> io::Result<()> {
             "production Haskell compiler entrypoint or flags differ",
         ));
     }
-    let manifest = fs::read_to_string(root.join("engines/haskell/jlreq-engine-haskell.cabal"))?;
+    let manifest = fs::read_to_string(root.join(CABAL_MANIFEST))?;
     if manifest.lines().next() != Some("cabal-version: 3.0") {
         return Err(invalid("expected the Cabal version on the first line"));
     }
@@ -246,7 +247,7 @@ fn snapshot(root: &Path, destination: &Path) -> io::Result<String> {
     paths.extend(
         [
             "Justfile",
-            "engines/haskell/jlreq-engine-haskell.cabal",
+            CABAL_MANIFEST,
             "engines/haskell/proof/Classification.lean",
             "engines/haskell/proof/audit.tsv",
             "proofs/lean/Audit.lean",
@@ -1828,8 +1829,8 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AUDIT, CLASS_CONSTRUCTS, KINDS, ProofMode, audit_inventory, build_identity, pragmas,
-        proof_mode, source_definitions, theorem_failure, translate,
+        AUDIT, CABAL_MANIFEST, CLASS_CONSTRUCTS, KINDS, ProofMode, audit_inventory, build_identity,
+        pragmas, proof_mode, source_definitions, theorem_failure, translate,
     };
     use crate::{shared, write};
     use std::collections::BTreeMap;
@@ -6039,11 +6040,10 @@ mod tests {
         let root = shared::workspace_root().expect("workspace root");
         let scratch = write::Scratch::empty("haskell-cabal-header").expect("fixture");
         let recipe = fs::read(root.join("Justfile")).expect("actual recipe");
-        let path = "engines/haskell/jlreq-engine-haskell.cabal";
-        let manifest = fs::read_to_string(root.join(path)).expect("actual manifest");
+        let manifest = fs::read_to_string(root.join(CABAL_MANIFEST)).expect("actual manifest");
         write::file(&scratch.path().join("Justfile"), &recipe).expect("recipe fixture");
         write::file(
-            &scratch.path().join(path),
+            &scratch.path().join(CABAL_MANIFEST),
             format!("-- license\n{manifest}").as_bytes(),
         )
         .expect("manifest fixture");
@@ -6059,16 +6059,9 @@ mod tests {
         let root = shared::workspace_root().expect("workspace root");
         let scratch = write::Scratch::empty("haskell-proof-entrypoint").expect("fixture");
         let recipe = fs::read_to_string(root.join("Justfile")).expect("actual recipe");
-        let manifest = fs::read(root.join("engines/haskell/jlreq-engine-haskell.cabal"))
-            .expect("actual manifest");
+        let manifest = fs::read(root.join(CABAL_MANIFEST)).expect("actual manifest");
         write::file(&scratch.path().join("Justfile"), recipe.as_bytes()).expect("recipe fixture");
-        write::file(
-            &scratch
-                .path()
-                .join("engines/haskell/jlreq-engine-haskell.cabal"),
-            &manifest,
-        )
-        .expect("manifest fixture");
+        write::file(&scratch.path().join(CABAL_MANIFEST), &manifest).expect("manifest fixture");
         build_identity(scratch.path()).expect("actual production entrypoint");
         write::file(
             &scratch.path().join("Justfile"),
