@@ -51,6 +51,27 @@ fn ruby_scale_and_budgets_start_at_the_published_defaults() {
 }
 
 #[test]
+fn tab_stops_return_the_quantized_position_and_requested_alignment() {
+    for alignment in [
+        jlreq::TabAlignment::Start,
+        jlreq::TabAlignment::Center,
+        jlreq::TabAlignment::End,
+        jlreq::TabAlignment::Character('。'),
+    ] {
+        for (position, expected) in [
+            (1.0 / 64.0, 1.0_f32 / 64.0),
+            (1.0 + 1.0 / 256.0, 1.0),
+            (1.0 + 2.0 / 256.0, 65.0 / 64.0),
+            (1.0 + 3.0 / 256.0, 65.0 / 64.0),
+        ] {
+            let stop = jlreq::TabStop::try_new(position, alignment).unwrap();
+            assert_eq!(jlreq::TabStop::position(stop).to_bits(), expected.to_bits());
+            assert_eq!(jlreq::TabStop::alignment(stop), alignment);
+        }
+    }
+}
+
+#[test]
 fn option_errors_identify_the_rejected_dimension() {
     let options = LayoutOptions::try_new(64.0, 12.0).unwrap();
     let page = PageFormat::try_new(12.0, 15, 8, 2).unwrap();
