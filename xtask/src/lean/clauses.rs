@@ -4111,6 +4111,23 @@ mod tests {
     }
 
     #[test]
+    fn column_runs_use_the_distance_to_the_first_later_edge() {
+        let (original, mut entries) = published();
+        let name = "Jlreq.PageGrid.column_run";
+        let rule = entries
+            .iter_mut()
+            .find(|entry| entry.name == name)
+            .expect("column run");
+        assert_eq!(rule.rust, "edge_distance");
+        rule.rust = "next_fit".to_owned();
+        let findings = compare(&original, &entries);
+        assert!(
+            findings.iter().any(|line| line.contains(name)),
+            "{findings:?}"
+        );
+    }
+
+    #[test]
     fn page_grid_examples_require_their_source_and_implementation() {
         let (original, mut entries) = published();
         let name = "Jlreq.PageGrid.examples";
