@@ -97,6 +97,8 @@ fn undeclared_fence_violations(root: &Path) -> io::Result<Vec<String>> {
 const NAME_MARKER_PREFIX: &str = "<!-- jlreq-example: ";
 const NAME_MARKER_SUFFIX: &str = " -->";
 
+const FIXTURE_WRITER: &str = "doc_example_fixture_font";
+
 /// How a fence participates in the gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -186,29 +188,15 @@ fn extract_fences(
                     break;
                 };
 
-                let binary = binary_name(&name);
-                if binary == "doc_example_fixture_font" {
-                    violations.push(format!(
-                        "{file}:{start}: example name `{name}` collides with the fixture font writer"
-                    ));
-                }
-                let collision = fences.iter().find(|other| {
-                    binary_name(&other.name) == binary
-                        && (other.file == file || other.name != name || other.body != body)
-                });
-                if let Some(other) = collision {
-                    violations.push(format!(
-                        "{file}:{start}: example name `{name}` collides with `{}` at {}:{}",
-                        other.name, other.file, other.line
-                    ));
-                }
-                fences.push(Fence {
+                let fence = Fence {
                     file,
                     line: start,
                     name,
                     body,
                     mode,
-                });
+                };
+                check_binary_name(&fence, fences, violations);
+                fences.push(fence);
             } else {
                 let mut body = body;
                 if let Some(shown) = shown_line(line) {
@@ -234,6 +222,30 @@ fn extract_fences(
     }
     if let Some((start, _, _)) = open {
         violations.push(format!("{file}:{start}: unterminated code fence"));
+    }
+}
+
+fn check_binary_name(candidate: &Fence, fences: &[Fence], violations: &mut Vec<String>) {
+    let Fence {
+        file, line, name, ..
+    } = candidate;
+    let binary = binary_name(name);
+    if binary == FIXTURE_WRITER {
+        violations.push(format!(
+            "{file}:{line}: example name `{name}` collides with the fixture font writer"
+        ));
+    }
+    let collision = fences.iter().find(|other| {
+        binary_name(&other.name) == binary
+            && (other.file == candidate.file
+                || other.name != candidate.name
+                || other.body != candidate.body)
+    });
+    if let Some(other) = collision {
+        violations.push(format!(
+            "{file}:{line}: example name `{name}` collides with `{}` at {}:{}",
+            other.name, other.file, other.line
+        ));
     }
 }
 
@@ -327,7 +339,7 @@ fn write_example_sources(scratch: &Path, checked: &[&Fence]) -> io::Result<()> {
          font-test-data = \"=0.10.1\"\n",
     )?;
     write::file(
-        &sources.join("doc_example_fixture_font.rs"),
+        &sources.join(format!("{FIXTURE_WRITER}.rs")),
         b"fn main() -> Result<(), std::io::Error> {\n\
              let path = std::env::args().nth(1).expect(\"destination path\");\n\
              std::fs::write(path, font_test_data::NOTO_SANS_JP_CFF)\n\
@@ -376,7 +388,7 @@ fn build_and_run(
     let fixture = scratch.join("NotoSansJP-fixture.otf");
     let binaries = target_dir.join("debug");
     let suffix = std::env::consts::EXE_SUFFIX;
-    let writer = binaries.join(format!("doc_example_fixture_font{suffix}"));
+    let writer = binaries.join(format!("{FIXTURE_WRITER}{suffix}"));
     let wrote = process::program(&writer, &[fixture.as_os_str()])?;
     if !wrote.succeeded() {
         violations.push(format!(
