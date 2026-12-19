@@ -150,6 +150,16 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# The behavior lock repeats Unicode segmentation and caret queries across the corpus.
+[profile.test.package.jlreq]
+opt-level = 2
+
+[profile.test.package.icu_collections]
+opt-level = 2
+
+[profile.test.package.icu_segmenter]
+opt-level = 2
+
 # Proof mutation tests parse the workspace many times within one test.
 [profile.test.package.xtask]
 opt-level = 2
