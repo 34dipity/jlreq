@@ -949,6 +949,7 @@ haskell-build: _target-dir
 
 # Compile and run the Haskell protocol, specification, and layout checks.
 haskell-test: haskell-build
+    ghc -fno-code -package-env - -package ghc -XHaskell2010 -Wall -Wcompat -Werror -Wincomplete-uni-patterns -Wincomplete-record-updates -Wmissing-export-lists engines/haskell/proof/Main.hs
     mkdir -p target/haskell/test
     ghc --make -O1 -Wall -Wcompat -Werror -Wincomplete-uni-patterns -Wincomplete-record-updates -Wmissing-export-lists -odir target/haskell/test -hidir target/haskell/test -iengines/haskell/src -iengines/haskell/test -o target/haskell/jlreq-haskell-tests engines/haskell/test/Main.hs
     target/haskell/jlreq-haskell-tests {{ haskell_engine }}
