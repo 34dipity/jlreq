@@ -6032,6 +6032,26 @@ mod tests {
     }
 
     #[test]
+    fn proof_rejects_comments_before_the_cabal_version() {
+        let root = shared::workspace_root().expect("workspace root");
+        let scratch = write::Scratch::empty("haskell-cabal-header").expect("fixture");
+        let recipe = fs::read(root.join("Justfile")).expect("actual recipe");
+        let path = "engines/haskell/jlreq-engine-haskell.cabal";
+        let manifest = fs::read_to_string(root.join(path)).expect("actual manifest");
+        write::file(&scratch.path().join("Justfile"), &recipe).expect("recipe fixture");
+        write::file(
+            &scratch.path().join(path),
+            format!("-- license\n{manifest}").as_bytes(),
+        )
+        .expect("manifest fixture");
+        let error = build_identity(scratch.path()).expect_err("Cabal requires the version first");
+        assert_eq!(
+            error.to_string(),
+            "expected the Cabal version on the first line"
+        );
+    }
+
+    #[test]
     fn changed_compiler_entrypoint_cannot_verify_the_old_source() {
         let root = shared::workspace_root().expect("workspace root");
         let scratch = write::Scratch::empty("haskell-proof-entrypoint").expect("fixture");
