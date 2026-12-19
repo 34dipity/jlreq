@@ -1837,10 +1837,11 @@ fn pairs(html: &str) -> Vec<(usize, String, String)> {
     }
     let mut found = Vec::new();
     for pair in halves.windows(2) {
-        if let [first, second] = pair {
-            if first.1 == "en" && second.1 == "ja" {
-                found.push((first.0, first.2.clone(), second.2.clone()));
-            }
+        if let [first, second] = pair
+            && first.1 == "en"
+            && second.1 == "ja"
+        {
+            found.push((first.0, first.2.clone(), second.2.clone()));
         }
     }
     found

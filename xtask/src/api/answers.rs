@@ -75,7 +75,7 @@ fn method<'a>(file: &'a syn::File, owner: &str, name: &str) -> Option<&'a syn::I
     })
 }
 
-fn single_expression(block: &syn::Block) -> Option<&syn::Expr> {
+const fn single_expression(block: &syn::Block) -> Option<&syn::Expr> {
     let [syn::Stmt::Expr(expression, _)] = block.stmts.as_slice() else {
         return None;
     };

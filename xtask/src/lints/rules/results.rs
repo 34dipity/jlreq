@@ -1062,11 +1062,12 @@ impl Visit<'_> for Computations<'_, '_> {
         {
             let shape = format!("`.{method}(|_| …)`");
             self.reading.report(span, Kind::DiscardedResult, &shape);
-        } else if method == "flatten" && call.args.is_empty() {
-            if let Some(source) = self.fallible_source(&call.receiver) {
-                let shape = format!("`.flatten()` over `{source}`");
-                self.reading.report(span, Kind::DiscardedResult, &shape);
-            }
+        } else if method == "flatten"
+            && call.args.is_empty()
+            && let Some(source) = self.fallible_source(&call.receiver)
+        {
+            let shape = format!("`.flatten()` over `{source}`");
+            self.reading.report(span, Kind::DiscardedResult, &shape);
         }
         syn::visit::visit_expr_method_call(self, call);
     }
@@ -1139,12 +1140,12 @@ impl Visit<'_> for Computations<'_, '_> {
     }
 
     fn visit_expr_assign(&mut self, assignment: &syn::ExprAssign) {
-        if let syn::Expr::Infer(underscore) = &*assignment.left {
-            if computes(&assignment.right) {
-                let [span] = underscore.underscore_token.spans;
-                self.reading
-                    .report(span, Kind::IgnoredComputation, "`_ = …`");
-            }
+        if let syn::Expr::Infer(underscore) = &*assignment.left
+            && computes(&assignment.right)
+        {
+            let [span] = underscore.underscore_token.spans;
+            self.reading
+                .report(span, Kind::IgnoredComputation, "`_ = …`");
         }
         syn::visit::visit_expr_assign(self, assignment);
     }
@@ -1365,10 +1366,10 @@ impl Visit<'_> for Runtime<'_, '_> {
     }
 
     fn visit_expr_call(&mut self, call: &syn::ExprCall) {
-        if let syn::Expr::Path(function) = &*call.func {
-            if let Some(ident) = function.path.get_ident() {
-                self.expression_ident(ident);
-            }
+        if let syn::Expr::Path(function) = &*call.func
+            && let Some(ident) = function.path.get_ident()
+        {
+            self.expression_ident(ident);
         }
         syn::visit::visit_expr_call(self, call);
     }
@@ -1823,7 +1824,7 @@ mod tests {
                 (7, "`Result<_, Nothing>` at column 11".to_owned()),
             ]
         );
-        assert!(lines(Kind::StringError, &text).is_empty());
+        assert_eq!(lines(Kind::StringError, &text), Vec::<usize>::new());
     }
 
     #[test]
@@ -2479,6 +2480,6 @@ mod tests {
             "fn f() { assert!(matches!(g(), Ok::<u8, ()>(_) | Err(_))); }",
         ];
         assert_eq!(lines(Kind::StringError, &text), [3]);
-        assert!(lines(Kind::UnitError, &text).is_empty());
+        assert_eq!(lines(Kind::UnitError, &text), Vec::<usize>::new());
     }
 }

@@ -406,16 +406,16 @@ fn words(code: &str) -> Option<Vec<Word<'_>>> {
             previous = character;
             continue;
         }
-        if let Some(start) = open.take() {
-            if let Some(text) = code.get(start..at) {
-                found.push(Word {
-                    line,
-                    start,
-                    end: at,
-                    text,
-                    dotted: before_open == '.',
-                });
-            }
+        if let Some(start) = open.take()
+            && let Some(text) = code.get(start..at)
+        {
+            found.push(Word {
+                line,
+                start,
+                end: at,
+                text,
+                dotted: before_open == '.',
+            });
         }
         if opens_word(character) {
             open = Some(at);

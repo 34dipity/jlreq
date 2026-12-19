@@ -233,10 +233,10 @@ fn reachable(
     let mut seen = BTreeSet::new();
     let mut pending: Vec<String> = roots.into_iter().collect();
     while let Some(name) = pending.pop() {
-        if let Some(recipe) = recipes.get(&name) {
-            if !seen.contains(&name) {
-                pending.extend(recipe.runs());
-            }
+        if let Some(recipe) = recipes.get(&name)
+            && !seen.contains(&name)
+        {
+            pending.extend(recipe.runs());
         }
         seen.insert(name);
     }
@@ -1003,8 +1003,21 @@ fn a_let_chain_can_start_or_end_with_a_condition() -> Result<(), TestError> {
 
 #[test]
 fn rust_185_crates_avoid_let_chains() -> Result<(), TestError> {
+    const RUST_185: &str = r#"rust-version = "1.85""#;
+    ensure!(
+        read("Cargo.toml")?.lines().any(|line| line == RUST_185),
+        "the conformance runner inherits the workspace Rust 1.85 requirement"
+    );
     let mut sources = Vec::new();
-    for package in ["crates/jlreq-core", "crates/jlreq-conformance", "xtask"] {
+    for (package, requirement) in [
+        ("crates/jlreq-core", RUST_185),
+        ("crates/jlreq-conformance", "rust-version.workspace = true"),
+    ] {
+        let manifest = read(&format!("{package}/Cargo.toml"))?;
+        ensure!(
+            manifest.lines().any(|line| line == requirement),
+            "{package} must keep its Rust 1.85 requirement"
+        );
         rust_sources(&root().join(package).join("src"), &mut sources)?;
     }
     sources.sort();

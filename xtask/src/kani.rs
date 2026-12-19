@@ -494,10 +494,10 @@ fn package_name(manifest: &str) -> Option<&str> {
             inside = line == "[package]";
             continue;
         }
-        if let (true, Some((key, value))) = (inside, line.split_once('=')) {
-            if key.trim() == "name" {
-                return shared::basic_string(value);
-            }
+        if let (true, Some((key, value))) = (inside, line.split_once('='))
+            && key.trim() == "name"
+        {
+            return shared::basic_string(value);
         }
     }
     None
@@ -1241,17 +1241,16 @@ fn audit_result(subject: Subject<'_>, result: &Json, findings: &mut Vec<String>)
                 outcome = described(outcome)
             ));
         }
-        if let Some(label) = description.filter(|text| text.starts_with(LABEL)) {
-            if !harness
+        if let Some(label) = description.filter(|text| text.starts_with(LABEL))
+            && !harness
                 .assertions
                 .iter()
                 .chain(&harness.covers)
                 .any(|each| each == label)
-            {
-                findings.push(format!(
-                    "{package}: `{id}` reports `{label}`, which its body does not state"
-                ));
-            }
+        {
+            findings.push(format!(
+                "{package}: `{id}` reports `{label}`, which its body does not state"
+            ));
         }
     }
 }
@@ -1725,7 +1724,7 @@ fn helper() -> bool { true }
             let (harnesses, findings) = read(
                 "mod inner {\n #[kani::proof]\n fn hidden() {}\n}\n\nfn helper() { kani::assert(true, \"jlreq-law-assertion:a\"); }\n",
             );
-            assert!(harnesses.is_empty());
+            assert_eq!(harnesses, []);
             assert!(
                 mentions(&findings, "declares the module `inner`"),
                 "{findings:?}"
@@ -1835,7 +1834,7 @@ fn helper() -> bool { true }
     #[test]
     fn versions_are_read_from_what_cargo_kani_reports() {
         let current = format!("Kani Rust Verifier {KANI_VERSION} (cargo plugin)\nCBMC 6.11.0\n");
-        assert!(version_findings(&current).is_empty());
+        assert_eq!(version_findings(&current), Vec::<String>::new());
         let older = version_findings("Kani Rust Verifier 0.67.0 (cargo plugin)\nCBMC 6.10.0\n");
         assert!(mentions(&older, "reports Kani 0.67.0"), "{older:?}");
         assert!(mentions(&older, "reports CBMC 6.10.0"), "{older:?}");
@@ -1856,7 +1855,10 @@ fn helper() -> bool { true }
 
     #[test]
     fn a_passing_report_holds() {
-        assert!(audited(&report("Success", &passing_checks())).is_empty());
+        assert_eq!(
+            audited(&report("Success", &passing_checks())),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

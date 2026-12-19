@@ -373,7 +373,7 @@ mod tests {
         for family in Family::ALL {
             assert!(files.insert(family.file()), "{family:?} shares a file");
             assert!(family.file().starts_with("xtask/src/lints/rules/"));
-            assert!(!family.title().is_empty());
+            assert_ne!(family.title(), "");
             assert!(family.kinds().count() > 0, "{family:?} owns no kind");
         }
         for kind in Kind::ALL {

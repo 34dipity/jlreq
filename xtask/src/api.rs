@@ -728,7 +728,7 @@ fn entries_of(text: &str) -> Vec<Entry> {
             let bare = outside_strings(value);
             match bare.trim().parse::<usize>() {
                 Ok(number) => {
-                    entry.counts.insert(key.clone(), number);
+                    entry.counts.insert(key, number);
                 },
                 Err(_) if bare.contains('[') && !bare.contains(']') => open = Some(key),
                 Err(_) => {},
@@ -2546,12 +2546,13 @@ fn published_answers(
     for line in body.lines() {
         let trimmed = line.trim();
         let arrow = trimmed.find("=>");
-        if let Some(name) = first_quoted(trimmed) {
-            if name.contains('.') && (arrow.is_none() || direction == Direction::Reads) {
-                current = Some(name.clone());
-                table.entry(name).or_default();
-                continue;
-            }
+        if let Some(name) = first_quoted(trimmed)
+            && name.contains('.')
+            && (arrow.is_none() || direction == Direction::Reads)
+        {
+            current = Some(name.clone());
+            table.entry(name).or_default();
+            continue;
         }
         let Some(arrow) = arrow else {
             continue;
@@ -2563,10 +2564,10 @@ fn published_answers(
         let Some(name) = half.and_then(first_quoted) else {
             continue;
         };
-        if let Some(question) = current.as_ref() {
-            if let Some(found) = table.get_mut(question) {
-                found.push(name);
-            }
+        if let Some(question) = current.as_ref()
+            && let Some(found) = table.get_mut(question)
+        {
+            found.push(name);
         }
     }
     table

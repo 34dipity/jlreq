@@ -734,7 +734,7 @@ mod tests {
     fn a_fall_above_zero_passes_and_the_ceiling_is_the_ledgers_total() {
         let recorded = rows(&[("a.rs", 3), ("b.ml", 2)]);
         let fallen = measured(&[("a.rs", 1), ("b.ml", 2)]);
-        assert!(check(&fallen, &recorded, Some(5)).is_empty());
+        assert_eq!(check(&fallen, &recorded, Some(5)), Vec::<String>::new());
         let wrong = check(&fallen, &recorded, Some(9));
         assert_eq!(wrong.len(), 1);
         assert!(wrong[0].starts_with(CEILING) && wrong[0].contains("totals 5"));

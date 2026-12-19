@@ -339,15 +339,15 @@ impl ModuleSource {
         let parsed = syntax::parse_file(&self.text).map_err(io::Error::other)?;
         inspect(prefix, &parsed.items);
         for item in &parsed.items {
-            if let syn::Item::Mod(module) = item {
-                if test_build(&module.attrs) {
-                    let attrs = module
-                        .attrs
-                        .iter()
-                        .filter(|attr| !attr.path().is_ident("cfg"));
-                    self.resolve(module, module_attributes(attrs)?)?
-                        .tests(&format!("{prefix}{}::", module.ident), inspect)?;
-                }
+            if let syn::Item::Mod(module) = item
+                && test_build(&module.attrs)
+            {
+                let attrs = module
+                    .attrs
+                    .iter()
+                    .filter(|attr| !attr.path().is_ident("cfg"));
+                self.resolve(module, module_attributes(attrs)?)?
+                    .tests(&format!("{prefix}{}::", module.ident), inspect)?;
             }
         }
         Ok(())

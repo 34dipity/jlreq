@@ -682,15 +682,15 @@ fn read_folding(sources: &[String]) -> Result<String, SpecificationError> {
     folds.extend(narrow.iter().map(|(from, to)| (*from, *to, "half-em")));
     folds.sort_unstable();
     for pair in folds.windows(2) {
-        if let [before, after] = pair {
-            if before.0 == after.0 {
-                return Err(format!(
-                    "U+{source:04X} has two compatibility decompositions, so folding it is \
+        if let [before, after] = pair
+            && before.0 == after.0
+        {
+            return Err(format!(
+                "U+{source:04X} has two compatibility decompositions, so folding it is \
                      no longer a function",
-                    source = before.0
-                )
-                .into());
-            }
+                source = before.0
+            )
+            .into());
         }
     }
 
@@ -1022,15 +1022,15 @@ fn property_ranges(text: &str, property: &str) -> Result<Vec<(u32, u32)>, Specif
             continue;
         }
         let range = range(codes.trim())?;
-        if let Some(previous) = ranges.last() {
-            if previous.1 >= range.0 {
-                return Err(format!(
-                    "the range beginning U+{first:04X} is not after the one before it, so \
+        if let Some(previous) = ranges.last()
+            && previous.1 >= range.0
+        {
+            return Err(format!(
+                "the range beginning U+{first:04X} is not after the one before it, so \
                      `{property}` is no longer a sorted, disjoint list",
-                    first = range.0
-                )
-                .into());
-            }
+                first = range.0
+            )
+            .into());
         }
         ranges.push(range);
     }

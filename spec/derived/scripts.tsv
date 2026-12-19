@@ -10,7 +10,7 @@
 # Source: spec/snapshot/ucd/Scripts.txt
 # Source SHA-256: 9f5e50d3abaee7d6ce09480f325c706f485ae3240912527e651954d2d6b035bf
 # Reader: xtask/src/classes.rs, xtask/src/derive.rs
-# Reader SHA-256: f64b322a4e910aa1e67064976634a074e63330be2ca2e93921feba6d7024eb2b
+# Reader SHA-256: 2605ba4df4523277b273029def6efe47ae1b765b62eec102f59b6d65864d2730
 
 script	first	last
 Hiragana	3041	3096

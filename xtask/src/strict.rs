@@ -1140,24 +1140,22 @@ fn root_attributes(source: &str) -> Result<BTreeMap<String, Setting>, StrictErro
     let mut stack = Vec::new();
     let mut rest = tokens.as_slice();
     while let Some((first, tail)) = rest.split_first() {
-        if stack.is_empty() {
-            if let ["#", "!", "[", level, "(", inner @ ..] = rest {
-                if let Some(level) = Level::named(level) {
-                    let (lints, after) = attribute_list(inner).ok_or_else(|| {
-                        format!("a `#![{}(` attribute is not closed", level.name())
-                    })?;
-                    for lint in lints {
-                        if settings
-                            .insert(lint.clone(), Setting::plain(level))
-                            .is_some()
-                        {
-                            return Err(format!("`{lint}` is set twice").into());
-                        }
-                    }
-                    rest = after;
-                    continue;
+        if stack.is_empty()
+            && let ["#", "!", "[", level, "(", inner @ ..] = rest
+            && let Some(level) = Level::named(level)
+        {
+            let (lints, after) = attribute_list(inner)
+                .ok_or_else(|| format!("a `#![{}(` attribute is not closed", level.name()))?;
+            for lint in lints {
+                if settings
+                    .insert(lint.clone(), Setting::plain(level))
+                    .is_some()
+                {
+                    return Err(format!("`{lint}` is set twice").into());
                 }
             }
+            rest = after;
+            continue;
         }
         nested(&mut stack, first);
         rest = tail;
@@ -2531,7 +2529,7 @@ missing_docs_in_private_items = "deny"
     fn a_blessing_takes_a_move_between_files_and_refuses_a_rise() {
         let recorded = ledger(&[("a.rs", "clippy::panic", 2), ("b.rs", "unused", 1)], &[]);
         let moved = ledger(&[("c.rs", "clippy::panic", 2)], &[]);
-        assert!(refusals(&moved, &recorded, Some(3)).is_empty());
+        assert_eq!(refusals(&moved, &recorded, Some(3)), Vec::<String>::new());
         let risen = ledger(&[("a.rs", "clippy::panic", 3)], &[]);
         let refused = refusals(&risen, &recorded, Some(3));
         assert_eq!(refused.len(), 1, "{refused:#?}");
@@ -2551,7 +2549,7 @@ missing_docs_in_private_items = "deny"
             &[("clippy::x", "clippy::nursery")],
         );
         let same = recorded.clone();
-        assert!(drift(&same, &recorded).is_empty());
+        assert_eq!(drift(&same, &recorded), Vec::<String>::new());
         let moved = ledger(
             &[("a.rs", "clippy::x", 1), ("b.rs", "clippy::z", 1)],
             &[
@@ -2732,7 +2730,7 @@ missing_docs_in_private_items = "deny"
         let tables = Tables::read(tree.path()).expect("the tables");
         assert_eq!((&tables.ledger, tables.ceiling), (&None, None));
         assert_eq!(tables.real_regime, tables.final_regime);
-        assert!(tables.promotions(&Ledger::default()).is_empty());
+        assert_eq!(tables.promotions(&Ledger::default()), Vec::<String>::new());
     }
 
     #[test]

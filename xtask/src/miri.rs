@@ -430,10 +430,19 @@ mod tests {
 
     #[test]
     fn only_the_pinned_interpreter_version_is_accepted() {
-        assert!(version_findings(&format!("{MIRI_VERSION}\n")).is_empty());
-        assert!(!version_findings("miri 0.1.0 (another-compiler)").is_empty());
-        assert!(!version_findings("").is_empty());
-        assert!(!version_findings(&format!("SKIPPED\n{MIRI_VERSION}")).is_empty());
+        assert_eq!(
+            version_findings(&format!("{MIRI_VERSION}\n")),
+            Vec::<String>::new()
+        );
+        assert_ne!(
+            version_findings("miri 0.1.0 (another-compiler)"),
+            Vec::<String>::new()
+        );
+        assert_ne!(version_findings(""), Vec::<String>::new());
+        assert_ne!(
+            version_findings(&format!("SKIPPED\n{MIRI_VERSION}")),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
@@ -447,7 +456,7 @@ mod tests {
 
     #[test]
     fn every_expected_test_must_start_and_succeed_once() {
-        assert!(report_findings(&PROBE, PASSING).is_empty());
+        assert_eq!(report_findings(&PROBE, PASSING), Vec::<String>::new());
         for refused in [
             PASSING.replace("region::tests::second", "region::tests::unexpected"),
             PASSING.replace(

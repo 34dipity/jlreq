@@ -41,10 +41,11 @@ fn methods(items: &syn::ItemImpl, members: &mut Members) {
             if public(&method.vis) && !verification(&method.attrs) {
                 entries.insert(method.sig.ident.to_string());
             }
-        } else if let syn::ImplItem::Const(value) = item {
-            if public(&value.vis) && !verification(&value.attrs) {
-                entries.insert(value.ident.to_string());
-            }
+        } else if let syn::ImplItem::Const(value) = item
+            && public(&value.vis)
+            && !verification(&value.attrs)
+        {
+            entries.insert(value.ident.to_string());
         }
     }
 }
@@ -59,15 +60,16 @@ fn inspect(item: &syn::Item, members: &mut Members) {
                 target.insert(variant.ident.to_string());
             }
         }
-    } else if let syn::Item::Struct(shape) = item {
-        if public(&shape.vis) && !verification(&shape.attrs) {
-            let target = members.entry(shape.ident.to_string()).or_default();
-            for field in &shape.fields {
-                if public(&field.vis) {
-                    if let Some(name) = &field.ident {
-                        target.insert(name.to_string());
-                    }
-                }
+    } else if let syn::Item::Struct(shape) = item
+        && public(&shape.vis)
+        && !verification(&shape.attrs)
+    {
+        let target = members.entry(shape.ident.to_string()).or_default();
+        for field in &shape.fields {
+            if public(&field.vis)
+                && let Some(name) = &field.ident
+            {
+                target.insert(name.to_string());
             }
         }
     }
@@ -88,22 +90,20 @@ impl Library {
                 if !public(&alias.vis) || verification(&alias.attrs) {
                     return;
                 }
-                if let syn::Type::Path(target) = &*alias.ty {
-                    if let Some(segment) = target.path.segments.last() {
-                        library
-                            .targets
-                            .insert(alias.ident.to_string(), segment.ident.to_string());
-                    }
+                if let syn::Type::Path(target) = &*alias.ty
+                    && let Some(segment) = target.path.segments.last()
+                {
+                    library
+                        .targets
+                        .insert(alias.ident.to_string(), segment.ident.to_string());
                 }
-            } else if let (Some(core), syn::Item::Use(import)) = (core, item) {
-                if let syn::UseTree::Path(path) = &import.tree {
-                    if public(&import.vis)
-                        && path.ident == "jlreq_core"
-                        && !verification(&import.attrs)
-                    {
-                        library.import(core, &path.tree);
-                    }
-                }
+            } else if let (Some(core), syn::Item::Use(import)) = (core, item)
+                && let syn::UseTree::Path(path) = &import.tree
+                && public(&import.vis)
+                && path.ident == "jlreq_core"
+                && !verification(&import.attrs)
+            {
+                library.import(core, &path.tree);
             }
         })?;
         Ok(library)

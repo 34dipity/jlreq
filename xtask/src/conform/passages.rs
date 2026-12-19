@@ -322,7 +322,7 @@ mod tests {
         )
         .expect("copy");
         let inspect = || super::check(scratch.path()).expect("read");
-        assert!(inspect().is_empty());
+        assert_eq!(inspect(), Vec::<String>::new());
         for (path, input, original, edited) in [
             (source, &html, "Japanese letters\n", "Japanese symbols\n"),
             (
@@ -371,7 +371,7 @@ mod tests {
         )
         .expect("copy");
         let inspect = || super::check(scratch.path()).expect("read");
-        assert!(inspect().is_empty());
+        assert_eq!(inspect(), Vec::<String>::new());
         for (original, edited) in [
             ("context@153\tcontext@68", "context@152\tcontext@68"),
             ("context@153\tcontext@68", "context@153\tcontext@69"),
@@ -396,7 +396,7 @@ mod tests {
     #[test]
     fn a_nested_paragraph_inherits_its_nearest_parent_and_numbered_rule() {
         let (index, readings) = readings();
-        assert!(compare(&index, &readings, None).is_empty());
+        assert_eq!(compare(&index, &readings, None), Vec::<String>::new());
         for (original, edited) in [
             ("2840\t2841\t2839", "2840\t2841\t2835"),
             ("23143\t23144\t23142\tB.2#1", "23143\t23144\t23142\tB.2#2"),

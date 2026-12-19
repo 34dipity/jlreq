@@ -945,10 +945,10 @@ fn specification_date(text: &str) -> Option<&str> {
         if line.starts_with('[') {
             return None;
         }
-        if let Some((key, value)) = line.split_once('=') {
-            if key.trim() == SPECIFICATION_DATE_KEY {
-                return quoted(value);
-            }
+        if let Some((key, value)) = line.split_once('=')
+            && key.trim() == SPECIFICATION_DATE_KEY
+        {
+            return quoted(value);
         }
     }
     None

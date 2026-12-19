@@ -39,10 +39,10 @@ pub(super) fn refused(source: &str) -> Result<Vec<Range<usize>>, Error> {
             bytes.fill(true);
         }
     }
-    if source.starts_with(BYTE_ORDER_MARK) {
-        if let Some(bytes) = covered.get_mut(..BYTE_ORDER_MARK.len_utf8()) {
-            bytes.fill(true);
-        }
+    if source.starts_with(BYTE_ORDER_MARK)
+        && let Some(bytes) = covered.get_mut(..BYTE_ORDER_MARK.len_utf8())
+    {
+        bytes.fill(true);
     }
     let mut lines = Vec::new();
     let mut start = 0_usize;
@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn a_byte_order_mark_is_not_a_comment() {
-        assert!(lines("\u{feff}fn f() {}\n").is_empty());
+        assert_eq!(lines("\u{feff}fn f() {}\n"), Vec::<&str>::new());
     }
 
     #[test]

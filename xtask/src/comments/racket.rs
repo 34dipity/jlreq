@@ -548,7 +548,7 @@ mod tests {
             comments("#!/usr/bin/env racket\n(c)\n"),
             ["#!/usr/bin/env racket"]
         );
-        assert!(comments("#!r6rs\n").is_empty());
+        assert_eq!(comments("#!r6rs\n"), Vec::<&str>::new());
     }
 
     #[test]

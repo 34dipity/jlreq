@@ -336,7 +336,10 @@ pub(crate) mod kani_docker {
                 Some(context) => context.into_string().map_err(|original| {
                     io::Error::new(
                         io::ErrorKind::InvalidInput,
-                        format!("Docker context is not UTF-8: {original:?}"),
+                        format!(
+                            "Docker context is not UTF-8: {:?}",
+                            original.as_encoded_bytes()
+                        ),
                     )
                 })?,
                 None => require_context(&self.run(&["context", "show"].map(OsString::from))?)?,
@@ -1039,13 +1042,7 @@ mod tests {
         let refused = git(&root, &["rev-parse", "--verify", "no-such-revision"]).expect("git runs");
         assert!(!refused.succeeded());
         assert!(refused.code.is_some_and(|code| code != 0));
-        assert!(
-            !refused
-                .stderr_text()
-                .expect("git writes UTF-8")
-                .trim()
-                .is_empty()
-        );
+        assert_ne!(refused.stderr_text().expect("git writes UTF-8").trim(), "");
     }
 
     #[test]

@@ -33,10 +33,10 @@ fn numerator(text: &str) -> Result<u16, Error> {
     let file = syntax::parse_file(text).map_err(|error| Error::Syntax(error.to_string()))?;
     let mut found = Numerators::default();
     for item in &file.items {
-        if let syn::Item::Fn(function) = item {
-            if function.sig.ident == "expansion_ceiling" {
-                found.visit_block(&function.block);
-            }
+        if let syn::Item::Fn(function) = item
+            && function.sig.ident == "expansion_ceiling"
+        {
+            found.visit_block(&function.block);
         }
     }
     let [literal] = found.0.as_slice() else {

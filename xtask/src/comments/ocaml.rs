@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn a_quote_that_starts_no_literal_is_read_past() {
-        assert!(comments("let c = '\\q\nlet d = '\n").is_empty());
-        assert!(comments("let e = '\\xffff'\n").is_empty());
+        assert_eq!(comments("let c = '\\q\nlet d = '\n"), Vec::<&str>::new());
+        assert_eq!(comments("let e = '\\xffff'\n"), Vec::<&str>::new());
     }
 }

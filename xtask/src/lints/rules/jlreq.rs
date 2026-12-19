@@ -848,10 +848,10 @@ impl Walk<'_> {
             let syn::FnArg::Typed(typed) = input else {
                 continue;
             };
-            if let syn::Pat::Ident(binding) = typed.pat.as_ref() {
-                if float_type(&typed.ty) {
-                    floats.insert(binding.ident.unraw().to_string());
-                }
+            if let syn::Pat::Ident(binding) = typed.pat.as_ref()
+                && float_type(&typed.ty)
+            {
+                floats.insert(binding.ident.unraw().to_string());
             }
         }
         self.floats.push(floats);
@@ -953,15 +953,14 @@ impl Walk<'_> {
                 );
             }
         }
-        if let syn::ReturnType::Type(_, output) = &signature.output {
-            if let Some(integer) =
+        if let syn::ReturnType::Type(_, output) = &signature.output
+            && let Some(integer) =
                 raw_integer(output).filter(|_| geometric_in(self.group, &function))
-            {
-                self.geometry(
-                    signature.ident.span(),
-                    format!("`fn {function}` returns a raw `{integer}`"),
-                );
-            }
+        {
+            self.geometry(
+                signature.ident.span(),
+                format!("`fn {function}` returns a raw `{integer}`"),
+            );
         }
         if PLANAR.contains(&function.as_str()) {
             self.planar(signature.ident.span(), format!("`fn {function}`"));
@@ -977,10 +976,10 @@ impl Walk<'_> {
                 .and_then(|sign| sign.strip_prefix('§'))
                 .unwrap_or_default();
             let cited = cited(after);
-            if cited != Cited::Sign {
-                if let Some(at) = line.checked_add(before.matches('\n').count()) {
-                    self.shapes.citations.push((at, cited));
-                }
+            if cited != Cited::Sign
+                && let Some(at) = line.checked_add(before.matches('\n').count())
+            {
+                self.shapes.citations.push((at, cited));
             }
         }
     }
@@ -1169,10 +1168,10 @@ impl Walk<'_> {
             };
             self.scalar(ident.span(), written);
         }
-        if let (true, Some(TokenTree::Ident(target))) = (name == "as", ahead(1)) {
-            if FLOATS.iter().any(|float| target == float) {
-                self.float(target.span(), format!("a cast to `{target}`"));
-            }
+        if let (true, Some(TokenTree::Ident(target))) = (name == "as", ahead(1))
+            && FLOATS.iter().any(|float| target == float)
+        {
+            self.float(target.span(), format!("a cast to `{target}`"));
         }
         if FLOATS.contains(&name.as_str())
             && punct(ahead(1), ':')
@@ -1183,11 +1182,12 @@ impl Walk<'_> {
         if name == "static" {
             return self.static_tokens(from.get(1..).unwrap_or_default());
         }
-        if name == "thread_local" && punct(ahead(1), '!') {
-            if let Some(TokenTree::Group(group)) = ahead(MACRO_ARGUMENT_GROUP_OFFSET) {
-                self.thread_local(&group.stream());
-                return MACRO_ARGUMENT_GROUP_OFFSET;
-            }
+        if name == "thread_local"
+            && punct(ahead(1), '!')
+            && let Some(TokenTree::Group(group)) = ahead(MACRO_ARGUMENT_GROUP_OFFSET)
+        {
+            self.thread_local(&group.stream());
+            return MACRO_ARGUMENT_GROUP_OFFSET;
         }
         0
     }
@@ -1381,14 +1381,13 @@ impl Visit<'_> for Walk<'_> {
     }
 
     fn visit_path(&mut self, path: &syn::Path) {
-        if let Some(last) = path.segments.last() {
-            if self
+        if let Some(last) = path.segments.last()
+            && self
                 .context
                 .directions
                 .contains(&last.ident.unraw().to_string())
-            {
-                self.direction(last.ident.span(), format!("`{}`", path_text(path)));
-            }
+        {
+            self.direction(last.ident.span(), format!("`{}`", path_text(path)));
         }
         syn::visit::visit_path(self, path);
     }
@@ -1547,10 +1546,9 @@ impl Visit<'_> for Walk<'_> {
             };
             if let (syn::Pat::Ident(binding), Some(names)) =
                 (typed.pat.as_ref(), self.floats.last_mut())
+                && float_type(&typed.ty)
             {
-                if float_type(&typed.ty) {
-                    names.insert(binding.ident.unraw().to_string());
-                }
+                names.insert(binding.ident.unraw().to_string());
             }
         }
         syn::visit::visit_expr_closure(self, closure);
@@ -2897,7 +2895,7 @@ mod tests {
             ["docs/wildcard-waivers.toml:1: this `[[waiver]]` has no `over`"]
         );
         let rows = parse_register(&GLOBAL_STATE, "# None yet.\n").expect("read");
-        assert!(rows.is_empty());
+        assert_eq!(rows, []);
     }
 
     #[test]
@@ -2932,10 +2930,9 @@ mod tests {
             read_ceiling(&DIRECTION_SITES, scratch.path()).expect("read"),
             (0, 1)
         );
-        assert!(
-            read_register(&DIRECTION_SITES, scratch.path())
-                .expect("read")
-                .is_empty()
+        assert_eq!(
+            read_register(&DIRECTION_SITES, scratch.path()).expect("read"),
+            []
         );
 
         let sources = [

@@ -1262,13 +1262,14 @@ fn check_cell(entry: &Json) -> Vec<String> {
     let table = check_cell_table(entry, &mut found);
     let before = check_cell_axis(entry, CellAxis::Before, &mut found);
     let after = check_cell_axis(entry, CellAxis::After, &mut found);
-    if let (Some(table), Some(before), Some(after)) = (table, before, after) {
-        if !matches!(table, 1 | 3 | 4 | 5) && (before == "line-head" || after == "line-end") {
-            found.push(format!(
-                "table {table} has no `line-head` row or `line-end` column; only Tables 1, 3, \
+    if let (Some(table), Some(before), Some(after)) = (table, before, after)
+        && !matches!(table, 1 | 3 | 4 | 5)
+        && (before == "line-head" || after == "line-end")
+    {
+        found.push(format!(
+            "table {table} has no `line-head` row or `line-end` column; only Tables 1, 3, \
                  4 and 5 do (§C.1, §E.1)"
-            ));
-        }
+        ));
     }
     found
 }
@@ -1577,14 +1578,14 @@ fn check_input(input: Option<&Json>) -> Vec<String> {
         _ => {},
     }
     let mut found = check_keys(members, &required, INPUT_OPTIONAL);
-    if let Some(kind) = kind {
-        if !INPUT_KINDS.contains(&kind) {
-            found.push(format!(
-                "`input.kind` is {kind:?}, which is not one of {INPUT_KINDS:?}; an \
+    if let Some(kind) = kind
+        && !INPUT_KINDS.contains(&kind)
+    {
+        found.push(format!(
+            "`input.kind` is {kind:?}, which is not one of {INPUT_KINDS:?}; an \
                  unrecognized kind used to fall through to `compose`'s own requirements \
                  silently, asking every case naming one the wrong question"
-            ));
-        }
+        ));
     }
     found.extend(check_direction(input));
     found.extend(check_search(input));
@@ -1835,12 +1836,12 @@ fn check_stream(stream: &Json, at: &str) -> Vec<String> {
             },
         ));
     }
-    if let Some(first) = items.first().and_then(|item| item.get("start")) {
-        if first.as_integer() != Some(0) {
-            found.push(format!(
-                "`{at}.items[0].start` is not 0; the items tile the stream from its start"
-            ));
-        }
+    if let Some(first) = items.first().and_then(|item| item.get("start"))
+        && first.as_integer() != Some(0)
+    {
+        found.push(format!(
+            "`{at}.items[0].start` is not 0; the items tile the stream from its start"
+        ));
     }
     found
 }
@@ -2204,16 +2205,16 @@ fn check_overlay(
         }
         match choice.as_text() {
             Some(name) if !name.is_empty() => {
-                if let Some(Some(permitted)) = permits {
-                    if !permitted.contains(name) {
-                        found.push(format!(
-                            "`{at}.policy.{question}` is `{name}`, which is not one of the \
+                if let Some(Some(permitted)) = permits
+                    && !permitted.contains(name)
+                {
+                    found.push(format!(
+                        "`{at}.policy.{question}` is `{name}`, which is not one of the \
                              answer(s) spec/derived/questions.tsv records `{question}` as \
                              permitting: {permitted:?}. A choice the policy space does not \
                              have applies to nothing, so the entry would be unreachable \
                              rather than wrong"
-                        ));
-                    }
+                    ));
                 }
                 overlay.insert(question.clone(), name.to_owned());
             },

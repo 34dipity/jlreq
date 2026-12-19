@@ -209,10 +209,10 @@ fn explicit_receiver(expression: &syn::Expr) -> Option<&syn::Ident> {
     };
     let mut segments = path.segments.iter().rev();
     let name = &segments.next()?.ident;
-    if let Some(parent) = segments.next() {
-        if parent.ident.to_string().starts_with(char::is_uppercase) {
-            return Some(&parent.ident);
-        }
+    if let Some(parent) = segments.next()
+        && parent.ident.to_string().starts_with(char::is_uppercase)
+    {
+        return Some(&parent.ident);
     }
     name.to_string()
         .starts_with(char::is_uppercase)
@@ -239,10 +239,10 @@ impl Visit<'_> for Body {
     }
 
     fn visit_stmt(&mut self, statement: &syn::Stmt) {
-        if let syn::Stmt::Expr(expr, Some(_)) = statement {
-            if self.discarded(expr) {
-                return;
-            }
+        if let syn::Stmt::Expr(expr, Some(_)) = statement
+            && self.discarded(expr)
+        {
+            return;
         }
         visit::visit_stmt(self, statement);
     }
@@ -345,15 +345,13 @@ impl Visit<'_> for Body {
     }
 
     fn visit_expr_call(&mut self, call: &syn::ExprCall) {
-        if let syn::Expr::Path(path) = &*call.func {
-            if path.qself.is_none()
-                && path.path.leading_colon.is_none()
-                && path.path.segments.len() == 1
-            {
-                if let Some(segment) = path.path.segments.first() {
-                    self.calls.insert(segment.ident.to_string());
-                }
-            }
+        if let syn::Expr::Path(path) = &*call.func
+            && path.qself.is_none()
+            && path.path.leading_colon.is_none()
+            && path.path.segments.len() == 1
+            && let Some(segment) = path.path.segments.first()
+        {
+            self.calls.insert(segment.ident.to_string());
         }
         visit::visit_expr_call(self, call);
     }

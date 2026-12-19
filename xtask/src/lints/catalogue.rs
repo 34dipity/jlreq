@@ -429,7 +429,10 @@ mod tests {
     #[test]
     fn a_refused_fixture_yields_its_kind_on_exactly_the_lines_it_marks() {
         let good = "#![allow(dead_code)] //~ allow-attribute\nfn f() {}\n";
-        assert!(check(Kind::AllowAttribute, good, true).is_empty());
+        assert_eq!(
+            check(Kind::AllowAttribute, good, true),
+            Vec::<String>::new()
+        );
 
         {
             let unmarked = "#![allow(dead_code)]\n#[allow(x)] //~ allow-attribute\nfn f() {}\n";
@@ -456,7 +459,10 @@ mod tests {
 
     #[test]
     fn an_accepted_fixture_marks_nothing_and_yields_nothing() {
-        assert!(check(Kind::GlobImport, "use a::prelude::*;\n", false).is_empty());
+        assert_eq!(
+            check(Kind::GlobImport, "use a::prelude::*;\n", false),
+            Vec::<String>::new()
+        );
         let violations = check(Kind::GlobImport, "use a::*; //~ glob-import\n", false);
         assert_eq!(violations.len(), 2, "{violations:#?}");
         assert!(
@@ -476,7 +482,7 @@ mod tests {
     fn a_fixture_can_name_the_file_it_stands_for_once() {
         let text = "//@ path: crates/jlreq-core/src/x.rs\nuse a::*; //~ glob-import\n";
         assert_eq!(fixture_path(text), "crates/jlreq-core/src/x.rs");
-        assert!(check(Kind::GlobImport, text, true).is_empty());
+        assert_eq!(check(Kind::GlobImport, text, true), Vec::<String>::new());
         assert_eq!(fixture_path("use a::*;\n"), "crates/fixture/src/lib.rs");
 
         let twice = format!("{text}//@ path: xtask/src/y.rs\n");

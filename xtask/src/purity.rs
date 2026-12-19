@@ -691,15 +691,15 @@ fn declared_dependencies(manifest: &str) -> BTreeSet<DeclaredDependency> {
             continue;
         }
 
-        if let Some(kind) = table_kind {
-            if let Some((key, _)) = line.split_once('=') {
-                let key = key.trim().trim_matches('"');
-                if !key.is_empty() {
-                    names.insert(DeclaredDependency {
-                        name: key.to_owned(),
-                        kind,
-                    });
-                }
+        if let Some(kind) = table_kind
+            && let Some((key, _)) = line.split_once('=')
+        {
+            let key = key.trim().trim_matches('"');
+            if !key.is_empty() {
+                names.insert(DeclaredDependency {
+                    name: key.to_owned(),
+                    kind,
+                });
             }
         }
     }
@@ -736,12 +736,11 @@ fn package_name(manifest: &str) -> Option<&str> {
             inside_package = header.trim() == "package";
             continue;
         }
-        if inside_package {
-            if let Some((key, value)) = line.split_once('=') {
-                if key.trim() == "name" {
-                    return value.split('"').nth(1);
-                }
-            }
+        if inside_package
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim() == "name"
+        {
+            return value.split('"').nth(1);
         }
     }
     None

@@ -304,12 +304,11 @@ impl Imports {
                             TokenTree::Ident(to),
                         ],
                     ) = rest
+                        && krate == "crate"
+                        && word == "as"
                     {
-                        if krate == "crate" && word == "as" {
-                            let (name, renamed) =
-                                (name.unraw().to_string(), to.unraw().to_string());
-                            self.extern_crate(to.span(), name, Some(renamed));
-                        }
+                        let (name, renamed) = (name.unraw().to_string(), to.unraw().to_string());
+                        self.extern_crate(to.span(), name, Some(renamed));
                     }
                 },
                 TokenTree::Group(group) => self.tokens(&group.stream()),
@@ -858,10 +857,10 @@ impl Visit<'_> for Shapes<'_> {
     }
 
     fn visit_item_impl(&mut self, item: &syn::ItemImpl) {
-        if let Some((path, _)) = &item.trait_ {
-            if item.modifiers.polarity.is_none() {
-                self.implementation(path, &item.self_ty);
-            }
+        if let Some((path, _)) = &item.trait_
+            && item.modifiers.polarity.is_none()
+        {
+            self.implementation(path, &item.self_ty);
         }
         self.within(&item.attrs, |shapes| {
             syn::visit::visit_item_impl(shapes, item);
@@ -1157,15 +1156,15 @@ fn type_text(held: &syn::Type) -> String {
     if let syn::Type::Paren(inner) = held {
         return format!("({})", type_text(&inner.elem));
     }
-    if let syn::Type::Path(path) = held {
-        if path.qself.is_none() {
-            return path_text(&path.path);
-        }
+    if let syn::Type::Path(path) = held
+        && path.qself.is_none()
+    {
+        return path_text(&path.path);
     }
-    if let syn::Type::Tuple(tuple) = held {
-        if tuple.elems.is_empty() {
-            return String::from("()");
-        }
+    if let syn::Type::Tuple(tuple) = held
+        && tuple.elems.is_empty()
+    {
+        return String::from("()");
     }
     String::from("_")
 }
@@ -1304,10 +1303,10 @@ fn marker_tokens(tokens: &TokenStream) -> Option<String> {
                 return Some(variant.unwrap_or_default());
             }
         }
-        if let TokenTree::Group(group) = tree {
-            if let Some(variant) = marker_tokens(&group.stream()) {
-                return Some(variant);
-            }
+        if let TokenTree::Group(group) = tree
+            && let Some(variant) = marker_tokens(&group.stream())
+        {
+            return Some(variant);
         }
     }
     None
@@ -1457,12 +1456,12 @@ fn struct_path_tokens(before: &[TokenTree]) -> Option<StructPath> {
     while let Some((TokenTree::Ident(ident), before_name)) = rest.split_last() {
         let mut name = ident.unraw().to_string();
         rest = before_name;
-        if let Some((dollar, before_dollar)) = rest.split_last() {
-            if punct(Some(dollar), '$') {
-                rest = before_dollar;
-                if name != "crate" {
-                    name = format!("${name}");
-                }
+        if let Some((dollar, before_dollar)) = rest.split_last()
+            && punct(Some(dollar), '$')
+        {
+            rest = before_dollar;
+            if name != "crate" {
+                name = format!("${name}");
             }
         }
         segments.push(name);
@@ -1833,7 +1832,10 @@ mod tests {
             ]
         );
         let style = "macro_rules! m { () => { impl Default for Style {} }; }\n";
-        assert!(at("crates/jlreq-core/src/style.rs", "semantic-default", style).is_empty());
+        assert_eq!(
+            at("crates/jlreq-core/src/style.rs", "semantic-default", style),
+            Vec::<(usize, String)>::new()
+        );
     }
 
     #[test]
@@ -1936,8 +1938,14 @@ mod tests {
                 (4, "`impl Into<Wrap<T,3>> for ()`".to_owned()),
             ]
         );
-        assert!(found("semantic-default", text).is_empty());
-        assert!(found("foreign-remainder", text).is_empty());
+        assert_eq!(
+            found("semantic-default", text),
+            Vec::<(usize, String)>::new()
+        );
+        assert_eq!(
+            found("foreign-remainder", text),
+            Vec::<(usize, String)>::new()
+        );
         assert_eq!(lines("derived-enum-default", text), [10]);
     }
 

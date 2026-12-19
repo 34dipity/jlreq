@@ -384,23 +384,23 @@ fn unsigned_literal(expression: &Expr, expected_type: &str) -> Result<u64, SmtEr
 fn em_units(arith: &syn::File) -> Result<u64, SmtError> {
     let mut units = Vec::new();
     for item in &arith.items {
-        if let Item::Impl(implementation) = item {
-            if implementation.trait_.is_none() && type_is(&implementation.self_ty, "Em720") {
-                if !documentation_only(&implementation.attrs)
-                    || !implementation.generics.params.is_empty()
+        if let Item::Impl(implementation) = item
+            && implementation.trait_.is_none()
+            && type_is(&implementation.self_ty, "Em720")
+        {
+            if !documentation_only(&implementation.attrs)
+                || !implementation.generics.params.is_empty()
+            {
+                return Err(SmtError("unsupported Em720 implementation".into()));
+            }
+            for member in &implementation.items {
+                if let syn::ImplItem::Const(constant) = member
+                    && constant.ident == "PER_EM"
                 {
-                    return Err(SmtError("unsupported Em720 implementation".into()));
-                }
-                for member in &implementation.items {
-                    if let syn::ImplItem::Const(constant) = member {
-                        if constant.ident == "PER_EM" {
-                            if !type_is(&constant.ty, "u16") || !documentation_only(&constant.attrs)
-                            {
-                                return Err(SmtError("unsupported Em720::PER_EM constant".into()));
-                            }
-                            units.push(unsigned_literal(&constant.expr, "u16")?);
-                        }
+                    if !type_is(&constant.ty, "u16") || !documentation_only(&constant.attrs) {
+                        return Err(SmtError("unsupported Em720::PER_EM constant".into()));
                     }
+                    units.push(unsigned_literal(&constant.expr, "u16")?);
                 }
             }
         }
@@ -608,15 +608,15 @@ impl Translator<'_> {
         if let Expr::Path(path) = expression {
             return self.named(path);
         }
-        if let Expr::Paren(parentheses) = expression {
-            if parentheses.attrs.is_empty() {
-                return self.expression(&parentheses.expr);
-            }
+        if let Expr::Paren(parentheses) = expression
+            && parentheses.attrs.is_empty()
+        {
+            return self.expression(&parentheses.expr);
         }
-        if let Expr::Group(group) = expression {
-            if group.attrs.is_empty() {
-                return self.expression(&group.expr);
-            }
+        if let Expr::Group(group) = expression
+            && group.attrs.is_empty()
+        {
+            return self.expression(&group.expr);
         }
         if let Expr::Lit(literal) = expression {
             return Self::literal(literal);
@@ -630,15 +630,16 @@ impl Translator<'_> {
         if let Expr::If(branch) = expression {
             return self.branch(branch);
         }
-        if let Expr::Block(block) = expression {
-            if block.attrs.is_empty() && block.label.is_none() {
-                return self.block(&block.block);
-            }
+        if let Expr::Block(block) = expression
+            && block.attrs.is_empty()
+            && block.label.is_none()
+        {
+            return self.block(&block.block);
         }
-        if let Expr::Match(matched) = expression {
-            if matched.attrs.is_empty() {
-                return self.preference_match(matched);
-            }
+        if let Expr::Match(matched) = expression
+            && matched.attrs.is_empty()
+        {
+            return self.preference_match(matched);
         }
         Err(SmtError(
             "unsupported Rust expression in SMT translation".into(),
@@ -687,16 +688,16 @@ impl Translator<'_> {
                 sort: Sort::Boolean,
             });
         }
-        if let Lit::Int(value) = &literal.lit {
-            if value.suffix().is_empty() || value.suffix() == "u64" {
-                let value: u64 = value
-                    .base10_parse()
-                    .map_err(|error| SmtError(format!("integer literal exceeds u64: {error}")))?;
-                return Ok(Term {
-                    expression: value.to_string(),
-                    sort: Sort::Unsigned,
-                });
-            }
+        if let Lit::Int(value) = &literal.lit
+            && (value.suffix().is_empty() || value.suffix() == "u64")
+        {
+            let value: u64 = value
+                .base10_parse()
+                .map_err(|error| SmtError(format!("integer literal exceeds u64: {error}")))?;
+            return Ok(Term {
+                expression: value.to_string(),
+                sort: Sort::Unsigned,
+            });
         }
         Err(SmtError("unsupported expression literal".into()))
     }

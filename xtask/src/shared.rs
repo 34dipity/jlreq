@@ -65,7 +65,7 @@ impl Gate {
     /// Run the gate and turn its findings into output and an exit code.
     ///
     /// A gate that cannot run is a failure, not a pass: an unreadable manifest tells us nothing about the invariant, and reporting success there would be the one failure mode a policy check must not have.
-    #[must_use]
+    #[must_use = "return the gate status to the calling process"]
     pub fn report(&self, arguments: &[String]) -> ExitCode {
         let Self {
             name,
@@ -191,13 +191,12 @@ fn workspace_members(manifest: &str) -> Vec<String> {
             continue;
         }
 
-        if inside_workspace {
-            if let Some((key, value)) = line.split_once('=') {
-                if key.trim() == "members" {
-                    members.extend(quoted_values(value).into_iter().map(str::to_owned));
-                    inside_members = !value.contains(']');
-                }
-            }
+        if inside_workspace
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim() == "members"
+        {
+            members.extend(quoted_values(value).into_iter().map(str::to_owned));
+            inside_members = !value.contains(']');
         }
     }
 
@@ -213,12 +212,11 @@ fn package_name(manifest: &str) -> Option<&str> {
             inside_package = header == "package";
             continue;
         }
-        if inside_package {
-            if let Some((key, value)) = line.split_once('=') {
-                if key.trim() == "name" {
-                    return quoted_values(value).first().copied();
-                }
-            }
+        if inside_package
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim() == "name"
+        {
+            return quoted_values(value).first().copied();
         }
     }
     None

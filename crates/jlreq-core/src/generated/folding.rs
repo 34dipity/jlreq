@@ -4,8 +4,8 @@
 
 //! The Wide and Narrow decompositions: the only folding §A's preamble permits.
 //!
-//! Source: `spec/derived/folding.tsv` (`ea7e9d1c010357d62a426e4a69fb295d16f212b3a1458f5d7b93058cb866a750`).
-//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`f430fe765f46b0f15f21147f3919bffceb99bf5e0da24095a050cfae1b418258`).
+//! Source: `spec/derived/folding.tsv` (`9c9dd92c1366f0e2b9ba2d6a52977986a526fb85971f0644af55cfe77ec899ac`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`d274cf7d15a9d4c5ea05f575d9d034031d8223097afca1a5b718266f0f1f726f`).
 //! JLReq 2020-08-11; 226 entries.
 
 use super::appendix_a::{FRAME_FULL_EM, FRAME_HALF_EM};

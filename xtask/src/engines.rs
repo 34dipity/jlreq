@@ -709,7 +709,7 @@ impl Milestones {
     }
 
     /// Whether `CURRENT` claims the last milestone, and with it the whole suite.
-    fn complete(&self) -> bool {
+    const fn complete(&self) -> bool {
         self.current == self.counts.len()
     }
 }
@@ -1425,7 +1425,7 @@ mod tests {
         {
             let (tracked, mut read) = fixture_checkout(&[("engines/census-all.sh", "")]);
             let (found, problems) = discover(&tracked, &mut read).expect("the fixture reads");
-            assert!(found.is_empty());
+            assert_eq!(found, []);
             assert!(
                 problems[0].starts_with("engines/ holds no engine"),
                 "{problems:#?}"

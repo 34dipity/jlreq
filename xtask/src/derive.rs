@@ -696,7 +696,10 @@ fn check_strays(
         names.push(entry.file_name().into_string().map_err(|name| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("a derived file name is not UTF-8: {name:?}"),
+                format!(
+                    "a derived file name is not UTF-8: {:?}",
+                    name.as_encoded_bytes()
+                ),
             )
         })?);
     }

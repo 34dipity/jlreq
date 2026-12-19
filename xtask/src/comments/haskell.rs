@@ -370,8 +370,8 @@ mod tests {
 
     #[test]
     fn a_quote_that_opens_no_character_literal_is_read_past() {
-        assert!(comments("a = '\\q\nb = '\n").is_empty());
-        assert!(comments("c = '\\123456789'\n").is_empty());
+        assert_eq!(comments("a = '\\q\nb = '\n"), Vec::<&str>::new());
+        assert_eq!(comments("c = '\\123456789'\n"), Vec::<&str>::new());
     }
 
     #[test]

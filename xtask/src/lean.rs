@@ -1042,10 +1042,10 @@ fn reach_findings(sources: &[Source<'_>]) -> Vec<String> {
             .map(|source| source.reading.imports.as_slice())
             .unwrap_or_default();
         for import in imports {
-            if let Some((name, _)) = library.get_key_value(import.as_str()) {
-                if reached.insert(name) {
-                    pending.push(name);
-                }
+            if let Some((name, _)) = library.get_key_value(import.as_str())
+                && reached.insert(name)
+            {
+                pending.push(name);
             }
         }
     }
@@ -1894,7 +1894,10 @@ mod tests {
             );
         }
         let canary = files.get(CANARY.lakefile).expect("canary package");
-        assert!(!lakefile_findings(&CANARY, &format!("{canary}{audit}")).is_empty());
+        assert_ne!(
+            lakefile_findings(&CANARY, &format!("{canary}{audit}")),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
@@ -1920,7 +1923,7 @@ mod tests {
     #[test]
     fn the_canary_lake_file_differs_from_the_proofs_only_where_its_form_says() {
         let canary = "name = \"jlreq_canary\"\nbuildDir = \"../../target/lean-canary\"\n[leanOptions]\nautoImplicit = false\nrelaxedAutoImplicit = false\nlinter.missingDocs = true\nwarningAsError = false\n[[lean_lib]]\nname = \"Canary\"\n";
-        assert!(lakefile_findings(&CANARY, canary).is_empty());
+        assert_eq!(lakefile_findings(&CANARY, canary), Vec::<String>::new());
         let as_proofs = lakefile_findings(&PROOFS, canary);
         let expectations = [
             "proofs/lean/lakefile.toml: does not say `buildDir = \"../../target/lean\"`",
@@ -4969,7 +4972,7 @@ mod tests {
         let mut errors = Vec::new();
         let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
-        assert!(super::spec_findings(&tree, &list).is_empty());
+        assert_eq!(super::spec_findings(&tree, &list), Vec::<String>::new());
         let file = "docs/decisions/line-break-cost.md";
         let original = tree.text(file).expect("line cost decision").to_owned();
         for (before, after) in [
@@ -5016,7 +5019,7 @@ mod tests {
         let mut errors = Vec::new();
         let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
-        assert!(super::spec_findings(&tree, &list).is_empty());
+        assert_eq!(super::spec_findings(&tree, &list), Vec::<String>::new());
         let file = "docs/decisions/tab-line-correspondence.md";
         let original = tree.text(file).expect("tab decision").to_owned();
         for (before, after) in [

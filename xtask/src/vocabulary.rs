@@ -709,10 +709,10 @@ fn construct_kinds_of_core(source: &str) -> BTreeSet<String> {
                 inside = false;
                 continue;
             }
-            if let Some(rest) = line.split_once("=> \"") {
-                if let Some((kind, _)) = rest.1.split_once('"') {
-                    kinds.insert(kind.to_owned());
-                }
+            if let Some(rest) = line.split_once("=> \"")
+                && let Some((kind, _)) = rest.1.split_once('"')
+            {
+                kinds.insert(kind.to_owned());
             }
         }
     }

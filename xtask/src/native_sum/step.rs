@@ -328,7 +328,7 @@ fn literal(expression: &syn::Expr, suffix: &str) -> Result<i128, TranslationErro
         .map_err(|error| TranslationError::Parse(format!("invalid i128 literal: {error}")))
 }
 
-fn tail(block: &syn::Block) -> Result<&syn::Expr, TranslationError> {
+const fn tail(block: &syn::Block) -> Result<&syn::Expr, TranslationError> {
     let [syn::Stmt::Expr(expression, None)] = block.stmts.as_slice() else {
         return Err(TranslationError::Unsupported(
             "a block must contain one tail expression",

@@ -722,12 +722,12 @@ fn split_tsv(text: &str) -> Tsv {
     let mut table = Tsv::default();
     for (number, line) in (1_usize..).zip(text.lines()) {
         if let Some(comment) = line.strip_prefix('#') {
-            if let Some((key, value)) = comment.split_once('=') {
-                if let Some(value) = quoted(value) {
-                    table
-                        .capture
-                        .insert(key.trim().to_owned(), value.to_owned());
-                }
+            if let Some((key, value)) = comment.split_once('=')
+                && let Some(value) = quoted(value)
+            {
+                table
+                    .capture
+                    .insert(key.trim().to_owned(), value.to_owned());
             }
             continue;
         }
@@ -2015,10 +2015,10 @@ fn stage_ordinals_are_contiguous(evidence: &Evidence<'_>, findings: &mut Finding
         };
         let mut stages = BTreeSet::new();
         for cell in cells.values() {
-            if let Value::Ranged(ranged) = &cell.value {
-                if let Some(stage) = ranged.stage {
-                    stages.insert(stage);
-                }
+            if let Value::Ranged(ranged) = &cell.value
+                && let Some(stage) = ranged.stage
+            {
+                stages.insert(stage);
             }
         }
         for stage in &stages {
@@ -3495,10 +3495,10 @@ mod tests {
             &mut findings,
         );
         for invariant in INVARIANTS {
-            if let Some(cited) = published.get(invariant.id).and_then(|row| row.get(1)) {
-                if cited != invariant.citation {
-                    findings.push("catalogue", format!("{id} is miscited", id = invariant.id));
-                }
+            if let Some(cited) = published.get(invariant.id).and_then(|row| row.get(1))
+                && cited != invariant.citation
+            {
+                findings.push("catalogue", format!("{id} is miscited", id = invariant.id));
             }
         }
         reported(findings)

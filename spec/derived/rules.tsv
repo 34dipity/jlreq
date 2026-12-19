@@ -10,7 +10,7 @@
 # Source: spec/snapshot/index.html
 # Source SHA-256: cfb1def5bf1594d59080a26d8d03c2670bb3116490ab57ef6e131b166a7c832f
 # Reader: xtask/src/derive.rs, xtask/src/inventory.rs
-# Reader SHA-256: 3fb6571f23d05a26e6879b2182e818934ae5c3443df0528ccc5785699d510286
+# Reader SHA-256: 9934b84623b2e2cdf4896a260a642b6a67544f86e37daa1c30591a0494401a8a
 
 address	name	standing	direction_conditional	statement_en	statement_ja
 # `standing` is Normative throughout, because every row quotes the specification. An

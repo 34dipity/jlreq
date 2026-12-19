@@ -447,10 +447,8 @@ impl<'a> Binding<'a> {
         {
             return None;
         }
-        for (mode, triple) in ["horizontal-tb", "vertical-rl"]
-            .into_iter()
-            .zip(values.chunks_exact(3))
-        {
+        let (triples, _) = values.as_chunks::<3>();
+        for (mode, triple) in ["horizontal-tb", "vertical-rl"].into_iter().zip(triples) {
             for (delta, term) in (-1..=1).zip(triple) {
                 let measure = stated.checked_add(delta)?;
                 let (path, text) = term.split_once('=').unwrap_or((pointer, term));
@@ -928,7 +926,7 @@ mod tests {
             .lines()
             .find(|line| line.starts_with("3.2.6\t"))
             .expect("spacing");
-        assert!(suite.domains.check(&suite, &cases).is_empty());
+        assert_eq!(suite.domains.check(&suite, &cases), Vec::<String>::new());
         for wrong in ["1249", "/lines/8/inline_extent=1250", r#""1250""#] {
             let changed = row.replacen("\t1250\t1250\t1250", &format!("\t1250\t1250\t{wrong}"), 1);
             assert_ne!(row, changed);

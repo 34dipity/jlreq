@@ -1208,15 +1208,15 @@ fn local_links(source: &str) -> Vec<Link> {
                 });
             }
         }
-        if let Some((label, raw_target)) = line.split_once("]:") {
-            if label.trim_start().starts_with('[') {
-                let target = markdown_target(raw_target);
-                if is_local_target(target) {
-                    links.push(Link {
-                        line: number,
-                        target: target.to_owned(),
-                    });
-                }
+        if let Some((label, raw_target)) = line.split_once("]:")
+            && label.trim_start().starts_with('[')
+        {
+            let target = markdown_target(raw_target);
+            if is_local_target(target) {
+                links.push(Link {
+                    line: number,
+                    target: target.to_owned(),
+                });
             }
         }
     }
@@ -1225,10 +1225,10 @@ fn local_links(source: &str) -> Vec<Link> {
 
 fn markdown_target(raw: &str) -> &str {
     let trimmed = raw.trim_start();
-    if let Some(opened) = trimmed.strip_prefix('<') {
-        if let Some((target, _)) = opened.split_once('>') {
-            return target;
-        }
+    if let Some(opened) = trimmed.strip_prefix('<')
+        && let Some((target, _)) = opened.split_once('>')
+    {
+        return target;
     }
     trimmed.split_ascii_whitespace().next().unwrap_or_default()
 }
@@ -1519,7 +1519,10 @@ mod tests {
     fn shellcheck_refuses_unlisted_stale_or_nonliteral_script_arguments() {
         let checked = vec!["scripts/checked.sh".to_owned()];
         let recipe = "shellcheck:\n    shellcheck scripts/checked.sh\n";
-        assert!(shellcheck_violations(&checked, recipe).is_empty());
+        assert_eq!(
+            shellcheck_violations(&checked, recipe),
+            Vec::<String>::new()
+        );
         let introduced = vec![
             "scripts/checked.sh".to_owned(),
             "scripts/unlisted.sh".to_owned(),
@@ -1530,12 +1533,12 @@ mod tests {
                 .iter()
                 .any(|finding| finding.contains("scripts/unlisted.sh"))
         );
-        assert!(
+        assert_eq!(
             shellcheck_violations(
                 &introduced,
                 "shellcheck:\n    shellcheck scripts/checked.sh scripts/unlisted.sh\n"
-            )
-            .is_empty()
+            ),
+            Vec::<String>::new()
         );
         for refused in [
             "shellcheck:\n    shellcheck scripts/checked.sh scripts/stale.sh\n",
@@ -1654,7 +1657,8 @@ mod tests {
             "a step, a branch list and a `runs-on` are not jobs"
         );
         assert_eq!(jobs[0].line(), 6);
-        assert!(jobs[0].needs().is_empty());
+        let no_dependencies: [&str; 0] = [];
+        assert_eq!(jobs[0].needs(), no_dependencies);
         assert_eq!(jobs[1].needs(), ["fmt"]);
     }
 
@@ -1725,7 +1729,7 @@ mod tests {
             );
         }
         let orphan = format!("{sound}\n  unrequired:\n    steps:\n      - run: true\n");
-        assert!(!ci_job_violations(&orphan).is_empty());
+        assert_ne!(ci_job_violations(&orphan), Vec::<String>::new());
     }
 
     /// A recipe is its name at the first column before a colon, and an assignment is not one.

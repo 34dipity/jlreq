@@ -960,10 +960,10 @@ impl<'a> Walk<'a> {
         if !tested && !main {
             return;
         }
-        if let syn::ReturnType::Type(_, returned) = &signature.output {
-            if let Some(span) = boxed_error(returned) {
-                self.excused.insert(place(span));
-            }
+        if let syn::ReturnType::Type(_, returned) = &signature.output
+            && let Some(span) = boxed_error(returned)
+        {
+            self.excused.insert(place(span));
         }
     }
 
@@ -1303,10 +1303,10 @@ impl<'a> Walk<'a> {
         } else if let Ok(elements) =
             invocation.parse_body_with(Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated)
         {
-            if let Some(last) = invocation.path.segments.last() {
-                if last.ident == "vec" {
-                    self.list(elements.iter(), last.ident.span());
-                }
+            if let Some(last) = invocation.path.segments.last()
+                && last.ident == "vec"
+            {
+                self.list(elements.iter(), last.ident.span());
             }
             for element in &elements {
                 self.visit_expr(element);
@@ -1718,13 +1718,13 @@ impl<'ast> Visit<'ast> for Walk<'_> {
     }
 
     fn visit_type_path(&mut self, path: &'ast syn::TypePath) {
-        if path.qself.is_none() {
-            if let Some(last) = path.path.segments.last() {
-                let alias = name(&last.ident);
-                if self.names.meaning(&alias) == Some(Meaning::Object) {
-                    let written = format!("`{alias}`, an alias of a trait object,");
-                    self.object(last.ident.span(), &written);
-                }
+        if path.qself.is_none()
+            && let Some(last) = path.path.segments.last()
+        {
+            let alias = name(&last.ident);
+            if self.names.meaning(&alias) == Some(Meaning::Object) {
+                let written = format!("`{alias}`, an alias of a trait object,");
+                self.object(last.ident.span(), &written);
             }
         }
         syn::visit::visit_type_path(self, path);
