@@ -1,34 +1,30 @@
-# ADR-0002: character metrics are supplied by the caller
+---
+date: 2026-08-05
+status: accepted
+---
 
-- Status: accepted
-- Date: 2026-08-05
+# Accept measured advances from the caller
 
 ## Context
 
-[ADR 0001](0001-no-std-no-io-no-font-in-core.md) forbids the core from opening fonts, so advances have to arrive from somewhere.
-Three shapes were considered.
-
-A trait the caller implements (`fn advance(&self, ch: char) -> Length`) reads naturally but puts a virtual call in the innermost loop of line composition and forces the caller to answer per character, which is wrong for shaped text where advances belong to glyphs and clusters, not code points.
-
-Having the library consult a font handle reintroduces exactly the coupling ADR 0001 rejects.
-
-Taking advances as data — a slice supplied alongside the text — matches how shaping already works.
-HarfRust, ICU4X, and every renderer already have this array in hand at the moment they would call us.
+[ADR 0001](0001-no-std-no-io-no-font-in-core.md) excludes font loading from the core.
+A character can have different advances in different fonts.
 
 ## Decision
 
-Layout entry points take the text together with its already-measured advances.
-The library never asks a question about a character it was not told the answer to.
+Supply text, measured advances, and the ideographic em together.
+Resolve JLReq spacing fractions using the supplied em.
 
-Where a rule needs a quantity that is a property of the writing system rather than the font — the width of an ideographic space, the amount by which a comma may be compressed —
-that quantity is expressed as a fraction of the ideographic em supplied by the caller, not as an absolute measurement the library invents.
+## Alternatives
+
+An internal font lookup could measure missing advances but would duplicate fallback and depend on local fonts.
 
 ## Consequences
 
-The caller is responsible for shaping before calling us, which is correct: shaping is HarfRust's job and we are not going to do it better.
+Callers choose fallback before layout.
+A saved measurement can reproduce a line break without the original font.
 
-Tests become fixed input to fixed output with no external state.
-A conformance case is a string, an array of advances, and the expected placement — reviewable by a human who knows JLReq but not Rust, and comparable against another implementation.
+## Confirmation
 
-The API cannot silently degrade when a font is missing a glyph, because the API never looked at a font.
-Fallback is the caller's decision, made before the advances are handed over, and the layout result is a pure function of what it was given.
+Replay a paragraph with the same advances and compare line boxes.
+Revisit the input contract if two shapes with identical supplied metrics need different placements.

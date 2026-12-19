@@ -1,32 +1,36 @@
+---
+date: 2026-08-05
+status: accepted
+---
+
 <!--
 SPDX-FileCopyrightText: 2026 jlreq contributors
 
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# ADR-0012: jlreq may add detail, never an outcome
-
-- Status: accepted.
-- Date: 2026-08-05
+# Keep observable outcomes stable as details grow
 
 ## Context
 
-An extensible output enum forces callers to accept unknown variants.
-A later variant can then change a caller's result while its catch-all continues to compile.
+A catch-all match can hide a new outcome from an existing caller.
 
 ## Decision
 
-Public inputs are constructed through named APIs and may gain optional detail.
-Public outputs expose stable, total projections for the outcome a caller must act on.
-New detail may not change any existing projection.
+Expose a total projection for each outcome that requires action.
+Optional input and explanatory detail may grow while every existing projection stays stable.
+Introduce a new API or breaking release for a new outcome.
 
-A genuinely new outcome requires a new API or a breaking release.
-It is not encoded as another variant that an existing catch-all can silently absorb.
+## Alternatives
 
-`docs/public-api.toml` and `xtask api` hold the exported surface.
-Tests hold each stable projection to the output variants that implement it.
+An extendable output enum leaves unknown cases to existing fallback branches.
 
 ## Consequences
 
-Callers can ignore new explanatory detail without changing behavior.
-An outcome change is explicit at compile time or in the release boundary.
+Callers can ignore extra detail without changing their response.
+Maintainers must test each projection when outputs change.
+
+## Confirmation
+
+Run `just api` and the projection tests.
+Reconsider the API boundary when a caller must distinguish two results with the same projection.

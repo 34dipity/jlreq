@@ -1,22 +1,30 @@
-# ADR-0008: classify occurrences, not code points
+---
+date: 2026-08-05
+status: accepted
+---
 
-- Status: accepted and implemented
-- Date: 2026-08-05
+# Classify each occurrence in context
 
 ## Context
 
-Appendix A assigns some code points to multiple classes, contains ordered pairs, and qualifies entries by use and metrics frame.
-No total `char -> class` function can represent those facts.
+Appendix A lists ordered pairs and assigns more than one class to some code points.
 
 ## Decision
 
-Classification consumes one validated shaped cluster together with its `Frame`, optional `ClusterRole`, and `WritingMode`.
-Appendix A pairs are matched as pairs, and only the captured wide/narrow folds are applied.
-Frame, role, and mode narrow the generated candidate set before a policy resolves any remaining ambiguity.
+Match a validated cluster, including a listed pair, after applying only the captured folds.
+Narrow candidates by `Frame`, `ClusterRole`, and `WritingMode`.
+Use the selected policy for any remaining ambiguity.
 
-Every answer retains rule provenance in the trace and conformance surface.
+## Alternatives
+
+A code point lookup alone would give the same answer for distinct uses of a character.
 
 ## Consequences
 
-The caller supplies semantic facts it already owns instead of the library guessing from an advance.
-Classification policy is explicit and testable across every engine.
+Callers supply the context they know.
+Traces and conformance results preserve the rule behind each classification.
+
+## Confirmation
+
+Test the same key in different roles and compare a listed pair with its first scalar.
+Revisit the inputs if two uses require different classes under identical context.

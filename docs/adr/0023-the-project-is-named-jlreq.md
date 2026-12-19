@@ -1,21 +1,30 @@
-# ADR-0023: name the project jlreq
+---
+date: 2026-08-23
+status: accepted
+---
 
-- Status: accepted and implemented
-- Date: 2026-08-23
+# Name the project after JLReq
 
 ## Context
 
-The project implements one pinned revision of Requirements for Japanese Text Layout.
-Its former `kumihan` name described a broader field than its contract.
+The library implements a pinned edition of Requirements for Japanese Text Layout.
+The name must distinguish the project from the edition it follows.
 
 ## Decision
 
-The packages are `jlreq`, `jlreq-core`, and `jlreq-conformance`.
-The wire protocol is `jlreq.conformance/1`.
-The specification identifier remains independent and names its JLReq and Unicode revisions.
+Use `jlreq`, `jlreq-core`, and `jlreq-conformance` for the three packages.
+Keep `jlreq.conformance/1` for the paragraph protocol and identify JLReq and Unicode revisions independently.
 
-Historical release records and the upstream snapshot retain their original text.
+## Alternatives
+
+Embedding an edition in package names would force a rename whenever the source edition changes.
 
 ## Consequences
 
-Package, binary, repository, documentation, and protocol names identify the implemented specification directly.
+Historical records and upstream text keep their original names.
+Protocol versions can evolve independently of the specification.
+
+## Confirmation
+
+Check package and protocol names with `just repository`.
+Revisit the name if the implemented scope expands beyond Japanese composition.

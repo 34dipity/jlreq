@@ -1,22 +1,31 @@
-# ADR-0018: shaped clusters form a validated partition
+---
+date: 2026-08-06
+status: accepted
+---
 
-- Status: accepted and implemented
-- Date: 2026-08-06
+# Validate shaped clusters as composition units
 
 ## Context
 
-Classification is unsound when a shaped cluster splits an Appendix A pair or a non-proportional cluster covers unrelated keys.
-Gaps, overlaps, invalid UTF-8 boundaries, and negative advances are likewise invalid input rather than composition states.
+A cluster boundary can split a listed Appendix A pair.
+Western ligatures can also span more than one character.
 
 ## Decision
 
-`ShapedText::new` requires clusters to cover the source exactly once in source order on UTF-8 boundaries.
-It rejects empty or out-of-range clusters, negative advances, and non-proportional clusters covering multiple Appendix A keys.
-Paragraph breaks and construct boundaries may occur only at validated cluster boundaries and may not split an Appendix A pair.
+Require `ShapedText::new` to cover the UTF-8 source once in order with nonempty clusters and nonnegative advances.
+Reject more than one Appendix A key in a nonproportional cluster.
+Keep listed pairs intact at break and construct boundaries.
 
-Proportional multi-code-point clusters remain valid because shaping may form Western ligatures whose interior has no layout boundary.
+## Alternatives
+
+One scalar per cluster would reject both listed pairs and shaped ligatures.
 
 ## Consequences
 
-Every accepted cluster is one indivisible classification and composition occurrence.
-Downstream phases operate on validated structure rather than repeating range checks.
+Later phases can use validated ranges directly.
+Proportional ligatures may span more than one scalar.
+
+## Confirmation
+
+Test gaps, overlaps, pair splits, and proportional ligatures.
+Revisit the unit if a valid shape requires a break inside a cluster.

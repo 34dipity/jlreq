@@ -1,30 +1,30 @@
-# ADR-0024: independent reference engines
+---
+date: 2026-08-23
+status: accepted
+---
 
-- Status: accepted
-- Date: 2026-08-23
+# Compare independent implementations of the protocol
 
 ## Context
 
-A conformance protocol implemented only by its Rust product cannot expose assumptions copied from that product.
-Independent implementations can compare behavior derived from JLReq and the public protocol instead.
+A second engine that copies Rust decisions can repeat the same mistake.
 
 ## Decision
 
-Each directory under `engines/` contains a non-product implementation described by `engine.toml`.
-Reference engines may use `spec/`, the protocol schema, and [the protocol design](../design/conformance.md).
-They may not derive behavior from `crates/jlreq-core/src/`, its generated Rust modules, or the generators that write them.
+Describe each reference engine in `engine.toml`.
+Derive answers from specification data, schema, and [protocol rules](../design/conformance.md).
+Keep Rust implementation code and generated Rust modules out of the reference inputs.
 
-Engine discovery, toolchain gates, transcription selection, milestones, and census participation are derived from manifests.
-[The generated engine inventory](../generated/engines.md) is the current record.
+## Alternatives
 
-Each engine embeds its selected captured-table transcription.
-The generated inventory records which transcription it reads and which second transcription it cross-checks.
-
-Milestone gates run the cumulative suite named by each engine's `milestones/CURRENT`.
-The census compares every engine pair and holds [its generated summary](../generated/conformance-summary.md) to the run.
-Disagreements are resolved from JLReq and recorded under `docs/decisions/`, never by copying another engine or voting.
+Sharing a layout evaluator reduces maintenance but removes an independent check of disputed interpretations.
 
 ## Consequences
 
-Reference engines add CI toolchains but no Cargo dependencies or stable public API.
-Their completeness, census counts, and current milestones are generated facts rather than ADR text.
+Compare all engine pairs and check the request identifiers.
+Resolve differences from JLReq and publish the reasoning in [the readings](../decisions/README.md).
+
+## Confirmation
+
+Run `just engines-check` and `just census-all`.
+Review the independence boundary if two engines start sharing decision logic.

@@ -1,24 +1,31 @@
-# ADR-0021: expansion belongs to a boundary
+---
+date: 2026-08-08
+status: accepted
+---
 
-- Status: accepted and implemented
-- Date: 2026-08-08
+# Assign Table 6 expansion to the boundary
 
 ## Context
 
-Table 1 assigns reducible spaces to a preceding or following character.
-Table 6 assigns expansion to a class-pair boundary, including boundaries where Table 1 supplies no space.
-Attaching both facts to one conditional-space value makes those Table 6 cells unreachable.
+Table 1 identifies the character whose space may shrink.
+Table 6 can permit expansion even when neither character contributes a space.
 
 ## Decision
 
-Reduction remains attached to the Table 1 component it can shrink.
-Expansion is read once from Table 6 for the boundary and becomes one `ExpansionSite` independent of Table 1 components.
-The site carries its weight, optional bound and stage, and residual status.
-Rule provenance is emitted separately from the amount.
+Keep reduction on the Table 1 component.
+Read Table 6 once per boundary into one `ExpansionSite` with weight, bound, stage, and residual status.
+Report its rule independently of the amount.
 
-Generated-table attestation rejects matrix shapes that violate these carrier assumptions.
+## Alternatives
+
+Attaching expansion to each component could double the weight or require an artificial zero-width component.
 
 ## Consequences
 
-A solid boundary can expand without inventing a zero-width space or a referent.
-Expansion and reduction are independently observable and adjustable.
+A boundary without a reducible component can still expand.
+[ADR 0014](0014-the-conditional-space-is-the-unit-of-spacing.md) continues to govern each contribution.
+
+## Confirmation
+
+Run `just attest` and test boundaries with zero and two components.
+Revisit the model if Table 6 distinguishes two expansion sites at one boundary.

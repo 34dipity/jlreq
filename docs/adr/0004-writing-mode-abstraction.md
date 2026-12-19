@@ -1,23 +1,30 @@
-# ADR-0004: writing mode is data
+---
+date: 2026-08-05
+status: accepted
+---
 
-- Status: accepted and implemented
-- Date: 2026-08-05
+# Share one pipeline across writing modes
 
 ## Context
 
-Horizontal and vertical Japanese composition share classification, spacing, adjustment, and line breaking.
-Duplicating those paths would let fixes diverge.
+Horizontal and vertical writing share most classification and spacing rules.
 
 ## Decision
 
-Core geometry uses logical inline and block axes.
-`WritingMode` maps those axes to horizontal or vertical progression and is passed as input to the rules that depend on it.
-Both modes use the same composition pipeline.
-Mode-specific constructs and glyph properties remain explicit data.
+Use logical inline and block axes.
+Pass `WritingMode` to rules that depend on direction.
+Pass character orientation and mode-specific constructs as data.
 
-The direction inventory and lint account for every direct mode branch.
+## Alternatives
+
+Separate pipelines would simplify individual direction branches but duplicate every shared rule.
 
 ## Consequences
 
-Shared rules cannot diverge by writing mode.
-Physical x/y conversion stays outside the composition core.
+A change to a shared rule reaches both modes.
+Renderers must map logical coordinates to the device.
+
+## Confirmation
+
+Run `just direction` and compare paired horizontal and vertical cases.
+Revisit the abstraction if a new mode requires a different sequence of composition steps.

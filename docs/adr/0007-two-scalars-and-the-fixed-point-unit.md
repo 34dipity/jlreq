@@ -1,32 +1,34 @@
-# ADR-0007: separate specification fractions from caller geometry
+---
+date: 2026-08-05
+status: accepted
+---
 
-- Status: accepted and implemented
-- Date: 2026-08-05
+# Resolve JLReq fractions independently in caller units
 
 ## Context
 
-JLReq states fractions of an ideographic em, while callers supply measured advances in their own integer unit.
-A raw integer cannot distinguish those domains, an axis, a position, or a length.
-Character sizes can also differ between the inline and block axes.
+JLReq expresses spacing in fractions of an ideographic em.
+Callers measure text in integer units along two axes.
 
 ## Decision
 
-`Em720` stores specification quantities in units of 1/720 em.
-The denominator represents every fraction JLReq names exactly, including quantities restated at the half and one-third ruby scales.
+`Em720` represents each specified fraction in units of 1/720 em.
+`Size` holds positive inline and block extents.
+The value of *u* for an em of *E* caller units is ⌈*E* × *u* / 720⌉.
+Resolve each amount on its own.
+Distribution preserves the original total across all parts.
 
-Caller geometry uses `Offset<A>` and `Extent<A>`, where `A` is `Inline` or `Block`.
-`Size` carries separate positive inline and block em extents.
-Exact intermediate geometry uses `WideOffset<A>` and `WideExtent<A>` and narrows only at an output boundary.
+## Alternatives
 
-An amount *u* resolved against an em of *E* caller units is ⌈*E* × *u* / 720⌉.
-Each stated amount is resolved independently.
-Remainder-preserving distribution is a separate operation whose parts must sum to its input.
-
-Generated and captured specification data must represent every amount exactly in this unit.
-`attest` enforces that property.
+Rounding the sum once changes the result when two amounts have fractional remainders.
 
 ## Consequences
 
-Specification fractions cannot enter caller geometry without the resolution bridge.
-Axes, positions, lengths, and wide intermediates remain distinct types.
-Changing the denominator changes generated data and conformance values and therefore requires a new compatibility decision.
+Typed offsets and extents separate positions from lengths.
+Wide intermediates narrow only at output boundaries.
+
+## Confirmation
+
+Run `just attest` and the [Lean source checks](../../xtask/src/lean/clauses.rs).
+The source check requires `Each stated amount is resolved independently.` in the record.
+Revisit the denominator if JLReq adds a fraction that `Em720` can't represent.
