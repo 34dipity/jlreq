@@ -466,8 +466,8 @@ mod tests {
                 plan.end_sidenotes((at, &mut None), (pending, 0), (&mut rows, &mut offsets)),
                 expected
             );
-            assert!(rows.is_empty());
-            assert!(offsets.is_empty());
+            assert_eq!(rows, []);
+            assert_eq!(offsets, []);
         }
     }
 }

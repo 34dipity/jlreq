@@ -285,10 +285,8 @@ fn text_origin(layout: &TextLayout, glyph: &GlyphPlacement) -> (f32, f32) {
         .font(glyph.font_id())
         .and_then(FontResource::metrics)
         .map_or(0.0, FontMetrics::descent);
-    (
-        cell.x(),
-        cell.y() + cell.height() + descent * glyph.font_size(),
-    )
+    let offset = descent * glyph.font_size();
+    (cell.x(), cell.y() + cell.height() + offset)
 }
 
 fn glyph_text<'a>(layout: &'a TextLayout, glyph: &GlyphPlacement) -> Option<&'a str> {

@@ -76,14 +76,14 @@ fn wire_skips_only_json_whitespace() {
     let blank = output_with_stdin(wire_engine(), "blank", b"\n \t\r\n\t \r")
         .expect("the engine reads the blank lines");
     assert_eq!(blank.status.code(), Some(0), "{}", utf8(&blank.stderr));
-    assert!(blank.stdout.is_empty());
+    assert_eq!(blank.stdout, Vec::<u8>::new());
     for whitespace in ["\u{3000}", "\u{c}", "\u{b}", "\u{a0}", "\u{2028}"] {
         let line = format!("{whitespace}\n");
         let output = output_with_stdin(wire_engine(), "non-json-space", line.as_bytes())
             .expect("the engine reads the non-JSON line");
         assert_eq!(output.status.code(), Some(2), "accepted {whitespace:?}");
-        assert!(output.stdout.is_empty());
-        assert!(!output.stderr.is_empty());
+        assert_eq!(output.stdout, Vec::<u8>::new());
+        assert_ne!(output.stderr, Vec::<u8>::new());
     }
 }
 
@@ -742,7 +742,7 @@ fn wire_orders_every_object_and_writes_one_compact_utf8_line() {
     let input = empty_request("日本".as_bytes());
     let output = output_with_stdin(wire_engine(), "ordered", &input).expect("empty document");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, Vec::<u8>::new());
     let expected = concat!(
         r#"{"id":"日本","protocol":"jlreq.conformance/1","#,
         r#""response":{"diagnostics":[],"lines":[]},"spec":"jlreq-2020-08-11+unicode-17.0.0"}"#,
@@ -779,7 +779,7 @@ fn wire_escapes_controls_and_preserves_the_scalars_of_an_id() {
     let input = empty_request(br#"x\u0000\u0008\u0009\u000A\u000C\u000D\u001B\/\"\\\uD834\uDD1E"#);
     let output = document_exchange("escaped-id", &input).expect("escaped id");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, Vec::<u8>::new());
     let expected = concat!(
         r#"{"id":"x\u0000\b\t\n\f\r\u001b/\"\\𝄞","protocol":"jlreq.conformance/1","#,
         r#""response":{"diagnostics":[],"lines":[]},"spec":"jlreq-2020-08-11+unicode-17.0.0"}"#,
@@ -1237,7 +1237,7 @@ fn wire_document_matches_both_writing_modes_and_column_counts() {
     }
     let output = document_exchange("grid", input.as_bytes()).expect("four page grids");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, Vec::<u8>::new());
     assert_eq!(utf8(&output.stdout), expected);
 }
 
@@ -1318,7 +1318,7 @@ fn wire_document_migrates_every_legacy_paragraph_including_refusals() {
     let output =
         document_exchange("paragraph-migration", input.as_bytes()).expect("document cases");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, Vec::<u8>::new());
     let actual = utf8(&output.stdout);
     assert!(actual.ends_with('\n'));
     assert_eq!(actual.lines().count(), expected.len());
@@ -2635,7 +2635,7 @@ fn wire_document_charges_the_line_limit_before_utf8_even_without_lf() {
     let output = document_exchange("exact-line", &ok).expect("the engines read the input");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
     assert_eq!(output.stdout, expected.stdout);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, Vec::<u8>::new());
     for suffix in [b" ".as_slice(), b"\r\n", b"\xff", b"\xff\n"] {
         let over = [message.as_slice(), &exact, suffix].concat();
         let error = document_exchange("long-line", &over).expect("the engines read the input");
@@ -2668,9 +2668,9 @@ fn wire_counts_nonblank_messages_before_parsing_the_last_json_text() {
         utf8(&output.stderr),
         "jlreq: input exceeds the 200000 message limit\n"
     );
-    assert!(!expected.stdout.is_empty());
+    assert_ne!(expected.stdout, Vec::<u8>::new());
     let mut replies = output.stdout.chunks_exact(expected.stdout.len());
-    assert!(replies.remainder().is_empty());
+    assert_eq!(replies.remainder(), b"");
     assert_eq!(replies.len(), 200_000);
     assert!(replies.all(|reply| reply == expected.stdout));
 }
@@ -2730,7 +2730,7 @@ fn wire_document_checks_number_syntax_then_duplicate_keys_then_integer_values() 
     ] {
         let output = document_exchange("number-order", body.as_bytes()).expect("the engines run");
         assert_eq!(output.status.code(), Some(2), "{body}");
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, Vec::<u8>::new());
         assert_eq!(
             utf8(&output.stderr),
             format!("jlreq: line 1: {reason}\n"),
@@ -2890,7 +2890,7 @@ fn wire_document_checks_legacy_suite_metadata_without_copying_the_answer() {
     assert_eq!(suite.lines().count(), 200);
     let output = document_exchange("legacy-records", suite.as_bytes()).expect("complete suite");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, Vec::<u8>::new());
     assert_eq!(utf8(&output.stdout), utf8(&replies));
 
     let input = empty_request(b"probe");
@@ -2902,7 +2902,7 @@ fn wire_document_checks_legacy_suite_metadata_without_copying_the_answer() {
     let plain = document_exchange("plain", &input).expect("unadorned request");
     assert_eq!(full.status.code(), Some(0));
     assert_eq!(full.stdout, plain.stdout);
-    assert!(full.stderr.is_empty());
+    assert_eq!(full.stderr, Vec::<u8>::new());
 }
 
 #[test]
@@ -3080,7 +3080,7 @@ fn wire_document_checks_document_suite_data_before_recomputing() {
             let result = document_exchange("recorded-suite", record.to_string().as_bytes())
                 .expect("checked record");
             assert_eq!(result.status.code(), Some(0), "{}", utf8(&result.stderr));
-            assert!(result.stderr.is_empty());
+            assert_eq!(result.stderr, Vec::<u8>::new());
             let response = document_message("recorded", "response", &answer);
             assert_eq!(utf8(&result.stdout), format!("{response}\n"));
         }
@@ -3626,7 +3626,7 @@ fn wire_document_refuses_only_work_above_the_paragraph_budget_and_continues() {
     let output = document_exchange("search-budget", input.as_bytes())
         .expect("paragraphs at and over the limit");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, Vec::<u8>::new());
     let source = utf8(&output.stdout);
     let mut rows = source.lines();
     let mut read = || parse_json(rows.next().expect("one reply per request")).expect("response");
@@ -3661,7 +3661,7 @@ fn wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections() {
     let input = format!("{document}\n{}", utf8(&following));
     let output = document_exchange("dense-search", input.as_bytes()).expect("paragraph search");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, Vec::<u8>::new());
     let source = utf8(&output.stdout);
     let mut replies = source.lines().map(|s| parse_json(s).expect("response"));
     let refusal =
@@ -3687,7 +3687,7 @@ fn wire_document_charges_the_widow_retry_to_the_same_paragraph() {
     let input = format!("{at}\n{over}\n{once}\n");
     let output = document_exchange("widow-budget", input.as_bytes()).expect("widow search");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, Vec::<u8>::new());
     let source = utf8(&output.stdout);
     let mut replies = source
         .lines()
@@ -3957,7 +3957,7 @@ fn wire_document_keeps_separate_measurements_of_an_appendix_pair() {
             let output = document_exchange("complete-pair", format!("{request}\n").as_bytes())
                 .expect("pair responses");
             assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-            assert!(output.stderr.is_empty());
+            assert_eq!(output.stderr, Vec::<u8>::new());
             let answer = parse_json(&utf8(&output.stdout)).expect("one response");
             let row = &answer["response"]["lines"][0];
             let line = if index == 0 { row } else { &row["line"] };
@@ -4059,7 +4059,7 @@ fn wire_document_accepts_empty_mark_and_script_annotations() {
             let output = document_exchange("empty-annotation", format!("{request}\n").as_bytes())
                 .expect("matching responses");
             assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-            assert!(output.stderr.is_empty());
+            assert_eq!(output.stderr, Vec::<u8>::new());
             let answer = parse_json(&utf8(&output.stdout)).expect("one line of output");
             let row = &answer["response"]["lines"][0];
             let line = if index == 0 { row } else { &row["line"] };
@@ -7108,7 +7108,7 @@ fn wire_document_accepts_parallel_notes_that_start_on_the_facing_page() {
             "{target}: {}",
             utf8(&answer.stderr)
         );
-        assert!(answer.stderr.is_empty());
+        assert_eq!(answer.stderr, Vec::<u8>::new());
     }
     for (path, replacement) in [
         ("/1/parallel_note/anchor/offset", json!(1)),
@@ -7244,7 +7244,7 @@ fn wire_document_rechecks_the_outer_edge_of_every_sidenote() {
                 "{}",
                 utf8(&accepted.stderr)
             );
-            assert!(accepted.stderr.is_empty());
+            assert_eq!(accepted.stderr, Vec::<u8>::new());
             changed["expected"]["lines"][index]["x"] = json!(limit + 1);
             check_record_failure(
                 "sidenote-overflow",
@@ -7566,7 +7566,7 @@ fn runner_returns_one_when_an_engine_differs() {
     let mut observed = std::collections::BTreeSet::new();
     for (output, detail) in [(brief, ""), (verbose, mismatch)] {
         assert_eq!(output.status.code(), Some(1));
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, Vec::<u8>::new());
         let diagnostic = utf8(&output.stderr);
         let line = format!("DIFF {id}{detail}");
         assert_eq!(
@@ -7643,7 +7643,7 @@ fn validator_requires_one_body_in_both_protocols() {
             let error = utf8(&output.stderr);
             assert_eq!(output.status.code(), Some(status), "{envelope} {error}");
             assert!(error.contains(diagnostic), "{envelope} {error}");
-            assert!(output.stdout.is_empty());
+            assert_eq!(output.stdout, Vec::<u8>::new());
             let version = envelope["protocol"].as_str().expect("protocol");
             let key = (
                 version.to_owned(),
@@ -7668,7 +7668,7 @@ fn cli_help_version_and_stdin_contract_are_executable() {
         .output()
         .expect("literal command");
     assert_eq!(invalid.status.code(), Some(2));
-    assert!(invalid.stdout.is_empty());
+    assert_eq!(invalid.stdout, Vec::<u8>::new());
     assert!(utf8(&invalid.stderr).contains("unknown command \"--help\""));
 
     let help = conformance()

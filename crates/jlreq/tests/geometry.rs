@@ -77,7 +77,7 @@ fn the_scheduled_geometry_capture_preserves_sound_layout_and_engine_reuse() {
             .layout(text, &fonts, options.clone())
             .expect("the captured input can be laid out");
         assert_eq!(layout.source(), text);
-        assert!(!layout.lines().is_empty());
+        assert_ne!(layout.lines(), []);
         let report = jlreq::verify::inspect(&layout);
         assert!(report.is_sound(), "{text:?}: {report}");
         assert_eq!(

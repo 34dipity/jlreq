@@ -1904,7 +1904,7 @@ impl Reader {
                 SpanField::Size => {
                     style.font_size = Some(positive_units(&field.value, OptionKind::FontSize)?);
                 },
-                SpanField::Language => style.language = Some(field.value.clone()),
+                SpanField::Language => style.language = Some(field.value),
                 SpanField::Role => style.role = role_of(&field.value).ok_or_else(unknown_field)?,
                 SpanField::Frame => {
                     style.frame = frame_of(&field.value).ok_or_else(unknown_field)?;
@@ -3429,8 +3429,8 @@ mod tests {
         assert!(written.starts_with(FORMAT));
         assert!(!written.contains("\nface "));
         let bundle: Bundle = read(&written).expect("its own output");
-        assert!(bundle.faces().is_empty());
-        assert!(bundle.mismatched_faces(&fonts).is_empty());
+        assert_eq!(bundle.faces(), []);
+        assert_eq!(bundle.mismatched_faces(&fonts), Vec::<&Face>::new());
         assert_eq!(bundle.document(), &document);
         assert_eq!(bundle.options(), &options);
     }

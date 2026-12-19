@@ -22,7 +22,7 @@ fn assert_invalid_path(nodes: impl IntoIterator<Item = Node>) {
             crate::InvariantId::SearchOriginMissing
         ))
     );
-    assert!(work.chosen.is_empty());
+    assert_eq!(work.chosen, []);
 }
 
 fn predecessor(previous: usize) -> Node {
@@ -120,7 +120,7 @@ fn reject_missing_index(missing_position: bool) {
             crate::InvariantId::SearchOriginMissing
         ))
     );
-    assert!(work.chosen.is_empty());
+    assert_eq!(work.chosen, []);
 }
 
 #[test]

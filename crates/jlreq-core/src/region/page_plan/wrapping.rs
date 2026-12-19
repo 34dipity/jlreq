@@ -305,8 +305,8 @@ mod tests {
                     ((0, 0)..(0, 1), block_extent(8)),
                     &open,
                 );
-                let rows = first..end;
-                let valid = !rows.is_empty() && rows.clone().all(|n| (0_i32..4_i32).contains(&n));
+                let mut rows = first..end;
+                let valid = !rows.is_empty() && rows.all(|n| (0_i32..4_i32).contains(&n));
                 assert_eq!(line.is_some(), valid, "reservation {first}..{end}");
             }
         }

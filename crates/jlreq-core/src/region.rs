@@ -860,7 +860,7 @@ mod tests {
             ranges(&flow),
             [0_usize..1_usize, 1_usize..2_usize, 2_usize..3_usize]
         );
-        assert!(flow.diagnostics.is_empty());
+        assert_eq!(flow.diagnostics, []);
     }
 
     #[test]
@@ -878,6 +878,6 @@ mod tests {
             ranges(&flow),
             [0_usize..1_usize, 1_usize..2_usize, 2_usize..4_usize]
         );
-        assert!(flow.diagnostics.is_empty());
+        assert_eq!(flow.diagnostics, []);
     }
 }

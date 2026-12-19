@@ -395,8 +395,8 @@ fn invalid_parallel_input_rejects_a_lane_without_a_block_extent() {
             crate::InvariantId::ClusterSourceInvalid
         ))
     );
-    assert!(placed.clusters.is_empty());
-    assert!(placed.exact_inline.is_empty());
+    assert_eq!(placed.clusters, []);
+    assert_eq!(placed.exact_inline, []);
 }
 
 #[test]
@@ -422,8 +422,8 @@ fn invalid_parallel_input_rejects_a_warichu_lane_past_the_source() {
             crate::InvariantId::ClusterSourceInvalid
         ))
     );
-    assert!(placed.clusters.is_empty());
-    assert!(placed.exact_inline.is_empty());
+    assert_eq!(placed.clusters, []);
+    assert_eq!(placed.exact_inline, []);
 }
 
 #[test]
@@ -452,8 +452,8 @@ fn invalid_parallel_input_rejects_a_tate_chu_yoko_run_past_the_source() {
             crate::InvariantId::ClusterSourceInvalid
         ))
     );
-    assert!(placed.clusters.is_empty());
-    assert!(placed.exact_inline.is_empty());
+    assert_eq!(placed.clusters, []);
+    assert_eq!(placed.exact_inline, []);
 }
 
 #[test]
@@ -906,7 +906,7 @@ fn line_tabs_character_marker_uses_the_rendered_warichu_position() {
         .expect("legal character-aligned field");
         let layout = crate::compose(&paragraph, &Style::default())
             .expect("character field composition succeeds");
-        assert!(layout.diagnostics().is_empty());
+        assert_eq!(layout.diagnostics(), []);
         let line = layout.lines().first().expect("the field has a line");
         let marker = line
             .clusters()
@@ -961,7 +961,7 @@ fn line_tabs_start_target_survives_preceding_expansion() {
     .expect("legal nonfinal justified tab field");
     let layout = crate::compose(&paragraph, &Style::default())
         .expect("justified tab field composition succeeds");
-    assert!(layout.diagnostics().is_empty());
+    assert_eq!(layout.diagnostics(), []);
     let line = layout.lines().first().expect("the field has a line");
     let field_start = line
         .clusters()
@@ -1601,7 +1601,7 @@ fn line_tabs_ignore_internal_warichu_word_space_adjustments() {
             .expect("legal nonfinal tab field after warichu");
         let layout =
             crate::compose(&paragraph, &Style::default()).expect("the parallel tab field composes");
-        assert!(layout.diagnostics().is_empty());
+        assert_eq!(layout.diagnostics(), []);
         let line = layout.lines().first().expect("the field has a line");
         let field_start = line
             .clusters()
@@ -2035,7 +2035,7 @@ fn jidori_over_warichu_preserves_the_requested_unit_width() {
         .expect("legal jidori over the complete warichu");
         let layout = crate::compose(&paragraph, &Style::default())
             .expect("the overlapping constructs compose");
-        assert!(layout.diagnostics().is_empty());
+        assert_eq!(layout.diagnostics(), []);
         let line = layout.lines().first().expect("the field has a line");
         let first_row = line
             .clusters()
@@ -2073,7 +2073,7 @@ fn jidori_over_tab_and_warichu_keeps_end_target_and_reserved_tail() {
         .expect("legal jidori spanning a line tab and warichu");
         let layout = crate::compose(&paragraph, &Style::default())
             .expect("the tabbed parallel jidori composes");
-        assert!(layout.diagnostics().is_empty());
+        assert_eq!(layout.diagnostics(), []);
         let line = layout.lines().first().expect("the field has a line");
         let first_row = line
             .clusters()

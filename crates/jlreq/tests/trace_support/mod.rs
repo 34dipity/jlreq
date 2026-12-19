@@ -180,7 +180,7 @@ mod tests {
     fn an_unchanged_trace_explains_nothing() {
         let rendered = "jlreq.trace/1 events=1 categories=0x0001 truncated=0\n\
                         0000 line.fit                 L00 c0..2 b0..6 last=1 avail=2000\n";
-        assert!(explain(rendered, rendered).is_empty());
+        assert_eq!(explain(rendered, rendered), Vec::<String>::new());
     }
 
     /// The three shapes a difference takes, each said in its own words.

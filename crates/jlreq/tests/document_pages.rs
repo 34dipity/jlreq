@@ -1561,7 +1561,7 @@ fn blank_paragraphs_occupy_page_lines_and_keep_their_byte_offsets() -> Result<()
                 .lines()
                 .get(index)
                 .ok_or_else(|| FixtureError::Mismatch("missing paragraph".into()))?;
-            ensure_eq!(line.range(), range.clone());
+            ensure_eq!(line.range(), range);
             ensure_eq!(line.paragraph_index(), index);
             ensure_eq!(
                 layout.page_for_line(index).map(jlreq::Page::number),

@@ -3559,7 +3559,7 @@ fn a_line_head_cluster_that_sets_nothing_gives_nothing_back_after_it() {
         "the quarter em after the dot gives back 150; the quarter em before it was never set"
     );
     assert_eq!(dot.lines()[1].inline_extent().units(), 2_600);
-    assert!(dot.diagnostics().is_empty());
+    assert_eq!(dot.diagnostics(), []);
 
     let em_paragraph = line_head_paragraph(
         "日？　・日日",
@@ -3576,7 +3576,7 @@ fn a_line_head_cluster_that_sets_nothing_gives_nothing_back_after_it() {
             "{table:?}: the dot after the line-head one em stands at the line's origin"
         );
         assert_eq!(em.lines()[1].inline_extent().units(), 2_600);
-        assert!(em.diagnostics().is_empty());
+        assert_eq!(em.diagnostics(), []);
     }
 }
 
@@ -3856,7 +3856,7 @@ fn page_search_composes_for_the_available_strip_and_can_leave_a_column_early() {
         .map(|p| (p.page(), p.origin().coordinates()))
         .collect::<Vec<_>>();
     assert_eq!(cells, [(1, (0, 0)), (1, (0, 1_000)), (1, (0, 2_000))]);
-    assert!(laid.layout().diagnostics().is_empty());
+    assert_eq!(laid.layout().diagnostics(), []);
     let restricted = Paragraph::builder(paragraph.text().clone(), cell(4_000))
         .breaks([Break::allowed(12)])
         .build()
@@ -3868,7 +3868,7 @@ fn page_search_composes_for_the_available_strip_and_can_leave_a_column_early() {
     assert_eq!(early.measures(), [cell(4_000); 2]);
     assert_eq!(early.positions()[1].page(), 2);
     assert_eq!(early.positions()[1].origin().coordinates(), (0, 0));
-    assert!(early.layout().diagnostics().is_empty());
+    assert_eq!(early.layout().diagnostics(), []);
 }
 
 #[test]
@@ -3937,7 +3937,7 @@ fn page_search_finishes_an_exact_fit_before_more_expensive_prefixes() {
         [0..12, 12..18, 18..24, 24..36, 36..48, 48..60, 60..72]
     );
     assert_eq!(result.positions().last().expect("last").page(), 3);
-    assert!(result.layout().diagnostics().is_empty());
+    assert_eq!(result.layout().diagnostics(), []);
 }
 
 #[test]
@@ -4017,7 +4017,7 @@ fn page_search_releases_illustrations_at_their_cluster_and_frees_the_strip() {
                 .collect::<Vec<_>>(),
             [(0, 1, graphic)]
         );
-        assert!(laid.layout().diagnostics().is_empty());
+        assert_eq!(laid.layout().diagnostics(), []);
     }
 }
 
@@ -4134,13 +4134,13 @@ fn page_sequence_carries_illustrations_across_paragraphs_and_preserves_source_id
     assert_eq!(laid.len(), 5);
     assert_eq!(laid[0].illustrations()[0].0, 1);
     assert_eq!(laid[0].positions()[0].origin().coordinates(), (2_000, 0));
-    assert!(laid[1].layout().lines().is_empty());
+    assert_eq!(laid[1].layout().lines(), []);
     assert_eq!(laid[2].measures(), [cell(2_000)]);
     assert_eq!(
         laid[2].positions()[0].origin().coordinates(),
         (2_000, 1_000)
     );
-    assert!(laid[2].illustrations().is_empty());
+    assert_eq!(laid[2].illustrations(), []);
     assert_eq!(laid[3].illustrations()[0].0, 0);
     assert_eq!(
         laid[3].illustrations()[0].1.origin().coordinates(),
@@ -5244,7 +5244,7 @@ fn page_sequence_keeps_interlinear_annotations_out_of_the_cell_advance() {
             (Construct::reference_mark(0..3, mark.clone()), 400),
             (Construct::emphasis_dots(0..3, '•'), 500),
             (Construct::ruby(ruby), 400),
-            (Construct::script(0..3, mark.clone()), 400),
+            (Construct::script(0..3, mark), 400),
         ] {
             let paragraph = Paragraph::builder(
                 shaped("日本語", Frame::FullEm, 1_000).expect("body"),
@@ -5480,7 +5480,7 @@ fn page_sequence_collects_sidenotes_before_filling_the_last_column() {
             rule.map(jlreq_core::PagePoint::coordinates),
             rule_x.map(|v| (v, 4_000))
         );
-        assert!(layout[block].footnotes().is_empty());
+        assert_eq!(layout[block].footnotes(), []);
     }
     assert_eq!(layout[6].positions()[0].page(), 2);
     assert_eq!(layout[12].positions()[0].page(), 3);

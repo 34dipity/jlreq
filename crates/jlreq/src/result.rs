@@ -1496,7 +1496,7 @@ impl TextLayout {
         let mut result = Vec::new();
         for line in lines {
             let clamped = range.start.max(line.range.start)..range.end.min(line.range.end);
-            let pieces = self.selection_rects(clamped.clone());
+            let pieces = self.selection_rects(clamped);
             let mut piece_iter = pieces.iter().copied();
             let first = piece_iter.next().or_else(|| {
                 (line.range.is_empty() && range.contains(&line.range.start)).then(|| line.bounds())
@@ -2460,7 +2460,7 @@ mod tests {
             vertical.rect_inline_start(Rect::from_fixed(11, 13, 17, 19)),
             Fixed26_6::from_raw(13)
         );
-        assert!(layout.selection_rects_filled(0..usize::MAX).is_empty());
+        assert_eq!(layout.selection_rects_filled(0..usize::MAX), []);
     }
     #[test]
     fn glyph_identity_and_annotation_accessors_preserve_source_geometry() {

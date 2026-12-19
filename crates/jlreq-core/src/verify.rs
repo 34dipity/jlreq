@@ -1368,7 +1368,7 @@ mod tests {
         let flowed = crate::region::flow(&lines, &plan).expect("a budget this small suffices");
         let report = inspect_flow(&flowed, &lines, &plan);
         assert!(report.is_sound(), "{report}");
-        assert!(report.faults().is_empty());
+        assert_eq!(report.faults(), []);
         assert_eq!(report.to_string(), "the flow is sound");
     }
 

@@ -1393,7 +1393,7 @@ mod tests {
             &mut generated_breaks,
         )
         .expect("blocked tab boundary is not generated");
-        assert!(blocked_caller_breaks.is_empty());
+        assert_eq!(blocked_caller_breaks, []);
         assert_eq!(
             generated_breaks
                 .iter()

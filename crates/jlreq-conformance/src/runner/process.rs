@@ -838,7 +838,7 @@ mod tests {
                     elapsed < Duration::from_millis(100),
                     "stderr starved the watchdog for {elapsed:?}"
                 );
-                assert!(!captured.retained.is_empty());
+                assert_ne!(captured.retained, Vec::<u8>::new());
                 assert!(captured.retained.len() <= crate::STDERR_RETAIN_BYTES);
                 Ok::<(), io::Error>(())
             })
@@ -1020,7 +1020,7 @@ mod tests {
                     elapsed < Duration::from_millis(200),
                     "cleanup waited {elapsed:?}"
                 );
-                assert!(captured.retained.is_empty());
+                assert_eq!(captured.retained, Vec::<u8>::new());
                 assert!(child.try_wait()?.is_some(), "the helper is reaped");
                 Ok::<(), io::Error>(())
             })

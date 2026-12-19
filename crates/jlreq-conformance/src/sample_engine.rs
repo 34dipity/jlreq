@@ -1005,7 +1005,7 @@ mod tests {
         let mut output = Vec::new();
         let error = run_stream(&mut input, &mut output, 1).expect_err("duplicate key");
         assert!(error.to_string().contains("appears more than once"));
-        assert!(output.is_empty());
+        assert_eq!(output, Vec::<u8>::new());
     }
 
     #[test]

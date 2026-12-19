@@ -227,7 +227,7 @@ fn the_blank_line_policy_reserves_a_trailing_empty_paragraph() {
     let kept = composer
         .compose_pages(&text, &style, &plan.with_blank_lines())
         .unwrap();
-    assert!(omitted.positions().is_empty());
+    assert_eq!(omitted.positions(), []);
     assert_eq!(kept.positions().len(), 1);
     assert_eq!(kept.layout().lines().len(), 1);
 }

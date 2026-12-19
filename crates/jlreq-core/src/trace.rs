@@ -1489,7 +1489,7 @@ mod tests {
         trace.push(Site::paragraph(0..1, 0..3), prepared());
         trace.set_max_events(0);
         assert_eq!(trace.max_events(), 0);
-        assert!(trace.events().is_empty());
+        assert_eq!(trace.events(), []);
         assert!(trace.is_truncated());
     }
 }
