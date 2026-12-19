@@ -186,10 +186,16 @@ fn extract_fences(
                     break;
                 };
 
-                let collision = fences
-                    .iter()
-                    .find(|fence| binary_name(&fence.name) == binary_name(&name))
-                    .filter(|other| other.file == file || other.body != body);
+                let binary = binary_name(&name);
+                if binary == "doc_example_fixture_font" {
+                    violations.push(format!(
+                        "{file}:{start}: example name `{name}` collides with the fixture font writer"
+                    ));
+                }
+                let collision = fences.iter().find(|other| {
+                    binary_name(&other.name) == binary
+                        && (other.file == file || other.name != name || other.body != body)
+                });
                 if let Some(other) = collision {
                     violations.push(format!(
                         "{file}:{start}: example name `{name}` collides with `{}` at {}:{}",
