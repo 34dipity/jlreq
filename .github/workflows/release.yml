@@ -1,8 +1,10 @@
 # SPDX-FileCopyrightText: 2026 jlreq contributors
+#
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# This workflow is intentionally manual and protected by the `release` environment. Merely
-# merging it performs no external mutation. See docs/RELEASING.md before approving a run.
+# This workflow is intentionally manual and protected by the `release` environment.
+# Merely merging it performs no external mutation.
+# See docs/RELEASING.md before approving a run.
 name: Release
 
 on:
@@ -34,10 +36,7 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: write
-  id-token: write
-  actions: read
+permissions: {}
 
 concurrency:
   group: release
@@ -49,11 +48,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: release
+    permissions:
+      contents: write # Push the version tag and create the GitHub release.
+      id-token: write # Authenticate to crates.io through Trusted Publishing.
+      actions: read # Verify the release check and download its artifacts.
     env:
       VERSION: ${{ inputs.version }}
       CANDIDATE_COMMIT: ${{ inputs.commit }}
       RELEASE_CHECK_RUN_ID: ${{ inputs.release_check_run_id }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - name: validate explicit authorization
         env:
@@ -64,13 +66,16 @@ jobs:
           printf '%s' "$RELEASE_CHECK_RUN_ID" | grep -Eq '^[0-9]+$'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ inputs.commit }}
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: just@1.50.0
       - name: verify candidate identity and finalized notes
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |-
           test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT"
           grep -F "version = \"$VERSION\"" Cargo.toml >/dev/null
@@ -102,7 +107,7 @@ jobs:
       - name: obtain Trusted Publishing token
         if: inputs.authentication == 'trusted-publishing'
         id: crates_io_auth
-        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: publish jlreq-core with first-release token
         if: inputs.authentication == 'initial-token'
         env:
@@ -156,6 +161,8 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates_io_auth.outputs.token }}
         run: cargo publish --locked -p jlreq-conformance
       - name: create tag and GitHub Release after all three uploads
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |-
           awk -v version="$VERSION" '
             $0 ~ "^## \\[" version "\\]" { capture = 1; next }
@@ -165,7 +172,8 @@ jobs:
           git config user.name github-actions
           git config user.email github-actions@github.com
           git tag -a "v$VERSION" -m "jlreq $VERSION"
-          git push origin "v$VERSION"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push origin "v$VERSION"
           gh release create "v$VERSION" \
             target/release-artifacts/* \
             --target "$CANDIDATE_COMMIT" \

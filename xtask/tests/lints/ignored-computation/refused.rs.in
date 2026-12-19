@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::io::Write;
+use std::num::ParseIntError;
+
+fn flush(out: &mut impl Write) {
+    let _ = out.flush(); //~ ignored-computation
+}
+
+fn write(out: &mut impl Write) {
+    _ = out.write_all(b"text"); //~ ignored-computation
+}
+
+fn typed(text: &str) {
+    let _: Result<u32, ParseIntError> = text.parse(); //~ ignored-computation
+}
+
+fn named(out: &mut impl Write) {
+    let _flushed = out.flush(); //~ ignored-computation
+}

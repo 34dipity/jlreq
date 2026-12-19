@@ -4,45 +4,100 @@
 
 //! Reference implementation of the language-independent conformance protocol.
 
+mod strict_json;
 mod transport;
+mod validation;
+
+/// The protocol half: a request in, a layout back as JSON.
+///
+/// A crate root declares its children beside itself, so the file is named by a `#[path]`, the same way `tests/suite_soundness.rs` and `tests/behavior_lock.rs` declare it.
+#[path = "sample_engine/protocol.rs"]
+mod protocol;
+
+mod footnotes;
 
 use std::{
+    fmt,
     io::{self, BufRead, Write},
     process::ExitCode,
 };
 
-use jlreq_core::{
-    Alignment, Break, Cluster, ClusterRole, Construct, CoordinateTransform, Frame, Paragraph, Ruby,
-    RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop, Widow, WritingMode,
-    style::{
-        AdjustmentPreference, AmbiguousContext, ExpansionOrder, GroupRubyDistribution,
-        GroupedNumeralBeforeWestern, GroupedNumeralQualification, HangingPunctuation,
-        IterationMarkAtLineHead, JapaneseLatinExpansionCeiling, JukugoRubyLayout, KinsokuLevel,
-        LineEndFullStopComma, LineEndPunctuation, LineHeadOpeningBracket, ReductionTable,
-        RelaxationMechanism, Remainder, RubyAlignment, RubyOverhangIndent, RubyOverhangKana,
-        SentenceMedialDividingMark, UnlistedCodePoint,
-    },
+use jlreq_core::PagePosition;
+use protocol::{RequestError, Unanswered, layout_json, parse_request, refusal_json};
+use serde_json::{Value, json};
+use strict_json::parse_json;
+use transport::{LineBuffer, LineLimits, ReadError, decode_line, read_limited_line};
+use validation::{
+    DOCUMENT_PROTOCOL, IdentityError, SPEC, ValidationError, envelope_identity, read_document,
+    validate_envelope,
 };
-use serde_json::{Map, Value, json};
-use transport::read_limited_line;
 
-const PROTOCOL: &str = "jlreq.conformance/1";
-const SPEC: &str = jlreq_core::SPECIFICATION;
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 const MAX_STREAM_BYTES: usize = 256 * 1024 * 1024;
 const MAX_MESSAGES: usize = 200_000;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RunError {
+    InvalidUtf8 { line: usize },
+    Message(String),
+    Read(ReadError),
+    Request(RequestError),
+    Validation(ValidationError),
+}
+
+impl From<String> for RunError {
+    fn from(message: String) -> Self {
+        Self::Message(message)
+    }
+}
+
+impl From<&str> for RunError {
+    fn from(message: &str) -> Self {
+        Self::Message(message.to_owned())
+    }
+}
+
+impl From<RequestError> for RunError {
+    fn from(error: RequestError) -> Self {
+        Self::Request(error)
+    }
+}
+
+impl From<ReadError> for RunError {
+    fn from(error: ReadError) -> Self {
+        Self::Read(error)
+    }
+}
+
+impl From<ValidationError> for RunError {
+    fn from(error: ValidationError) -> Self {
+        Self::Validation(error)
+    }
+}
+
+impl fmt::Display for RunError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidUtf8 { line } => write!(formatter, "line {line}: input is not UTF-8"),
+            Self::Message(message) => formatter.write_str(message),
+            Self::Read(error) => fmt::Display::fmt(error, formatter),
+            Self::Request(error) => fmt::Display::fmt(error, formatter),
+            Self::Validation(error) => fmt::Display::fmt(error, formatter),
+        }
+    }
+}
 
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("jlreq-sample-engine: {error}");
+            eprintln!("jlreq: {error}");
             ExitCode::from(2)
         },
     }
 }
 
-fn run() -> Result<(), String> {
+fn run() -> Result<(), RunError> {
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut input = stdin.lock();
@@ -50,59 +105,504 @@ fn run() -> Result<(), String> {
     run_stream(&mut input, &mut output, MAX_MESSAGES)
 }
 
+fn compose_block(request: &Value) -> Result<jlreq_core::Layout, Unanswered> {
+    let (paragraph, style) = parse_request(request)?;
+    jlreq_core::compose(&paragraph, &style).map_err(|error| {
+        if let Some((jlreq_core::CompositionResource::SearchTransitions, _, _)) =
+            error.resource_limit()
+        {
+            Unanswered::Refused {
+                code: error.code(),
+                range: 0..paragraph.text().source().len(),
+            }
+        } else {
+            format!("{}: {}", error.code(), error).into()
+        }
+    })
+}
+
+fn paragraph_response(request: &Value) -> Result<Value, RunError> {
+    match compose_block(request) {
+        Ok(layout) => Ok(layout_json(&layout)),
+        Err(Unanswered::Refused { code, range }) => Ok(refusal_json(code, &range)),
+        Err(Unanswered::Invalid(error)) => Err(error.into()),
+    }
+}
+
+fn page_json(positions: &[PagePosition], cursor: &mut usize) -> Result<Value, RunError> {
+    let page = positions.first().ok_or("empty page")?;
+    let side = if page.is_left() { "left" } else { "right" };
+    let mut columns = Vec::new();
+    for rows in positions.chunk_by(|a, b| a.column() == b.column()) {
+        let index = rows.first().ok_or("empty column")?.column();
+        let start = *cursor;
+        *cursor = start.checked_add(rows.len()).ok_or("too many lines")?;
+        columns.push(json!({"index":index,"lines":[start, *cursor]}));
+    }
+    Ok(json!({"number":page.page(),"side":side,"columns":columns}))
+}
+
+fn spreads_json(positions: &[PagePosition]) -> Result<Vec<Value>, RunError> {
+    let mut spreads = Vec::new();
+    let mut cursor = 0_usize;
+    let mut leaves = Vec::new();
+    let mut next = 1_usize;
+    for rows in positions.chunk_by(|a, b| a.page() == b.page()) {
+        let position = rows.first().ok_or("empty page")?;
+        for number in next..position.page() {
+            let same_side = number % 2 == position.page() % 2;
+            let side = if same_side == position.is_left() {
+                "left"
+            } else {
+                "right"
+            };
+            let blank = json!({"number":number,"side":side,"columns":[]});
+            leaves.push((number.div_euclid(2), blank));
+        }
+        leaves.push((position.spread(), page_json(rows, &mut cursor)?));
+        next = position.page().checked_add(1).ok_or("too many pages")?;
+    }
+    for spread in leaves.chunk_by(|a, b| a.0 == b.0) {
+        let (index, _) = spread.first().ok_or("empty spread")?;
+        let pages = spread.iter().map(|(_, page)| page).collect::<Vec<_>>();
+        spreads.push(json!({"index":index, "pages":pages}));
+    }
+    Ok(spreads)
+}
+
+fn position_rows(rows: &mut [Value], positions: &[PagePosition]) -> Result<(), RunError> {
+    if rows.len() != positions.len() {
+        return Err("unplaced document line".into());
+    }
+    for (item, position) in rows.iter_mut().zip(positions) {
+        let (x, y) = position.origin().coordinates();
+        let fields = item.as_object_mut().ok_or("invalid document line")?;
+        fields.insert("page".to_owned(), Value::from(position.page()));
+        fields.insert("column".to_owned(), Value::from(position.column()));
+        fields.insert("x".to_owned(), Value::from(x));
+        fields.insert("y".to_owned(), Value::from(y));
+        let before = position.interlinear_before();
+        if before.is_positive() {
+            fields.insert("interlinear_before".to_owned(), Value::from(before.units()));
+        }
+    }
+    Ok(())
+}
+
+fn label_json(
+    text: &str,
+    size: jlreq_core::Size,
+    point: jlreq_core::PagePoint,
+    position: jlreq_core::LabelPosition,
+) -> Value {
+    let writing = if position == jlreq_core::LabelPosition::ForeEdge {
+        "vertical-rl"
+    } else {
+        "horizontal-tb"
+    };
+    let (x, y) = point.coordinates();
+    json!({"text":text, "size":{"inline":size.inline().units(),"block":size.block().units()},
+        "writing_mode":writing,"x":x,"y":y})
+}
+
+type PageObjects = std::collections::BTreeMap<u64, Vec<((i32, i32), jlreq_core::Size)>>;
+
+fn page_objects(result: &Value) -> Result<PageObjects, RunError> {
+    let mut objects = PageObjects::new();
+    let lines = result
+        .get("lines")
+        .and_then(Value::as_array)
+        .ok_or("missing page lines")?;
+    for line in lines {
+        let Some(item) = line.get("illustration").or_else(|| line.get("table")) else {
+            continue;
+        };
+        let coord = |key: &str| {
+            let n = line
+                .get(key)
+                .and_then(Value::as_i64)
+                .ok_or("invalid object position")?;
+            i32::try_from(n).map_err(|error| error.to_string())
+        };
+        let page = line
+            .get("page")
+            .and_then(Value::as_u64)
+            .ok_or("missing object page")?;
+        let size = validation::label_size(item.get("size").ok_or("missing object size")?)?;
+        objects
+            .entry(page)
+            .or_default()
+            .push(((coord("x")?, coord("y")?), size));
+    }
+    Ok(objects)
+}
+
+fn label_leaf(
+    page: &mut Value,
+    (grid, mode): (jlreq_core::PageGrid, jlreq_core::WritingMode),
+    objects: &PageObjects,
+    plan: &validation::LabelPlan<'_>,
+) -> Result<Option<(usize, &'static str)>, RunError> {
+    let Some(first) = page.pointer("/columns/0/lines/0").and_then(Value::as_u64) else {
+        return Ok(None);
+    };
+    let leaf = page.as_object_mut().ok_or("missing leaf")?;
+    let number = leaf
+        .get("number")
+        .and_then(Value::as_u64)
+        .ok_or("invalid page number")?;
+    let adjacent: &[_] = objects.get(&number).map_or(&[], Vec::as_slice);
+    let number = usize::try_from(number).map_err(|e| e.to_string())?;
+    let (copy, layouts, edges, [hidden_heads, hidden_numbers, centered_numbers]) = plan;
+    let [odd, even] = *layouts;
+    let [header, mut footer] = *edges;
+    let (head, mut labels) = if number % 2 == 0 {
+        (copy.even, even)
+    } else {
+        (copy.odd, odd)
+    };
+    if hidden_heads.contains(&number) {
+        labels = labels.without_running_head();
+    }
+    if hidden_numbers.contains(&number) {
+        labels = labels.without_page_number();
+    } else if centered_numbers.contains(&number) {
+        footer = jlreq_core::LabelPosition::BottomCenter;
+        labels = labels.with_positions(header, footer);
+    }
+    let positions = match grid.place_labels_around((mode, number), labels, adjacent) {
+        Ok(placed) => placed,
+        Err(error) => {
+            return Ok(Some((
+                usize::try_from(first).map_err(|e| e.to_string())?,
+                error.code(),
+            )));
+        },
+    };
+    if let Some(((text, size), point)) = head.zip(positions.running_head()) {
+        leaf.insert(
+            "running_head".to_owned(),
+            label_json(text, size, point, header),
+        );
+    }
+    if let Some((size, point)) = copy.number.zip(positions.page_number()) {
+        leaf.insert(
+            "page_number".to_owned(),
+            label_json(&number.to_string(), size, point, footer),
+        );
+    }
+    Ok(None)
+}
+
+fn check_paragraphs(input: &validation::DocumentInput<'_>) -> Result<(), RunError> {
+    let body = input.blocks.iter().map(|block| &block.paragraph);
+    let notes = input.notes.iter().map(|note| &note.paragraph);
+    for paragraph in body.chain(notes) {
+        if let Err(Unanswered::Invalid(error)) = parse_request(paragraph) {
+            return Err(error.into());
+        }
+    }
+    Ok(())
+}
+
+fn document_response(request: &Value) -> Result<Value, RunError> {
+    let mut input = read_document(request)?;
+    check_paragraphs(&input)?;
+    let labels = input.grid.zip(input.labels.take());
+    let mut result = place_document(input)?;
+    if let Some(((grid, mode, _), copy)) = labels.filter(|_| result.get("spreads").is_some()) {
+        let objects = page_objects(&result)?;
+        let spreads = result
+            .get_mut("spreads")
+            .and_then(Value::as_array_mut)
+            .ok_or("invalid spreads")?;
+        for spread in spreads {
+            let pages = spread
+                .get_mut("pages")
+                .and_then(Value::as_array_mut)
+                .ok_or("missing spread pages")?;
+            for leaf in pages {
+                if let Some((first, code)) = label_leaf(leaf, (grid, mode), &objects, &copy)? {
+                    let id = result
+                        .get("lines")
+                        .and_then(|rows| rows.get(first))
+                        .and_then(|row| row.get("block_id"))
+                        .ok_or("missing first block")?;
+                    return Ok(json!({"refusal":{"block_id":id,"code":code,"range":[0,0]}}));
+                }
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunError> {
+    let grid = input.grid.map(|(page, mode, _)| {
+        let (width, height) = page.dimensions(mode);
+        json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
+    });
+
+    if let Some(geometry) = grid.as_ref().filter(|_| !input.blocks.is_empty()) {
+        return footnotes::paginate(&input, geometry);
+    }
+
+    text_response(input, grid.as_ref())
+}
+
+fn text_response(
+    input: validation::DocumentInput<'_>,
+    grid: Option<&Value>,
+) -> Result<Value, RunError> {
+    let mut rows = Vec::new();
+    let mut diagnostics = Vec::new();
+
+    for block in input.blocks {
+        let id = block.id;
+        let layout = match compose_block(&block.paragraph) {
+            Ok(layout) => layout,
+            Err(Unanswered::Refused { code, range }) => {
+                return Ok(
+                    json!({"refusal":{"block_id":id, "code":code, "range":[range.start,range.end]}}),
+                );
+            },
+            Err(Unanswered::Invalid(error)) => return Err(error.into()),
+        };
+
+        let answer = layout_json(&layout);
+        let lines = answer
+            .get("lines")
+            .and_then(Value::as_array)
+            .ok_or("missing lines")?;
+        rows.extend(
+            lines
+                .iter()
+                .map(|line| json!({"block_id": id, "line": line})),
+        );
+        let notes = answer
+            .get("diagnostics")
+            .and_then(Value::as_array)
+            .ok_or("missing diagnostics")?;
+        diagnostics.extend(
+            notes
+                .iter()
+                .map(|note| json!({"block_id": id, "diagnostic": note})),
+        );
+    }
+    let spreads = spreads_json(&[])?;
+    Ok(json!({"grid": grid, "lines": rows, "spreads": spreads, "diagnostics": diagnostics}))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EnvelopeError {
+    Object,
+    Identity(IdentityError),
+    MissingRequest,
+    Body,
+    ExtraField,
+    Metadata,
+    Rules,
+    Expected,
+}
+
+impl EnvelopeError {
+    const fn message(self) -> &'static str {
+        match self {
+            Self::Object => "message must be an object",
+            Self::Identity(IdentityError::Protocol) => "unsupported protocol",
+            Self::Identity(IdentityError::Specification) => "unsupported specification",
+            Self::Identity(IdentityError::Identifier) => "id must be a non-empty string",
+            Self::MissingRequest => "request is required",
+            Self::Body => "request must be an object",
+            Self::ExtraField => "unexpected envelope field",
+            Self::Metadata => "expected and rules must occur together",
+            Self::Rules => "invalid suite rules",
+            Self::Expected => "invalid expected response",
+        }
+    }
+}
+
+fn validate_recorded_document(request: &Value, expected: &Value) -> Result<(), ValidationError> {
+    validation::validate_document_response(expected)?;
+    let Ok(input) = validation::read_document_grid(request) else {
+        return Ok(());
+    };
+    validation::expected_grid(input.grid, expected)
+}
+
+fn request_header(value: &Value) -> Result<(&str, &str, &Value), EnvelopeError> {
+    let fields = value.as_object().ok_or(EnvelopeError::Object)?;
+    let (protocol, id) = envelope_identity(
+        fields.get("protocol").and_then(Value::as_str),
+        fields.get("spec").and_then(Value::as_str),
+        fields.get("id").and_then(Value::as_str),
+    )
+    .map_err(EnvelopeError::Identity)?;
+    let request = fields.get("request").ok_or(EnvelopeError::MissingRequest)?;
+    if !request.is_object() {
+        return Err(EnvelopeError::Body);
+    }
+    if fields.keys().any(|name| {
+        !matches!(
+            name.as_str(),
+            "protocol" | "spec" | "id" | "request" | "expected" | "rules"
+        )
+    }) {
+        return Err(EnvelopeError::ExtraField);
+    }
+    if fields.contains_key("expected") != fields.contains_key("rules") {
+        return Err(EnvelopeError::Metadata);
+    }
+    if let (Some(rules), Some(expected)) = (fields.get("rules"), fields.get("expected")) {
+        if validation::validate_rules(rules).is_err() {
+            return Err(EnvelopeError::Rules);
+        }
+        if (protocol == validation::PROTOCOL && validation::validate_response(expected).is_err())
+            || (protocol == DOCUMENT_PROTOCOL
+                && validate_recorded_document(request, expected).is_err())
+        {
+            return Err(EnvelopeError::Expected);
+        }
+    }
+    Ok((protocol, id, request))
+}
+
+fn write_quoted(output: &mut dyn Write, text: &str) -> io::Result<()> {
+    output.write_all(b"\"")?;
+    for byte in text.bytes() {
+        match byte {
+            b'"' => output.write_all(b"\\\"")?,
+            b'\\' => output.write_all(b"\\\\")?,
+            0x08 => output.write_all(b"\\b")?,
+            b'\t' => output.write_all(b"\\t")?,
+            b'\n' => output.write_all(b"\\n")?,
+            0x0c => output.write_all(b"\\f")?,
+            b'\r' => output.write_all(b"\\r")?,
+            0..=0x1f => {
+                let digit = |n: u8| {
+                    n.checked_add(if n < 10 { b'0' } else { b'a' - 10 })
+                        .ok_or(io::ErrorKind::InvalidData)
+                };
+                output.write_all(&[
+                    b'\\',
+                    b'u',
+                    b'0',
+                    b'0',
+                    digit(byte / 16)?,
+                    digit(byte % 16)?,
+                ])?;
+            },
+            _ => output.write_all(&[byte])?,
+        }
+    }
+    output.write_all(b"\"")
+}
+
+fn write_json(output: &mut dyn Write, value: &Value) -> io::Result<()> {
+    match value {
+        Value::Null => output.write_all(b"null"),
+        Value::Bool(true) => output.write_all(b"true"),
+        Value::Bool(false) => output.write_all(b"false"),
+        Value::Number(number) => {
+            let integer = number.as_i64().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "expected a protocol integer")
+            })?;
+            write!(output, "{integer}")
+        },
+        Value::String(text) => write_quoted(output, text),
+        Value::Array(items) => {
+            output.write_all(b"[")?;
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    output.write_all(b",")?;
+                }
+                write_json(output, item)?;
+            }
+            output.write_all(b"]")
+        },
+        Value::Object(fields) => {
+            let mut entries: Vec<_> = fields.iter().collect();
+            entries.sort_unstable_by(|(left, _), (right, _)| left.as_bytes().cmp(right.as_bytes()));
+            output.write_all(b"{")?;
+            for (index, (key, item)) in entries.into_iter().enumerate() {
+                if index > 0 {
+                    output.write_all(b",")?;
+                }
+                write_quoted(output, key)?;
+                output.write_all(b":")?;
+                write_json(output, item)?;
+            }
+            output.write_all(b"}")
+        },
+    }
+}
+
 fn run_stream(
     input: &mut dyn BufRead,
     output: &mut dyn Write,
     max_messages: usize,
-) -> Result<(), String> {
+) -> Result<(), RunError> {
     let mut total_bytes = 0_usize;
     let mut line = Vec::new();
     let mut line_number = 0_usize;
     let mut message_count = 0_usize;
-    loop {
-        let previous_total = total_bytes;
-        if !read_limited_line(
+    let mut previous_total = 0_usize;
+    let mut read_next = true;
+    while read_next
+        && read_limited_line(
             input,
-            &mut line,
-            MAX_MESSAGE_BYTES,
-            MAX_STREAM_BYTES,
-            &mut total_bytes,
+            LineBuffer {
+                line: &mut line,
+                total: &mut total_bytes,
+            },
+            LineLimits {
+                message_bytes: MAX_MESSAGE_BYTES,
+                total_bytes: MAX_STREAM_BYTES,
+            },
             "input",
-        )? {
-            break;
-        }
+        )?
+    {
         if total_bytes == previous_total {
-            return Err("input reader made no progress".to_owned());
+            return Err("input reader made no progress".into());
         }
-        line_number = line_number.saturating_add(1);
-        let line = std::str::from_utf8(&line)
-            .map_err(|error| format!("line {line_number}: input is not UTF-8: {error}"))?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        message_count = message_count.saturating_add(1);
-        if message_count > max_messages {
-            return Err(format!("input exceeds the {max_messages} message limit"));
-        }
-        let envelope: Value =
-            serde_json::from_str(line).map_err(|error| format!("line {line_number}: {error}"))?;
-        let object = object(&envelope, "message")?;
-        exact_string(object, "protocol", PROTOCOL)?;
-        exact_string(object, "spec", SPEC)?;
-        let id = string(object, "id")?;
-        let request = object
-            .get("request")
-            .ok_or_else(|| "request is required".to_owned())?;
-        let (paragraph, style) = parse_request(request)?;
-        let layout = jlreq_core::compose(&paragraph, &style)
-            .map_err(|error| format!("{}: {}", error.code(), error))?;
-        serde_json::to_writer(
-            &mut *output,
+        read_next = transport::has_line_feed(&line, previous_total, total_bytes);
+        previous_total = total_bytes;
+        line_number = line_number
+            .checked_add(1)
+            .ok_or("input line count overflow")?;
+        let line = match decode_line(&line) {
+            Ok(Some(message)) => message,
+            Ok(None) => continue,
+            Err(_) => return Err(RunError::InvalidUtf8 { line: line_number }),
+        };
+        message_count = message_count
+            .checked_add(1)
+            .filter(|count| *count <= max_messages)
+            .ok_or_else(|| format!("input exceeds the {max_messages} message limit"))?;
+        let envelope: Value = parse_json(line).map_err(|error| {
+            if error == strict_json::JsonFault::Syntax {
+                format!("line {line_number}: invalid JSON")
+            } else {
+                format!("line {line_number}: {error}")
+            }
+        })?;
+        let (protocol, id, request) = request_header(&envelope)
+            .map_err(|reason| format!("line {line_number}: {}", reason.message()))?;
+        validate_envelope(&envelope, false).map_err(|error| match error.wire {
+            Some(reason) => RunError::Message(format!("line {line_number}: {reason}")),
+            None => RunError::Validation(error),
+        })?;
+        let response = if protocol == DOCUMENT_PROTOCOL {
+            document_response(request)?
+        } else {
+            paragraph_response(request)?
+        };
+        write_json(
+            output,
             &json!({
-                "protocol": PROTOCOL,
+                "protocol": protocol,
                 "spec": SPEC,
                 "id": id,
-                "response": layout_json(&layout),
+                "response": response,
             }),
         )
         .map_err(|error| format!("could not encode response {id:?}: {error}"))?;
@@ -114,656 +614,39 @@ fn run_stream(
     Ok(())
 }
 
-fn parse_request(value: &Value) -> Result<(Paragraph, Style), String> {
-    let request = object(value, "request")?;
-    let text = parse_shaped_text(value)?;
-    let line_extent = integer(request, "line_extent")?;
-    let mut builder = Paragraph::builder(text, line_extent);
-
-    if let Some(values) = request.get("breaks") {
-        let mut breaks = Vec::new();
-        for value in array(values, "breaks")? {
-            let entry = object(value, "break")?;
-            let offset = usize_integer(entry, "offset")?;
-            let opportunity = match string(entry, "kind")? {
-                "allowed" => Break::allowed(offset),
-                "mandatory" => Break::mandatory(offset),
-                "discretionary" => Break::discretionary(offset),
-                other => return Err(format!("unknown break kind {other:?}")),
-            };
-            breaks.push(opportunity);
-        }
-        builder = builder.breaks(breaks);
-    }
-    if let Some(values) = request.get("constructs") {
-        let mut constructs = Vec::new();
-        for value in array(values, "constructs")? {
-            constructs.push(parse_construct(value)?);
-        }
-        builder = builder.constructs(constructs);
-    }
-    if let Some(values) = request.get("tab_stops") {
-        let mut stops = Vec::new();
-        for value in array(values, "tab_stops")? {
-            let stop = object(value, "tab stop")?;
-            let alignment = match string(stop, "alignment")? {
-                "start" => TabAlignment::Start,
-                "center" => TabAlignment::Center,
-                "end" => TabAlignment::End,
-                "character" => {
-                    let character = one_char(string(stop, "character")?, "tab character")?;
-                    TabAlignment::Character(character)
-                },
-                other => return Err(format!("unknown tab alignment {other:?}")),
-            };
-            stops.push(
-                TabStop::new(integer(stop, "position")?, alignment)
-                    .map_err(|error| render_input_error(&error))?,
-            );
-        }
-        builder = builder.tab_stops(stops);
-    }
-    if let Some(indent) = request.get("first_line_indent").and_then(Value::as_i64) {
-        builder = builder.first_line_indent(to_i32(indent, "first_line_indent")?);
-    }
-    if let Some(alignment) = request.get("alignment").and_then(Value::as_str) {
-        builder = builder.alignment(match alignment {
-            "start" => Alignment::Start,
-            "center" => Alignment::Center,
-            "end" => Alignment::End,
-            "justify" => Alignment::Justify,
-            other => return Err(format!("unknown alignment {other:?}")),
-        });
-    }
-    if let Some(minimum) = request
-        .get("widow_minimum_clusters")
-        .and_then(Value::as_u64)
-    {
-        builder = builder.widow(Widow::MinimumClusters(
-            u16::try_from(minimum).map_err(|_| "widow minimum is too large".to_owned())?,
-        ));
-    }
-    if let Some(mode) = request.get("writing_mode").and_then(Value::as_str) {
-        builder = builder.writing_mode(parse_writing_mode(mode)?);
-    }
-    let style = request
-        .get("style")
-        .map_or_else(|| Ok(Style::default()), parse_style)?;
-    Ok((
-        builder
-            .build()
-            .map_err(|error| render_input_error(&error))?,
-        style,
-    ))
-}
-
-fn parse_shaped_text(value: &Value) -> Result<ShapedText, String> {
-    let shaped = object(value, "shaped text")?;
-    let source = string(shaped, "source")?;
-    let size = parse_size(
-        shaped
-            .get("size")
-            .ok_or_else(|| "size is required".to_owned())?,
-    )?;
-    let frame = parse_frame(string(shaped, "frame")?)?;
-    let mut clusters = Vec::new();
-    for value in array(
-        shaped
-            .get("clusters")
-            .ok_or_else(|| "clusters are required".to_owned())?,
-        "clusters",
-    )? {
-        let entry = object(value, "cluster")?;
-        let range = parse_range(
-            entry
-                .get("range")
-                .ok_or_else(|| "cluster range is required".to_owned())?,
-        )?;
-        let mut cluster = Cluster::new(range, integer(entry, "advance")?);
-        if let Some(size) = entry.get("size") {
-            cluster = cluster.with_size(parse_size(size)?);
-        }
-        if let Some(frame) = entry.get("frame").and_then(Value::as_str) {
-            cluster = cluster.with_frame(parse_frame(frame)?);
-        }
-        if let Some(role) = entry.get("role").and_then(Value::as_str) {
-            cluster = cluster.with_role(match role {
-                "text" => ClusterRole::Text,
-                "decimal-point" => ClusterRole::DecimalPoint,
-                "digit-group-separator" => ClusterRole::DigitGroupSeparator,
-                "sentence-medial" => ClusterRole::SentenceMedial,
-                "sentence-terminator" => ClusterRole::SentenceTerminator,
-                "grouped-numeral" => ClusterRole::GroupedNumeral,
-                "unit-symbol" => ClusterRole::UnitSymbol,
-                "quantity-symbol" => ClusterRole::QuantitySymbol,
-                "formula" => ClusterRole::Formula,
-                "warichu-bracket" => ClusterRole::WarichuBracket,
-                other => return Err(format!("unknown cluster role {other:?}")),
-            });
-        }
-        clusters.push(cluster);
-    }
-    ShapedText::new(source, size, frame, clusters).map_err(|error| render_input_error(&error))
-}
-
-fn parse_construct(value: &Value) -> Result<Construct, String> {
-    let entry = object(value, "construct")?;
-    let kind = string(entry, "kind")?;
-    let range = || {
-        parse_range(
-            entry
-                .get("range")
-                .ok_or_else(|| "construct range is required".to_owned())?,
-        )
-    };
-    match kind {
-        "ruby" => {
-            let base = range()?;
-            let ruby_kind = match string(entry, "ruby_kind")? {
-                "mono" => RubyKind::Mono,
-                "group" => RubyKind::Group,
-                "jukugo" => RubyKind::Jukugo,
-                other => return Err(format!("unknown ruby kind {other:?}")),
-            };
-            let annotation = parse_shaped_text(
-                entry
-                    .get("annotation")
-                    .ok_or_else(|| "ruby annotation is required".to_owned())?,
-            )?;
-            let mut runs = Vec::new();
-            for value in array(
-                entry
-                    .get("runs")
-                    .ok_or_else(|| "ruby runs are required".to_owned())?,
-                "ruby runs",
-            )? {
-                let run = object(value, "ruby run")?;
-                runs.push(RubyRun::new(
-                    parse_range(
-                        run.get("base")
-                            .ok_or_else(|| "ruby run base is required".to_owned())?,
-                    )?,
-                    parse_range(
-                        run.get("annotation")
-                            .ok_or_else(|| "ruby run annotation is required".to_owned())?,
-                    )?,
-                ));
-            }
-            let ruby = Ruby::new(ruby_kind, base, annotation, runs)
-                .map_err(|error| render_input_error(&error))?;
-            Ok(Construct::ruby(ruby))
-        },
-        "tate-chu-yoko" => Ok(Construct::tate_chu_yoko(range()?)),
-        "emphasis-dots" => Ok(Construct::emphasis_dots(
-            range()?,
-            one_char(string(entry, "mark")?, "emphasis mark")?,
-        )),
-        "warichu" => Ok(Construct::warichu(range()?)),
-        "furawake" => Ok(Construct::furawake(
-            range()?,
-            u16_integer(entry, "columns")?,
-            integer(entry, "line_gap")?,
-        )),
-        "jidori" => Ok(Construct::jidori(range()?, u16_integer(entry, "cells")?)),
-        "reference-mark" => Ok(Construct::reference_mark(
-            range()?,
-            parse_shaped_text(
-                entry
-                    .get("annotation")
-                    .ok_or_else(|| "reference-mark annotation is required".to_owned())?,
-            )?,
-        )),
-        "script" => Ok(Construct::script(
-            range()?,
-            parse_shaped_text(
-                entry
-                    .get("annotation")
-                    .ok_or_else(|| "script annotation is required".to_owned())?,
-            )?,
-        )),
-        "formula" => Ok(Construct::formula(range()?)),
-        other => Err(format!("unknown construct kind {other:?}")),
-    }
-}
-
-fn parse_style(value: &Value) -> Result<Style, String> {
-    if let Some(profile) = value.as_str() {
-        return profile_style(profile);
-    }
-    let settings = object(value, "style")?;
-    let mut builder = settings
-        .get("profile")
-        .and_then(Value::as_str)
-        .map_or_else(
-            || Ok(Style::builder()),
-            |profile| Ok::<_, String>(profile_style(profile)?.to_builder()),
-        )?;
-
-    for (name, value) in settings {
-        if name == "profile" {
-            continue;
-        }
-        let value = value
-            .as_str()
-            .ok_or_else(|| format!("style setting {name:?} must be a string"))?;
-        builder = match name.as_str() {
-            "kinsoku.level" => builder.kinsoku_level(choice(
-                name,
-                value,
-                &[
-                    ("very-loose", KinsokuLevel::VeryLoose),
-                    ("loose", KinsokuLevel::Loose),
-                    ("strict", KinsokuLevel::Strict),
-                    ("very-strict", KinsokuLevel::VeryStrict),
-                ],
-            )?),
-            "adjustment.reduction_table" => builder.reduction_table(choice(
-                name,
-                value,
-                &[
-                    ("table-3", ReductionTable::Table3),
-                    ("table-4", ReductionTable::Table4),
-                    ("table-5", ReductionTable::Table5),
-                ],
-            )?),
-            "spacing.line_end_punctuation" => builder.line_end_punctuation(choice(
-                name,
-                value,
-                &[
-                    ("half-em", LineEndPunctuation::HalfEm),
-                    ("solid", LineEndPunctuation::Solid),
-                ],
-            )?),
-            "spacing.line_end_full_stop_comma" => builder.line_end_full_stop_comma(choice(
-                name,
-                value,
-                &[
-                    ("preferred", LineEndFullStopComma::Preferred),
-                    ("jis", LineEndFullStopComma::Jis),
-                ],
-            )?),
-            "spacing.line_head_opening_bracket" => builder.line_head_opening_bracket(choice(
-                name,
-                value,
-                &[
-                    ("pattern-1", LineHeadOpeningBracket::Pattern1),
-                    ("pattern-2", LineHeadOpeningBracket::Pattern2),
-                    ("pattern-3", LineHeadOpeningBracket::Pattern3),
-                ],
-            )?),
-            "ruby.overhang_kana" => builder.ruby_overhang_kana(choice(
-                name,
-                value,
-                &[
-                    ("kana", RubyOverhangKana::Kana),
-                    ("jis", RubyOverhangKana::Jis),
-                    ("any", RubyOverhangKana::Any),
-                    ("none", RubyOverhangKana::None),
-                ],
-            )?),
-            "ruby.overhang_indent" => builder.ruby_overhang_indent(choice(
-                name,
-                value,
-                &[
-                    ("permitted", RubyOverhangIndent::Permitted),
-                    ("prohibited", RubyOverhangIndent::Prohibited),
-                ],
-            )?),
-            "ruby.alignment" => builder.ruby_alignment(choice(
-                name,
-                value,
-                &[
-                    ("nakatsuki", RubyAlignment::Nakatsuki),
-                    ("katatsuki", RubyAlignment::Katatsuki),
-                ],
-            )?),
-            "ruby.group_distribution" => builder.group_ruby_distribution(choice(
-                name,
-                value,
-                &[
-                    ("jis", GroupRubyDistribution::Jis),
-                    ("flush", GroupRubyDistribution::Flush),
-                ],
-            )?),
-            "ruby.jukugo_layout" => builder.jukugo_ruby_layout(choice(
-                name,
-                value,
-                &[
-                    ("group", JukugoRubyLayout::Group),
-                    ("phonetic", JukugoRubyLayout::Phonetic),
-                ],
-            )?),
-            "kinsoku.iteration_mark_at_line_head" => builder.iteration_mark_at_line_head(choice(
-                name,
-                value,
-                &[
-                    ("prohibited", IterationMarkAtLineHead::Prohibited),
-                    ("permitted", IterationMarkAtLineHead::Permitted),
-                    ("replaced", IterationMarkAtLineHead::Replaced),
-                ],
-            )?),
-            "adjustment.hanging_punctuation" => builder.hanging_punctuation(choice(
-                name,
-                value,
-                &[
-                    ("none", HangingPunctuation::None),
-                    ("hanging", HangingPunctuation::Hanging),
-                ],
-            )?),
-            "kinsoku.grouped_numeral_before_western" => {
-                builder.grouped_numeral_before_western(choice(
-                    name,
-                    value,
-                    &[
-                        ("breakable", GroupedNumeralBeforeWestern::Breakable),
-                        ("unbreakable", GroupedNumeralBeforeWestern::Unbreakable),
-                    ],
-                )?)
-            },
-            "spacing.sentence_medial_dividing_mark" => {
-                builder.sentence_medial_dividing_mark(choice(
-                    name,
-                    value,
-                    &[
-                        ("solid", SentenceMedialDividingMark::Solid),
-                        ("quarter-em", SentenceMedialDividingMark::QuarterEm),
-                    ],
-                )?)
-            },
-            "adjustment.japanese_latin_expansion_ceiling" => builder
-                .japanese_latin_expansion_ceiling(choice(
-                    name,
-                    value,
-                    &[
-                        ("half-em", JapaneseLatinExpansionCeiling::HalfEm),
-                        ("third-em", JapaneseLatinExpansionCeiling::ThirdEm),
-                        ("rigid", JapaneseLatinExpansionCeiling::Rigid),
-                    ],
-                )?),
-            "adjustment.expansion_order" => builder.expansion_order(choice(
-                name,
-                value,
-                &[
-                    ("jis", ExpansionOrder::Jis),
-                    ("implementation", ExpansionOrder::Implementation),
-                ],
-            )?),
-            "adjustment.preference" => builder.adjustment_preference(choice(
-                name,
-                value,
-                &[
-                    ("least-adjustment", AdjustmentPreference::LeastAdjustment),
-                    ("even-texture", AdjustmentPreference::EvenTexture),
-                ],
-            )?),
-            "adjustment.remainder" => builder.remainder(choice(
-                name,
-                value,
-                &[
-                    ("leading", Remainder::Leading),
-                    ("trailing", Remainder::Trailing),
-                ],
-            )?),
-            "classification.unlisted_code_point" => builder.unlisted_code_point(choice(
-                name,
-                value,
-                &[
-                    ("by-frame", UnlistedCodePoint::ByFrame),
-                    ("ideographic", UnlistedCodePoint::Ideographic),
-                ],
-            )?),
-            "classification.ambiguous_context" => builder.ambiguous_context(choice(
-                name,
-                value,
-                &[
-                    ("lowest-class", AmbiguousContext::LowestClass),
-                    ("highest-class", AmbiguousContext::HighestClass),
-                ],
-            )?),
-            "classification.grouped_numeral_qualification" => builder
-                .grouped_numeral_qualification(choice(
-                    name,
-                    value,
-                    &[
-                        ("by-width", GroupedNumeralQualification::ByWidth),
-                        ("by-role", GroupedNumeralQualification::ByRole),
-                    ],
-                )?),
-            "kinsoku.relaxation_mechanism" => builder.relaxation_mechanism(choice(
-                name,
-                value,
-                &[
-                    ("reclassify", RelaxationMechanism::Reclassify),
-                    ("matrix", RelaxationMechanism::Matrix),
-                ],
-            )?),
-            other => return Err(format!("unknown style setting {other:?}")),
-        };
-    }
-    builder.build().map_err(render_style_error)
-}
-
-fn profile_style(profile: &str) -> Result<Style, String> {
-    match profile {
-        "jlreq-2020" => Ok(Style::jlreq_2020()),
-        "book-2020" => Ok(Style::book_2020()),
-        "magazine-2020" => Ok(Style::magazine_2020()),
-        "newspaper-2020" => Ok(Style::newspaper_2020()),
-        "jis-reading-2020" => Ok(Style::jis_reading_2020()),
-        other => Err(format!("unknown style profile {other:?}")),
-    }
-}
-
-fn choice<T: Copy>(name: &str, value: &str, choices: &[(&str, T)]) -> Result<T, String> {
-    choices
-        .iter()
-        .find_map(|(candidate, choice)| (*candidate == value).then_some(*choice))
-        .ok_or_else(|| format!("unknown value {value:?} for style setting {name:?}"))
-}
-
-fn layout_json(layout: &jlreq_core::Layout) -> Value {
-    json!({
-        "lines": layout.lines().iter().map(|line| json!({
-            "range": [line.range().start, line.range().end],
-            "inline_origin": line.inline_origin(),
-            "block_origin": line.block_origin(),
-            "inline_extent": line.inline_extent(),
-            "block_extent": line.block_extent(),
-            "clusters": line.clusters().iter().map(|placement| json!({
-                "origin": match placement.origin() {
-                    jlreq_core::PlacementOrigin::Cluster(ordinal) => json!({"cluster": ordinal}),
-                    jlreq_core::PlacementOrigin::Construct(ordinal) => json!({"construct": ordinal}),
-                    _ => json!({"unknown": true}),
-                },
-                "range": [placement.range().start, placement.range().end],
-                "inline": placement.inline(),
-                "block": placement.block(),
-                "advance": placement.advance(),
-                "size": size_json(placement.size()),
-                "frame": frame_name(placement.frame()),
-                "writing_mode": writing_mode_name(placement.writing_mode()),
-                "transform": transform_name(placement.transform()),
-            })).collect::<Vec<_>>(),
-            "attachments": line.attachments().iter().map(|attachment| json!({
-                "construct": attachment.construct(),
-                "range": [attachment.range().start, attachment.range().end],
-                "inline": attachment.inline(),
-                "block": attachment.block(),
-                "advance": attachment.advance(),
-                "size": size_json(attachment.size()),
-                "writing_mode": writing_mode_name(attachment.writing_mode()),
-                "transform": transform_name(attachment.transform()),
-                "symbol": attachment.symbol().map(|symbol| symbol.to_string()),
-            })).collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
-        "diagnostics": layout.diagnostics().iter().map(|diagnostic| json!({
-            "code": diagnostic.code(),
-            "severity": match diagnostic.severity() {
-                jlreq_core::Severity::Info => "info",
-                jlreq_core::Severity::Warning => "warning",
-                jlreq_core::Severity::Error => "error",
-                _ => "unknown",
-            },
-            "range": diagnostic.range().map(|range| [range.start, range.end]),
-            "jlreq": diagnostic.jlreq(),
-        })).collect::<Vec<_>>(),
-    })
-}
-
-fn size_json(size: Size) -> Value {
-    json!({"inline": size.inline(), "block": size.block()})
-}
-
-fn frame_name(frame: Frame) -> &'static str {
-    match frame {
-        Frame::FullEm => "full-em",
-        Frame::Proportional => "proportional",
-        Frame::HalfEm => "half-em",
-        _ => "unknown",
-    }
-}
-
-fn writing_mode_name(mode: WritingMode) -> &'static str {
-    match mode {
-        WritingMode::HorizontalTb => "horizontal-tb",
-        WritingMode::VerticalRl => "vertical-rl",
-        _ => "unknown",
-    }
-}
-
-fn transform_name(transform: CoordinateTransform) -> &'static str {
-    match transform {
-        CoordinateTransform::Identity => "identity",
-        CoordinateTransform::RotateClockwise => "rotate-clockwise",
-        CoordinateTransform::TateChuYoko => "tate-chu-yoko",
-        _ => "unknown",
-    }
-}
-
-fn parse_size(value: &Value) -> Result<Size, String> {
-    let size = object(value, "size")?;
-    Size::new(integer(size, "inline")?, integer(size, "block")?)
-        .map_err(|error| render_input_error(&error))
-}
-
-fn render_input_error(error: &jlreq_core::InputError) -> String {
-    format!("{}: {}", error.code(), error.message())
-}
-
-fn render_style_error(error: jlreq_core::style::StyleError) -> String {
-    format!("{}: {}", error.code(), error.message())
-}
-
-fn parse_frame(frame: &str) -> Result<Frame, String> {
-    match frame {
-        "full-em" => Ok(Frame::FullEm),
-        "proportional" => Ok(Frame::Proportional),
-        "half-em" => Ok(Frame::HalfEm),
-        other => Err(format!("unknown frame {other:?}")),
-    }
-}
-
-fn parse_writing_mode(mode: &str) -> Result<WritingMode, String> {
-    match mode {
-        "horizontal-tb" => Ok(WritingMode::HorizontalTb),
-        "vertical-rl" => Ok(WritingMode::VerticalRl),
-        other => Err(format!("unknown writing mode {other:?}")),
-    }
-}
-
-fn parse_range(value: &Value) -> Result<std::ops::Range<usize>, String> {
-    let values = array(value, "range")?;
-    if values.len() != 2 {
-        return Err("a range must contain exactly two offsets".to_owned());
-    }
-    let start = values[0]
-        .as_u64()
-        .ok_or_else(|| "range start must be a non-negative integer".to_owned())?;
-    let end = values[1]
-        .as_u64()
-        .ok_or_else(|| "range end must be a non-negative integer".to_owned())?;
-    Ok(
-        usize::try_from(start).map_err(|_| "range start is too large".to_owned())?
-            ..usize::try_from(end).map_err(|_| "range end is too large".to_owned())?,
-    )
-}
-
-fn object<'a>(value: &'a Value, name: &str) -> Result<&'a Map<String, Value>, String> {
-    value
-        .as_object()
-        .ok_or_else(|| format!("{name} must be an object"))
-}
-
-fn array<'a>(value: &'a Value, name: &str) -> Result<&'a [Value], String> {
-    value
-        .as_array()
-        .map(Vec::as_slice)
-        .ok_or_else(|| format!("{name} must be an array"))
-}
-
-fn string<'a>(object: &'a Map<String, Value>, name: &str) -> Result<&'a str, String> {
-    object
-        .get(name)
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("{name} must be a string"))
-}
-
-fn exact_string(object: &Map<String, Value>, name: &str, expected: &str) -> Result<(), String> {
-    let actual = string(object, name)?;
-    if actual == expected {
-        Ok(())
-    } else {
-        Err(format!("{name} is {actual:?}, expected {expected:?}"))
-    }
-}
-
-fn integer(object: &Map<String, Value>, name: &str) -> Result<i32, String> {
-    let value = object
-        .get(name)
-        .and_then(Value::as_i64)
-        .ok_or_else(|| format!("{name} must be an integer"))?;
-    to_i32(value, name)
-}
-
-fn usize_integer(object: &Map<String, Value>, name: &str) -> Result<usize, String> {
-    let value = object
-        .get(name)
-        .and_then(Value::as_u64)
-        .ok_or_else(|| format!("{name} must be a non-negative integer"))?;
-    usize::try_from(value).map_err(|_| format!("{name} is too large"))
-}
-
-fn u16_integer(object: &Map<String, Value>, name: &str) -> Result<u16, String> {
-    let value = object
-        .get(name)
-        .and_then(Value::as_u64)
-        .ok_or_else(|| format!("{name} must be a non-negative integer"))?;
-    u16::try_from(value).map_err(|_| format!("{name} is too large"))
-}
-
-fn to_i32(value: i64, name: &str) -> Result<i32, String> {
-    i32::try_from(value).map_err(|_| format!("{name} is outside i32"))
-}
-
-fn one_char(value: &str, name: &str) -> Result<char, String> {
-    let mut characters = value.chars();
-    let character = characters
-        .next()
-        .ok_or_else(|| format!("{name} is empty"))?;
-    if characters.next().is_some() {
-        return Err(format!("{name} must contain one Unicode scalar"));
-    }
-    Ok(character)
-}
-
 #[cfg(test)]
 mod tests {
+    use super::protocol::{RequestError, parse_style, profile_style, render_style_error};
+    use super::validation::required_string as exact_string;
     use super::{
-        KinsokuLevel, MAX_MESSAGE_BYTES, MAX_STREAM_BYTES, Style, exact_string, parse_style,
-        profile_style, read_limited_line, render_style_error, run_stream,
+        LineBuffer, LineLimits, MAX_MESSAGE_BYTES, MAX_STREAM_BYTES, RunError, parse_json,
+        read_limited_line, run_stream,
     };
-    use serde_json::json;
+    use jlreq_core::{Style, style::KinsokuLevel};
+    use serde_json::{Value, json};
     use std::io::Cursor;
+
+    #[test]
+    fn the_request_reader_stops_on_the_first_empty_read() {
+        struct End(Option<usize>);
+
+        impl std::io::Read for End {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                self.0
+                    .take()
+                    .ok_or_else(|| std::io::Error::other("read stdin after EOF"))
+            }
+        }
+
+        let row = request("last");
+        for text in ["", " ", "\t\r", "\n", &row, &format!("{row}\n")] {
+            let bytes = std::io::Read::chain(text.as_bytes(), End(Some(0)));
+            let mut input = std::io::BufReader::new(bytes);
+            let mut output = Vec::new();
+            run_stream(&mut input, &mut output, 1).expect("single EOF");
+            assert_eq!(output.is_empty(), text.trim().is_empty());
+        }
+    }
 
     fn request(id: &str) -> String {
         json!({
@@ -781,30 +664,324 @@ mod tests {
         .to_string()
     }
 
+    fn page_with_table_figure_and_note() -> Value {
+        let paragraph = |id: &str| {
+            json!({
+                "id": id, "kind": "paragraph", "text": {
+                    "source": "日", "size": {"inline": 8, "block": 8}, "frame": "full-em",
+                    "clusters": [{"range": [0, 3], "advance": 8}]
+                }
+            })
+        };
+        let anchor = json!({"block_id": "a", "offset": 0});
+        json!({
+            "writing_mode": "horizontal-tb",
+            "page": {"em": 8, "characters_per_line": 4, "lines_per_column": 6, "columns": 1,
+                     "line_gap": 4, "column_gap": 8, "labels": {
+                         "odd_head": {"text": "節", "size": {"inline": 8, "block": 4}},
+                         "even_head": {"text": "章", "size": {"inline": 8, "block": 4}},
+                         "page_number": {"inline": 4, "block": 4}
+                     }},
+            "blocks": [paragraph("a"), paragraph("b")],
+            "notes": [{"id": "note", "kind": "footnote", "anchor": anchor, "text": {
+                "source": "注", "size": {"inline": 6, "block": 6}, "frame": "full-em",
+                "clusters": [{"range": [0, 3], "advance": 6}], "breaks": []
+            }}],
+            "illustrations": [{"id": "plate", "anchor": anchor, "size": {"inline": 16, "block": 20}}],
+            "tables": [{"id": "table", "anchor": anchor, "inline": 32, "rows": [12, 12, 12], "header": [4]}]
+        })
+    }
+
+    #[test]
+    fn typed_page_records_reject_a_wrong_type_at_each_field() {
+        const LABEL_INPUTS: usize = 1 + 2 * 5 + 3;
+        const LABEL_FIELDS: usize = 8;
+        const ENVELOPE_FIELDS: usize = 6;
+        let pages = [(0, "節", "1"), (1, "章", "2")];
+        let request = page_with_table_figure_and_note();
+        let response = super::document_response(&request).expect("measured page");
+        super::validate_recorded_document(&request, &response).expect("valid record");
+        for (spread, head, number) in pages {
+            let leaf = response
+                .pointer(&format!("/spreads/{spread}/pages/0"))
+                .expect("printed page");
+            assert_eq!(leaf.pointer("/running_head/text"), Some(&json!(head)));
+            assert_eq!(leaf.pointer("/page_number/text"), Some(&json!(number)));
+        }
+        let outputs = super::validation::check_field_types("page result", &response, |candidate| {
+            super::validate_recorded_document(&request, candidate).is_err()
+        })
+        .expect("response fields");
+        assert_eq!(outputs, 201 + pages.len() * 2 * LABEL_FIELDS);
+        let inputs = super::validation::check_field_types("page input", &request, |candidate| {
+            super::read_document(candidate).is_err()
+        })
+        .expect("request fields");
+        assert_eq!(inputs, 82 + LABEL_INPUTS);
+        let record = json!({
+            "protocol": super::DOCUMENT_PROTOCOL, "spec": super::SPEC,
+            "id": "typed-document", "rules": ["case"],
+            "request": request, "expected": response,
+        });
+        super::validate_envelope(&record, true).expect("valid document envelope");
+        let fields = super::validation::check_field_types("document case", &record, |candidate| {
+            super::validate_envelope(candidate, true).is_err()
+        })
+        .expect("envelope fields");
+        assert_eq!(fields, inputs + outputs + ENVELOPE_FIELDS);
+    }
+
+    #[test]
+    fn a_blank_page_rejects_each_label_on_its_own() {
+        let request = page_with_table_figure_and_note();
+        let mut response = super::document_response(&request).expect("two printed leaves");
+        response
+            .pointer_mut("/spreads/1/pages")
+            .and_then(Value::as_array_mut)
+            .expect("second spread")
+            .push(json!({"number": 3, "side": "right", "columns": []}));
+        let validate = super::validation::validate_document_response;
+        validate(&response).expect("blank last leaf");
+        for field in ["page_number", "running_head"] {
+            let mut changed = response.clone();
+            let label = response
+                .pointer(&format!("/spreads/0/pages/0/{field}"))
+                .expect("printed label");
+            changed
+                .pointer_mut("/spreads/1/pages/1")
+                .expect("blank leaf")[field] = label.clone();
+            assert!(
+                validate(&changed).is_err(),
+                "accepted {field} on a blank page"
+            );
+        }
+    }
+
+    #[test]
+    fn the_paragraph_reader_rejects_a_wrong_type_at_each_request_field() {
+        let mut checked = 0_usize;
+        for line in include_str!("../suite.ndjson").lines() {
+            let envelope = parse_json(line).expect("published case");
+            let id = envelope["id"].as_str().expect("case identifier");
+            let original = &envelope["request"];
+            assert!(
+                !matches!(
+                    super::parse_request(original),
+                    Err(super::Unanswered::Invalid(_))
+                ),
+                "{id}"
+            );
+            let count = super::validation::check_field_types(id, original, |candidate| {
+                matches!(
+                    super::parse_request(candidate),
+                    Err(super::Unanswered::Invalid(_))
+                )
+            })
+            .expect("request fields");
+            checked = checked.checked_add(count).expect("field count");
+        }
+        assert_eq!(checked, 9_285);
+    }
+
+    #[test]
+    fn invalid_paragraph_values_return_the_first_protocol_error() {
+        let envelope = parse_json(&request("error")).expect("valid envelope");
+        let base = &envelope["request"];
+        super::parse_request(base).expect("valid paragraph");
+        for (path, replacement, expected) in [
+            ("/size", None, "size is required"),
+            ("/clusters", None, "clusters are required"),
+            ("/clusters/0/range", None, "cluster range is required"),
+            ("/frame", Some(json!("wide")), r#"unknown frame "wide""#),
+            (
+                "/clusters/0/frame",
+                Some(json!("wide")),
+                r#"unknown frame "wide""#,
+            ),
+            (
+                "/tab_stops",
+                Some(json!([{"alignment":"character","character":"","position":1}])),
+                "tab character is empty",
+            ),
+            (
+                "/tab_stops",
+                Some(json!([{"alignment":"character","character":"ab","position":1}])),
+                "tab character must contain one Unicode scalar",
+            ),
+            (
+                "/tab_stops",
+                Some(json!([{"alignment":"start","position":0}])),
+                "input.invalid-tab-stop: tab stops must have positive positions",
+            ),
+            (
+                "/writing_mode",
+                Some(json!("up")),
+                r#"unknown writing mode "up""#,
+            ),
+            (
+                "/style",
+                Some(json!({"profile":"unknown"})),
+                r#"unknown style profile "unknown""#,
+            ),
+            (
+                "/style",
+                Some(json!({"kinsoku.level":"unknown"})),
+                r#"unknown value "unknown" for style setting "kinsoku.level""#,
+            ),
+            (
+                "/style",
+                Some(json!({"kinsoku.level":"very-strict"})),
+                "style.very-strict-grouped-numeral: very-strict kinsoku excludes a breakable grouped-numeral boundary",
+            ),
+        ] {
+            let (parent, field) = path.rsplit_once('/').expect("field path");
+            let mut candidate = base.clone();
+            let fields = candidate
+                .pointer_mut(parent)
+                .and_then(Value::as_object_mut)
+                .expect("parent object");
+            if let Some(value) = replacement {
+                fields.insert(field.to_owned(), value);
+            } else {
+                fields.remove(field).expect("required field exists");
+            }
+            for measure in [1_000_i32, 0_i32] {
+                candidate["line_extent"] = json!(measure);
+                let result = super::parse_request(&candidate);
+                assert!(
+                    matches!(result, Err(super::Unanswered::Invalid(ref error)) if error.to_string() == expected),
+                    "{path} in {candidate} expected {expected}, got {result:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_paragraph_reader_distinguishes_absent_options_from_malformed_values() {
+        let envelope = parse_json(&request("options")).expect("valid envelope");
+        let base = &envelope["request"];
+        super::parse_request(base).expect("request with no optional fields");
+        for (path, value) in [
+            ("/alignment", json!("start")),
+            ("/writing_mode", json!("horizontal-tb")),
+            ("/first_line_indent", json!(0)),
+            ("/widow_minimum_clusters", json!(1)),
+            ("/clusters/0/role", json!("text")),
+            ("/clusters/0/frame", json!("half-em")),
+            ("/style/profile", json!("jlreq-2020")),
+        ] {
+            let (parent, key) = path.rsplit_once('/').expect("field");
+            let mut candidate = base.clone();
+            candidate["style"] = json!({});
+            candidate.pointer_mut(parent).expect("parent")[key] = value;
+            assert!(super::parse_request(&candidate).is_ok(), "{candidate}");
+            for wrong in [Value::Null, json!(false), json!([]), json!({})] {
+                *candidate.pointer_mut(path).expect("option") = wrong;
+                assert!(
+                    matches!(
+                        super::parse_request(&candidate),
+                        Err(super::Unanswered::Invalid(_))
+                    ),
+                    "accepted {path} in {candidate}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_first_over_budget_byte_wins_for_every_reader_capacity() {
+        for (message_bytes, total_bytes, expected) in [
+            (2, 4, "input message exceeds the 2 byte line limit"),
+            (2, 2, "input exceeds the 2 byte total limit"),
+            (3, 2, "input exceeds the 2 byte total limit"),
+            (4, 4, "input exceeds the 4 byte total limit"),
+        ] {
+            let bytes = b"abcd\n";
+            for capacity in 1..=bytes.len() {
+                let mut input = std::io::BufReader::with_capacity(capacity, Cursor::new(bytes));
+                let error = read_limited_line(
+                    &mut input,
+                    LineBuffer {
+                        line: &mut Vec::new(),
+                        total: &mut 0,
+                    },
+                    LineLimits {
+                        message_bytes,
+                        total_bytes,
+                    },
+                    "input",
+                )
+                .expect_err("a byte exceeds the budget");
+                assert_eq!(error.to_string(), expected, "capacity {capacity}");
+            }
+        }
+    }
+
     #[test]
     fn stream_limits_are_inclusive_and_have_stable_defaults() {
         assert_eq!(MAX_MESSAGE_BYTES, 1_048_576);
         assert_eq!(MAX_STREAM_BYTES, 268_435_456);
 
-        let mut total = 0;
-        let mut line = Vec::new();
-        let mut input = Cursor::new(b"abc\n".as_slice());
-        assert_eq!(
-            read_limited_line(&mut input, &mut line, 3, 4, &mut total, "input"),
-            Ok(true)
-        );
-        assert_eq!(line, b"abc");
-        assert_eq!(total, 4);
+        {
+            let mut total = 0;
+            let mut line = Vec::new();
+            let mut input = Cursor::new(b"abc\n".as_slice());
+            assert_eq!(
+                read_limited_line(
+                    &mut input,
+                    LineBuffer {
+                        line: &mut line,
+                        total: &mut total
+                    },
+                    LineLimits {
+                        message_bytes: 3,
+                        total_bytes: 4
+                    },
+                    "input"
+                ),
+                Ok(true)
+            );
+            assert_eq!(line, b"abc");
+            assert_eq!(total, 4);
+        }
 
-        let mut total = 0;
-        let mut line = Vec::new();
-        let mut input = Cursor::new(b"abc\n".as_slice());
-        assert!(read_limited_line(&mut input, &mut line, 2, 4, &mut total, "input").is_err());
+        {
+            let mut total = 0;
+            let mut line = Vec::new();
+            let mut input = Cursor::new(b"abc\n".as_slice());
+            read_limited_line(
+                &mut input,
+                LineBuffer {
+                    line: &mut line,
+                    total: &mut total,
+                },
+                LineLimits {
+                    message_bytes: 2,
+                    total_bytes: 4,
+                },
+                "input",
+            )
+            .unwrap_err();
+        }
 
-        let mut total = 0;
-        let mut line = Vec::new();
-        let mut input = Cursor::new(b"abc\n".as_slice());
-        assert!(read_limited_line(&mut input, &mut line, 3, 3, &mut total, "input").is_err());
+        {
+            let mut total = 0;
+            let mut line = Vec::new();
+            let mut input = Cursor::new(b"abc\n".as_slice());
+            read_limited_line(
+                &mut input,
+                LineBuffer {
+                    line: &mut line,
+                    total: &mut total,
+                },
+                LineLimits {
+                    message_bytes: 3,
+                    total_bytes: 3,
+                },
+                "input",
+            )
+            .unwrap_err();
+        }
     }
 
     #[test]
@@ -814,10 +991,118 @@ mod tests {
         let mut output = Vec::new();
         assert_eq!(
             run_stream(&mut input, &mut output, 1),
-            Err("input exceeds the 1 message limit".to_owned())
+            Err("input exceeds the 1 message limit".into())
         );
         let output = String::from_utf8(output).expect("engine output is UTF-8");
         assert_eq!(output.lines().count(), 1);
+    }
+
+    #[test]
+    fn duplicate_request_keys_are_rejected() {
+        let duplicated =
+            request("one").replacen(r#""id":"one""#, r#""id":"one","id":"replacement""#, 1);
+        let mut input = Cursor::new(format!("{duplicated}\n").into_bytes());
+        let mut output = Vec::new();
+        let error = run_stream(&mut input, &mut output, 1).expect_err("duplicate key");
+        assert!(error.to_string().contains("appears more than once"));
+        assert_eq!(output, Vec::<u8>::new());
+    }
+
+    #[test]
+    fn stream_rejects_invalid_envelope_fields() -> Result<(), RunError> {
+        let baseline =
+            parse_json(&request("protocol-strictness")).map_err(|error| error.to_string())?;
+        for (field, value) in [
+            ("id", json!("")),
+            ("unknown_envelope", json!(true)),
+            ("response", Value::Null),
+            ("rules", json!([])),
+            ("expected", json!({"lines": [], "diagnostics": []})),
+        ] {
+            let mut message = baseline.clone();
+            message[field] = value;
+            let mut input = Cursor::new(format!("{message}\n"));
+            let mut output = Vec::new();
+            if run_stream(&mut input, &mut output, 1).is_ok() || !output.is_empty() {
+                return Err(format!("accepted invalid envelope field {field}").into());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stream_rejects_wrong_types_in_optional_request_fields() -> Result<(), RunError> {
+        let baseline =
+            parse_json(&request("protocol-strictness")).map_err(|error| error.to_string())?;
+        for (field, value) in [
+            ("writing_mode", json!(false)),
+            ("first_line_indent", Value::Null),
+            ("alignment", json!([])),
+            ("widow_minimum_clusters", json!(0)),
+            ("breaks", json!(false)),
+            ("constructs", json!(false)),
+            ("tab_stops", json!(false)),
+            ("unknown_request", json!(true)),
+        ] {
+            let mut message = baseline.clone();
+            message["request"][field] = value;
+            let mut input = Cursor::new(format!("{message}\n"));
+            let mut output = Vec::new();
+            if run_stream(&mut input, &mut output, 1).is_ok() || !output.is_empty() {
+                return Err(format!("accepted invalid optional request field {field}").into());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stream_accepts_compliant_optional_fields_and_suite_metadata() -> Result<(), RunError> {
+        let mut message =
+            parse_json(&request("protocol-strictness")).map_err(|error| error.to_string())?;
+        message["request"]["writing_mode"] = json!("horizontal-tb");
+        message["request"]["first_line_indent"] = json!(0);
+        message["request"]["alignment"] = json!("start");
+        message["request"]["widow_minimum_clusters"] = json!(1);
+        message["request"]["breaks"] = json!([]);
+        message["request"]["constructs"] = json!([]);
+        message["request"]["tab_stops"] = json!([]);
+        for suite_metadata in [false, true] {
+            if suite_metadata {
+                message["expected"] = json!({"lines": [], "diagnostics": []});
+                message["rules"] = json!(["protocol/strictness"]);
+            }
+            let mut input = Cursor::new(format!("{message}\n"));
+            let mut output = Vec::new();
+            run_stream(&mut input, &mut output, 1)?;
+            let response = std::str::from_utf8(&output).map_err(|error| error.to_string())?;
+            parse_json(response).map_err(|error| error.to_string())?;
+            if output.is_empty() {
+                return Err("compliant request produced no response".into());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stream_refuses_a_valid_response_envelope() -> Result<(), RunError> {
+        let message = json!({
+            "protocol": super::validation::PROTOCOL,
+            "spec": super::SPEC,
+            "id": "response-is-not-a-request",
+            "response": {"lines": [], "diagnostics": []}
+        });
+        let mut input = Cursor::new(format!("{message}\n"));
+        let mut output = Vec::new();
+        match run_stream(&mut input, &mut output, 1) {
+            Err(error)
+                if error.to_string().contains("request is required") && output.is_empty() =>
+            {
+                Ok(())
+            },
+            other => Err(
+                format!("response envelope needs an explicit request refusal: {other:?}").into(),
+            ),
+        }
     }
 
     #[test]
@@ -830,7 +1115,7 @@ mod tests {
             profile_style("jis-reading-2020"),
             Ok(Style::jis_reading_2020())
         );
-        assert!(profile_style("unknown").is_err());
+        profile_style("unknown").unwrap_err();
 
         let error = Style::builder()
             .kinsoku_level(KinsokuLevel::VeryStrict)
@@ -871,6 +1156,91 @@ mod tests {
         });
 
         assert_eq!(parse_style(&style), Ok(Style::jlreq_2020()));
+    }
+
+    /// `第12回` set vertically with `12` as a tate-chu-yoko run, the `breaks` stated, and `style`.
+    fn tate_chu_yoko_request(breaks: &Value, style: &Value) -> String {
+        json!({
+            "protocol": "jlreq.conformance/1",
+            "spec": "jlreq-2020-08-11+unicode-17.0.0",
+            "id": "tate-chu-yoko",
+            "request": {
+                "source": "第12回",
+                "size": {"inline": 1000, "block": 1000},
+                "frame": "full-em",
+                "clusters": [
+                    {"range": [0, 3], "advance": 1000},
+                    {"range": [3, 4], "advance": 500, "frame": "half-em"},
+                    {"range": [4, 5], "advance": 500, "frame": "half-em"},
+                    {"range": [5, 8], "advance": 1000}
+                ],
+                "line_extent": 2000,
+                "breaks": breaks,
+                "constructs": [{"kind": "tate-chu-yoko", "range": [3, 5]}],
+                "writing_mode": "vertical-rl",
+                "style": style
+            }
+        })
+        .to_string()
+    }
+
+    /// Every answer to the two kinsoku questions a style may hold answers a break inside a construct with the same in-band refusal, naming the least refused offset (`docs/decisions/construct-break-refusal.md`).
+    #[test]
+    fn a_break_inside_a_construct_is_refused_in_band_under_every_kinsoku_answer() {
+        let styles = [
+            ("very-loose", "reclassify", "breakable"),
+            ("very-loose", "matrix", "breakable"),
+            ("loose", "reclassify", "breakable"),
+            ("loose", "matrix", "breakable"),
+            ("strict", "reclassify", "breakable"),
+            ("strict", "matrix", "breakable"),
+            ("very-strict", "matrix", "unbreakable"),
+        ];
+        let breaks = json!([{"offset": 4, "kind": "mandatory"}, {"offset": 3, "kind": "allowed"}]);
+        for (level, mechanism, numeral) in styles {
+            let style = json!({
+                "profile": "jlreq-2020",
+                "kinsoku.level": level,
+                "kinsoku.relaxation_mechanism": mechanism,
+                "kinsoku.grouped_numeral_before_western": numeral
+            });
+            let mut input = Cursor::new(format!("{}\n", tate_chu_yoko_request(&breaks, &style)));
+            let mut output = Vec::new();
+            assert_eq!(
+                run_stream(&mut input, &mut output, 1),
+                Ok(()),
+                "{level} under {mechanism}"
+            );
+            let refusal = json!({
+                "protocol": "jlreq.conformance/1",
+                "spec": "jlreq-2020-08-11+unicode-17.0.0",
+                "id": "tate-chu-yoko",
+                "response": {"refusal": {"code": "input.break-inside-construct", "range": [4, 4]}}
+            });
+            assert_eq!(
+                String::from_utf8(output),
+                Ok(format!("{refusal}\n")),
+                "{level} under {mechanism}"
+            );
+        }
+    }
+
+    /// A request with a second defect beside a break inside a construct is not answered: the stream ends on the other defect.
+    #[test]
+    fn a_request_with_another_defect_is_not_refused_in_band() {
+        let breaks = json!([{"offset": 4, "kind": "allowed"}, {"offset": 5, "kind": "allowed"}, {"offset": 5, "kind": "mandatory"}]);
+        let mut input = Cursor::new(format!(
+            "{}\n",
+            tate_chu_yoko_request(&breaks, &json!("jlreq-2020"))
+        ));
+        let mut output = Vec::new();
+        assert_eq!(
+            run_stream(&mut input, &mut output, 1),
+            Err(RunError::Request(RequestError::from(
+                "input.duplicate-break: each byte offset may carry only one break kind"
+            )))
+        );
+        assert_eq!(output, Vec::<u8>::new());
     }
 
     #[test]

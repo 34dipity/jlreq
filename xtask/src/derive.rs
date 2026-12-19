@@ -4,39 +4,26 @@
 
 //! The `derive` gate: stage 1 of the specification data pipeline.
 //!
-//! Stage 1 reads the vendored specification snapshot under `spec/snapshot/` and writes the
-//! tab-separated files under `spec/derived/`. Stage 2 is `generate`, which turns those
-//! files into the Rust committed under `crates/*/src/generated/`. The two stages are two
-//! gates rather than one because the intermediate table is itself a deliverable: a JLReq
-//! reader can review `spec/derived/appendix-a.tsv` against Appendix A without reading a
-//! line of Rust, which is the audience `docs/adr/0006` is written for.
+//! Stage 1 reads the vendored specification snapshot under `spec/snapshot/` and writes the tab-separated files under `spec/derived/`.
+//! Stage 2 is `generate`, which turns those files into the Rust committed under `crates/*/src/generated/`.
+//! The two stages are two gates rather than one because the intermediate table is itself a deliverable: a JLReq reader can review `spec/derived/appendix-a.tsv` against Appendix A without reading a line of Rust, which is the audience `docs/adr/0006` is written for.
 //!
-//! Both halves of the pipeline are byte-identity gates. `derive` writes every derived file
-//! and then checks its own work; `derive --check` checks without writing. A hand edit to a
-//! derived file is a bug even when it is correct, because the next revision of the
-//! specification will not carry it forward (ADR 0009).
+//! Both halves of the pipeline are byte-identity gates.
+//! `derive` writes every derived file and then checks its own work; `derive --check` checks without writing.
+//! A hand edit to a derived file is a bug even when it is correct, because the next revision of the specification will not carry it forward (ADR 0009).
 //!
-//! Each derived file states, in its own comment header, every source it was read from and
-//! that source's SHA-256. `spec/PROVENANCE.toml` records the same digests for the vendored
-//! files, `data/manifest.toml` records the digest of every derived file as an input of
-//! stage 2, and `attest --digests` verifies the vendored files against `PROVENANCE.toml`.
-//! The chain from the published document to the emitted Rust is therefore digest-linked
-//! end to end, with no step taken on trust.
+//! Each derived file states, in its own comment header, every source it was read from and that source's SHA-256.
+//! `spec/PROVENANCE.toml` records the same digests for the vendored files, `data/manifest.toml` records the digest of every derived file as an input of stage 2, and `attest --digests` verifies the vendored files against `PROVENANCE.toml`.
+//! The chain from the published document to the emitted Rust is therefore digest-linked end to end, with no step taken on trust.
 //!
 //! # Why the scanner lives here rather than in an excluded workspace
 //!
-//! An earlier revision of `docs/design/generation.md` put stage 1 in `tools/jlreq-gen`, a
-//! workspace excluded from the root, on the reasoning that stage 1 "may parse HTML,
-//! because it is not published and its dependency tree does not tax the crates that are".
-//! The scanner written for this milestone parses the snapshot with `std` alone, in the
-//! hand-rolled style the rest of this program is written in, so there is no dependency
-//! tree to keep out of the workspace — and everything outside the workspace escapes
-//! Clippy, `rustfmt`, `cargo-msrv` and, decisively, `cargo nextest`. Excluding the scanner
-//! would have bought nothing and cost the tests that prove it reads the document's actual
-//! shape. `docs/design/generation.md` records the change and the reasoning.
+//! An earlier revision of `docs/design/generation.md` put stage 1 in `tools/jlreq-gen`, a workspace excluded from the root, on the reasoning that stage 1 "may parse HTML, because it is not published and its dependency tree does not tax the crates that are".
+//! The scanner written for this milestone parses the snapshot with `std` alone, in the hand-rolled style the rest of this program's readers are written in, so it brings no dependency tree to keep out of the workspace — and everything outside the workspace escapes Clippy, `rustfmt`, `cargo-msrv` and, decisively, `cargo nextest`.
+//! Excluding the scanner would have bought nothing and cost the tests that prove it reads the document's actual shape.
+//! `docs/design/generation.md` records the change and the reasoning.
 //!
-//! Adding a derived file is adding one entry to `DERIVATIONS`; nothing else in this module
-//! changes.
+//! Adding a derived file is adding one entry to `DERIVATIONS`; nothing else in this module changes.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -49,6 +36,9 @@ use crate::generate::sha256;
 use crate::inventory;
 use crate::policy;
 use crate::shared::{self, Gate};
+use crate::specification::SpecificationError;
+use crate::terms;
+use crate::write;
 
 /// The name this gate is invoked by.
 const NAME: &str = "derive";
@@ -78,8 +68,7 @@ const PROVENANCE_ROOT: &str = "spec";
 
 /// The module every derivation is driven by, and therefore a reader of every one of them.
 ///
-/// A derived file's bytes are decided by the reader that produced its rows *and* by the
-/// frame that writes its header, so both are named in that file's own provenance.
+/// A derived file's bytes are decided by the reader that produced its rows *and* by the frame that writes its header, so both are named in that file's own provenance.
 const FRAME: &str = "xtask/src/derive.rs";
 
 /// The element the published rendering states its own publication date in.
@@ -94,35 +83,24 @@ enum Mode {
     Check,
 }
 
-/// One derived file: the vendored sources it reads, where its rows go, and how the one
-/// becomes the other.
+/// One derived file: the vendored sources it reads, where its rows go, and how the one becomes the other.
 ///
-/// Everything a derived file states about itself — that it is not to be edited, which
-/// sources it was read from, and their digests — is written by this module and not by the
-/// reader, so every derived file carries the same header whoever wrote the derivation.
+/// Everything a derived file states about itself — that it is not to be edited, which sources it was read from, and their digests — is written by this module and not by the reader, so every derived file carries the same header whoever wrote the derivation.
 #[derive(Debug)]
 pub(crate) struct Derivation {
-    /// The vendored sources, relative to the workspace root, with forward slashes, in the
-    /// order the reader receives them.
+    /// The vendored sources, relative to the workspace root, with forward slashes, in the order the reader receives them.
     pub(crate) sources: &'static [&'static str],
-    /// The `xtask` modules whose bytes decide what this derivation writes, beside the frame
-    /// in this file, which is added to every one of them.
+    /// The `xtask` modules whose bytes decide what this derivation writes, beside the frame in this file, which is added to every one of them.
     ///
-    /// A derived file states the digest of its sources so that a reader can tell which
-    /// revision of the specification it is a reading of. It states the digest of its reader
-    /// for the same reason and against the same failure: an editorial judgment lives in the
-    /// reader rather than in the document — which `REMARKS` cell carries which frame, which
-    /// heading closes a class name — so a file that named only its sources could change
-    /// meaning entirely with every recorded provenance byte unchanged.
+    /// A derived file states the digest of its sources so that a reader can tell which revision of the specification it is a reading of.
+    /// It states the digest of its reader for the same reason and against the same failure: an editorial judgment lives in the reader rather than in the document — which `REMARKS` cell carries which frame, which heading closes a class name — so a file that named only its sources could change meaning entirely with every recorded provenance byte unchanged.
     pub(crate) reader: &'static [&'static str],
     /// The tab-separated file this derivation writes, relative to the workspace root.
     pub(crate) output: &'static str,
-    /// One sentence naming what the rows below the header are, for a reader who opened the
-    /// file rather than this module.
+    /// One sentence naming what the rows below the header are, for a reader who opened the file rather than this module.
     pub(crate) caption: &'static str,
-    /// Turns the text of every source, in `sources` order, into the header line and the
-    /// records under it.
-    pub(crate) read: fn(&[String]) -> Result<String, String>,
+    /// Turns the text of every source, in `sources` order, into the header line and the records under it.
+    pub(crate) read: fn(&[String]) -> Result<String, SpecificationError>,
 }
 
 /// Every derived file, in the order `docs/design/generation.md` lists them.
@@ -130,9 +108,11 @@ pub(crate) const DERIVATIONS: &[Derivation] = &[
     classes::CLASSES,
     classes::APPENDIX_A,
     inventory::ANCHORS,
+    inventory::PASSAGES,
     inventory::NOTES,
     inventory::RULES,
     policy::QUESTIONS,
+    terms::TERMS,
     defects::DEFECTS,
     classes::IDEOGRAPHS,
     classes::FOLDING,
@@ -180,8 +160,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
 pub(crate) struct Recorded {
     /// The path, relative to the workspace root, with forward slashes.
     pub(crate) path: String,
-    /// The date the upstream work itself carries, or the empty string when the record
-    /// states none.
+    /// The date the upstream work itself carries, or the empty string when the record states none.
     published: String,
 }
 
@@ -203,11 +182,8 @@ impl Provenance {
 
 /// Read the provenance record.
 ///
-/// A hand-rolled scan for the reason `purity`'s manifest reader is one: the program that
-/// enforces the layout core's empty dependency table declares none itself. It understands
-/// the one shape this repository writes — a top-level `specification-date`, then one
-/// `[[document]]` table per vendored file — and paths are recorded relative to `spec/`,
-/// which is where this reader puts them back.
+/// A hand-rolled scan, like `purity`'s manifest reader.
+/// It understands the one shape this repository writes — a top-level `specification-date`, then one `[[document]]` table per vendored file — and paths are recorded relative to `spec/`, which is where this reader puts them back.
 fn read_provenance(root: &Path) -> io::Result<Provenance> {
     let path = root.join(PROVENANCE_PATH);
     let text = fs::read_to_string(&path).map_err(|error| {
@@ -283,14 +259,10 @@ fn quoted(value: &str) -> Option<&str> {
     Some(inside)
 }
 
-/// Report every file under `spec/snapshot/` that `spec/PROVENANCE.toml` does not record, and
-/// every recorded snapshot document that is not there.
+/// Report every file under `spec/snapshot/` that `spec/PROVENANCE.toml` does not record, and every recorded snapshot document that is not there.
 ///
-/// The two output directories of the pipeline are closed — `check_strays` reports a derived
-/// file no derivation writes, and `generate`'s orphan scan reports a generated file no unit
-/// writes — and the input directory is closed here, for the same reason. A vendored file no
-/// digest covers is a source this repository could read while claiming, in every header
-/// downstream, to have read only what `PROVENANCE.toml` records.
+/// The two output directories of the pipeline are closed — `check_strays` reports a derived file no derivation writes, and `generate`'s orphan scan reports a generated file no unit writes — and the input directory is closed here, for the same reason.
+/// A vendored file no digest covers is a source this repository could read while claiming, in every header downstream, to have read only what `PROVENANCE.toml` records.
 fn check_snapshot(
     root: &Path,
     provenance: &Provenance,
@@ -323,36 +295,24 @@ fn check_snapshot(
 
 /// Every file under one directory, recursively, named the way this repository names one.
 fn walk(directory: &Path, root: &Path, found: &mut Vec<String>) -> io::Result<()> {
-    if !directory.is_dir() {
+    if !fs::metadata(directory).is_ok_and(|metadata| metadata.is_dir()) {
         return Ok(());
     }
     for entry in fs::read_dir(directory)? {
         let path = entry?.path();
-        if path.is_dir() {
+        if fs::metadata(&path).is_ok_and(|metadata| metadata.is_dir()) {
             walk(&path, root, found)?;
         } else {
-            found.push(repository_path(root, &path));
+            found.push(shared::repository_path(&path, root)?);
         }
     }
     Ok(())
 }
 
-/// Name a path relative to the workspace root, with forward slashes, so a run on Windows
-/// reports what a run on Linux reports.
-fn repository_path(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/")
-}
-
-/// Require the revision every generated file claims to be generated from to be the one the
-/// vendored rendering itself states.
+/// Require the revision every generated file claims to be generated from to be the one the vendored rendering itself states.
 ///
-/// `specification-date` is otherwise a free string copied into the header of every generated
-/// file, checked against nothing. The published rendering carries its own publication date in
-/// a `<time class="dt-published">` element, so the claim is checkable against the document it
-/// is a claim about, which is what every other figure in this pipeline is held to.
+/// `specification-date` is otherwise a free string copied into the header of every generated file, checked against nothing.
+/// The published rendering carries its own publication date in a `<time class="dt-published">` element, so the claim is checkable against the document it is a claim about, which is what every other figure in this pipeline is held to.
 fn check_specification_date(
     root: &Path,
     provenance: &Provenance,
@@ -360,7 +320,7 @@ fn check_specification_date(
 ) -> io::Result<()> {
     let snapshot = format!("{SNAPSHOT_DIRECTORY}/index.html");
     let path = root.join(&snapshot);
-    if !path.is_file() {
+    if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
         return Ok(());
     }
     let text = fs::read_to_string(&path)?;
@@ -397,8 +357,7 @@ fn check_specification_date(
 
 /// Read the one argument this gate accepts.
 ///
-/// An unrecognized argument is refused rather than ignored: a caller who wrote `--dry-run`
-/// and saw a pass would believe nothing had been written.
+/// An unrecognized argument is refused rather than ignored: a caller who wrote `--dry-run` and saw a pass would believe nothing had been written.
 fn mode(arguments: &[String]) -> io::Result<Mode> {
     match arguments {
         [] => Ok(Mode::Emit),
@@ -424,9 +383,7 @@ pub(crate) fn distinct_sources(derivations: &[Derivation]) -> BTreeSet<&'static 
 
 /// The distinct `xtask` modules every declared derivation is read by, the frame included.
 ///
-/// Read by `generate`, which records a digest for each of them in `data/manifest.toml`: the
-/// manifest is this repository's one ledger of what produced what, and stage 1's readers
-/// decide the bytes of stage 2's inputs.
+/// Read by `generate`, which records a digest for each of them in `data/manifest.toml`: the manifest is this repository's one ledger of what produced what, and stage 1's readers decide the bytes of stage 2's inputs.
 pub(crate) fn distinct_readers(derivations: &[Derivation]) -> BTreeSet<&'static str> {
     let mut modules: BTreeSet<&'static str> = derivations
         .iter()
@@ -438,11 +395,7 @@ pub(crate) fn distinct_readers(derivations: &[Derivation]) -> BTreeSet<&'static 
 
 /// Reject a derivation whose declaration the rest of this gate could not police.
 ///
-/// The scan for stray files reads `spec/derived/`, so a derivation writing anywhere else
-/// would be byte-checked while a hand-written file beside it went unnoticed; a derivation
-/// reading outside `spec/snapshot/` would be reading something no digest covers; and two
-/// derivations claiming one path would let the order they are listed in decide what that
-/// path ends up holding.
+/// The scan for stray files reads `spec/derived/`, so a derivation writing anywhere else would be byte-checked while a hand-written file beside it went unnoticed; a derivation reading outside `spec/snapshot/` would be reading something no digest covers; and two derivations claiming one path would let the order they are listed in decide what that path ends up holding.
 fn check_declarations(derivations: &[Derivation], provenance: &Provenance) -> Vec<String> {
     let mut violations = Vec::new();
     let mut claimed = BTreeSet::new();
@@ -522,9 +475,7 @@ fn is_derived_table(path: &str) -> bool {
 
 /// Render every derivation into the bytes its output file must hold.
 ///
-/// A derivation that cannot be rendered — an absent source, a source that is not UTF-8, a
-/// reader that refuses — is a violation and not an aborted run, so one unreadable table
-/// does not hide the state of the others.
+/// A derivation that cannot be rendered — an absent source, a source that is not UTF-8, a reader that refuses — is a violation and not an aborted run, so one unreadable table does not hide the state of the others.
 fn render(
     root: &Path,
     derivations: &[Derivation],
@@ -549,7 +500,7 @@ fn render_one(
     let mut digests = Vec::new();
     for source in derivation.sources {
         let path = root.join(source);
-        if !path.is_file() {
+        if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
             violations.push(format!(
                 "{source}: declared as a source of `{output}` and not present",
                 output = derivation.output
@@ -595,10 +546,8 @@ fn render_one(
 
 /// Compose the complete derived file: the header every one of them carries, then the rows.
 ///
-/// The header is what makes the file auditable without running anything — it names every
-/// source and that source's digest, and it says outright that the file is not to be
-/// edited. Nothing in it comes from the clock or the environment, so two runs of the same
-/// reader over the same snapshot produce the same bytes.
+/// The header is what makes the file auditable without running anything — it names every source and that source's digest, and it says outright that the file is not to be edited.
+/// Nothing in it comes from the clock or the environment, so two runs of the same reader over the same snapshot produce the same bytes.
 fn compose(derivation: &Derivation, digests: &[String], reader: &Reader, rows: &str) -> String {
     let mut header = format!(
         "# {output}\n\
@@ -641,9 +590,8 @@ pub(crate) struct Reader {
 
 /// The digest of the modules that decide what one derivation writes.
 ///
-/// The frame in this file is added to whatever the derivation declares, because the header
-/// is written here and a change to it changes every derived file. The digest is taken over
-/// the paths as well as the bytes, so renaming a reader is a change and not a coincidence.
+/// The frame in this file is added to whatever the derivation declares, because the header is written here and a change to it changes every derived file.
+/// The digest is taken over the paths as well as the bytes, so renaming a reader is a change and not a coincidence.
 fn reader_digest(
     root: &Path,
     modules: &[&'static str],
@@ -655,7 +603,7 @@ fn reader_digest(
     let mut listed = Vec::new();
     for module in named {
         let path = root.join(module);
-        if !path.is_file() {
+        if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
             violations.push(format!(
                 "{module}: declared as a reader and not present, so no digest states what \
                  produced the file it reads into"
@@ -676,15 +624,10 @@ fn reader_digest(
 
 /// Write every rendered file.
 ///
-/// Called only when every derivation rendered, so a run that could not read one table
-/// never leaves a half-written tree behind for someone to commit.
+/// Called only when every derivation rendered, so a run that could not read one table never leaves a half-written tree behind for someone to commit.
 fn emit(root: &Path, rendered: &[Rendered]) -> io::Result<()> {
     for one in rendered {
-        let path = root.join(&one.output);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&path, one.contents.as_bytes())?;
+        write::file(&root.join(&one.output), one.contents.as_bytes())?;
     }
     Ok(())
 }
@@ -697,7 +640,7 @@ fn check_outputs(
 ) -> io::Result<()> {
     for one in rendered {
         let path = root.join(&one.output);
-        let on_disk = if path.is_file() {
+        let on_disk = if fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
             Some(fs::read(&path)?)
         } else {
             None
@@ -709,8 +652,7 @@ fn check_outputs(
     Ok(())
 }
 
-/// What one output file earns against the bytes rereading the snapshot produces, if
-/// anything.
+/// What one output file earns against the bytes rereading the snapshot produces, if anything.
 fn difference(output: &str, on_disk: Option<&[u8]>, regenerated: &str) -> Option<String> {
     let Some(on_disk) = on_disk else {
         return Some(format!(
@@ -734,16 +676,14 @@ fn difference(output: &str, on_disk: Option<&[u8]>, regenerated: &str) -> Option
 
 /// Report every file under `spec/derived/` no derivation writes.
 ///
-/// Discovered rather than declared, for the reason the `generate` gate scans the
-/// `generated` directories: a table nobody derives is exactly what this gate is looking
-/// for, so the scan cannot be driven by the list of derivations.
+/// Discovered rather than declared, for the reason the `generate` gate scans the `generated` directories: a table nobody derives is exactly what this gate is looking for, so the scan cannot be driven by the list of derivations.
 fn check_strays(
     root: &Path,
     derivations: &[Derivation],
     violations: &mut Vec<String>,
 ) -> io::Result<()> {
     let directory = root.join(DERIVED_DIRECTORY);
-    if !directory.is_dir() {
+    if !fs::metadata(&directory).is_ok_and(|metadata| metadata.is_dir()) {
         return Ok(());
     }
     let claimed: BTreeSet<&str> = derivations
@@ -753,7 +693,15 @@ fn check_strays(
     let mut names: Vec<String> = Vec::new();
     for entry in fs::read_dir(&directory)? {
         let entry = entry?;
-        names.push(entry.file_name().to_string_lossy().into_owned());
+        names.push(entry.file_name().into_string().map_err(|name| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "a derived file name is not UTF-8: {:?}",
+                    name.as_encoded_bytes()
+                ),
+            )
+        })?);
     }
     names.sort();
     for name in names {
@@ -785,7 +733,7 @@ mod tests {
             reader: &["xtask/src/classes.rs"],
             output,
             caption: "A fixture.",
-            read: |_| Err("a fixture reader reads nothing".to_owned()),
+            read: |_| Err("a fixture reader reads nothing".into()),
         }
     }
 
@@ -805,8 +753,20 @@ mod tests {
 
     #[test]
     fn the_gate_takes_check_and_refuses_anything_else() {
-        assert_eq!(mode(&[]).ok(), Some(Mode::Emit));
-        assert_eq!(mode(&["--check".to_owned()]).ok(), Some(Mode::Check));
+        assert_eq!(
+            match mode(&[]) {
+                Ok(mode) => Some(mode),
+                Err(_) => None,
+            },
+            Some(Mode::Emit)
+        );
+        assert_eq!(
+            match mode(&["--check".to_owned()]) {
+                Ok(mode) => Some(mode),
+                Err(_) => None,
+            },
+            Some(Mode::Check)
+        );
         assert!(
             mode(&["--dry-run".to_owned()]).is_err(),
             "an unrecognized argument must not be read as a pass"
@@ -1005,11 +965,6 @@ mod tests {
 
     #[test]
     fn the_gate_holds_over_this_repository() {
-        // The gate run over the tree it ships with, so `just test` exercises the real
-        // pipeline against the real snapshot rather than against fixtures that agree with
-        // the reader by construction. `derive --check` is the only check that binds
-        // spec/derived/ to the vendored document, and a gate whose only exercise is its own
-        // fixtures is a gate that cannot fail for the reason it exists.
         let violations = super::run(&["--check".to_owned()]).expect("the gate can run");
         assert!(
             violations.is_empty(),
@@ -1019,9 +974,6 @@ mod tests {
 
     #[test]
     fn a_hand_edited_derived_table_is_refused_and_names_both_digests() {
-        // The silent-drop proof. Every stage-2 gate agrees with a hand-edited derived table,
-        // because the generated Rust and the table agree with each other; only rereading the
-        // snapshot disagrees. This is that reading, over the committed file, one row apart.
         let root = shared::workspace_root().expect("the workspace root");
         let path = root.join("spec/derived/classes.tsv");
         let committed = fs::read_to_string(&path).expect("the derived table is readable");

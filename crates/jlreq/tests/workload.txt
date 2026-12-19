@@ -1,0 +1,153 @@
+# prose.japanese
+bytes 1008
+lines 16
+glyphs 336
+fonts 1
+diagnostics 336
+events 7991
+  classify.cluster 336
+  draw.cell 336
+  draw.line 16
+  face.fallback 21
+  line.finished 16
+  line.fit 16
+  para.segment 1
+  place.cluster 336
+  prepare.paragraph 1
+  reduce.site 32
+  reduce.stage 80
+  search.bound-stop 284
+  search.candidate 6144
+  search.chosen 16
+  space.boundary 320
+  text.breaks 1
+  text.itemized 1
+  text.run 1
+  text.segmented 1
+  trim.frame 32
+
+# prose.mixed-direction
+bytes 300
+lines 5
+glyphs 180
+fonts 2
+diagnostics 36
+events 1715
+  classify.cluster 168
+  draw.cell 168
+  draw.line 5
+  expand.site 76
+  expand.stage 4
+  face.chosen 9
+  face.fallback 3
+  line.finished 5
+  line.fit 5
+  para.segment 1
+  place.cluster 168
+  prepare.paragraph 1
+  search.bound-stop 46
+  search.candidate 813
+  search.chosen 5
+  space.boundary 163
+  text.breaks 1
+  text.itemized 1
+  text.run 72
+  text.segmented 1
+
+# constructs.vertical
+bytes 97
+lines 4
+glyphs 49
+fonts 2
+diagnostics 44
+events 318
+  classify.cluster 34
+  draw.cell 34
+  draw.line 4
+  expand.residual 2
+  expand.site 6
+  expand.stage 6
+  face.chosen 2
+  face.fallback 36
+  furiwake.block 1
+  jidori.run 1
+  line.finished 4
+  line.fit 4
+  ornament.emphasis 1
+  ornament.reference-mark 1
+  ornament.script 2
+  para.segment 2
+  place.cluster 34
+  prepare.paragraph 2
+  ruby.plan 1
+  search.candidate 84
+  search.chosen 4
+  search.refused-candidate 1
+  space.boundary 30
+  tab.stop 1
+  tcy.group 1
+  text.breaks 2
+  text.itemized 7
+  text.run 9
+  text.segmented 1
+  warichu.block 1
+
+# spans.one-per-character
+bytes 288
+lines 7
+glyphs 144
+fonts 2
+diagnostics 72
+events 2416
+  classify.cluster 144
+  draw.cell 144
+  draw.line 7
+  expand.site 54
+  expand.stage 8
+  face.chosen 3
+  face.fallback 3
+  line.finished 7
+  line.fit 7
+  para.segment 1
+  place.cluster 144
+  prepare.paragraph 1
+  reduce.site 14
+  reduce.stage 12
+  search.bound-stop 80
+  search.candidate 1496
+  search.chosen 7
+  space.boundary 137
+  text.breaks 1
+  text.itemized 1
+  text.run 144
+  text.segmented 1
+
+# prose.tight-measure
+bytes 648
+lines 44
+glyphs 216
+fonts 1
+diagnostics 216
+events 2692
+  classify.cluster 216
+  draw.cell 216
+  draw.line 44
+  expand.residual 4
+  expand.site 145
+  expand.stage 129
+  face.fallback 18
+  line.finished 44
+  line.fit 44
+  para.segment 1
+  place.cluster 216
+  prepare.paragraph 1
+  search.bound-stop 186
+  search.candidate 1184
+  search.chosen 44
+  space.boundary 172
+  text.breaks 1
+  text.itemized 1
+  text.run 1
+  text.segmented 1
+  trim.frame 24
+

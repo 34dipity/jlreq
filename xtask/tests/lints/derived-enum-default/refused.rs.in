@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+#[derive(Debug, Clone, Copy, Default)]
+enum Mode { //~ derived-enum-default
+    #[default]
+    Horizontal,
+    Vertical,
+}
+
+#[cfg_attr(test, derive(Default))]
+enum Side { //~ derived-enum-default
+    #[cfg_attr(test, default)]
+    Over,
+    Under,
+}
+
+#[derive(core::default::Default)]
+enum Phase { //~ derived-enum-default
+    #[default]
+    Prepare,
+    Place,
+}
+
+macro_rules! generated {
+    () => {
+        #[derive(Default)]
+        enum Generated { //~ derived-enum-default
+            #[default]
+            First,
+            Second,
+        }
+    };
+}

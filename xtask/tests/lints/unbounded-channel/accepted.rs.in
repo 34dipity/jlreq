@@ -1,0 +1,14 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::sync::mpsc;
+
+/// Holds eight values, and a sender waits while it is full.
+fn pipe() -> (mpsc::SyncSender<u8>, mpsc::Receiver<u8>) {
+    mpsc::sync_channel(8)
+}
+
+fn named(channel: u8) -> u8 {
+    channel
+}

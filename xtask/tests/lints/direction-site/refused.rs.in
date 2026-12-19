@@ -1,0 +1,26 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//@ path: crates/jlreq-core/src/fixture.rs
+
+enum WritingMode {
+    HorizontalTb,
+    VerticalRl,
+}
+
+fn progression(mode: WritingMode) -> i8 {
+    if mode == WritingMode::VerticalRl { //~ direction-site
+        -1
+    } else {
+        1
+    }
+}
+
+fn vertical(mode: WritingMode) -> bool {
+    matches!(mode, WritingMode::VerticalRl) //~ direction-site
+}
+
+mod names {
+    use super::WritingMode::HorizontalTb; //~ direction-site
+}

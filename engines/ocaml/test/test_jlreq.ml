@@ -1,13 +1,11 @@
 (* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
-(** The unit tests, in dependency order: arithmetic, then text, then the file
-    format, then the tables built out of it, then classification and the style
-    questions read off those tables, then composition, then the wire format on top.
+(** The unit tests, in dependency order: arithmetic, then text, then the file format, then the tables built out of it, then classification and the style questions read off those tables, then composition, then the wire format on top.
 
-    Run with [dune runtest]. Everything is in one executable so that one run
-    reports every failure; the sections are separate modules so that a failure
-    names the layer it came from. *)
+    Run with [dune runtest].
+    Everything is in one executable so that one run reports every failure; the sections are separate modules so that a failure names the layer it came from. *)
 
 let () =
   print_endline "-- Num";

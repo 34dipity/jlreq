@@ -1,0 +1,13 @@
+-- SPDX-FileCopyrightText: 2026 jlreq contributors
+--
+-- SPDX-License-Identifier: MIT OR Apache-2.0
+
+/-! A module whose every refused comment is on a line that says so in capitals. -/
+
+-- REFUSED: a line comment
+def a : Nat := 1 -- REFUSED: after code
+/- REFUSED: a block comment /- REFUSED: nested -/ REFUSED: still the outer one -/
+def b : String := "-- not a comment" -- REFUSED: but this is
+def c : Char := '"' -- REFUSED: after a quote in a character literal
+/- REFUSED: a block
+   REFUSED: over lines -/

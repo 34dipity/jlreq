@@ -1,0 +1,31 @@
+(* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
+(* SPDX-License-Identifier: MIT OR Apache-2.0 *)
+
+(** A source holding only what the policy keeps.
+
+    Documentation may hold a (* nested comment *) and a "string with *) inside",
+    because comments nest and read the strings inside them. *)
+
+(** {1 A section heading} *)
+
+(** Comment markers inside every kind of string literal. *)
+let strings =
+  [ "(* inside a string"; "*) closing nothing"; {|(* inside a quoted string|};
+    {tag|a |} that does not close it, and (* that opens nothing|tag} ]
+
+(** A quote written as a character literal, which opens no string. *)
+let quote = '"'
+
+(** The other characters of a comment marker, and escapes. *)
+let parts = [ '('; '*'; ')'; '\''; '\\'; '\034' ]
+
+(** A type variable is not a character literal. *)
+type 'a pair = 'a * 'a
+
+(** A quote after a name is part of the name. *)
+let x' = 1
+
+type record = {
+  field : int;  (** Documentation after a field. *)
+}

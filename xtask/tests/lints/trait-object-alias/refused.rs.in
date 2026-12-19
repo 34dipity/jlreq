@@ -1,0 +1,19 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+trait Shape {}
+
+struct Mark;
+
+type Drawn = dyn Shape; //~ trait-object-alias
+
+type Callback<'a> = dyn Fn(&Mark) + 'a; //~ trait-object-alias
+
+type Again = Drawn; //~ trait-object-alias
+
+mod elsewhere {
+    pub(crate) use super::Drawn as Picture; //~ trait-object-alias
+}
+
+fn shown(shape: &Drawn) {}

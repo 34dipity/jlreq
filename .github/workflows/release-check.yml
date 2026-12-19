@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: 2026 jlreq contributors
+#
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 name: Release check
@@ -22,20 +23,20 @@ jobs:
       RACKET_VERSION: "9.3"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          components: clippy,llvm-tools-preview,rustfmt
-          targets: thumbv7em-none-eabi,wasm32-unknown-unknown
-      - uses: dtolnay/rust-toolchain@6a52aad76a94a5fbc50d567bb5be24419801c1fb # nightly
-        with:
-          toolchain: nightly
-      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+          persist-credentials: false
+      - name: Install Rust for verification
+        run: |-
+          rustup toolchain install 1.100.1 --profile minimal --component clippy,llvm-tools-preview,rustfmt
+          rustup toolchain install nightly --profile minimal
+          rustup toolchain install nightly-2026-10-01 --profile minimal --component miri
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: >-
             just@1.50.0,nextest@0.9.140,cargo-hack@0.6.45,cargo-deny@0.20.2,
             cargo-shear@1.13.3,cargo-msrv@0.19.3,cargo-fuzz@0.13.2,
-            cargo-llvm-cov@0.9.0,cargo-mutants@27.1.0,taplo-cli@0.10.0,
-            cargo-semver-checks@0.50.0,typos-cli@1.48.0,
+            cargo-llvm-cov@0.9.0,taplo-cli@0.10.0,wasmtime@48.0.11,
+            cargo-semver-checks@0.50.0,typos@1.53.0,
             shellcheck@0.11.0,zizmor@1.28.0
       - name: install checksum-verified actionlint
         env:
@@ -53,9 +54,48 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -version
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: 0.13.6
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: kani-verifier@0.68.0
+          fallback: cargo-install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.kani
+          key: kani-0.68.0-${{ runner.os }}-${{ runner.arch }}
+      - run: just kani-setup
+      - name: install checksum-verified Z3
+        env:
+          Z3_VERSION: 5.1.0
+          Z3_LINUX_X64_SHA256: f47be8d27d3230e823bf1eeede2fe0abaca55bb78d0b59974370e6689a92284a
+        run: |-
+          asset="z3-${Z3_VERSION}-x64-glibc-2.39.zip"
+          archive="$RUNNER_TEMP/$asset"
+          curl --fail --show-error --location --retry 5 --retry-connrefused \
+            --output "$archive" \
+            "https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/$asset"
+          printf '%s  %s\n' "$Z3_LINUX_X64_SHA256" "$archive" |
+            sha256sum --check --strict -
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/z3-${Z3_VERSION}-x64-glibc-2.39/bin" >> "$GITHUB_PATH"
+      - name: install checksum-verified elan
+        env:
+          ELAN_VERSION: 4.2.4
+          # Official digest published on the v4.2.4 GitHub Release asset.
+          ELAN_LINUX_X86_64_SHA256: 42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63
+        run: |-
+          asset="elan-x86_64-unknown-linux-gnu.tar.gz"
+          archive="$RUNNER_TEMP/$asset"
+          curl --fail --show-error --location --retry 5 --retry-connrefused \
+            --output "$archive" \
+            "https://github.com/leanprover/elan/releases/download/v${ELAN_VERSION}/$asset"
+          printf '%s  %s\n' "$ELAN_LINUX_X86_64_SHA256" "$archive" |
+            sha256sum --check --strict -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" elan-init
+          "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
         with:
           ocaml-compiler: "5.5.0"
@@ -66,10 +106,36 @@ jobs:
           variant: CS
           distribution: minimal
       - name: install Racket build and test collections
-        run: raco pkg install --skip-installed --batch --auto --no-docs compiler-lib rackunit-lib
+        run: raco pkg install --skip-installed --batch --auto --no-docs compiler-lib typed-racket-lib rackunit-typed
+      - uses: haskell-actions/setup@32491538473d282b03c60123adbd44def9677079 # v2.13.0
+        with:
+          ghc-version: "9.14.2"
+          cabal-version: "3.18.2.0"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: just mutation-setup
       - name: run every non-publishing release gate
         run: opam exec -- just release-check
+
+  platform-tests:
+    name: Rust tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: -D warnings
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just@1.50.0,nextest@0.9.140
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: just test-ci
 
   crates:
     name: crate archives, checksums, SBOMs, and provenance
@@ -78,13 +144,15 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
+      id-token: write # Sign the provenance with the workflow identity.
+      attestations: write # Record attestations for the candidate artifacts.
+      artifact-metadata: write # Associate artifacts with their attestations.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: just@1.50.0,cargo-cyclonedx@0.5.9
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -137,9 +205,9 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
+      id-token: write # Sign the provenance with the workflow identity.
+      attestations: write # Record attestations for the candidate artifacts.
+      artifact-metadata: write # Associate artifacts with their attestations.
     strategy:
       fail-fast: false
       matrix:
@@ -157,13 +225,16 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
     env:
+      TARGET: ${{ matrix.target }}
       CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          targets: ${{ matrix.target }}
-      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+          persist-credentials: false
+      - name: Install Rust for the target
+        shell: bash
+        run: rustup toolchain install 1.100.1 --profile minimal --target "$TARGET"
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-cyclonedx@0.5.9
       - name: install Linux cross linker
@@ -174,16 +245,16 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes musl-tools
       - name: build and inspect archive
         shell: bash
-        run: sh scripts/package-binaries.sh '${{ matrix.target }}'
+        run: sh scripts/package-binaries.sh "$TARGET"
       - name: generate CycloneDX SBOM
         shell: bash
         run: |-
           cargo cyclonedx --format json --spec-version 1.5 --license-strict --all-features \
-            --target '${{ matrix.target }}' \
+            --target "$TARGET" \
             --manifest-path crates/jlreq-conformance/Cargo.toml
           sbom=$(find crates/jlreq-conformance -maxdepth 1 -name '*.cdx.json' -print -quit)
           test -n "$sbom"
-          jq -e --arg target '${{ matrix.target }}' '
+          jq -e --arg target "$TARGET" '
             .bomFormat == "CycloneDX" and
             .specVersion == "1.5" and
             .metadata.component.name == "jlreq-conformance" and
@@ -192,7 +263,7 @@ jobs:
             any(.metadata.properties[]?;
               .name == "cdx:rustc:sbom:target:triple" and .value == $target)
           ' "$sbom"
-          cp "$sbom" "target/dist/jlreq-0.1.0-${{ matrix.target }}.cdx.json"
+          cp "$sbom" "target/dist/jlreq-0.1.0-${TARGET}.cdx.json"
       - name: attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

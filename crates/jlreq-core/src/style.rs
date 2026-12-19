@@ -25,6 +25,8 @@ pub enum ReductionTable {
     /// JLReq's adopted method.
     Table3,
     /// The alternative JLReq records from JIS X 4051.
+    /// Section D.1 sets the initial space after a final middle dot to zero.
+    /// Under B.2 note 5 only the dot contributes a quarter em after a comma.
     Table4,
     /// A further method seen in books.
     Table5,
@@ -92,7 +94,8 @@ pub enum RubyOverhangIndent {
 pub enum RubyAlignment {
     /// Center the reading on the base.
     Nakatsuki,
-    /// Align the reading at the inline start.
+    /// Align the reading at the top in vertical writing.
+    /// Section 3.3.5 keeps the reading centered in horizontal writing.
     Katatsuki,
 }
 
@@ -148,6 +151,21 @@ pub enum GroupedNumeralBeforeWestern {
     Unbreakable,
 }
 
+/// What "of different kinds" means among the six inseparable characters (cl-08).
+///
+/// §E.2 note 4 opens a third-order quarter em "between two consecutive inseparable characters (cl-08) which are of different kinds" and never defines 種類 over a set whose six members are visibly not alike: three unrelated punctuation marks, and three code points Appendix A's own Remarks column ties together as halves of one repeat mark.
+///
+/// The two answers differ at exactly six ordered pairs — those drawn from U+3033, U+3034 and U+3035 where the two are not the same code point.
+/// The reading is published as [inseparable-character-kind](https://github.com/P4suta/jlreq/blob/main/docs/decisions/inseparable-character-kind.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum InseparableKind {
+    /// The vertical kana repeat marks are one kind, so no space opens between two of them.
+    MarkFamily,
+    /// Each code point is its own kind, so a space opens between any two that differ.
+    Member,
+}
+
 /// Spacing around a sentence-medial dividing mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -171,12 +189,17 @@ pub enum JapaneseLatinExpansionCeiling {
 }
 
 /// Ordering of expansion operations.
+///
+/// Observable at one coordinate, which is the one §3.8.4 step (d)'s own Note names: the space between two consecutive Western characters (cl-27).
+/// Table 6 leaves that cell blank and §E.2 note 11 offers a fourth-order opportunity there instead, and the Note is what permits choosing — JIS X 4051 "depends on each layout processing system whether inter-character spacing should be added equally".
+/// See `docs/decisions/western-character-fourth-order-expansion.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ExpansionOrder {
-    /// Use the order JLReq records from JIS X 4051.
+    /// Use the order JLReq records from JIS X 4051, whose Table 6 leaves the space between two Western characters closed.
+    /// Every published profile answers this.
     Jis,
-    /// Leave the order to the implementation.
+    /// Leave the order to the implementation, which takes §E.2 note 11's alternative: the space between two Western characters is a fourth-order expansion opportunity.
     Implementation,
 }
 
@@ -210,6 +233,10 @@ pub enum UnlistedCodePoint {
     Ideographic,
 }
 
+impl UnlistedCodePoint {
+    test_unit_variants!(pub(crate) const ALL = [ByFrame, Ideographic]);
+}
+
 /// Resolution when context leaves more than one class possible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -218,6 +245,10 @@ pub enum AmbiguousContext {
     LowestClass,
     /// Choose the highest numbered class.
     HighestClass,
+}
+
+impl AmbiguousContext {
+    test_unit_variants!(pub(crate) const ALL = [LowestClass, HighestClass]);
 }
 
 /// Qualification of European numerals as grouped numerals.
@@ -230,6 +261,10 @@ pub enum GroupedNumeralQualification {
     ByRole,
 }
 
+impl GroupedNumeralQualification {
+    test_unit_variants!(pub(crate) const ALL = [ByWidth, ByRole]);
+}
+
 /// Mechanism used when relaxing the strictest kinsoku level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -240,9 +275,429 @@ pub enum RelaxationMechanism {
     Matrix,
 }
 
+impl KinsokuLevel {
+    #[cfg(jlreq_lean_vectors)]
+    test_unit_variants!(pub(crate) const ALL = [VeryLoose, Loose, Strict, VeryStrict]);
+
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::VeryLoose => "very-loose",
+            Self::Loose => "loose",
+            Self::Strict => "strict",
+            Self::VeryStrict => "very-strict",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "very-loose" => Ok(Self::VeryLoose),
+            "loose" => Ok(Self::Loose),
+            "strict" => Ok(Self::Strict),
+            "very-strict" => Ok(Self::VeryStrict),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl ReductionTable {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::Table3 => "table-3",
+            Self::Table4 => "table-4",
+            Self::Table5 => "table-5",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "table-3" => Ok(Self::Table3),
+            "table-4" => Ok(Self::Table4),
+            "table-5" => Ok(Self::Table5),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl LineEndPunctuation {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::HalfEm => "half-em",
+            Self::Solid => "solid",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "half-em" => Ok(Self::HalfEm),
+            "solid" => Ok(Self::Solid),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl LineEndFullStopComma {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::Preferred => "preferred",
+            Self::Jis => "jis",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "preferred" => Ok(Self::Preferred),
+            "jis" => Ok(Self::Jis),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl LineHeadOpeningBracket {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::Pattern1 => "pattern-1",
+            Self::Pattern2 => "pattern-2",
+            Self::Pattern3 => "pattern-3",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "pattern-1" => Ok(Self::Pattern1),
+            "pattern-2" => Ok(Self::Pattern2),
+            "pattern-3" => Ok(Self::Pattern3),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl RubyOverhangKana {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::Kana => "kana",
+            Self::Jis => "jis",
+            Self::Any => "any",
+            Self::None => "none",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "kana" => Ok(Self::Kana),
+            "jis" => Ok(Self::Jis),
+            "any" => Ok(Self::Any),
+            "none" => Ok(Self::None),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl RubyOverhangIndent {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::Permitted => "permitted",
+            Self::Prohibited => "prohibited",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "permitted" => Ok(Self::Permitted),
+            "prohibited" => Ok(Self::Prohibited),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl RubyAlignment {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::Nakatsuki => "nakatsuki",
+            Self::Katatsuki => "katatsuki",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "nakatsuki" => Ok(Self::Nakatsuki),
+            "katatsuki" => Ok(Self::Katatsuki),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl GroupRubyDistribution {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::Jis => "jis",
+            Self::Flush => "flush",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "jis" => Ok(Self::Jis),
+            "flush" => Ok(Self::Flush),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl JukugoRubyLayout {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::Group => "group",
+            Self::Phonetic => "phonetic",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "group" => Ok(Self::Group),
+            "phonetic" => Ok(Self::Phonetic),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl IterationMarkAtLineHead {
+    #[cfg(jlreq_lean_vectors)]
+    test_unit_variants!(pub(crate) const ALL = [Prohibited, Permitted, Replaced]);
+
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::Prohibited => "prohibited",
+            Self::Permitted => "permitted",
+            Self::Replaced => "replaced",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "prohibited" => Ok(Self::Prohibited),
+            "permitted" => Ok(Self::Permitted),
+            "replaced" => Ok(Self::Replaced),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl HangingPunctuation {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Hanging => "hanging",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "none" => Ok(Self::None),
+            "hanging" => Ok(Self::Hanging),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl GroupedNumeralBeforeWestern {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::Breakable => "breakable",
+            Self::Unbreakable => "unbreakable",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "breakable" => Ok(Self::Breakable),
+            "unbreakable" => Ok(Self::Unbreakable),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl SentenceMedialDividingMark {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::Solid => "solid",
+            Self::QuarterEm => "quarter-em",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "solid" => Ok(Self::Solid),
+            "quarter-em" => Ok(Self::QuarterEm),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl JapaneseLatinExpansionCeiling {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::HalfEm => "half-em",
+            Self::ThirdEm => "third-em",
+            Self::Rigid => "rigid",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "half-em" => Ok(Self::HalfEm),
+            "third-em" => Ok(Self::ThirdEm),
+            "rigid" => Ok(Self::Rigid),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl InseparableKind {
+    #[cfg(jlreq_lean_vectors)]
+    test_unit_variants!(pub(crate) const ALL = [Member, MarkFamily]);
+
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::MarkFamily => "mark-family",
+            Self::Member => "member",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "mark-family" => Ok(Self::MarkFamily),
+            "member" => Ok(Self::Member),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl ExpansionOrder {
+    #[cfg(jlreq_lean_vectors)]
+    test_unit_variants!(pub(crate) const ALL = [Jis, Implementation]);
+
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::Jis => "jis",
+            Self::Implementation => "implementation",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "jis" => Ok(Self::Jis),
+            "implementation" => Ok(Self::Implementation),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl AdjustmentPreference {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::LeastAdjustment => "least-adjustment",
+            Self::EvenTexture => "even-texture",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "least-adjustment" => Ok(Self::LeastAdjustment),
+            "even-texture" => Ok(Self::EvenTexture),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl Remainder {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::Leading => "leading",
+            Self::Trailing => "trailing",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "leading" => Ok(Self::Leading),
+            "trailing" => Ok(Self::Trailing),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl UnlistedCodePoint {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::ByFrame => "by-frame",
+            Self::Ideographic => "ideographic",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "by-frame" => Ok(Self::ByFrame),
+            "ideographic" => Ok(Self::Ideographic),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl AmbiguousContext {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::LowestClass => "lowest-class",
+            Self::HighestClass => "highest-class",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "lowest-class" => Ok(Self::LowestClass),
+            "highest-class" => Ok(Self::HighestClass),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl GroupedNumeralQualification {
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::ByWidth => "by-width",
+            Self::ByRole => "by-role",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "by-width" => Ok(Self::ByWidth),
+            "by-role" => Ok(Self::ByRole),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
+impl RelaxationMechanism {
+    test_unit_variants!(pub(crate) const ALL = [Reclassify, Matrix]);
+
+    const fn answer(self) -> &'static str {
+        match self {
+            Self::Reclassify => "reclassify",
+            Self::Matrix => "matrix",
+        }
+    }
+
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "reclassify" => Ok(Self::Reclassify),
+            "matrix" => Ok(Self::Matrix),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+
 /// A complete, internally consistent selection of JLReq 2020 alternatives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub struct Style {
     pub(crate) kinsoku_level: KinsokuLevel,
     pub(crate) reduction_table: ReductionTable,
@@ -258,6 +713,7 @@ pub struct Style {
     pub(crate) hanging_punctuation: HangingPunctuation,
     pub(crate) grouped_numeral_before_western: GroupedNumeralBeforeWestern,
     pub(crate) sentence_medial_dividing_mark: SentenceMedialDividingMark,
+    pub(crate) inseparable_kind: InseparableKind,
     pub(crate) japanese_latin_expansion_ceiling: JapaneseLatinExpansionCeiling,
     pub(crate) expansion_order: ExpansionOrder,
     pub(crate) adjustment_preference: AdjustmentPreference,
@@ -284,6 +740,7 @@ impl Style {
         hanging_punctuation: HangingPunctuation::None,
         grouped_numeral_before_western: GroupedNumeralBeforeWestern::Breakable,
         sentence_medial_dividing_mark: SentenceMedialDividingMark::Solid,
+        inseparable_kind: InseparableKind::MarkFamily,
         japanese_latin_expansion_ceiling: JapaneseLatinExpansionCeiling::HalfEm,
         expansion_order: ExpansionOrder::Jis,
         adjustment_preference: AdjustmentPreference::LeastAdjustment,
@@ -339,6 +796,84 @@ impl Style {
             ruby_overhang_kana: RubyOverhangKana::Jis,
             ..Self::JLREQ_2020
         }
+    }
+
+    /// How many policy questions `spec/derived/questions.tsv` inventories.
+    ///
+    /// One per place JLReq permits more than one answer.
+    /// The count is a fact of the vendored snapshot rather than of this crate, and `xtask api` holds it against the generated inventory.
+    pub const QUESTIONS: usize = 23;
+
+    /// Every policy question this style answers, with the answer it selects.
+    ///
+    /// The names are `spec/derived/questions.tsv`'s own — the ones the conformance protocol carries in a request's `style` object and the ones `docs/decisions/` cite — so a style can be written down, handed to another implementation and read back without a second vocabulary for the same facts.
+    /// [`StyleBuilder::answer`] is the inverse, and `xtask api` holds both tables against the generated inventory in both directions.
+    #[must_use]
+    pub const fn answers(&self) -> [(&'static str, &'static str); Self::QUESTIONS] {
+        [
+            ("kinsoku.level", self.kinsoku_level.answer()),
+            ("adjustment.reduction_table", self.reduction_table.answer()),
+            (
+                "spacing.line_end_punctuation",
+                self.line_end_punctuation.answer(),
+            ),
+            (
+                "spacing.line_end_full_stop_comma",
+                self.line_end_full_stop_comma.answer(),
+            ),
+            (
+                "spacing.line_head_opening_bracket",
+                self.line_head_opening_bracket.answer(),
+            ),
+            ("ruby.overhang_kana", self.ruby_overhang_kana.answer()),
+            ("ruby.overhang_indent", self.ruby_overhang_indent.answer()),
+            ("ruby.alignment", self.ruby_alignment.answer()),
+            (
+                "ruby.group_distribution",
+                self.group_ruby_distribution.answer(),
+            ),
+            ("ruby.jukugo_layout", self.jukugo_ruby_layout.answer()),
+            (
+                "kinsoku.iteration_mark_at_line_head",
+                self.iteration_mark_at_line_head.answer(),
+            ),
+            (
+                "adjustment.hanging_punctuation",
+                self.hanging_punctuation.answer(),
+            ),
+            (
+                "kinsoku.grouped_numeral_before_western",
+                self.grouped_numeral_before_western.answer(),
+            ),
+            (
+                "spacing.sentence_medial_dividing_mark",
+                self.sentence_medial_dividing_mark.answer(),
+            ),
+            (
+                "adjustment.japanese_latin_expansion_ceiling",
+                self.japanese_latin_expansion_ceiling.answer(),
+            ),
+            ("spacing.inseparable_kind", self.inseparable_kind.answer()),
+            ("adjustment.expansion_order", self.expansion_order.answer()),
+            ("adjustment.preference", self.adjustment_preference.answer()),
+            ("adjustment.remainder", self.remainder.answer()),
+            (
+                "classification.unlisted_code_point",
+                self.unlisted_code_point.answer(),
+            ),
+            (
+                "classification.ambiguous_context",
+                self.ambiguous_context.answer(),
+            ),
+            (
+                "classification.grouped_numeral_qualification",
+                self.grouped_numeral_qualification.answer(),
+            ),
+            (
+                "kinsoku.relaxation_mechanism",
+                self.relaxation_mechanism.answer(),
+            ),
+        ]
     }
 
     /// Begin with the JLReq 2020 profile and override typed choices.
@@ -439,6 +974,12 @@ impl Style {
         self.sentence_medial_dividing_mark
     }
 
+    /// The typed inseparable-character-kind choice.
+    #[must_use]
+    pub const fn inseparable_kind(self) -> InseparableKind {
+        self.inseparable_kind
+    }
+
     /// The selected Japanese/Latin expansion ceiling.
     #[must_use]
     pub const fn japanese_latin_expansion_ceiling(self) -> JapaneseLatinExpansionCeiling {
@@ -496,7 +1037,6 @@ impl Default for Style {
 
 /// A builder that validates cross-choice exclusions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct StyleBuilder {
     style: Style,
 }
@@ -606,6 +1146,13 @@ impl StyleBuilder {
         self
     }
 
+    /// Set the typed inseparable-character-kind choice.
+    #[must_use]
+    pub const fn inseparable_kind(mut self, value: InseparableKind) -> Self {
+        self.style.inseparable_kind = value;
+        self
+    }
+
     /// Set the typed Japanese/Latin expansion-ceiling choice.
     #[must_use]
     pub const fn japanese_latin_expansion_ceiling(
@@ -667,7 +1214,103 @@ impl StyleBuilder {
         self.style.relaxation_mechanism = value;
         self
     }
+    /// Set one answer by the published name of its question.
+    ///
+    /// The inverse of [`Style::answers`], and the reason a style survives being written to a file: the names are `spec/derived/questions.tsv`'s own, so a round trip through text is a round trip through the specification's own vocabulary rather than through this crate's field names.
+    ///
+    /// # Errors
+    ///
+    /// `style.unknown-question` when no question has that name, and `style.unknown-answer` when the question has no such answer.
+    /// A combination two answers exclude is still reported by [`StyleBuilder::build`].
+    pub fn answer(mut self, question: &str, answer: &str) -> Result<Self, StyleError> {
+        match question {
+            "kinsoku.level" => {
+                self.style.kinsoku_level = KinsokuLevel::parse_answer(answer)?;
+            },
+            "adjustment.reduction_table" => {
+                self.style.reduction_table = ReductionTable::parse_answer(answer)?;
+            },
+            "spacing.line_end_punctuation" => {
+                self.style.line_end_punctuation = LineEndPunctuation::parse_answer(answer)?;
+            },
+            "spacing.line_end_full_stop_comma" => {
+                self.style.line_end_full_stop_comma = LineEndFullStopComma::parse_answer(answer)?;
+            },
+            "spacing.line_head_opening_bracket" => {
+                self.style.line_head_opening_bracket =
+                    LineHeadOpeningBracket::parse_answer(answer)?;
+            },
+            "ruby.overhang_kana" => {
+                self.style.ruby_overhang_kana = RubyOverhangKana::parse_answer(answer)?;
+            },
+            "ruby.overhang_indent" => {
+                self.style.ruby_overhang_indent = RubyOverhangIndent::parse_answer(answer)?;
+            },
+            "ruby.alignment" => {
+                self.style.ruby_alignment = RubyAlignment::parse_answer(answer)?;
+            },
+            "ruby.group_distribution" => {
+                self.style.group_ruby_distribution = GroupRubyDistribution::parse_answer(answer)?;
+            },
+            "ruby.jukugo_layout" => {
+                self.style.jukugo_ruby_layout = JukugoRubyLayout::parse_answer(answer)?;
+            },
+            "kinsoku.iteration_mark_at_line_head" => {
+                self.style.iteration_mark_at_line_head =
+                    IterationMarkAtLineHead::parse_answer(answer)?;
+            },
+            "adjustment.hanging_punctuation" => {
+                self.style.hanging_punctuation = HangingPunctuation::parse_answer(answer)?;
+            },
+            "kinsoku.grouped_numeral_before_western" => {
+                self.style.grouped_numeral_before_western =
+                    GroupedNumeralBeforeWestern::parse_answer(answer)?;
+            },
+            "spacing.sentence_medial_dividing_mark" => {
+                self.style.sentence_medial_dividing_mark =
+                    SentenceMedialDividingMark::parse_answer(answer)?;
+            },
+            "adjustment.japanese_latin_expansion_ceiling" => {
+                self.style.japanese_latin_expansion_ceiling =
+                    JapaneseLatinExpansionCeiling::parse_answer(answer)?;
+            },
+            "spacing.inseparable_kind" => {
+                self.style.inseparable_kind = InseparableKind::parse_answer(answer)?;
+            },
+            "adjustment.expansion_order" => {
+                self.style.expansion_order = ExpansionOrder::parse_answer(answer)?;
+            },
+            "adjustment.preference" => {
+                self.style.adjustment_preference = AdjustmentPreference::parse_answer(answer)?;
+            },
+            "adjustment.remainder" => {
+                self.style.remainder = Remainder::parse_answer(answer)?;
+            },
+            "classification.unlisted_code_point" => {
+                self.style.unlisted_code_point = UnlistedCodePoint::parse_answer(answer)?;
+            },
+            "classification.ambiguous_context" => {
+                self.style.ambiguous_context = AmbiguousContext::parse_answer(answer)?;
+            },
+            "classification.grouped_numeral_qualification" => {
+                self.style.grouped_numeral_qualification =
+                    GroupedNumeralQualification::parse_answer(answer)?;
+            },
+            "kinsoku.relaxation_mechanism" => {
+                self.style.relaxation_mechanism = RelaxationMechanism::parse_answer(answer)?;
+            },
+            _ => return Err(StyleError::UNKNOWN_QUESTION),
+        }
+        Ok(self)
+    }
+
     /// Validate exclusions and return an immutable style.
+    ///
+    /// # Errors
+    ///
+    /// Very-strict kinsoku excludes two otherwise valid answers.
+    /// `style.very-strict-grouped-numeral` reports a breakable grouped-numeral boundary.
+    /// `style.very-strict-relaxation` reports the reclassify relaxation.
     pub fn build(self) -> Result<Style, StyleError> {
         if self.style.kinsoku_level == KinsokuLevel::VeryStrict
             && self.style.grouped_numeral_before_western == GroupedNumeralBeforeWestern::Breakable
@@ -689,21 +1332,26 @@ impl StyleBuilder {
     }
 }
 
-impl Default for StyleBuilder {
-    fn default() -> Self {
-        Style::builder()
-    }
-}
-
 /// A contradictory combination of otherwise valid typed choices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct StyleError {
     code: &'static str,
     message: &'static str,
 }
 
 impl StyleError {
+    /// No question has that published name.
+    const UNKNOWN_QUESTION: Self = Self {
+        code: "style.unknown-question",
+        message: "no policy question has that published name",
+    };
+
+    /// The question has no answer by that published name.
+    const UNKNOWN_ANSWER: Self = Self {
+        code: "style.unknown-answer",
+        message: "that policy question has no answer by that published name",
+    };
+
     /// A stable, language-independent conflict code.
     #[must_use]
     pub const fn code(self) -> &'static str {
@@ -727,7 +1375,128 @@ impl core::error::Error for StyleError {}
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    mod product;
+
+    use super::{
+        HangingPunctuation, KinsokuLevel, LineEndFullStopComma, LineEndPunctuation,
+        LineHeadOpeningBracket, ReductionTable, RubyOverhangKana, Style,
+    };
+    /// Every question and every answer `spec/derived/questions.tsv` permits.
+    ///
+    /// Written out rather than derived: a test that read the same table the code reads would agree with it by construction.
+    /// `xtask api` holds the two tables above to that file in both directions, and this list is the third reading — if an answer here is not one `StyleBuilder::answer` accepts, the loop below says which.
+    const EVERY_ANSWER: [(&str, &[&str]); Style::QUESTIONS] = [
+        (
+            "kinsoku.level",
+            &["very-loose", "loose", "strict", "very-strict"],
+        ),
+        (
+            "adjustment.reduction_table",
+            &["table-3", "table-4", "table-5"],
+        ),
+        ("spacing.line_end_punctuation", &["half-em", "solid"]),
+        ("spacing.line_end_full_stop_comma", &["preferred", "jis"]),
+        (
+            "spacing.line_head_opening_bracket",
+            &["pattern-1", "pattern-2", "pattern-3"],
+        ),
+        ("ruby.overhang_kana", &["kana", "jis", "any", "none"]),
+        ("ruby.overhang_indent", &["permitted", "prohibited"]),
+        ("ruby.alignment", &["nakatsuki", "katatsuki"]),
+        ("ruby.group_distribution", &["jis", "flush"]),
+        ("ruby.jukugo_layout", &["group", "phonetic"]),
+        (
+            "kinsoku.iteration_mark_at_line_head",
+            &["prohibited", "permitted", "replaced"],
+        ),
+        ("adjustment.hanging_punctuation", &["none", "hanging"]),
+        (
+            "kinsoku.grouped_numeral_before_western",
+            &["breakable", "unbreakable"],
+        ),
+        (
+            "spacing.sentence_medial_dividing_mark",
+            &["solid", "quarter-em"],
+        ),
+        (
+            "adjustment.japanese_latin_expansion_ceiling",
+            &["half-em", "third-em", "rigid"],
+        ),
+        ("spacing.inseparable_kind", &["mark-family", "member"]),
+        ("adjustment.expansion_order", &["jis", "implementation"]),
+        (
+            "adjustment.preference",
+            &["least-adjustment", "even-texture"],
+        ),
+        ("adjustment.remainder", &["leading", "trailing"]),
+        (
+            "classification.unlisted_code_point",
+            &["by-frame", "ideographic"],
+        ),
+        (
+            "classification.ambiguous_context",
+            &["lowest-class", "highest-class"],
+        ),
+        (
+            "classification.grouped_numeral_qualification",
+            &["by-width", "by-role"],
+        ),
+        ("kinsoku.relaxation_mechanism", &["reclassify", "matrix"]),
+    ];
+
+    /// Every answer is an answer, and each one changes the style it is set on.
+    ///
+    /// `Style::answers` and `StyleBuilder::answer` are one table read two ways, and the round trip over the five presets exercises only the arms those presets select — so every other arm of the reader could be deleted with nothing to say.
+    /// Mutation testing said exactly that about twenty-one of them.
+    /// This walks the whole table.
+    #[test]
+    fn every_permitted_answer_is_accepted_and_reported_back() {
+        for (question, answers) in EVERY_ANSWER {
+            for answer in answers {
+                let built = Style::builder()
+                    .answer(question, answer)
+                    .unwrap_or_else(|error| {
+                        panic!("{question}={answer} is not accepted: {}", error.code())
+                    });
+
+                let reported = built.style.answers();
+                let found = reported
+                    .iter()
+                    .find(|(name, _)| *name == question)
+                    .map(|(_, held)| *held);
+                assert_eq!(
+                    found,
+                    Some(*answer),
+                    "{question} was set to {answer} and reports {found:?}"
+                );
+            }
+        }
+    }
+
+    /// The whole table is one table: every question is named once and no answer is shared between two questions in a way that would let the reader take the wrong arm.
+    #[test]
+    fn the_answer_table_names_every_question_exactly_once() {
+        assert_eq!(EVERY_ANSWER.len(), Style::QUESTIONS);
+        let published = Style::default().answers();
+        for (question, answers) in EVERY_ANSWER {
+            assert!(
+                published.iter().any(|(name, _)| *name == question),
+                "`Style::answers` does not report {question}"
+            );
+            assert!(
+                answers.len() >= 2,
+                "{question} permits {} answer(s); a question with one answer is not a question",
+                answers.len()
+            );
+        }
+        for (question, _) in published {
+            assert!(
+                EVERY_ANSWER.iter().any(|(name, _)| *name == question),
+                "`Style::answers` reports {question}, which this table does not list"
+            );
+        }
+    }
+
     use alloc::format;
 
     #[test]

@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use knobs::Options;
+use knobs::Settings as Tuning;
+
+fn verified() -> Options {
+    Options { verify: true, ..Options::default() } //~ foreign-remainder
+}
+
+fn tuned() -> Tuning {
+    Tuning { quiet: true, ..Default::default() } //~ foreign-remainder
+}
+
+fn qualified() -> knobs::Options {
+    knobs::Options { verify: true, ..Default::default() } //~ foreign-remainder
+}
+
+fn listed() -> Vec<Options> {
+    vec![Options { verify: true, ..Default::default() }] //~ foreign-remainder
+}

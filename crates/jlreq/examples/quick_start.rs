@@ -1,15 +1,18 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Load an explicit font and print the size of a draw-ready layout.
+
+mod arguments;
 
 use std::error::Error;
 
 use jlreq::{FontLibrary, LayoutOptions};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let path = std::env::args()
-        .nth(1)
+    let path = arguments::read()
+        .next()
         .ok_or("pass a TTF, OTF, or TTC path")?;
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(path)?)?;

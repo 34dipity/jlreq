@@ -1,0 +1,6 @@
+jlreq.replay/1
+text "日本語"
+option line-extent=15360 font-size=1024 writing-mode=horizontal-tb alignment=start base-direction=auto line-gap=0 tab-width=4 first-line-indent=0 widow=allow ruby-inline=360 ruby-block=360 language="und"
+limits input-bytes=1048576 fonts=64 font-bytes=134217728 paragraphs=4096 runs=65536 glyphs=1048576 constructs=4096 core-operations=4000000
+policy kinsoku.level=strict
+span 0..9 weight=400 width=100 slant=normal role=text frame=auto inline-scale=720 block-scale=720

@@ -1,0 +1,31 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+enum Mode {
+    Horizontal,
+    Vertical,
+    Sideways,
+}
+
+fn sign(mode: Mode) -> i8 {
+    match mode {
+        Mode::Vertical => -1,
+        Mode::Horizontal | Mode::Sideways => 1,
+    }
+}
+
+fn ready(mode: Mode, now: bool) -> u8 {
+    match mode {
+        Mode::Sideways => 0,
+        _ if now => 1,
+        Mode::Horizontal | Mode::Vertical => 2,
+    }
+}
+
+fn order(left: u8, right: u8) -> i8 {
+    match left.cmp(&right) {
+        std::cmp::Ordering::Less => -1,
+        _ => 1,
+    }
+}

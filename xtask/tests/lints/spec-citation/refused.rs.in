@@ -1,0 +1,18 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+/// Indents the first line as §3.5.9 says. //~ spec-citation
+fn indent() {}
+
+/// Follows the fortieth note of Appendix B, §B.2#40. //~ spec-citation
+fn note() {}
+
+/// Reads Appendix C as § C.2 prints it. //~ spec-citation
+fn spaced() {}
+
+/// Cites §3..1, which no grammar reads. //~ spec-citation
+fn broken() {}
+
+#[doc = "Spaces a cell no matrix has, §B.1@cl-99,cl-01."] //~ spec-citation
+fn cell() {}

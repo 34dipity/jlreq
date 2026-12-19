@@ -1,0 +1,36 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+enum Mode {
+    Horizontal,
+    Vertical,
+    Sideways,
+}
+
+fn sign(mode: Mode) -> i8 {
+    match mode {
+        Mode::Vertical => -1,
+        _ => 1, //~ wildcard-over-our-own
+    }
+}
+
+impl Mode {
+    fn upright(&self) -> bool {
+        match self {
+            Self::Sideways => false,
+            other => other.lines() > 0, //~ wildcard-over-our-own
+        }
+    }
+}
+
+mod nested {
+    use super::Mode::{Horizontal, Vertical};
+
+    fn lines(mode: super::Mode) -> u8 {
+        match mode {
+            Horizontal | Vertical => 1,
+            _ => 2, //~ wildcard-over-our-own
+        }
+    }
+}

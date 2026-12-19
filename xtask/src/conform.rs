@@ -4,23 +4,16 @@
 
 //! The `conform` gate.
 //!
-//! The conformance suite is the deliverable [ADR
-//! 0006](../../docs/adr/0006-conformance-suite-as-artifact.md) treats as a published
-//! artifact. `conform --check` validates the protocol-v1 schema and every case in
-//! `crates/jlreq-conformance/suite.ndjson`, then subtracts their declared coverage from
-//! `spec/derived/rules.tsv`.
+//! The conformance suite is the deliverable [ADR 0006](../../docs/adr/0006-conformance-suite-as-artifact.md) treats as a published artifact.
+//! `conform --check` checks each protocol request and its permitted observations against `docs/design/rule-cases.tsv` before crediting a rule.
 //!
 //! Each case is checked as a language-independent black-box request and expected response:
-//! protocol and specification identifiers are pinned, inputs use pre-shaped clusters and
-//! UTF-8 byte ranges, and outputs expose only lines, placements and diagnostics. The CLI's
-//! integration tests provide the dynamic half by running those requests through an external
-//! engine process.
+//! protocol and specification identifiers are pinned, inputs use pre-shaped clusters and UTF-8 byte ranges, and outputs expose only lines, placements and diagnostics.
+//! `just conform` runs the same requests through the Rust engine and checks each response by ID.
 //!
-//! `docs/conformance-deferrals.toml` classifies the subtraction's remainder. A machine-
-//! observable rule must be covered; only evidence-backed `editorial` and `non-observable`
-//! rows may remain, and a stale classification fails once a case covers it. The old
-//! Rust-only corpus reader remains below solely for historical fixtures; the absence of its
-//! deleted directory is the expected 1.0 state and never weakens protocol-v1 coverage.
+//! `docs/conformance-deferrals.toml` classifies the subtraction's remainder.
+//! A machine- observable rule must be covered; only evidence-backed `editorial` and `non-observable` rows may remain, and a stale classification fails once a case covers it.
+//! The old Rust-only corpus reader remains below solely for historical fixtures; the absence of its deleted directory is the expected 1.0 state and never weakens protocol-v1 coverage.
 //!
 //! See `docs/design/conformance.md`, `docs/adr/0006` and `docs/adr/0013`.
 
@@ -32,24 +25,32 @@ use std::path::{Path, PathBuf};
 use crate::deferral::{self, LEDGER, Ledger, Milestones};
 use crate::shared::{self, Gate};
 
+#[cfg(kani)]
+mod kani_laws;
+
+pub(crate) mod census;
+mod domains;
+mod exhaustive;
+mod obligations;
+mod observations;
+pub(crate) mod passages;
+mod probes;
+mod style_product;
+
 /// The `conform` gate, as the dispatcher sees it.
 pub(crate) const GATE: Gate = Gate {
     name: "conform",
     purpose: concat!(
-        "every conformance case holds the published format, case ids are unique, and ",
-        "every inventoried rule has a case, is deferred to a named milestone, or carries ",
-        "an evidence-backed editorial/non-observable classification — the census says ",
-        "which inputs were readable and how much implementation debt remains"
+        "each published case matches its rules, input and observations, and every ",
+        "inventoried rule has a case or a reviewed classification"
     ),
-    reference: "docs/design/conformance.md",
+    reference: "docs/design/rule-observations.md",
     run,
 };
 
 /// The published suite, relative to the workspace root.
 ///
-/// `pub(crate)` so `xtask::attest`'s own `conformance-cases-agree-with-the-cells` checker
-/// reads the identical path rather than a second copy of the string that could drift from
-/// this one.
+/// `pub(crate)` so `xtask::attest`'s own `conformance-cases-agree-with-the-cells` checker reads the identical path rather than a second copy of the string that could drift from this one.
 pub(crate) const CASES_DIR: &str = "crates/jlreq-conform/cases";
 /// The language-independent black-box suite for the unified product.
 pub(crate) const PROTOCOL_CASES_FILE: &str = "crates/jlreq-conformance/suite.ndjson";
@@ -62,10 +63,7 @@ const SCHEMA_FILE: &str = "crates/jlreq-conform/cases.schema.json";
 const RULES_INVENTORY: &str = "spec/derived/rules.tsv";
 /// The policy space the overlay keys of a case are generated alongside.
 const QUESTIONS_INVENTORY: &str = "spec/derived/questions.tsv";
-/// Every section the published rendering numbers, which is what an address inside an
-/// expectation resolves against where the rule inventory does not carry it: Appendix A is
-/// held as data rather than as rules, so §A.28 is a section a case may cite as provenance
-/// and never a rule a case may cover.
+/// Every section the published rendering numbers, which is what an address inside an expectation resolves against where the rule inventory does not carry it: Appendix A is held as data rather than as rules, so §A.28 is a section a case may cite as provenance and never a rule a case may cover.
 const ANCHORS_INVENTORY: &str = "spec/derived/anchors.tsv";
 /// The crate that declares the fixed-point denominator.
 const UNIT_CRATE: &str = "crates/jlreq-core/src";
@@ -73,27 +71,33 @@ const UNIT_CRATE: &str = "crates/jlreq-core/src";
 /// Validate the conformance suite and report one message per malformed thing.
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     accept_arguments(arguments)?;
-    let suite = Suite::read(&shared::workspace_root()?)?;
-    let (census, violations) = suite.examine();
+    let root = shared::workspace_root()?;
+    let suite = Suite::read(&root)?;
+    let (census, mut violations) = suite.examine();
+    crate::kani::check_layout_sources(&root, &mut violations)?;
+    crate::lean::check_layout_sources(&root, &mut violations)?;
     for line in &census {
         println!("{name}: {line}", name = GATE.name);
+    }
+    if let ([_, rule], []) = (arguments, violations.as_slice()) {
+        exhaustive::run(&suite.domains, rule)?;
     }
     Ok(violations)
 }
 
-/// Accept the spelling `docs/design/conformance.md` uses, and refuse anything else.
-///
-/// Validating the suite is the only thing this subcommand does — the runner and the judge
-/// are `jlreq-conform`'s own binary — so the bare form does the same work. An unrecognized
-/// option is refused rather than ignored, so no caller believes a switch took effect.
+/// The exhaustive form takes one rule or the empty string for every rule.
+/// Both the bare form and `--check` validate the full suite.
 fn accept_arguments(arguments: &[String]) -> io::Result<()> {
-    if arguments.is_empty() || matches!(arguments, [only] if only == "--check") {
+    if arguments.is_empty()
+        || matches!(arguments, [only] if only == "--check")
+        || matches!(arguments,[flag,_] if flag=="--exhaustive")
+    {
         return Ok(());
     }
     Err(io::Error::new(
         io::ErrorKind::InvalidInput,
         format!(
-            "conform takes `--check` or no argument; got `{given}`",
+            "expected conform, conform --check or conform --exhaustive RULE, got `{given}`",
             given = arguments.join(" ")
         ),
     ))
@@ -102,8 +106,10 @@ fn accept_arguments(arguments: &[String]) -> io::Result<()> {
 /// Everything the gate reads before it checks anything.
 #[derive(Debug)]
 struct Suite {
-    /// Whether the cases directory exists at all. The empty set is valid; its absence is
-    /// reported rather than silently treated as an empty directory.
+    domains: domains::Domains,
+    passage_violations: Vec<String>,
+    /// Whether the cases directory exists at all.
+    /// The empty set is valid; its absence is reported rather than silently treated as an empty directory.
     directory_exists: bool,
     /// Every case file, as its path relative to the workspace root and its contents.
     files: Vec<(String, String)>,
@@ -133,11 +139,13 @@ impl Suite {
         let directory = root.join(CASES_DIR);
         let mut files = Vec::new();
         for path in case_files(&directory)? {
-            let name = shared::relative_name(&path, root).replace('\\', "/");
+            let name = shared::repository_path(&path, root)?;
             files.push((name, fs::read_to_string(&path)?));
         }
         Ok(Self {
-            directory_exists: directory.is_dir(),
+            domains: domains::Domains::read(root)?,
+            passage_violations: passages::check(root)?,
+            directory_exists: fs::metadata(directory).is_ok_and(|metadata| metadata.is_dir()),
             files,
             protocol_cases: read_if_present(&root.join(PROTOCOL_CASES_FILE))?,
             protocol_schema: read_if_present(&root.join(PROTOCOL_SCHEMA_FILE))?,
@@ -152,7 +160,7 @@ impl Suite {
     }
 
     /// What the per-case checks need from outside the case.
-    fn reference(&self) -> Reference<'_> {
+    const fn reference(&self) -> Reference<'_> {
         Reference {
             units_per_em: self.units_per_em,
             questions: self.questions.as_ref(),
@@ -161,7 +169,8 @@ impl Suite {
 
     /// Run every check, and say what was examined either way.
     fn examine(&self) -> (Vec<String>, Vec<String>) {
-        let mut violations = Vec::new();
+        let mut violations = style_product::check(self.questions.as_ref());
+        violations.extend_from_slice(&self.passage_violations);
         let mut cases = Vec::new();
         for (name, source) in &self.files {
             let (found, read) = examine_file(name, source, self.reference());
@@ -171,9 +180,12 @@ impl Suite {
         if let Some(source) = &self.protocol_cases {
             let (found, read) = examine_protocol_suite(PROTOCOL_CASES_FILE, source);
             violations.extend(found);
-            cases.extend(read);
+            cases.extend(obligations::assigned(read, &mut violations));
+        } else {
+            violations.push(format!("missing published suite {PROTOCOL_CASES_FILE}"));
         }
         violations.extend(unique_ids(&cases));
+        violations.extend(self.domains.check(self, &cases));
         violations.extend(frame_pairs(&cases));
         violations.extend(self.coverage(&cases));
         violations.extend(self.protocol_coverage(&cases));
@@ -190,48 +202,34 @@ impl Suite {
         (self.census(&cases), violations)
     }
 
-    /// Every rule the suite covers today: the addresses the cases name, and the addresses
-    /// the `covers` families credit.
+    /// Every rule the suite covers today: the addresses the cases name, and the addresses the `covers` families credit.
     ///
-    /// Without the inventory a family credits nothing, because a pattern names rules by
-    /// being matched against them and there is nothing to match. That is the same reading
-    /// `coverage` takes, and it is what keeps a deferral from being called stale by a
-    /// pattern nobody could resolve.
+    /// Without the inventory a family credits nothing, because a pattern names rules by being matched against them and there is nothing to match.
+    /// That is the same reading `coverage` takes, and it is what keeps a deferral from being called stale by a pattern nobody could resolve.
     fn covered<'a>(&'a self, cases: &'a [Case]) -> BTreeSet<&'a str> {
         match self.rules.as_ref() {
             Some(inventory) => declared_addresses(cases, inventory),
-            None => cases.iter().flat_map(Case::rules).collect(),
+            None => cases.iter().flat_map(Case::credited).collect(),
         }
     }
 
     /// Whether the published suite exists at all.
     ///
-    /// Not "is empty": a directory holding no case is a suite someone has started, and the
-    /// subtraction below runs over it in full. This is the state before that — no directory
-    /// and no case file anywhere — in which the suite is the operand that is *absent* rather
-    /// than empty, exactly as the inventory is absent before `xtask derive` writes it.
-    fn suite_is_unstarted(&self, cases: &[Case]) -> bool {
+    /// Not "is empty": a directory holding no case is a suite someone has started, and the subtraction below runs over it in full.
+    /// This is the state before that — no directory and no case file anywhere — in which the suite is the operand that is *absent* rather than empty, exactly as the inventory is absent before `xtask derive` writes it.
+    const fn suite_is_unstarted(&self, cases: &[Case]) -> bool {
         !self.directory_exists && cases.is_empty()
     }
 
     /// Subtract the cases from the inventory, in both directions (ADR 0013).
     ///
-    /// The subtraction needs both operands, and until this milestone only one of them could
-    /// go missing: the inventory. Now that `spec/derived/rules.tsv` is generated, the other
-    /// side can be the absent one, and it is treated the same way — the half that needs it
-    /// does not run, the census says which half and over how many rules, and no sentence
-    /// anywhere claims it held. A gate that reported "every rule has a case" by subtracting
-    /// from a suite that does not exist would be the false pass `xtask/src/main.rs` says no
-    /// gate may give; a gate that fails because a later milestone has not happened yet
-    /// reports the schedule rather than the invariant. Creating the directory turns the
-    /// check on, whether or not a case is in it.
+    /// The subtraction needs both operands, and until this milestone only one of them could go missing: the inventory.
+    /// Now that `spec/derived/rules.tsv` is generated, the other side can be the absent one, and it is treated the same way — the half that needs it does not run, the census says which half and over how many rules, and no sentence anywhere claims it held.
+    /// A gate that reported "every rule has a case" by subtracting from a suite that does not exist would be the false pass `xtask/src/lib.rs` says no gate may give; a gate that fails because a later milestone has not happened yet reports the schedule rather than the invariant.
+    /// Creating the directory turns the check on, whether or not a case is in it.
     ///
-    /// What the subtraction leaves is *uncovered*, which is not the same thing as *not
-    /// written yet*. `docs/conformance-deferrals.toml` is the difference: a rule named there
-    /// is deferred to a milestone, is counted in the census, and is subtracted here, and a
-    /// rule that is neither covered nor deferred fails. That is the whole reason this gate
-    /// can hold "every rule gets a conformance case" from the first case file rather than
-    /// from the last milestone (`crate::deferral`).
+    /// What the subtraction leaves is *uncovered*, which is not the same thing as *not written yet*. `docs/conformance-deferrals.toml` is the difference: a rule named there is deferred to a milestone, is counted in the census, and is subtracted here, and a rule that is neither covered nor deferred fails.
+    /// That is the whole reason this gate can hold "every rule gets a conformance case" from the first case file rather than from the last milestone (`crate::deferral`).
     fn coverage(&self, cases: &[Case]) -> Vec<String> {
         let Some(inventory) = self.rules.as_ref() else {
             if cases.is_empty() {
@@ -279,7 +277,7 @@ impl Suite {
         let declared: BTreeSet<&str> = cases
             .iter()
             .filter(|case| case.body.get("protocol").is_some())
-            .flat_map(Case::rules)
+            .flat_map(Case::credited)
             .filter(|rule| inventory.contains(*rule))
             .collect();
         let classified = self.deferrals.classified();
@@ -370,6 +368,12 @@ impl Suite {
             },
         ];
         lines.push(self.deferrals.census(self.rules.as_ref()));
+        lines.extend(self.coverage_census(cases));
+        lines
+    }
+
+    fn coverage_census(&self, cases: &[Case]) -> Vec<String> {
+        let mut lines = Vec::new();
         if self.suite_is_unstarted(cases) {
             lines.push(match self.rules.as_ref() {
                 Some(rules) => format!(
@@ -393,7 +397,7 @@ impl Suite {
                 &self.deferrals.classified(),
             );
             lines.push(format!(
-                "declared coverage: {with_case} of {total} inventoried rule(s) have a case, \
+                "checked coverage: {with_case} of {total} inventoried rule(s) have a case, \
                  {deferred} are deferred to a later milestone, {classified} are classified \
                  editorial/non-observable, {neither} are none of these",
                 total = inventory.len()
@@ -421,12 +425,9 @@ fn check_protocol_schema(schema: Option<&str>, required: bool) -> Vec<String> {
         .collect()
 }
 
-/// The "`{cases}` case(s) naming `{rules}` distinct rule address(es): ..." line, as its own
-/// function so `Suite::census` stays under `clippy::too_many_lines` — the same reason
-/// `optimal_search_census` immediately below and `Ledger::census` are calls rather than
-/// inlined `format!`s there. `feasible`, `lower` and `place` are this round's and the two
-/// previous rounds' own additions to the count, alongside the five kinds already here
-/// (`Case::asks`'s own doc).
+/// The "`{cases}` case(s) naming `{rules}` distinct rule address(es): ..."
+/// line, as its own function so `Suite::census` stays under `clippy::too_many_lines` — the same reason `optimal_search_census` immediately below and `Ledger::census` are calls rather than inlined `format!`s there.
+/// `feasible`, `lower` and `place` are this round's and the two previous rounds' own additions to the count, alongside the five kinds already here (`Case::asks`'s own doc).
 fn kind_census(cases: &[Case]) -> String {
     let declared: BTreeSet<&str> = cases.iter().flat_map(Case::rules).collect();
     format!(
@@ -452,7 +453,7 @@ fn kind_census(cases: &[Case]) -> String {
         place = cases.iter().filter(|case| case.asks("place")).count(),
         pairs = cases
             .iter()
-            .filter(|case| case.asks("compose")
+            .filter(|case| case.composes()
                 && matches!(
                     case.id.rsplit_once('/').map(|(_, variant)| variant),
                     Some("half-em-frame" | "full-em-frame")
@@ -463,9 +464,8 @@ fn kind_census(cases: &[Case]) -> String {
 
 /// Read runner-only coverage metadata from the language-independent NDJSON suite.
 ///
-/// The product validator owns the complete protocol grammar. This dependency-free gate
-/// independently checks the envelope facts on which coverage relies, so a malformed case
-/// cannot close an inventoried rule merely because another test was not run.
+/// The product validator owns the complete protocol grammar.
+/// This gate independently checks the envelope facts on which coverage relies, so a malformed case cannot close an inventoried rule merely because another test was not run.
 fn examine_protocol_suite(name: &str, source: &str) -> (Vec<String>, Vec<Case>) {
     let mut problems = Vec::new();
     let mut cases = Vec::new();
@@ -474,11 +474,10 @@ fn examine_protocol_suite(name: &str, source: &str) -> (Vec<String>, Vec<Case>) 
             "{name}: the published protocol suite must use LF only; CR is not permitted"
         ));
     }
-    for (offset, line) in source.lines().enumerate() {
+    for (line_number, line) in (1_usize..).zip(source.lines()) {
         if line.trim().is_empty() {
             continue;
         }
-        let line_number = offset.saturating_add(1);
         let location = format!("{name}:{line_number}");
         let body = match Json::parse(line) {
             Ok(body) => body,
@@ -493,63 +492,164 @@ fn examine_protocol_suite(name: &str, source: &str) -> (Vec<String>, Vec<Case>) 
             ));
             continue;
         };
-        let mut valid = true;
-        for (field, _) in object {
-            if !["protocol", "spec", "id", "rules", "request", "expected"].contains(&field.as_str())
-            {
-                problems.push(format!(
-                    "{location}: unknown protocol suite field `{field}`"
-                ));
-                valid = false;
-            }
-        }
-        for (field, expected) in [("protocol", PROTOCOL), ("spec", SPECIFICATION)] {
-            if body.get(field).and_then(Json::as_text) != Some(expected) {
-                problems.push(format!("{location}: `{field}` must be `{expected}`"));
-                valid = false;
-            }
-        }
-        let id = body
-            .get("id")
-            .and_then(Json::as_text)
-            .filter(|id| !id.is_empty());
-        if id.is_none() {
-            problems.push(format!("{location}: `id` must be a non-empty string"));
-            valid = false;
-        }
-        let rules = body.get("rules").and_then(Json::as_array);
-        if rules.is_none_or(|rules| {
-            rules.is_empty()
-                || rules
-                    .iter()
-                    .any(|rule| rule.as_text().is_none_or(str::is_empty))
-        }) {
-            problems.push(format!(
-                "{location}: a protocol suite case needs a non-empty rules array of strings"
-            ));
-            valid = false;
-        }
-        for field in ["request", "expected"] {
-            if body.get(field).and_then(Json::as_object).is_none() {
-                problems.push(format!("{location}: `{field}` must be an object"));
-                valid = false;
-            }
-        }
-        if valid {
+        if protocol_envelope_valid(&body, object, &location, &mut problems) {
+            problems.extend(
+                walk_trims(&body, "")
+                    .into_iter()
+                    .map(|found| format!("{location}: {found}")),
+            );
             cases.push(Case {
                 file: location,
-                id: id.unwrap_or_default().to_owned(),
+                id: body
+                    .get("id")
+                    .and_then(Json::as_text)
+                    .unwrap_or_default()
+                    .to_owned(),
                 body,
             });
         }
     }
+    let disputed = repeated_inputs(&cases, &mut problems);
+    cases.retain(|case| !disputed.contains(&case.id));
     (problems, cases)
 }
 
-/// How many `compose` cases name `Search::Optimal` rather than leaving `search` absent
-/// (`Search::FirstFit`), as its own function so `Suite::census` stays under
-/// `clippy::too_many_lines` — the same reason `Ledger::census` is a call rather than an
-/// inlined `format!` there.
+fn sort_members(value: &mut Json) {
+    match value {
+        Json::Object(fields) => {
+            fields.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+            for (_, field) in fields {
+                sort_members(field);
+            }
+        },
+        Json::Array(elements) => elements.iter_mut().for_each(sort_members),
+        Json::Nothing | Json::Truth(_) | Json::Integer(_) | Json::Text(_) => {},
+    }
+}
+
+fn request_key(mut input: Json) -> Json {
+    if let Json::Object(fields) = &mut input {
+        fields.retain(|(name, value)| match name.as_str() {
+            "alignment" => value.as_text() != Some("justify"),
+            "writing_mode" => value.as_text() != Some("horizontal-tb"),
+            "first_line_indent" => value.as_integer() != Some(0),
+            "breaks" | "constructs" | "tab_stops" => !value.as_array().is_some_and(<[_]>::is_empty),
+            _ => true,
+        });
+    }
+    sort_members(&mut input);
+    input
+}
+
+fn repeated_inputs(cases: &[Case], problems: &mut Vec<String>) -> BTreeSet<String> {
+    let mut requests = BTreeMap::new();
+    let mut disputed = BTreeSet::new();
+    for case in cases {
+        let Some(input) = case.supplied() else {
+            continue;
+        };
+        if let Some(first) = requests.insert(request_key(input.clone()), case) {
+            let problem = match difference_between(
+                first.body.get("expected"),
+                case.body.get("expected"),
+                &[],
+                "expected",
+            ) {
+                Some(path) => format!("conflicting results at {path}"),
+                None => "duplicate result".to_owned(),
+            };
+            problems.push(format!(
+                "{} and {}: {problem} for the same request (just conform)",
+                first.id, case.id
+            ));
+            disputed.insert(first.id.clone());
+            disputed.insert(case.id.clone());
+        }
+    }
+    disputed
+}
+
+fn protocol_envelope_valid(
+    body: &Json,
+    object: &[(String, Json)],
+    location: &str,
+    problems: &mut Vec<String>,
+) -> bool {
+    let prior = problems.len();
+    for (field, _) in object {
+        if !["protocol", "spec", "id", "rules", "request", "expected"].contains(&field.as_str()) {
+            problems.push(format!(
+                "{location}: unknown protocol suite field `{field}`"
+            ));
+        }
+    }
+    for (field, expected) in [("protocol", PROTOCOL), ("spec", SPECIFICATION)] {
+        if body.get(field).and_then(Json::as_text) != Some(expected) {
+            problems.push(format!("{location}: `{field}` must be `{expected}`"));
+        }
+    }
+    let id = body
+        .get("id")
+        .and_then(Json::as_text)
+        .filter(|id| !id.is_empty());
+    if id.is_none() {
+        problems.push(format!("{location}: `id` must be a non-empty string"));
+    }
+    let rules = body.get("rules").and_then(Json::as_array);
+    if rules.is_none_or(|rules| {
+        rules.is_empty()
+            || rules
+                .iter()
+                .any(|rule| rule.as_text().is_none_or(str::is_empty))
+    }) {
+        problems.push(format!(
+            "{location}: a protocol suite case needs a non-empty rules array of strings"
+        ));
+    }
+    for field in ["request", "expected"] {
+        if body
+            .get(field)
+            .and_then(Json::as_object)
+            .is_none_or(<[_]>::is_empty)
+        {
+            problems.push(format!("{location}: `{field}` must be a non-empty object"));
+        }
+    }
+    problems.len() == prior
+}
+
+/// Every `trims` array anywhere in a published case, checked wherever it stands.
+///
+/// The retired corpus reached `check_trims` through `walk_amounts`, which also holds the `em`/`units` pairs that only that corpus writes.
+/// The protocol states amounts as plain integers in the caller's own units, so it needs the trim half and not the amount half —
+/// and without this the check sat idle the whole time the field was being added, which is exactly the failure `docs/decisions/frame-normalization.md` recorded against it.
+fn walk_trims(value: &Json, at: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    match value {
+        Json::Object(members) => {
+            for (key, child) in members {
+                let below = if at.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{at}.{key}")
+                };
+                if key == "trims" {
+                    found.extend(check_trims(child, &below, false));
+                }
+                found.extend(walk_trims(child, &below));
+            }
+        },
+        Json::Array(entries) => {
+            for (index, entry) in entries.iter().enumerate() {
+                found.extend(walk_trims(entry, &format!("{at}[{index}]")));
+            }
+        },
+        Json::Nothing | Json::Truth(_) | Json::Integer(_) | Json::Text(_) => {},
+    }
+    found
+}
+
+/// How many `compose` cases name `Search::Optimal` rather than leaving `search` absent (`Search::FirstFit`), as its own function so `Suite::census` stays under `clippy::too_many_lines` — the same reason `Ledger::census` is a call rather than an inlined `format!` there.
 fn optimal_search_census(cases: &[Case]) -> String {
     format!(
         "{count} compose case(s) name `Search::Optimal` rather than leaving `search` absent \
@@ -563,31 +663,21 @@ fn optimal_search_census(cases: &[Case]) -> String {
 
 /// How the inventory divides into its four observable accounting states.
 ///
-/// A rule that is both covered and deferred counts as covered here, because it is: the
-/// deferral is the thing that has gone stale, and `Ledger::examine` reports it as such
-/// rather than this line reporting the same fact as a second number.
+/// A rule that is both covered and deferred counts as covered here, because it is: the deferral is the thing that has gone stale, and `Ledger::examine` reports it as such rather than this line reporting the same fact as a second number.
 fn split(
     inventory: &BTreeSet<String>,
     covered: &BTreeSet<&str>,
     deferred: &BTreeSet<&str>,
     classified: &BTreeSet<&str>,
 ) -> (usize, usize, usize, usize) {
-    let mut with_case = 0usize;
-    let mut with_deferral = 0usize;
-    let mut with_classification = 0usize;
-    let mut with_neither = 0usize;
-    for rule in inventory {
-        if covered.contains(rule.as_str()) {
-            with_case = with_case.saturating_add(1);
-        } else if deferred.contains(rule.as_str()) {
-            with_deferral = with_deferral.saturating_add(1);
-        } else if classified.contains(rule.as_str()) {
-            with_classification = with_classification.saturating_add(1);
-        } else {
-            with_neither = with_neither.saturating_add(1);
-        }
-    }
-    (with_case, with_deferral, with_classification, with_neither)
+    let coverage = [covered, deferred, classified];
+    let count = |kind| {
+        inventory
+            .iter()
+            .filter(|rule| coverage.iter().position(|set| set.contains(rule.as_str())) == kind)
+            .count()
+    };
+    (count(Some(0)), count(Some(1)), count(Some(2)), count(None))
 }
 
 /// One case, kept for the checks that span cases.
@@ -602,6 +692,13 @@ struct Case {
 }
 
 impl Case {
+    fn credited(&self) -> Vec<&str> {
+        if self.body.get("protocol").is_some() {
+            return probes::credited(self);
+        }
+        self.rules()
+    }
+
     /// The rule addresses this case declares, unparsed.
     fn rules(&self) -> Vec<&str> {
         self.body
@@ -613,7 +710,7 @@ impl Case {
             .collect()
     }
 
-    /// Whether this case asks one of the eight questions.
+    /// Whether this case asks one of the eight request kinds.
     fn asks(&self, kind: &str) -> bool {
         self.body
             .get("input")
@@ -622,9 +719,31 @@ impl Case {
             == Some(kind)
     }
 
-    /// Whether this `compose` case names `Search::Optimal` rather than leaving `search`
-    /// absent (`Search::FirstFit`, the reading every case published before this field
-    /// existed already assumed).
+    /// What this case supplies, whichever corpus it came from.
+    ///
+    /// The retired Rust-only corpus calls it `input` and the published protocol calls it `request`.
+    /// A check that holds of a case rather than of a file format asks for it here, so it keeps working across the one surviving shape and the one that only the design document's worked example still carries.
+    fn supplied(&self) -> Option<&Json> {
+        self.body.get("input").or_else(|| self.body.get("request"))
+    }
+
+    /// What this case expects, on the same terms, with the name the case itself gives it so a message about a difference points at a key the reader can find.
+    fn expected(&self) -> Option<(&'static str, &Json)> {
+        self.body
+            .get("permitted")
+            .map(|value| ("permitted", value))
+            .or_else(|| self.body.get("expected").map(|value| ("expected", value)))
+    }
+
+    /// Whether this case composes a paragraph.
+    ///
+    /// The retired corpus says so in `input.kind`.
+    /// The protocol has one request and it is a composition, so a protocol case composes by construction — which is what makes the §3.1.2 frame pair below checkable against the suite that is actually published rather than only against a fixture.
+    fn composes(&self) -> bool {
+        self.asks("compose") || self.body.get("request").is_some()
+    }
+
+    /// Whether this `compose` case names `Search::Optimal` rather than leaving `search` absent (`Search::FirstFit`, the reading every case published before this field existed already assumed).
     fn names_optimal_search(&self) -> bool {
         self.body
             .get("input")
@@ -636,14 +755,10 @@ impl Case {
 
     /// Every address this case names inside an expectation, unparsed.
     ///
-    /// `expect.class.rules` is the case's own statement of what decided the answer, and the
-    /// runner deliberately never compares it: ADR 0006 requires an implementation to answer
-    /// the question rather than to reproduce this project's chain of specification
-    /// addresses. Nothing held it to anything either, so it was the one place §C.3, §C.2#2,
-    /// §B.2#15 and §E.2#2 appeared as the provenance of a specific answer and the one place
-    /// no gate could read. It is provenance rather than coverage — a rule named only here is
-    /// not covered by the case and is not subtracted from the inventory — so it is held to
-    /// the grammar and to the inventory and to nothing else.
+    /// `expect.class.rules` is the case's own statement of what decided the answer, and the runner deliberately never compares it: ADR 0006 requires an implementation to answer the question rather than to reproduce this project's chain of specification addresses.
+    /// Nothing held it to anything either, so it was the one place §C.3, §C.2#2,
+    /// §B.2#15 and §E.2#2 appeared as the provenance of a specific answer and the one place no gate could read.
+    /// It is provenance rather than coverage — a rule named only here is not covered by the case and is not subtracted from the inventory — so it is held to the grammar and to the inventory and to nothing else.
     fn cited(&self) -> Vec<&str> {
         let mut found = Vec::new();
         cited_rules(&self.body, false, &mut found);
@@ -663,9 +778,7 @@ impl Case {
 
     /// How many matrix coordinates this case declares under `cells`.
     ///
-    /// A count and not the coordinates themselves: this gate's own job is the field's
-    /// shape, not the semantic cross-check against the transcription, which
-    /// `xtask::attest`'s own `conformance-cases-agree-with-the-cells` reads independently.
+    /// A count and not the coordinates themselves: this gate's own job is the field's shape, not the semantic cross-check against the transcription, which `xtask::attest`'s own `conformance-cases-agree-with-the-cells` reads independently.
     fn declared_cells(&self) -> usize {
         self.body
             .get("cells")
@@ -679,33 +792,27 @@ impl Case {
 struct Reference<'a> {
     /// Units per ideographic em, when the crate declaring it could be read.
     units_per_em: Option<i64>,
-    /// The generated policy space, when it exists: each question path with every choice
-    /// name `spec/derived/questions.tsv` records it as permitting.
+    /// The generated policy space, when it exists: each question path with every choice name `spec/derived/questions.tsv` records it as permitting.
     ///
-    /// The answers are read as well as the paths, because a choice was checked for being a
-    /// non-empty string and nothing else: `kinsoku.level = banana` passed the gate and then
-    /// applied to nothing at run time, which is the failure the stable dotted paths exist to
-    /// prevent, one column over.
+    /// The answers are read as well as the paths, because a choice was checked for being a non-empty string and nothing else: `kinsoku.level = banana` passed the gate and then applied to nothing at run time, which is the failure the stable dotted paths exist to prevent, one column over.
     questions: Option<&'a BTreeMap<String, BTreeSet<String>>>,
 }
 
 /// The case files of the suite, in a stable order.
 ///
-/// One file per JLReq section, flat: anything else in the directory is left alone, because
-/// the suite is a published directory and a README beside the cases is not a case.
+/// One file per JLReq section, flat: anything else in the directory is left alone, because the suite is a published directory and a README beside the cases is not a case.
 ///
-/// `pub(crate)` for the same reason [`CASES_DIR`] is: `xtask::attest`'s own
-/// `conformance-cases-agree-with-the-cells` checker walks the identical directory to read
-/// each case's own declared matrix coordinates, and a second directory walk here would be a
-/// second implementation of this one rather than a different one.
+/// `pub(crate)` for the same reason [`CASES_DIR`] is: `xtask::attest`'s own `conformance-cases-agree-with-the-cells` checker walks the identical directory to read each case's own declared matrix coordinates, and a second directory walk here would be a second implementation of this one rather than a different one.
 pub(crate) fn case_files(directory: &Path) -> io::Result<Vec<PathBuf>> {
-    if !directory.is_dir() {
+    if !fs::metadata(directory).is_ok_and(|metadata| metadata.is_dir()) {
         return Ok(Vec::new());
     }
     let mut found = Vec::new();
     for entry in fs::read_dir(directory)? {
         let path = entry?.path();
-        if path.is_file() && path.extension().is_some_and(|kind| kind == "json") {
+        if fs::metadata(&path).is_ok_and(|metadata| metadata.is_file())
+            && path.extension().is_some_and(|kind| kind == "json")
+        {
             found.push(path);
         }
     }
@@ -715,7 +822,7 @@ pub(crate) fn case_files(directory: &Path) -> io::Result<Vec<PathBuf>> {
 
 /// Read a file that is allowed not to exist yet.
 fn read_if_present(path: &Path) -> io::Result<Option<String>> {
-    if path.is_file() {
+    if fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
         return fs::read_to_string(path).map(Some);
     }
     Ok(None)
@@ -723,15 +830,10 @@ fn read_if_present(path: &Path) -> io::Result<Option<String>> {
 
 /// Read one column of a tab-separated inventory, or nothing when it is not generated yet.
 ///
-/// The column is found by name in the header row rather than by position, so an inventory
-/// that grows a column keeps working and one that renames the column this gate needs fails
-/// with a sentence naming it instead of silently reading the wrong field.
+/// The column is found by name in the header row rather than by position, so an inventory that grows a column keeps working and one that renames the column this gate needs fails with a sentence naming it instead of silently reading the wrong field.
 ///
-/// The rows are the lines *after* the header, found the same way the header is rather than
-/// by counting one line. Every file `xtask derive` writes opens with a comment block naming
-/// the derivation and the digest of the snapshot it read, so the header is not line 1 and
-/// skipping one line hands the column line back as a row — which reads as a rule addressed
-/// `address` and inflates every count this gate reports by exactly one.
+/// The rows are the lines *after* the header, found the same way the header is rather than by counting one line.
+/// Every file `xtask derive` writes opens with a comment block naming the derivation and the digest of the snapshot it read, so the header is not line 1 and skipping one line hands the column line back as a row — which reads as a rule addressed `address` and inflates every count this gate reports by exactly one.
 fn read_inventory(path: &Path, column: &str) -> io::Result<Option<BTreeSet<String>>> {
     let Some(source) = read_if_present(path)? else {
         return Ok(None);
@@ -741,32 +843,12 @@ fn read_inventory(path: &Path, column: &str) -> io::Result<Option<BTreeSet<Strin
 
 /// The generated policy space: every question path with the choices it permits.
 ///
-/// Two columns of one file rather than one, because a case names a (question, choice) pair
-/// and only half of it was ever held to the document. `permits` is the column
-/// `xtask/src/policy.rs` derives from the sentence each row quotes, so a choice name it does
-/// not list is a name the specification does not permit.
-fn read_questions(path: &Path) -> io::Result<Option<BTreeMap<String, BTreeSet<String>>>> {
-    let Some(source) = read_if_present(path)? else {
-        return Ok(None);
-    };
-    let questions = inventory_rows(&source, &["question", "permits"], path)?;
-    Ok(Some(
-        questions
-            .into_iter()
-            .map(|row| {
-                let permits = row
-                    .get(1)
-                    .map(|permits| {
-                        permits
-                            .split_whitespace()
-                            .map(str::to_owned)
-                            .collect::<BTreeSet<String>>()
-                    })
-                    .unwrap_or_default();
-                (row.first().cloned().unwrap_or_default(), permits)
-            })
-            .collect(),
-    ))
+/// Two columns of one file rather than one, because a case names a (question, choice) pair and only half of it was ever held to the document.
+/// `permits` is the column `xtask/src/policy.rs` derives from the sentence each row quotes, so a choice name it does not list is a name the specification does not permit.
+fn read_questions(path: &Path) -> io::Result<Option<style_product::Questions>> {
+    read_if_present(path)?
+        .map(|source| style_product::inventory(&source, path))
+        .transpose()
 }
 
 /// Several columns of a tab-separated inventory, row by row, read the way one column is.
@@ -808,8 +890,7 @@ fn inventory_rows(source: &str, columns: &[&str], path: &Path) -> io::Result<Vec
         .collect())
 }
 
-/// One column of an inventory that has already been read, as its own function so the row
-/// rule above is exercised by a fixture rather than only by the committed file.
+/// One column of an inventory that has already been read, as its own function so the row rule above is exercised by a fixture rather than only by the committed file.
 fn inventory_column(source: &str, column: &str, path: &Path) -> io::Result<BTreeSet<String>> {
     let Some(header) = source.lines().find(|line| !is_skippable(line)) else {
         return Ok(BTreeSet::new());
@@ -842,10 +923,8 @@ fn is_skippable(line: &str) -> bool {
 
 /// Read `UNITS_PER_EM` from the crate that declares it.
 ///
-/// The denominator is not repeated here. conformance.md promises the published suite is
-/// denominator independent — a future change to ADR 0007's 1/720 unit is a mechanical
-/// re-derivation of our code rather than a rewrite of the suite — and a copy in this file
-/// would be the second carrier that makes the promise false (ADR 0019).
+/// The denominator is not repeated here.
+/// conformance.md promises the published suite is denominator independent — a future change to ADR 0007's 1/720 unit is a mechanical re-derivation of our code rather than a rewrite of the suite — and a copy in this file would be the second carrier that makes the promise false (ADR 0019).
 fn units_per_em(root: &Path) -> io::Result<Option<i64>> {
     for source in shared::rust_sources(&root.join(UNIT_CRATE))? {
         let code = shared::code_only(&fs::read_to_string(&source)?);
@@ -869,7 +948,10 @@ fn declared_units_per_em(code: &str) -> Option<i64> {
             continue;
         }
         let digits: String = value.chars().filter(char::is_ascii_digit).collect();
-        return digits.parse().ok();
+        return match digits.parse() {
+            Ok(units) => Some(units),
+            Err(_) => None,
+        };
     }
     None
 }
@@ -884,14 +966,13 @@ fn sample_of(addresses: &[&str]) -> String {
         .join(", ")
 }
 
-/// The fields of a case file. `heading_en` and `heading_ja` are both optional and both
-/// known, because JLReq publishes every heading in two locales and a case file that
-/// carries one carries the other.
+/// The fields of a case file.
+/// `heading_en` and `heading_ja` are both optional and both known, because JLReq publishes every heading in two locales and a case file that carries one carries the other.
 const FILE_REQUIRED: &[&str] = &["section", "cases"];
 /// The fields a case file may also carry.
 const FILE_OPTIONAL: &[&str] = &["$schema", "heading_en", "heading_ja"];
-/// The fields of one case. `quote` and `rationale` are fields rather than comments
-/// because JSON has none and because a published disagreement must appear in a report.
+/// The fields of one case.
+/// `quote` and `rationale` are fields rather than comments because JSON has none and because a published disagreement must appear in a report.
 const CASE_REQUIRED: &[&str] = &[
     "id",
     "rules",
@@ -903,19 +984,13 @@ const CASE_REQUIRED: &[&str] = &[
 ];
 /// The fields a case may also carry.
 const CASE_OPTIONAL: &[&str] = &["covers", "forbidden", "disagreements", "cells"];
-/// The fields of one `cells` entry: a captured matrix coordinate, named the way
-/// `spec/captured/table<N>.<locale>.tsv` and `xtask::attest` key it rather than through the
-/// `address` grammar, which a multi-table legend like §D.1 cannot spell unambiguously
-/// (`cases.schema.json`'s own `matrix_cell` description states why in full).
+/// The fields of one `cells` entry: a captured matrix coordinate, named the way `spec/captured/table<N>.<locale>.tsv` and `xtask::attest` key it rather than through the `address` grammar, which a multi-table legend like §D.1 cannot spell unambiguously (`cases.schema.json`'s own `matrix_cell` description states why in full).
 const CELL_REQUIRED: &[&str] = &["table", "before", "after"];
-/// The fields of a case's `input`. `measure` and `candidates` are additionally required of
-/// a `compose` case, where a line cannot be composed without them.
+/// The fields of a case's `input`.
+/// `measure` and `candidates` are additionally required of a `compose` case, where a line cannot be composed without them.
 const INPUT_REQUIRED: &[&str] = &["kind", "text", "scales", "items"];
-/// The eight questions `input.kind` may name, `cases.schema.json`'s own enum. A value
-/// outside this list used to fall through `check_input`'s own `match` silently, requiring
-/// only the base fields every kind shares and asking `check_question`'s own wildcard arm to
-/// hold it to `compose`'s shape regardless of what it actually named — the identical hazard
-/// an unwired trait-dispatcher arm has, now closed on the reading side too.
+/// The eight request kinds `input.kind` may name, `cases.schema.json`'s own enum.
+/// A value outside this list used to fall through `check_input`'s own `match` silently, requiring only the base fields every kind shares and asking `check_question`'s own wildcard arm to hold it to `compose`'s shape regardless of what it actually named — the identical hazard an unwired trait-dispatcher arm has, now closed on the reading side too.
 const INPUT_KINDS: &[&str] = &[
     "classify", "boundary", "compose", "align", "tab", "feasible", "lower", "place",
 ];
@@ -935,11 +1010,9 @@ const INPUT_OPTIONAL: &[&str] = &[
     "tab_starts",
     "tab_stops",
 ];
-/// The fields a `search` declaration may carry: `jlreq_line::Search` in the case format's
-/// own spelling.
+/// The fields a `search` declaration may carry: `jlreq_line::Search` in the case format's own spelling.
 const SEARCH_REQUIRED: &[&str] = &["kind"];
-/// The one field a `search` may also carry, required alongside `kind: "optimal"` and
-/// ignored for `"first-fit"`.
+/// The one field a `search` may also carry, required alongside `kind: "optimal"` and ignored for `"first-fit"`.
 const SEARCH_OPTIONAL: &[&str] = &["tolerance"];
 /// `jlreq_line::Search`'s two variants, in the case format's own spelling.
 const SEARCHES: &[&str] = &["first-fit", "optimal"];
@@ -969,16 +1042,16 @@ const DISAGREEMENT_REQUIRED: &[&str] = &[
 const RUBY_REQUIRED: &[&str] = &["base", "annotation", "runs"];
 /// The fields a ruby construct may also carry.
 const RUBY_OPTIONAL: &[&str] = &["style"];
-/// The fields of one emphasis construct. §3.3.9 fixes the size and the side and repeats
-/// one mark, so there is no stream and no side.
+/// The fields of one emphasis construct.
+/// §3.3.9 fixes the size and the side and repeats one mark, so there is no stream and no side.
 const EMPHASIS_REQUIRED: &[&str] = &["base", "symbol", "advance"];
 /// The fields of one run pairing inside a ruby construct.
 const RUN_REQUIRED: &[&str] = &["base", "annotation"];
 
 /// What kind of claim a case makes, matching `Standing`.
 const STANDINGS: &[&str] = &["normative", "alternative", "unstated", "adjudicated"];
-/// The declared character frame (字幅), matching `Frame`. The worked case of
-/// conformance.md pins the spelling of two of them and the rest follow it.
+/// The declared character frame (字幅), matching `Frame`.
+/// The worked case of conformance.md pins the spelling of two of them and the rest follow it.
 const FRAMES: &[&str] = &[
     "unstated",
     "full-em",
@@ -987,43 +1060,44 @@ const FRAMES: &[&str] = &[
     "quarter-em",
     "proportional",
 ];
-/// The two writing directions of §2.3.1. A case naming neither is composed both ways by
-/// the direction-parity gate, so the field is optional rather than defaulted.
+/// The two writing directions of §2.3.1.
+/// A case naming neither is composed both ways by the direction-parity gate, so the field is optional rather than defaulted.
 const DIRECTIONS: &[&str] = &["horizontal", "vertical"];
-/// `jlreq_line::Alignment`'s four methods, in the case format's own spelling. Required of
-/// an `align` case (`check_input`'s own per-`kind` required-fields branch) and merely
-/// ignored elsewhere, the same reading `first_line_indent` already gets outside `compose`.
+/// `jlreq_line::Alignment`'s four methods, in the case format's own spelling.
+/// Required of an `align` case (`check_input`'s own per-`kind` required-fields branch) and merely ignored elsewhere, the same reading `first_line_indent` already gets outside `compose`.
 const ALIGNMENTS: &[&str] = &["centered", "line-head", "line-end", "even-spacing"];
 /// The fields of one declared tab stop.
 const TAB_STOP_REQUIRED: &[&str] = &["position", "kind"];
 /// The one field a tab stop may also carry, present only for `kind: "character"`.
 const TAB_STOP_OPTIONAL: &[&str] = &["at"];
-/// `jlreq_line::TabKind`'s four variants, in the case format's own spelling. Required of a
-/// `tab_stop` entry (`check_tab_stops`'s own per-entry check) the same way `ALIGNMENTS` is
-/// required of an `align` case's own `alignment`.
+/// `jlreq_line::TabKind`'s four variants, in the case format's own spelling.
+/// Required of a `tab_stop` entry (`check_tab_stops`'s own per-entry check) the same way `ALIGNMENTS` is required of an `align` case's own `alignment`.
 const TAB_KINDS: &[&str] = &["start", "end", "centered", "character"];
-/// Appendix B's `be` and `af`: the two owners a conditional space can have (ADR 0014).
-const REFERENTS: &[&str] = &["preceding", "trailing"];
-/// Every construct kind a caller can declare, named as `Constructs` names them. Only ruby
-/// and emphasis have a shape conformance.md fixes; the rest are known keys whose entries
-/// are checked as arrays until their milestone pins them.
+/// Appendix B's `be` and `af`: the two sides of a character a conditional space can stand on (ADR 0014), spelled the way `jlreq_core::TrimSide` and `protocol.schema.json` spell them.
+/// Held to that spelling by `xtask::vocabulary` like every other published vocabulary.
+const TRIM_SIDES: &[&str] = &["before", "after"];
+/// Every construct kind a caller can declare.
+///
+/// One vocabulary, spelled the way `jlreq_core::Construct::kind` and `protocol.schema.json` spell it, and held to that by `xtask::vocabulary`.
+/// This list had drifted into a second scheme of its own — `tate_chu_yoko` for `tate-chu-yoko`,
+/// `reference_marks` for `reference-mark`, `formulae` for `formula`, `ornaments` for a kind no other layer has — which nothing could see because the retired corpus this half of the gate reads has no files left to check the names against.
 const CONSTRUCT_KINDS: &[&str] = &[
     "ruby",
-    "emphasis",
-    "tate_chu_yoko",
+    "emphasis-dots",
+    "tate-chu-yoko",
     "warichu",
     "furiwake",
     "jidori",
-    "reference_marks",
-    "ornaments",
-    "formulae",
+    "reference-mark",
+    "script",
+    "formula",
 ];
 
 /// Every field this gate requires, by the object it belongs to.
 ///
-/// The committed schema must require each of them. The two are one contract stated twice —
-/// once for this workspace and once for everyone else — and this is what stops them
-/// drifting apart.
+/// The committed schema must require each of them.
+/// The two are one contract stated twice —
+/// once for this workspace and once for everyone else — and this is what stops them drifting apart.
 const REQUIRED_BY_SHAPE: &[(&str, &[&str])] = &[
     ("case file", FILE_REQUIRED),
     ("case", CASE_REQUIRED),
@@ -1042,7 +1116,7 @@ const REQUIRED_BY_SHAPE: &[(&str, &[&str])] = &[
 ];
 
 /// Check one case file and return the cases it holds.
-fn examine_file(name: &str, source: &str, reference: Reference) -> (Vec<String>, Vec<Case>) {
+fn examine_file(name: &str, source: &str, reference: Reference<'_>) -> (Vec<String>, Vec<Case>) {
     let mut found = Vec::new();
     let mut cases = Vec::new();
     if source.contains('\r') {
@@ -1113,7 +1187,7 @@ fn check_file_section(file: &Json, name: &str) -> Vec<String> {
     let stem = name
         .rsplit('/')
         .next()
-        .and_then(|file| file.strip_suffix(".json"));
+        .and_then(|file_name| file_name.strip_suffix(".json"));
     if stem.is_some_and(|stem| stem != section) {
         found.push(format!(
             "is named for a different section than the `{section}` it declares; \
@@ -1134,7 +1208,7 @@ fn check_schema_pointer(file: &Json) -> Vec<String> {
 }
 
 /// Check one case against the format conformance.md fixes.
-fn check_case(case: &Json, section: &str, reference: Reference) -> Vec<String> {
+fn check_case(case: &Json, section: &str, reference: Reference<'_>) -> Vec<String> {
     let Some(members) = case.as_object() else {
         return vec![format!("is {kind}, not an object", kind = case.kind())];
     };
@@ -1149,23 +1223,15 @@ fn check_case(case: &Json, section: &str, reference: Reference) -> Vec<String> {
     found.extend(check_forbidden(case.get("forbidden")));
     found.extend(check_disagreements(case.get("disagreements")));
     found.extend(check_question(case));
-    walk_amounts(case, "", false, reference, &mut found);
+    found.extend(walk_amounts(case, "", false, reference));
     found
 }
 
 /// The `cells` field: every declared coordinate a case exercises against the transcription.
 ///
-/// Optional and list-valued: `docs/design/conformance.md`'s own worked example for
-/// `covers` already established a family as several cells credited by one entry, and a
-/// boundary case can equally exercise several tables at one coordinate — Appendix D's own
-/// worked legend example drains a term across Tables 3, 4 and 5 at once. Not the `address`
-/// grammar's `@` suffix: a multi-table legend such as §D.1 cannot spell one cell
-/// unambiguously through it (`cases.schema.json`'s own `matrix_cell` description states
-/// this in full, and `xtask::attest`'s own `conformance-cases-agree-with-the-cells`
-/// registration comment states why the natural per-table prefix is not even inventoried).
-/// This gate checks the field's own shape only; the semantic cross-check against
-/// `spec/captured/` is `xtask attest`'s job, read independently over the committed files
-/// rather than over whatever this run happened to validate.
+/// Optional and list-valued: `docs/design/conformance.md`'s own worked example for `covers` already established a family as several cells credited by one entry, and a boundary case can equally exercise several tables at one coordinate — Appendix D's own worked legend example drains a term across Tables 3, 4 and 5 at once.
+/// Not the `address` grammar's `@` suffix: a multi-table legend such as §D.1 cannot spell one cell unambiguously through it (`cases.schema.json`'s own `matrix_cell` description states this in full, and `xtask::attest`'s own `conformance-cases-agree-with-the-cells` registration comment states why the natural per-table prefix is not even inventoried).
+/// This gate checks the field's own shape only; the semantic cross-check against `spec/captured/` is `xtask attest`'s job, read independently over the committed files rather than over whatever this run happened to validate.
 fn check_cells(case: &Json) -> Vec<String> {
     let Some(value) = case.get("cells") else {
         return Vec::new();
@@ -1187,36 +1253,23 @@ fn check_cells(case: &Json) -> Vec<String> {
     found
 }
 
-/// One `cells` entry: a table number and the two axis labels, checked against the parsers
-/// the transcription and the case format already share so a class out of range or an axis
-/// on the wrong side is refused identically everywhere.
+/// One `cells` entry: a table number and the two axis labels, checked against the parsers the transcription and the case format already share so a class out of range or an axis on the wrong side is refused identically everywhere.
 fn check_cell(entry: &Json) -> Vec<String> {
     let Some(members) = entry.as_object() else {
         return vec![format!("is {kind}, not an object", kind = entry.kind())];
     };
     let mut found = check_keys(members, CELL_REQUIRED, &[]);
     let table = check_cell_table(entry, &mut found);
-    let before = check_cell_axis(
-        entry,
-        "before",
-        "line-head",
-        |label| shared::before(label).is_some(),
-        &mut found,
-    );
-    let after = check_cell_axis(
-        entry,
-        "after",
-        "line-end",
-        |label| shared::after(label).is_some(),
-        &mut found,
-    );
-    if let (Some(table), Some(before), Some(after)) = (table, before, after) {
-        if !matches!(table, 1 | 3 | 4 | 5) && (before == "line-head" || after == "line-end") {
-            found.push(format!(
-                "table {table} has no `line-head` row or `line-end` column; only Tables 1, 3, \
+    let before = check_cell_axis(entry, CellAxis::Before, &mut found);
+    let after = check_cell_axis(entry, CellAxis::After, &mut found);
+    if let (Some(table), Some(before), Some(after)) = (table, before, after)
+        && !matches!(table, 1 | 3 | 4 | 5)
+        && (before == "line-head" || after == "line-end")
+    {
+        found.push(format!(
+            "table {table} has no `line-head` row or `line-end` column; only Tables 1, 3, \
                  4 and 5 do (§C.1, §E.1)"
-            ));
-        }
+        ));
     }
     found
 }
@@ -1238,20 +1291,41 @@ fn check_cell_table(entry: &Json, found: &mut Vec<String>) -> Option<i64> {
 }
 
 /// One axis field of a `cells` entry, `before` or `after`.
+#[derive(Clone, Copy)]
+enum CellAxis {
+    Before,
+    After,
+}
+
+impl CellAxis {
+    const fn labels(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Before => ("before", "line-head"),
+            Self::After => ("after", "line-end"),
+        }
+    }
+
+    fn valid(self, label: &str) -> bool {
+        match self {
+            Self::Before => shared::before(label).is_some(),
+            Self::After => shared::after(label).is_some(),
+        }
+    }
+}
+
 fn check_cell_axis<'a>(
     entry: &'a Json,
-    field: &str,
-    edge: &str,
-    valid: fn(&str) -> bool,
+    axis: CellAxis,
     found: &mut Vec<String>,
 ) -> Option<&'a str> {
+    let (field, edge) = axis.labels();
     match entry.get(field).map(Json::as_text) {
         None => None,
         Some(None) => {
             found.push(format!("`{field}` is not a string"));
             None
         },
-        Some(Some(label)) if !valid(label) => {
+        Some(Some(label)) if !axis.valid(label) => {
             found.push(format!(
                 "`{field}` is `{label}`, which is not `cl-01` through `cl-30` or `{edge}`"
             ));
@@ -1261,29 +1335,15 @@ fn check_cell_axis<'a>(
     }
 }
 
-/// Every expectation of one case is about the question the case asked, and about the same
-/// occurrence of it.
+/// Every expectation of one case is about the question the case asked, and about the same occurrence of it.
 ///
-/// Two holes in the published format, and each of them made a case that cannot fail. A
-/// `permitted` entry stating no `class` over a `classify` case was compared against nothing
-/// and scored as agreement, so an expectation that omits the very field its case is about
-/// passed both this gate and the runner. And the ordinal a case asks about is taken from its
-/// first stated expectation, after which every entry is measured against that one answer, so
-/// an entry naming another ordinal is about an occurrence nobody asked about: as a
-/// `forbidden` entry it silently excluded a correct answer, and as a `permitted` one it
-/// could never be satisfied.
+/// Two holes in the published format, and each of them made a case that cannot fail.
+/// A `permitted` entry stating no `class` over a `classify` case was compared against nothing and scored as agreement, so an expectation that omits the very field its case is about passed both this gate and the runner.
+/// And the ordinal a case asks about is taken from its first stated expectation, after which every entry is measured against that one answer, so an entry naming another ordinal is about an occurrence nobody asked about: as a `forbidden` entry it silently excluded a correct answer, and as a `permitted` one it could never be satisfied.
 ///
-/// A `forbidden` entry may still state a different *kind* — it states only the fields it
-/// forbids, and a line geometry says nothing about a classification — which is why the field
-/// requirement is `permitted`'s alone and the ordinal requirement is both's.
+/// A `forbidden` entry may still state a different *kind* — it states only the fields it forbids, and a line geometry says nothing about a classification — which is why the field requirement is `permitted`'s alone and the ordinal requirement is both's.
 ///
-/// A boundary case's `edge` is the same fact one level finer, checked the identical way: the
-/// runner reads `before` and `edge` together from a case's first stated `boundary`
-/// expectation and measures the one answer they name against every entry
-/// (`jlreq_conform::run::ask`), so an entry naming a different `edge` at the same `before` is
-/// not a finer reading of that answer, it is a question about a different boundary — an
-/// interior adjacency and a line edge next to the same item are not the same one — and
-/// deserves the same refusal a mismatched ordinal already gets.
+/// A boundary case's `edge` is the same fact one level finer, checked the identical way: the runner reads `before` and `edge` together from a case's first stated `boundary` expectation and measures the one answer they name against every entry (`jlreq_conform::run::ask`), so an entry naming a different `edge` at the same `before` is not a finer reading of that answer, it is a question about a different boundary — an interior adjacency and a line edge next to the same item are not the same one — and deserves the same refusal a mismatched ordinal already gets.
 fn check_question(case: &Json) -> Vec<String> {
     let Some(kind) = case
         .get("input")
@@ -1292,29 +1352,15 @@ fn check_question(case: &Json) -> Vec<String> {
     else {
         return Vec::new();
     };
-    // `align` is named explicitly alongside the wildcard rather than left to fall into it
-    // silently: `jlreq_line::align` answers with the identical `CaseOutput`/`CaseLine` shape
-    // `jlreq_line::compose` does — one `Line` instead of several — so `lines` and
-    // `violations` are what an `align` case's own expectation is about too
-    // (`crates/jlreq-conform/src/run.rs`'s own `ask` reuses `Answer::Composed` for exactly
-    // this reason). Folding it into one arm with `_` — rather than a second arm with an
-    // identical body — is what a `compose`-shaped `align` case is, not a distinction this
-    // gate collapses by accident.
+
     let (field, ordinal, alternatives) = match kind {
         "classify" => ("class", "item", &["class"][..]),
         "boundary" => ("boundary", "before", &["boundary"][..]),
         "feasible" => ("feasible", "candidate", &["feasible"][..]),
         "lower" => ("lower", "construct", &["lower"][..]),
-        // "place" is named explicitly too, but with an empty `ordinal`, `align`'s, `tab`'s
-        // and `compose`'s own convention rather than `feasible`'s and `lower`'s: `place`
-        // answers the case's whole declared `Constructs`, not one occurrence of it, so it
-        // has no per-case ordinal for the loop below to hold consistent
-        // (`crates/jlreq-conform/src/run.rs`'s own `Compose::place` doc states why). Folding
-        // it into the wildcard below would hold a `place` case to `lines`/`violations`
-        // instead of `place`, silently accepting an expectation that never mentions the
-        // field the case is actually about.
+
         "place" => ("place", "", &["place"][..]),
-        // "align" falls in here rather than into a row of its own: see the comment above.
+
         _ => ("lines", "", &["lines", "violations"][..]),
     };
     let mut found = Vec::new();
@@ -1350,11 +1396,11 @@ fn check_question(case: &Json) -> Vec<String> {
             let Some(about) = expect.get(field) else {
                 continue;
             };
-            if let Some(stated) = about.get(ordinal).and_then(Json::as_integer) {
+            if let Some(stated_number) = about.get(ordinal).and_then(Json::as_integer) {
                 match asked {
-                    None => asked = Some(stated),
-                    Some(first) if first != stated => found.push(format!(
-                        "`{at}.expect.{field}.{ordinal}` is {stated} and an earlier \
+                    None => asked = Some(stated_number),
+                    Some(first) if first != stated_number => found.push(format!(
+                        "`{at}.expect.{field}.{ordinal}` is {stated_number} and an earlier \
                          expectation of this case names {first}; a case is one input and one \
                          question, and the runner measures one answer against every entry"
                     )),
@@ -1408,8 +1454,7 @@ fn check_id(case: &Json, section: &str) -> Vec<String> {
 
 /// Every entry of an address-valued field parses in ADR 0013's grammar.
 ///
-/// `rules` names rules and `covers` names families, which are the same grammar with a `*`
-/// permitted in a table coordinate, so one function reads both.
+/// `rules` names rules and `covers` names families, which are the same grammar with a `*` permitted in a table coordinate, so one function reads both.
 fn check_addresses(case: &Json, field: &str, required: bool) -> Vec<String> {
     let Some(value) = case.get(field) else {
         return Vec::new();
@@ -1438,9 +1483,7 @@ fn check_addresses(case: &Json, field: &str, required: bool) -> Vec<String> {
 
 /// The standing is one of the four kinds of claim, and it decides two further things.
 ///
-/// A case recording that JLReq does not decide records *both* readings, because nothing in
-/// this format lets a silence be laundered into a requirement; and only such a case may
-/// leave `quote` empty, because there is no sentence to quote.
+/// A case recording that JLReq does not decide records *both* readings, because nothing in this format lets a silence be laundered into a requirement; and only such a case may leave `quote` empty, because there is no sentence to quote.
 fn check_standing(case: &Json) -> Vec<String> {
     let standing = case.get("standing").and_then(Json::as_text).unwrap_or("");
     let mut found = Vec::new();
@@ -1508,9 +1551,8 @@ fn prefix_all(at: &str, messages: Vec<String>) -> Vec<String> {
 
 /// Check the `input` object: the streams, the break candidates, and the constructs.
 ///
-/// These are the properties ADR 0018 makes properties of a well-formed input rather than
-/// of an implementation. A case whose input `Text::new` would refuse is malformed rather
-/// than failing, because it tests nothing.
+/// These are the properties ADR 0018 makes properties of a well-formed input rather than of an implementation.
+/// A case whose input `Text::new` would refuse is malformed rather than failing, because it tests nothing.
 fn check_input(input: Option<&Json>) -> Vec<String> {
     let Some(input) = input else {
         return Vec::new();
@@ -1525,36 +1567,25 @@ fn check_input(input: Option<&Json>) -> Vec<String> {
     let kind = input.get("kind").and_then(Json::as_text);
     match kind {
         Some("compose") => required.extend(["measure", "candidates"]),
-        // `align` needs a target and a method, never `candidates`: `jlreq_line::align`
-        // never breaks, so a case asking this question supplies none.
+
         Some("align") => required.extend(["measure", "alignment"]),
-        // `tab` needs neither a target nor break candidates: `jlreq_line::tab_line` places
-        // every run against its own declared `tab_stops`, not a caller-stated length, and
-        // it never breaks either. It needs the two fields §3.6.1 itself names instead.
+
         Some("tab") => required.extend(["tab_starts", "tab_stops"]),
-        // `feasible` needs the candidates kinsoku is asked to adjudicate, but no `measure`:
-        // `jlreq_line::Feasible::compute` refuses or permits a candidate, it never composes
-        // a line, so this question has no line length to read.
+
         Some("feasible") => required.extend(["candidates"]),
-        // `lower` needs the constructs it asks `jlreq_inline::lower` about, and reads
-        // neither `measure` nor `candidates`: it never composes a line and never breaks
-        // one, so neither field is this question's own. `place` needs the identical
-        // `constructs` `lower` is answered over — the case's own subject in full, not a
-        // further field alongside it — and reads neither `measure` nor `candidates`
-        // either, for the identical reason: `jlreq_inline::place` never composes a line
-        // and never breaks one either.
+
         Some("lower" | "place") => required.extend(["constructs"]),
         _ => {},
     }
     let mut found = check_keys(members, &required, INPUT_OPTIONAL);
-    if let Some(kind) = kind {
-        if !INPUT_KINDS.contains(&kind) {
-            found.push(format!(
-                "`input.kind` is {kind:?}, which is not one of {INPUT_KINDS:?}; an \
+    if let Some(kind) = kind
+        && !INPUT_KINDS.contains(&kind)
+    {
+        found.push(format!(
+            "`input.kind` is {kind:?}, which is not one of {INPUT_KINDS:?}; an \
                  unrecognized kind used to fall through to `compose`'s own requirements \
                  silently, asking every case naming one the wrong question"
-            ));
-        }
+        ));
     }
     found.extend(check_direction(input));
     found.extend(check_search(input));
@@ -1567,8 +1598,11 @@ fn check_input(input: Option<&Json>) -> Vec<String> {
     found.extend(check_candidates(input));
     for (index, annotation) in annotations_of(input).iter().enumerate() {
         let at = format!("input.annotations[{index}]");
-        if let Some(members) = annotation.as_object() {
-            found.extend(prefix_all(&at, check_keys(members, STREAM_REQUIRED, &[])));
+        if let Some(annotation_members) = annotation.as_object() {
+            found.extend(prefix_all(
+                &at,
+                check_keys(annotation_members, STREAM_REQUIRED, &[]),
+            ));
         }
         found.extend(check_stream(annotation, &at));
     }
@@ -1589,15 +1623,8 @@ fn check_direction(input: &Json) -> Vec<String> {
     }
 }
 
-/// The `search` a `compose` case states, when it states one: `jlreq_line::Search`'s own
-/// shape, checked whether or not the case that states it is the `compose` case that reads
-/// it — the same reading `check_alignment` and `check_tab_starts` already give a field their
-/// own kind does not require. `kind` is one of `SEARCHES`, and `tolerance` is required
-/// alongside `kind: "optimal"` and bounded at `Badness::WORST`'s own cap whenever it is
-/// stated at all, `first-fit` included: a `tolerance` a caller cannot even construct
-/// (`Badness::new` clamps rather than refuses, but this format's own contract states the
-/// range it is a fraction of, not the clamped one) tests nothing about `Search::Optimal`
-/// either way.
+/// The `search` a `compose` case states, when it states one: `jlreq_line::Search`'s own shape, checked whether or not the case that states it is the `compose` case that reads it — the same reading `check_alignment` and `check_tab_starts` already give a field their own kind does not require.
+/// `kind` is one of `SEARCHES`, and `tolerance` is required alongside `kind: "optimal"` and bounded at `Badness::WORST`'s own cap whenever it is stated at all, `first-fit` included: a `tolerance` a caller cannot even construct (`Badness::new` clamps rather than refuses, but this format's own contract states the range it is a fraction of, not the clamped one) tests nothing about `Search::Optimal` either way.
 fn check_search(input: &Json) -> Vec<String> {
     let Some(search) = input.get("search") else {
         return Vec::new();
@@ -1643,10 +1670,7 @@ fn check_search(input: &Json) -> Vec<String> {
 
 /// The alignment, when the case states one, is one of `jlreq_line::Alignment`'s four.
 ///
-/// Checked regardless of `kind`, the same way `check_direction` is: `alignment` is required
-/// of an `align` case by `check_input`'s own per-`kind` branch, and this is the separate
-/// question of whether a *stated* value is one of the four the type has, asked whether or
-/// not the case that states it is the one that needs it.
+/// Checked regardless of `kind`, the same way `check_direction` is: `alignment` is required of an `align` case by `check_input`'s own per-`kind` branch, and this is the separate question of whether a *stated* value is one of the four the type has, asked whether or not the case that states it is the one that needs it.
 fn check_alignment(input: &Json) -> Vec<String> {
     match input.get("alignment").map(Json::as_text) {
         None => Vec::new(),
@@ -1658,17 +1682,8 @@ fn check_alignment(input: &Json) -> Vec<String> {
     }
 }
 
-/// The `tab_starts` a case declares: each entry the schema's own `minimum: 0` (unenforced by
-/// any JSON-schema validator — this hand-written check is what actually holds it, the same
-/// way every other shape this file states is held) and, since it is read as
-/// `jlreq_line::tab_line`'s own item ordinal into the base stream, no larger than the
-/// stream's own item count — the same bound `tab_line` itself refuses past
-/// (`ComposeError::OutOfRange`, which fires only when the ordinal exceeds the count, so an
-/// ordinal equal to the count is accepted and this check does not reject it either). Checked
-/// regardless of `kind`, the same way `check_tab_stops` is: `tab_starts` is required of a
-/// `tab` case by `check_input`'s own per-`kind` branch, and this is the separate question of
-/// whether a *stated* entry is well formed, asked whether or not the case that states it is
-/// the one that needs it.
+/// The `tab_starts` a case declares: each entry the schema's own `minimum: 0` (unenforced by any JSON-schema validator — this hand-written check is what actually holds it, the same way every other shape this file states is held) and, since it is read as `jlreq_line::tab_line`'s own item ordinal into the base stream, no larger than the stream's own item count — the same bound `tab_line` itself refuses past (`ComposeError::OutOfRange`, which fires only when the ordinal exceeds the count, so an ordinal equal to the count is accepted and this check does not reject it either).
+/// Checked regardless of `kind`, the same way `check_tab_stops` is: `tab_starts` is required of a `tab` case by `check_input`'s own per-`kind` branch, and this is the separate question of whether a *stated* entry is well formed, asked whether or not the case that states it is the one that needs it.
 fn check_tab_starts(input: &Json) -> Vec<String> {
     let Some(starts) = input.get("tab_starts") else {
         return Vec::new();
@@ -1680,7 +1695,10 @@ fn check_tab_starts(input: &Json) -> Vec<String> {
         .get("items")
         .and_then(Json::as_array)
         .unwrap_or_default();
-    let item_count = i64::try_from(items.len()).unwrap_or(i64::MAX);
+    let item_count = match i64::try_from(items.len()) {
+        Ok(count) => count,
+        Err(_) => i64::MAX,
+    };
     let mut found = Vec::new();
     for (index, start) in starts.iter().enumerate() {
         let at = format!("input.tab_starts[{index}]");
@@ -1695,13 +1713,8 @@ fn check_tab_starts(input: &Json) -> Vec<String> {
     found
 }
 
-/// The `tab_stops` a case declares, each checked the way `check_candidates` already checks
-/// one candidate: its own shape (`TAB_STOP_REQUIRED`/`TAB_STOP_OPTIONAL`), and its own
-/// `kind` against `TAB_KINDS` the same way `check_alignment` checks `alignment` against
-/// `ALIGNMENTS`. Checked regardless of `kind`, the same way `check_alignment` is: `tab_stops`
-/// is required of a `tab` case by `check_input`'s own per-`kind` branch, and this is the
-/// separate question of whether a *stated* entry is well formed, asked whether or not the
-/// case that states it is the one that needs it.
+/// The `tab_stops` a case declares, each checked the way `check_candidates` already checks one candidate: its own shape (`TAB_STOP_REQUIRED`/`TAB_STOP_OPTIONAL`), and its own `kind` against `TAB_KINDS` the same way `check_alignment` checks `alignment` against `ALIGNMENTS`.
+/// Checked regardless of `kind`, the same way `check_alignment` is: `tab_stops` is required of a `tab` case by `check_input`'s own per-`kind` branch, and this is the separate question of whether a *stated* entry is well formed, asked whether or not the case that states it is the one that needs it.
 fn check_tab_stops(input: &Json) -> Vec<String> {
     let Some(stops) = input.get("tab_stops") else {
         return Vec::new();
@@ -1759,13 +1772,8 @@ fn check_positive(input: &Json, field: &str) -> Vec<String> {
 
 /// `input.widow_threshold`, when the case states one, is an integer `Paragraph::
 /// with_widow_threshold` can hold as a `u16` — non-negative and no larger than `u16::MAX`.
-/// `check_positive` does not fit this field: `0` is `widow_threshold`'s own documented
-/// no-op reading (`cases.schema.json`'s own description), not a value to refuse the way an
-/// unusable `measure` is, so this is its own function rather than a second caller of that
-/// one. Mirrors `check_search`'s own bound on `tolerance`: a threshold this reader cannot
-/// even construct tests nothing about §3.5.4 either way, and `kumihan.rs`'s own
-/// `u16::try_from(threshold).ok()?` would decline the case silently rather than fail this
-/// gate, which is precisely the failure mode a shape check exists to close.
+/// `check_positive` does not fit this field: `0` is `widow_threshold`'s own documented no-op reading (`cases.schema.json`'s own description), not a value to refuse the way an unusable `measure` is, so this is its own function rather than a second caller of that one.
+/// Mirrors `check_search`'s own bound on `tolerance`: a threshold this reader cannot even construct tests nothing about §3.5.4 either way, and `kumihan.rs`'s own `u16::try_from(threshold).ok()?` would decline the case silently rather than fail this gate, which is precisely the failure mode a shape check exists to close.
 fn check_widow_threshold(input: &Json) -> Vec<String> {
     match input.get("widow_threshold").map(Json::as_integer) {
         None => Vec::new(),
@@ -1822,22 +1830,24 @@ fn check_stream(stream: &Json, at: &str) -> Vec<String> {
             item.get("start"),
             text,
             &mut previous,
-            &format!("{at}.items[{index}].start"),
-            false,
+            OffsetSite {
+                at: &format!("{at}.items[{index}].start"),
+                edge_allowed: false,
+            },
         ));
     }
-    if let Some(first) = items.first().and_then(|item| item.get("start")) {
-        if first.as_integer() != Some(0) {
-            found.push(format!(
-                "`{at}.items[0].start` is not 0; the items tile the stream from its start"
-            ));
-        }
+    if let Some(first) = items.first().and_then(|item| item.get("start"))
+        && first.as_integer() != Some(0)
+    {
+        found.push(format!(
+            "`{at}.items[0].start` is not 0; the items tile the stream from its start"
+        ));
     }
     found
 }
 
-/// One declared character size. §3.3.3 scales the two axes differently, so both are
-/// stated and neither is derived from the other (ADR 0007).
+/// One declared character size.
+/// §3.3.3 scales the two axes differently, so both are stated and neither is derived from the other (ADR 0007).
 fn check_scale(scale: &Json, at: &str) -> Vec<String> {
     let Some(members) = scale.as_object() else {
         return vec![format!(
@@ -1875,7 +1885,10 @@ fn check_item(item: &Json, at: &str, scales: usize) -> Vec<String> {
     let scale = item.get("scale").map(Json::as_integer);
     if let Some(scale) = scale {
         let stated = scale.filter(|ordinal| *ordinal >= 0);
-        let known = stated.and_then(|ordinal| usize::try_from(ordinal).ok());
+        let known = stated.and_then(|ordinal| match usize::try_from(ordinal) {
+            Ok(known) => Some(known),
+            Err(_) => None,
+        });
         if known.is_none_or(|ordinal| ordinal >= scales) {
             found.push(format!(
                 "`{at}.scale` does not name one of the {scales} declared size(s)"
@@ -1896,9 +1909,7 @@ fn check_item(item: &Json, at: &str, scales: usize) -> Vec<String> {
 
 /// The caller's break candidates, which are byte offsets into the running text.
 ///
-/// A candidate at offset zero or at the end of the text names the paragraph's own edges
-/// and is accepted, because every UAX #14 implementation an adopter already runs emits the
-/// second (ADR 0018).
+/// A candidate at offset zero or at the end of the text names the paragraph's own edges and is accepted, because every UAX #14 implementation an adopter already runs emits the second (ADR 0018).
 fn check_candidates(input: &Json) -> Vec<String> {
     let text = input.get("text").and_then(Json::as_text).unwrap_or("");
     let Some(candidates) = input.get("candidates") else {
@@ -1918,21 +1929,29 @@ fn check_candidates(input: &Json) -> Vec<String> {
             candidate.get("at"),
             text,
             &mut previous,
-            &format!("{at}.at"),
-            true,
+            OffsetSite {
+                at: &format!("{at}.at"),
+                edge_allowed: true,
+            },
         ));
     }
     found
 }
 
 /// One byte offset into a stream: on a character boundary, in range, and past the last.
+#[derive(Clone, Copy)]
+struct OffsetSite<'a> {
+    at: &'a str,
+    edge_allowed: bool,
+}
+
 fn check_offset(
     offset: Option<&Json>,
     text: &str,
     previous: &mut Option<i64>,
-    at: &str,
-    edge_allowed: bool,
+    site: OffsetSite<'_>,
 ) -> Vec<String> {
+    let OffsetSite { at, edge_allowed } = site;
     let Some(offset) = offset else {
         return Vec::new();
     };
@@ -1944,10 +1963,12 @@ fn check_offset(
         found.push(format!("`{at}` does not advance past the offset before it"));
     }
     *previous = Some(value);
-    let placed = usize::try_from(value)
-        .ok()
-        .filter(|byte| text.is_char_boundary(*byte))
-        .filter(|byte| edge_allowed || *byte < text.len());
+    let placed = match usize::try_from(value) {
+        Ok(byte) => Some(byte),
+        Err(_) => None,
+    }
+    .filter(|byte| text.is_char_boundary(*byte))
+    .filter(|byte| edge_allowed || *byte < text.len());
     if placed.is_none() {
         found.push(format!(
             "`{at}` is {value}, which is not a character boundary inside the {length}-byte text",
@@ -2005,7 +2026,10 @@ fn check_ruby(ruby: &Json, input: &Json, at: &str) -> Vec<String> {
     let stream = ruby
         .get("annotation")
         .and_then(Json::as_integer)
-        .and_then(|ordinal| usize::try_from(ordinal).ok())
+        .and_then(|ordinal| match usize::try_from(ordinal) {
+            Ok(stream) => Some(stream),
+            Err(_) => None,
+        })
         .filter(|ordinal| *ordinal < annotations.len());
     if ruby.get("annotation").is_some() && stream.is_none() {
         found.push(format!(
@@ -2025,8 +2049,8 @@ fn check_ruby(ruby: &Json, input: &Json, at: &str) -> Vec<String> {
         .enumerate()
     {
         let at = format!("{at}.runs[{index}]");
-        if let Some(members) = run.as_object() {
-            found.extend(prefix_all(&at, check_keys(members, RUN_REQUIRED, &[])));
+        if let Some(run_members) = run.as_object() {
+            found.extend(prefix_all(&at, check_keys(run_members, RUN_REQUIRED, &[])));
         }
         found.extend(check_range(
             run.get("base"),
@@ -2042,7 +2066,8 @@ fn check_ruby(ruby: &Json, input: &Json, at: &str) -> Vec<String> {
     found
 }
 
-/// One emphasis construct. §3.3.9 fixes the size and the side, so it carries no stream.
+/// One emphasis construct.
+/// §3.3.9 fixes the size and the side, so it carries no stream.
 fn check_emphasis(emphasis: &Json, input: &Json, at: &str) -> Vec<String> {
     let Some(members) = emphasis.as_object() else {
         return vec![format!(
@@ -2075,9 +2100,7 @@ fn items_of(stream: &Json) -> usize {
 
 /// A half-open ordinal range into one stream.
 ///
-/// This is the check ADR 0016 asks the runner to hold: an ordinal indexes the stream the
-/// surrounding object names, so a swapped base and annotation is a gate failure here
-/// exactly as it is a compile error inside jlreq.
+/// This is the check ADR 0016 asks the runner to hold: an ordinal indexes the stream the surrounding object names, so a swapped base and annotation is a gate failure here exactly as it is a compile error inside jlreq.
 fn check_range(range: Option<&Json>, length: usize, at: &str) -> Vec<String> {
     let Some(range) = range else {
         return Vec::new();
@@ -2091,7 +2114,10 @@ fn check_range(range: Option<&Json>, length: usize, at: &str) -> Vec<String> {
     ) else {
         return vec![format!("`{at}` is not a `[start, end]` range")];
     };
-    let last = i64::try_from(length).unwrap_or(i64::MAX);
+    let last = match i64::try_from(length) {
+        Ok(last) => last,
+        Err(_) => i64::MAX,
+    };
     if bounds.len() != 2 || start < 0 || end < start || end > last {
         return vec![format!(
             "`{at}` is [{start}, {end}), which is not a range of the {length} item(s) \
@@ -2103,12 +2129,8 @@ fn check_range(range: Option<&Json>, length: usize, at: &str) -> Vec<String> {
 
 /// Check `permitted`: every reading JLReq allows, each tied to the policy that selects it.
 ///
-/// The selection rule is made unique by a static check on the case rather than by a
-/// run-time tie-break, which is what makes an "any of these" expectation impossible to
-/// write: an entry carries the overlay that selects it, no two entries carry the same
-/// overlay, and the entries' key sets are ordered by inclusion so the most specific
-/// applying entry always exists and is always unique.
-fn check_permitted(permitted: Option<&Json>, reference: Reference) -> Vec<String> {
+/// The selection rule is made unique by a static check on the case rather than by a run-time tie-break, which is what makes an "any of these" expectation impossible to write: an entry carries the overlay that selects it, no two entries carry the same overlay, and the entries' key sets are ordered by inclusion so the most specific applying entry always exists and is always unique.
+fn check_permitted(permitted: Option<&Json>, reference: Reference<'_>) -> Vec<String> {
     let Some(permitted) = permitted else {
         return Vec::new();
     };
@@ -2160,7 +2182,7 @@ fn check_permitted(permitted: Option<&Json>, reference: Reference) -> Vec<String
 /// One `policy` overlay: a partial map from question path to choice name.
 fn check_overlay(
     policy: &Json,
-    reference: Reference,
+    reference: Reference<'_>,
     at: &str,
 ) -> (Vec<String>, BTreeMap<String, String>) {
     let mut found = Vec::new();
@@ -2183,16 +2205,16 @@ fn check_overlay(
         }
         match choice.as_text() {
             Some(name) if !name.is_empty() => {
-                if let Some(Some(permitted)) = permits {
-                    if !permitted.contains(name) {
-                        found.push(format!(
-                            "`{at}.policy.{question}` is `{name}`, which is not one of the \
+                if let Some(Some(permitted)) = permits
+                    && !permitted.contains(name)
+                {
+                    found.push(format!(
+                        "`{at}.policy.{question}` is `{name}`, which is not one of the \
                              answer(s) spec/derived/questions.tsv records `{question}` as \
                              permitting: {permitted:?}. A choice the policy space does not \
                              have applies to nothing, so the entry would be unreachable \
                              rather than wrong"
-                        ));
-                    }
+                    ));
                 }
                 overlay.insert(question.clone(), name.to_owned());
             },
@@ -2218,8 +2240,9 @@ fn is_path(text: &str) -> bool {
 /// The selection rule has exactly one answer for every policy an implementation declares.
 fn check_selection(overlays: &[(String, BTreeMap<String, String>)]) -> Vec<String> {
     let mut found = Vec::new();
-    for (index, (at, left)) in overlays.iter().enumerate() {
-        for (other, right) in overlays.iter().skip(index.saturating_add(1)) {
+    let mut pairs = overlays.iter();
+    while let Some((at, left)) = pairs.next() {
+        for (other, right) in pairs.clone() {
             let mine: BTreeSet<&String> = left.keys().collect();
             let theirs: BTreeSet<&String> = right.keys().collect();
             if !mine.is_subset(&theirs) && !theirs.is_subset(&mine) {
@@ -2280,9 +2303,7 @@ fn check_forbidden(forbidden: Option<&Json>) -> Vec<String> {
 
 /// Check `disagreements`: what another implementation does, and what we read instead.
 ///
-/// The field is data rather than prose so a disagreement appears in a report, and every
-/// part of it is needed there: the report names the implementation and its version, states
-/// both readings, and cites the evidence.
+/// The field is data rather than prose so a disagreement appears in a report, and every part of it is needed there: the report names the implementation and its version, states both readings, and cites the evidence.
 fn check_disagreements(disagreements: Option<&Json>) -> Vec<String> {
     let Some(disagreements) = disagreements else {
         return Vec::new();
@@ -2316,19 +2337,16 @@ fn check_disagreements(disagreements: Option<&Json>) -> Vec<String> {
     found
 }
 
-/// Walk every value of a case, checking the two things the format states about numbers
-/// wherever they appear, and every `trims` array on the way.
+/// Walk every value of a case, checking the two things the format states about numbers wherever they appear, and every `trims` array on the way.
 ///
-/// Shape-independent on purpose: a boundary expectation and a line expectation state their
-/// amounts the same way, so this holds for the kinds of case whose expectation shape a
-/// later milestone pins as much as for the composition case worked out today.
+/// Shape-independent on purpose: a boundary expectation and a line expectation state their amounts the same way, so this holds for the kinds of case whose expectation shape a later milestone pins as much as for the composition case worked out today.
 fn walk_amounts(
     value: &Json,
     at: &str,
     inside_forbidden: bool,
-    reference: Reference,
-    found: &mut Vec<String>,
-) {
+    reference: Reference<'_>,
+) -> Vec<String> {
+    let mut found = Vec::new();
     match value {
         Json::Object(members) => {
             if members.iter().any(|(key, _)| key == "em") {
@@ -2346,42 +2364,38 @@ fn walk_amounts(
                 if key == "rules" && !at.is_empty() {
                     found.extend(check_addresses(value, key, false));
                 }
-                walk_amounts(
+                found.extend(walk_amounts(
                     child,
                     &below,
                     inside_forbidden || key == "forbidden",
                     reference,
-                    found,
-                );
+                ));
             }
         },
         Json::Array(entries) => {
             for (index, entry) in entries.iter().enumerate() {
-                walk_amounts(
+                found.extend(walk_amounts(
                     entry,
                     &format!("{at}[{index}]"),
                     inside_forbidden,
                     reference,
-                    found,
-                );
+                ));
             }
         },
-        _ => {},
+        Json::Nothing | Json::Truth(_) | Json::Integer(_) | Json::Text(_) => {},
     }
+    found
 }
 
 /// One amount: a fraction of the em and the unit count it resolves to.
 ///
-/// The two are written together and checked against each other, which is what makes the
-/// published suite denominator independent: a future change to ADR 0007's unit is a
-/// mechanical re-derivation of the unit counts rather than a rewrite of the cases. An
-/// amount inside `forbidden` is a pattern rather than a value, so there the unit count is
-/// optional and only an outright disagreement is reported.
+/// The two are written together and checked against each other, which is what makes the published suite denominator independent: a future change to ADR 0007's unit is a mechanical re-derivation of the unit counts rather than a rewrite of the cases.
+/// An amount inside `forbidden` is a pattern rather than a value, so there the unit count is optional and only an outright disagreement is reported.
 fn check_amount(
     members: &[(String, Json)],
     at: &str,
     inside_forbidden: bool,
-    reference: Reference,
+    reference: Reference<'_>,
 ) -> Vec<String> {
     let Some(em) = members
         .iter()
@@ -2447,10 +2461,8 @@ fn exact_units(numerator: i64, denominator: i64, per_em: i64) -> Option<i64> {
 
 /// Every trim names the sentence that took the unit out of a supplied advance.
 ///
-/// Without this an implementation could discharge an overlong line by subtracting an
-/// arbitrary quantity from a caller's advance and calling it a trim, which is the one way
-/// ADR 0002 can be evaded while still reporting everything. §3.1.2 states the frame, and
-/// Table 1's cells state the conditional spaces; nothing else states a trim.
+/// Without this an implementation could discharge an overlong line by subtracting an arbitrary quantity from a caller's advance and calling it a trim, which is the one way ADR 0002 can be evaded while still reporting everything.
+/// §3.1.2 states the frame, and Table 1's cells state the conditional spaces; nothing else states a trim.
 fn check_trims(trims: &Json, at: &str, inside_forbidden: bool) -> Vec<String> {
     let Some(entries) = trims.as_array() else {
         return vec![format!("`{at}` is not an array")];
@@ -2471,14 +2483,36 @@ fn check_trims(trims: &Json, at: &str, inside_forbidden: bool) -> Vec<String> {
                 rule = rule.unwrap_or("not a string")
             )),
         }
-        if entry.get("referent").is_some_and(|referent| {
-            referent
-                .as_text()
-                .is_none_or(|name| !REFERENTS.contains(&name))
-        }) {
+        match entry.get("side").map(Json::as_text) {
+            Some(Some(side)) if TRIM_SIDES.contains(&side) => {},
+            None if inside_forbidden => {},
+            None => found.push(format!(
+                "`{at}` names no `side`; §3.1.2 states which side of the character the rest \
+                 of the em stands on, and a trim that does not say cannot be checked \
+                 against it"
+            )),
+            Some(side) => found.push(format!(
+                "`{at}.side` is `{side}`; a trim comes off the `before` or the `after` side, \
+                 which are Appendix B's `be` and `af`",
+                side = side.unwrap_or("not a string")
+            )),
+        }
+        if entry
+            .get("amount")
+            .is_some_and(|amount| amount.as_integer().is_none_or(|units| units <= 0))
+        {
             found.push(format!(
-                "`{at}.referent` is neither `preceding` nor `trailing`, which are \
-                 Appendix B's `be` and `af`"
+                "`{at}.amount` is not a positive integer; a trim is a quantity actually \
+                 taken out of a supplied advance, and a zero one is not reported at all"
+            ));
+        }
+        if entry
+            .get("cluster")
+            .is_some_and(|cluster| cluster.as_integer().is_none_or(|ordinal| ordinal < 0))
+        {
+            found.push(format!(
+                "`{at}.cluster` is not a cluster ordinal; a trim names the character the \
+                 amount came off (ADR 0002)"
             ));
         }
     }
@@ -2499,17 +2533,15 @@ fn is_trim_rule(rule: &str) -> bool {
 
 /// One rule address, in the grammar ADR 0013 fixes.
 ///
-/// `section := digit+ ('.' digit+)* | [A-G] ('.' digit+)*`, and
-/// `address := section ('#' note)? | section '@' cell`. The `#` is jlreq's separator for
-/// JLReq's "note N", which the published document gives no machine-readable identifier.
+/// `section := digit+ ('.' digit+)* | [A-G] ('.' digit+)*`, and `address := section ('#' note)? | section '@' cell`.
+/// The `#` is jlreq's separator for JLReq's "note N", which the published document gives no machine-readable identifier.
 #[derive(Debug, PartialEq, Eq)]
 struct RuleAddress {
     /// The section path, as the document renders it.
     section: String,
     /// The note ordinal, for an appendix note.
     note: Option<String>,
-    /// The two coordinates of a table cell, which is a rule because most cells implement
-    /// no note.
+    /// The two coordinates of a table cell, which is a rule because most cells implement no note.
     cell: Option<(String, String)>,
 }
 
@@ -2542,10 +2574,8 @@ fn parse_address(text: &str) -> Option<RuleAddress> {
 
 /// A section path: JLReq's own numbering, or one of its appendix letters.
 ///
-/// The four artifacts ADR 0013 names have to agree about what an address *is*, so this
-/// gate reads `shared`'s grammar rather than a second one of its own. A gate that
-/// accepted a wider language than the library would let a case file name a cell no
-/// inventory row can ever carry, and the coverage subtraction would still close.
+/// The four artifacts ADR 0013 names have to agree about what an address *is*, so this gate reads `shared`'s grammar rather than a second one of its own.
+/// A gate that accepted a wider language than the library would let a case file name a cell no inventory row can ever carry, and the coverage subtraction would still close.
 fn valid_section(text: &str) -> Option<&str> {
     shared::section(text).map(|_| text)
 }
@@ -2557,8 +2587,7 @@ fn valid_note(text: &str) -> Option<&str> {
 
 /// A row coordinate of a table cell, or the `*` of a family pattern.
 ///
-/// The wildcard is the one thing this gate adds to the grammar, because a family pattern
-/// is written in the address space and is not itself an address.
+/// The wildcard is the one thing this gate adds to the grammar, because a family pattern is written in the address space and is not itself an address.
 fn valid_before(text: &str) -> Option<&str> {
     (text == "*" || shared::before(text).is_some()).then_some(text)
 }
@@ -2570,9 +2599,8 @@ fn valid_after(text: &str) -> Option<&str> {
 
 /// Whether a family pattern names one inventoried address.
 ///
-/// A row is `B.1@cl-05,*`, a column is `B.1@*,cl-05`, and a class-pair set is a list of
-/// either. The pattern is written in the address space itself, so a family credits exactly
-/// the rules it names and a pattern that names none is dead rather than silently generous.
+/// A row is `B.1@cl-05,*`, a column is `B.1@*,cl-05`, and a class-pair set is a list of either.
+/// The pattern is written in the address space itself, so a family credits exactly the rules it names and a pattern that names none is dead rather than silently generous.
 fn pattern_names(pattern: &RuleAddress, address: &RuleAddress) -> bool {
     if pattern.section != address.section || pattern.note != address.note {
         return false;
@@ -2605,28 +2633,20 @@ fn unique_ids(cases: &[Case]) -> Vec<String> {
         .collect()
 }
 
-/// The §3.1.2 frame pair states one geometry from two directions, and that is asserted
-/// here rather than left to a reader to notice.
+/// The §3.1.2 frame pair states one geometry from two directions, and that is asserted here rather than left to a reader to notice.
 ///
-/// The two cases declare the same text on the half-em and the full-em frame. Composition
-/// normalizes to the specification's geometry and reports the trim, so their expectations
-/// are identical except for `trims`, and their inputs are identical except for each item's
-/// declared frame and the advance that frame describes. An implementation that adds Table
-/// 1's half em to an advance that already contains it fails the second case on `extent`;
+/// The two cases declare the same text on the half-em and the full-em frame.
+/// Composition normalizes to the specification's geometry and reports the trim, so their expectations are identical except for `trims`, and their inputs are identical except for each item's declared frame and the advance that frame describes.
+/// An implementation that adds Table 1's half em to an advance that already contains it fails the second case on `extent`;
 /// one that shortens the caller's advance without saying so fails on `trims`.
 ///
-/// It is ADR 0017's assertion about *composition*, so it is asked of composition cases and
-/// of nothing else. A classification pair may name the same two variants and mean the
-/// opposite thing — the frame is what separates §A.1's listing of a key from §A.27's, so
-/// there the expectations differ precisely because the frames do — and holding such a pair
-/// to "identical except `trims`" would fail it for the wrong reason. §A.1 avoids the
-/// collision today by naming its parenthesis pair `japanese-context-half-em` and
-/// `western-context-proportional`, which is a naming convention and not a check; this is
-/// the check.
+/// It is ADR 0017's assertion about *composition*, so it is asked of composition cases and of nothing else.
+/// A classification pair may name the same two variants and mean the opposite thing — the frame is what separates §A.1's listing of a key from §A.27's, so there the expectations differ precisely because the frames do — and holding such a pair to "identical except `trims`" would fail it for the wrong reason.
+/// §A.1 avoids the collision today by naming its parenthesis pair `japanese-context-half-em` and `western-context-proportional`, which is a naming convention and not a check; this is the check.
 fn frame_pairs(cases: &[Case]) -> Vec<String> {
     let mut halves: BTreeMap<&str, &Case> = BTreeMap::new();
     let mut fulls: BTreeMap<&str, &Case> = BTreeMap::new();
-    for case in cases.iter().filter(|case| case.asks("compose")) {
+    for case in cases.iter().filter(|case| case.composes()) {
         let Some((subject, variant)) = case.id.rsplit_once('/') else {
             continue;
         };
@@ -2667,8 +2687,8 @@ fn frame_pairs(cases: &[Case]) -> Vec<String> {
 fn compare_frames(half: &Case, full: &Case) -> Vec<String> {
     let mut found = Vec::new();
     let inputs = difference_between(
-        half.body.get("input"),
-        full.body.get("input"),
+        half.supplied(),
+        full.supplied(),
         &["frame", "advance"],
         "input",
     );
@@ -2680,12 +2700,14 @@ fn compare_frames(half: &Case, full: &Case) -> Vec<String> {
             other = full.id
         ));
     }
-    let expectations = difference_between(
-        half.body.get("permitted"),
-        full.body.get("permitted"),
-        &["trims"],
-        "permitted",
-    );
+
+    let (name, left) = half.expected().unzip();
+    let (other, right) = full.expected().unzip();
+    let expectations = if name == other {
+        difference_between(left, right, &["trims", "frame"], name.unwrap_or("expected"))
+    } else {
+        Some("expected".to_owned())
+    };
     if let Some(at) = expectations {
         found.push(format!(
             "`{id}` and `{other}` differ at `{at}`; the two cases of a frame pair expect \
@@ -2754,7 +2776,7 @@ fn object_difference(
         let other = right
             .iter()
             .find(|(name, _)| name == key)
-            .map(|(_, value)| value);
+            .map(|(_, other_value)| other_value);
         let Some(other) = other else {
             return Some(at.to_owned());
         };
@@ -2767,12 +2789,10 @@ fn object_difference(
 
 /// Every rule address a case names, and every address its families credit.
 ///
-/// A family is what keeps the coverage requirement honest rather than abandoned: table
-/// cells are rules, so the inventory is several thousand, and one case that exercises a
-/// whole row credits the row. The dynamic half of the gate is what keeps a family from
-/// crediting a cell it never reaches.
+/// A family is what keeps the coverage requirement honest rather than abandoned: table cells are rules, so the inventory is several thousand, and one case that exercises a whole row credits the row.
+/// The dynamic half of the gate is what keeps a family from crediting a cell it never reaches.
 fn declared_addresses<'a>(cases: &'a [Case], inventory: &'a BTreeSet<String>) -> BTreeSet<&'a str> {
-    let mut declared: BTreeSet<&str> = cases.iter().flat_map(Case::rules).collect();
+    let mut declared: BTreeSet<&str> = cases.iter().flat_map(Case::credited).collect();
     let patterns: Vec<RuleAddress> = cases
         .iter()
         .flat_map(Case::covers)
@@ -2797,15 +2817,11 @@ fn declared_addresses<'a>(cases: &'a [Case], inventory: &'a BTreeSet<String>) ->
 
 /// Every address a case names that the inventory does not have.
 ///
-/// Both halves matter and they fail in opposite directions: a rule with no case is an
-/// untested claim, and a case naming an address the inventory does not have is a citation
-/// to nothing. A `covers` pattern that credits nothing is the same failure in the family
-/// form, so it is reported the same way.
+/// Both halves matter and they fail in opposite directions: a rule with no case is an untested claim, and a case naming an address the inventory does not have is a citation to nothing.
+/// A `covers` pattern that credits nothing is the same failure in the family form, so it is reported the same way.
 /// Every `rules` entry below the top level of one case, in document order.
 ///
-/// `inside` says whether the value being walked is already under an expectation, so the
-/// case's own top-level `rules` — which is coverage and is subtracted — is not collected
-/// twice under a different name.
+/// `inside` says whether the value being walked is already under an expectation, so the case's own top-level `rules` — which is coverage and is subtracted — is not collected twice under a different name.
 fn cited_rules<'a>(value: &'a Json, inside: bool, found: &mut Vec<&'a str>) {
     match value {
         Json::Object(members) => {
@@ -2827,7 +2843,7 @@ fn cited_rules<'a>(value: &'a Json, inside: bool, found: &mut Vec<&'a str>) {
                 cited_rules(entry, inside, found);
             }
         },
-        _ => {},
+        Json::Nothing | Json::Truth(_) | Json::Integer(_) | Json::Text(_) => {},
     }
 }
 
@@ -2882,11 +2898,8 @@ fn unresolved_addresses(
 
 /// The committed schema says the same thing this gate enforces.
 ///
-/// The schema is published so nobody else has to use our reader, which makes it a second
-/// statement of one contract. This compares the two where they are mechanically
-/// comparable: every field this gate requires must be required by the schema as well, so a
-/// requirement added on one side and not the other fails here rather than in somebody
-/// else's harness.
+/// The schema is published so nobody else has to use our reader, which makes it a second statement of one contract.
+/// This compares the two where they are mechanically comparable: every field this gate requires must be required by the schema as well, so a requirement added on one side and not the other fails here rather than in somebody else's harness.
 fn check_schema(schema: Option<&str>, has_cases: bool) -> Vec<String> {
     let Some(schema) = schema else {
         if has_cases {
@@ -2946,35 +2959,29 @@ fn collect_required(value: &Json, found: &mut BTreeSet<String>) {
                 collect_required(entry, found);
             }
         },
-        _ => {},
+        Json::Nothing | Json::Truth(_) | Json::Integer(_) | Json::Text(_) => {},
     }
 }
 
 /// The largest integer an IEEE-754 double holds exactly.
 ///
-/// Checked rather than assumed: the format promises a harness parsing a case with doubles
-/// reads every number exactly, and that promise is only worth having if it is enforced.
+/// Checked rather than assumed: the format promises a harness parsing a case with doubles reads every number exactly, and that promise is only worth having if it is enforced.
 const EXACT_INTEGER_CEILING: i64 = 1 << 53;
 /// The same bound below zero.
 const EXACT_INTEGER_FLOOR: i64 = -(1 << 53);
-/// How deep a case file may nest. Far above anything the format needs; it exists so a
-/// malformed file cannot recurse this reader past the stack.
+/// How deep a case file may nest.
+/// Far above anything the format needs; it exists so a malformed file cannot recurse this reader past the stack.
 const MAX_DEPTH: u8 = 32;
 
 /// A JSON value, over the subset the case format uses.
 ///
-/// A number is an integer because ADR 0005 guarantees every number in a case is one, so a
-/// fraction or an exponent is a reading error naming that guarantee rather than a value
-/// this type can hold.
+/// A number is an integer because ADR 0005 guarantees every number in a case is one, so a fraction or an exponent is a reading error naming that guarantee rather than a value this type can hold.
 ///
-/// `pub(crate)`, along with [`JsonError`] and the reading methods below: `xtask` declares no
-/// dependencies (this module's own `EXACT_INTEGER_CEILING` doc states why), and
-/// `xtask::attest`'s own `conformance-cases-agree-with-the-cells` checker reads the
-/// published cases too, under the identical "a case file holds one object" grammar this
-/// reader already enforces. Reusing this type is what keeps that a fact checked once rather
-/// than a second hand-rolled reader that could disagree with the first about what a case
-/// file is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Hand-rolled, because `xtask` has no JSON parser to reach for, and a general one would not refuse what this reader refuses: a number that is not an integer a double holds exactly (`EXACT_INTEGER_CEILING`).
+///
+/// `pub(crate)`, along with [`JsonError`] and the reading methods below, because `xtask::attest`'s own `conformance-cases-agree-with-the-cells` checker reads the published cases too, under the identical "a case file holds one object" grammar this reader already enforces.
+/// Reusing this type is what keeps that a fact checked once rather than a second hand-rolled reader that could disagree with the first about what a case file is.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Json {
     /// `null`.
     Nothing,
@@ -2985,9 +2992,9 @@ pub(crate) enum Json {
     /// A string.
     Text(String),
     /// An array.
-    Array(Vec<Json>),
+    Array(Vec<Self>),
     /// An object, in the order the file writes it, with no repeated name.
-    Object(Vec<(String, Json)>),
+    Object(Vec<(String, Self)>),
 }
 
 impl Json {
@@ -2995,10 +3002,9 @@ impl Json {
     pub(crate) fn parse(source: &str) -> Result<Self, JsonError> {
         let mut reader = Reader {
             bytes: source.as_bytes(),
-            at: 0,
-            line: 1,
+            remaining: source.as_bytes(),
         };
-        let value = reader.value(0)?;
+        let value = reader.value(MAX_DEPTH)?;
         reader.skip_space();
         if reader.peek().is_some() {
             return Err(reader.fault("a case file holds one object"));
@@ -3018,7 +3024,9 @@ impl Json {
     pub(crate) fn as_object(&self) -> Option<&[(String, Self)]> {
         match self {
             Self::Object(members) => Some(members),
-            _ => None,
+            Self::Nothing | Self::Truth(_) | Self::Integer(_) | Self::Text(_) | Self::Array(_) => {
+                None
+            },
         }
     }
 
@@ -3026,7 +3034,9 @@ impl Json {
     pub(crate) fn as_array(&self) -> Option<&[Self]> {
         match self {
             Self::Array(entries) => Some(entries),
-            _ => None,
+            Self::Nothing | Self::Truth(_) | Self::Integer(_) | Self::Text(_) | Self::Object(_) => {
+                None
+            },
         }
     }
 
@@ -3034,20 +3044,26 @@ impl Json {
     pub(crate) fn as_text(&self) -> Option<&str> {
         match self {
             Self::Text(text) => Some(text),
-            _ => None,
+            Self::Nothing
+            | Self::Truth(_)
+            | Self::Integer(_)
+            | Self::Array(_)
+            | Self::Object(_) => None,
         }
     }
 
     /// The integer, when this is one.
-    pub(crate) fn as_integer(&self) -> Option<i64> {
+    pub(crate) const fn as_integer(&self) -> Option<i64> {
         match self {
             Self::Integer(value) => Some(*value),
-            _ => None,
+            Self::Nothing | Self::Truth(_) | Self::Text(_) | Self::Array(_) | Self::Object(_) => {
+                None
+            },
         }
     }
 
     /// What kind of value this is, for a message.
-    fn kind(&self) -> &'static str {
+    const fn kind(&self) -> &'static str {
         match self {
             Self::Nothing => "null",
             Self::Truth(_) => "a boolean",
@@ -3061,9 +3077,7 @@ impl Json {
 
 /// Why a file is not the JSON this format accepts, and where.
 ///
-/// `pub(crate)` because [`Json::parse`] is: an error type less visible than the function
-/// that returns it is rejected by `private_interfaces` under `-D warnings`, not a choice
-/// this module makes freely.
+/// `pub(crate)` because [`Json::parse`] is: an error type less visible than the function that returns it is rejected by `private_interfaces` under `-D warnings`, not a choice this module makes freely.
 #[derive(Debug)]
 pub(crate) struct JsonError {
     /// The line the reader stopped on, counted from one.
@@ -3088,28 +3102,25 @@ impl JsonError {
 struct Reader<'a> {
     /// The whole file.
     bytes: &'a [u8],
-    /// How far the reader has come.
-    at: usize,
-    /// Which line that is, counted from one.
-    line: usize,
+    /// The unread suffix.
+    remaining: &'a [u8],
 }
 
 impl Reader<'_> {
     /// The byte under the cursor.
-    fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.at).copied()
+    const fn peek(&self) -> Option<u8> {
+        self.remaining.first().copied()
     }
 
     /// Step over one byte, counting lines.
-    fn bump(&mut self) {
-        if self.peek() == Some(b'\n') {
-            self.line = self.line.saturating_add(1);
+    const fn bump(&mut self) {
+        if let Some((_, tail)) = self.remaining.split_first() {
+            self.remaining = tail;
         }
-        self.at = self.at.saturating_add(1);
     }
 
     /// Step over the whitespace JSON allows between values.
-    fn skip_space(&mut self) {
+    const fn skip_space(&mut self) {
         while matches!(self.peek(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
             self.bump();
         }
@@ -3118,16 +3129,27 @@ impl Reader<'_> {
     /// A reading error at the cursor.
     fn fault(&self, reason: &str) -> JsonError {
         JsonError {
-            line: self.line,
+            line: self
+                .bytes
+                .get(..self.bytes.len().abs_diff(self.remaining.len()))
+                .unwrap_or_default()
+                .split(|&byte| byte == b'\n')
+                .count(),
             reason: reason.to_owned(),
         }
     }
 
+    /// A child consumes one level of the remaining nesting budget.
+    fn nested(&mut self, depth: u8) -> Result<Json, JsonError> {
+        self.value(
+            depth
+                .checked_sub(1)
+                .ok_or_else(|| self.fault("nests deeper than a case ever does"))?,
+        )
+    }
+
     /// Read one value.
     fn value(&mut self, depth: u8) -> Result<Json, JsonError> {
-        if depth > MAX_DEPTH {
-            return Err(self.fault("nests deeper than a case ever does"));
-        }
         self.skip_space();
         match self.peek() {
             Some(b'{') => self.object(depth),
@@ -3143,13 +3165,10 @@ impl Reader<'_> {
 
     /// Read one of the three bare words.
     fn word(&mut self, word: &str, value: Json) -> Result<Json, JsonError> {
-        let end = self.at.saturating_add(word.len());
-        if self.bytes.get(self.at..end) != Some(word.as_bytes()) {
-            return Err(self.fault("expected a value"));
-        }
-        for _ in 0..word.len() {
-            self.bump();
-        }
+        self.remaining = self
+            .remaining
+            .strip_prefix(word.as_bytes())
+            .ok_or_else(|| self.fault("expected a value"))?;
         Ok(value)
     }
 
@@ -3173,7 +3192,7 @@ impl Reader<'_> {
                 return Err(self.fault("expected `:` after a name"));
             }
             self.bump();
-            let value = self.value(depth.saturating_add(1))?;
+            let value = self.nested(depth)?;
             members.push((name, value));
             self.skip_space();
             match self.peek() {
@@ -3197,7 +3216,7 @@ impl Reader<'_> {
             return Ok(Json::Array(entries));
         }
         loop {
-            entries.push(self.value(depth.saturating_add(1))?);
+            entries.push(self.nested(depth)?);
             self.skip_space();
             match self.peek() {
                 Some(b',') => self.bump(),
@@ -3222,7 +3241,8 @@ impl Reader<'_> {
                 None => return Err(self.fault("a string is not closed")),
                 Some(b'"') => {
                     self.bump();
-                    return String::from_utf8(out).map_err(|_| self.fault("is not UTF-8"));
+                    return String::from_utf8(out)
+                        .map_err(|error| self.fault(&format!("is not UTF-8: {error}")));
                 },
                 Some(b'\\') => {
                     self.bump();
@@ -3291,7 +3311,11 @@ impl Reader<'_> {
             .checked_sub(0xD800)
             .and_then(|part| part.checked_mul(0x400));
         let point = high
-            .and_then(|high| high.checked_add(second.wrapping_sub(0xDC00)))
+            .and_then(|high| {
+                second
+                    .checked_sub(0xDC00)
+                    .and_then(|low| high.checked_add(low))
+            })
             .and_then(|part| part.checked_add(0x1_0000));
         point
             .and_then(char::from_u32)
@@ -3317,15 +3341,15 @@ impl Reader<'_> {
 
     /// Read a number, which this format guarantees is an integer inside 2^53.
     fn number(&mut self) -> Result<Json, JsonError> {
-        let start = self.at;
+        let start = self.remaining;
         if self.peek() == Some(b'-') {
             self.bump();
         }
-        let digits = self.at;
+        let digits = self.remaining.len();
         while matches!(self.peek(), Some(b'0'..=b'9')) {
             self.bump();
         }
-        if self.at == digits {
+        if self.remaining.len() == digits {
             return Err(self.fault("expected a number"));
         }
         if matches!(self.peek(), Some(b'.' | b'e' | b'E')) {
@@ -3334,10 +3358,12 @@ impl Reader<'_> {
                  which is what lets a case be compared exactly (ADR 0005)",
             ));
         }
-        let literal = self
-            .bytes
-            .get(start..self.at)
-            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        let literal = start
+            .get(..start.len().abs_diff(self.remaining.len()))
+            .and_then(|bytes| match std::str::from_utf8(bytes) {
+                Ok(literal) => Some(literal),
+                Err(_) => None,
+            })
             .ok_or_else(|| self.fault("expected a number"))?;
         self.finish_number(literal)
     }
@@ -3350,7 +3376,7 @@ impl Reader<'_> {
         }
         let value: i64 = literal
             .parse()
-            .map_err(|_| self.fault("states a number outside 2^53"))?;
+            .map_err(|error| self.fault(&format!("states a number outside 2^53: {error}")))?;
         if !(EXACT_INTEGER_FLOOR..=EXACT_INTEGER_CEILING).contains(&value) {
             return Err(self.fault(
                 "states a number outside 2^53, which a harness reading the case with \
@@ -3375,13 +3401,11 @@ mod tests {
     };
     use crate::shared;
 
-    /// The worked case of `docs/design/conformance.md`, verbatim.
+    /// The retired Rust-only corpus's own worked case, in full.
     ///
-    /// It is the design document's own statement of what a correct case looks like, so it
-    /// is the one fixture that must pass every check unchanged, and it is carried here
-    /// rather than read from a file so that this gate's meaning cannot drift from the
-    /// document that fixed it. Every negative case below is one mutation away from a shape
-    /// this permits.
+    /// That corpus is absent from the repository — protocol-v1 is the authoritative suite —
+    /// and its reader is kept because the format is what `docs/design/conformance.md`'s predecessor fixed and what a future non-protocol case kind would be read with.
+    /// So this is the one fixture that must pass every check unchanged, and every negative case below is one mutation away from a shape it permits.
     const WORKED_CASE: &str = r#"{
   "$schema": "../cases.schema.json",
   "section": "3.1.9",
@@ -3475,7 +3499,7 @@ mod tests {
               {
                 "placements": [0, 1000, 2000],
                 "trims": [
-                  { "item": 2, "em": [1, 2], "units": 360, "resolved": 500, "referent": "preceding", "rule": "3.1.2" }
+                  { "cluster": 2, "amount": 500, "side": "before", "rule": "3.1.2" }
                 ],
                 "trailing": { "em": [1, 2], "units": 360, "resolved": 500 },
                 "extent": 3000
@@ -3492,7 +3516,7 @@ mod tests {
               {
                 "placements": [0, 1000, 2000],
                 "trims": [
-                  { "item": 2, "em": [1, 2], "units": 360, "resolved": 500, "referent": "preceding", "rule": "3.1.2" }
+                  { "cluster": 2, "amount": 500, "side": "before", "rule": "3.1.2" }
                 ],
                 "trailing": { "em": [0, 1], "units": 0, "resolved": 0 },
                 "extent": 2500
@@ -3552,8 +3576,7 @@ mod tests {
       ]
     }"#;
 
-    /// The smallest `feasible` case this gate accepts, so the census test below mutates
-    /// exactly one thing: `input.kind`.
+    /// The smallest `feasible` case this gate accepts, so the census test below mutates exactly one thing: `input.kind`.
     const MINIMAL_FEASIBLE: &str = r#"{
       "id": "3.1.9/minimal-feasible/one",
       "rules": ["C.2#13"],
@@ -3579,8 +3602,7 @@ mod tests {
       ]
     }"#;
 
-    /// The smallest `lower` case this gate accepts, so the census test below mutates
-    /// exactly one thing: `input.kind`.
+    /// The smallest `lower` case this gate accepts, so the census test below mutates exactly one thing: `input.kind`.
     const MINIMAL_LOWER: &str = r#"{
       "id": "3.3.5/minimal-lower/one",
       "rules": ["3.3.5"],
@@ -3623,8 +3645,8 @@ mod tests {
     }"#;
 
     /// The trim the full-em case of a frame pair reports.
-    const FULL_EM_TRIMS: &str = r#"[{ "item": 1, "em": [1, 2], "units": 360,
-        "resolved": 500, "referent": "preceding", "rule": "3.1.2" }]"#;
+    const FULL_EM_TRIMS: &str =
+        r#"[{ "cluster": 1, "amount": 500, "side": "before", "rule": "3.1.2" }]"#;
 
     /// The em denominator ADR 0007 fixes, and no generated policy space.
     fn plain() -> Reference<'static> {
@@ -3660,6 +3682,8 @@ mod tests {
     /// A suite with nothing generated behind it and nothing deferred.
     fn bare_suite() -> Suite {
         Suite {
+            domains: super::domains::Domains::default(),
+            passage_violations: Vec::new(),
             directory_exists: false,
             files: Vec::new(),
             protocol_cases: None,
@@ -3692,31 +3716,477 @@ mod tests {
         let (found, cases) = examine_file("cases/3.1.9.json", WORKED_CASE, plain());
         assert!(found.is_empty(), "{found:#?}");
         assert_eq!(cases.len(), 2, "the worked case is a pair");
-        assert_eq!(unique_ids(&cases), [] as [std::string::String; 0]);
+        assert_eq!(unique_ids(&cases), Vec::<String>::new());
         assert!(frame_pairs(&cases).is_empty(), "the pair agrees");
     }
 
     #[test]
     fn the_minimal_case_validates() {
-        assert_eq!(examine(&file_with(MINIMAL)), [] as [std::string::String; 0]);
+        assert_eq!(examine(&file_with(MINIMAL)), Vec::<String>::new());
+    }
+
+    fn published_case(id: &str) -> &'static str {
+        let key = format!(r#""id":"{id}""#);
+        include_str!("../../crates/jlreq-conformance/suite.ndjson")
+            .lines()
+            .find(|line| line.contains(&key))
+            .expect("published case")
+    }
+
+    #[test]
+    fn empty_protocol_bodies_never_credit_a_rule() {
+        let request = r#"{"source":"日","size":{"inline":8,"block":8},"frame":"full-em","clusters":[{"range":[0,3],"advance":8}],"line_extent":8}"#;
+        let expected = r#"{"lines":[],"diagnostics":[]}"#;
+        for (input, output, field) in [
+            ("{}", "{}", "request"),
+            ("{}", expected, "request"),
+            (request, "{}", "expected"),
+        ] {
+            let source = format!(
+                r#"{{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"external/one","rules":["3.1.9"],"request":{input},"expected":{output}}}"#
+            );
+            let (found, cases) = examine_protocol_suite("suite.ndjson", &source);
+            let mut suite = bare_suite();
+            suite.rules = Some(BTreeSet::from(["3.1.9".to_owned()]));
+            suite.protocol_cases = Some(source);
+            assert!(
+                !suite.protocol_coverage(&cases).is_empty(),
+                "an empty {field} credited 3.1.9"
+            );
+            assert!(suite.covered(&cases).is_empty());
+            assert!(
+                found
+                    .iter()
+                    .any(|error| error.contains("suite.ndjson:1") && error.contains(field)),
+                "{found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn repeating_a_note_cannot_classify_its_paragraph() {
+        let index = "address\tkind\tanchor\tfirst\tlast\ten\tja\tfigure\n\
+                     2.1.1\tnote\tn1\t1047\t1050\t-\t-\t-\n\
+                     2.1.1\tparagraph\tn1\t1048\t1049\t1048\t1049\t-\n";
+        let header = "address\tkind\tanchor\tfirst\tlast\tparent\trule\ten\tja\n";
+        let note = "2.1.1\tnote\tn1\t1047\t1050\t-\t-\tnote\tnote\n";
+        let paragraph = "2.1.1\tparagraph\tn1\t1048\t1049\t1047\t-\tcontext\tcontext\n";
+        for (second, valid) in [(paragraph, true), (note, false)] {
+            let scratch = crate::write::Scratch::new(
+                "passage-parent",
+                &[
+                    ("spec/derived/passages.tsv", index),
+                    (
+                        "docs/design/passage-roles.tsv",
+                        &format!("{header}{note}{second}"),
+                    ),
+                ],
+            )
+            .expect("passage inventory");
+            let suite = Suite::read(scratch.path()).expect("suite");
+            let (_, errors) = suite.examine();
+            assert_eq!(
+                errors.iter().any(
+                    |error| error.contains("unclassified passage 2.1.1 paragraph n1 1048-1049")
+                ),
+                !valid,
+                "a repeated note hid an unclassified paragraph"
+            );
+        }
+    }
+
+    #[test]
+    fn a_changed_answer_cannot_leave_the_exhaustive_product_untouched() {
+        let root = shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let choices = suite
+            .questions
+            .as_mut()
+            .expect("questions")
+            .get_mut("adjustment.reduction_table")
+            .expect("tables");
+        assert!(choices.remove("table-5"));
+        assert!(choices.insert("table-6".to_owned()));
+        let (_, problems) = suite.examine();
+        assert!(
+            problems
+                .iter()
+                .any(|message| message.contains("adjustment.reduction_table")
+                    && message.contains("table-5")
+                    && message.contains("table-6")),
+            "the exhaustive input domain no longer matches the question inventory: {problems:?}"
+        );
+    }
+
+    #[test]
+    fn swapping_rule_numbers_does_not_preserve_coverage() {
+        let root = shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let source = suite.protocol_cases.take().expect("protocol cases");
+        let emphasis = published_case("3.3.9/emphasis-horizontal-mixed-size");
+        let upright = published_case("3.2.3/vertical-full-em-western-upright");
+        suite.protocol_cases = Some(
+            source
+                .replace(emphasis, &emphasis.replace(r#"["3.3.9"]"#, r#"["3.2.3"]"#))
+                .replace(upright, &upright.replace(r#"["3.2.3"]"#, r#"["3.3.9"]"#)),
+        );
+        let (_, found) = suite.examine();
+        for id in ["emphasis-horizontal", "western-upright"] {
+            assert!(
+                found
+                    .iter()
+                    .any(|error| error.contains(id) && error.contains("rule")),
+                "swapped addresses still earn credit for {id}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn equal_conditions_under_two_ids_must_not_have_two_conclusions() {
+        let id = "3.1.6/sentence-terminator-keeps-one-em-when-it-fits";
+        let first = published_case(id);
+        let copy = first.replace(id, "other").replacen(
+            r#""inline":1000,"block":1000"#,
+            r#""block":1000,"inline":1000"#,
+            1,
+        );
+        let wrong = copy.replace(r#""inline_extent":3000"#, r#""inline_extent":2000"#);
+        for (second, issue) in [(wrong, "conflicting"), (copy, "duplicate")] {
+            let (errors, read) = examine_protocol_suite("two", &format!("{first}\n{second}\n"));
+            assert!(
+                errors.iter().any(|message| message.contains(issue)
+                    && message.contains(id)
+                    && message.contains("other")
+                    && message.contains("request")),
+                "missed {issue} conclusions for the same input: {errors:?}"
+            );
+            assert!(read.is_empty(), "a disputed observation earned credit");
+        }
+    }
+
+    #[test]
+    fn break_prohibition_needs_a_prohibited_break_under_pressure() {
+        let mut suite = bare_suite();
+        suite.rules = Some(BTreeSet::from(["3.1.10".to_owned()]));
+        let control = published_case("quick-start/two-lines");
+        let pair = published_case("C.2-note-5/same-inseparable-pair-refuses-break");
+        let source = format!("{control}\n{pair}");
+        let (_, cases) = examine_protocol_suite("two", &source);
+        let checked = super::obligations::assigned(cases, &mut Vec::new());
+        assert_eq!(checked.len(), 2);
+        assert!(
+            !suite.covered(&checked[..1]).contains("3.1.10"),
+            "ordinary ideographs cannot witness a prohibited break"
+        );
+        assert!(
+            suite.covered(&checked[1..]).contains("3.1.10"),
+            "the engine must reject the offered break inside a double dash"
+        );
+    }
+
+    #[test]
+    fn an_unbreakable_line_does_not_exercise_expansion_without_spare_space() {
+        let mut suite = bare_suite();
+        suite.rules = Some(BTreeSet::from(["3.1.11".to_owned()]));
+        let pair = published_case("C.2-note-5/same-inseparable-pair-refuses-break");
+        let ruby = published_case("3.3.1/jukugo-ruby-internal-boundary-does-not-expand");
+        let (_, cases) = examine_protocol_suite("spacing", &format!("{pair}\n{ruby}"));
+        let checked = super::obligations::assigned(cases, &mut Vec::new());
+        assert_eq!(checked.len(), 2);
+        assert!(!suite.covered(&checked[..1]).contains("3.1.11"));
+        assert!(suite.covered(&checked[1..]).contains("3.1.11"));
+    }
+
+    #[test]
+    fn four_equal_answers_with_a_wrong_annotation_still_fail() {
+        let root = shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let source = suite.protocol_cases.take().expect("protocol cases");
+        let mut reject = |id: &str, correct: &str, wrong: &str| {
+            let case = published_case(id);
+            let (prefix, answer) = case.split_once(r#""expected":"#).expect("answer");
+            let agreed = answer.replacen(correct, wrong, 1);
+            assert_ne!(answer, agreed);
+            let peers = [agreed.as_str(); 4];
+            assert!(peers.windows(2).all(|pair| pair[0] == pair[1]));
+            let changed = format!(r#"{prefix}"expected":{}"#, peers[0]);
+            suite.protocol_cases = Some(source.replace(case, &changed));
+            let (_, found) = suite.examine();
+            assert!(
+                found
+                    .iter()
+                    .any(|error| error.contains(id) && error.contains("outcome")),
+                "all peers repeated {wrong} at {id}: {found:?}"
+            );
+        };
+        for (correct, wrong) in [
+            (r#""range":[3,6]"#, r#""range":[0,3]"#),
+            (r#""construct":0"#, r#""construct":1"#),
+            (r#""advance":500"#, r#""advance":501"#),
+            (r#""block":500,"inline":500"#, r#""block":501,"inline":500"#),
+            (r#""frame":"full-em""#, r#""frame":"glyph""#),
+            (
+                r#""block":1000,"inline":1000"#,
+                r#""block":1001,"inline":1000"#,
+            ),
+        ] {
+            reject(
+                "3.3.1/mono-ruby-preserves-per-base-associations",
+                correct,
+                wrong,
+            );
+        }
+        let upright = r#""transform":"identity""#;
+        let turned = r#""transform":"rotate-clockwise""#;
+        reject(
+            "3.7.1/vertical-script-turns-with-the-full-em-base",
+            turned,
+            upright,
+        );
+        reject(
+            "3.7.1/explicit-horizontal-base-keeps-a-script-upright",
+            upright,
+            turned,
+        );
+        let dot = "3.3.9/dot-half-sizes-round-up-on-both-axes";
+        let size = r#""inline":3,"block":2"#;
+        reject(dot, size, r#""inline":2,"block":2"#);
+        reject(dot, size, r#""inline":3,"block":1"#);
+    }
+
+    #[test]
+    fn a_reversed_guard_or_an_unrelated_passage_cannot_credit_a_rule() {
+        let id = "3.1.6/sentence-terminator-space-is-withdrawn-at-wrap";
+        let roles = "3.1.6\tparagraph\tid169\t3344\t3347\t3343\t3.1.6\tcondition@120 outcome@160 outcome@343\tcondition@43 outcome@66 outcome@96\n";
+        let row = format!(
+            "3.1.6\t3344\tsentence\t{id}\tline_extent=2999\tlines/0/inline_extent=2000\t3000\tid169\toutcome@120..160\toutcome@43..66"
+        );
+        for (edited, valid) in [
+            (row.clone(), true),
+            (row.replace("3344", "3340"), false),
+            (row.replace("2999", "3000"), false),
+            (row.replace("2000", "3000"), false),
+            (row.replace("2000", "1999"), false),
+            (format!("{row}\n{row}"), false),
+            (String::new(), false),
+        ] {
+            let header = "rule\tline\tproduct\tcase\twhen\tobserve\tbefore\tanchor\ten\tja";
+            let scratch = crate::write::Scratch::new(
+                "rule-guard",
+                &[
+                    (
+                        "docs/design/rule-domains.tsv",
+                        &format!("{header}\n{edited}\n"),
+                    ),
+                    ("docs/design/passage-roles.tsv", roles),
+                    (RULES_INVENTORY, "address\n3.1.6\n"),
+                    (super::PROTOCOL_CASES_FILE, published_case(id)),
+                ],
+            )
+            .expect("domain fixture");
+            let suite = Suite::read(scratch.path()).expect("domain");
+            let (_, problems) = suite.examine();
+            let found = problems
+                .iter()
+                .filter(|message| message.contains("rule domain"))
+                .collect::<Vec<_>>();
+            assert_eq!(found.is_empty(), valid, "{edited}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn each_measurement_must_exercise_its_assigned_rule_and_boundary() {
+        let root = shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let roles = "docs/design/passage-roles.tsv";
+        let domains = "docs/design/rule-domains.tsv";
+        let schedule = "crates/jlreq-conformance/tests/products/measurements.tsv";
+        let read = |path: &str| std::fs::read_to_string(root.join(path)).expect("fixture");
+        let input = read(schedule);
+        let row = input
+            .lines()
+            .find(|line| line.starts_with("3.1.6\t"))
+            .expect("sentence");
+        for (changed, valid) in [
+            (row.to_owned(), true),
+            (row.replace("3.1.6\t", "3.1.7\t"), false),
+            (row.replace("sentence\t", "ruby\t"), false),
+            (row.replace("2999", "3000"), false),
+            (row.replace("inline_extent", "block_extent"), false),
+            (row.replace("3000", "2000"), false),
+            (row.replace("2000", "3000"), false),
+            (row.replace("at-wrap", "at-end"), false),
+            (String::new(), false),
+        ] {
+            let scratch = crate::write::Scratch::new(
+                "rule-measurements",
+                &[
+                    (roles, &read(roles)),
+                    (domains, &read(domains)),
+                    (schedule, &input.replace(row, &changed)),
+                ],
+            )
+            .expect("fixture");
+            suite.domains = super::domains::Domains::read(scratch.path()).expect("schedule");
+            let (_, errors) = suite.examine();
+            assert_eq!(errors.is_empty(), valid, "{changed}: {errors:?}");
+        }
+    }
+
+    #[test]
+    fn spelling_out_paragraph_defaults_cannot_hide_a_duplicate() {
+        let id = "3.8.4/table-six-third-stage-relevels-the-residual";
+        let first = published_case(id);
+        let copy = first.replace(id, "other");
+        for replacement in [
+            r#""alignment":"justify","writing_mode":"horizontal-tb","#,
+            r#""alignment":"justify","first_line_indent":0,"#,
+            r#""alignment":"justify","tab_stops":[],"#,
+            r#""alignment":"justify","constructs":[],"#,
+            "",
+        ] {
+            let second = copy.replace(r#""alignment":"justify","#, replacement);
+            assert_ne!(second, copy);
+            let (errors, read) =
+                examine_protocol_suite("defaults", &format!("{first}\n{second}\n"));
+            assert!(
+                errors.iter().any(|error| error.contains("duplicate")
+                    && error.contains(id)
+                    && error.contains("other")),
+                "missed equivalent request {replacement}: {errors:?}"
+            );
+            assert!(read.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_duplicate_request_cannot_hide_the_missing_side_of_a_boundary() {
+        let root = shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let source = suite.protocol_cases.take().expect("protocol cases");
+        let fits = "3.1.6/sentence-terminator-keeps-one-em-when-it-fits";
+        let wraps = "3.1.6/sentence-terminator-space-is-withdrawn-at-wrap";
+        let line = published_case(wraps);
+        for replacement in [
+            published_case(fits).replace(fits, wraps),
+            line.replace(r#""line_extent":2999"#, r#""line_extent":3000"#),
+            line.replace("sentence-terminator\"", "sentence-medial\""),
+        ] {
+            assert_ne!(line, replacement);
+            suite.protocol_cases = Some(source.replace(line, &replacement));
+            let (_, found) = suite.examine();
+            assert!(
+                found
+                    .iter()
+                    .any(|error| error.contains(wraps) && error.contains("request")),
+                "a different request got credit for the missing 2999-unit case: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn consensus_cannot_reverse_a_boundary_or_the_reduction_policy() {
+        let root = shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let source = suite.protocol_cases.take().expect("protocol cases");
+        for (first, second) in [
+            (
+                "3.1.6/sentence-terminator-space-is-withdrawn-at-wrap",
+                "3.1.6/sentence-terminator-keeps-one-em-when-it-fits",
+            ),
+            (
+                "D/line-end-full-stop-table-3-reduces",
+                "D/line-end-full-stop-table-4-is-rigid",
+            ),
+        ] {
+            let mut reversed = source.clone();
+            for (id, opposite) in [(first, second), (second, first)] {
+                let (prefix, _) = published_case(id)
+                    .split_once(r#""expected":"#)
+                    .expect("case");
+                let (_, wrong) = published_case(opposite)
+                    .split_once(r#""expected":"#)
+                    .expect("answer");
+                reversed = reversed.replace(
+                    published_case(id),
+                    &format!(r#"{prefix}"expected":{wrong}"#),
+                );
+            }
+            suite.protocol_cases = Some(reversed);
+            let (_, found) = suite.examine();
+            for id in [first, second] {
+                assert!(
+                    found
+                        .iter()
+                        .any(|problem| problem.contains(id) && problem.contains("outcome")),
+                    "a shared wrong outcome was credited to {id}: {found:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_right_extent_cannot_excuse_a_wrong_placement_or_refusal() {
+        let root = shared::workspace_root().expect("workspace");
+        let mut suite = Suite::read(&root).expect("published suite");
+        let source = suite.protocol_cases.take().expect("protocol cases");
+        for (id, correct, wrong) in [
+            (
+                "3.3.9/emphasis-horizontal-mixed-size",
+                r#""inline":1150"#,
+                r#""inline":1151"#,
+            ),
+            (
+                "3.2.3/vertical-proportional-western-rotated",
+                "rotate-clockwise",
+                "identity",
+            ),
+            (
+                "F.3/expansion-is-proportional-to-reading-length",
+                r#""advance":1322"#,
+                r#""advance":1321"#,
+            ),
+            ("quick-start/two-lines", r#""cluster":1"#, r#""cluster":0"#),
+            (
+                "3.7.4/break-beside-no-math-token-is-refused",
+                r#""range":[3,3]"#,
+                r#""range":[4,4]"#,
+            ),
+        ] {
+            let case = published_case(id);
+            let changed = case.replace(correct, wrong);
+            assert_ne!(case, changed, "{id}");
+            suite.protocol_cases = Some(source.replace(case, &changed));
+            let (_, found) = suite.examine();
+            assert!(
+                found
+                    .iter()
+                    .any(|error| error.contains(id) && error.contains("outcome")),
+                "{id} passed despite a wrong observation: {found:?}"
+            );
+        }
     }
 
     #[test]
     fn protocol_suite_rules_enter_the_same_coverage_set() {
-        let source = r#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"3.3.9/emphasis","rules":["3.3.9"],"request":{},"expected":{}}"#;
-        let (found, cases) = examine_protocol_suite("suite.ndjson", source);
-        assert!(found.is_empty(), "{found:#?}");
-        assert_eq!(cases.len(), 1);
-        assert_eq!(cases[0].rules(), ["3.3.9"]);
+        let source = published_case("3.3.9/emphasis-horizontal-mixed-size");
+        {
+            let (found, cases) = examine_protocol_suite("suite.ndjson", source);
+            assert!(found.is_empty(), "{found:#?}");
+            assert_eq!(cases.len(), 1);
+            assert_eq!(cases[0].rules(), ["3.3.9"]);
+        }
 
-        let missing = source.replace(r#","rules":["3.3.9"]"#, "");
-        let (found, _) = examine_protocol_suite("suite.ndjson", &missing);
-        assert!(
-            found
-                .iter()
-                .any(|message| message.contains("non-empty rules")),
-            "{found:#?}"
-        );
+        {
+            let missing = source.replace(r#","rules":["3.3.9"]"#, "");
+            let (found, _) = examine_protocol_suite("suite.ndjson", &missing);
+            assert!(
+                found
+                    .iter()
+                    .any(|message| message.contains("non-empty rules")),
+                "{found:#?}"
+            );
+        }
     }
 
     #[test]
@@ -3737,7 +4207,7 @@ mod tests {
     #[test]
     fn protocol_coverage_requires_every_observable_rule_in_the_external_suite() {
         let legacy = cases_of(&file_with(MINIMAL));
-        let source = r#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"external/one","rules":["3.1.9"],"request":{},"expected":{}}"#;
+        let source = published_case("3.1.9/line-end-punctuation-half-em");
         let (found, protocol) = examine_protocol_suite("suite.ndjson", source);
         assert!(found.is_empty(), "{found:#?}");
 
@@ -3745,24 +4215,24 @@ mod tests {
         suite.rules = Some(inventory());
         suite.protocol_cases = Some(source.to_owned());
         let cases: Vec<_> = legacy.into_iter().chain(protocol).collect();
-        let found = suite.protocol_coverage(&cases);
+        let coverage = suite.protocol_coverage(&cases);
         assert!(
-            found
+            coverage
                 .iter()
                 .any(|message| message.contains("2 observable inventoried rule(s)")),
-            "the retained Rust-only case must not satisfy the external contract: {found:#?}"
+            "the retained Rust-only case must not satisfy the external contract: {coverage:#?}"
         );
 
         let complete = source.replace(
             r#"["3.1.9"]"#,
             r#"["3.1.9","B.1@cl-05,cl-05","B.1@cl-05,cl-19"]"#,
         );
-        let (found, protocol) = examine_protocol_suite("suite.ndjson", &complete);
-        assert!(found.is_empty(), "{found:#?}");
+        let (complete_found, complete_cases) = examine_protocol_suite("suite.ndjson", &complete);
+        assert!(complete_found.is_empty(), "{complete_found:#?}");
         suite.protocol_cases = Some(complete);
         assert_eq!(
-            suite.protocol_coverage(&protocol),
-            [] as [std::string::String; 0]
+            suite.protocol_coverage(&complete_cases),
+            Vec::<String>::new()
         );
     }
 
@@ -3848,28 +4318,32 @@ mod tests {
 
     #[test]
     fn a_fraction_that_disagrees_with_its_unit_count_is_rejected() {
-        let broken = MINIMAL.replace(
-            "\"em\": [0, 1], \"units\": 0",
-            "\"em\": [1, 2], \"units\": 300",
-        );
-        let found = examine(&file_with(&broken));
-        assert!(
-            found
-                .iter()
-                .any(|message| message.contains("1/2 of an em is 360 units")),
-            "{found:#?}"
-        );
-        let unstatable = MINIMAL.replace(
-            "\"em\": [0, 1], \"units\": 0",
-            "\"em\": [1, 7], \"units\": 103",
-        );
-        let found = examine(&file_with(&unstatable));
-        assert!(
-            found
-                .iter()
-                .any(|message| message.contains("cannot state exactly")),
-            "{found:#?}"
-        );
+        {
+            let broken = MINIMAL.replace(
+                "\"em\": [0, 1], \"units\": 0",
+                "\"em\": [1, 2], \"units\": 300",
+            );
+            let found = examine(&file_with(&broken));
+            assert!(
+                found
+                    .iter()
+                    .any(|message| message.contains("1/2 of an em is 360 units")),
+                "{found:#?}"
+            );
+        }
+        {
+            let unstatable = MINIMAL.replace(
+                "\"em\": [0, 1], \"units\": 0",
+                "\"em\": [1, 7], \"units\": 103",
+            );
+            let found = examine(&file_with(&unstatable));
+            assert!(
+                found
+                    .iter()
+                    .any(|message| message.contains("cannot state exactly")),
+                "{found:#?}"
+            );
+        }
     }
 
     #[test]
@@ -3894,45 +4368,53 @@ mod tests {
     }
 
     #[test]
+    fn the_nesting_limit_applies_to_children_even_after_a_newline() {
+        let allowed = usize::from(super::MAX_DEPTH);
+        let before = "[\n".repeat(allowed);
+        let after = "]".repeat(allowed);
+        Json::parse(&format!("{before}true{after}")).expect("a value at the limit fits");
+        Json::parse(&format!("{before}[]{after}")).expect("an empty container has no child");
+        let error = Json::parse(&format!("{before}{{\"a\":\nfalse}}{after}"))
+            .expect_err("the object member needs one more level");
+        assert_eq!(error.line, allowed + 1, "the limit applies at the colon");
+        assert!(error.reason.contains("deeper"));
+    }
+
+    #[test]
     fn a_number_the_format_does_not_permit_is_refused_by_the_reader() {
         let fraction = Json::parse("{ \"a\": 1.5 }")
-            .err()
-            .map(|error| error.message());
-        assert!(
-            fraction
-                .as_ref()
-                .is_some_and(|message| message.contains("integer")),
-            "{fraction:?}"
-        );
+            .expect_err("the reader only accepts exact integers")
+            .message();
+        assert!(fraction.contains("integer"), "{fraction:?}");
         let huge = Json::parse("{ \"a\": 9007199254740993 }")
-            .err()
-            .map(|error| error.message());
-        assert!(
-            huge.as_ref()
-                .is_some_and(|message| message.contains("2^53")),
-            "{huge:?}"
-        );
-        assert!(Json::parse("{ \"a\": 9007199254740992 }").is_ok());
+            .expect_err("integers above the limit are rejected")
+            .message();
+        assert!(huge.contains("2^53"), "{huge:?}");
+        Json::parse("{ \"a\": 9007199254740992 }").unwrap();
     }
 
     #[test]
     fn an_id_that_does_not_name_its_own_file_is_rejected() {
-        let broken = MINIMAL.replace("3.1.9/minimal/one", "3.1.2/minimal/one");
-        let found = examine(&file_with(&broken));
-        assert!(
-            found
-                .iter()
-                .any(|message| message.contains("is not the file's `3.1.9`")),
-            "{found:#?}"
-        );
-        let shapeless = MINIMAL.replace("3.1.9/minimal/one", "3.1.9/minimal");
-        let found = examine(&file_with(&shapeless));
-        assert!(
-            found
-                .iter()
-                .any(|message| message.contains("<section>/<subject>/<variant>")),
-            "{found:#?}"
-        );
+        {
+            let broken = MINIMAL.replace("3.1.9/minimal/one", "3.1.2/minimal/one");
+            let found = examine(&file_with(&broken));
+            assert!(
+                found
+                    .iter()
+                    .any(|message| message.contains("is not the file's `3.1.9`")),
+                "{found:#?}"
+            );
+        }
+        {
+            let shapeless = MINIMAL.replace("3.1.9/minimal/one", "3.1.9/minimal");
+            let found = examine(&file_with(&shapeless));
+            assert!(
+                found
+                    .iter()
+                    .any(|message| message.contains("<section>/<subject>/<variant>")),
+                "{found:#?}"
+            );
+        }
     }
 
     #[test]
@@ -3969,10 +4451,10 @@ mod tests {
         );
         assert!(parse_address("3..9").is_none());
         assert!(parse_address("").is_none());
-        // The grammar this gate reads is the library's, so the shapes `jlreq-spec` and
-        // `spec-links` refuse are refused here too. Accepting a wider language would let
-        // a case file name a cell no inventory row can carry while the coverage
-        // subtraction still closed (ADR 0013).
+    }
+
+    #[test]
+    fn a_cell_address_requires_padded_classes_and_the_matching_line_edge() {
         assert!(
             parse_address("B.1@cl-5,cl-05").is_none(),
             "JLReq pads a class to two digits"
@@ -3997,6 +4479,10 @@ mod tests {
             "a family pattern is written in the address space and adds only the wildcard"
         );
         assert!(parse_address("B.1@*,cl-05").is_some());
+    }
+
+    #[test]
+    fn a_case_rejects_an_address_outside_the_grammar() {
         let broken = MINIMAL.replace("[\"3.1.9\"]", "[\"H.9\"]");
         let found = examine(&file_with(&broken));
         assert!(
@@ -4085,11 +4571,6 @@ mod tests {
 
     #[test]
     fn a_boundary_case_must_name_the_same_edge_in_every_expectation() {
-        // The hole `check_question`'s own ordinal check already closes for `before`, opened
-        // a second time the moment `edge` existed: without this, an entry naming `edge:
-        // "end"` and a later one naming no edge at all would both be measured against the
-        // one answer the first entry's `before` and `edge` select, silently agreeing with a
-        // line-end reading its own text never asked about.
         let consistent = json(
             r#"{ "input": { "kind": "boundary" }, "permitted": [
                 { "expect": { "boundary": { "before": 0, "edge": "end" } } },
@@ -4130,29 +4611,27 @@ mod tests {
 
     #[test]
     fn a_widow_threshold_is_bounded_at_a_u16() {
-        // Mirrors `check_search`'s own bound on `tolerance`: a threshold this reader cannot
-        // hold as a `u16` — negative, or past `u16::MAX` — is refused rather than silently
-        // declined by `kumihan.rs`'s own `u16::try_from(threshold).ok()?` at runtime, the
-        // failure mode this shape check exists to close (round 22's own brief).
-        let negative = json(r#"{ "widow_threshold": -1 }"#);
-        let found = check_widow_threshold(&negative);
-        assert!(
-            found
-                .iter()
-                .any(|message| message.contains("widow_threshold")),
-            "{found:#?}"
-        );
-        let past_u16 = json(r#"{ "widow_threshold": 65536 }"#);
-        let found = check_widow_threshold(&past_u16);
-        assert!(
-            found
-                .iter()
-                .any(|message| message.contains("widow_threshold")),
-            "{found:#?}"
-        );
-        // `0` is `widow_threshold`'s own documented no-op (`cases.schema.json`'s own
-        // description) and not a value this check refuses, unlike `check_positive`'s own
-        // bound on `measure`.
+        {
+            let negative = json(r#"{ "widow_threshold": -1 }"#);
+            let found = check_widow_threshold(&negative);
+            assert!(
+                found
+                    .iter()
+                    .any(|message| message.contains("widow_threshold")),
+                "{found:#?}"
+            );
+        }
+        {
+            let past_u16 = json(r#"{ "widow_threshold": 65536 }"#);
+            let found = check_widow_threshold(&past_u16);
+            assert!(
+                found
+                    .iter()
+                    .any(|message| message.contains("widow_threshold")),
+                "{found:#?}"
+            );
+        }
+
         let zero = json(r#"{ "widow_threshold": 0 }"#);
         assert!(
             check_widow_threshold(&zero).is_empty(),
@@ -4195,38 +4674,46 @@ mod tests {
 
     #[test]
     fn a_trim_names_the_sentence_that_took_the_unit() {
-        let stated = json(
-            r#"[{ "item": 1, "em": [1, 2], "units": 360, "referent": "preceding",
-                  "rule": "3.1.2" }]"#,
+        let stated =
+            json(r#"[{ "cluster": 1, "amount": 500, "side": "before", "rule": "3.1.2" }]"#);
+        assert_eq!(check_trims(&stated, "trims", false), Vec::<String>::new());
+        let celled = json(
+            r#"[{ "cluster": 1, "amount": 250, "side": "after", "rule": "B.1@cl-05,cl-05" }]"#,
         );
-        assert_eq!(
-            check_trims(&stated, "trims", false),
-            [] as [std::string::String; 0]
-        );
-        let celled = json(r#"[{ "item": 1, "referent": "trailing", "rule": "B.1@cl-05,cl-05" }]"#);
-        assert_eq!(
-            check_trims(&celled, "trims", false),
-            [] as [std::string::String; 0]
-        );
-        let invented = json(r#"[{ "item": 1, "referent": "preceding", "rule": "3.8.1" }]"#);
+        assert_eq!(check_trims(&celled, "trims", false), Vec::<String>::new());
+        let invented =
+            json(r#"[{ "cluster": 1, "amount": 500, "side": "before", "rule": "3.8.1" }]"#);
         let found = check_trims(&invented, "trims", false);
         assert!(
             found.iter().any(|message| message.contains("is `3.8.1`")),
             "{found:#?}"
         );
-        let anonymous = json(r#"[{ "item": 1, "referent": "preceding" }]"#);
+        let anonymous = json(r#"[{ "cluster": 1, "amount": 500, "side": "before" }]"#);
         assert_ne!(
             check_trims(&anonymous, "trims", false),
-            [] as [std::string::String; 0]
+            Vec::<String>::new()
         );
         assert!(
             check_trims(&anonymous, "trims", true).is_empty(),
             "a forbidden expectation states only what it forbids"
         );
-        let owned_by_nobody = json(r#"[{ "item": 1, "referent": "either", "rule": "3.1.2" }]"#);
+        let sideless = json(r#"[{ "cluster": 1, "amount": 500, "rule": "3.1.2" }]"#);
+        assert!(
+            check_trims(&sideless, "trims", false)
+                .iter()
+                .any(|message| message.contains("names no `side`")),
+            "§3.1.2 puts the amount on a side, so a trim that does not say is unreadable"
+        );
+        let two_sided =
+            json(r#"[{ "cluster": 1, "amount": 500, "side": "either", "rule": "3.1.2" }]"#);
         assert_ne!(
-            check_trims(&owned_by_nobody, "trims", false),
-            [] as [std::string::String; 0]
+            check_trims(&two_sided, "trims", false),
+            Vec::<String>::new()
+        );
+        let empty = json(r#"[{ "cluster": 1, "amount": 0, "side": "before", "rule": "3.1.2" }]"#);
+        assert!(
+            !check_trims(&empty, "trims", false).is_empty(),
+            "nothing was taken, so there is nothing to report"
         );
     }
 
@@ -4265,19 +4752,93 @@ mod tests {
 
     #[test]
     fn a_frame_pair_differing_outside_trims_is_rejected() {
-        let agreeing = frame_pair(2000, FULL_EM_TRIMS);
-        let (found, cases) = examine_file("cases/3.1.2.json", &agreeing, plain());
-        assert!(found.is_empty(), "{found:#?}");
-        assert!(frame_pairs(&cases).is_empty(), "the pair agrees");
+        {
+            let agreeing = frame_pair(2000, FULL_EM_TRIMS);
+            let (found, cases) = examine_file("cases/3.1.2.json", &agreeing, plain());
+            assert!(found.is_empty(), "{found:#?}");
+            assert!(frame_pairs(&cases).is_empty(), "the pair agrees");
+        }
 
-        let differing = frame_pair(2400, FULL_EM_TRIMS);
-        let found = frame_pairs(&examine_file("cases/3.1.2.json", &differing, plain()).1);
+        {
+            let differing = frame_pair(2400, FULL_EM_TRIMS);
+            let found = frame_pairs(&examine_file("cases/3.1.2.json", &differing, plain()).1);
+            assert!(
+                found
+                    .iter()
+                    .any(|message| message.contains("permitted[0].expect.lines[0].extent")),
+                "{found:#?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_published_frame_pair_is_checked_like_any_other() {
+        {
+            let agreeing = protocol_frame_pair(3000);
+            let (found, cases) = examine_protocol_suite("suite.ndjson", &agreeing);
+            assert!(found.is_empty(), "{found:#?}");
+            assert_eq!(cases.len(), 2);
+            assert!(
+                frame_pairs(&cases).is_empty(),
+                "the published pair states one geometry from two directions"
+            );
+        }
+
+        {
+            let differing = protocol_frame_pair(3500);
+            let found = frame_pairs(&examine_protocol_suite("suite.ndjson", &differing).1);
+            assert!(
+                found
+                    .iter()
+                    .any(|message| message.contains("expected.lines[0].inline_extent")),
+                "{found:#?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_published_trim_is_held_to_the_sentence_that_took_it() {
+        let invented = protocol_frame_pair(3000).replace(r#""rule":"3.1.2""#, r#""rule":"3.8.1""#);
+        let (found, _) = examine_protocol_suite("suite.ndjson", &invented);
         assert!(
-            found
-                .iter()
-                .any(|message| message.contains("permitted[0].expect.lines[0].extent")),
-            "{found:#?}"
+            found.iter().any(|message| message.contains("is `3.8.1`")),
+            "a trim in the published suite reaches `check_trims`: {found:#?}"
         );
+    }
+
+    /// A §3.1.2 frame pair in the shape the protocol publishes, with the full-em case's extent open so a test can state the disagreement ADR 0017 is about.
+    fn protocol_frame_pair(full_extent: i64) -> String {
+        let case = |variant: &str, advance: i64, frame: &str, extent: i64, trims: &str| {
+            format!(
+                concat!(
+                    r#"{{"protocol":"jlreq.conformance/1","#,
+                    r#""spec":"jlreq-2020-08-11+unicode-17.0.0","#,
+                    r#""id":"3.1.2/comma-then-ideograph/{variant}","rules":["3.1.2"],"#,
+                    r#""request":{{"source":"、日","size":{{"inline":1000,"block":1000}},"#,
+                    r#""frame":"full-em","clusters":[{{"range":[0,3],"advance":{advance},"#,
+                    r#""frame":"{frame}"}},{{"range":[3,6],"advance":1000,"frame":"full-em"}}],"#,
+                    r#""line_extent":3000,"style":"jlreq-2020"}},"#,
+                    r#""expected":{{"diagnostics":[],"lines":[{{"inline_extent":{extent},"#,
+                    r#""trims":{trims}}}]}}}}"#
+                ),
+                variant = variant,
+                advance = advance,
+                frame = frame,
+                extent = extent,
+                trims = trims
+            )
+        };
+        format!(
+            "{half}\n{full}\n",
+            half = case("half-em-frame", 500, "half-em", 3000, "[]"),
+            full = case(
+                "full-em-frame",
+                1000,
+                "full-em",
+                full_extent,
+                r#"[{"cluster":0,"amount":500,"side":"after","rule":"3.1.2"}]"#
+            )
+        )
     }
 
     #[test]
@@ -4296,14 +4857,16 @@ mod tests {
     fn frame_pair(full_extent: i64, full_trims: &str) -> String {
         format!(
             "{{ \"section\": \"3.1.2\", \"cases\": [{half}, {full}] }}",
-            half = frame_case("half-em-frame", 500, "half-em", 2000, "[]"),
-            full = frame_case("full-em-frame", 1000, "full-em", full_extent, full_trims)
+            half = frame_case("half-em-frame", (500, "half-em"), 2000, "[]"),
+            full = frame_case("full-em-frame", (1000, "full-em"), full_extent, full_trims)
         )
     }
 
-    /// One case of a frame pair. The two differ in the frame, the advance it describes,
+    /// One case of a frame pair.
+    /// The two differ in the frame, the advance it describes,
     /// and the trims that follow from it, and in nothing else.
-    fn frame_case(variant: &str, advance: i64, frame: &str, extent: i64, trims: &str) -> String {
+    fn frame_case(variant: &str, frame_geometry: (i64, &str), extent: i64, trims: &str) -> String {
+        let (advance, frame) = frame_geometry;
         format!(
             r#"{{
               "id": "3.1.2/bracket-at-line-end/{variant}",
@@ -4346,7 +4909,7 @@ mod tests {
     #[test]
     fn historical_empty_inputs_do_not_impersonate_the_protocol_suite() {
         let suite = bare_suite();
-        assert_eq!(suite.coverage(&[]), [] as [std::string::String; 0]);
+        assert_eq!(suite.coverage(&[]), Vec::<String>::new());
         let census = suite.census(&[]);
         assert!(
             census
@@ -4375,25 +4938,27 @@ mod tests {
 
     #[test]
     fn coverage_subtracts_in_both_directions() {
-        let mut suite = bare_suite();
-        suite.rules = Some(inventory());
-        let cases = cases_of(&file_with(MINIMAL));
-        let found = suite.coverage(&cases);
-        assert!(
-            found
-                .iter()
-                .any(|message| message
+        {
+            let mut suite = bare_suite();
+            suite.rules = Some(inventory());
+            let cases = cases_of(&file_with(MINIMAL));
+            let found = suite.coverage(&cases);
+            assert!(
+                found.iter().any(|message| message
                     .contains("2 inventoried rule(s) have neither a conformance case")),
-            "{found:#?}"
-        );
-        let unknown = MINIMAL.replace("[\"3.1.9\"]", "[\"3.1.9\", \"B.2#4\"]");
-        let found = unresolved_addresses(&cases_of(&file_with(&unknown)), &inventory(), None);
-        assert!(
-            found
-                .iter()
-                .any(|message| message.contains("the rule inventory does not contain")),
-            "{found:#?}"
-        );
+                "{found:#?}"
+            );
+        }
+        {
+            let unknown = MINIMAL.replace("[\"3.1.9\"]", "[\"3.1.9\", \"B.2#4\"]");
+            let found = unresolved_addresses(&cases_of(&file_with(&unknown)), &inventory(), None);
+            assert!(
+                found
+                    .iter()
+                    .any(|message| message.contains("the rule inventory does not contain")),
+                "{found:#?}"
+            );
+        }
     }
 
     #[test]
@@ -4417,10 +4982,6 @@ mod tests {
 
     #[test]
     fn the_kind_census_line_counts_a_feasible_case_by_its_own_kind() {
-        // Round 20's `optimal_search_census` precedent, applied to the kind this round adds:
-        // a case naming `"kind": "feasible"` is counted under `feasible` in the same line
-        // `classify`, `boundary`, `compose`, `align` and `tab` already are, not left silently
-        // uncounted the way an unrecognized kind used to be able to.
         let cases = cases_of(&file_with(MINIMAL_FEASIBLE));
         assert_eq!(cases.len(), 1, "the fixture is one case");
         let census = bare_suite().census(&cases);
@@ -4432,9 +4993,6 @@ mod tests {
 
     #[test]
     fn the_kind_census_line_counts_a_lower_case_by_its_own_kind() {
-        // The identical precedent applied to this round's own addition: a case naming
-        // `"kind": "lower"` is counted under `lower` in the same line, not left silently
-        // uncounted.
         let cases = cases_of(&file_with(MINIMAL_LOWER));
         assert_eq!(cases.len(), 1, "the fixture is one case");
         let census = bare_suite().census(&cases);
@@ -4446,11 +5004,6 @@ mod tests {
 
     #[test]
     fn an_unrecognized_kind_is_a_violation_rather_than_a_silent_compose_reading() {
-        // The gap this round closes in `check_input`'s own `match`: before, a `kind` this
-        // format does not have fell through to the wildcard arm and was checked only
-        // against `compose`'s own required fields, exactly the failure mode `ask`'s own doc
-        // in `crates/jlreq-conform/src/run.rs` already names for a forgotten dispatcher arm,
-        // now closed on the reading side as well.
         let mutated = MINIMAL.replace("\"kind\": \"compose\"", "\"kind\": \"composed\"");
         let found = examine(&file_with(&mutated));
         assert!(
@@ -4507,16 +5060,16 @@ mod tests {
             "deferring one of the two uncovered rules leaves the other uncovered: {found:#?}"
         );
         suite.deferrals = deferring("3.1.9", "M2");
-        let found = suite.deferrals.examine(deferral::Reference {
+        let stale = suite.deferrals.examine(deferral::Reference {
             inventory: suite.rules.as_ref(),
             covered: Some(&suite.covered(&cases)),
             milestones: &suite.milestones,
         });
         assert!(
-            found
+            stale
                 .iter()
                 .any(|message| message.contains("already covers it")),
-            "and deferring a rule the suite covers is stale rather than harmless: {found:#?}"
+            "and deferring a rule the suite covers is stale rather than harmless: {stale:#?}"
         );
     }
 
@@ -4571,7 +5124,7 @@ mod tests {
         let cases = cases_of(&file_with(&row));
         assert_eq!(
             unresolved_addresses(&cases, &inventory(), None),
-            [] as [std::string::String; 0]
+            Vec::<String>::new()
         );
         assert_eq!(
             declared_addresses(&cases, &inventory()).len(),
@@ -4593,7 +5146,7 @@ mod tests {
 
     #[test]
     fn the_committed_schema_states_the_same_contract() {
-        assert_eq!(check_schema(None, false), [] as [std::string::String; 0]);
+        assert_eq!(check_schema(None, false), Vec::<String>::new());
         let missing = check_schema(None, true);
         assert!(
             missing
@@ -4612,10 +5165,7 @@ mod tests {
             .flat_map(|(_, fields)| fields.iter().map(|field| format!("\"{field}\"")))
             .collect();
         let whole = format!("{{ \"required\": [{fields}] }}", fields = names.join(", "));
-        assert_eq!(
-            check_schema(Some(&whole), true),
-            [] as [std::string::String; 0]
-        );
+        assert_eq!(check_schema(Some(&whole), true), Vec::<String>::new());
     }
 
     #[test]
@@ -4638,7 +5188,7 @@ mod tests {
             Json::parse(r#"{ "a": 01 }"#).is_err(),
             "a leading zero is not JSON"
         );
-        assert!(Json::parse("[").is_err());
+        Json::parse("[").unwrap_err();
         assert!(
             Json::parse(&"[".repeat(64)).is_err(),
             "a case never nests that deep"
@@ -4665,13 +5215,12 @@ mod tests {
         assert!(!is_path("spacing..level"));
         assert!(!is_path("Spacing.level"));
         assert!(!is_path(""));
-        let unknown: BTreeMap<String, BTreeSet<String>> = [(
+        let unknown: BTreeMap<String, BTreeSet<String>> = std::iter::once((
             "kinsoku.level".to_owned(),
             ["strict".to_owned(), "loose".to_owned()]
                 .into_iter()
                 .collect(),
-        )]
-        .into_iter()
+        ))
         .collect();
         let policy = json(
             r#"[{ "policy": { "spacing.line_end_punctuation": "solid" }, "source": "a",
@@ -4692,17 +5241,12 @@ mod tests {
 
     #[test]
     fn a_choice_the_specification_does_not_permit_is_refused_by_name() {
-        // The other half of the pair. A choice name was checked for being a non-empty
-        // string and nothing else, so `kinsoku.level = banana` passed the gate and then
-        // applied to nothing at run time — the entry became unreachable rather than wrong,
-        // which is the failure the stable dotted paths exist to prevent.
-        let known: BTreeMap<String, BTreeSet<String>> = [(
+        let known: BTreeMap<String, BTreeSet<String>> = std::iter::once((
             "kinsoku.level".to_owned(),
             ["strict".to_owned(), "loose".to_owned()]
                 .into_iter()
                 .collect(),
-        )]
-        .into_iter()
+        ))
         .collect();
         let reference = Reference {
             units_per_em: Some(720),
@@ -4733,8 +5277,19 @@ mod tests {
 
     #[test]
     fn the_gate_takes_the_spelling_the_design_uses_and_nothing_else() {
-        assert!(accept_arguments(&[]).is_ok());
-        assert!(accept_arguments(&["--check".to_owned()]).is_ok());
+        accept_arguments(&[]).unwrap();
+        accept_arguments(&["--check".to_owned()]).unwrap();
+        for rule in ["", "3.1.6", "B.2#5"] {
+            accept_arguments(&["--exhaustive".to_owned(), rule.to_owned()]).unwrap();
+        }
+        assert!(
+            accept_arguments(&[
+                "--exhaustive".to_owned(),
+                "3.1.6".to_owned(),
+                "D".to_owned()
+            ])
+            .is_err()
+        );
         assert!(accept_arguments(&["--fix".to_owned()]).is_err());
     }
 
@@ -4753,7 +5308,7 @@ mod tests {
         );
         assert!(
             census.iter().any(
-                |line| line.starts_with("declared coverage: ") && !line.contains("did not run")
+                |line| line.starts_with("checked coverage: ") && !line.contains("did not run")
             ),
             "the cases directory exists, so the subtraction runs and the census states it \
              in numbers; the `did not run` wording this assertion carried until M0-b was \

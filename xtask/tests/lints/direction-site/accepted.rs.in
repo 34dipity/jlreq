@@ -1,0 +1,23 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//@ path: crates/jlreq-core/src/fixture.rs
+
+enum WritingMode {
+    HorizontalTb,
+    VerticalRl,
+}
+
+struct Paragraph {
+    mode: WritingMode,
+}
+
+/// Passing the writing mode through a signature is not a branch, and neither is `WritingMode::VerticalRl` named in documentation.
+fn mode_of(paragraph: &Paragraph) -> &WritingMode {
+    &paragraph.mode
+}
+
+fn label() -> &'static str {
+    "VerticalRl"
+}

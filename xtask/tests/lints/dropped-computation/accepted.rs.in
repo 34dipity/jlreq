@@ -1,0 +1,19 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::io::{self, Write};
+use std::sync::Mutex;
+
+fn flush(out: &mut impl Write) -> io::Result<()> {
+    out.flush()
+}
+
+fn early(lock: &Mutex<u8>) -> Option<u8> {
+    let Ok(guard) = lock.lock() else {
+        return None;
+    };
+    let value = *guard;
+    drop(guard);
+    Some(value)
+}

@@ -2,15 +2,22 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+//! Feed malformed and valid caller-owned input to the validated paragraph model.
+//!
+//! The input chooses one of a few short sources, an em size that may be anything, clusters that either cover the source one character each or have arbitrary ranges, advances and frames, and then breaks, constructs and tab stops at arbitrary offsets, an arbitrary indent, alignment, widow rule and writing mode.
+//! Building a shaped text and then a paragraph from any of that must answer a value or a typed refusal, never a panic, and an accepted paragraph must answer every accessor.
+
 #![no_main]
 
+mod entry;
+
 use std::hint::black_box;
+use std::num::NonZeroUsize;
 
 use jlreq_core::{
-    Alignment, Break, Cluster, Construct, Frame, Paragraph, Ruby, RubyKind, RubyRun, ShapedText,
-    Size, Style, TabAlignment, TabStop, Widow, WritingMode,
+    Alignment, BlockExtent, Break, Cluster, Construct, Frame, InlineExtent, Paragraph, Ruby,
+    RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop, Widow, WritingMode,
 };
-use libfuzzer_sys::fuzz_target;
 
 const SOURCES: &[&str] = &[
     "",
@@ -24,9 +31,29 @@ const SOURCES: &[&str] = &[
     "１２Ａ",
 ];
 
+/// The item at `index`, counting round `items` again as often as `index` requires, and `None` when there are no items.
+fn cyclic<T: Copy>(items: &[T], index: usize) -> Option<T> {
+    NonZeroUsize::new(items.len())
+        .and_then(|count| items.get(index % count))
+        .copied()
+}
+
+/// The source end and the byte after it are both candidate offsets.
+fn sample_offset(length: usize, byte: u8) -> usize {
+    let value = usize::from(byte);
+    length
+        .checked_add(2)
+        .and_then(|count| value.checked_rem(count))
+        .unwrap_or(value)
+}
+
+/// The byte under the cursor, reading the input round again as often as needed, and 0 for an empty input; the cursor moves on by one.
 fn take(data: &[u8], cursor: &mut usize) -> u8 {
-    let value = data[*cursor % data.len()];
-    *cursor = cursor.saturating_add(1);
+    let value = cyclic(data, *cursor).unwrap_or_default();
+    *cursor = cursor
+        .checked_add(1)
+        .filter(|&at| at < data.len())
+        .unwrap_or_default();
     value
 }
 
@@ -39,7 +66,7 @@ fn take_i32(data: &[u8], cursor: &mut usize) -> i32 {
     ])
 }
 
-fn frame(selector: u8) -> Frame {
+const fn frame(selector: u8) -> Frame {
     match selector % 3 {
         0 => Frame::FullEm,
         1 => Frame::Proportional,
@@ -58,44 +85,51 @@ fn valid_advance(data: &[u8], cursor: &mut usize) -> i32 {
 }
 
 fn valid_clusters(source: &str, data: &[u8], cursor: &mut usize) -> Vec<Cluster> {
-    source
-        .char_indices()
-        .map(|(start, character)| {
-            Cluster::new(
-                start..start.saturating_add(character.len_utf8()),
-                valid_advance(data, cursor),
-            )
-        })
-        .collect()
+    let mut chars = source.char_indices();
+    let mut result = Vec::new();
+    while let Some((start, _)) = chars.next() {
+        result.push(Cluster::new(
+            start..chars.offset(),
+            InlineExtent::from_units(valid_advance(data, cursor)),
+        ));
+    }
+    result
 }
 
 fn raw_clusters(source: &str, data: &[u8], cursor: &mut usize) -> Vec<Cluster> {
     let count = usize::from(take(data, cursor) % 8);
-    let modulus = source.len().saturating_add(2);
     (0..count)
         .map(|_| {
-            let start = usize::from(take(data, cursor)) % modulus;
-            let end = usize::from(take(data, cursor)) % modulus;
-            Cluster::new(start..end, take_i32(data, cursor)).with_frame(frame(take(data, cursor)))
+            let start = sample_offset(source.len(), take(data, cursor));
+            let end = sample_offset(source.len(), take(data, cursor));
+            Cluster::new(start..end, InlineExtent::from_units(take_i32(data, cursor)))
+                .with_frame(frame(take(data, cursor)))
         })
         .collect()
 }
 
 fn annotation() -> Option<ShapedText> {
-    let size = Size::square(500).ok()?;
-    ShapedText::new(
+    let square = Size::square(500);
+    assert!(square.is_ok());
+    let Ok(size) = square else {
+        return None;
+    };
+    let reading = ShapedText::new(
         "注",
         size,
         Frame::FullEm,
-        [Cluster::new(0.."注".len(), 500)],
-    )
-    .ok()
+        [Cluster::new(0.."注".len(), InlineExtent::from_units(500))],
+    );
+    assert!(reading.is_ok());
+    let Ok(reading) = reading else {
+        return None;
+    };
+    Some(reading)
 }
 
 fn arbitrary_range(source_len: usize, data: &[u8], cursor: &mut usize) -> std::ops::Range<usize> {
-    let modulus = source_len.saturating_add(2);
-    let start = usize::from(take(data, cursor)) % modulus;
-    let end = usize::from(take(data, cursor)) % modulus;
+    let start = sample_offset(source_len, take(data, cursor));
+    let end = sample_offset(source_len, take(data, cursor));
     start..end
 }
 
@@ -111,17 +145,21 @@ fn construct(source_len: usize, data: &[u8], cursor: &mut usize) -> Option<Const
                 _ => RubyKind::Jukugo,
             };
             let run = RubyRun::new(range.clone(), 0..reading.source().len());
-            Ruby::new(kind, range, reading, [run])
-                .ok()
-                .map(Construct::ruby)
+            match Ruby::new(kind, range, reading, [run]) {
+                Ok(ruby) => Some(Construct::ruby(ruby)),
+                Err(error) => {
+                    assert_ne!(error.code().as_str(), "");
+                    None
+                },
+            }
         },
         1 => Some(Construct::tate_chu_yoko(range)),
         2 => Some(Construct::emphasis_dots(range, '・')),
         3 => Some(Construct::warichu(range)),
-        4 => Some(Construct::furawake(
+        4 => Some(Construct::furiwake(
             range,
             u16::from(take(data, cursor)),
-            take_i32(data, cursor),
+            BlockExtent::from_units(take_i32(data, cursor)),
         )),
         5 => Some(Construct::jidori(range, u16::from(take(data, cursor)))),
         6 => Some(Construct::reference_mark(range, annotation()?)),
@@ -141,43 +179,58 @@ fn style(selector: u8) -> Style {
     }
 }
 
-fuzz_target!(|data: &[u8]| {
-    if data.is_empty() {
-        return;
-    }
-
-    let mut cursor = 0;
-    let source = SOURCES[usize::from(take(data, &mut cursor)) % SOURCES.len()];
-    let selected_size = match take(data, &mut cursor) % 4 {
-        0 => Size::new(take_i32(data, &mut cursor), take_i32(data, &mut cursor)),
+fn shaped_sample(data: &[u8], cursor: &mut usize) -> Option<ShapedText> {
+    let source = cyclic(SOURCES, usize::from(take(data, cursor)))?;
+    let selected_size = match take(data, cursor) % 4 {
+        0 => Size::new(
+            InlineExtent::from_units(take_i32(data, cursor)),
+            BlockExtent::from_units(take_i32(data, cursor)),
+        ),
         1 => Size::square(1),
         2 => Size::square(1_000),
         _ => Size::square(i32::MAX),
     };
     let Ok(size) = selected_size else {
-        return;
+        return None;
     };
-    let selected_frame = frame(take(data, &mut cursor));
-    let clusters = if take(data, &mut cursor) & 1 == 0 {
-        raw_clusters(source, data, &mut cursor)
+    let selected_frame = frame(take(data, cursor));
+    let clusters = if take(data, cursor) & 1 == 0 {
+        raw_clusters(source, data, cursor)
     } else {
-        valid_clusters(source, data, &mut cursor)
+        valid_clusters(source, data, cursor)
     };
     let Ok(text) = ShapedText::new(source, size, selected_frame, clusters) else {
-        return;
+        return None;
     };
 
-    let extent = match take(data, &mut cursor) % 6 {
+    Some(text)
+}
+
+const fn sample_extent(selection: u8) -> i32 {
+    match selection % 6 {
         0 => -1,
         1 => 0,
         2 => 1,
         3 => 1_000,
         4 => 4_000,
         _ => i32::MAX,
+    }
+}
+
+fn exercise(data: &[u8]) {
+    if data.is_empty() {
+        return;
+    }
+
+    let mut cursor = 0;
+    let Some(text) = shaped_sample(data, &mut cursor) else {
+        return;
     };
+    let source = text.source();
+    let extent = sample_extent(take(data, &mut cursor));
     let mut breaks = Vec::new();
     for _ in 0..usize::from(take(data, &mut cursor) % 7) {
-        let offset = usize::from(take(data, &mut cursor)) % source.len().saturating_add(2);
+        let offset = sample_offset(source.len(), take(data, &mut cursor));
         breaks.push(match take(data, &mut cursor) % 3 {
             0 => Break::allowed(offset),
             1 => Break::mandatory(offset),
@@ -200,9 +253,13 @@ fuzz_target!(|data: &[u8]| {
             2 => TabAlignment::End,
             _ => TabAlignment::Character('.'),
         };
-        if let Ok(stop) = TabStop::new(take_i32(data, &mut cursor), alignment) {
-            tab_stops.push(stop);
-        }
+        let Ok(stop) = TabStop::new(
+            InlineExtent::from_units(take_i32(data, &mut cursor)),
+            alignment,
+        ) else {
+            continue;
+        };
+        tab_stops.push(stop);
     }
 
     let alignment = match take(data, &mut cursor) % 4 {
@@ -217,11 +274,11 @@ fuzz_target!(|data: &[u8]| {
         WritingMode::VerticalRl
     };
     let widow = Widow::MinimumClusters(u16::from(take(data, &mut cursor)));
-    let paragraph = Paragraph::builder(text, extent)
+    let paragraph = Paragraph::builder(text, InlineExtent::from_units(extent))
         .breaks(breaks)
         .constructs(constructs)
         .tab_stops(tab_stops)
-        .first_line_indent(take_i32(data, &mut cursor))
+        .first_line_indent(InlineExtent::from_units(take_i32(data, &mut cursor)))
         .alignment(alignment)
         .widow(widow)
         .writing_mode(writing_mode)
@@ -242,4 +299,4 @@ fuzz_target!(|data: &[u8]| {
         paragraph.writing_mode(),
         style(take(data, &mut cursor)),
     ));
-});
+}

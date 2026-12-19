@@ -1,21 +1,22 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Compare the published JLReq 2020 composition-policy profiles.
+
+mod arguments;
 
 use std::error::Error;
 
 use jlreq::{FontLibrary, LayoutOptions, Style};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let path = std::env::args()
-        .nth(1)
+    let path = arguments::read()
+        .next()
         .ok_or("pass a TTF, OTF, or TTC path")?;
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(path)?)?;
 
-    // Long punctuation-heavy text makes the profiles' kinsoku and spacing
-    // choices visible as different line counts and extents.
     let text = "「組版とは、」——文字を、行に、頁に、整えることです。！？";
     let profiles = [
         ("jlreq_2020 (default)", Style::jlreq_2020()),

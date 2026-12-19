@@ -1,33 +1,11 @@
-#lang racket/base
+#lang typed/racket/base
 ;; SPDX-FileCopyrightText: 2026 jlreq contributors
+;;
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
 
-;; The specification tables, built from `spec/` at startup.
-;;
-;; `self-check` is called from main.rkt before the first request is read, and a
-;; failure exits 2.
-;;
-;; The census is not decoration. Every number in `self-check` was measured against
-;; the files in `spec/` and is a claim about the specification, so a change in
-;; `spec/` that silently drops rows stops the engine at startup instead of
-;; producing a subtly wrong layout eighty-nine times. It is also the only defense
-;; this engine has against `embed-file` pasting a truncated file: a short paste
-;; would still compile.
-;;
-;; Amounts
-;;
-;; Every spacing amount is an exact multiple of 1/720 em, which is the unit the six
-;; matrices are transcribed in (`amounts-are-multiples-of-the-unit`, ADR 0007). A
-;; quarter em is 180, a half em is 360, a full em is 720. Nothing here is a
-;; fraction at run time.
-;;
-;; Locale
-;;
-;; The captured matrices are read from the ENGLISH transcriptions; see specdata.rkt
-;; for why, and `tests/test-tables.rkt` for the comparison against the Japanese
-;; ones that keeps the divergences the capture preambles record visible.
 
 (require racket/list
+         racket/match
          racket/string
          "tsv.rkt"
          (prefix-in data: "specdata.rkt"))
@@ -71,45 +49,38 @@
          parse-matrix
          self-check)
 
+(: fail (-> String Any * Nothing))
 (define (fail template . arguments)
   (raise (exn:fail (apply format template arguments) (current-continuation-marks))))
 
-;; ----------------------------------------------------------------------------
-;; Amounts and class identifiers
-;; ----------------------------------------------------------------------------
+(define-type Class Integer)
+(define-type Axis Integer)
+(define-type Amount Integer)
+(define-type Stage (Option Integer))
+(define-type Side (U 'before 'after))
 
-;; The denominator every captured amount is exact in.
+(: unit-per-em Positive-Integer)
 (define unit-per-em 720)
 
-;; The largest amount any matrix cell states. One em; nothing in Appendices B
-;; through E exceeds it.
+(: max-amount Positive-Integer)
 (define max-amount unit-per-em)
 
-;; How many priority stages a ladder may hold. Section 3.8.3's reduction ladder
-;; runs to six and 3.8.4's expansion ladder to four; the bound is deliberately
-;; loose and exists to catch a misread ordinal, not to encode the ladders.
+(: max-stage Positive-Integer)
 (define max-stage 9)
 
-;; A character class as a number. 0 is the line edge -- `line-head` on the row axis
-;; of Tables 1 and 3 through 5, `line-end` on their column axis. A character class
-;; is 1 through 30.
-;;
-;; Section 3.9.2 closes the set at thirty, but only twenty-eight of them have
-;; adjacency behavior: cl-17 (a ruby annotation) and cl-18 (a warichu) are
-;; structures rather than neighbors, so Appendix A enumerates them and no matrix
-;; axis carries them. The two predicates below keep that distinction, because
-;; reading cl-17 out of Appendix A is correct and reading it off a matrix axis is a
-;; corrupt transcription.
+(: class? (-> Integer Boolean))
 (define (class? value)
-  (and (exact-integer? value) (<= 1 value 30)))
+  (<= 1 value 30))
 
+(: has-adjacency? (-> Integer Boolean))
 (define (has-adjacency? value)
   (and (class? value) (not (= value 17)) (not (= value 18))))
 
+(: axis-class? (-> Integer Boolean))
 (define (axis-class? value)
   (or (eqv? value 0) (has-adjacency? value)))
 
-;; `cl-07`, `line-head` or `line-end` as a class number.
+(: class-of-label (-> String Class))
 (define (class-of-label label)
   (cond
     [(or (string=? label "line-head") (string=? label "line-end")) 0]
@@ -121,27 +92,25 @@
        [else (fail "`~a` names class ~a, and 3.9.2 closes the set at 30" label value)])]
     [else (fail "`~a` is not a class label" label)]))
 
-;; The inverses, on the row axis and on the column axis.
+(: row-label (-> Axis String))
 (define (row-label value)
   (if (eqv? value 0) "line-head" (format "cl-~a" (pad2 value))))
 
+(: column-label (-> Axis String))
 (define (column-label value)
   (if (eqv? value 0) "line-end" (format "cl-~a" (pad2 value))))
 
+(: pad2 (-> Integer String))
 (define (pad2 value)
   (if (< value 10) (format "0~a" value) (number->string value)))
 
-;; One matrix coordinate as a single integer, so a pair can key a hash without
-;; allocating. Both components are below 64.
+(: coordinate (-> Axis Axis Integer))
 (define (coordinate before after)
   (+ (* before 64) after))
 
-;; A legend amount in 1/720 em.
-;;
-;; The legends write amounts as fractions of an em -- 1/4, 1/2, 3/4, 1/8 -- and 0
-;; for solid. A fraction that is not exact in 1/720 em is a violation of
-;; `amounts-are-multiples-of-the-unit` and is refused.
+(: amount-of-token (-> String Amount))
 (define (amount-of-token token)
+  (: whole (-> String Integer))
   (define (whole text)
     (define value (string->number text 10))
     (unless (exact-integer? value)
@@ -163,101 +132,75 @@
     (fail "`~a` is ~a/~a em, outside [0, 1] em" token value unit-per-em))
   value)
 
+(: find-char (-> String Char (Option Natural)))
 (define (find-char text character)
-  (let search ([index 0])
+  (let search : (Option Natural) ([index : Natural 0])
     (cond
       [(>= index (string-length text)) #f]
       [(char=? (string-ref text index) character) index]
       [else (search (add1 index))])))
 
-;; ----------------------------------------------------------------------------
-;; Matrix cells
-;; ----------------------------------------------------------------------------
 
-;; One amount of a Table 1 cell. `side` is 'before or 'after and names whose
-;; neighbor's em the amount was taken from; `hang?` is Appendix B.1's annotation
-;; that ruby may extend over that space.
-(struct term (amount side hang?) #:transparent)
+(struct term ([amount : Amount] [side : Side] [hang? : Boolean]) #:transparent)
 
-;; A cell is one of:
-;;
-;;   'blank                              an empty cell
-;;   'prohibited                         the legend's `x`: the adjacency is prohibited
-;;   'ruby-hang                          ruby may extend over the character itself
-;;   'residual                           3.8.4 step (d), Table 6 only
-;;   (no-break levels)                   `not`, or `not 3,4`; '() means every C.3 level
-;;   (spacing terms)                     Table 1
-;;   (rigid amount stage)                `1/4 stage 3`; `stage` is #f where none is stated
-;;   (movable amount limit two-valued? stage)
-;;
-;; The vocabulary is the one the six legends publish, in the fraction notation
-;; rather than either language's words. A hyphen, an en dash and an em dash are the
-;; same separator; `=` rather than `-` is 3.1.9's two-valued form, the amount *or*
-;; the limit. A token outside this vocabulary is refused rather than ignored.
-(struct no-break (levels) #:transparent)
-(struct spacing (terms) #:transparent)
-(struct rigid (amount stage) #:transparent)
-(struct movable (amount limit two-valued? stage) #:transparent)
+(struct no-break ([levels : (Listof Integer)]) #:transparent)
+(struct spacing ([terms : (Listof term)]) #:transparent)
+(struct rigid ([amount : Amount] [stage : Stage]) #:transparent)
+(struct movable ([amount : Amount] [limit : Amount] [two-valued? : Boolean] [stage : Integer]) #:transparent)
 
-;; The words of `text`, dropping runs of spaces.
+(define-type Cell (U 'blank 'prohibited 'ruby-hang 'residual no-break spacing rigid movable))
+
+(: words (-> String (Listof String)))
 (define (words text)
   (string-split text " " #:trim? #t))
 
-;; The `stage N` suffix and the head it qualifies.
+(: split-stage (-> String (Values String Stage)))
 (define (split-stage token)
-  (define pieces (words token))
-  (define count (length pieces))
-  (if (< count 2)
-      (values token #f)
-      (let ([penultimate (list-ref pieces (- count 2))] [last-piece (list-ref pieces (sub1 count))])
-        (if (string=? penultimate "stage")
-            (let ([ordinal (string->number last-piece 10)])
-              (unless (and (exact-integer? ordinal) (<= 1 ordinal max-stage))
-                (fail "`~a` names stage `~a`" token last-piece))
-              (values (string-join (take pieces (- count 2)) " ") ordinal))
-            (values token #f)))))
+  (match (reverse (words token))
+    [(list* last-piece "stage" prefix)
+     (define ordinal (string->number last-piece 10))
+     (unless (and (exact-integer? ordinal) (<= 1 ordinal max-stage))
+       (fail "`~a` names stage `~a`" token last-piece))
+     (values (string-join (reverse prefix) " ") ordinal)]
+    [_ (values token #f)]))
 
-;; The offset and width of the first amount/limit separator in `head`, and whether
-;; it is the two-valued `=`. U+2013 EN DASH and U+2014 EM DASH are used
-;; interchangeably with the hyphen in the legends.
+(struct separator ([at : Natural] [width : Positive-Integer] [two-valued? : Boolean]) #:transparent)
+
+(: find-separator (-> String (Option separator)))
 (define (find-separator head)
-  (let search ([index 0])
+  (let search : (Option separator) ([index : Natural 0])
     (cond
       [(>= index (string-length head)) #f]
       [else
        (define character (string-ref head index))
        (cond
-         [(char=? character #\-) (list index 1 #f)]
-         [(char=? character #\=) (list index 1 #t)]
-         [(or (char=? character #\u2013) (char=? character #\u2014)) (list index 1 #f)]
+         [(char=? character #\-) (separator index 1 #f)]
+         [(char=? character #\=) (separator index 1 #t)]
+         [(or (char=? character #\u2013) (char=? character #\u2014)) (separator index 1 #f)]
          [else (search (add1 index))])])))
 
-;; One Table 1 term: `1/4 be`, `1/2 af hang`.
+(: parse-term (-> String term))
 (define (parse-term piece)
-  (define pieces (words piece))
-  (when (< (length pieces) 2)
-    (fail "`~a` is not an amount and a side" piece))
-  (define amount (amount-of-token (car pieces)))
-  (define side
-    (case (cadr pieces)
-      [("be") 'before]
-      [("af") 'after]
-      [else (fail "`~a` names the side `~a`, and the legend writes `be` or `af`" piece (cadr pieces))]))
-  (define rest (cddr pieces))
-  (define hang?
-    (cond
-      [(null? rest) #f]
-      [(and (= (length rest) 1) (string=? (car rest) "hang")) #t]
-      [else (fail "`~a` carries `~a`, which the legend does not write" piece (string-join rest " "))]))
-  (term amount side hang?))
+  (match (words piece)
+    [(list* amount-token side-token rest)
+     (define side : Side
+       (cond
+         [(string=? side-token "be") 'before]
+         [(string=? side-token "af") 'after]
+         [else (fail "`~a` names the side `~a`, and the legend writes `be` or `af`" piece side-token)]))
+     (define hang?
+       (match rest
+         ['() #f]
+         [(list "hang") #t]
+         [_ (fail "`~a` carries `~a`, which the legend does not write" piece (string-join rest " "))]))
+     (term (amount-of-token amount-token) side hang?)]
+    [_ (fail "`~a` is not an amount and a side" piece)]))
 
-;; One legend token as a cell.
+(: parse-cell (-> String Cell))
 (define (parse-cell token)
   (define trimmed (string-trim token))
   (cond
     [(or (string=? trimmed "") (string=? trimmed "blank")) 'blank]
-    ;; U+00D7 and not the letter x: an ASCII stand-in in a transcription is a
-    ;; transcription defect, and reading it as the legend's mark would hide one.
     [(string=? trimmed "×") 'prohibited]
     [(string=? trimmed "ruby hang") 'ruby-hang]
     [(string=? trimmed "residual") 'residual]
@@ -268,7 +211,6 @@
                  (unless (and (exact-integer? level) (<= 1 level 4))
                    (fail "`~a` names the C.3 level `~a`" trimmed piece))
                  level))]
-    ;; Table 1: one or more `<amount> be|af [hang]`, joined by `+`.
     [(regexp-match? #rx"(^| )(be|af)( |$)" trimmed)
      (spacing (for/list ([piece (in-list (string-split trimmed "+" #:trim? #t))])
                 (parse-term piece)))]
@@ -277,26 +219,30 @@
      (define separator (find-separator head))
      (cond
        [separator
-        (define at (car separator))
-        (define width (cadr separator))
-        (define two-valued? (caddr separator))
         (unless stage
           (fail "`~a` states a limit and no stage" trimmed))
-        (movable (amount-of-token (string-trim (substring head 0 at)))
-                 (amount-of-token (string-trim (substring head (+ at width))))
-                 two-valued?
+        (movable (amount-of-token (string-trim (substring head 0 (separator-at separator))))
+                 (amount-of-token
+                  (string-trim (substring head (+ (separator-at separator) (separator-width separator)))))
+                 (separator-two-valued? separator)
                  stage)]
        [else (rigid (amount-of-token (string-trim head)) stage)])]))
 
-;; ----------------------------------------------------------------------------
-;; The six matrices
-;; ----------------------------------------------------------------------------
 
-;; `row-axis` and `column-axis` are vectors of class numbers in file order with
-;; duplicates removed; `cells` maps a `coordinate` to a cell; `notes` maps the same
-;; coordinate to the Appendix note citation the transcription recorded, or "".
-(struct matrix (number row-axis column-axis cells notes) #:transparent)
+(struct matrix ([number : Integer]
+                [row-axis : (Vectorof Axis)]
+                [column-axis : (Vectorof Axis)]
+                [cells : (HashTable Integer Cell)]
+                [notes : (HashTable Integer String)])
+  #:transparent)
 
+(struct matrix-entry ([before : Axis] [after : Axis] [cell : Cell] [note : String]) #:transparent)
+
+(: axis-vector (-> (Listof Axis) (Vectorof Axis)))
+(define (axis-vector axes)
+  (list->vector (remove-duplicates (sort axes <))))
+
+(: parse-matrix (-> Integer String matrix))
 (define (parse-matrix number text)
   (define file (tsv-parse text))
   (define table-column (tsv-column file "table"))
@@ -304,48 +250,43 @@
   (define after-column (tsv-column file "after"))
   (define token-column (tsv-column file "token"))
   (define note-column (tsv-column file "note"))
-  (define cells (make-hash))
-  (define notes (make-hash))
-  (define row-axis '())
-  (define column-axis '())
-  (for ([row (in-list (tsv-rows file))])
-    (define stated (string->number (string-trim (tsv-field row table-column)) 10))
-    (unless (eqv? stated number)
-      (fail "table~a.tsv carries a row of table ~a" number stated))
-    (define before (class-of-label (string-trim (tsv-field row before-column))))
-    (define after (class-of-label (string-trim (tsv-field row after-column))))
+  (define entries : (Listof matrix-entry)
+    (for/list : (Listof matrix-entry) ([row (in-list (tsv-rows file))])
+      (define stated (string->number (string-trim (tsv-field row table-column)) 10))
+      (unless (eqv? stated number)
+        (fail "table~a.tsv carries a row of table ~a" number stated))
+      (matrix-entry (class-of-label (string-trim (tsv-field row before-column)))
+                    (class-of-label (string-trim (tsv-field row after-column)))
+                    (parse-cell (tsv-field row token-column))
+                    (string-trim (tsv-field row note-column)))))
+  (define cells : (HashTable Integer Cell) (make-hash))
+  (define notes : (HashTable Integer String) (make-hash))
+  (for ([entry (in-list entries)])
+    (define before (matrix-entry-before entry))
+    (define after (matrix-entry-after entry))
     (define key (coordinate before after))
     (when (hash-has-key? cells key)
       (fail "Table ~a states (~a, ~a) twice" number (row-label before) (column-label after)))
-    (hash-set! cells key (parse-cell (tsv-field row token-column)))
-    (hash-set! notes key (string-trim (tsv-field row note-column)))
-    (unless (memv before row-axis)
-      (set! row-axis (cons before row-axis)))
-    (unless (memv after column-axis)
-      (set! column-axis (cons after column-axis))))
+    (hash-set! cells key (matrix-entry-cell entry))
+    (hash-set! notes key (matrix-entry-note entry)))
   (matrix number
-          (list->vector (sort (reverse row-axis) <))
-          (list->vector (sort (reverse column-axis) <))
+          (axis-vector (map matrix-entry-before entries))
+          (axis-vector (map matrix-entry-after entries))
           cells
           notes))
 
-;; The cell at one coordinate, or #f where the matrix does not state that pair.
+(: cell-at (-> matrix Axis Axis (Option Cell)))
 (define (cell-at table before after)
   (hash-ref (matrix-cells table) (coordinate before after) #f))
 
-;; Whether `table` states the pair at all.
+(: states? (-> matrix Axis Axis Boolean))
 (define (states? table before after)
   (hash-has-key? (matrix-cells table) (coordinate before after)))
 
-;; ----------------------------------------------------------------------------
-;; Appendix A and the derived Unicode tables
-;; ----------------------------------------------------------------------------
 
-;; One row of Appendix A: the class that lists the key, the key as a list of
-;; Unicode scalars, and the Remarks cell in both locales.
-(struct listing (class key remark-en remark-ja) #:transparent)
+(struct listing ([class : Class] [key : (Listof Integer)] [remark-en : String] [remark-ja : String]) #:transparent)
 
-;; A hexadecimal scalar sequence such as `304B 309A`.
+(: key-of-field (-> String (Listof Integer)))
 (define (key-of-field text)
   (define pieces (string-split (string-trim text) " " #:trim? #t))
   (when (null? pieces)
@@ -358,6 +299,7 @@
       (fail "`~a` is not a Unicode scalar" piece))
     scalar))
 
+(: appendix-a (Listof listing))
 (define appendix-a
   (let* ([file (tsv-parse data:appendix-a)]
          [class-column (tsv-column file "class")]
@@ -370,42 +312,42 @@
                (tsv-field row en-column)
                (tsv-field row ja-column)))))
 
-;; The distinct (class, key) listings. One pair is stated twice -- `cl-19 216B`, a
-;; defect of the published document that `spec/derived/defects.tsv` records rather
-;; than resolves -- so this is one shorter than the row count.
+(: appendix-a-listings (HashTable (Listof Integer) listing))
 (define appendix-a-listings
-  (let ([table (make-hash)])
+  (let ([table : (HashTable (Listof Integer) listing) (make-hash)])
     (for ([row (in-list appendix-a)])
       (hash-set! table (cons (listing-class row) (listing-key row)) row))
     table))
 
-;; The distinct keys, each with every class that lists it.
+(: appendix-a-keys (HashTable (Listof Integer) (Listof Class)))
 (define appendix-a-keys
-  (let ([table (make-hash)])
+  (let ([table : (HashTable (Listof Integer) (Listof Class)) (make-hash)])
     (for ([row (in-list appendix-a)])
-      (hash-update! table (listing-key row) (lambda (classes) (cons (listing-class row) classes)) '()))
+      (hash-update! table
+                    (listing-key row)
+                    (lambda ([classes : (Listof Class)]) (cons (listing-class row) classes))
+                    (lambda () '())))
     table))
 
-;; The distinct (English, Japanese) Remarks pairs, in first-seen order. Fourteen of
-;; them carry every qualification Appendix A states about a listing.
+(: appendix-a-remarks (Listof (Pairof String String)))
 (define appendix-a-remarks
-  (let ([seen (make-hash)])
+  (let ([seen : (HashTable (Pairof String String) Boolean) (make-hash)])
     (for/list ([row (in-list appendix-a)]
                #:unless (hash-has-key? seen (cons (listing-remark-en row) (listing-remark-ja row))))
       (define pair (cons (listing-remark-en row) (listing-remark-ja row)))
       (hash-set! seen pair #t)
       pair)))
 
-;; A field holding exactly one scalar, such as a folding source or a range end.
+(: scalar-of-field (-> String Integer))
 (define (scalar-of-field text)
   (define key (key-of-field text))
-  (unless (null? (cdr key))
-    (fail "`~a` names ~a scalars where one was expected" (string-trim text) (length key)))
-  (car key))
+  (match key
+    [(list scalar) scalar]
+    [_ (fail "`~a` names ~a scalars where one was expected" (string-trim text) (length key))]))
 
-;; The Wide and Narrow compatibility decompositions.
-(struct fold (source target frame) #:transparent)
+(struct fold ([source : Integer] [target : Integer] [frame : String]) #:transparent)
 
+(: folding (Listof fold))
 (define folding
   (let* ([file (tsv-parse data:folding)]
          [source-column (tsv-column file "source")]
@@ -416,9 +358,9 @@
             (scalar-of-field (tsv-field row target-column))
             (string-trim (tsv-field row frame-column))))))
 
-;; A closed range of scalars.
-(struct range-entry (first last) #:transparent)
+(struct range-entry ([first : Integer] [last : Integer]) #:transparent)
 
+(: ideographs (Listof range-entry))
 (define ideographs
   (let* ([file (tsv-parse data:ideographs)]
          [first-column (tsv-column file "first")]
@@ -427,8 +369,9 @@
       (range-entry (scalar-of-field (tsv-field row first-column))
                    (scalar-of-field (tsv-field row last-column))))))
 
-(struct script-range (script first last) #:transparent)
+(struct script-range ([script : String] [first : Integer] [last : Integer]) #:transparent)
 
+(: scripts (Listof script-range))
 (define scripts
   (let* ([file (tsv-parse data:scripts)]
          [script-column (tsv-column file "script")]
@@ -439,8 +382,9 @@
                     (scalar-of-field (tsv-field row first-column))
                     (scalar-of-field (tsv-field row last-column))))))
 
-(struct class-entry (class name-en name-ja enumeration) #:transparent)
+(struct class-entry ([class : Class] [name-en : String] [name-ja : String] [enumeration : String]) #:transparent)
 
+(: classes (Listof class-entry))
 (define classes
   (let* ([file (tsv-parse data:classes)]
          [class-column (tsv-column file "class")]
@@ -453,13 +397,10 @@
                    (tsv-field row ja-column)
                    (tsv-field row enumeration-column)))))
 
-;; Every place JLReq permits more than one answer.
-;;
-;; Layer M0 keeps the rows as text: the Style resolution these encode is M1's work,
-;; and a half-built decoder here would be a guess with a type.
+(: questions tsv)
 (define questions (tsv-parse data:questions))
 
-;; The six matrices, indexed by their own number.
+(: matrices (Vectorof matrix))
 (define matrices
   (vector (parse-matrix 1 data:table1)
           (parse-matrix 2 data:table2)
@@ -468,26 +409,20 @@
           (parse-matrix 5 data:table5)
           (parse-matrix 6 data:table6)))
 
+(: matrix-of (-> Integer matrix))
 (define (matrix-of number)
   (unless (<= 1 number 6)
     (fail "there is no Table ~a" number))
   (vector-ref matrices (sub1 number)))
 
-;; ----------------------------------------------------------------------------
-;; The startup census
-;; ----------------------------------------------------------------------------
 
+(: expect (-> String Any Any Void))
 (define (expect what expected actual)
   (unless (equal? expected actual)
     (fail "~a: the specification has ~a, this build read ~a" what expected actual)))
 
-;; Check that what was built is the size and shape `spec/` states.
-;;
-;; Called from main.rkt before the first request is read. A failure is a build
-;; fault, not a request fault, so the engine exits 2 without having answered
-;; anything.
+(: self-check (-> Void))
 (define (self-check)
-  ;; Appendix A.
   (expect "Appendix A rows" 1687 (length appendix-a))
   (expect "Appendix A listings" 1686 (hash-count appendix-a-listings))
   (expect "Appendix A distinct keys" 1133 (hash-count appendix-a-keys))
@@ -498,16 +433,13 @@
     (when (null? (listing-key row))
       (fail "an Appendix A row has an empty key")))
 
-  ;; The derived Unicode tables.
   (expect "folding entries" 226 (length folding))
   (expect "Unified_Ideograph ranges" 16 (length ideographs))
   (expect "Hiragana and Katakana ranges" 22 (length scripts))
 
-  ;; The class roster and the Style questions.
   (expect "character classes" 30 (length classes))
-  (expect "Style questions" 22 (tsv-row-count questions))
+  (expect "Style questions" 23 (tsv-row-count questions))
 
-  ;; The six matrices.
   (for ([table (in-vector matrices)])
     (define number (matrix-number table))
     (define axis (if (or (= number 2) (= number 6)) 28 29))
@@ -520,24 +452,20 @@
     (for ([value (in-vector (matrix-column-axis table))])
       (unless (axis-class? value)
         (fail "Table ~a has a column axis entry of ~a" number value)))
-    ;; Tables 2 and 6 carry no line-edge axis.
     (define edge-expected (and (not (= number 2)) (not (= number 6))))
+    (: has-edge? (-> (Vectorof Axis) Boolean))
     (define (has-edge? axis-vector)
       (for/or ([value (in-vector axis-vector)]) (eqv? value 0)))
     (unless (and (eq? (has-edge? (matrix-row-axis table)) edge-expected)
                  (eq? (has-edge? (matrix-column-axis table)) edge-expected))
       (fail "Table ~a disagrees with `line-edge-axes-only-where-they-exist`" number))
-    ;; Every axis pair is stated exactly once, so the matrix is complete.
     (for* ([before (in-vector (matrix-row-axis table))]
            [after (in-vector (matrix-column-axis table))])
       (unless (states? table before after)
         (fail "Table ~a has no cell at (~a, ~a)" number (row-label before) (column-label after))))
-    ;; Every amount is in [0, 1] em; every stage ordinal is in its ladder.
     (for ([found (in-hash-values (matrix-cells table))])
       (check-amounts number found)))
 
-  ;; `residual` is Table 6's alone, `not` is Table 2's alone, and a Table 1
-  ;; spacing token is Table 1's alone.
   (for ([table (in-vector matrices)])
     (define number (matrix-number table))
     (for ([found (in-hash-values (matrix-cells table))])
@@ -551,9 +479,11 @@
         [else (void)]))))
 
 (define (check-amounts number found)
+  (: check-amount (-> Amount Void))
   (define (check-amount value)
     (unless (<= 0 value max-amount)
       (fail "Table ~a states ~a/~a em" number value unit-per-em)))
+  (: check-stage (-> Stage Void))
   (define (check-stage stage)
     (when stage
       (unless (<= 1 stage max-stage)

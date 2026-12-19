@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//@ path: crates/jlreq-core/src/fixture.rs
+
+struct Line {
+    inline_extent: i32, //~ raw-geometry-scalar
+    block_origin: Option<i64>, //~ raw-geometry-scalar
+    clusters: usize,
+}
+
+enum Placement {
+    Cluster { advance: i32 }, //~ raw-geometry-scalar
+}
+
+fn place(line: &Line, inline: i32) -> usize { //~ raw-geometry-scalar
+    line.clusters
+}
+
+fn inline_size(line: &Line) -> u16 { //~ raw-geometry-scalar
+    line.size
+}
+
+fn center(width: u8) -> u8 { //~ raw-geometry-scalar
+    width
+}

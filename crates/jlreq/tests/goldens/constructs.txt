@@ -1,12 +1,12 @@
 # constructs
 # stacked structures and every placed cluster, so a document trace can answer where one glyph ended up and under which local transform
 # lines=1
-jlreq.trace/1 document events=23 facade=0x0001 core=0x0ffb truncated=0
+jlreq.trace/1 document events=24 facade=0x0001 core=0x3effb truncated=0
 0000 doc text.segmented           b0..20 paragraphs=1 bytes=20 mode=vertical-rl base=auto extent=10240 size=1024
 0001 P00 para.segment             b0..20 index=0 blank=0 extent=10240 align=justify indent=0 widow=allow
 0002 P00 prepare.paragraph        P   c0..8 b0..20 clusters=8 candidates=6 constructs=2 fast=0 extent=10240 mode=vertical-rl align=justify
-0003 P00 search.chosen            L00 c0..8 b0..20 line=0 start=0 end=5 edge=167772 3.1.1
-0004 P00 line.fit                 L00 c0..8 b0..20 last=1 content=6144 avail=10240 remaining=4096 clusters=8 justify=0 need=0 offset=0 3.8.1
+0003 P00 search.chosen            L00 c0..8 b0..20 line=0 start=0 end=5 edge=(0,10497600)
+0004 P00 line.fit                 L00 c0..8 b0..20 last=1 content=5632 avail=10240 remaining=4608 clusters=8 justify=0 need=0 offset=0 3.8.1
 0005 P00 space.boundary           L00 c0 b0..3 before=19 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
 0006 P00 space.boundary           L00 c1 b3..6 before=19 after=30 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-30
 0007 P00 space.boundary           L00 c2 b6..7 before=30 after=30 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-30,cl-30
@@ -14,8 +14,8 @@ jlreq.trace/1 document events=23 facade=0x0001 core=0x0ffb truncated=0
 0009 P00 space.boundary           L00 c4 b8..11 before=15 after=19 bsize=1024 asize=512 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-15,cl-19
 0010 P00 space.boundary           L00 c5 b11..14 before=19 after=19 bsize=512 asize=512 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
 0011 P00 space.boundary           L00 c6 b14..17 before=19 after=06 bsize=512 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-06
-0012 P00 tcy.group                L00 c2..4 b6..8 members=2 horizontal=1172 block_extent=1172 3.2.4
-0013 P00 warichu.block            L00 c5..7 b11..17 first=512 second=512 advance=512 3.3.2
+0012 P00 tcy.group                L00 c2..4 b6..8 members=2 horizontal=1172 block_extent=1172 3.2.5
+0013 P00 warichu.block            L00 c5..7 b11..17 first=512 second=512 advance=512 3.4.1
 0014 P00 place.cluster            L00 c0..8 b0..3 ordinal=0 inline=0 block=0 advance=1024 transform=identity
 0015 P00 place.cluster            L00 c0..8 b3..6 ordinal=1 inline=1024 block=0 advance=1024 transform=identity
 0016 P00 place.cluster            L00 c0..8 b6..7 ordinal=2 inline=2048 block=-586 advance=586 transform=tate-chu-yoko
@@ -23,5 +23,6 @@ jlreq.trace/1 document events=23 facade=0x0001 core=0x0ffb truncated=0
 0018 P00 place.cluster            L00 c0..8 b8..11 ordinal=4 inline=3072 block=0 advance=1024 transform=identity
 0019 P00 place.cluster            L00 c0..8 b11..14 ordinal=5 inline=4096 block=-74 advance=512 transform=identity
 0020 P00 place.cluster            L00 c0..8 b14..17 ordinal=6 inline=4096 block=-586 advance=512 transform=identity
-0021 P00 place.cluster            L00 c0..8 b17..20 ordinal=7 inline=4608 block=0 advance=1536 transform=identity
-0022 P00 line.finished            L00 c0..8 b0..20 inline=0 block=0 extent=6144 block_extent=1172 clusters=8 attachments=0 3.8.1
+0021 P00 place.cluster            L00 c0..8 b17..20 ordinal=7 inline=4608 block=0 advance=1024 transform=identity
+0022 P00 trim.frame               L00 c7 b17..20 c7 supplied=1024 intrinsic=512 before=0 after=512 3.1.2
+0023 P00 line.finished            L00 c0..8 b0..20 inline=0 block=0 extent=5632 block_extent=1172 clusters=8 attachments=0 3.8.1

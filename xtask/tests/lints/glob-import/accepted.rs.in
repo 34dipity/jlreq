@@ -1,0 +1,21 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+mod prelude {
+    pub(crate) struct Square;
+}
+
+use prelude::*;
+
+mod tests {
+    use super::prelude::Square;
+    use std::collections::{BTreeMap, btree_map::Entry};
+    use std::io::prelude::*;
+}
+
+macro_rules! imports {
+    () => {
+        use $crate::prelude::*;
+    };
+}

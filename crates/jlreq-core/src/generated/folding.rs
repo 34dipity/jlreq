@@ -4,17 +4,9 @@
 
 //! The Wide and Narrow decompositions: the only folding §A's preamble permits.
 //!
-//! Do not edit. `cargo run -p xtask -- generate` writes this file, and
-//! `generate --check` fails when regenerating it would change a byte. A hand
-//! edit is a bug even when it is correct, because the next revision of the
-//! specification will not carry it forward (ADR 0009).
-//!
-//! - Source: `spec/derived/folding.tsv`
-//! - Source SHA-256: `46eedd68ef0dc757f33f057a142df1e45cef2eb9bc8de025b5611cfc7267eddb`
-//! - Specification: JLReq, 2020-08-11
-//! - Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs`
-//! - Generator SHA-256: `085b66191503c549cb51ba66e6ad248c982bebc64f23e3a013031ab4d76718dd`
-//! - Entries: 226
+//! Source: `spec/derived/folding.tsv` (`3527f23c31950f80df0cef550b336d5a6d18db84ddd224bc82f57be5d50915ad`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`80eba5f5e5af9cd29a859998a3a996c7a5848d68d4a9ebc4cf89727eaa6273f6`).
+//! JLReq 2020-08-11; 226 entries.
 
 use super::appendix_a::{FRAME_FULL_EM, FRAME_HALF_EM};
 
@@ -44,11 +36,9 @@ impl Fold {
 
 /// Every fold, sorted by source.
 ///
-/// Only the Wide and Narrow decomposition mappings: full compatibility folding
-/// would fold `U+2160` Ⅰ, a genuine cl-19 member, onto `I`. A source that
-/// Appendix A itself enumerates is keyed in its own right — `U+3000` is cl-14 and
-/// folds onto `U+0020`, which is cl-26 — so a lookup tries the literal key before
-/// it tries the folded one.
+/// The table contains only Wide and Narrow decomposition mappings.
+/// Full compatibility folding would map the cl-19 character `U+2160` to `I`.
+/// Lookup tries the literal key first because `U+3000` in cl-14 folds to `U+0020` in cl-26.
 ///
 /// JLReq: §A preamble
 pub(crate) const FOLDS: &[Fold] = &[

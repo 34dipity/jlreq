@@ -1,0 +1,17 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//@ path: crates/jlreq-core/src/fixture.rs
+
+fn shift(offset: &InlineOffset) -> InlineOffset {
+    InlineOffset::from_units(offset.units()) //~ scalar-site
+}
+
+fn read(offsets: &[InlineOffset]) -> Vec<i32> {
+    offsets.iter().map(InlineOffset::units).collect() //~ scalar-site
+}
+
+fn check(offset: &InlineOffset) {
+    assert!(offset.units() > 0); //~ scalar-site
+}

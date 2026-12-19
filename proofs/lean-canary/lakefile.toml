@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Three theorems the audit must reject, which `just lean-selftest` builds and audits (proofs/lean/README.md).
+# `sorry` is a warning, so this package alone lets a warning pass; every other option is the proof library's.
+# `xtask lean` holds this file to that form, with the proof library's keys and the build directory `just lean-selftest-gate` has the audit read.
+
+name = "jlreq_canary"
+version = "0.1.0"
+defaultTargets = ["Canary"]
+buildDir = "../../target/lean-canary"
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+linter.missingDocs = true
+warningAsError = false
+
+[[lean_lib]]
+name = "Canary"

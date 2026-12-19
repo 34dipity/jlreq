@@ -18,13 +18,29 @@ body:
         [ADR 0006](https://github.com/P4suta/jlreq/blob/main/docs/adr/0006-conformance-suite-as-artifact.md).
 
   - type: textarea
+    id: bundle
+    attributes:
+      label: Replay bundle
+      description: >-
+        The fastest and most exact way to report this. `jlreq::replay::write(&document,
+        &options, &fonts)` returns one `jlreq.replay/1` file holding the document, every
+        option, and the identity — not the bytes — of every face; paste it here and a
+        maintainer composes exactly what you saw rather than a reconstruction of it. See
+        If the document is large, `jlreq::replay::shrink`
+        reduces it to the smallest one that still shows what you are reporting — give it a
+        predicate that says what "still wrong" means and paste what it hands back. See
+        `cargo run --example replay_bundle`. Leave it empty and fill in the fields below
+        instead if that is easier.
+      render: text
+
+  - type: textarea
     id: input
     attributes:
       label: Input
-      description: The text, the advances you supplied, and the line measure.
+      description: >-
+        The text, the advances you supplied, and the line measure. Not needed if you pasted
+        a bundle above, which already states all three.
       render: text
-    validations:
-      required: true
 
   - type: textarea
     id: observed

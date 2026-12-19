@@ -1,0 +1,26 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//@ path: crates/jlreq-core/src/fixture.rs
+
+#[non_exhaustive]
+pub enum Tone {
+    Light,
+    Dark,
+}
+
+#[non_exhaustive]
+pub struct Pair {
+    pub left: Tone,
+    pub right: Tone,
+}
+
+pub struct Handle {
+    slot: Tone,
+}
+
+pub(crate) enum Stage {
+    First,
+    Second,
+}

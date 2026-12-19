@@ -1,37 +1,43 @@
 # tight-measure
 # a measure barely wider than two em: the adjustment ladder runs, and the facade's framing says which document bytes each rung belongs to
-# lines=5
-jlreq.trace/1 document events=33 facade=0x0011 core=0x07fb truncated=0
+# lines=4
+jlreq.trace/1 document events=39 facade=0x0011 core=0x3e7fb truncated=0
 0000 doc text.segmented           b0..27 paragraphs=1 bytes=27 mode=horizontal-tb base=auto extent=2560 size=1024
 0001 P00 para.segment             b0..27 index=0 blank=0 extent=2560 align=justify indent=0 widow=allow
 0002 P00 text.breaks              b0..27 allowed=6 discretionary=0 mandatory=0
 0003 P00 prepare.paragraph        P   c0..9 b0..27 clusters=9 candidates=8 constructs=0 fast=1 extent=2560 mode=horizontal-tb align=justify
-0004 P00 search.chosen            L00 c0..2 b0..6 line=0 start=0 end=2 edge=262144 3.1.1
+0004 P00 search.chosen            L00 c0..2 b0..6 line=0 start=0 end=2 edge=(0,12960000)
 0005 P00 line.fit                 L00 c0..2 b0..6 last=0 content=2048 avail=2560 remaining=512 clusters=2 justify=1 need=512 offset=0 3.8.1
 0006 P00 space.boundary           L00 c0 b0..3 before=19 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
-0007 P00 expand.site              L00 c0 b0..3 boundary=0 weight=1024 cap=256 stage=3 residual=0 3.8.3
-0008 P00 expand.stage             L00 c0..2 b0..6 stage=1 sites=0 capacity=0 taken=0 remaining=512 3.8.3
-0009 P00 expand.stage             L00 c0..2 b0..6 stage=2 sites=0 capacity=0 taken=0 remaining=512 3.8.3
-0010 P00 expand.stage             L00 c0..2 b0..6 stage=3 sites=1 capacity=256 taken=256 remaining=256 3.8.3
-0011 P00 expand.residual          L00 c0..2 b0..6 sites=1 amount=256 3.8.3
+0007 P00 expand.site              L00 c0 b0..3 boundary=0 weight=1024 cap=256 stage=3 residual=0 3.8.4
+0008 P00 expand.stage             L00 c0..2 b0..6 stage=1 sites=0 capacity=0 taken=0 remaining=512 3.8.4
+0009 P00 expand.stage             L00 c0..2 b0..6 stage=2 sites=0 capacity=0 taken=0 remaining=512 3.8.4
+0010 P00 expand.stage             L00 c0..2 b0..6 stage=3 sites=1 capacity=256 taken=256 remaining=256 3.8.4
+0011 P00 expand.residual          L00 c0..2 b0..6 sites=1 amount=256 3.8.4
 0012 P00 line.finished            L00 c0..2 b0..6 inline=0 block=0 extent=2560 block_extent=1024 clusters=2 attachments=0 3.8.1
-0013 P00 search.chosen            L01 c2..4 b6..12 line=1 start=2 end=3 edge=0 3.1.1
-0014 P00 line.fit                 L01 c2..4 b6..12 last=0 content=2560 avail=2560 remaining=0 clusters=2 justify=0 need=0 offset=0 3.8.1
+0013 P00 search.chosen            L01 c2..5 b6..15 line=1 start=2 end=4 edge=(0,0)
+0014 P00 line.fit                 L01 c2..5 b6..15 last=0 content=3072 avail=2560 remaining=-512 clusters=3 justify=0 need=-512 offset=0 3.8.1
 0015 P00 space.boundary           L01 c2 b6..9 before=19 after=07 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-07
-0016 P00 line.finished            L01 c2..4 b6..12 inline=0 block=1024 extent=2560 block_extent=1024 clusters=2 attachments=0 3.8.1
-0017 P00 search.chosen            L02 c4 b12..15 line=2 start=3 end=4 edge=2359296 3.1.1
-0018 P00 line.fit                 L02 c4 b12..15 last=0 content=1024 avail=2560 remaining=1536 clusters=1 justify=0 need=0 offset=0 3.8.1
-0019 P00 line.finished            L02 c4 b12..15 inline=0 block=2048 extent=1024 block_extent=1024 clusters=1 attachments=0 3.8.1
-0020 P00 search.chosen            L03 c5..7 b15..21 line=3 start=4 end=6 edge=262144 3.1.1
-0021 P00 line.fit                 L03 c5..7 b15..21 last=0 content=2048 avail=2560 remaining=512 clusters=2 justify=1 need=512 offset=0 3.8.1
-0022 P00 space.boundary           L03 c5 b15..18 before=15 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-15,cl-19
-0023 P00 expand.site              L03 c5 b15..18 boundary=0 weight=1024 cap=256 stage=3 residual=0 3.8.3
-0024 P00 expand.stage             L03 c5..7 b15..21 stage=1 sites=0 capacity=0 taken=0 remaining=512 3.8.3
-0025 P00 expand.stage             L03 c5..7 b15..21 stage=2 sites=0 capacity=0 taken=0 remaining=512 3.8.3
-0026 P00 expand.stage             L03 c5..7 b15..21 stage=3 sites=1 capacity=256 taken=256 remaining=256 3.8.3
-0027 P00 expand.residual          L03 c5..7 b15..21 sites=1 amount=256 3.8.3
-0028 P00 line.finished            L03 c5..7 b15..21 inline=0 block=3072 extent=2560 block_extent=1024 clusters=2 attachments=0 3.8.1
-0029 P00 search.chosen            L04 c7..9 b21..27 line=4 start=6 end=7 edge=0 3.1.1
-0030 P00 line.fit                 L04 c7..9 b21..27 last=1 content=2560 avail=2560 remaining=0 clusters=2 justify=0 need=0 offset=0 3.8.1
-0031 P00 space.boundary           L04 c7 b21..24 before=19 after=06 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-06
-0032 P00 line.finished            L04 c7..9 b21..27 inline=0 block=4096 extent=2560 block_extent=1024 clusters=2 attachments=0 3.8.1
+0016 P00 space.boundary           L01 c3 b9..12 before=07 after=15 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=512,0 applied=512 B.1@cl-07,cl-15
+0017 P00 reduce.site              L01 c3 b9..12 boundary=1 weight=1024 capacity=512 stage=5 discrete=0 3.8.3
+0018 P00 reduce.stage             L01 c2..5 b6..15 stage=1 need=512 discrete=0 capacity=0 taken=0 remaining=512 3.8.3
+0019 P00 reduce.stage             L01 c2..5 b6..15 stage=2 need=512 discrete=0 capacity=0 taken=0 remaining=512 3.8.3
+0020 P00 reduce.stage             L01 c2..5 b6..15 stage=3 need=512 discrete=0 capacity=0 taken=0 remaining=512 3.8.3
+0021 P00 reduce.stage             L01 c2..5 b6..15 stage=4 need=512 discrete=0 capacity=0 taken=0 remaining=512 3.8.3
+0022 P00 reduce.stage             L01 c2..5 b6..15 stage=5 need=512 discrete=0 capacity=512 taken=512 remaining=0 3.8.3
+0023 P00 trim.frame               L01 c3 b9..12 c3 supplied=1024 intrinsic=512 before=0 after=512 3.1.2
+0024 P00 line.finished            L01 c2..5 b6..15 inline=0 block=1024 extent=2560 block_extent=1024 clusters=3 attachments=0 3.8.1
+0025 P00 search.chosen            L02 c5..7 b15..21 line=2 start=4 end=6 edge=(0,12960000)
+0026 P00 line.fit                 L02 c5..7 b15..21 last=0 content=2048 avail=2560 remaining=512 clusters=2 justify=1 need=512 offset=0 3.8.1
+0027 P00 space.boundary           L02 c5 b15..18 before=15 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-15,cl-19
+0028 P00 expand.site              L02 c5 b15..18 boundary=0 weight=1024 cap=256 stage=3 residual=0 3.8.4
+0029 P00 expand.stage             L02 c5..7 b15..21 stage=1 sites=0 capacity=0 taken=0 remaining=512 3.8.4
+0030 P00 expand.stage             L02 c5..7 b15..21 stage=2 sites=0 capacity=0 taken=0 remaining=512 3.8.4
+0031 P00 expand.stage             L02 c5..7 b15..21 stage=3 sites=1 capacity=256 taken=256 remaining=256 3.8.4
+0032 P00 expand.residual          L02 c5..7 b15..21 sites=1 amount=256 3.8.4
+0033 P00 line.finished            L02 c5..7 b15..21 inline=0 block=2048 extent=2560 block_extent=1024 clusters=2 attachments=0 3.8.1
+0034 P00 search.chosen            L03 c7..9 b21..27 line=3 start=6 end=7 edge=(0,129600)
+0035 P00 line.fit                 L03 c7..9 b21..27 last=1 content=2048 avail=2560 remaining=512 clusters=2 justify=0 need=0 offset=0 3.8.1
+0036 P00 space.boundary           L03 c7 b21..24 before=19 after=06 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-06
+0037 P00 trim.frame               L03 c8 b24..27 c8 supplied=1024 intrinsic=512 before=0 after=512 3.1.2
+0038 P00 line.finished            L03 c7..9 b21..27 inline=0 block=3072 extent=2048 block_extent=1024 clusters=2 attachments=0 3.8.1

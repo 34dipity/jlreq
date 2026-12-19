@@ -1,0 +1,14 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+struct Mark;
+
+type Held = Box<Mark>;
+
+struct Shared<T> {
+    inner: Rc<RefCell<T>>,
+}

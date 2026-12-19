@@ -1,0 +1,13 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::path::Path;
+
+fn decode(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned() //~ lossy-text
+}
+
+fn shown(path: &Path) -> String {
+    path.to_string_lossy().into_owned() //~ lossy-text
+}

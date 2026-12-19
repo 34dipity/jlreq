@@ -1,0 +1,23 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+fn next(counter: &AtomicU64) -> u64 {
+    counter.fetch_add(1, Ordering::Relaxed) //~ wrapping-counter
+}
+
+fn step(value: u32) -> u32 {
+    value.wrapping_add(1) //~ wrapping-counter
+}
+
+fn negated(value: u32) -> u32 {
+    value.wrapping_neg() //~ wrapping-counter
+}
+
+mod sha256 {
+    fn mix(first: u32, second: u32) -> u32 {
+        first.wrapping_add(second).rotate_right(7) //~ wrapping-counter
+    }
+}

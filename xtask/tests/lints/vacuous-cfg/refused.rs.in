@@ -1,0 +1,37 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+#![cfg(not(any()))] //~ vacuous-cfg
+
+#[cfg(any())] //~ vacuous-cfg
+fn hidden() {}
+
+#[cfg(all())] //~ vacuous-cfg
+fn always() {}
+
+#[cfg(false)] //~ vacuous-cfg
+fn off() {}
+
+#[cfg(all(unix, not(all())))] //~ vacuous-cfg
+fn never_on_unix() {}
+
+#[cfg(any(unix, any()))] //~ vacuous-cfg
+fn padded() {}
+
+#[cfg_attr(all(), derive(Debug))] //~ vacuous-cfg
+struct Shown;
+
+#[cfg_attr(test, cfg(any()))] //~ vacuous-cfg
+fn hidden_in_tests() {}
+
+fn constant() -> bool {
+    cfg!(true) //~ vacuous-cfg
+}
+
+macro_rules! generated {
+    () => {
+        #[cfg(not(any()))] //~ vacuous-cfg
+        fn expanded() {}
+    };
+}

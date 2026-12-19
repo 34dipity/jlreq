@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+enum Tone {
+    Light,
+    Dark,
+}
+
+enum Size {
+    Small,
+    Medium,
+    Large,
+}
+
+impl Tone {
+    const ALL: [Self; 2] = [Self::Light, Self::Dark]; //~ variant-list-complete
+}
+
+impl Size {
+    const ALL: [Self; 3] = [Self::Small, Self::Large, Self::Small]; //~ variant-list-complete
+}
+
+fn sizes() -> Vec<Size> {
+    vec![Size::Small, Size::Medium, Size::Large] //~ variant-list-complete
+}
+
+fn tones() -> [Tone; 2] {
+    [Tone::Dark, Tone::Light] //~ variant-list-complete
+}

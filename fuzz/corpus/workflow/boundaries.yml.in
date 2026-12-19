@@ -1,0 +1,14 @@
+jobs:
+  first:
+    steps:
+      - run: first
+  - ignored
+    steps:
+      - run: must-not-leak
+  second:
+    steps:
+      - run: second
+top-level:
+  ignored:
+    steps:
+      - run: outside-jobs

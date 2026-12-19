@@ -1,16 +1,14 @@
 (* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
 (** {!Jlreq.Tables}: the census, the token grammar, and the third transcription.
 
-    The last section is the one that earns a second engine. Appendices B through E
-    exist only as PDF, so every cell of the six matrices was typed in twice, once
-    from the English rendering and once from the Japanese. The Rust engine reads
-    the English files. This engine reads the Japanese ones. This test builds the
-    English ones too and compares them cell for cell, which makes the agreement of
-    the two transcriptions a checked fact rather than an assumption -- and turns
-    any disagreement into a named coordinate here instead of an unexplained DIFF
-    somewhere in the suite. *)
+    The last section is the one that earns a second engine.
+    Appendices B through E exist only as PDF, so every cell of the six matrices was typed in twice, once from the English rendering and once from the Japanese.
+    The Rust engine reads the English files.
+    This engine reads the Japanese ones.
+    This test builds the English ones too and compares them cell for cell, which makes the agreement of the two transcriptions a checked fact rather than an assumption -- and turns any disagreement into a named coordinate here instead of an unexplained DIFF somewhere in the suite. *)
 
 open Jlreq.Tables
 
@@ -22,7 +20,6 @@ let eighth_em = 90
 let census () =
   Check.returns "the startup self-check passes" self_check;
 
-  (* Appendix A. *)
   Check.equal_int "Appendix A rows" ~expected:1687 ~actual:(List.length appendix_a);
   Check.equal_int "Appendix A listings" ~expected:1686
     ~actual:(Hashtbl.length appendix_a_listing);
@@ -30,7 +27,6 @@ let census () =
     ~actual:(Hashtbl.length appendix_a_keys);
   Check.equal_int "Appendix A distinct Remarks pairs" ~expected:14
     ~actual:(List.length appendix_a_remarks);
-  (* The one recorded duplicate: §A.19 lists U+216B twice. *)
   let duplicates =
     let seen = Hashtbl.create 2048 and out = ref [] in
     List.iter
@@ -43,13 +39,11 @@ let census () =
   Check.ok "the only duplicated listing is cl-19 216B" (duplicates = [ "cl-19 216B" ]);
   Check.ok "the empty Remarks pair is one of the fourteen"
     (List.mem ("", "") appendix_a_remarks);
-  (* A multi-scalar key, which is why keys are sequences and not scalars. *)
   Check.ok "a combining-mark key is two scalars"
     (match Hashtbl.find_opt appendix_a_listing "cl-27\t0254 0300" with
     | Some row -> Array.length row.listing_key = 2 && row.listing_key.(1) = 0x0300
     | None -> false);
 
-  (* The derived Unicode tables. *)
   Check.equal_int "folding entries" ~expected:226 ~actual:(List.length folding);
   Check.equal_int "Unified_Ideograph ranges" ~expected:16 ~actual:(List.length ideographs);
   Check.equal_int "Hiragana and Katakana ranges" ~expected:22 ~actual:(List.length scripts);
@@ -63,9 +57,8 @@ let census () =
     (List.exists (fun range -> range.script = "Hiragana") scripts
     && List.exists (fun range -> range.script = "Katakana") scripts);
 
-  (* The class roster and the Style questions. *)
   Check.equal_int "character classes" ~expected:30 ~actual:(List.length classes);
-  Check.equal_int "Style questions" ~expected:22 ~actual:(Jlreq.Tsv.row_count questions);
+  Check.equal_int "Style questions" ~expected:23 ~actual:(Jlreq.Tsv.row_count questions);
   Check.ok "cl-17 and cl-18 are listed classes"
     (List.exists (fun entry -> entry.entry_class = 17) classes
     && List.exists (fun entry -> entry.entry_class = 18) classes);
@@ -75,7 +68,6 @@ let census () =
   Check.equal_bool "the line edge is an axis but not a class" ~expected:true
     ~actual:(is_axis_class 0 && not (is_class 0));
 
-  (* The six matrices. *)
   List.iter
     (fun (table, cells, axis) ->
       Check.equal_int
@@ -165,8 +157,6 @@ let token_grammar () =
   Check.raises "a stage outside the ladders" (fun () -> token "1/2-0 stage 12");
   Check.raises "a token outside the vocabulary" (fun () -> token "sometimes");
 
-  (* Cells the transcription actually holds, at coordinates the capture preambles
-     and the appendix notes name. *)
   Check.ok "Table 1 (cl-01, cl-29) is prohibited" (cell table1 1 29 = Prohibited);
   Check.ok "Table 1 (cl-02, line-end) is a half em before"
     (cell table1 2 0 = Spacing [ { term_amount = half_em; term_side = Before; term_hang = false } ]);
@@ -186,8 +176,7 @@ let token_grammar () =
   Check.ok "a note is carried through" (note table1 1 22 = Some "B.2#1");
   Check.ok "an unqualified cell cites no note" (note table1 1 29 = None)
 
-(** Build the English transcriptions and compare them, cell for cell, with the
-    Japanese ones the engine runs on. *)
+(** Build the English transcriptions and compare them, cell for cell, with the Japanese ones the engine runs on. *)
 let transcriptions_agree () =
   let pairs =
     [
@@ -231,7 +220,6 @@ let transcriptions_agree () =
           Printf.printf "     table %d disagrees at %s\n" japanese.number where)
         (List.rev !disagreements))
     pairs
-
 let run () =
   census ();
   labels_and_amounts ();

@@ -4,69 +4,57 @@
 
 //! The recorded defects of the published document: `spec/derived/defects.tsv`.
 //!
-//! JLReq is internally inconsistent in twelve places this repository has to read. A code
-//! point is listed twice, three Remarks cells lose their English half to a missing locale
-//! span, a §D.2 note contradicts three of its siblings on a priority ordinal, a note reads
-//! "vertical" in English against 横組 in Japanese, a ReSpec cross reference was never
-//! expanded, and every table ordinal in an anchor id or a PDF filename is one higher than
-//! the number the rendering prints. Each is recorded here so that a revision which fixes
-//! one fails the build rather than drifting silently past us (ADR 0009).
+//! JLReq is internally inconsistent in twelve places this repository has to read.
+//! A code point is listed twice, three Remarks cells lose their English half to a missing locale span, a §D.2 note contradicts three of its siblings on a priority ordinal, a note reads "vertical" in English against 横組 in Japanese, a ReSpec cross reference was never expanded, and every table ordinal in an anchor id or a PDF filename is one higher than the number the rendering prints.
+//! Each is recorded here so that a revision which fixes one fails the build rather than drifting silently past us (ADR 0009).
 //!
 //! # Why this is a derivation and not an attestation
 //!
-//! [ADR 0009](../../docs/adr/0009-generated-data-and-attested-transcription.md) draws the
-//! line at machine readability: generated where the specification is machine-readable,
-//! attested where it is not. Every one of these twelve is a property of
-//! `spec/snapshot/index.html`, which is the machine-readable half. None of them is a
-//! property of the six matrices W3C publishes only as PDF. So this file belongs on the
-//! derived side, `derive`'s scan for stray files requires a derivation to claim it, and
-//! `attest` reads it as a derived table.
+//! [ADR 0009](../../docs/adr/0009-generated-data-and-attested-transcription.md) draws the line at machine readability: generated where the specification is machine-readable,
+//! attested where it is not.
+//! Every one of these twelve is a property of `spec/snapshot/index.html`, which is the machine-readable half.
+//! None of them is a property of the six matrices W3C publishes only as PDF.
+//! So this file belongs on the derived side, `derive`'s scan for stray files requires a derivation to claim it, and `attest` reads it as a derived table.
 //!
 //! Being derived is a claim with teeth, and the shape of this module is what earns it.
-//! A list of twelve sentences in a constant, printed into a file, would be an attestation
-//! wearing a derivation's header: `derive --check` would prove only that the constant had
-//! not changed. So every defect carries a **detector** — a measurement over the vendored
-//! rendering — and the row's evidence is composed from what that detector measured. A
-//! detector that no longer finds its defect fails the derivation and names what to do
-//! about it. That is ADR 0009's "a defect fixed upstream fails the gate and forces a
-//! review", enforced rather than asserted.
+//! A list of twelve sentences in a constant, printed into a file, would be an attestation wearing a derivation's header: `derive --check` would prove only that the constant had not changed.
+//! So every defect carries a **detector** — a measurement over the vendored rendering — and the row's evidence is composed from what that detector measured.
+//! A detector that no longer finds its defect fails the derivation and names what to do about it.
+//! That is ADR 0009's "a defect fixed upstream fails the gate and forces a review", enforced rather than asserted.
 //!
-//! Every one of the twelve is detected. There is no attested half, and this module says so
-//! only because it was worth checking: three of the readings that look like human judgment
-//! turn out to have exact predicates, and each one fires on exactly the passage recorded.
+//! Every one of the twelve is detected.
+//! There is no attested half, and this module says so only because it was worth checking: three of the readings that look like human judgment turn out to have exact predicates, and each one fires on exactly the passage recorded.
 //!
-//! - "vertical" against 横組 (§3.1.3) is the only English/Japanese paragraph pair in the
-//!   whole rendering where one half names a writing mode, the other names the other, and
-//!   neither names both.
-//! - "simple-ruby" where jukugo-ruby is meant (§B.2#11) is the only paragraph whose English
-//!   half names the simple-ruby complex where its Japanese half never names 熟語ルビ以外.
-//! - The reduction that is uniform in English and 文字サイズ比で均等に — proportional to
-//!   character size — in Japanese is one of exactly two pairs whose Japanese half says
-//!   文字サイズ比 and whose English half never says "character size"; the other twenty-five
-//!   agree. Both are step 1 of a §3.8.3 priority list, so the recorded defect covers both
-//!   and the detector reports the pair.
+//! - "vertical" against 横組 (§3.1.3) is the only English/Japanese paragraph pair in the whole rendering where one half names a writing mode, the other names the other, and neither names both.
+//! - "simple-ruby" where jukugo-ruby is meant (§B.2#11) is the only paragraph whose English half names the simple-ruby complex where its Japanese half never names 熟語ルビ以外.
+//! - The reduction that is uniform in English and 文字サイズ比で均等に — proportional to character size — in Japanese is one of exactly two pairs whose Japanese half says 文字サイズ比 and whose English half never says "character size"; the other twenty-five agree.
+//!   Both are step 1 of a §3.8.3 priority list, so the recorded defect covers both and the detector reports the pair.
 //!
 //! # The three columns the document owns, and the one this reader owns
 //!
-//! `where` and `evidence` are measured. `treatment` is this repository's sentence about
-//! what it does with the defect — a reading, not a property of the text — and it is a
-//! column of a derived file for the same reason `direction_conditional` is a column of
-//! `rules.tsv`: the reading is published beside the measurement it applies to rather than
-//! buried in a module nobody reading the table will open. The file's own explanation block
-//! says which is which.
+//! `where` and `evidence` are measured.
+//! `treatment` is this repository's sentence about what it does with the defect — a reading, not a property of the text — and it is a column of a derived file for the same reason `direction_conditional` is a column of `rules.tsv`: the reading is published beside the measurement it applies to rather than buried in a module nobody reading the table will open.
+//! The file's own explanation block says which is which.
 //!
 //! # What the identifiers are held against
 //!
-//! `xtask/src/attest.rs` carries the same twelve identifiers in `RECORDED_DEFECTS`, and
-//! `attest` requires the two lists to be equal. Two lists rather than one shared constant is
-//! deliberate: the gate that checks the file is not the program that writes it, so a row
-//! deleted here is a failure there.
+//! `xtask/src/attest.rs` carries the same twelve identifiers in `RECORDED_DEFECTS`, and `attest` requires the two lists to be equal.
+//! Two lists rather than one shared constant is deliberate: the gate that checks the file is not the program that writes it, so a row deleted here is a failure there.
 //!
 //! See `docs/design/generation.md`, `docs/adr/0009` and `docs/adr/0013`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(kani)]
+mod kani_laws;
+
 use crate::derive::Derivation;
+use crate::inventory::tags;
+use crate::specification::SpecificationError;
+
+const EXCEPTION_CONTEXT_BYTES: usize = 80;
+const JAPANESE_EXCERPT_CHARACTERS: usize = 220;
+const ENGLISH_EXCERPT_CHARACTERS: usize = 260;
 
 /// The vendored rendering of the published document.
 const SNAPSHOT: &str = "spec/snapshot/index.html";
@@ -74,18 +62,15 @@ const SNAPSHOT: &str = "spec/snapshot/index.html";
 /// The recorded defects of the published document.
 pub(crate) const DEFECTS: Derivation = Derivation {
     sources: &[SNAPSHOT],
-    reader: &["xtask/src/defects.rs"],
+    reader: &["xtask/src/defects.rs", "xtask/src/inventory.rs"],
     output: "spec/derived/defects.tsv",
     caption: "Every defect of the published document this repository records, in the order \
               the rendering states them, each with the measurement that must still find it.",
     read: read_defects,
 };
 
-// ---------------------------------------------------------------------------------------
-// The figures this module declares, each measured against the vendored snapshot
-// ---------------------------------------------------------------------------------------
-
-/// The class tables Appendix A publishes. Five of the thirty classes enumerate nothing.
+/// The class tables Appendix A publishes.
+/// Five of the thirty classes enumerate nothing.
 const CLASS_TABLES: usize = 25;
 
 /// Every data row of those tables, the one duplicate included.
@@ -97,10 +82,6 @@ const PARAGRAPH_PAIRS: usize = 1536;
 /// The two locale tags the bilingual rendering marks its spans with.
 const LOCALES: [&str; 2] = ["en", "ja"];
 
-// ---------------------------------------------------------------------------------------
-// The catalogue
-// ---------------------------------------------------------------------------------------
-
 /// One defect of the published document, with the measurement that must still find it.
 #[derive(Debug)]
 struct Defect {
@@ -110,18 +91,15 @@ struct Defect {
     site: &'static str,
     /// What this repository does about it.
     ///
-    /// This reader's sentence rather than the document's, the way `direction_conditional`
-    /// in `rules.tsv` is ADR 0011's reading rather than a property of the text. It states
-    /// what the repository does today: a defect nothing has met yet says so, because a
-    /// treatment column that promised a milestone's work would be the one unchecked claim
-    /// in a file whose whole subject is unchecked claims.
+    /// This reader's sentence rather than the document's, the way `direction_conditional` in `rules.tsv` is ADR 0011's reading rather than a property of the text.
+    /// It states what the repository does today: a defect nothing has met yet says so, because a treatment column that promised a milestone's work would be the one unchecked claim in a file whose whole subject is unchecked claims.
     treatment: &'static str,
     /// The measurement, which returns the evidence or says why it no longer holds.
-    detect: fn(&Document<'_>) -> Result<String, String>,
+    detect: fn(&Document<'_>) -> Result<String, SpecificationError>,
 }
 
 /// The twelve defects, in the order the rendering states them.
-const RECORDED: [Defect; 12] = [
+const RECORDED: [Defect; 13] = [
     Defect {
         id: "line-composition-note-locale-divergence",
         site: "3.1.3",
@@ -151,11 +129,24 @@ const RECORDED: [Defect; 12] = [
         detect: appendix_d_numbering,
     },
     Defect {
+        id: "full-stop-reduction-scope-locale-divergence",
+        site: "3.1.4",
+        treatment: "The Japanese half is read, because it is the half that is internally \
+                    consistent: the mid-line half em after a full stop is rigid and the \
+                    line-end one is reducible. The captured reduction tables state the same \
+                    thing at the coordinate itself — Tables 3, 4 and 5 each carry a bare \
+                    `1/2` after cl-06 with no dash, no equals sign and no stage, which is a \
+                    rigid cell, while §D.2's own line-end notes drain the line-end amount. \
+                    `3.1.4/full-stop-then-opening-bracket/the-full-stops-own-half-em-never-reduces` \
+                    publishes the rigid coordinate and its two reducible controls.",
+        detect: full_stop_reduction_scope,
+    },
+    Defect {
         id: "reduction-step-1-locale-divergence",
         site: "3.8.3",
-        treatment: "rules.tsv emits §3.8.3 in both locales. The unified integer adjustment \
-                    pipeline uses the captured table stages and referent character sizes; \
-                    mixed-size protocol cases freeze that observable reading.",
+        treatment: "Both English lists require equal reductions for Western word spaces. \
+                    Each space keeps a quarter of its own em. \
+                    The mixed-size case in suite.ndjson checks both positions.",
         detect: reduction_step_divergence,
     },
     Defect {
@@ -230,12 +221,8 @@ const RECORDED: [Defect; 12] = [
     },
 ];
 
-// ---------------------------------------------------------------------------------------
-// The reader
-// ---------------------------------------------------------------------------------------
-
 /// Read the recorded defects out of the published rendering.
-fn read_defects(sources: &[String]) -> Result<String, String> {
+fn read_defects(sources: &[String]) -> Result<String, SpecificationError> {
     let document = Document::read(only(sources)?)?;
     let mut out = String::from("id\twhere\tevidence\ttreatment\n");
     out.push_str(&explanation(&[
@@ -269,29 +256,28 @@ fn read_defects(sources: &[String]) -> Result<String, String> {
         }
     }
     if !lost.is_empty() {
-        return Err(lost.join("\n  "));
+        return Err(lost.join("\n  ").into());
     }
     out.push_str(&rows);
     Ok(out)
 }
 
 /// The one source this derivation reads.
-fn only(sources: &[String]) -> Result<&str, String> {
+fn only(sources: &[String]) -> Result<&str, SpecificationError> {
     match sources {
         [one] => Ok(one.as_str()),
         _ => Err(format!(
             "this derivation reads {SNAPSHOT} and nothing else; it was handed {count} \
              source(s)",
             count = sources.len()
-        )),
+        )
+        .into()),
     }
 }
 
 /// A comment block, written under the column line rather than above it.
 ///
-/// For the reason `xtask/src/inventory.rs` states: every reader of a derived table skips a
-/// comment wherever it appears, and one of them takes the first line it does not skip as
-/// the header.
+/// For the reason `xtask/src/inventory.rs` states: every reader of a derived table skips a comment wherever it appears, and one of them takes the first line it does not skip as the header.
 fn explanation(lines: &[&str]) -> String {
     let mut text = String::new();
     for line in lines {
@@ -307,17 +293,17 @@ fn explanation(lines: &[&str]) -> String {
 
 /// One row: the fields, tab separated.
 ///
-/// A field holding a tab or a newline would silently become two rows or two fields, so it
-/// is refused rather than escaped. Every string this module composes is collapsed to one
-/// line first.
-fn row(fields: &[&str]) -> Result<String, String> {
+/// A field holding a tab or a newline would silently become two rows or two fields, so it is refused rather than escaped.
+/// Every string this module composes is collapsed to one line first.
+fn row(fields: &[&str]) -> Result<String, SpecificationError> {
     if let Some(broken) = fields
         .iter()
         .find(|field| field.contains('\t') || field.contains('\n'))
     {
         return Err(format!(
             "`{broken}` holds a tab or a newline, and a tab-separated field is one line"
-        ));
+        )
+        .into());
     }
     let mut line = fields.join("\t");
     line.push('\n');
@@ -326,20 +312,16 @@ fn row(fields: &[&str]) -> Result<String, String> {
 
 /// What a detector says when the rendering no longer states its defect.
 ///
-/// A correction upstream is the outcome this file exists to make loud, so the message is
-/// the review procedure and not an apology.
-fn corrected(measurement: &str) -> String {
+/// A correction upstream is the outcome this file exists to make loud, so the message is the review procedure and not an apology.
+fn corrected(measurement: &str) -> SpecificationError {
     format!(
         "{measurement}. If the published document has been corrected, delete this defect \
          here, delete its identifier from RECORDED_DEFECTS in xtask/src/attest.rs and its \
          row from the table in docs/design/generation.md, and review whatever read the \
          defect (ADR 0009)"
     )
+    .into()
 }
-
-// ---------------------------------------------------------------------------------------
-// The document, scanned once
-// ---------------------------------------------------------------------------------------
 
 /// The vendored rendering, scanned into the shapes the detectors read.
 #[derive(Debug)]
@@ -359,8 +341,7 @@ struct Document<'a> {
 /// One heading, with the body it opens.
 #[derive(Debug)]
 struct Heading<'a> {
-    /// The anchor id the rendering gives it, which this module reads only to record that
-    /// it disagrees with the number beside it.
+    /// The anchor id the rendering gives it, which this module reads only to record that it disagrees with the number beside it.
     anchor: &'a str,
     /// The rendered section number, without its trailing dot: `3.1.6`, `B.1`, `D`.
     number: String,
@@ -474,7 +455,8 @@ impl Half {
         for (at, _) in self.markup.match_indices(marker) {
             if let Some(ordinal) = self
                 .markup
-                .get(at.saturating_add(marker.len())..)
+                .get(at..)
+                .and_then(|tail| tail.strip_prefix(marker))
                 .and_then(two_digits)
             {
                 found.insert(format!("cl-{ordinal}"));
@@ -486,7 +468,7 @@ impl Half {
 
 impl<'a> Document<'a> {
     /// Scan the rendering, and refuse it when it is not the shape this module reads.
-    fn read(html: &'a str) -> Result<Self, String> {
+    fn read(html: &'a str) -> Result<Self, SpecificationError> {
         let headings = headings(html);
         let tables = class_tables(html, &headings);
         let counted = tables.iter().map(|table| table.rows.len()).sum::<usize>();
@@ -495,7 +477,8 @@ impl<'a> Document<'a> {
                 "{SNAPSHOT}: holds {found} Appendix A table(s) of {counted} row(s); this \
                  module reads {CLASS_TABLES} of {APPENDIX_A_ROWS}",
                 found = tables.len()
-            ));
+            )
+            .into());
         }
         let pairs = pairs(html);
         if pairs.len() != PARAGRAPH_PAIRS {
@@ -503,7 +486,8 @@ impl<'a> Document<'a> {
                 "{SNAPSHOT}: holds {found} English/Japanese paragraph pair(s); this module \
                  reads {PARAGRAPH_PAIRS}",
                 found = pairs.len()
-            ));
+            )
+            .into());
         }
         let mut document = Self {
             html,
@@ -531,9 +515,8 @@ impl<'a> Document<'a> {
 
     /// The section the rendering numbers `number`.
     ///
-    /// Addressed by the rendered number and never by the anchor slug, which is the rule
-    /// ADR 0013 fixes and which one of the defects below is the reason for.
-    fn section(&self, number: &str) -> Result<&Heading<'a>, String> {
+    /// Addressed by the rendered number and never by the anchor slug, which is the rule ADR 0013 fixes and which one of the defects below is the reason for.
+    fn section(&self, number: &str) -> Result<&Heading<'a>, SpecificationError> {
         self.headings
             .iter()
             .find(|heading| heading.number == number)
@@ -549,15 +532,15 @@ impl<'a> Document<'a> {
     }
 
     /// The notes of an appendix `Notes` section, numbered as `notes.tsv` numbers them.
-    fn notes(&self, number: &str) -> Result<Vec<Note>, String> {
+    fn notes(&self, number: &str) -> Result<Vec<Note>, SpecificationError> {
         let section = self.section(number)?;
         let body = self.body(section);
         let (start, _) = section.body;
         let mut found = Vec::new();
-        for (index, (offset, item)) in list_items(body).into_iter().enumerate() {
+        for (ordinal, (offset, item)) in (1..).zip(list_items(body)) {
             found.push(Note {
-                ordinal: index.saturating_add(1),
-                line: self.line_of(start.saturating_add(offset)),
+                ordinal,
+                line: self.line_of(start.checked_add(offset).ok_or("note offset overflow")?),
                 english: Half::read(item, "en"),
                 japanese: Half::read(item, "ja"),
             });
@@ -578,15 +561,11 @@ impl<'a> Document<'a> {
     }
 }
 
-// ---------------------------------------------------------------------------------------
-// The twelve detectors
-// ---------------------------------------------------------------------------------------
-
 /// §3.1.3's closing Note states the rule for opposite writing modes in its two halves.
 ///
-/// The predicate is general: one half names a writing mode, the other names the other, and
-/// neither names both. It fires once in the whole rendering.
-fn direction_divergence(document: &Document<'_>) -> Result<String, String> {
+/// The predicate is general: one half names a writing mode, the other names the other, and neither names both.
+/// It fires once in the whole rendering.
+fn direction_divergence(document: &Document<'_>) -> Result<String, SpecificationError> {
     let found: Vec<&Pair> = document
         .pairs
         .iter()
@@ -630,7 +609,7 @@ fn crossed_direction(pair: &Pair) -> bool {
 }
 
 /// §3.1.6 leaves a ReSpec cross reference unexpanded in one English half.
-fn unresolved_cross_reference(document: &Document<'_>) -> Result<String, String> {
+fn unresolved_cross_reference(document: &Document<'_>) -> Result<String, SpecificationError> {
     let found: Vec<usize> = document
         .html
         .match_indices("[[[")
@@ -645,8 +624,11 @@ fn unresolved_cross_reference(document: &Document<'_>) -> Result<String, String>
     let literal = document
         .html
         .get(*offset..)
-        .and_then(|tail| tail.find("]]]").map(|end| end.saturating_add("]]]".len())))
-        .and_then(|end| document.html.get(*offset..offset.saturating_add(end)))
+        .and_then(|tail| {
+            tail.find("]]]")
+                .and_then(|end| end.checked_add("]]]".len()))
+        })
+        .and_then(|end| document.html.get(*offset..offset.checked_add(end)?))
         .unwrap_or_default();
     let section = document.section("3.1.6")?;
     let (start, end) = section.body;
@@ -677,11 +659,8 @@ fn unresolved_cross_reference(document: &Document<'_>) -> Result<String, String>
 
 /// §3.8.3 numbers Appendix D's tables one higher than Appendix D does.
 ///
-/// Appendix D captions its three matrices Table 3, Table 4 and Table 5 inside containers
-/// whose ids number them 4, 5 and 6. §3.8.3 cites the container ordinal, and the method
-/// each citation names — JIS X 4051 or the document's own — is what pins a citation to a
-/// caption without anything having to be understood.
-fn appendix_d_numbering(document: &Document<'_>) -> Result<String, String> {
+/// Appendix D captions its three matrices Table 3, Table 4 and Table 5 inside containers whose ids number them 4, 5 and 6. §3.8.3 cites the container ordinal, and the method each citation names — JIS X 4051 or the document's own — is what pins a citation to a caption without anything having to be understood.
+fn appendix_d_numbering(document: &Document<'_>) -> Result<String, SpecificationError> {
     let captions = table_blocks(document, document.section("D")?);
     let notes = note_blocks(document, document.section("3.8.3")?);
     let mut cited = Vec::new();
@@ -711,7 +690,7 @@ fn appendix_d_numbering(document: &Document<'_>) -> Result<String, String> {
     };
     let one_higher = |(_, _, number, jis): &(usize, &str, u32, bool)| {
         let caption = if *jis { jis_caption } else { plain_caption };
-        *number == caption.saturating_add(1)
+        one_above(*number, caption)
     };
     if cited.is_empty() || !cited.iter().all(one_higher) {
         return Err(corrected(&format!(
@@ -770,9 +749,8 @@ fn grouped(cited: &[(usize, &str, u32, bool)]) -> String {
         .join("; ")
 }
 
-/// Step 1 of each of §3.8.3's two priority lists reduces uniformly in English and in
-/// proportion to character size in Japanese.
-fn reduction_step_divergence(document: &Document<'_>) -> Result<String, String> {
+/// Step 1 of each of §3.8.3's two priority lists reduces uniformly in English and in proportion to character size in Japanese.
+fn reduction_step_divergence(document: &Document<'_>) -> Result<String, SpecificationError> {
     let proportional: Vec<&Pair> = document
         .pairs
         .iter()
@@ -811,12 +789,79 @@ fn reduction_step_divergence(document: &Document<'_>) -> Result<String, String> 
         second = head(&second.english, 150),
         second_line = second.line,
         total = proportional.len(),
-        agreeing = proportional.len().saturating_sub(diverging.len()),
+        agreeing = proportional
+            .len()
+            .checked_sub(diverging.len())
+            .ok_or("too many divergent pairs")?,
+    ))
+}
+
+/// §3.1.4's two halves scope the full stop's own exception to opposite positions, and the English half states both sides of it in one sentence.
+///
+/// The English includes the mid-line amount and then excepts every full-stop amount:
+/// "including the half em spacing after full stops (cl-06) appearing in the middle of a line, are subject … to line adjustment and may eventually be removed, except for those added after full stops (cl-06)".
+/// Read literally the same space is named on both sides of one `except`.
+///
+/// The Japanese scopes it by position instead, and is consistent: 行中における句点類（cl-06）の後ろの二分アキを除いて，行末における句点類（cl-06）の後ろの二分アキを含めて — excluding the mid-line amount, including the line-end one.
+/// So the two halves also disagree about the line end, where the English's blanket exception makes rigid what the Japanese drains.
+fn full_stop_reduction_scope(document: &Document<'_>) -> Result<String, SpecificationError> {
+    let section = document.section("3.1.4")?;
+    let inside = document.pairs_of(section);
+    let scoping: Vec<&Pair> = inside
+        .iter()
+        .copied()
+        .filter(|pair| {
+            pair.japanese.contains("行中における") && pair.japanese.contains("行末における")
+        })
+        .collect();
+    let [pair] = scoping.as_slice() else {
+        return Err(corrected(&format!(
+            "{count} of §3.1.4's paragraph pairs scope the full stop's own amount by \
+             position in Japanese, not one",
+            count = scoping.len()
+        )));
+    };
+    let english = pair.english.to_lowercase();
+    if !english.contains("middle of a line") {
+        return Err(corrected(
+            "§3.1.4's English half no longer names the mid-line amount, so the two halves \
+             cannot be said to scope it differently",
+        ));
+    }
+    if !english.contains("except for those added after full stops") {
+        return Err(corrected(
+            "§3.1.4's English half no longer states the blanket exception, so it no longer \
+             names the same amount on both sides of one `except`",
+        ));
+    }
+
+    let clause = english
+        .split_once("except for those added after full stops")
+        .map(|(_, rest)| rest.get(..EXCEPTION_CONTEXT_BYTES).unwrap_or(rest))
+        .unwrap_or_default();
+    if clause.contains("middle of a line") || clause.contains("line end") {
+        return Err(corrected(
+            "§3.1.4's English half now scopes the exception by position the way the \
+             Japanese half does",
+        ));
+    }
+    Ok(format!(
+        "§3.1.4's two halves scope the exception the rule exists to state to opposite \
+         positions. The Japanese reads `{japanese}` at line {line} — excluding the half em \
+         after a mid-line full stop, INCLUDING the one at the line end — and the English \
+         reads `{english}` at the same line, which includes the mid-line amount by name and \
+         then excepts every full-stop amount without qualification. The English therefore \
+         names one space on both sides of one `except`, and makes rigid at the line end what \
+         the Japanese half drains there. §D.2's own line-end notes and the bare, unstaged \
+         `1/2` Tables 3, 4 and 5 carry after cl-06 agree with the Japanese.",
+        japanese = head(&pair.japanese, JAPANESE_EXCERPT_CHARACTERS),
+        english = head(&pair.english, ENGLISH_EXCERPT_CHARACTERS),
+        line = pair.line,
     ))
 }
 
 /// §3.9.2 illustrates cl-28 and cl-29 with an `etc.` over an enumeration Appendix A closes.
-fn bracket_enumeration(document: &Document<'_>) -> Result<String, String> {
+fn bracket_enumeration(document: &Document<'_>) -> Result<String, SpecificationError> {
     let examples = class_examples(document)?;
     let counts: BTreeMap<&str, usize> = document
         .tables
@@ -882,7 +927,7 @@ fn section_of(document: &Document<'_>, class: &str) -> String {
 }
 
 /// Appendix A lists one key twice.
-fn duplicate_row(document: &Document<'_>) -> Result<String, String> {
+fn duplicate_row(document: &Document<'_>) -> Result<String, SpecificationError> {
     let mut duplicates = Vec::new();
     for table in &document.tables {
         let mut seen: BTreeMap<String, Vec<&TableRow<'_>>> = BTreeMap::new();
@@ -920,7 +965,7 @@ fn duplicate_row(document: &Document<'_>) -> Result<String, String> {
          twice, over {total} rows, so {class} has one more listing than it has members.",
         section = table.section,
         rows = table.rows.len(),
-        distinct = table.rows.len().saturating_sub(1),
+        distinct = table.rows.len().checked_sub(1).ok_or("empty table")?,
         row_text = first.line_text(),
         first_line = first.line,
         second_line = second.line,
@@ -931,7 +976,7 @@ fn duplicate_row(document: &Document<'_>) -> Result<String, String> {
 }
 
 /// Three Remarks cells state a line in Japanese that their English half does not.
-fn role_only_in_japanese(document: &Document<'_>) -> Result<String, String> {
+fn role_only_in_japanese(document: &Document<'_>) -> Result<String, SpecificationError> {
     let mut japanese_states_more = Vec::new();
     let mut english_states_more = 0usize;
     let mut wrapped = Vec::new();
@@ -946,7 +991,9 @@ fn role_only_in_japanese(document: &Document<'_>) -> Result<String, String> {
         if japanese.len() > english.len() {
             japanese_states_more.push((table, row, english, japanese));
         } else if english.len() > japanese.len() {
-            english_states_more = english_states_more.saturating_add(1);
+            english_states_more = english_states_more
+                .checked_add(1)
+                .ok_or("row count overflow")?;
         } else if lines(row.remarks(), "ja") > lines(row.remarks(), "en") {
             wrapped.push((table, row));
         }
@@ -991,9 +1038,8 @@ fn role_only_in_japanese(document: &Document<'_>) -> Result<String, String> {
 
 /// §A.24's `U+002E` cell, when it still states the decimal-point line in both halves.
 ///
-/// The control on the defect above. Three cells state a line in Japanese that their
-/// English half does not; this one states the same two lines in both, so the divergence is
-/// a divergence and not the appendix's house style.
+/// The control on the defect above.
+/// Three cells state a line in Japanese that their English half does not; this one states the same two lines in both, so the divergence is a divergence and not the appendix's house style.
 fn decimal_point(document: &Document<'_>) -> Option<String> {
     for (table, row) in remarks_cells(document) {
         if table.class != "cl-24" || row.key() != "002E" {
@@ -1013,14 +1059,14 @@ fn decimal_point(document: &Document<'_>) -> Option<String> {
 }
 
 /// Three Remarks cells hold text and no locale span at all.
-fn unlocalised_remarks(document: &Document<'_>) -> Result<String, String> {
+fn unlocalised_remarks(document: &Document<'_>) -> Result<String, SpecificationError> {
     let mut bare = Vec::new();
     let mut localized = 0usize;
     for (table, row) in remarks_cells(document) {
         let cell = row.remarks();
         if cell.contains("its-locale-filter-list") {
             if locale_span(cell, "ja").map(text).as_deref() == Some("プロポーショナル") {
-                localized = localized.saturating_add(1);
+                localized = localized.checked_add(1).ok_or("row count overflow")?;
             }
             continue;
         }
@@ -1049,9 +1095,9 @@ fn unlocalised_remarks(document: &Document<'_>) -> Result<String, String> {
          for {count} rows that mean proportionally-spaced.",
         cells = bare
             .iter()
-            .map(|(table, row)| format!(
+            .map(|(each, row)| format!(
                 "§{section} U+{key} at line {line}",
-                section = table.section,
+                section = each.section,
                 key = row.key(),
                 line = row.line
             ))
@@ -1074,19 +1120,19 @@ fn remarks_cells<'a>(document: &'a Document<'a>) -> Vec<(&'a ClassTable<'a>, &'a
 }
 
 /// Every table ordinal in an anchor id or a filename is one higher than the printed number.
-fn legend_numbering(document: &Document<'_>) -> Result<String, String> {
+fn legend_numbering(document: &Document<'_>) -> Result<String, SpecificationError> {
     let mut legends = Vec::new();
     for heading in &document.headings {
         if !heading.anchor.starts_with("legend_of_table") {
             continue;
         }
-        let anchor = numerals(heading.anchor);
-        let printed = numerals(&heading.title);
+        let anchor = numerals(heading.anchor)?;
+        let printed = numerals(&heading.title)?;
         if anchor.len() != printed.len()
             || anchor
                 .iter()
                 .zip(&printed)
-                .any(|(slug, shown)| *slug != shown.saturating_add(1))
+                .any(|(slug, shown)| !one_above(*slug, *shown))
         {
             return Err(corrected(&format!(
                 "§{number}'s anchor `{anchor_id}` no longer numbers `{title}` one higher",
@@ -1100,9 +1146,7 @@ fn legend_numbering(document: &Document<'_>) -> Result<String, String> {
     if legends.is_empty() {
         return Err(corrected("the rendering publishes no legend section"));
     }
-    // Every appendix that publishes a matrix, addressed by its rendered letter: B, C, D
-    // and E. The scan is over every one-letter section rather than over those four by
-    // name, so an appendix that gained a matrix is measured too.
+
     let all: Vec<TableBlock> = document
         .headings
         .iter()
@@ -1112,10 +1156,10 @@ fn legend_numbering(document: &Document<'_>) -> Result<String, String> {
     if all.is_empty()
         || all
             .iter()
-            .any(|block| block.container != block.caption.saturating_add(1))
+            .any(|block| !one_above(block.container, block.caption))
         || all
             .iter()
-            .any(|block| block.file != block.caption.saturating_add(1))
+            .any(|block| !one_above(block.file, block.caption))
     {
         return Err(corrected(
             "a matrix container id or PDF filename no longer numbers its caption one higher",
@@ -1147,7 +1191,7 @@ fn legend_numbering(document: &Document<'_>) -> Result<String, String> {
 }
 
 /// §B.2 note 7's two halves link different character classes.
-fn note_class_divergence(document: &Document<'_>) -> Result<String, String> {
+fn note_class_divergence(document: &Document<'_>) -> Result<String, SpecificationError> {
     let notes = document.notes("B.2")?;
     let mut diverging = Vec::new();
     for note in &notes {
@@ -1163,8 +1207,7 @@ fn note_class_divergence(document: &Document<'_>) -> Result<String, String> {
         )));
     };
     let only_japanese: Vec<&String> = japanese.difference(english).collect();
-    let only_english: Vec<&String> = english.difference(japanese).collect();
-    if only_japanese.is_empty() || !only_english.is_empty() {
+    if only_japanese.is_empty() || english.difference(japanese).next().is_some() {
         return Err(corrected(
             "§B.2's one diverging note no longer omits classes from its English half alone",
         ));
@@ -1193,7 +1236,7 @@ fn note_class_divergence(document: &Document<'_>) -> Result<String, String> {
 }
 
 /// §B.2 note 11 names the simple-ruby complex in a note about the jukugo-ruby complex.
-fn simple_ruby_misnomer(document: &Document<'_>) -> Result<String, String> {
+fn simple_ruby_misnomer(document: &Document<'_>) -> Result<String, SpecificationError> {
     let notes = document.notes("B.2")?;
     let found: Vec<&Note> = notes
         .iter()
@@ -1241,24 +1284,18 @@ fn simple_ruby_misnomer(document: &Document<'_>) -> Result<String, String> {
 
 /// The English half of a §D.2 note drops the line-end qualification its Japanese half states.
 ///
-/// The reading this replaces said §D.2 note 5 contradicts notes 1, 2 and 3 on a priority
-/// ordinal, and the document does not contain that contradiction. The two ordinals are given
-/// for two different reductions, and §3.8.3 lists both: its step 3 is 行末に配置する中点類 —
-/// the middle dot *placed at the line end*, whose spaces are set solid together — and its
-/// step 4 is 行中の中点類, the one in the middle of a line. Note 5 is the first, notes 1 to 3
-/// are the second, and each ordinal is the right one for its step.
+/// The reading this replaces said §D.2 note 5 contradicts notes 1, 2 and 3 on a priority ordinal, and the document does not contain that contradiction.
+/// The two ordinals are given for two different reductions, and §3.8.3 lists both: its step 3 is 行末に配置する中点類 —
+/// the middle dot *placed at the line end*, whose spaces are set solid together — and its step 4 is 行中の中点類, the one in the middle of a line.
+/// Note 5 is the first, notes 1 to 3 are the second, and each ordinal is the right one for its step.
 ///
-/// What is really wrong is narrower and is a defect of one locale: note 5's Japanese half
-/// opens 表3に限るが，行末に配置する中点類（cl-05）… and its English half states no position at
-/// all, so an English-only reader meets two ordinals for what looks like one reduction. §3.8.3
-/// step 3's English half makes the same omission, which is what shows this is the rendering
-/// dropping a qualifier rather than the specification stating two rules.
+/// What is really wrong is narrower and is a defect of one locale: note 5's Japanese half opens 表3に限るが，行末に配置する中点類（cl-05）…
+/// and its English half states no position at all, so an English-only reader meets two ordinals for what looks like one reduction.
+/// §3.8.3 step 3's English half makes the same omission, which is what shows this is the rendering dropping a qualifier rather than the specification stating two rules.
 ///
-/// Note 4 is the control the measurement rests on: it carries 行末 in both halves, so the
-/// rendering does state the qualifier in English where the English half is complete. A
-/// correction upstream therefore clears this row rather than leaving it quoting a sentence
-/// that no longer omits anything.
-fn line_end_qualifier_omitted(document: &Document<'_>) -> Result<String, String> {
+/// Note 4 is the control the measurement rests on: it carries 行末 in both halves, so the rendering does state the qualifier in English where the English half is complete.
+/// A correction upstream therefore clears this row rather than leaving it quoting a sentence that no longer omits anything.
+fn line_end_qualifier_omitted(document: &Document<'_>) -> Result<String, SpecificationError> {
     let notes = document.notes("D.2")?;
     let positioned: Vec<&Note> = notes
         .iter()
@@ -1324,8 +1361,7 @@ fn line_end_qualifier_omitted(document: &Document<'_>) -> Result<String, String>
 /// 行末, the word the Japanese half states the position with.
 const LINE_END_JA: &str = "行末";
 
-/// Every way the rendering writes that position in English, so an omission is measured
-/// against the whole vocabulary rather than against one phrasing.
+/// Every way the rendering writes that position in English, so an omission is measured against the whole vocabulary rather than against one phrasing.
 const POSITIONS: [&str; 4] = ["line end", "end of a line", "end of the line", "at the end"];
 
 /// Whether an English half states the position at all.
@@ -1338,9 +1374,8 @@ type Step = (usize, usize);
 
 /// §3.8.3's two middle-dot reduction steps, each as its ordinal in the list and its line.
 ///
-/// They are what makes the note's two ordinals two answers to two questions rather than two
-/// answers to one, so the row measures them rather than asserting them.
-fn middle_dot_steps(document: &Document<'_>) -> Result<(Step, Step), String> {
+/// They are what makes the note's two ordinals two answers to two questions rather than two answers to one, so the row measures them rather than asserting them.
+fn middle_dot_steps(document: &Document<'_>) -> Result<(Step, Step), SpecificationError> {
     let steps = document.notes("3.8.3")?;
     let of = |mark: &str| -> Option<(usize, usize)> {
         let found: Vec<&Note> = steps
@@ -1366,7 +1401,7 @@ fn middle_dot_steps(document: &Document<'_>) -> Result<(Step, Step), String> {
 /// Every table a passage names.
 fn tables_named(text: &str) -> BTreeSet<u32> {
     text.match_indices("Table ")
-        .filter_map(|(at, _)| text.get(at.saturating_add("Table ".len())..))
+        .filter_map(|(at, _)| text.get(at..).and_then(|tail| tail.strip_prefix("Table ")))
         .filter_map(|tail| tail.chars().next())
         .filter_map(|digit| digit.to_digit(10))
         .collect()
@@ -1379,10 +1414,6 @@ fn sole(numbers: &BTreeSet<u32>) -> Option<u32> {
         _ => None,
     }
 }
-
-// ---------------------------------------------------------------------------------------
-// The shapes the detectors read
-// ---------------------------------------------------------------------------------------
 
 /// Which of Appendix D's three methods a matrix or a citation names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1397,9 +1428,7 @@ enum Qualifier {
 
 /// One `See "Table N …" (PDF)` block: the ordinals its three names carry.
 ///
-/// A matrix is named three times over — by the id of the `div` that holds the link, by the
-/// table number the caption prints, and by the filename the link points at — and only the
-/// second of the three is the number a reader sees.
+/// A matrix is named three times over — by the id of the `div` that holds the link, by the table number the caption prints, and by the filename the link points at — and only the second of the three is the number a reader sees.
 #[derive(Debug)]
 struct TableBlock {
     /// The ordinal in the container's `table<N>_pdf` id.
@@ -1423,7 +1452,10 @@ fn table_blocks<'a>(document: &'a Document<'a>, heading: &Heading<'a>) -> Vec<Ta
         let Some(container) = id
             .strip_prefix("table")
             .and_then(|rest| rest.strip_suffix("_pdf"))
-            .and_then(|digits| digits.parse::<u32>().ok())
+            .and_then(|digits| match digits.parse::<u32>() {
+                Ok(container) => Some(container),
+                Err(_) => None,
+            })
         else {
             continue;
         };
@@ -1439,7 +1471,10 @@ fn table_blocks<'a>(document: &'a Document<'a>, heading: &Heading<'a>) -> Vec<Ta
                 half.markup
                     .split_once(&format!("tables/table_{locale}"))
                     .and_then(|(_, tail)| tail.split_once(".pdf"))
-                    .and_then(|(digits, _)| digits.parse::<u32>().ok())
+                    .and_then(|(digits, _)| match digits.parse::<u32>() {
+                        Ok(file) => Some(file),
+                        Err(_) => None,
+                    })
             })
             .collect();
         let Some(file) = sole(&files) else { continue };
@@ -1474,16 +1509,23 @@ fn note_blocks<'a>(document: &'a Document<'a>, heading: &Heading<'a>) -> Vec<(us
         .get(cursor..)
         .and_then(|rest| rest.find("<div class=\"note\""))
     {
-        let opened = cursor.saturating_add(at);
-        let end = body
-            .get(opened..)
-            .and_then(|tail| tail.find("</aside></div>"))
-            .map_or(body.len(), |length| opened.saturating_add(length));
-        found.push((
-            document.line_of(start.saturating_add(opened)),
-            body.get(opened..end).unwrap_or_default(),
-        ));
-        cursor = end.max(opened.saturating_add(1));
+        let Some(opened) = cursor.checked_add(at) else {
+            break;
+        };
+        let Some(tail) = body.get(opened..) else {
+            break;
+        };
+        let block = tail
+            .split_once("</aside></div>")
+            .map_or(tail, |(note, _)| note);
+        let Some(absolute) = start.checked_add(opened) else {
+            break;
+        };
+        found.push((document.line_of(absolute), block));
+        let Some(end) = opened.checked_add(block.len()) else {
+            break;
+        };
+        cursor = end;
     }
     found
 }
@@ -1495,7 +1537,8 @@ fn cited_tables(markup: &str) -> Vec<(&'static str, u32)> {
     for (at, _) in english.text.match_indices("the Table ") {
         if let Some(number) = english
             .text
-            .get(at.saturating_add("the Table ".len())..)
+            .get(at..)
+            .and_then(|tail| tail.strip_prefix("the Table "))
             .and_then(|tail| tail.chars().next())
             .and_then(|digit| digit.to_digit(10))
         {
@@ -1506,7 +1549,8 @@ fn cited_tables(markup: &str) -> Vec<(&'static str, u32)> {
     for (at, _) in japanese.text.match_indices("の表") {
         if let Some(number) = japanese
             .text
-            .get(at.saturating_add("の表".len())..)
+            .get(at..)
+            .and_then(|tail| tail.strip_prefix("の表"))
             .and_then(|tail| tail.chars().next())
             .and_then(|digit| digit.to_digit(10))
         {
@@ -1528,14 +1572,12 @@ struct Example {
 }
 
 /// Every class §3.9.2 illustrates by example.
-fn class_examples(document: &Document<'_>) -> Result<Vec<Example>, String> {
+fn class_examples(document: &Document<'_>) -> Result<Vec<Example>, SpecificationError> {
     let section = document.section("3.9.2")?;
     let mut found = Vec::new();
     for (_, item) in list_items(document.body(section)) {
         let paragraphs = elements(item, "p");
-        // The item's own first English paragraph is the class name, `Warichu opening
-        // brackets (cl-28)`. Everything after it — the notes — names other classes, so the
-        // class is read from the name and never from the last citation in the item.
+
         let name = paragraphs
             .iter()
             .find(|element| locale_of(element.attributes) == Some("en"))
@@ -1572,23 +1614,6 @@ fn class_examples(document: &Document<'_>) -> Result<Vec<Example>, String> {
     Ok(found)
 }
 
-// ---------------------------------------------------------------------------------------
-// The scanner
-// ---------------------------------------------------------------------------------------
-
-/// One tag of a fragment.
-#[derive(Debug, Clone, Copy)]
-struct Tag<'a> {
-    /// The element name, lowercase as the rendering writes it.
-    name: &'a str,
-    /// Whether it is a closing tag.
-    closing: bool,
-    /// The byte offset of the `<`.
-    start: usize,
-    /// The byte offset just past the `>`.
-    end: usize,
-}
-
 /// One element, with its attributes and its content.
 #[derive(Debug, Clone, Copy)]
 struct Element<'a> {
@@ -1596,47 +1621,24 @@ struct Element<'a> {
     attributes: &'a str,
     /// Everything between the opening and closing tags.
     content: &'a str,
-}
-
-/// Every tag of a fragment, in document order.
-fn tags(fragment: &str) -> Vec<Tag<'_>> {
-    let mut found = Vec::new();
-    let mut cursor = 0usize;
-    while let Some(at) = fragment.get(cursor..).and_then(|rest| rest.find('<')) {
-        let start = cursor.saturating_add(at);
-        let Some(length) = fragment.get(start..).and_then(|head| head.find('>')) else {
-            break;
-        };
-        let inside = fragment.get(start.saturating_add(1)..start.saturating_add(length));
-        let inside = inside.unwrap_or_default();
-        let closing = inside.starts_with('/');
-        let body = inside.strip_prefix('/').unwrap_or(inside);
-        let split = body
-            .find(char::is_whitespace)
-            .unwrap_or(body.len())
-            .min(body.len());
-        cursor = start.saturating_add(length).saturating_add(1);
-        found.push(Tag {
-            name: body.get(..split).unwrap_or_default(),
-            closing,
-            start,
-            end: cursor,
-        });
-    }
-    found
+    /// The byte offset of `content` in the fragment passed to `elements`.
+    content_start: usize,
 }
 
 /// Every `<name …>…</name>` of a fragment, for a name the rendering never nests.
 ///
-/// `p`, `td`, `tr` and the matrix `div`s are read this way; `li`, which does nest, is read
-/// by [`list_items`], and a locale span, which also nests, by [`drop_locale`].
+/// `p`, `td`, `tr` and the matrix `div`s are read this way; `li`, which does nest, is read by [`list_items`], and a locale span, which also nests, by [`drop_locale`].
 fn elements<'a>(fragment: &'a str, name: &str) -> Vec<Element<'a>> {
     let (open, close) = (format!("<{name}"), format!("</{name}>"));
     let mut found = Vec::new();
     let mut cursor = 0usize;
     while let Some(at) = fragment.get(cursor..).and_then(|rest| rest.find(&open)) {
-        let start = cursor.saturating_add(at);
-        let after = start.saturating_add(open.len());
+        let Some(start) = cursor.checked_add(at) else {
+            break;
+        };
+        let Some(after) = start.checked_add(open.len()) else {
+            break;
+        };
         let delimiter = fragment.get(after..).and_then(|tail| tail.chars().next());
         let Some(delimiter) = delimiter else { break };
         if delimiter != '>' && !delimiter.is_whitespace() {
@@ -1646,49 +1648,58 @@ fn elements<'a>(fragment: &'a str, name: &str) -> Vec<Element<'a>> {
         let Some(head) = fragment.get(start..).and_then(|tail| tail.find('>')) else {
             break;
         };
-        let opened = start.saturating_add(head);
-        let content_start = opened.saturating_add(1);
+        let Some(opened) = start.checked_add(head) else {
+            break;
+        };
+        let Some(content_start) = opened.checked_add(1) else {
+            break;
+        };
         let Some(length) = fragment
             .get(content_start..)
             .and_then(|tail| tail.find(&close))
         else {
             break;
         };
-        let content_end = content_start.saturating_add(length);
+        let Some(content_end) = content_start.checked_add(length) else {
+            break;
+        };
         found.push(Element {
             attributes: fragment.get(after..opened).unwrap_or_default(),
             content: fragment.get(content_start..content_end).unwrap_or_default(),
+            content_start,
         });
-        cursor = content_end.saturating_add(close.len());
+        let Some(end) = content_end.checked_add(close.len()) else {
+            break;
+        };
+        cursor = end;
     }
     found
 }
 
 /// The direct items of the first list in a fragment, each with its offset.
 ///
-/// Nesting is counted, because the published lists contain lists and tables: a count that
-/// read a nested item as an item of the list above would number everything after it wrongly.
+/// Nesting is counted, because the published lists contain lists and tables: a count that read a nested item as an item of the list above would number everything after it wrongly.
 fn list_items(fragment: &str) -> Vec<(usize, &str)> {
     let mut found = Vec::new();
-    let mut depth = 0usize;
+    let mut nested = Vec::new();
     let mut list: Option<usize> = None;
     let mut opened: Option<usize> = None;
     for tag in tags(fragment) {
         match tag.name {
             "ol" | "ul" | "table" if !tag.closing => {
-                depth = depth.saturating_add(1);
+                nested.push(tag.name);
                 if list.is_none() && tag.name != "table" {
-                    list = Some(depth);
+                    list = Some(nested.len());
                 }
             },
             "ol" | "ul" | "table" if tag.closing => {
-                if list == Some(depth) {
+                if list == Some(nested.len()) {
                     push_item(fragment, &mut opened, tag.start, &mut found);
                     return found;
                 }
-                depth = depth.saturating_sub(1);
+                nested.pop();
             },
-            "li" if list == Some(depth) => {
+            "li" if list == Some(nested.len()) => {
                 if tag.closing {
                     push_item(fragment, &mut opened, tag.start, &mut found);
                 } else if opened.is_none() {
@@ -1723,20 +1734,21 @@ fn headings(html: &str) -> Vec<Heading<'_>> {
         starts.push(tag);
     }
     let mut found = Vec::new();
-    for (index, tag) in starts.iter().enumerate() {
+    let mut headings = starts.iter().peekable();
+    while let Some(tag) = headings.next() {
         let close = format!("</{name}>", name = tag.name);
         let Some(length) = html.get(tag.end..).and_then(|tail| tail.find(&close)) else {
             continue;
         };
-        let content_end = tag.end.saturating_add(length);
+        let Some(content_end) = tag.end.checked_add(length) else {
+            break;
+        };
         let content = html.get(tag.end..content_end).unwrap_or_default();
-        let attributes = html
-            .get(tag.start.saturating_add(1).saturating_add(tag.name.len())..tag.end)
-            .unwrap_or_default();
-        let body_start = content_end.saturating_add(close.len());
-        let body_end = starts
-            .get(index.saturating_add(1))
-            .map_or(html.len(), |next| next.start);
+        let attributes = tag.attributes;
+        let Some(body_start) = content_end.checked_add(close.len()) else {
+            break;
+        };
+        let body_end = headings.peek().map_or(html.len(), |next| next.start);
         found.push(Heading {
             anchor: attribute(attributes, "id").unwrap_or_default(),
             number: collapse(&text(between(content, "<bdi class=\"secno\">", "</bdi>")))
@@ -1766,7 +1778,12 @@ fn class_tables<'a>(html: &'a str, headings: &[Heading<'a>]) -> Vec<ClassTable<'
         let mut rows = Vec::new();
         for group in elements(body, "tbody") {
             for element in elements(group.content, "tr") {
-                let offset = offset_of(html, element.content);
+                let Some(offset) = start
+                    .checked_add(group.content_start)
+                    .and_then(|offset| offset.checked_add(element.content_start))
+                else {
+                    continue;
+                };
                 rows.push(TableRow {
                     line: line_at(html, offset),
                     cells: elements(element.content, "td")
@@ -1788,26 +1805,18 @@ fn class_tables<'a>(html: &'a str, headings: &[Heading<'a>]) -> Vec<ClassTable<'
     found
 }
 
-/// The offset of a borrowed slice inside the string it was taken from.
-fn offset_of(whole: &str, part: &str) -> usize {
-    let (base, inner) = (whole.as_ptr() as usize, part.as_ptr() as usize);
-    inner.saturating_sub(base)
-}
-
 /// The one-based line an offset sits on, counted directly.
 fn line_at(html: &str, offset: usize) -> usize {
-    html.get(..offset)
-        .unwrap_or_default()
-        .matches('\n')
-        .count()
-        .saturating_add(1)
+    html.get(..offset).unwrap_or_default().split('\n').count()
 }
 
 /// The byte offset each line of a text starts at.
 fn line_starts(text: &str) -> Vec<usize> {
     let mut starts = vec![0usize];
     for (at, _) in text.match_indices('\n') {
-        starts.push(at.saturating_add(1));
+        if let Some(start) = at.checked_add(1) {
+            starts.push(start);
+        }
     }
     starts
 }
@@ -1821,20 +1830,18 @@ fn pairs(html: &str) -> Vec<(usize, String, String)> {
             continue;
         };
         halves.push((
-            offset_of(html, element.content),
+            element.content_start,
             locale,
             text(&drop_locale(element.content, other_locale(locale))),
         ));
     }
     let mut found = Vec::new();
-    let mut index = 0usize;
-    while let (Some(first), Some(second)) = (halves.get(index), halves.get(index.saturating_add(1)))
-    {
-        if first.1 == "en" && second.1 == "ja" {
+    for pair in halves.windows(2) {
+        if let [first, second] = pair
+            && first.1 == "en"
+            && second.1 == "ja"
+        {
             found.push((first.0, first.2.clone(), second.2.clone()));
-            index = index.saturating_add(2);
-        } else {
-            index = index.saturating_add(1);
         }
     }
     found
@@ -1859,10 +1866,10 @@ fn locale_span<'a>(fragment: &'a str, locale: &str) -> Option<&'a str> {
     let opened = fragment
         .get(at..)?
         .find('>')?
-        .saturating_add(at)
-        .saturating_add(1);
+        .checked_add(at)?
+        .checked_add(1)?;
     let end = span_end(fragment, at)?;
-    fragment.get(opened..end.saturating_sub("</span>".len()))
+    fragment.get(opened..end.checked_sub("</span>".len())?)
 }
 
 /// A fragment with every span of one locale removed, nesting and all.
@@ -1871,7 +1878,9 @@ fn drop_locale(fragment: &str, locale: &str) -> String {
     let mut out = String::new();
     let mut cursor = 0usize;
     while let Some(at) = fragment.get(cursor..).and_then(|rest| rest.find(&marker)) {
-        let start = cursor.saturating_add(at);
+        let Some(start) = cursor.checked_add(at) else {
+            break;
+        };
         out.push_str(fragment.get(cursor..start).unwrap_or_default());
         let Some(end) = span_end(fragment, start) else {
             break;
@@ -1884,36 +1893,17 @@ fn drop_locale(fragment: &str, locale: &str) -> String {
 
 /// The offset just past the `</span>` closing the span that opens at `start`.
 fn span_end(fragment: &str, start: usize) -> Option<usize> {
-    let mut cursor = start.saturating_add("<span".len());
-    let mut depth = 1usize;
-    while depth > 0 {
-        let rest = fragment.get(cursor..)?;
-        let close = rest.find("</span>")?;
-        match rest.find("<span") {
-            Some(open) if open < close => {
-                depth = depth.saturating_add(1);
-                cursor = cursor.saturating_add(open).saturating_add("<span".len());
-            },
-            _ => {
-                depth = depth.saturating_sub(1);
-                cursor = cursor.saturating_add(close).saturating_add("</span>".len());
-            },
-        }
-    }
-    Some(cursor)
+    let content = start.checked_add("<span".len())?;
+    content.checked_add(crate::inventory::span_end(fragment.get(content..)?)?)
 }
 
 /// The text a fragment of markup renders as: tags dropped, entities decoded, one line.
 fn text(markup: &str) -> String {
     let mut out = String::new();
     let mut cursor = 0usize;
-    while let Some(at) = markup.get(cursor..).and_then(|rest| rest.find('<')) {
-        let start = cursor.saturating_add(at);
-        out.push_str(markup.get(cursor..start).unwrap_or_default());
-        let Some(length) = markup.get(start..).and_then(|tail| tail.find('>')) else {
-            break;
-        };
-        cursor = start.saturating_add(length).saturating_add(1);
+    for tag in tags(markup) {
+        out.push_str(markup.get(cursor..tag.start).unwrap_or_default());
+        cursor = tag.end;
     }
     out.push_str(markup.get(cursor..).unwrap_or_default());
     for (entity, character) in [
@@ -1949,10 +1939,8 @@ fn collapse(text: &str) -> String {
 
 /// The statements one half of a Remarks cell makes.
 ///
-/// The published cells separate statements with `<br>`. One Japanese cell wraps a single
-/// statement across two lines after an ideographic comma, so a line ending in `，`
-/// continues into the next rather than starting a second statement — which is what makes
-/// three cells a divergence and the fourth a line break.
+/// The published cells separate statements with `<br>`.
+/// One Japanese cell wraps a single statement across two lines after an ideographic comma, so a line ending in `，` continues into the next rather than starting a second statement — which is what makes three cells a divergence and the fourth a line break.
 fn statements(markup: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for line in broken_lines(markup) {
@@ -1966,8 +1954,7 @@ fn statements(markup: &str) -> Vec<String> {
 
 /// The `<br>`-separated lines of a fragment, each as text, the empty ones dropped.
 ///
-/// A split on `<br` leaves the rest of the tag — `>`, `/>` or ` />` — at the head of every
-/// piece but the first, so each piece is taken from past its own `>`.
+/// A split on `<br` leaves the rest of the tag — `>`, `/>` or ` />` — at the head of every piece but the first, so each piece is taken from past its own `>`.
 fn broken_lines(markup: &str) -> Vec<String> {
     let mut found = Vec::new();
     for (index, piece) in markup.split("<br").enumerate() {
@@ -1994,11 +1981,16 @@ fn sentences(text: &str) -> Vec<&str> {
     let mut found = Vec::new();
     let mut start = 0usize;
     for (at, _) in text.match_indices(". ") {
-        let end = at.saturating_add(1);
+        let Some(end) = at.checked_add(1) else {
+            break;
+        };
         if let Some(sentence) = text.get(start..end) {
             found.push(sentence);
         }
-        start = end.saturating_add(1);
+        let Some(next) = end.checked_add(1) else {
+            break;
+        };
+        start = next;
     }
     if let Some(last) = text.get(start..).filter(|rest| !rest.trim().is_empty()) {
         found.push(last);
@@ -2007,28 +1999,19 @@ fn sentences(text: &str) -> Vec<&str> {
 }
 
 /// Every decimal numeral a string holds, in order.
-fn numerals(text: &str) -> Vec<u32> {
-    let mut found = Vec::new();
-    let mut current: Option<u32> = None;
-    for character in text.chars() {
-        match character.to_digit(10) {
-            Some(digit) => {
-                current = Some(
-                    current
-                        .unwrap_or(0)
-                        .saturating_mul(10)
-                        .saturating_add(digit),
-                );
-            },
-            None => {
-                if let Some(number) = current.take() {
-                    found.push(number);
-                }
-            },
-        }
-    }
-    found.extend(current);
-    found
+fn numerals(text: &str) -> Result<Vec<u32>, SpecificationError> {
+    text.split(|character: char| !character.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .map(|digits| {
+            digits.parse::<u32>().map_err(|error| {
+                SpecificationError::from(format!("invalid table number {digits}: {error}"))
+            })
+        })
+        .collect()
+}
+
+fn one_above(reference: u32, caption: u32) -> bool {
+    caption.checked_add(1) == Some(reference)
 }
 
 /// The two-digit ordinal a string opens with.
@@ -2043,8 +2026,7 @@ fn two_digits(text: &str) -> Option<&str> {
 /// One attribute's value, or `None` when the element does not carry it.
 fn attribute<'a>(attributes: &'a str, name: &str) -> Option<&'a str> {
     let marker = format!("{name}=\"");
-    let at = attributes.find(&marker)?;
-    let rest = attributes.get(at.saturating_add(marker.len())..)?;
+    let (_, rest) = attributes.split_once(&marker)?;
     rest.split_once('"').map(|(value, _)| value)
 }
 
@@ -2061,8 +2043,8 @@ fn head(text: &str, width: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Document, RECORDED, collapse, drop_locale, elements, head, list_items, numerals, row,
-        sentences, statements, text,
+        Document, RECORDED, collapse, drop_locale, elements, full_stop_reduction_scope, head,
+        list_items, numerals, row, sentences, statements, text,
     };
     use crate::shared;
     use std::fs;
@@ -2075,9 +2057,6 @@ mod tests {
 
     #[test]
     fn every_recorded_defect_is_still_in_the_published_document() {
-        // The point of the file. Each detector is a measurement over the rendering rather
-        // than a sentence in a constant, so this is the check that the twelve are still
-        // there — and the one that fails, loudly, when a revision fixes one.
         let html = snapshot();
         let document = Document::read(&html).expect("the rendering is the shape this module reads");
         let mut lost = Vec::new();
@@ -2092,6 +2071,34 @@ mod tests {
             }
         }
         assert!(lost.is_empty(), "{lost:#?}");
+    }
+
+    /// §3.1.4's defect reads the exception clause and not the paragraph, which is what keeps the paragraph's own cross-reference to §3.1.9 — the one place its English half does say "at line end" — from making the defect look corrected.
+    #[test]
+    fn a_positional_scope_on_the_exception_clause_corrects_it() {
+        let html = snapshot();
+        {
+            let document = Document::read(&html).expect("the rendering is readable");
+            assert!(
+                full_stop_reduction_scope(&document).is_ok(),
+                "the defect stands in the vendored snapshot"
+            );
+        }
+
+        let corrected = html.replace(
+            "removed, except for those added after <a class=\"characterClass\" \
+             href=\"#cl-06\">full stops (cl-06)</a>.",
+            "removed, except for those added after <a class=\"characterClass\" \
+             href=\"#cl-06\">full stops (cl-06)</a> in the middle of a line.",
+        );
+        assert_ne!(corrected, html, "the correction reached the rendering");
+        {
+            let document = Document::read(&corrected).expect("the corrected fixture is readable");
+            assert!(
+                full_stop_reduction_scope(&document).is_err(),
+                "a positional scope on the exception itself is the correction"
+            );
+        }
     }
 
     #[test]
@@ -2114,21 +2121,14 @@ mod tests {
 
     #[test]
     fn a_defect_the_document_no_longer_states_fails_the_derivation() {
-        // The proof that this is a derivation and not a list. The fixture corrects the one
-        // defect a single edit can correct — the duplicated cl-19 row — and the detector
-        // must refuse rather than reprint what it was told.
         let html = snapshot();
-        let first = html.find("<td>216B</td>").expect("the duplicated key");
         let second = html
-            .get(first.saturating_add(1)..)
-            .and_then(|tail| tail.find("<td>216B</td>"))
-            .map(|at| at.saturating_add(first).saturating_add(1))
-            .expect("the second listing of it");
+            .match_indices("<td>216B</td>")
+            .nth(1)
+            .expect("the second listing of the duplicated key")
+            .0;
         let mut corrected = html.clone();
-        corrected.replace_range(
-            second..second.saturating_add("<td>216B</td>".len()),
-            "<td>216C</td>",
-        );
+        corrected.replace_range(second..second + "<td>216B</td>".len(), "<td>216C</td>");
         assert_ne!(corrected, html, "the fixture edits the row it names");
 
         let document = Document::read(&corrected).expect("the fixture is still readable");
@@ -2149,14 +2149,6 @@ mod tests {
 
     #[test]
     fn supplying_the_missing_qualifier_upstream_clears_the_line_end_row() {
-        // The same proof for the row whose reading M0-b replaced. Until then this row said
-        // §D.2 note 5 contradicts notes 1 to 3 on a priority ordinal, and it survived this
-        // very substitution — the corrected sentence was still reprinted as evidence of a
-        // contradiction it no longer even appeared to state, which is how the reading was
-        // found to be measuring something the document does not say. §3.8.3 lists the
-        // line-end reduction and the mid-line one as two steps with two ordinals; the
-        // defect is that note 5's English half drops the position, and supplying it is what
-        // ends the row.
         let omitted = "<a class=\"characterClass\" href=\"#cl-05\">middle dots (cl-05)</a> to \
                        be reduced to leave no space.";
         let supplied = "<a class=\"characterClass\" href=\"#cl-05\">middle dots (cl-05)</a> \
@@ -2235,16 +2227,50 @@ mod tests {
     }
 
     #[test]
+    fn the_caption_and_anchor_must_differ_by_exactly_one_even_at_the_limit() {
+        let source = snapshot();
+        let mut document = Document::read(&source).expect("the snapshot parses");
+        let index = document
+            .headings
+            .iter()
+            .position(|heading| heading.anchor.starts_with("legend_of_table"))
+            .expect("a table legend");
+        for (anchor, shown, valid) in [
+            ("legend_of_table_4294967295", "4294967294", true),
+            ("legend_of_table_4294967295", "4294967295", false),
+            ("legend_of_table_4294967296", "4294967294", false),
+        ] {
+            let heading = &mut document.headings[index];
+            heading.anchor = anchor;
+            heading.title = format!("Legend of Table {shown}");
+            assert_eq!(
+                super::legend_numbering(&document).is_ok(),
+                valid,
+                "{anchor} and {shown}"
+            );
+        }
+    }
+
+    #[test]
     fn numerals_are_read_in_the_order_they_appear() {
-        assert_eq!(numerals("legend_of_tables_4_5_6"), vec![4, 5, 6]);
-        assert_eq!(numerals("Legend of Tables 3, 4 and 5"), vec![3, 4, 5]);
+        assert_eq!(
+            numerals("legend_of_tables_4_5_6").expect("valid table numbers"),
+            vec![4, 5, 6]
+        );
+        assert_eq!(
+            numerals("Legend of Tables 3, 4 and 5").expect("valid table numbers"),
+            vec![3, 4, 5]
+        );
     }
 
     #[test]
     fn a_field_holding_a_tab_is_refused() {
-        assert!(row(&["a", "b\tc", "d", "e"]).is_err());
+        row(&["a", "b\tc", "d", "e"]).unwrap_err();
         assert_eq!(
-            row(&["a", "b", "c", "d"]).ok(),
+            match row(&["a", "b", "c", "d"]) {
+                Ok(row) => Some(row),
+                Err(_) => None,
+            },
             Some("a\tb\tc\td\n".to_owned())
         );
     }

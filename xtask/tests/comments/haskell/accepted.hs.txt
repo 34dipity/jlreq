@@ -1,0 +1,44 @@
+-- SPDX-FileCopyrightText: 2026 jlreq contributors
+--
+-- SPDX-License-Identifier: MIT OR Apache-2.0
+{-# LANGUAGE Safe #-}
+
+-- | A module holding only what the policy keeps.
+-- Haddock reads this line as part of the paragraph above it.
+module Fixture
+  ( -- * A section of the export list
+    literals,
+    (-->),
+  )
+where
+
+{-@ literals :: {v:[String] | len v > 0} @-}
+
+-- | Comment markers inside every kind of literal.
+literals :: [String]
+literals = ["-- inside a string", "{- inside a string -}", [quote], multiline]
+
+-- | A quote written as a character literal, which opens no string.
+quote :: Char
+quote = '"'
+
+{- | Documentation written as a block, which may say -- without opening anything. -}
+multiline :: String
+multiline =
+  """
+  -- inside a multiline string
+  """
+
+-- | An operator made of dashes is not a comment.
+(-->) :: Int -> Int -> Int
+a --> b = a + b
+
+-- | A record whose fields are documented after them.
+data Pair = Pair
+  { first :: Int, -- ^ Documentation after a field.
+    second :: Int {- ^ And as a block. -}
+  }
+
+-- | A quote after a name is part of the name.
+total' :: Int
+total' = foldl' (+) 0 [1]

@@ -1,7 +1,23 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+//! Lay arbitrary text out through the whole facade, with a real font and with arbitrary bytes registered as one.
+//!
+//! The first eight bytes choose the options, including line extents and font sizes that must be refused, and the rest is the text.
+//! Every layout short enough to check must pass `jlreq::verify::inspect`, and `jlreq::layout` must answer what a reused `LayoutEngine` answers.
+//! Every editing query must be total over any offset and affinity.
+//! Whatever the engine was asked before, it must then answer a fixed input as a fresh engine does.
+//! Every document this target can build must survive a replay bundle.
+
 #![no_main]
+
+mod entry;
+
+mod support;
+
+#[path = "../../crates/jlreq/tests/annotation_support/mod.rs"]
+mod annotation_support;
 
 use std::hint::black_box;
 use std::sync::Arc;
@@ -10,73 +26,79 @@ use jlreq::{
     Affinity, BaseDirection, DocumentBuilder, FontLibrary, LayoutEngine, LayoutOptions,
     ParagraphStyle, ResourceLimits, SpanStyle, TabAlignment, TabStop, Widow, WritingMode,
 };
-use libfuzzer_sys::fuzz_target;
+use support::{assert_ok, byte_text};
 
 const MAX_TEXT_BYTES: usize = 16 * 1024;
+const RECOVERY_LINE_EXTENT: f32 = 64.0;
+const RECOVERY_FONT_SIZE: f32 = 16.0;
 
 /// The most lines this target will check the geometry of.
 ///
-/// `jlreq::verify::inspect` asks `hit_test` and `caret_rect` once per glyph and
-/// per line edge, and each of those scans the layout, so a very tall layout is
-/// quadratic to check. Every layout is still composed; only the check is capped,
+/// `jlreq::verify::inspect` asks `hit_test` and `caret_rect` once per glyph and per line edge, and each of those scans the layout, so a very tall layout is quadratic to check.
+/// Every layout is still composed; only the check is capped,
 /// and the cap is well above the shapes a wrapped paragraph actually produces.
 const MAX_VERIFIED_LINES: usize = 64;
 
-/// Every layout the facade returns must be geometrically self-consistent: the
-/// cells a renderer draws into are the cells hit testing measures against and
-/// the cells carets are cut from. A fuzzer is the only thing here that tries
-/// inputs nobody thought to write a test for.
+/// Every layout the facade returns must be geometrically self-consistent: the cells a renderer draws into are the cells hit testing measures against and the cells carets are cut from.
+/// A fuzzer is the only thing here that tries inputs nobody thought to write a test for.
 fn check_geometry(layout: &jlreq::TextLayout) {
     if layout.lines().len() > MAX_VERIFIED_LINES {
         return;
     }
     let report = jlreq::verify::inspect(layout);
-    let unexplained: Vec<_> = report
-        .faults()
-        .iter()
-        .filter(|fault| {
-            // The exemption is for one fault on one shape, not for every fault
-            // a line of that shape can produce. Widening it to the line would
-            // hide a cell, an annotation or a hit-testing defect that happened
-            // to land on a reordered construct.
-            if !matches!(fault, jlreq::verify::Fault::CellEscapesTheMeasureSilently { .. }) {
-                return true;
-            }
-            let line = fault.line().and_then(|line| layout.lines().get(line));
-            !line.is_some_and(deferred_by_adr_0031)
-        })
-        .collect();
-    assert!(
-        unexplained.is_empty(),
-        "{:?}\n{unexplained:?}",
-        layout.source()
-    );
+    assert!(report.is_sound(), "{:?}\n{report}", layout.source());
 }
 
-/// A line that bidi reordering shuffled *and* that holds a construct.
-///
-/// The facade lays a line out by walking its cells in visual order with a
-/// cumulative cursor. A warichu or furawake lane restarts behind its
-/// predecessor, and the cursor can only take that step back when the two cells
-/// stay next to each other in the walk — which reordering is free to undo. The
-/// lanes then sit end to end and run past the measure, which is what this
-/// construct did *everywhere* before `docs/adr/0030` and now does only here.
-///
-/// `docs/adr/0031` records it; `a_furawake_in_a_reordered_line_is_still_wrong`
-/// in `crates/jlreq/tests/construct_geometry.rs` pins it deterministically, so
-/// this exemption cannot outlive the defect unnoticed. The condition is the
-/// real one — a reordered line holding a construct — rather than
-/// `BaseDirection::RightToLeft`, which `Auto` would walk straight around.
-fn deferred_by_adr_0031(line: &jlreq::TextLine) -> bool {
-    let reordered = line.glyphs().iter().any(|glyph| glyph.bidi_level() % 2 == 1);
-    reordered && line.glyphs().iter().any(|glyph| glyph.construct().is_some())
+fn check_editing(layout: &jlreq::TextLayout, offset: usize, affinity: Affinity) {
+    let source = layout.source();
+    if let Some(index) = layout.line_index_at(offset) {
+        assert!(offset <= source.len() && layout.lines().get(index).is_some());
+    }
+    if let Some(next) = layout.next_grapheme_boundary(offset) {
+        assert!(next > offset && source.is_char_boundary(next));
+    }
+    if let Some(prev) = layout.prev_grapheme_boundary(offset) {
+        assert!(prev < offset && source.is_char_boundary(prev));
+    }
+    for range in [
+        layout.word_range_at(offset),
+        layout.sentence_range_at(offset),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        assert!(source.get(range).is_some());
+    }
+    for stop in [
+        layout.next_visual_caret(offset, affinity),
+        layout.prev_visual_caret(offset, affinity),
+        layout.caret_previous_line(offset, affinity),
+        layout.caret_next_line(offset, affinity),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        assert!(source.is_char_boundary(stop.byte_offset()));
+    }
+    for rect in layout.selection_rects_filled(0..offset.min(source.len())) {
+        assert!(rect.width() >= 0.0 && rect.height() >= 0.0);
+    }
 }
 
-fuzz_target!(|data: &[u8]| {
-    let controls = data.get(..8).unwrap_or(data);
-    let body = data.get(controls.len()..).unwrap_or_default();
-    let text_bytes = body.get(..body.len().min(MAX_TEXT_BYTES)).unwrap_or_default();
-    let text = String::from_utf8_lossy(text_bytes);
+fn check_setup<T>(result: Result<T, jlreq::LayoutError>) {
+    if let Err(error) = result {
+        assert_ne!(error.code(), "");
+    }
+}
+
+fn check_result(result: Result<jlreq::TextLayout, jlreq::LayoutError>) {
+    match result {
+        Ok(layout) => check_geometry(&layout),
+        Err(error) => assert_ne!(error.code(), ""),
+    }
+}
+
+fn sample_options(controls: &[u8], text_length: usize) -> Option<LayoutOptions> {
     let byte = |index: usize| controls.get(index).copied().unwrap_or_default();
     let line_extent = match byte(0) % 5 {
         0 => f32::NAN,
@@ -92,7 +114,7 @@ fuzz_target!(|data: &[u8]| {
         _ => f32::from(byte(3)).mul_add(0.25, 4.0),
     };
     let Ok(options) = LayoutOptions::try_new(line_extent, font_size) else {
-        return;
+        return None;
     };
     let options = options
         .with_writing_mode(if byte(4) & 1 == 0 {
@@ -107,7 +129,7 @@ fuzz_target!(|data: &[u8]| {
         })
         .with_limits(
             ResourceLimits::default()
-                .with_max_input_bytes(text.len().max(MAX_TEXT_BYTES))
+                .with_max_input_bytes(text_length.max(MAX_TEXT_BYTES))
                 .with_max_fonts(4)
                 .with_max_font_bytes(2 * 1024 * 1024)
                 .with_max_paragraphs(512)
@@ -117,66 +139,127 @@ fuzz_target!(|data: &[u8]| {
                 .with_max_core_operations(250_000),
         );
 
-    let options = options
-        .with_widow(if byte(6) & 1 == 0 {
-            Widow::Allow
-        } else {
-            Widow::MinimumClusters(u16::from(byte(6)))
-        })
-        .with_first_line_indent(f32::from(byte(7) % 32))
-        .unwrap_or_else(|_| LayoutOptions::try_new(64.0, 8.0).unwrap());
-    let options = match TabStop::try_new(f32::from(byte(5)).mul_add(4.0, 1.0), TabAlignment::Character('.')) {
-        Ok(stop) => options.with_tab_stops([stop]),
-        Err(_) => options,
-    };
+    let options = assert_ok(
+        options
+            .with_widow(if byte(6) & 1 == 0 {
+                Widow::Allow
+            } else {
+                Widow::MinimumClusters(u16::from(byte(6)))
+            })
+            .with_first_line_indent(f32::from(byte(7) % 32)),
+        "an indent between 0 and 31 is representable",
+    )?;
+    let stop = assert_ok(
+        TabStop::try_new(
+            f32::from(byte(5)).mul_add(4.0, 1.0),
+            TabAlignment::Character('.'),
+        ),
+        "a tab position between 1 and 1021 is positive and representable",
+    )?;
+    Some(options.with_tab_stops([stop]))
+}
 
+fn sample_document(text: &str, controls: &[u8]) -> Result<jlreq::Document, jlreq::LayoutError> {
+    let byte = |index: usize| controls.get(index).copied().unwrap_or_default();
+    let mut builder = DocumentBuilder::new(text);
+    let half = text.len() / 2;
+    check_setup(builder.span(0..half.max(1), SpanStyle::plain().with_family("Fuzz")));
+    check_setup(builder.paragraph_style(
+        0..text.len().max(1),
+        ParagraphStyle::new().with_alignment(jlreq::Alignment::Center),
+    ));
+    check_setup(builder.furiwake(0..half.max(1), 2 + u16::from(byte(0) % 3), 0.5));
+    check_setup(builder.discretionary_break(usize::from(byte(4))));
+    builder.build()
+}
+
+fn check_replay(
+    engine: &mut LayoutEngine,
+    document: &jlreq::Document,
+    valid_fonts: &FontLibrary,
+    options: &LayoutOptions,
+) {
+    check_result(black_box(engine.layout_document(
+        document,
+        valid_fonts,
+        options.clone(),
+    )));
+
+    let written = jlreq::replay::write(document, options, valid_fonts);
+    let Some(bundle) = assert_ok(
+        jlreq::replay::read(&written),
+        "a bundle this crate wrote is one it reads",
+    ) else {
+        return;
+    };
+    assert_eq!(bundle.document(), document, "{written}");
+    assert_eq!(bundle.options(), options, "{written}");
+    assert!(bundle.mismatched_faces(valid_fonts).is_empty(), "{written}");
+}
+
+fn exercise(data: &[u8]) {
+    let annotations = annotation_support::exercise(data);
+    assert!(
+        annotations
+            .as_ref()
+            .is_ok_and(|report| report == &annotation_support::EXPECTED),
+        "mandatory SDK annotation exercise failed: {annotations:?}"
+    );
+    let controls = data.get(..8).unwrap_or(data);
+    let body = data.get(controls.len()..).unwrap_or_default();
+    let text_bytes = body
+        .get(..body.len().min(MAX_TEXT_BYTES))
+        .unwrap_or_default();
+    let text = byte_text(text_bytes);
+    let byte = |index: usize| controls.get(index).copied().unwrap_or_default();
+    let Some(options) = sample_options(controls, text.len()) else {
+        return;
+    };
     let mut valid_fonts = FontLibrary::new();
     if valid_fonts
         .register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))
         .is_ok()
     {
         let mut engine = LayoutEngine::new();
-        if let Ok(layout) = black_box(engine.layout(&text, &valid_fonts, options.clone())) {
-            check_geometry(&layout);
-            // Exercise the editing surface with arbitrary offsets: every call
-            // must be total over any (offset, affinity) pair.
-            let offset = usize::from(byte(1)).saturating_mul(usize::from(byte(3)));
-            let affinity = if byte(2) & 1 == 0 {
-                Affinity::Upstream
-            } else {
-                Affinity::Downstream
-            };
-            let _ = black_box(layout.line_index_at(offset));
-            let _ = black_box(layout.next_grapheme_boundary(offset));
-            let _ = black_box(layout.prev_grapheme_boundary(offset));
-            let _ = black_box(layout.word_range_at(offset));
-            let _ = black_box(layout.sentence_range_at(offset));
-            let _ = black_box(layout.next_visual_caret(offset, affinity));
-            let _ = black_box(layout.prev_visual_caret(offset, affinity));
-            let _ = black_box(layout.caret_previous_line(offset, affinity));
-            let _ = black_box(layout.caret_next_line(offset, affinity));
-            let end = offset.min(layout.source().len());
-            let _ = black_box(layout.selection_rects_filled(0..end));
-        }
-        let _ = black_box(engine.layout("再利用", &valid_fonts, options.clone()));
-
-        // Typed documents from arbitrary text: spans, paragraph styles, an
-        // automatic furawake, and a discretionary break, all validated.
-        let mut builder = DocumentBuilder::new(text.as_ref());
-        let half = text.len() / 2;
-        let _ = builder.span(0..half.max(1), SpanStyle::new().with_family("Fuzz"));
-        let _ = builder.paragraph_style(
-            0..text.len().max(1),
-            ParagraphStyle::new().with_alignment(jlreq::Alignment::Center),
+        let result = black_box(engine.layout(&text, &valid_fonts, options.clone()));
+        assert_eq!(
+            result,
+            black_box(jlreq::layout(&text, &valid_fonts, options.clone())),
+            "one-shot and reused layouts differ"
         );
-        let _ = builder.furawake(0..half.max(1), 2 + u16::from(byte(0) % 3), 0.5);
-        let _ = builder.discretionary_break(usize::from(byte(4)));
-        if let Ok(document) = builder.build() {
-            if let Ok(layout) =
-                black_box(engine.layout_document(&document, &valid_fonts, options.clone()))
-            {
+        match result {
+            Ok(layout) => {
                 check_geometry(&layout);
-            }
+                let Some(offset) = usize::from(byte(1)).checked_mul(usize::from(byte(3))) else {
+                    return;
+                };
+                let affinity = if byte(2) & 1 == 0 {
+                    Affinity::Upstream
+                } else {
+                    Affinity::Downstream
+                };
+                check_editing(&layout, offset, affinity);
+            },
+            Err(error) => assert_ne!(error.code(), ""),
+        }
+        let Some(reference) = assert_ok(
+            LayoutOptions::try_new(RECOVERY_LINE_EXTENT, RECOVERY_FONT_SIZE),
+            "the recovery check uses a valid fixed measure and font size",
+        ) else {
+            return;
+        };
+        let reference = reference.with_limits(ResourceLimits::default());
+        assert_eq!(
+            black_box(engine.layout("再利用", &valid_fonts, reference.clone())),
+            LayoutEngine::new().layout("再利用", &valid_fonts, reference),
+            "the engine answered differently after what it was asked before"
+        );
+
+        match sample_document(&text, controls) {
+            Err(error) => assert_ne!(error.code(), ""),
+            Ok(document) => {
+                check_replay(&mut engine, &document, &valid_fonts, &options);
+            },
         }
     }
 
@@ -185,12 +268,13 @@ fuzz_target!(|data: &[u8]| {
         .register_font(Arc::<[u8]>::from(data))
         .is_ok()
     {
-        if let Ok(foreign) = valid_fonts.register_font(Arc::<[u8]>::from(
-            font_test_data::NOTO_SANS_JP_CFF,
-        )) {
-            // Cross-library identifiers must resolve to None, never a wrong font.
-            let _ = black_box(arbitrary_fonts.get(foreign));
-        }
-        let _ = black_box(jlreq::layout(&text, &arbitrary_fonts, options));
+        let Some(foreign) = assert_ok(
+            valid_fonts.register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF)),
+            "the reference font registers",
+        ) else {
+            return;
+        };
+        assert!(black_box(arbitrary_fonts.get(&foreign)).is_none());
+        check_result(black_box(jlreq::layout(&text, &arbitrary_fonts, options)));
     }
-});
+}

@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# What the lint regime in xtask/strict/ still finds, written by `cargo run -p xtask -- strict-clippy --bless` and checked by `cargo run -p xtask -- strict-clippy`.
+# Each table under `files` counts, lint by lint, the findings in one file; a count may fall and never rise, and xtask/ceilings/clippy.txt holds their total.
+# `groups` names, for each lint counted below, the groups of the final table that hold it, so that a group's debt is read without asking the toolchain.
+# A toolchain bump that changes what the regime finds reseeds this file and the ceiling together, as xtask/src/strict.rs says, and justifies the new total in its commit.
+
+[groups]

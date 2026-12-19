@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Every catch-all arm the `wildcard-over-our-own` rule still waives (docs/design/strictness.md).
+# A catch-all over an enum its own crate declares absorbs the next variant silently, and one over another workspace crate's enum does the same while a variant goes unnamed.
+# Every waiver here is one of those not yet named out: this file only shrinks, and a waiver is removed in the change that names the remaining variants.
+#
+# A waiver is named by what it waives, never by a line: its `file`, its `item`, the path of the items around the `match` joined by `::`, the enum it is `over`, and the number of `arms` that catch every value left there.
+# An enum another workspace crate declares is written with that crate's name, as `jlreq_core::Severity`.
+# The gate refuses one more arm and one fewer alike, so swapping the enum an arm is over, or adding an arm beside a waived one, is a change to this file a reviewer reads.
+# The total of `arms` is also xtask/ceilings/wildcard-waivers.txt.

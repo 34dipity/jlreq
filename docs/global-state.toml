@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Every global static this repository keeps on purpose (docs/design/strictness.md).
+# A `static mut`, a `static` whose type can change behind a shared reference, and a static a `thread_local!` declares are global state, and `cargo run -p xtask -- lints` refuses each one anywhere but here.
+#
+# A row is one static: its `file`, and its `item`, the path of the items around it and then its own name, joined by `::`.
+# `reason` says why the state cannot be passed explicitly, and what keeps a layout from depending on it.
+# The number of rows is also xtask/ceilings/global-state.txt, so a new static is a number changing in a file of its own.

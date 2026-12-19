@@ -14,7 +14,7 @@ It also supplies transforms, bidi levels, and the font resources needed to draw 
 The 0.1.0 workspace has three products.
 The `jlreq` library combines shaping, fallback, and bidi with line breaking and composition.
 Engines with shaped clusters can use `jlreq-core` for dependency-free `no_std + alloc` composition.
-The `jlreq-conformance` runner validates protocol-v1 behavior with the black-box suite.
+The `jlreq-conformance` runner checks both paragraph and document layout.
 
 Version 0.1.0 remains unreleased.
 The release workflow prepares and verifies three crate archives before publication.
@@ -70,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 font.face_index(),
                 glyph.glyph_id(),
                 glyph.draw_origin(),
-                glyph.font_size_26_6(),
+                glyph.font_size_fixed().units(),
                 glyph.variations(),
                 font.synthesis(),
                 glyph.transform(),
@@ -185,8 +185,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut fonts = FontLibrary::new();
     let jp = fonts.register_font(std::fs::read(japanese)?)?;
     let latin = fonts.register_font(std::fs::read(latin)?)?;
-    fonts.set_primary(jp)?;
-    fonts.set_fallback_order([jp, latin])?;
+    fonts.set_primary(&jp)?;
+    fonts.set_fallback_order([&jp, &latin])?;
 
     let options = LayoutOptions::try_new(320.0, 16.0)?
         .with_writing_mode(WritingMode::VerticalRl)
@@ -224,13 +224,13 @@ Paragraph controls include measure, alignment, and first-line indent.
 Widow policy and tab stops can also vary by range.
 The builder supports mandatory, discretionary, and prohibited breaks alongside nine JLReq structures.
 Ruby, emphasis marks, reference marks, and script annotations are ordinary strings shaped automatically.
-Furawake balances its own sublines unless the caller supplies explicit splits.
+Furiwake balances its own sublines unless the caller supplies explicit splits.
 
 Ruby uses `mono_ruby`, `group_ruby`, `jukugo_ruby`, or explicit `ruby` runs.
 The builder exposes `縦中横` through `tate_chu_yoko` and `圏点` through `emphasis_dots`.
-It exposes `割注` through `warichu` and `振分け` through `furawake`.
+It exposes `割注` through `warichu` and `振分け` through `furiwake`.
 The `jidori` method represents `字取り`, and `reference_mark` represents `合印`.
-The `script` method represents `添字`, and `formula` represents `数式`.
+The `script` method represents `添え字`, and `formula` represents `数式`.
 
 <!-- jlreq-example: document -->
 ```rust
@@ -241,17 +241,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .ok_or("pass a font file, e.g. NotoSansJP-Regular.otf")?;
 
-    let text = "漢字12 注記 割注 振分 字取 * H2O x+y";
+    let text = "漢字12 注記 割注 振分け 字取り * H2O x+y";
     let mut document = DocumentBuilder::new(text);
     document.group_ruby(0..6, "かんじ")?;
     document.tate_chu_yoko(6..8)?;
     document.emphasis_dots(9..15, '・')?;
     document.warichu(16..22)?;
-    document.furawake(23..29, 2, 1.0)?;
-    document.jidori(30..36, 4)?;
-    document.reference_mark(37..38, "※")?;
-    document.script(39..42, "2", ScriptPosition::Subscript)?;
-    document.formula(43..46)?;
+    document.furiwake(23..32, 2, 1.0)?;
+    document.jidori(33..42, 4)?;
+    document.reference_mark(43..44, "※")?;
+    document.script(45..48, "2", ScriptPosition::Subscript)?;
+    document.formula(49..52)?;
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
@@ -272,8 +272,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The example uses byte ranges for its literal string.
 Production code should derive ranges from the actual input.
-Building is atomic: invalid relationships yield `LayoutError`.
-Layout either returns a complete `TextLayout` or no result.
+The builder returns a `LayoutError` for invalid ranges.
+A successful `layout_document` call returns the complete `DocumentLayout`.
+
+## Compose pages
+
+Pass `LayoutOptions::for_pages(format)` to `layout_document` to choose line and column breaks together.
+For example, `PageFormat::try_new(8.0, 19, 40, 2)?.with_gaps(4.0, 16.0)?` gives a horizontal grid 320 units wide and 476 units high.
+Use `LayoutOptions::try_new(152.0, 8.0)?` for continuous text at the same line length.
+
+Call `DocumentBuilder::page_labels` before `build` to print titles and page numbers.
+For example, `PageLabels::try_new(8.0)?.with_running_heads("節", Some("章"))?.omit_running_heads_on(&[1])?` puts a different title on each side and omits the title from the first page.
+
+Both modes return a `DocumentLayout`.
+In page mode, iterate over `pages()` or `spreads()` to draw the result.
+The [page layout examples](../crates/jlreq/tests/document_pages.rs) cover headings, footnotes, figures, tables, and editing.
 
 ## Low-level composition
 
@@ -285,17 +298,17 @@ It expands or reduces spacing, performs exact line search, and places the result
 It has no dependencies, I/O, or font parser, and supports `no_std + alloc` on Rust 1.85.
 The `jlreq` library requires Rust 1.88.
 
-The core has executable [`minimal`](../crates/jlreq-core/examples/minimal.rs), [`Composer`](../crates/jlreq-core/examples/composer.rs), and [`vertical`](../crates/jlreq-core/examples/vertical.rs) examples.
+The core has executable [`minimal`](../crates/jlreq-core/examples/minimal.rs), [`Composer`](../crates/jlreq-core/examples/composer.rs), and [`core_vertical`](../crates/jlreq-core/examples/core_vertical.rs) examples.
 The [`jlreq` examples](../crates/jlreq/examples/) cover documents, vertical text, and paragraph styles.
 They also cover policies, fallback, editing, and diagnostics.
 
 ## Conformance and development
 
 `jlreq-conformance` is a binary-only NDJSON runner.
-Protocol messages use `jlreq.conformance/1`.
-The specification identifier is `jlreq-2020-08-11+unicode-17.0.0`.
-The committed suite maintains the 100/106 conformance-rule ledger with independent OCaml and Racket engines.
-The [protocol design](design/conformance.md) describes the generated 122,199-case censuses.
+Use `jlreq.conformance/2` for measured documents and `jlreq.conformance/1` for legacy paragraphs.
+Both protocols use the specification identifier `jlreq-2020-08-11+unicode-17.0.0`.
+The [protocol design](design/conformance.md) describes the requests and responses.
+The [census summary](generated/conformance-summary.md) compares Rust, Haskell, OCaml, and Racket across all six pairs.
 The project doesn't claim complete conformance to [Japanese Industrial Standards (JIS)](https://www.jisc.go.jp/qa/a3-1.html) X 4051.
 Known layout defects remain under investigation, including the [captured geometry counterexample](https://github.com/P4suta/jlreq/issues/45).
 

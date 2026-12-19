@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+F.2/following-overhang-precedes-expansion
+F.3/expansion-is-proportional-to-reading-length
+F.4/four-ruby-run-expands-only-eligible-base
+F.1/two-or-fewer-stay-with-base
+3.3.4/ruby-above-horizontal-mixed-size
+3.3.4/ruby-right-vertical-mixed-size
+3.3.5/horizontal-katatsuki-keeps-the-center
+3.3.7/short-phonetic-readings-center-in-horizontal-text
+3.3.5/vertical-katatsuki-aligns-the-head
+3.3.1/mono-ruby-preserves-per-base-associations
+3.3.1/group-ruby-preserves-whole-word-association
+3.3.1/jukugo-ruby-splits-only-at-run-boundary
+3.3.1/mono-ruby-internal-boundary-expands
+3.3.1/jukugo-ruby-internal-boundary-does-not-expand
+E.2-note-6/simple-ruby-complex-run-aware-expansion
+B.2-note-11/jukugo-ruby-complex-run-aware-expansion
+B.2-note-1/opening-bracket-allows-ruby-overhang
+3.3.8/ruby-overhangs-an-inseparable-character
+3.3.8/ruby-overhang-into-space-stops-at-one-ruby-em
+3.3.8/any-overhang-stops-at-the-trimmed-bracket
+B.2-note-8/ideographic-space-allows-ruby-overhang
+B.2-note-8/paragraph-indent-permits-ruby-overhang
+B.2-note-8/paragraph-indent-can-prohibit-ruby-overhang
+B.2-note-7/any-ruby-overhang-includes-non-japanese-character
+3.3.6/group-ruby-flush-distributes-only-interior-space
+3.3.6/long-group-ruby-jis-distributes-the-base
+3.3.6/long-group-ruby-flush-distributes-only-the-base-interior
+C.2-note-7/ruby-runs-govern-breaks
+3.3.6/group-ruby-single-character-flush-start-aligned

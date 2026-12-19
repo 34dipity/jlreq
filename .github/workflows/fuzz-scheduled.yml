@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 jlreq contributors
+#
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-name: Fuzz campaign
+name: Extended fuzz
 
 on:
   workflow_dispatch:
@@ -9,29 +10,21 @@ on:
 permissions:
   contents: read
 
-env:
-  CARGO_INCREMENTAL: "0"
-  CARGO_TERM_COLOR: always
-  RUSTUP_TOOLCHAIN: nightly
-
 concurrency:
-  group: scheduled-fuzz
+  group: extended-fuzz
   cancel-in-progress: true
 
 jobs:
   fuzz:
-    name: Fuzz campaign
+    name: Extended fuzz tests
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install nightly Rust
-        run: rustup toolchain install nightly --profile minimal --no-self-update
-        env:
-          RUSTUP_PERMIT_COPY_RENAME: "1"
-      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+      - run: rustup toolchain install nightly --profile minimal
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: just@1.50.0,cargo-fuzz@0.13.2
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

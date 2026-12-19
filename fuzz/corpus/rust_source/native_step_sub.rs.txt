@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+struct WeightedLevel {
+    target: i128,
+    numerator: i128,
+    denominator: i128,
+}
+
+impl WeightedLevel {
+    fn for_weights(amount: i64, weights: &[i32], capacities: &[i64]) -> Self {
+        let held = capacities.iter().map(|capacity| i128::from(*capacity)).sum();
+        let target = i128::from(amount.max(0_i64)).min(held);
+        let mut level = Self {
+            target,
+            numerator: target,
+            denominator: weights.iter().map(|weight| i128::from((*weight).max(1_i32))).sum(),
+        };
+        for _ in 0..=weights.len() {
+            let (full, open) = weights.iter().zip(capacities).fold(
+                (0_i128, 0_i128),
+                |(full, open), (weight, capacity)| {
+                    if level.holds_ceiling(*weight, *capacity) {
+                        (full.saturating_sub(i128::from(*capacity)), open)
+                    } else {
+                        (full, open.saturating_add(i128::from((*weight).max(1_i32))))
+                    }
+                },
+            );
+            let settled = Self {
+                target,
+                numerator: target.saturating_sub(full),
+                denominator: open,
+            };
+            level = settled;
+        }
+        level
+    }
+
+    fn holds_ceiling(self, weight: i32, capacity: i64) -> bool {
+        i128::from(capacity).saturating_mul(self.denominator)
+            <= self.numerator.saturating_mul(i128::from(weight.max(1_i32)))
+    }
+}

@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The most lines of refused comments the tree may hold: the total of docs/comment-debt.toml.
+# `cargo run -p xtask -- comments --bless` lowers it, and nothing raises it.
+
+0

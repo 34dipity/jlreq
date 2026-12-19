@@ -1,0 +1,19 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+enum Tone {
+    Light,
+    Dark,
+}
+
+fn tones() -> [Tone; 2] {
+    match Tone::Light {
+        Tone::Light | Tone::Dark => {},
+    }
+    [Tone::Light, Tone::Dark]
+}
+
+fn light() -> [Tone; 1] {
+    [Tone::Light]
+}

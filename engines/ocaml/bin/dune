@@ -13,6 +13,4 @@
 
 (executable
  (name jlreq_ocaml_engine)
- (libraries jlreq jlreq_proto)
- (flags
-  (:standard -w +a-4-40-41-42-44-45-70 -strict-sequence -strict-formats -safe-string)))
+ (libraries jlreq jlreq_proto))

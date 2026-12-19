@@ -1,27 +1,23 @@
 (* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
 (** A JSON reader and writer for exactly the protocol's JSON.
 
-    Written here rather than taken from opam because the engine's whole claim is
-    that it shares nothing with the Rust implementation, and a dependency-free
-    build is the cheapest way to keep that claim checkable. The protocol needs
-    six of JSON's types and no more.
+    Written here rather than taken from opam because the engine's whole claim is that it shares nothing with the Rust implementation, and a dependency-free build is the cheapest way to keep that claim checkable.
+    The protocol needs six of JSON's types and no more.
 
     Two properties matter more than anything else in this file.
 
-    {b Numbers are integers.} There is no float constructor. The runner compares
-    responses by parsing both sides into [serde_json::Value] and testing
-    structural equality, and [Number(1)] is not [Number(1.0)] there: one emitted
-    [2500.0] fails a case that [2500] passes, with a diff that looks like an
-    arithmetic bug. The parser refuses [.], [e] and [E] in a number rather than
-    rounding them away, so a malformed request is an error and never a silent
-    reinterpretation.
+    {b Numbers are integers.}
+    There is no float constructor.
+    The runner compares responses by parsing both sides into [serde_json::Value] and testing structural equality, and [Number(1)] is not [Number(1.0)] there: one emitted [2500.0] fails a case that [2500] passes, with a diff that looks like an arithmetic bug.
+    The parser refuses [.], [e] and [E] in a number rather than rounding them away, so a malformed request is an error and never a silent reinterpretation.
 
-    {b Null is not absence.} [{"symbol": null}] and [{}] are different messages:
-    an attachment with no repeated symbol must state [null], and the schema
-    rejects the field's absence. {!member} answers [None] for an absent field and
-    [Some Null] for a null one, and nothing in this engine may collapse the two. *)
+    {b Null is not absence.}
+    [{"symbol": null}] and [{}] are different messages:
+    an attachment with no repeated symbol must state [null], and the schema rejects the field's absence.
+    {!member} answers [None] for an absent field and [Some Null] for a null one, and nothing in this engine may collapse the two. *)
 
 type t =
   | Null
@@ -32,15 +28,33 @@ type t =
   | Object of (string * t) list  (** In the order written; keys are unique. *)
 
 exception Invalid of string
+
 (** Raised on input that is not the JSON this protocol uses. *)
 
 let fail format = Printf.ksprintf (fun message -> raise (Invalid message)) format
 
-(* ----------------------------------------------------------------------------- *)
-(* Reading *)
-(* ----------------------------------------------------------------------------- *)
+let string_value = function
+  | String value -> Some value
+  | Null | Bool _ | Int _ | Array _ | Object _ -> None
 
-type reader = { text : string; mutable at : int }
+let integer_value = function
+  | Int value -> Some value
+  | Null | Bool _ | String _ | Array _ | Object _ -> None
+
+let array_value = function
+  | Array value -> Some value
+  | Null | Bool _ | Int _ | String _ | Object _ -> None
+
+let object_value = function
+  | Object value -> Some value
+  | Null | Bool _ | Int _ | String _ | Array _ -> None
+
+let is_null = function
+  | Null -> true
+  | Bool _ | Int _ | String _ | Array _ | Object _ -> false
+
+
+type reader = { text : string; mutable at : int; mutable repeated : bool; mutable outside : bool }
 
 let peek reader = if reader.at < String.length reader.text then Some reader.text.[reader.at] else None
 
@@ -90,8 +104,8 @@ let hex4 reader =
   let d = digit () in
   (a lsl 12) lor (b lsl 8) lor (c lsl 4) lor d
 
-(** Append the UTF-8 encoding of one scalar. Kept local so [jlreq_proto] does not
-    reach into [jlreq]: the protocol layer knows JSON, the engine layer knows text,
+(** Append the UTF-8 encoding of one scalar.
+    Kept local so [jlreq_proto] does not reach into [jlreq]: the protocol layer knows JSON, the engine layer knows text,
     and neither borrows the other's job. *)
 let add_scalar buffer code =
   if code < 0x80 then Buffer.add_char buffer (Char.chr code)
@@ -138,7 +152,6 @@ let read_string reader =
         | 'u' ->
           let first = hex4 reader in
           if first >= 0xD800 && first <= 0xDBFF then begin
-            (* A high surrogate must be followed by its low half. *)
             expect reader '\\';
             expect reader 'u';
             let second = hex4 reader in
@@ -161,36 +174,46 @@ let read_string reader =
   in
   step ()
 
-let read_number reader =
+let read_digits reader =
   let start = reader.at in
-  if peek reader = Some '-' then advance reader;
-  let digits_from = reader.at in
   while match peek reader with Some c when c >= '0' && c <= '9' -> true | _ -> false do
     advance reader
   done;
-  if reader.at = digits_from then fail "byte %d: not a JSON value" start;
-  (match peek reader with
-  | Some ('.' | 'e' | 'E') ->
-    fail
-      "byte %d: this protocol carries integers only, and `%s` is not one"
-      start
-      (String.sub reader.text start (min 24 (String.length reader.text - start)))
-  | _ -> ());
-  let text = String.sub reader.text start (reader.at - start) in
-  (* A leading zero is not JSON: `01` is two tokens, not one. *)
-  let body = if text.[0] = '-' then String.sub text 1 (String.length text - 1) else text in
-  if String.length body > 1 && body.[0] = '0' then
-    fail "byte %d: `%s` has a leading zero" start text;
-  match Int64.of_string_opt text with
-  | Some value -> Int value
-  | None -> fail "byte %d: `%s` does not fit in 64 bits" start text
+  if reader.at = start then fail "expected a digit"
 
-let rec read_value reader =
+let read_number reader =
+  let start = reader.at in
+  if peek reader = Some '-' then advance reader;
+  if peek reader = Some '0' then advance reader else read_digits reader;
+  let stop = reader.at in
+  if peek reader = Some '.' then begin
+    advance reader;
+    read_digits reader
+  end;
+  (match peek reader with
+  | Some ('e' | 'E') ->
+    advance reader;
+    (match peek reader with Some ('-' | '+') -> advance reader | _ -> ());
+    read_digits reader
+  | _ -> ());
+  let integer =
+    if reader.at = stop && stop - start <= 20 then
+      Int64.of_string_opt (String.sub reader.text start (stop - start))
+    else None
+  in
+  match integer with
+  | Some value -> Int value
+  | None ->
+    reader.outside <- true;
+    Null
+
+let rec read_value reader depth =
   skip_space reader;
   match peek reader with
   | None -> fail "byte %d: the message ends where a value belongs" reader.at
-  | Some '{' -> read_object reader
-  | Some '[' -> read_array reader
+  | Some ('{' | '[') when depth = 0 -> fail "too many nested objects or arrays"
+  | Some '{' -> read_object reader (depth - 1)
+  | Some '[' -> read_array reader (depth - 1)
   | Some '"' -> String (read_string reader)
   | Some 't' -> literal reader "true" (Bool true)
   | Some 'f' -> literal reader "false" (Bool false)
@@ -198,7 +221,7 @@ let rec read_value reader =
   | Some ('-' | '0' .. '9') -> read_number reader
   | Some character -> fail "byte %d: `%c` starts no JSON value" reader.at character
 
-and read_array reader =
+and read_array reader depth =
   expect reader '[';
   skip_space reader;
   if peek reader = Some ']' then begin
@@ -208,7 +231,7 @@ and read_array reader =
   else begin
     let items = ref [] in
     let rec step () =
-      items := read_value reader :: !items;
+      items := read_value reader depth :: !items;
       skip_space reader;
       match peek reader with
       | Some ',' ->
@@ -222,7 +245,7 @@ and read_array reader =
     Array (List.rev !items)
   end
 
-and read_object reader =
+and read_object reader depth =
   expect reader '{';
   skip_space reader;
   if peek reader = Some '}' then begin
@@ -231,13 +254,14 @@ and read_object reader =
   end
   else begin
     let fields = ref [] in
+    let names = Hashtbl.create 8 in
     let rec step () =
       skip_space reader;
       let name = read_string reader in
-      if List.mem_assoc name !fields then fail "the object states `%s` twice" name;
+      if Hashtbl.mem names name then reader.repeated <- true else Hashtbl.add names name ();
       skip_space reader;
       expect reader ':';
-      let value = read_value reader in
+      let value = read_value reader depth in
       fields := (name, value) :: !fields;
       skip_space reader;
       match peek reader with
@@ -255,17 +279,20 @@ and read_object reader =
 (** One whole JSON value, with nothing but whitespace after it.
 
     @raise Invalid on anything else. *)
-let parse (text : string) : t =
-  let reader = { text; at = 0 } in
-  let value = read_value reader in
-  skip_space reader;
-  if reader.at <> String.length text then
-    fail "byte %d: the message continues after its value ends" reader.at;
+let parse ?(number = 1) (text : string) : t =
+  let reader = { text; at = 0; repeated = false; outside = false } in
+  let value =
+    try
+      let value = read_value reader 127 in
+      skip_space reader;
+      if reader.at <> String.length text then fail "trailing text";
+      value
+    with Invalid _ -> fail "line %d: invalid JSON" number
+  in
+  if reader.repeated then fail "line %d: object key appears more than once" number;
+  if reader.outside then fail "line %d: expected a protocol integer" number;
   value
 
-(* ----------------------------------------------------------------------------- *)
-(* Writing *)
-(* ----------------------------------------------------------------------------- *)
 
 let write_string buffer text =
   Buffer.add_char buffer '"';
@@ -280,7 +307,7 @@ let write_string buffer text =
       | '\r' -> Buffer.add_string buffer "\\r"
       | '\t' -> Buffer.add_string buffer "\\t"
       | character when Char.code character < 0x20 ->
-        Buffer.add_string buffer (Printf.sprintf "\\u%04X" (Char.code character))
+        Buffer.add_string buffer (Printf.sprintf "\\u%04x" (Char.code character))
       | character -> Buffer.add_char buffer character)
     text;
   Buffer.add_char buffer '"'
@@ -317,24 +344,46 @@ let to_string (value : t) : string =
   write buffer value;
   Buffer.contents buffer
 
-(* ----------------------------------------------------------------------------- *)
-(* Reaching into a value *)
-(* ----------------------------------------------------------------------------- *)
 
 (** The field named [name], or [None] if the object does not state it.
 
-    [Some Null] means the object states the field and states it null, which is a
-    different message from not stating it. *)
+    [Some Null] means the object states the field and states it null, which is a different message from not stating it. *)
 let member (name : string) (value : t) : t option =
-  match value with Object fields -> List.assoc_opt name fields | _ -> None
+  match value with
+  | Object fields -> List.assoc_opt name fields
+  | Null | Bool _ | Int _ | String _ | Array _ -> None
 
 (** Whether the object states [name] at all, null or not. *)
 let has (name : string) (value : t) : bool =
-  match value with Object fields -> List.mem_assoc name fields | _ -> false
+  match value with
+  | Object fields -> List.mem_assoc name fields
+  | Null | Bool _ | Int _ | String _ | Array _ -> false
 
 (** The field names of an object, in the order written. *)
 let names (value : t) : string list =
-  match value with Object fields -> List.map fst fields | _ -> []
+  match value with
+  | Object fields -> List.map fst fields
+  | Null | Bool _ | Int _ | String _ | Array _ -> []
+
+let member_string (name : string) (value : t) : string option =
+  Option.bind (member name value) string_value
+
+let member_object (name : string) (value : t) : t option =
+  match member name value with
+  | Some found when Option.is_some (object_value found) -> Some found
+  | Some _ | None -> None
+
+let rec canonical = function
+  | Object fields ->
+    Object
+      (List.sort
+         (fun (left, _) (right, _) -> String.compare left right)
+         (List.map (fun (name, value) -> (name, canonical value)) fields))
+  | Array values -> Array (List.map canonical values)
+  | Null -> Null
+  | Bool value -> Bool value
+  | Int value -> Int value
+  | String value -> String value
 
 (** A native [int] as a protocol number. *)
 let of_int (value : int) : t = Int (Int64.of_int value)

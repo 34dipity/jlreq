@@ -1,0 +1,34 @@
+cabal-version: 3.0
+
+-- SPDX-FileCopyrightText: 2026 jlreq contributors
+-- SPDX-License-Identifier: MIT OR Apache-2.0
+
+name: jlreq-engine-haskell
+version: 0.1.0.0
+synopsis: Independent specification-derived JLReq conformance engine
+license: MIT OR Apache-2.0
+build-type: Simple
+
+common strict
+  default-language: Haskell2010
+  ghc-options: -Wall -Wcompat -Werror -Wincomplete-uni-patterns -Wincomplete-record-updates -Wmissing-export-lists
+  build-depends: base ==4.22.*, bytestring ==0.12.*, containers ==0.8.*, directory ==1.3.*, filepath ==1.5.*, process ==1.6.*, template-haskell ==2.24.*, text ==2.1.*
+
+executable jlreq-engine-haskell
+  import: strict
+  hs-source-dirs: app, src
+  main-is: Main.hs
+  other-modules: Arithmetic, Constructs, Core, Embed, Model, Normalize, Protocol, Spacing, Spec
+
+test-suite engine-tests
+  import: strict
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test, src
+  main-is: Main.hs
+  other-modules: Arithmetic, AssuranceCheck, Constructs, ConstructsCheck, Core, CoreCheck, Embed, Model, Normalize, Protocol, ProtocolCheck, Spacing, Spec, SpecCheck
+
+executable haskell-classifier-frontend
+  import: strict
+  hs-source-dirs: proof
+  main-is: Main.hs
+  build-depends: ghc ==9.14.2

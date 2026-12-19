@@ -1,0 +1,41 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//@ path: crates/fixture/tests/accepted.rs
+
+use std::error::Error;
+use std::fmt::Display;
+use std::io::Write;
+
+trait Shape {}
+
+struct Mark;
+
+enum Handler {
+    Upper,
+    Lower,
+}
+
+fn shown(value: &dyn Display) -> &dyn Display {
+    value
+}
+
+fn written(sink: &mut (dyn Write + Send)) {}
+
+fn applied<F: Fn(Mark) -> Mark>(handler: F) {}
+
+fn owned<T: Display>(value: Box<T>) {}
+
+impl dyn Shape {
+    fn outline(&self) {}
+}
+
+#[test]
+fn a_case_propagates_any_error() -> Result<(), Box<dyn Error>> {
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    Ok(())
+}

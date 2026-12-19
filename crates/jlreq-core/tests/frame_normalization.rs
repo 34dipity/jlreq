@@ -2,116 +2,252 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! What the declared frame does, and what [ADR 0017] says it should do.
+//! What a declared frame does: [ADR 0017]'s normalized geometry.
 //!
-//! ADR 0017 is accepted and decides that when a caller declares a frame whose advance
-//! already contains a §3.1.2 conditional space, the composer normalizes by *trimming* that
-//! amount and reports every unit it took. `Line::trims` does not exist and the trimming does
-//! not happen: `Frame` reaches only `spec::narrow_by_frame`, which narrows the class
-//! candidates, and `spec::table_one_space_components`, which only ever adds.
+//! §3.1.2 states that the character advance of commas (cl-07), full stops (cl-06), opening brackets (cl-01), closing brackets (cl-02) and middle dots (cl-05) is **half-width**, and that a given amount is added beside each — after a comma, after a full stop, after a closing bracket, before an opening bracket, and a quarter em on each side of a middle dot — "which makes them appear as if they were intrinsically full-width".
 //!
-//! This file pins that. It asserts the behavior as it is, not as ADR 0017 decides it should
-//! be, and it is the fastest way to learn that the decision has been implemented: the moment
-//! anyone makes the frame subtract, these assertions fail and point here.
+//! A modern font reports one em for the same glyph, with that blank half already inside the advance.
+//! `Frame` is the caller's statement of which of the two it supplied, and ADR 0017 decides what the composer does with the answer: on the ideographic frame the conditional space is already inside the advance and is **trimmed**, on every other frame it is added,
+//! and every unit trimmed is reported with the sentence that states it.
 //!
-//! Why it is pinned rather than fixed: §3.1.2 covers the five commonest punctuation classes
-//! in Japanese, so making the frame subtract moves the advance of `、`, `。`, `「`, `」` and
-//! `・` across an entire corpus. The oracle that would catch a mistake in that change is the
-//! three-implementation census, and it cannot be run from this repository — the OCaml and
-//! Racket engines need toolchains `mise` does not manage, and only a manually dispatched
-//! workflow invokes them. `docs/decisions/frame-normalization-unimplemented.md` records the
-//! finding and the condition for resuming.
+//! The property that follows is what this file measures: **the same text, declared on either frame with the advance that frame describes, composes to identical geometry.** An implementation that adds Table 1's amount to an advance that already contains it passes the half-em half of every pair here and fails the full-em half.
 //!
 //! [ADR 0017]: ../../../docs/adr/0017-normalized-line-geometry.md
 
+mod composition_support;
+mod text_support;
+use composition_support::FixtureError;
+
 use std::error::Error;
 
-use jlreq_core::{Cluster, Frame, InputError, Paragraph, ShapedText, Size, Style};
+mod check_support;
+use check_support::check;
+mod equality_support;
+use equality_support::check_eq;
 
-/// One em, in the caller's units, for every cluster and both frames.
+use jlreq_core::{Cluster, Frame, Layout, Paragraph, ShapedText, Size, Style, TrimSide};
+
+/// One em, in the caller's units.
 const EM: i32 = 1_000;
 
-/// A comma and an ideograph: the comma is cl-07, one of the five classes §3.1.2 names.
-const SOURCE: &str = "、日";
+/// Half an em: what §3.1.2 says the five punctuation classes actually occupy.
+const HALF: i32 = 500;
 
-fn shaped(frame: Frame) -> Result<ShapedText, InputError> {
-    let clusters = SOURCE.char_indices().map(|(start, character)| {
-        Cluster::new(start..start.saturating_add(character.len_utf8()), EM)
+/// A quarter em: what §3.1.2 adds on each side of a middle dot.
+const QUARTER: i32 = 250;
+
+/// The five characters §3.1.2 names, one of each class.
+const PUNCTUATION: &str = "、。「」・";
+
+/// Compose one source whose clusters each carry the advance the frame describes.
+fn compose(
+    source: &str,
+    frame: Frame,
+    advance: &dyn Fn(char) -> i32,
+) -> Result<Layout, FixtureError> {
+    let clusters = text_support::characters(source).map(|(range, character)| {
+        Cluster::new(
+            range,
+            jlreq_core::InlineExtent::from_units(advance(character)),
+        )
     });
-    ShapedText::new(SOURCE, Size::square(EM)?, frame, clusters)
+    let text = ShapedText::new(source, Size::square(EM)?, frame, clusters)?;
+    let paragraph =
+        Paragraph::builder(text, jlreq_core::InlineExtent::from_units(20_000)).build()?;
+    Ok(jlreq_core::compose(&paragraph, &Style::jlreq_2020())?)
 }
 
-fn advances(frame: Frame) -> Result<(i32, Vec<i32>), Box<dyn Error>> {
-    let paragraph = Paragraph::builder(shaped(frame)?, 20_000).build()?;
-    let layout = jlreq_core::compose(&paragraph, &Style::jlreq_2020())?;
-    let line = layout
+/// The advance a font reports on the ideographic frame: one em for everything.
+const fn ideographic(_: char) -> i32 {
+    EM
+}
+
+/// The advance a half-em frame describes: the character's own width.
+fn intrinsic(character: char) -> i32 {
+    if PUNCTUATION.contains(character) {
+        HALF
+    } else {
+        EM
+    }
+}
+
+/// Every placement, as `(range, inline, advance)`, plus its line's own extent.
+fn geometry(layout: &Layout) -> Vec<(usize, usize, i32, i32, i32)> {
+    layout
         .lines()
-        .first()
-        .ok_or_else(|| std::io::Error::other("one line was expected"))?;
-    Ok((
-        line.inline_extent(),
+        .iter()
+        .flat_map(|line| {
+            line.clusters().iter().map(move |placement| {
+                (
+                    placement.range().start,
+                    placement.range().end,
+                    placement.inline().units(),
+                    placement.advance().units(),
+                    line.inline_extent().units(),
+                )
+            })
+        })
+        .collect()
+}
+
+/// One source per class §3.1.2 names, in a context that spends the space, and one that spends several at once.
+const SOURCES: [&str; 6] = [
+    "日、日",
+    "日。日",
+    "日「日",
+    "日」日",
+    "日・日",
+    "「日」、日。",
+];
+
+#[test]
+fn the_same_text_composes_alike_on_either_frame() -> Result<(), Box<dyn Error>> {
+    for source in SOURCES {
+        let full = compose(source, Frame::FullEm, &ideographic)?;
+        let half = compose(source, Frame::HalfEm, &intrinsic)?;
+        check_eq!(
+            geometry(&full),
+            geometry(&half),
+            "{source}: the ideographic frame and the half-em frame disagree"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_full_em_comma_occupies_one_em_rather_than_one_and_a_half() -> Result<(), Box<dyn Error>> {
+    let layout = compose("、日", Frame::FullEm, &ideographic)?;
+    let line = layout.lines().first().ok_or("one line")?;
+    check_eq!(
+        line.inline_extent().units(),
+        2 * EM,
+        "a comma and an ideograph"
+    );
+    check_eq!(
         line.clusters()
             .iter()
-            .map(jlreq_core::ClusterPlacement::advance)
-            .collect(),
-    ))
-}
-
-/// The declared frame changes nothing about the geometry that reaches the caller.
-///
-/// If ADR 0017 were implemented, `FullEm` would report the comma at 500 — the caller's em
-/// less the half-em §3.1.2 says is already inside it — and `HalfEm` would report 1000 after
-/// adding it. Both report 1500 today, because the space is added in both cases.
-#[test]
-fn every_frame_reports_the_same_advances_today() -> Result<(), Box<dyn Error>> {
-    let full = advances(Frame::FullEm)?;
-    let half = advances(Frame::HalfEm)?;
-    let proportional = advances(Frame::Proportional)?;
-
-    assert_eq!(
-        full, half,
-        "FullEm and HalfEm already differ; read ADR 0017"
-    );
-    assert_eq!(
-        full, proportional,
-        "Proportional already differs; read ADR 0017"
-    );
-    assert_eq!(
-        full,
-        (2_500, vec![1_500, 1_000]),
-        "the measured geometry moved; if this was the ADR 0017 change, say so and re-run \
-         the census before adopting it"
+            .map(|placement| (placement.inline().units(), placement.advance().units()))
+            .collect::<Vec<_>>(),
+        vec![(0, EM), (EM, EM)],
+        "the comma steps one em, half of it its own and half the space §3.1.2 states"
     );
     Ok(())
 }
 
-/// The trimming ADR 0017 decides on has no carrier, so nothing could report it even if the
-/// composer performed it. `Line` states seven things and a trim list is not among them.
-///
-/// `xtask/src/conform.rs` already validates a `trims` field — it checks that each entry
-/// names §3.1.2 or a Table 1 cell — and no case in `suite.ndjson` carries one, so that
-/// validation runs against fixtures only. Both halves are waiting for the same change.
 #[test]
-fn a_line_still_has_nowhere_to_report_a_trim() -> Result<(), Box<dyn Error>> {
-    let paragraph = Paragraph::builder(shaped(Frame::FullEm)?, 20_000).build()?;
-    let layout = jlreq_core::compose(&paragraph, &Style::jlreq_2020())?;
-    let line = layout
-        .lines()
-        .first()
-        .ok_or_else(|| std::io::Error::other("one line was expected"))?;
-
-    // Everything a line states. A trim list would be an eighth, and adding one is the
-    // reporting half of the ADR 0017 change.
-    let stated = (
-        line.range(),
-        line.inline_origin(),
-        line.block_origin(),
-        line.inline_extent(),
-        line.block_extent(),
-        line.clusters().len(),
-        line.attachments().len(),
+fn a_middle_dot_is_trimmed_on_both_sides() -> Result<(), Box<dyn Error>> {
+    let layout = compose("日・日", Frame::FullEm, &ideographic)?;
+    let line = layout.lines().first().ok_or("one line")?;
+    check_eq!(line.inline_extent().units(), 3 * EM);
+    check_eq!(
+        line.clusters()
+            .iter()
+            .map(|placement| (placement.inline().units(), placement.advance().units()))
+            .collect::<Vec<_>>(),
+        vec![
+            (0, EM + QUARTER),
+            (EM + QUARTER, HALF + QUARTER),
+            (2 * EM, EM),
+        ]
     );
-    assert_eq!(stated.5, 2);
-    assert_eq!(stated.6, 0);
+    Ok(())
+}
+
+#[test]
+fn a_line_reports_every_unit_it_trimmed() -> Result<(), Box<dyn Error>> {
+    {
+        let layout = compose("日、日", Frame::FullEm, &ideographic)?;
+        let line = layout.lines().first().ok_or("one line")?;
+        check_eq!(
+            line.trims()
+                .iter()
+                .map(|trim| {
+                    (
+                        trim.cluster(),
+                        trim.amount().units(),
+                        trim.side(),
+                        trim.jlreq().section(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+            vec![(1, HALF, TrimSide::After, Some("3.1.2"))],
+            "the comma's own half em, taken off its trailing side, citing the sentence"
+        );
+    }
+
+    {
+        let dot = compose("日・日", Frame::FullEm, &ideographic)?;
+        let line = dot.lines().first().ok_or("one line")?;
+        check_eq!(
+            line.trims()
+                .iter()
+                .map(|trim| (trim.cluster(), trim.amount().units(), trim.side()))
+                .collect::<Vec<_>>(),
+            vec![
+                (1, QUARTER, TrimSide::Before),
+                (1, QUARTER, TrimSide::After)
+            ]
+        );
+    }
+
+    {
+        let half = compose("日、日", Frame::HalfEm, &intrinsic)?;
+        let line = half.lines().first().ok_or("one line")?;
+        check!(line.trims().is_empty(), "the half-em frame states no space");
+    }
+    Ok(())
+}
+
+#[test]
+fn every_trim_cites_a_sentence_and_takes_only_what_was_there() -> Result<(), Box<dyn Error>> {
+    for source in SOURCES {
+        let layout = compose(source, Frame::FullEm, &ideographic)?;
+        for line in layout.lines() {
+            for trim in line.trims() {
+                check_eq!(trim.jlreq().section(), Some("3.1.2"), "{source}");
+                check!(
+                    trim.amount().units() > 0,
+                    "{source}: a trim of nothing is not a trim"
+                );
+                let cluster = line
+                    .clusters()
+                    .iter()
+                    .find(|placement| {
+                        matches!(
+                            placement.origin(),
+                            jlreq_core::PlacementOrigin::Cluster(ordinal) if ordinal == trim.cluster()
+                        )
+                    })
+                    .ok_or("a trim names a cluster the line placed")?;
+                check!(
+                    trim.amount().units() <= EM,
+                    "{source}: {} is more than the em it came out of",
+                    trim.amount().units()
+                );
+                let _ = cluster;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_frame_that_contradicts_its_advance_is_reported() -> Result<(), Box<dyn Error>> {
+    let layout = compose("日、日", Frame::FullEm, &intrinsic)?;
+    check!(
+        layout
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code() == "layout.frame-contradicts-advance"),
+        "a full-em frame over a half-em advance is not reported"
+    );
+
+    let honest = compose("日、日", Frame::FullEm, &ideographic)?;
+    check!(
+        !honest
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code() == "layout.frame-contradicts-advance")
+    );
     Ok(())
 }

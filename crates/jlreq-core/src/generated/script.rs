@@ -4,17 +4,9 @@
 
 //! The two kana scripts §C.2 note 3's small-kana fallback reads.
 //!
-//! Do not edit. `cargo run -p xtask -- generate` writes this file, and
-//! `generate --check` fails when regenerating it would change a byte. A hand
-//! edit is a bug even when it is correct, because the next revision of the
-//! specification will not carry it forward (ADR 0009).
-//!
-//! - Source: `spec/derived/scripts.tsv`
-//! - Source SHA-256: `eee68d14c9afa914a501001e4da84bc649efa42012650cc20280a2bf4de2e36b`
-//! - Specification: JLReq, 2020-08-11
-//! - Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs`
-//! - Generator SHA-256: `085b66191503c549cb51ba66e6ad248c982bebc64f23e3a013031ab4d76718dd`
-//! - Entries: 22
+//! Source: `spec/derived/scripts.tsv` (`fd53098887c9b7138407e07e0e2456ac9adf5b38f92d5f8911a6f7643f7dcf07`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`80eba5f5e5af9cd29a859998a3a996c7a5848d68d4a9ebc4cf89727eaa6273f6`).
+//! JLReq 2020-08-11; 22 entries.
 
 /// The `Script=Hiragana` tag.
 ///
@@ -52,9 +44,8 @@ impl Range {
 
 /// Every such range, sorted by first code point and disjoint.
 ///
-/// §C.2 note 3 permits a small kana to be treated as the full-size one at a line
-/// head, and the fallback needs to know a kana when it sees one beyond the forty
-/// §A.11 enumerates.
+/// Under §C.2 note 3, small kana at the start of a line can follow the rules for full-size kana.
+/// The fallback uses script ranges to identify kana beyond the entries in §A.11.
 ///
 /// JLReq: §C.2#3
 pub(crate) const RANGES: &[Range] = &[

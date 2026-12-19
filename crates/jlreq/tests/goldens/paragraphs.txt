@@ -18,8 +18,8 @@ jlreq.trace/1 document events=31 facade=0x007f core=0x0000 truncated=0
 0013 P00 draw.cell                b0..18 ordinal=2 inline=2048 advance=1024 step=1024
 0014 P00 draw.cell                b0..18 ordinal=3 inline=3072 advance=1024 step=1024
 0015 P00 draw.cell                b0..18 ordinal=4 inline=4096 advance=1024 step=1024
-0016 P00 draw.cell                b0..18 ordinal=5 inline=5120 advance=1536 step=1536
-0017 P00 draw.line                b0..18 line=0 cells=6 cursor=0 extent=6656 content=6656
+0016 P00 draw.cell                b0..18 ordinal=5 inline=5120 advance=1024 step=1024
+0017 P00 draw.line                b0..18 line=0 cells=6 cursor=0 extent=6144 content=6144
 0018 P01 para.segment             b19..19 index=1 blank=1 extent=7680 align=justify indent=0 widow=allow
 0019 P02 para.segment             b20..38 index=2 blank=0 extent=7680 align=justify indent=0 widow=allow
 0020 P02 face.fallback            b23..26 face=0 family=Noto Sans JP candidates=4
@@ -31,5 +31,5 @@ jlreq.trace/1 document events=31 facade=0x007f core=0x0000 truncated=0
 0026 P02 draw.cell                b20..38 ordinal=2 inline=2048 advance=1024 step=1024
 0027 P02 draw.cell                b20..38 ordinal=3 inline=3072 advance=1024 step=1024
 0028 P02 draw.cell                b20..38 ordinal=4 inline=4096 advance=1024 step=1024
-0029 P02 draw.cell                b20..38 ordinal=5 inline=5120 advance=1536 step=1536
-0030 P02 draw.line                b20..38 line=0 cells=6 cursor=0 extent=6656 content=6656
+0029 P02 draw.cell                b20..38 ordinal=5 inline=5120 advance=1024 step=1024
+0030 P02 draw.line                b20..38 line=0 cells=6 cursor=0 extent=6144 content=6144

@@ -1,57 +1,41 @@
 (* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
 (** Classification and the matrix lookups the pipeline asks for.
 
-    {!Tables} turns the files under [spec/] into cells and listings. This module is
-    the layer above: it answers "which of §3.9.2's thirty classes is this
-    occurrence of this text?" and "what does Table 1 say about that adjacency?".
+    {!Tables} turns the files under [spec/] into cells and listings.
+    This module is the layer above: it answers "which of §3.9.2's thirty classes is this occurrence of this text?"
+    and "what does Table 1 say about that adjacency?".
 
     {1 The Remarks column is a vocabulary, not prose}
 
-    Appendix A's Remarks cells qualify a listing two ways, and both narrow
-    classification:
+    Appendix A's Remarks cells qualify a listing two ways, and both narrow classification:
 
     - {b usage}: [横組で使用] lists the key for horizontal composition only,
       [縦組で使用] for vertical only;
     - {b advance}: [字幅は半角] says the listing is about the half-width form,
       [プロポーショナル] about the proportional one.
 
-    Fourteen distinct cells cover all 1687 rows. They are parsed here rather than
-    pattern-matched whole, and a phrase outside the vocabulary stops the engine:
-    an unread qualification is a listing applied where the specification does not
-    apply it, which is a wrong answer rather than a missing feature.
+    Fourteen distinct cells cover all 1687 rows.
+    They are parsed here rather than pattern-matched whole, and a phrase outside the vocabulary stops the engine:
+    an unread qualification is a listing applied where the specification does not apply it, which is a wrong answer rather than a missing feature.
 
-    [四分角] (a quarter em) and [三分角] (a third of an em) name advances the
-    protocol has no [Frame] for: it spells [full-em], [half-em] and [proportional]
-    and nothing else. They are read as a width no caller can declare rather than as
-    no width at all, so a cell naming only those excludes its listing at every
-    frame. The two readings differ at exactly two keys, and both are observable.
-    U+0020 SPACE is listed as a grouped numeral (§A.24) and a unit symbol's
-    character (§A.25) [字幅は四分角] and as the Western word space (§A.26) with no
-    qualification, so reading the quarter em as unstated would make a full-em space
-    a grouped numeral as soon as the caller declared a role. U+2010 HYPHEN is listed
-    as a hyphen (§A.03) [字幅は四分角] and as a Western character (§A.27)
-    [プロポーショナル], so it would stay a hyphen even when the caller shaped it
-    proportionally. Neither reading is written down; this one is the reference
-    implementation's and is recorded in README.md under "Observable policies with no
-    written source".
+    [四分角] (a quarter em) and [三分角] (a third of an em) name advances the protocol has no [Frame] for: it spells [full-em], [half-em] and [proportional] and nothing else.
+    They are read as a width no caller can declare rather than as no width at all, so a cell naming only those excludes its listing at every frame.
+    The two readings differ at exactly two keys, and both are observable.
+    U+0020 SPACE is listed as a grouped numeral (§A.24) and a unit symbol's character (§A.25) [字幅は四分角] and as the Western word space (§A.26) with no qualification, so reading the quarter em as unstated would make a full-em space a grouped numeral as soon as the caller declared a role.
+    U+2010 HYPHEN is listed as a hyphen (§A.03) [字幅は四分角] and as a Western character (§A.27) [プロポーショナル], so it would stay a hyphen even when the caller shaped it proportionally.
+    Neither reading is written down; this one is the reference implementation's and is recorded in README.md under "Observable policies with no written source".
 
     {1 Narrowing}
 
-    A key is often listed by several classes: [1] is an ideographic character
-    (§A.19), a grouped numeral (§A.24), part of a unit symbol (§A.25) and a Western
-    character (§A.27). {!class_of} starts from every class that lists the key and
-    narrows by usage, then by advance, then by the role the caller declared. Each
-    stage keeps its result only when the result is non-empty, so a narrowing that
-    would erase every candidate is not applied at all: JLReq lists a key under a
-    class deliberately, and a qualification that excludes all of them is being read
-    too strictly.
+    A key is often listed by several classes: [1] is an ideographic character (§A.19), a grouped numeral (§A.24), part of a unit symbol (§A.25) and a Western character (§A.27).
+    {!class_of} starts from every class that lists the key and narrows by usage, then by advance, then by the role the caller declared.
+    Each stage keeps its result only when the result is non-empty, so a narrowing that would erase every candidate is not applied at all: JLReq lists a key under a class deliberately, and a qualification that excludes all of them is being read too strictly.
 
-    The narrowing beyond that -- which classes count as structural, when a stated
-    advance overrides an unstated one, how a key listed as both ideographic and
-    Western resolves -- is not in JLReq or in [spec/]. It is this project's, and it
-    is recorded in the comments at each step. *)
+    The narrowing beyond that -- which classes count as structural, when a stated advance overrides an unstated one, how a key listed as both ideographic and Western resolves -- is not in JLReq or in [spec/].
+    It is this project's, and it is recorded in the comments at each step. *)
 
 (** The denominator the captured matrices state amounts in. *)
 let units_per_em = Tables.unit_per_em
@@ -60,12 +44,9 @@ exception Invalid of string
 
 let fail format = Printf.ksprintf (fun message -> raise (Invalid message)) format
 
-(* ----------------------------------------------------------------------------- *)
-(* Class sets *)
-(* ----------------------------------------------------------------------------- *)
 
-(** A set of classes as a bit per class. Class [n] is bit [n - 1]; OCaml's native
-    [int] is 63 bits, so all thirty fit with room to spare. *)
+(** A set of classes as a bit per class.
+    Class [n] is bit [n - 1]; OCaml's native [int] is 63 bits, so all thirty fit with room to spare. *)
 type class_set = int
 
 let class_bit (klass : int) : class_set = 1 lsl (klass - 1)
@@ -87,22 +68,16 @@ let last_class (set : class_set) : int option =
 
 (** [keep original narrowed] is [narrowed] unless it is empty.
 
-    Every narrowing stage goes through here. A stage that excludes every candidate
-    has misread its qualification, and the specification's own listing is the
-    better answer than nothing. *)
+    Every narrowing stage goes through here.
+    A stage that excludes every candidate has misread its qualification, and the specification's own listing is the better answer than nothing. *)
 let keep (original : class_set) (narrowed : class_set) : class_set =
   if narrowed = 0 then original else narrowed
 
 (** The classes that exist only inside a structure: a reference mark's characters,
-    an ornamented or ruby complex, a grouped numeral, a unit symbol, a warichu
-    bracket, a tate-chu-yoko member.
+    an ornamented or ruby complex, a grouped numeral, a unit symbol, a warichu bracket, a tate-chu-yoko member.
 
-    None of these is a class a bare code point falls into on its own -- each one
-    describes a character's place in something the caller built -- so a key listed
-    under one of them and under an ordinary class is the ordinary class unless the
-    caller said otherwise. §3.9.2 names the classes; treating them as a group that
-    loses to any ordinary class is this project's reading and is not stated in
-    JLReq. *)
+    None of these is a class a bare code point falls into on its own -- each one describes a character's place in something the caller built -- so a key listed under one of them and under an ordinary class is the ordinary class unless the caller said otherwise.
+    §3.9.2 names the classes; treating them as a group that loses to any ordinary class is this project's reading and is not stated in JLReq. *)
 let construct_classes : class_set =
   List.fold_left
     (fun set klass -> set lor class_bit klass)
@@ -115,26 +90,24 @@ let middle_dot = 5
 let full_stop = 6
 let comma = 7
 let inseparable = 8
+let ideographic_space = 14
 let math_symbol = 17
 let math_operator = 18
 let ideograph = 19
+let warichu_opening_bracket = 28
+let warichu_closing_bracket = 29
 
-(* ----------------------------------------------------------------------------- *)
-(* The Remarks vocabulary *)
-(* ----------------------------------------------------------------------------- *)
 
 type usage =
   | Unqualified
   | Horizontal_only
   | Vertical_only
 
-(** The frames a Remarks cell names, as a bit set. Zero means the cell states no
-    advance, which permits every frame.
+(** The frames a Remarks cell names, as a bit set.
+    Zero means the cell states no advance, which permits every frame.
 
-    {!frame_unnameable} is the fourth bit: a width Appendix A states and the
-    protocol cannot carry. It is never any occurrence's frame, so a listing that
-    names it and nothing else is permitted at no frame -- which is the whole point
-    of distinguishing it from {!frames_unstated}. *)
+    {!frame_unnameable} is the fourth bit: a width Appendix A states and the protocol cannot carry.
+    It is never any occurrence's frame, so a listing that names it and nothing else is permitted at no frame -- which is the whole point of distinguishing it from {!frames_unstated}. *)
 type frames = int
 
 let frame_full_em : frames = 1
@@ -161,10 +134,7 @@ let starts_at (text : string) (offset : int) (word : string) : bool =
 (** One advance word.
 
     [全角], [半角] and [プロポーショナル] are the three the protocol has frames for.
-    [四分角] and [三分角] are advances it does not name; they are collected as
-    {!frame_unnameable} rather than guessed onto the nearest frame, so a listing
-    qualified by one of them is available only where the cell names a nameable width
-    beside it. *)
+    [四分角] and [三分角] are advances it does not name; they are collected as {!frame_unnameable} rather than guessed onto the nearest frame, so a listing qualified by one of them is available only where the cell names a nameable width beside it. *)
 let advance_word = function
   | "全角" -> Some frame_full_em
   | "半角" -> Some frame_half_em
@@ -174,8 +144,7 @@ let advance_word = function
 
 let advance_words = [ "全角"; "半角"; "プロポーショナル"; "四分角"; "三分角" ]
 
-(** The phrases that qualify nothing: the label above a width, and the two asides
-    Appendix A puts in the same cell as a qualification. *)
+(** The phrases that qualify nothing: the label above a width, and the two asides Appendix A puts in the same cell as a qualification. *)
 let inert_phrases =
   [
     "この文字の後ろにU+3035が配置される";
@@ -187,8 +156,8 @@ let inert_phrases =
 
 (** One Remarks cell as a qualification.
 
-    The cell is a sequence of phrases separated by a newline or an ideographic
-    comma. Every phrase must be one this vocabulary knows; anything else raises. *)
+    The cell is a sequence of phrases separated by a newline or an ideographic comma.
+    Every phrase must be one this vocabulary knows; anything else raises. *)
 let remark_of_text (text : string) : remark =
   let length = String.length text in
   let usage = ref Unqualified and collected = ref frames_unstated in
@@ -199,7 +168,6 @@ let remark_of_text (text : string) : remark =
     else if starts_at text !offset " " then Some 1
     else None
   in
-  (* An advance list: `半角又はプロポーショナル`, with or without a leading `字幅は`. *)
   let read_widths () =
     let rec step first =
       match List.find_opt (starts_at text !offset) advance_words with
@@ -244,9 +212,6 @@ let remark_of_text (text : string) : remark =
   done;
   { remark_usage = !usage; remark_frames = !collected }
 
-(* ----------------------------------------------------------------------------- *)
-(* Appendix A, keyed for lookup *)
-(* ----------------------------------------------------------------------------- *)
 
 type listing = {
   listing_class : int;
@@ -303,12 +268,10 @@ let is_hiragana (scalar : int) : bool = script_of scalar = Some "Hiragana"
 let is_katakana (scalar : int) : bool = script_of scalar = Some "Katakana"
 
 (** The listings a key is classified from: the ones Appendix A states literally,
-    or -- for a single scalar Appendix A does not list -- the ones stated for its
-    Wide or Narrow fold.
+    or -- for a single scalar Appendix A does not list -- the ones stated for its Wide or Narrow fold.
 
-    Literal membership wins. U+3000 IDEOGRAPHIC SPACE is listed as cl-14 in its
-    own right and folds to U+0020, which is cl-26; reading the fold first would
-    make the ideographic space a Western word space. *)
+    Literal membership wins.
+    U+3000 IDEOGRAPHIC SPACE is listed as cl-14 in its own right and folds to U+0020, which is cl-26; reading the fold first would make the ideographic space a Western word space. *)
 let listings_for_candidate (first : int) (second : int) : listing list =
   let literal = listings first second in
   if literal <> [] || second <> 0 then literal
@@ -322,15 +285,9 @@ let candidates (first : int) (second : int) : class_set =
   let classes =
     List.fold_left (fun set entry -> set lor class_bit entry.listing_class) 0 selected
   in
-  (* §A.19 does not enumerate the unified ideographs; the Unicode property is the
-     enumeration, and a key with it is cl-19 whether or not a row says so. *)
   if second = 0 && is_ideograph first && not (mem_class classes ideograph) then
     classes lor class_bit ideograph
   else classes
-
-(* ----------------------------------------------------------------------------- *)
-(* The three narrowing stages *)
-(* ----------------------------------------------------------------------------- *)
 
 let narrow_by_usage (classes : class_set) (first : int) (second : int)
     (mode : Model.writing_mode) : class_set =
@@ -349,19 +306,13 @@ let narrow_by_usage (classes : class_set) (first : int) (second : int)
   in
   keep classes (classes land permitted)
 
-(** Whether a class states its advance by the shape of the class itself rather
-    than in a Remarks cell.
-
-    Opening and closing brackets, middle dots, full stops and commas are the five
-    classes JLReq sets in a half-em body with a half em of space beside it
-    (§3.1.1). A caller who declares one of them full-em or half-em has said which
-    reading applies without Appendix A having to. This is not stated in JLReq; it
-    is what makes a half-width comma a comma rather than a grouped numeral's
-    separator. *)
+(** Whether a class states its advance by the shape of the class itself rather than in a Remarks cell.
+    Opening and closing brackets, middle dots, full stops and commas are the five classes JLReq sets in a half-em body with a half em of space beside it (§3.1.1).
+    A caller who declares one of them full-em or half-em has said which reading applies without Appendix A having to.
+    This is not stated in JLReq; it is what makes a half-width comma a comma rather than a grouped numeral's separator. *)
 let stated_by_advance (klass : int) (frame : Model.frame) : bool =
   List.mem klass [ opening_bracket; closing_bracket; middle_dot; full_stop; comma ]
   && (frame = Model.Full_em || frame = Model.Half_em)
-
 let narrow_by_frame (classes : class_set) (first : int) (second : int) (frame : Model.frame)
     : class_set =
   let wanted = frame_bit frame in
@@ -376,9 +327,6 @@ let narrow_by_frame (classes : class_set) (first : int) (second : int) (frame : 
       0 entries
   in
   let narrowed = ref (keep classes (classes land permitted)) in
-  (* A class that states this advance outright beats one that merely does not
-     forbid it -- but never beats a structural class, which the caller's role, not
-     the glyph's width, decides. *)
   let explicit =
     List.fold_left
       (fun set entry ->
@@ -392,7 +340,6 @@ let narrow_by_frame (classes : class_set) (first : int) (second : int) (frame : 
   in
   if explicit <> 0 then
     narrowed := keep !narrowed (!narrowed land (explicit lor construct_classes));
-  (* The five half-em classes are not what a proportional advance is describing. *)
   if frame = Model.Proportional then begin
     let without =
       !narrowed
@@ -402,22 +349,17 @@ let narrow_by_frame (classes : class_set) (first : int) (second : int) (frame : 
     in
     narrowed := keep !narrowed without
   end;
-  (* Every Latin letter and digit is listed both as an ideographic character (the
-     full-width form, §A.19) and as a Western character (§A.27). The frame says
-     which one the caller shaped: proportional is Western, full-em is the
-     full-width form, and a half-em advance is Western unless the key is also a
-     grouped numeral, where the half-width digit is the grouped numeral's. *)
+  if frame = Model.Half_em && mem_class !narrowed 24 then
+    narrowed := !narrowed land lnot (class_bit ideograph);
   if mem_class !narrowed ideograph && mem_class !narrowed 27 then
     narrowed :=
       (match frame with
       | Model.Proportional -> !narrowed land lnot (class_bit ideograph)
       | Model.Full_em -> !narrowed land lnot (class_bit 27)
-      | Model.Half_em when mem_class !narrowed 24 -> !narrowed land lnot (class_bit ideograph)
       | Model.Half_em -> !narrowed);
   !narrowed
 
-(** Whether Appendix A lists the single scalar under a class, following the Wide
-    and Narrow folds when it is not listed literally. *)
+(** Whether Appendix A lists the single scalar under a class, following the Wide and Narrow folds when it is not listed literally. *)
 let single_has_class (scalar : int) (klass : int) : bool =
   if klass = ideograph && is_ideograph scalar then true
   else
@@ -427,7 +369,6 @@ let single_has_class (scalar : int) (klass : int) : bool =
       match folding_target scalar with
       | Some folded -> List.exists (fun entry -> entry.listing_class = klass) (listings folded 0)
       | None -> false
-
 let narrow_by_role (classes : class_set) (role : Model.role option) (scalar : int)
     (grouped_numeral_requires_role : bool) : class_set =
   let selected =
@@ -440,36 +381,31 @@ let narrow_by_role (classes : class_set) (role : Model.role option) (scalar : in
       Some (class_bit 28)
     | Some Model.Warichu_bracket when single_has_class scalar closing_bracket ->
       Some (class_bit 29)
-    | _ -> None
+    | Some (Model.Text | Model.Quantity_symbol | Model.Formula | Model.Warichu_bracket) | None ->
+      None
   in
   match selected with
   | Some selected -> keep classes (classes land selected)
   | None ->
-    (* `by-role` says a bare sequence of European numerals is Western text until
-       the caller calls it a grouped numeral (docs/decisions/). *)
     if grouped_numeral_requires_role && mem_class classes 24 then class_bit 27 else classes
 
 (** The class of one occurrence.
-
-    [piece] is the source text of a cluster, [frame] and [role] are the caller's
-    declarations for it, and the three flags are the Style answers §3.9.2 leaves
-    open. *)
+    [piece] is the source text of a cluster, [frame] and [role] are the caller's declarations for it, and the three flags are the Style answers §3.9.2 leaves open. *)
 let class_of ~(piece : string) ~(frame : Model.frame) ~(role : Model.role option)
     ~(writing_mode : Model.writing_mode) ~(unlisted_is_ideographic : bool)
     ~(highest_ambiguous_class : bool) ~(grouped_numeral_requires_role : bool) : int =
   let scalars = Utf8.scalars piece in
+  let unlisted =
+    if unlisted_is_ideographic || frame <> Model.Proportional then ideograph else 27
+  in
   match scalars with
   | [] -> ideograph
-  | _ :: _ :: _ :: _ -> if frame = Model.Proportional then 27 else ideograph
+  | _ :: _ :: _ :: _ | [ _; 0 ] -> unlisted
   | scalars ->
     let first = List.nth scalars 0 in
     let second = if List.length scalars = 2 then List.nth scalars 1 else 0 in
     let found = candidates first second in
-    if found = 0 then
-      (* §3.9.2 decides nothing about a code point nothing lists. Either the
-         advance decides -- proportional is Western, anything else ideographic --
-         or the caller has asked for ideographic outright. *)
-      if unlisted_is_ideographic || frame <> Model.Proportional then ideograph else 27
+    if found = 0 then unlisted
     else begin
       let narrowed = narrow_by_usage found first second writing_mode in
       let narrowed = narrow_by_frame narrowed first second frame in
@@ -481,16 +417,10 @@ let class_of ~(piece : string) ~(frame : Model.frame) ~(role : Model.role option
     end
 
 (** Whether two scalars are one of Appendix A's indivisible two-code-point keys. *)
-let is_pair (first : int) (second : int) : bool = listings first second <> []
-
-(* ----------------------------------------------------------------------------- *)
-(* The matrices *)
-(* ----------------------------------------------------------------------------- *)
+let is_pair (first : int) (second : int) : bool = second <> 0 && listings first second <> []
 
 (** [units] of an em, at [size], rounded away from zero.
-
-    Rounding up rather than truncating is what keeps a quarter em of a 1001-unit em
-    from being narrower than a quarter em of a 1000-unit one. *)
+    Rounding up rather than truncating is what keeps a quarter em of a 1001-unit em from being narrower than a quarter em of a 1000-unit one. *)
 let scale_spec_units (size : int) (units : int) : int =
   let product = Int64.mul (Int64.of_int size) (Int64.of_int units) in
   let denominator = Int64.of_int units_per_em in
@@ -499,12 +429,8 @@ let scale_spec_units (size : int) (units : int) : int =
   let rounded = if Int64.equal remainder 0L then whole else Int64.add whole 1L in
   Num.clamp_i32 rounded
 
-(** The two halves of a Table 1 cell: what the preceding character's em
-    contributes and what the following character's does.
-
-    A term is dropped when the neighbor it is measured from is set solid -- a
-    middle dot inside a unit symbol is §B.2 note 12's zero on both sides, and the
-    zero comes from ignoring the term rather than from a different cell. *)
+(** The two halves of a Table 1 cell: what the preceding character's em contributes and what the following character's does.
+    A term is dropped when the neighbor it is measured from is set solid -- a middle dot inside a unit symbol is §B.2 note 12's zero on both sides, and the zero comes from ignoring the term rather than from a different cell. *)
 let table_one_space_components ~(before : int) ~(after : int) ~(before_size : Model.size)
     ~(after_size : Model.size) ~(before_solid : bool) ~(after_solid : bool) : int * int =
   match Tables.cell Tables.table1 before after with
@@ -520,8 +446,8 @@ let table_one_space_components ~(before : int) ~(after : int) ~(before_size : Mo
           if is_trailing then (leading, Num.i32_add trailing amount)
           else (Num.i32_add leading amount, trailing))
       (0, 0) terms
-  | _ -> (0, 0)
-
+  | Tables.Blank | Tables.Prohibited | Tables.No_break _ | Tables.Ruby_hang | Tables.Residual
+  | Tables.Rigid _ | Tables.Movable _ -> (0, 0)
 let table_one_space ~(before : int) ~(after : int) ~(before_size : Model.size)
     ~(after_size : Model.size) ~(before_solid : bool) ~(after_solid : bool) : int =
   let leading, trailing =
@@ -530,32 +456,23 @@ let table_one_space ~(before : int) ~(after : int) ~(before_size : Model.size)
   Num.i32_add leading trailing
 
 (** Whether Table 1 states no space at all for an adjacency.
-
-    An empty cell and a prohibited one are both blank here: neither contributes a
-    term. The distinction matters to §3.1.6's optional quarter em, which is added
-    only where the matrix itself is silent. *)
+    An empty cell and a prohibited one are both blank here: neither contributes a term.
+    The distinction matters to §3.1.6's optional quarter em, which is added only where the matrix itself is silent. *)
 let table_one_is_blank ~(before : int) ~(after : int) : bool =
   match Tables.cell Tables.table1 before after with
   | Tables.Spacing (_ :: _) -> false
-  | _ -> true
+  | Tables.Spacing [] | Tables.Blank | Tables.Prohibited | Tables.No_break _ | Tables.Ruby_hang
+  | Tables.Residual | Tables.Rigid _ | Tables.Movable _ -> true
 
 (** What §B.1's [hang] annotation lets a ruby annotation extend over.
 
-    Table 1 states the permission §3.3.8 describes in prose, once per coordinate and
-    in the same cell as the space: [ruby hang] is the whole of the neighbor, a term
-    marked [hang] is the space that term states and nothing more, and every other
-    cell withholds it. Sixty coordinates carry one, all of them beside cl-22 or
-    cl-23, which is what makes the matrix rather than the prose the place to read
-    the permission out of. *)
+    Table 1 states the permission §3.3.8 describes in prose, once per coordinate and in the same cell as the space: [ruby hang] is the whole of the neighbor, a term marked [hang] is the space that term states and nothing more, and every other cell withholds it.
+    Sixty coordinates carry one, all of them beside cl-22 or cl-23, which is what makes the matrix rather than the prose the place to read the permission out of. *)
 type ruby_hang =
   | No_hang
   | Hang_character  (** [ruby hang]: over the neighbor itself. *)
   | Hang_space of Tables.side
-      (** [1/2 be hang]: over the space that term states, and the side names whose em
-          the space was measured from -- which is what tells the space §3.3.8 lets a
-          reading over ("the half em spacing which is added after closing brackets
-          … set before the target ruby object") from the ruby object's own. *)
-
+      (** [1/2 be hang]: over the space that term states, and the side names whose em the space was measured from -- which is what tells the space §3.3.8 lets a reading over ("the half em spacing which is added after closing brackets … set before the target ruby object") from the ruby object's own. *)
 let table_one_ruby_hang ~(before : int) ~(after : int) : ruby_hang =
   match Tables.cell Tables.table1 before after with
   | Tables.Ruby_hang -> Hang_character
@@ -563,17 +480,15 @@ let table_one_ruby_hang ~(before : int) ~(after : int) : ruby_hang =
     match List.filter (fun (term : Tables.term) -> term.Tables.term_hang) terms with
     | term :: _ -> Hang_space term.Tables.term_side
     | [] -> No_hang)
-  | _ -> No_hang
-
+  | Tables.Blank | Tables.Prohibited | Tables.No_break _ | Tables.Residual | Tables.Rigid _
+  | Tables.Movable _ -> No_hang
 type break_cell = {
   break_prohibited : bool;  (** [×]: the adjacency itself cannot occur. *)
   break_levels : int;  (** The §C.3 levels a break is refused at, as a bit set. *)
 }
-
 let all_levels = 0b1111
 
-(** Table 2 at a coordinate, or [None] where the matrix has no such coordinate --
-    cl-17 and cl-18 carry no adjacency, and a break beside one is unconstrained. *)
+(** Table 2 at a coordinate, or [None] where the matrix has no such coordinate -- cl-17 and cl-18 carry no adjacency, and a break beside one is unconstrained. *)
 let table_two_cell (before : int) (after : int) : break_cell option =
   if not (Tables.states Tables.table2 before after) then None
   else
@@ -586,8 +501,8 @@ let table_two_cell (before : int) (after : int) : break_cell option =
           break_prohibited = false;
           break_levels = List.fold_left (fun set level -> set lor (1 lsl (level - 1))) 0 levels;
         }
-    | _ -> Some { break_prohibited = false; break_levels = 0 }
-
+    | Tables.Blank | Tables.Spacing _ | Tables.Ruby_hang | Tables.Residual | Tables.Rigid _
+    | Tables.Movable _ -> Some { break_prohibited = false; break_levels = 0 }
 type ranged_cell = {
   ranged_limit : int option;  (** The amount the space may be moved to. *)
   ranged_two_valued : bool;  (** [=]: the amount or the limit, nothing between. *)
@@ -624,7 +539,7 @@ let ranged_cell (table : Tables.matrix) (before : int) (after : int) : ranged_ce
           ranged_residual = true;
           ranged_stage = 0;
         }
-    | _ ->
+    | Tables.Blank | Tables.Prohibited | Tables.No_break _ | Tables.Spacing _ | Tables.Ruby_hang ->
       Some
         {
           ranged_limit = None;

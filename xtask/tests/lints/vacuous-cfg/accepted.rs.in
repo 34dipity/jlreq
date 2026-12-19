@@ -1,0 +1,31 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+#![cfg(not(target_os = "none"))]
+
+#[cfg(test)]
+fn tested() {}
+
+#[cfg(all(unix, feature = "fonts"))]
+fn fonts() {}
+
+#[cfg(any(unix, windows))]
+fn desktop() {}
+
+#[cfg_attr(test, derive(Debug))]
+struct Shown;
+
+fn checked() -> bool {
+    cfg!(debug_assertions)
+}
+
+#[doc = "A `cfg(any())` written as text is not a condition."]
+fn documented() {}
+
+macro_rules! generated {
+    () => {
+        #[cfg(not(test))]
+        fn expanded() {}
+    };
+}

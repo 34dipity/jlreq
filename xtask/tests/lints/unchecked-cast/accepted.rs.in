@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::fmt::Debug;
+use std::num::TryFromIntError;
+
+fn index(value: u64) -> Result<usize, TryFromIntError> {
+    usize::try_from(value)
+}
+
+fn wide(value: u8) -> u64 {
+    u64::from(value)
+}
+
+fn letter(byte: u8) -> char {
+    byte as char
+}
+
+fn shown(value: &u8) -> &dyn Debug {
+    value as &dyn Debug
+}

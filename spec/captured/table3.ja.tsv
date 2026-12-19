@@ -5,11 +5,8 @@
 # Transcribed from table_ja4.pdf, Table 3 (JLReq's own reduction-priority
 # reading, Appendix D). See table3.en.tsv's preamble for the full reconciliation
 # record -- the two adjudicated cells, the five colored-but-textless cl-26
-# cells backfilled from Table 1, the three D.2-note cells, and the cl-05/line-end
-# open question -- which applies identically here since the two files were
-# reconciled together and (per ADR 0009) must agree cell for cell except where a
-# genuine document divergence is recorded, and both such divergences are resolved
-# to the same reading in both files here.
+# cells from Table 1 and the D.2 notes.
+# Both captures use the same two choices for cl-05 at line end.
 source	table	before	after	token	note
 table_ja4.pdf	3	cl-01	cl-01	blank	
 table_ja4.pdf	3	cl-02	cl-01	1/2-0 stage 5	
@@ -827,7 +824,7 @@ table_ja4.pdf	3	cl-01	line-end	×
 table_ja4.pdf	3	cl-02	line-end	1/2=0 stage 2	
 table_ja4.pdf	3	cl-03	line-end	blank	
 table_ja4.pdf	3	cl-04	line-end	blank	
-table_ja4.pdf	3	cl-05	line-end	1/4-0 stage 3	D.2#5
+table_ja4.pdf	3	cl-05	line-end	1/4=0 stage 3	D.2#5
 table_ja4.pdf	3	cl-06	line-end	1/2=0 stage 2	
 table_ja4.pdf	3	cl-07	line-end	1/2=0 stage 2	
 table_ja4.pdf	3	cl-08	line-end	blank	

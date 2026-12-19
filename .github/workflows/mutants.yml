@@ -1,10 +1,7 @@
 # SPDX-FileCopyrightText: 2026 jlreq contributors
+#
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# Manual runs cover all three handwritten Rust products in four shards.
-# Release acceptance also runs the full configured inventory for each product.
-# Generated tables and the equivalent mutants in docs/mutation-ledger.toml are the only configured exclusions.
-# A missed or timed-out mutant fails the workflow.
 name: Mutants
 
 on:
@@ -13,53 +10,69 @@ on:
 permissions:
   contents: read
 
-env:
-  CARGO_INCREMENTAL: "0"
-  CARGO_TERM_COLOR: always
-  RUSTUP_TOOLCHAIN: stable
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   full:
-    name: full (${{ matrix.crate }}, shard ${{ matrix.shard.display }}/4)
+    name: full (${{ matrix.package }}, shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        crate: [jlreq, jlreq-core, jlreq-conformance]
-        shard:
-          - index: 0
-            display: 1
-          - index: 1
-            display: 2
-          - index: 2
-            display: 3
-          - index: 3
-            display: 4
+        package: [jlreq, jlreq-core, jlreq-conformance]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install stable Rust
-        run: rustup toolchain install stable --profile minimal --no-self-update
-        env:
-          RUSTUP_PERMIT_COPY_RENAME: "1"
-      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+      - run: rustup toolchain install 1.100.1 --profile minimal --component llvm-tools-preview
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: just@1.50.0,cargo-mutants@27.1.0,nextest@0.9.140
+          tool: just@1.50.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: just mutants "$MUTANT_CRATE" "$MUTANT_SHARD"
+      - run: just mutation-setup
+      - name: Test one mutation shard
         env:
-          MUTANT_CRATE: ${{ matrix.crate }}
-          MUTANT_SHARD: ${{ matrix.shard.index }}/4
+          PACKAGE: ${{ matrix.package }}
+          SHARD: ${{ matrix.shard }}/4
+          RUN_ID: ${{ github.run_id }}-${{ matrix.package }}-${{ matrix.shard }}of4
+        run: just _mutants "$PACKAGE" "$SHARD" "$RUN_ID"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutants-${{ matrix.crate }}-${{ matrix.shard.display }}-of-4
-          path: mutants.out/
+          name: mutants-${{ matrix.package }}-${{ matrix.shard }}-of-4
+          path: reports/mutation/
           if-no-files-found: error
+          retention-days: 14
+
+  result:
+    name: result
+    needs: full
+    if: always()
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just@1.50.0
+      - run: just _mutation-install
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          pattern: mutants-*-of-4
+          path: reports/mutation/
+          merge-multiple: true
+      - run: just mutants-merge "$GITHUB_RUN_ID-*of4"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report
+          path: mutation-report.json
+          if-no-files-found: ignore
           retention-days: 14

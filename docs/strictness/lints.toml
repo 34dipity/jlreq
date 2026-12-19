@@ -1,0 +1,96 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The strictness lint debt: how many findings of each enforced kind each file still carries (docs/design/strictness.md).
+# `cargo run -p xtask -- lints` holds the tree to it, and refuses a file that gains a finding this ledger does not hold.
+#
+# A table is a kind the gate enforces, and a row is one file's count of it.
+# A table with no rows is a kind with no debt, and every finding of it is refused.
+# `cargo run -p xtask -- lints --bless` only lowers and removes rows, and refuses a row that would rise or appear.
+# When a file is renamed or code carrying debt moves to another file, its row moves by hand, in the change a reviewer reads.
+# `cargo run -p xtask -- lints --introduce <kind>` writes the table of a kind once, on the change that enforces it.
+# The total is also xtask/ceilings/lints.txt, so debt growing is a number changing in a file of its own.
+# Both commands keep these comment lines and rewrite everything below them.
+
+[allow-attribute]
+
+[broad-expectation]
+
+[vacuous-cfg]
+
+[include-redirect]
+
+[opaque-macro-syntax]
+
+[owned-trait-object]
+
+[trait-object-alias]
+
+[owned-pointer-alias]
+
+[derived-enum-default]
+
+[default-derive-alias]
+
+[unit-domain-conversion]
+
+[semantic-default]
+
+[foreign-remainder]
+
+[glob-import]
+
+[string-error]
+
+[unit-error]
+
+[string-alias]
+
+[result-alias]
+
+[discarded-result]
+
+[dropped-computation]
+
+[ignored-computation]
+
+[direct-json-input]
+
+[wildcard-over-our-own]
+
+[variant-list-complete]
+
+[semver-openness]
+
+[implicit-scalar-erasure]
+
+[tri-state-bool]
+
+[forgotten-value]
+
+[poison-recovery]
+
+[unbounded-channel]
+
+[unowned-spawn]
+
+[lossy-text]
+
+[unchecked-cast]
+
+[unstated-saturation]
+
+[wrapping-counter]
+
+[direction-site]
+
+[scalar-site]
+
+[raw-geometry-scalar]
+
+[float-outside-units]
+
+[spec-citation]
+
+[global-state]

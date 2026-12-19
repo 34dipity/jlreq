@@ -10,12 +10,13 @@ Pin every third-party GitHub Action to a full 40-character commit SHA.
 Keep the platform setting enabled to enforce immutable action references.
 
 Protect `main` with the `required` status from GitHub Actions.
-That status depends on `ci-required`, which requires the Linux checks, Windows and macOS tests, and independent OCaml and Racket checks to succeed.
+The `ci-required` job requires Linux to pass `just ci` with Rust and Haskell.
 Require the branch to be current before merge, signed commits, linear history, pull requests, and resolved conversations.
 Keep required checks protected from bypass.
 
-Before approving a release candidate, verify its successful Release check run and CodeQL results.
-Release acceptance includes dependency policy, license checks through `just reuse`, API compatibility, coverage, package verification, all five fuzz targets, and full mutation testing for all three products.
+Run CodeQL and the Release check workflow manually before approving a release candidate.
+The Release check workflow also runs the Windows and macOS tests and checks the independent OCaml and Racket engines.
+Release acceptance includes dependency policy, license checks through `just reuse`, API compatibility, coverage, package verification, all nine fuzz targets, and full mutation testing for all three products.
 The manual Mutants workflow retains the three-product, four-shard campaign.
 Don't require manual campaigns as ordinary pull-request status checks.
 Confirm Mend-hosted Renovate has no open update pull requests and code and dependency scanning have no high or critical alerts before approving a release candidate.

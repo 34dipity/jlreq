@@ -4,20 +4,16 @@
 
 //! The `placeholder` gate.
 //!
-//! Rejects `todo!`, `unimplemented!`, `#[allow(` and `#[expect(` in the sources of the
-//! layout core. The hole it closes is measured rather than theoretical: a function body of
-//! `todo!()` draws no diagnostic from rustc or Clippy under this workspace's configuration,
-//! so an unwritten answer compiles, formats, lints and ships. Every other gate here asks
-//! whether the code says the right thing; this one asks whether it says anything at all.
+//! Rejects `todo!`, `unimplemented!`, `#[allow(` and `#[expect(` in the sources of the layout core.
+//! The hole it closes is measured rather than theoretical: a function body of `todo!()` draws no diagnostic from rustc or Clippy under this workspace's configuration,
+//! so an unwritten answer compiles, formats, lints and ships.
+//! Every other gate here asks whether the code says the right thing; this one asks whether it says anything at all.
 //!
-//! The second half is the first non-negotiable rule in `CONTRIBUTING.md` — no `allow` and no
-//! `ignore` — which until now was held by review alone. A suppression is caught wherever the
-//! attribute path is written, `cfg_attr` included, because what matters is the silenced
-//! finding rather than its spelling.
+//! The second half is the first non-negotiable rule in `CONTRIBUTING.md` — no `allow` and no `ignore` — which until now was held by review alone.
+//! A suppression is caught wherever the attribute path is written, `cfg_attr` included, because what matters is the silenced finding rather than its spelling.
 //!
-//! Comments and literals are blanked before the scan, so prose naming a forbidden construct
-//! is not one and a string holding `"todo!()"` is data. Blanking keeps the line breaks, so a
-//! finding names the line it is written on.
+//! Comments and literals are blanked before the scan, so prose naming a forbidden construct is not one and a string holding `"todo!()"` is data.
+//! Blanking keeps the line breaks, so a finding names the line it is written on.
 //!
 //! See `docs/design/api-spine.md` and `CONTRIBUTING.md`.
 
@@ -37,11 +33,10 @@ pub(crate) const GATE: Gate = Gate {
     run,
 };
 
-/// Scan every core source and gather the findings. Takes no arguments.
+/// Scan every core source and gather the findings.
+/// Takes no arguments.
 ///
-/// The census is printed rather than returned because a gate reports what it examined, not
-/// only what it objected to: a scan that reached no files must not be readable as a scan
-/// that found nothing wrong.
+/// The census is printed rather than returned because a gate reports what it examined, not only what it objected to: a scan that reached no files must not be readable as a scan that found nothing wrong.
 fn run(_arguments: &[String]) -> io::Result<Vec<String>> {
     let survey = survey()?;
     println!(
@@ -65,8 +60,7 @@ const SUPPRESSED: &str = "every gate is strict on purpose; make the code pass in
 
 /// One construct the layout core may not contain.
 ///
-/// The same shape serves both halves of the gate: a macro name looked for ahead of a
-/// delimiter, and an attribute path looked for inside an attribute.
+/// The same shape serves both halves of the gate: a macro name looked for ahead of a delimiter, and an attribute path looked for inside an attribute.
 #[derive(Debug)]
 struct Forbidden {
     /// The identifier to look for, matched as a whole token.
@@ -129,8 +123,7 @@ struct Survey {
 
 /// Read every core source and record both the extent of the scan and its findings.
 ///
-/// Build output is skipped: a crate-local `target` directory holds generated sources that
-/// nobody can fix, and a finding a contributor cannot act on is worse than no finding.
+/// Build output is skipped: a crate-local `target` directory holds generated sources that nobody can fix, and a finding a contributor cannot act on is worse than no finding.
 fn survey() -> io::Result<Survey> {
     let core = shared::core_crates()?;
     let mut survey = Survey {
@@ -144,9 +137,12 @@ fn survey() -> io::Result<Survey> {
             if source.starts_with(&build_output) {
                 continue;
             }
-            survey.files = survey.files.saturating_add(1);
-            let name = shared::relative_name(&source, &each.directory);
-            for finding in findings(&fs::read_to_string(&source)?) {
+            survey.files = survey
+                .files
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("source file count overflow"))?;
+            let name = shared::repository_path(&source, &each.directory)?;
+            for finding in findings(&fs::read_to_string(&source)?)? {
                 survey.violations.push(message(&each.name, &name, &finding));
             }
         }
@@ -156,8 +152,7 @@ fn survey() -> io::Result<Survey> {
 
 /// Word one finding as the line the gate prints.
 ///
-/// Written once, and here rather than inline, so that the sentence a contributor reads is
-/// a thing this module tests rather than a thing it happens to produce.
+/// Written once, and here rather than inline, so that the sentence a contributor reads is a thing this module tests rather than a thing it happens to produce.
 fn message(crate_name: &str, source: &str, finding: &Finding) -> String {
     format!(
         "{crate_name}: {source}:{line} has {construct}; {because}",
@@ -168,25 +163,21 @@ fn message(crate_name: &str, source: &str, finding: &Finding) -> String {
 }
 
 /// Every forbidden construct in one source file, in line order.
-fn findings(source: &str) -> Vec<Finding> {
-    let code = without_prose(source);
+fn findings(source: &str) -> io::Result<Vec<Finding>> {
+    let code = crate::syntax::code_skeleton(source)?;
     let mut found = placeholder_findings(&code);
     found.extend(suppression_findings(&code));
     found.sort_by_key(|finding| finding.line);
-    found
+    Ok(found)
 }
 
 /// Find the placeholder macros: a whole-token name, `!`, and an opening delimiter.
 ///
-/// The delimiter is what separates `todo!()` from a variable compared with `todo != 0`, and
-/// requiring the `!` to touch the name is what separates it from a variable named `todo`.
+/// The delimiter is what separates `todo!()` from a variable compared with `todo != 0`, and requiring the `!` to touch the name is what separates it from a variable named `todo`.
 fn placeholder_findings(code: &str) -> Vec<Finding> {
     let mut found = Vec::new();
     for forbidden in PLACEHOLDERS {
-        for offset in token_occurrences(code, forbidden.token) {
-            let after = code
-                .get(offset.saturating_add(forbidden.token.len())..)
-                .unwrap_or_default();
+        for (offset, after) in token_occurrences(code, forbidden.token) {
             if is_macro_invocation(after) {
                 found.push(Finding {
                     line: line_of(code, offset),
@@ -201,9 +192,7 @@ fn placeholder_findings(code: &str) -> Vec<Finding> {
 
 /// Find the suppression attributes, at any depth inside an attribute.
 ///
-/// Searching the whole body of the attribute rather than only its head is what makes
-/// `#[cfg_attr(test, allow(dead_code))]` a finding, and confining the search to an
-/// attribute body is what keeps `value.expect("present")` from being one.
+/// Searching the whole body of the attribute rather than only its head is what makes `#[cfg_attr(test, allow(dead_code))]` a finding, and confining the search to an attribute body is what keeps `value.expect("present")` from being one.
 fn suppression_findings(code: &str) -> Vec<Finding> {
     let mut found = Vec::new();
     for (hash, _) in code.match_indices('#') {
@@ -213,16 +202,18 @@ fn suppression_findings(code: &str) -> Vec<Finding> {
         let Some(close) = matching_bracket(code, open) else {
             continue;
         };
-        let start = open.saturating_add(1);
+        let Some(start) = open.checked_add(1) else {
+            continue;
+        };
         let body = code.get(start..close).unwrap_or_default();
         for forbidden in SUPPRESSIONS {
-            for offset in token_occurrences(body, forbidden.token) {
-                let after = body
-                    .get(offset.saturating_add(forbidden.token.len())..)
-                    .unwrap_or_default();
+            for (offset, after) in token_occurrences(body, forbidden.token) {
                 if after.trim_start().starts_with('(') {
+                    let Some(position) = start.checked_add(offset) else {
+                        continue;
+                    };
                     found.push(Finding {
-                        line: line_of(code, start.saturating_add(offset)),
+                        line: line_of(code, position),
                         construct: forbidden.construct,
                         because: forbidden.because,
                     });
@@ -235,19 +226,16 @@ fn suppression_findings(code: &str) -> Vec<Finding> {
 
 /// The byte offset of every occurrence of `needle` in `code` that is a whole token.
 ///
-/// A token boundary on both sides, so `todo_later` and `retodo` are their own names, while
-/// `core::todo` still names the macro.
-fn token_occurrences(code: &str, needle: &str) -> Vec<usize> {
+/// A token boundary on both sides, so `todo_later` and `retodo` are their own names, while `core::todo` still names the macro.
+fn token_occurrences<'a>(code: &'a str, needle: &str) -> Vec<(usize, &'a str)> {
     code.match_indices(needle)
-        .filter(|(offset, _)| {
-            let before = code.get(..*offset).unwrap_or_default();
-            let after = code
-                .get(offset.saturating_add(needle.len())..)
-                .unwrap_or_default();
-            !before.chars().next_back().is_some_and(is_identifier_char)
-                && !after.chars().next().is_some_and(is_identifier_char)
+        .filter_map(|(offset, _)| {
+            let (before, tail) = code.split_at_checked(offset)?;
+            let after = tail.strip_prefix(needle)?;
+            (!before.chars().next_back().is_some_and(is_identifier_char)
+                && !after.chars().next().is_some_and(is_identifier_char))
+            .then_some((offset, after))
         })
-        .map(|(offset, _)| offset)
         .collect()
 }
 
@@ -261,15 +249,14 @@ fn is_macro_invocation(after: &str) -> bool {
 
 /// The offset of the `[` opening an attribute that starts at the `#` at `hash`.
 ///
-/// Accepts the inner form `#![..]` as well as the outer one, because an inner attribute at
-/// the crate root is the widest suppression there is.
+/// Accepts the inner form `#![..]` as well as the outer one, because an inner attribute at the crate root is the widest suppression there is.
 fn attribute_body_start(code: &str, hash: usize) -> Option<usize> {
-    let after = code.get(hash.saturating_add(1)..)?.trim_start();
+    let after = code.get(hash.checked_add(1)?..)?.trim_start();
     let after = after.strip_prefix('!').unwrap_or(after).trim_start();
     if !after.starts_with('[') {
         return None;
     }
-    Some(code.len().saturating_sub(after.len()))
+    code.len().checked_sub(after.len())
 }
 
 /// The offset of the `]` closing the `[` at `open`.
@@ -277,11 +264,11 @@ fn matching_bracket(code: &str, open: usize) -> Option<usize> {
     let mut depth: usize = 0;
     for (offset, character) in code.get(open..)?.char_indices() {
         match character {
-            '[' => depth = depth.saturating_add(1),
+            '[' => depth = depth.checked_add(1)?,
             ']' => {
-                depth = depth.saturating_sub(1);
+                depth = depth.checked_sub(1)?;
                 if depth == 0 {
-                    return Some(open.saturating_add(offset));
+                    return open.checked_add(offset);
                 }
             },
             _ => {},
@@ -292,11 +279,7 @@ fn matching_bracket(code: &str, open: usize) -> Option<usize> {
 
 /// The one-based line a byte offset falls on.
 fn line_of(code: &str, offset: usize) -> usize {
-    code.get(..offset)
-        .unwrap_or(code)
-        .matches('\n')
-        .count()
-        .saturating_add(1)
+    code.get(..offset).unwrap_or(code).split('\n').count()
 }
 
 /// Whether a character can appear inside an identifier.
@@ -304,184 +287,14 @@ fn is_identifier_char(character: char) -> bool {
     character.is_alphanumeric() || character == '_'
 }
 
-/// The source with every comment, string literal and character literal blanked out.
-///
-/// Blanked rather than removed, and with the line breaks kept, so that an offset in the
-/// result falls on the line it falls on in the file and two tokens either side of a
-/// stripped comment do not join into a third.
-///
-/// This is stricter than `shared::code_only`, which strips `//` comments only.
-/// `docs/design/api-spine.md` records the same gap as work for the `purity` gate, where an
-/// unstripped literal hides a violation; here it would invent one, so the stricter scan is
-/// written locally rather than waited for.
-fn without_prose(source: &str) -> String {
-    let characters: Vec<char> = source.chars().collect();
-    let mut kept = String::with_capacity(source.len());
-    let mut index = 0;
-    while let Some(&character) = characters.get(index) {
-        let prose = match character {
-            '/' if at(&characters, index, 1) == Some('/') => Some(line_comment(&characters, index)),
-            '/' if at(&characters, index, 1) == Some('*') => {
-                Some(block_comment(&characters, index))
-            },
-            '"' => Some(string_literal(&characters, index)),
-            '\'' => character_literal(&characters, index),
-            'r' => raw_string(&characters, index),
-            _ => None,
-        };
-        if let Some(end) = prose {
-            // Clamped so that a malformed literal running past the end of the file ends
-            // the scan rather than repeating it forever.
-            let end = end.clamp(index.saturating_add(1), characters.len());
-            blank(&characters, index, end, &mut kept);
-            index = end;
-        } else {
-            kept.push(character);
-            index = index.saturating_add(1);
-        }
-    }
-    kept
-}
-
-/// Copy the characters in `[start, end)` into `kept` as spaces, keeping the line breaks.
-fn blank(characters: &[char], start: usize, end: usize, kept: &mut String) {
-    for character in characters.get(start..end).unwrap_or_default() {
-        kept.push(if *character == '\n' { '\n' } else { ' ' });
-    }
-}
-
-/// The character `offset` positions past `index`, if the source has one.
-fn at(characters: &[char], index: usize, offset: usize) -> Option<char> {
-    characters.get(index.saturating_add(offset)).copied()
-}
-
-/// The end of a `//` comment: the line break, which is code and stays.
-fn line_comment(characters: &[char], index: usize) -> usize {
-    let mut end = index;
-    while let Some(&character) = characters.get(end) {
-        if character == '\n' {
-            break;
-        }
-        end = end.saturating_add(1);
-    }
-    end
-}
-
-/// The end of a `/* */` comment, which Rust allows to nest.
-fn block_comment(characters: &[char], index: usize) -> usize {
-    let mut end = index.saturating_add(2);
-    let mut depth: usize = 1;
-    while depth > 0 {
-        let Some(&character) = characters.get(end) else {
-            return end;
-        };
-        match (character, at(characters, end, 1)) {
-            ('/', Some('*')) => {
-                depth = depth.saturating_add(1);
-                end = end.saturating_add(2);
-            },
-            ('*', Some('/')) => {
-                depth = depth.saturating_sub(1);
-                end = end.saturating_add(2);
-            },
-            _ => end = end.saturating_add(1),
-        }
-    }
-    end
-}
-
-/// The end of a `"` string literal, respecting backslash escapes.
-fn string_literal(characters: &[char], index: usize) -> usize {
-    let mut end = index.saturating_add(1);
-    while let Some(&character) = characters.get(end) {
-        match character {
-            '\\' => end = end.saturating_add(2),
-            '"' => return end.saturating_add(1),
-            _ => end = end.saturating_add(1),
-        }
-    }
-    end
-}
-
-/// How far past the quote an escaped character literal can close.
-///
-/// `'\u{10FFFF}'` is the longest one Rust admits, and its closing quote is eleven characters
-/// past the opening one. Bounding the search is what keeps a lifetime followed much later by
-/// a quote from swallowing the code between them.
-const ESCAPE_LIMIT: usize = 11;
-
-/// The end of a `'` character literal, or `None` when the quote opens a lifetime.
-///
-/// The distinction earns its place: `'"'` is a character literal holding a quotation mark,
-/// and reading it as the start of a string would blank the rest of the file.
-///
-/// The search for the closing quote of an escaped literal starts three past the opening
-/// one, because the shortest escape occupies two characters and the quote in `'\''` is the
-/// escaped one rather than the terminator.
-fn character_literal(characters: &[char], index: usize) -> Option<usize> {
-    if at(characters, index, 1) == Some('\\') {
-        for step in 3..=ESCAPE_LIMIT {
-            if at(characters, index, step) == Some('\'') {
-                return Some(index.saturating_add(step).saturating_add(1));
-            }
-        }
-        return None;
-    }
-    if at(characters, index, 2) == Some('\'') {
-        return Some(index.saturating_add(3));
-    }
-    None
-}
-
-/// The end of a raw string literal starting at `r`, or `None` when `r` is just a letter.
-fn raw_string(characters: &[char], index: usize) -> Option<usize> {
-    if !opens_raw_string(characters, index) {
-        return None;
-    }
-    let mut hashes: usize = 0;
-    while at(characters, index, hashes.saturating_add(1)) == Some('#') {
-        hashes = hashes.saturating_add(1);
-    }
-    if at(characters, index, hashes.saturating_add(1)) != Some('"') {
-        return None;
-    }
-    let mut end = index.saturating_add(hashes).saturating_add(2);
-    while let Some(&character) = characters.get(end) {
-        if character == '"' && closes_raw_string(characters, end.saturating_add(1), hashes) {
-            return Some(end.saturating_add(1).saturating_add(hashes));
-        }
-        end = end.saturating_add(1);
-    }
-    Some(end)
-}
-
-/// Whether the `r` at `index` begins a raw string rather than continuing an identifier.
-///
-/// A single `b` or `c` before it is the byte-string and C-string prefix, not a letter.
-fn opens_raw_string(characters: &[char], index: usize) -> bool {
-    let Some(previous_index) = index.checked_sub(1) else {
-        return true;
-    };
-    let Some(&previous) = characters.get(previous_index) else {
-        return true;
-    };
-    if previous == 'b' || previous == 'c' {
-        return previous_index
-            .checked_sub(1)
-            .and_then(|before| characters.get(before))
-            .is_none_or(|character| !is_identifier_char(*character));
-    }
-    !is_identifier_char(previous)
-}
-
-/// Whether `hashes` hash marks follow the quote at `from`, closing a raw string.
-fn closes_raw_string(characters: &[char], from: usize, hashes: usize) -> bool {
-    (0..hashes).all(|offset| at(characters, from, offset) == Some('#'))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{findings, message, survey, without_prose};
+    use super::{message, survey};
+    use crate::syntax::fixture_code as without_prose;
+
+    fn findings(source: &str) -> Vec<super::Finding> {
+        super::findings(source).expect("the fixture lexes")
+    }
 
     /// The constructs a fixture is found to contain, in line order.
     fn constructs(source: &str) -> Vec<&'static str> {
@@ -550,18 +363,21 @@ mod tests {
 
     #[test]
     fn a_literal_naming_a_forbidden_construct_is_not_a_violation() {
-        assert_eq!(constructs("const M: &str = \"todo!()\";"), [] as [&str; 0]);
+        assert_eq!(
+            constructs("const M: &str = \"todo!()\";"),
+            Vec::<&str>::new()
+        );
         assert_eq!(
             constructs("const M: &str = r#\"#[allow(x)] todo!()\"#;"),
-            [] as [&str; 0]
+            Vec::<&str>::new()
         );
         assert_eq!(
             constructs("const M: &str = \"a \\\" todo!() b\";"),
-            [] as [&str; 0]
+            Vec::<&str>::new()
         );
         assert_eq!(
             constructs("const M: &[u8] = br\"todo!()\";"),
-            [] as [&str; 0]
+            Vec::<&str>::new()
         );
     }
 
@@ -578,7 +394,18 @@ mod tests {
         let code = without_prose(source);
         assert_eq!(code.len(), source.len(), "blanked, not removed: {code:?}");
         assert!(!code.contains("todo"), "{code:?}");
-        assert_eq!(constructs(source), [] as [&str; 0]);
+        assert_eq!(constructs(source), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn literal_prefixes_are_not_identifiers_and_code_keeps_its_byte_offsets() {
+        let source =
+            "b'x' br#\"/*\"# c\"a\" cr#\"//\"# \"日本語\"\n/** 文 */ pub fn visible<'a>() {}";
+        let code = without_prose(source);
+        assert_eq!(code.split_whitespace().next(), Some("pub"));
+        assert_eq!(code.find("visible"), source.find("visible"));
+        assert_eq!(code.lines().count(), source.lines().count());
+        assert!(code.contains("visible<'a>"));
     }
 
     #[test]
@@ -673,9 +500,9 @@ mod tests {
 
     #[test]
     fn a_comparison_is_not_a_macro_call() {
-        assert_eq!(constructs("if todo != 0 {}"), [] as [&str; 0]);
-        assert_eq!(constructs("if todo!= 0 {}"), [] as [&str; 0]);
-        assert_eq!(constructs("let flag = !todo;"), [] as [&str; 0]);
+        assert_eq!(constructs("if todo != 0 {}"), Vec::<&str>::new());
+        assert_eq!(constructs("if todo!= 0 {}"), Vec::<&str>::new());
+        assert_eq!(constructs("let flag = !todo;"), Vec::<&str>::new());
     }
 
     #[test]

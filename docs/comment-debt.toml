@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The comment debt, written by `cargo run -p xtask -- comments --bless` and checked by `cargo run -p xtask -- comments`.
+#
+# Every row counts the lines of one source file that hold a comment other than its documentation, its SPDX header and a directive a tool reads (docs/design/comments.md).
+# A count may fall and never rise, a file with no row may hold no such line, a file that holds none has no row, and the total is xtask/ceilings/comment-debt.txt.
+# --bless lowers a row, drops a row whose file holds no such line, and writes no row that rose and no new one.
+# engines/haskell/ and proofs/ never have a row.
+
+[files]

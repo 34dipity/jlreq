@@ -1,0 +1,5 @@
+//! Crate documentation survives as an attribute.
+/* A nested /* comment */ is trivia. */
+/// A raw string keeps comment markers and quotes.
+pub const RAW: &str = r###"// literal /* not a comment */ \""###;
+pub fn literal() -> &'static str { RAW }

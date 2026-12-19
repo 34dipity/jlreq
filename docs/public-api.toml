@@ -2,26 +2,39 @@
 #
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# Public names released by the jlreq 0.1.0 facade and core. The `api` gate checks this list in both directions;
-# every compatible 0.1.x release must preserve it. The `semver` gate reads the release
-# contract below and compares later 0.1.x candidates with the latest published jlreq-core
-# and jlreq releases.
+# Public names released by the jlreq 0.1.0 facade and core.
+# The `api` gate checks this list in both directions;
+# every compatible 0.1.x release must preserve it.
+# The `semver` gate reads the release contract below and compares later 0.1.x candidates with the latest published jlreq-core and jlreq releases.
 # Implementation modules remain private.
 
 baseline_version = "0.1.0"
 compatible_series = "0.1"
+
+# The public structs and enums of jlreq and jlreq-core whose variants or fields are the whole promise, so that adding one is a breaking change.
+# Every other `pub` struct and enum of the two libraries is `#[non_exhaustive]`, unless its fields are all private, which keeps it open already.
+# Each entry is `"jlreq::Name"` or `"jlreq_core::Name"`, the name the type is declared with; `xtask lints` (`semver-openness` in docs/design/strictness.md) holds the list to the code in both directions.
+closed = []
+sealed = ["jlreq_core::axis::Axis"]
 
 [[module]]
 path = "jlreq"
 items = [
   "Affinity",
   "Alignment",
+  "Anchor",
   "AnnotationSource",
   "BaseDirection",
+  "BlockExtent",
+  "BlockHeading",
   "Diagnostic",
   "DiagnosticSeverity",
   "Document",
+  "DocumentBlock",
   "DocumentBuilder",
+  "DocumentLayout",
+  "Endnote",
+  "FontFaceOptions",
   "FontId",
   "FontLibrary",
   "FontMetrics",
@@ -30,40 +43,71 @@ items = [
   "FontStyle",
   "FontSynthesis",
   "FontVariation",
+  "FootnoteFragment",
+  "Flow",
   "GlyphPlacement",
+  "GlyphScale",
   "GlyphTransform",
+  "HeadingStart",
   "HitTest",
+  "Illustration",
+  "IllustrationPosition",
+  "IllustrationSide",
   "InlineConstruct",
+  "InlineExtent",
+  "InlineHeading",
+  "LabelPosition",
+  "LayoutContext",
   "LayoutEngine",
   "LayoutError",
   "LayoutOptions",
   "MetricsFrame",
+  "NoteFragment",
   "OpenTypeFeature",
   "OpenTypeTag",
   "OptionKind",
+  "Page",
+  "PageColumn",
+  "PageFormat",
+  "PageLabel",
+  "PageLabels",
   "ParagraphStyle",
+  "ParallelNoteArea",
+  "ParallelNoteEdge",
+  "PlacedIllustration",
   "Point",
   "Rect",
+  "Region",
+  "RegionPlan",
+  "RegionPlanBuilder",
   "Resource",
   "ResourceLimits",
   "RubyScale",
   "RubyKind",
+  "RubyOptions",
   "RubyRun",
   "ScriptPosition",
   "SpanStyle",
+  "SpanningHeading",
+  "Spread",
   "Style",
   "StyleBuilder",
   "StyleError",
   "TabAlignment",
   "TabStop",
+  "Table",
+  "TableFragment",
   "TextLayout",
   "TextLine",
   "TextRole",
+  "Trim",
+  "TrimSide",
   "Widow",
   "WritingMode",
   "core",
   "layout",
   "layout_document",
+  "replay",
   "style",
   "trace",
   "verify",
@@ -74,6 +118,11 @@ path = "jlreq_core"
 items = [
   "Alignment",
   "Attachment",
+  "Axis",
+  "Block",
+  "BlockExtent",
+  "BlockHeading",
+  "BlockOffset",
   "Break",
   "Cluster",
   "ClusterPlacement",
@@ -85,13 +134,53 @@ items = [
   "Construct",
   "CoordinateTransform",
   "Diagnostic",
+  "DividableTable",
+  "Endnote",
+  "Flow",
+  "FlowLine",
+  "FootnoteLine",
+  "FootnotePlacement",
   "Frame",
+  "HeadingStart",
+  "IllustratedRow",
+  "Illustration",
+  "IllustrationPosition",
+  "IllustrationSide",
   "InputError",
+  "InputErrorCode",
+  "Inline",
+  "InlineExtent",
+  "InlineHeading",
+  "InlineOffset",
+  "InvariantId",
+  "LabelPosition",
   "Layout",
   "Line",
+  "PageCursor",
+  "PageElement",
+  "PageElementKind",
+  "PageError",
+  "PageGrid",
+  "PageLabelPositions",
+  "PageLabels",
+  "PageLayout",
+  "PagePlan",
+  "PagePoint",
+  "PagePosition",
+  "ParallelNoteArea",
+  "ParallelNoteEdge",
+  "ParallelNoteLine",
   "Paragraph",
   "ParagraphBuilder",
+  "Extent",
+  "ExactBlockExtent",
+  "ExactExtent",
+  "Offset",
+  "Region",
+  "RegionPlan",
+  "RegionPlanBuilder",
   "PlacementOrigin",
+  "PlacedElement",
   "Ruby",
   "RubyKind",
   "RubyRun",
@@ -100,18 +189,43 @@ items = [
   "Severity",
   "ShapedText",
   "Size",
+  "SpanningHeading",
   "Style",
   "StyleBuilder",
   "StyleError",
   "TabAlignment",
   "TabStop",
+  "TableFragment",
+  "Trim",
+  "TrimSide",
+  "UnplacedElement",
   "Widow",
+  "WrappedIllustration",
   "WritingMode",
   "compose",
+  "flow",
   "compose_traced",
+  "axis",
   "style",
   "trace",
   "verify",
+]
+
+[[module]]
+path = "jlreq_core::axis"
+items = [
+  "Axis",
+  "Block",
+  "BlockExtent",
+  "BlockOffset",
+  "Extent",
+  "ExactBlockExtent",
+  "ExactExtent",
+  "Inline",
+  "InlineExtent",
+  "InlineOffset",
+  "Offset",
+  "PagePoint",
 ]
 
 [[module]]
@@ -124,6 +238,7 @@ items = [
   "GroupedNumeralBeforeWestern",
   "GroupedNumeralQualification",
   "HangingPunctuation",
+  "InseparableKind",
   "IterationMarkAtLineHead",
   "JapaneseLatinExpansionCeiling",
   "JukugoRubyLayout",
@@ -144,24 +259,35 @@ items = [
   "UnlistedCodePoint",
 ]
 
-# The decision trace. Deliberately outside the compatibility promise the other modules
-# carry: these names exist so a person can read why a layout came out as it did, and
-# `docs/adr/0028` records why that channel is allowed to move between releases while the
-# result and its diagnostics are not.
+# The decision trace.
+# Deliberately outside the compatibility promise the other modules carry: these names exist so a person can read why a layout came out as it did, and `docs/adr/0028` records why that channel is allowed to move between releases while the result and its diagnostics are not.
 [[module]]
 path = "jlreq_core::trace"
-items = ["Categories", "Event", "Fact", "RuleAddress", "Site", "Trace"]
+items = [
+  "Categories",
+  "Event",
+  "Fact",
+  "RuleAddress",
+  "SearchCost",
+  "Site",
+  "Trace",
+]
 
-# The invariant harness. Also outside the compatibility promise: it exists so a caller, a
-# test, or a fuzz target can ask whether a layout is self-consistent, and the set of
-# invariants it names is expected to grow.
+# The invariant harness.
+# Also outside the compatibility promise: it exists so a caller, a test, or a fuzz target can ask whether a layout is self-consistent, and the set of invariants it names is expected to grow.
 [[module]]
 path = "jlreq_core::verify"
-items = ["Fault", "Report", "inspect"]
+items = [
+  "Fault",
+  "FlowFault",
+  "FlowReport",
+  "Report",
+  "inspect",
+  "inspect_flow",
+]
 
-# The facade half of the same channel, and outside the compatibility promise for the same
-# reason. It answers what the core cannot see: how the document was cut up, how graphemes
-# became shaping runs, and which face was asked to cover each one.
+# The facade half of the same channel, and outside the compatibility promise for the same reason.
+# It answers what the core cannot see: how the document was cut up, how graphemes became shaping runs, and which face was asked to cover each one.
 [[module]]
 path = "jlreq::trace"
 items = [
@@ -174,16 +300,30 @@ items = [
   "Site",
 ]
 
-# The facade half of the invariant harness, outside the compatibility promise for the same
-# reason as the core's. It states what must be true of the physical geometry a renderer is
-# handed — that the cells a glyph is drawn into, the ones hit testing measures against, and
-# the ones carets are cut from are the same cells — and that set is expected to grow.
+# The facade half of the invariant harness, outside the compatibility promise for the same reason as the core's.
+# It states what must be true of the physical geometry a renderer is handed — that the cells a glyph is drawn into, the ones hit testing measures against, and the ones carets are cut from are the same cells — and that set is expected to grow.
 [[module]]
 path = "jlreq::verify"
 items = ["Fault", "Report", "inspect"]
 
-# One dedicated enum for every alternative the generated JLReq 2020 policy inventory
-# records. The count is held against `spec/derived/questions.tsv` in both directions.
+[[module]]
+path = "jlreq::replay"
+items = [
+  "Bundle",
+  "DEFAULT_ATTEMPTS",
+  "DOCUMENT_FORMAT",
+  "FORMAT",
+  "Face",
+  "Shrunk",
+  "read",
+  "shrink",
+  "shrink_within",
+  "write",
+  "write_document",
+]
+
+# One dedicated enum for every alternative the generated JLReq 2020 policy inventory records.
+# The count is held against `spec/derived/questions.tsv` in both directions.
 
 [[style_choice]]
 question = "kinsoku.level"
@@ -248,6 +388,11 @@ count = 2
 [[style_choice]]
 question = "kinsoku.grouped_numeral_before_western"
 type = "GroupedNumeralBeforeWestern"
+count = 2
+
+[[style_choice]]
+question = "spacing.inseparable_kind"
+type = "InseparableKind"
 count = 2
 
 [[style_choice]]

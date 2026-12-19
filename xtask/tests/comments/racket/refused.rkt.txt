@@ -1,0 +1,27 @@
+#lang racket/base
+;; SPDX-FileCopyrightText: 2026 jlreq contributors
+;;
+;; SPDX-License-Identifier: MIT OR Apache-2.0
+
+;;; A module whose every refused comment is on a line that says so in capitals.
+
+; REFUSED: one semicolon
+;; REFUSED: two semicolons
+(define a 1) ; REFUSED: after code
+#| REFUSED: a block comment #| REFUSED: nested |# REFUSED: still the outer one |#
+#;(define REFUSED-datum 2)
+#; ; REFUSED: a datum comment whose datum is on the next line
+(REFUSED datum)
+;;; REFUSED: a documentation block with a blank line after it
+
+(define b 2)
+(define (c)
+;;; REFUSED: not at the top level
+  3)
+  ;;; REFUSED: indented
+(define d 4)
+;;;; REFUSED: four semicolons
+(define e (list #\; "; not a comment")) ; REFUSED: but this is
+#| REFUSED: a block over lines
+
+REFUSED: the blank line above is not counted |#

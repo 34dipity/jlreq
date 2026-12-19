@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+pub enum Choice { Loose, Strict }
+pub struct Style { choice: Choice }
+pub struct StyleBuilder { style: Style }
+pub struct StyleError;
+impl Choice {
+    const fn answer(self) -> &'static str {
+        match self { Self::Loose => "loose", Self::Strict => "strict" }
+    }
+    fn parse_answer(answer: &str) -> Result<Self, StyleError> {
+        match answer {
+            "loose" => Ok(Self::Loose), "strict" => Ok(Self::Strict),
+            _ => Err(StyleError::UNKNOWN_ANSWER),
+        }
+    }
+}
+impl Style {
+    pub const fn answers(&self) -> [(&'static str, &'static str); 1] {
+        [("kinsoku.level", self.choice.answer())]
+    }
+}
+impl StyleBuilder {
+    pub fn answer(mut self, question: &str, answer: &str) -> Result<Self, StyleError> {
+        match question {
+            "kinsoku.level" => { self.style.choice = Choice::parse_answer(answer)?; },
+            _ => return Err(StyleError::UNKNOWN_QUESTION),
+        }
+        Ok(self)
+    }
+}

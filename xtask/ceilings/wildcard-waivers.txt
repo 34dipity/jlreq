@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The total of `arms` in docs/wildcard-waivers.toml, which `cargo run -p xtask -- lints` holds this number to.
+# Naming out a waived catch-all lowers both, by hand, in the same change; nothing raises them.
+0

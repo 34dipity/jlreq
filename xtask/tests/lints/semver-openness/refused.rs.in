@@ -1,0 +1,43 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//@ path: crates/jlreq-core/src/fixture.rs
+
+pub enum Tone { //~ semver-openness
+    Light,
+    Dark,
+}
+
+pub struct Pair { //~ semver-openness
+    pub left: Tone,
+    pub right: Tone,
+}
+
+pub struct Marker; //~ semver-openness
+
+#[non_exhaustive] //~ semver-openness
+pub struct Handle {
+    slot: Tone,
+}
+
+#[non_exhaustive] //~ semver-openness
+pub(crate) enum Stage {
+    First,
+    Second,
+}
+
+#[non_exhaustive]
+pub enum Shade {
+    Pale,
+    Deep,
+}
+
+impl Shade {
+    pub const ALL: [Self; 2] = { //~ semver-openness
+        match Self::Pale {
+            Self::Pale | Self::Deep => {},
+        }
+        [Self::Pale, Self::Deep]
+    };
+}

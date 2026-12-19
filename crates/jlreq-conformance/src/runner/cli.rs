@@ -2,36 +2,30 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-fn main() -> ExitCode {
-    match parse_invocation(env::args().skip(1)) {
-        Ok(Invocation::Help) => {
-            print_help();
-            ExitCode::SUCCESS
-        },
-        Ok(Invocation::Version) => {
-            println!("jlreq-conformance {}", env!("CARGO_PKG_VERSION"));
-            ExitCode::SUCCESS
-        },
-        Ok(Invocation::Command(options, command)) => run_command(&options, command),
-        Err(error) => {
-            eprintln!("jlreq-conformance: {error}");
-            eprintln!("try 'jlreq-conformance --help' for usage");
-            ExitCode::from(2)
-        },
-    }
-}
+//! The command line: its options and their limits, the command it names, and the exit status each outcome maps to.
+
+use std::{process::ExitCode, time::Duration};
+
+use crate::runner::{
+    RunnerError,
+    process::run_engine,
+    suite::{Envelope, read_cases, read_messages},
+};
+use crate::{
+    DEFAULT_MAX_CASES, DEFAULT_MAX_MESSAGE_BYTES, DEFAULT_MAX_SUITE_BYTES, DEFAULT_TIMEOUT_SECONDS,
+};
 
 #[derive(Debug, Clone)]
-struct Options {
-    verbose: bool,
-    timeout: Duration,
-    max_message_bytes: usize,
-    max_suite_bytes: usize,
-    max_cases: usize,
+pub(crate) struct Options {
+    pub(crate) verbose: bool,
+    pub(crate) timeout: Duration,
+    pub(crate) max_message_bytes: usize,
+    pub(crate) max_suite_bytes: usize,
+    pub(crate) max_cases: usize,
 }
 
-impl Default for Options {
-    fn default() -> Self {
+impl Options {
+    pub(crate) const fn standard() -> Self {
         Self {
             verbose: false,
             timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECONDS),
@@ -43,7 +37,7 @@ impl Default for Options {
 }
 
 #[derive(Debug, Clone)]
-enum CliCommand {
+pub(crate) enum CliCommand {
     Validate {
         suite: Option<String>,
     },
@@ -57,16 +51,18 @@ enum CliCommand {
 }
 
 #[derive(Debug, Clone)]
-enum Invocation {
+pub(crate) enum Invocation {
     Help,
     Version,
     Command(Options, CliCommand),
 }
 
-fn parse_invocation(arguments: impl IntoIterator<Item = String>) -> Result<Invocation, String> {
-    let mut options = Options::default();
+pub(crate) fn parse_invocation(
+    arguments: impl IntoIterator<Item = String>,
+) -> Result<Invocation, RunnerError> {
+    let mut options = Options::standard();
     let mut positional = Vec::new();
-    let mut arguments = arguments.into_iter().peekable();
+    let mut arguments = arguments.into_iter();
     let mut parse_options = true;
     while let Some(argument) = arguments.next() {
         if parse_options && argument == "--" {
@@ -88,7 +84,7 @@ fn parse_invocation(arguments: impl IntoIterator<Item = String>) -> Result<Invoc
                 | "--max-message-bytes"
                 | "--max-suite-bytes"
                 | "--max-cases" => inline.map(str::to_owned).or_else(|| arguments.next()),
-                _ => return Err(format!("unknown option {argument:?}")),
+                _ => return Err(format!("unknown option {argument:?}").into()),
             }
             .ok_or_else(|| format!("{name} needs a positive integer"))?;
             match name {
@@ -103,7 +99,7 @@ fn parse_invocation(arguments: impl IntoIterator<Item = String>) -> Result<Invoc
                     options.max_suite_bytes = positive_usize(&value, name)?;
                 },
                 "--max-cases" => options.max_cases = positive_usize(&value, name)?,
-                _ => return Err(format!("unknown option {argument:?}")),
+                _ => return Err(format!("unknown option {argument:?}").into()),
             }
         } else {
             positional.push(argument);
@@ -111,7 +107,7 @@ fn parse_invocation(arguments: impl IntoIterator<Item = String>) -> Result<Invoc
     }
 
     let Some(command) = positional.first().map(String::as_str) else {
-        return Err("a command is required".to_owned());
+        return Err("a command is required".into());
     };
     let command = match command {
         "validate" if positional.len() <= 2 => CliCommand::Validate {
@@ -121,36 +117,34 @@ fn parse_invocation(arguments: impl IntoIterator<Item = String>) -> Result<Invoc
             suite: positional.get(1).cloned(),
         },
         "run" if (2..=3).contains(&positional.len()) => CliCommand::Run {
-            engine: positional[1].clone(),
+            engine: positional.get(1).ok_or("missing engine path")?.clone(),
             suite: positional.get(2).cloned(),
         },
-        "validate" => return Err("usage: jlreq-conformance validate [SUITE.ndjson|-]".to_owned()),
-        "list" => return Err("usage: jlreq-conformance list [SUITE.ndjson]".to_owned()),
+        "validate" => return Err("usage: jlreq-conformance validate [SUITE.ndjson|-]".into()),
+        "list" => return Err("usage: jlreq-conformance list [SUITE.ndjson]".into()),
         "run" => {
-            return Err("usage: jlreq-conformance run ENGINE [SUITE.ndjson]".to_owned());
+            return Err("usage: jlreq-conformance run ENGINE [SUITE.ndjson]".into());
         },
-        other => return Err(format!("unknown command {other:?}")),
+        other => return Err(format!("unknown command {other:?}").into()),
     };
     Ok(Invocation::Command(options, command))
 }
 
-fn positive_u64(value: &str, option: &str) -> Result<u64, String> {
-    value
-        .parse::<u64>()
-        .ok()
-        .filter(|value| *value > 0)
-        .ok_or_else(|| format!("{option} needs a positive integer"))
+pub(crate) fn positive_u64(value: &str, option: &str) -> Result<u64, RunnerError> {
+    match value.parse::<u64>() {
+        Ok(parsed) if parsed > 0 => Ok(parsed),
+        _ => Err(format!("{option} needs a positive integer").into()),
+    }
 }
 
-fn positive_usize(value: &str, option: &str) -> Result<usize, String> {
-    value
-        .parse::<usize>()
-        .ok()
-        .filter(|value| *value > 0)
-        .ok_or_else(|| format!("{option} needs a positive integer"))
+pub(crate) fn positive_usize(value: &str, option: &str) -> Result<usize, RunnerError> {
+    match value.parse::<usize>() {
+        Ok(parsed) if parsed > 0 => Ok(parsed),
+        _ => Err(format!("{option} needs a positive integer").into()),
+    }
 }
 
-fn print_help() {
+pub(crate) fn print_help() {
     println!(
         "jlreq-conformance {}\n\
          \n\
@@ -171,10 +165,10 @@ fn print_help() {
     );
 }
 
-fn run_command(options: &Options, command: CliCommand) -> ExitCode {
+pub(crate) fn run_command(options: &Options, command: CliCommand) -> ExitCode {
     match command {
         CliCommand::Validate { suite } => {
-            match read_messages(suite.as_deref(), false, false, options) {
+            match read_messages(suite.as_deref(), false, Envelope::ProtocolMessage, options) {
                 Ok(messages) => {
                     eprintln!("validated {} message(s)", messages.len());
                     ExitCode::SUCCESS
@@ -196,7 +190,7 @@ fn run_command(options: &Options, command: CliCommand) -> ExitCode {
                 Ok(cases) => cases,
                 Err(error) => return protocol_exit(&error),
             };
-            match run_engine(&engine, cases, options) {
+            match run_engine(&engine, &cases, options) {
                 Ok(0) => ExitCode::SUCCESS,
                 Ok(differences) => {
                     eprintln!("{differences} conformance case(s) differed");
@@ -208,8 +202,7 @@ fn run_command(options: &Options, command: CliCommand) -> ExitCode {
     }
 }
 
-fn protocol_exit(error: &str) -> ExitCode {
+fn protocol_exit(error: &RunnerError) -> ExitCode {
     eprintln!("jlreq-conformance: {error}");
     ExitCode::from(2)
 }
-

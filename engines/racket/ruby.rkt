@@ -1,498 +1,431 @@
-#lang racket/base
+#lang typed/racket/base
 ;; SPDX-FileCopyrightText: 2026 jlreq contributors
+;;
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
 
-;; §3.3 and Appendix F: ruby.
-;;
-;; A ruby construct is a second stream of text set beside the first. The base
-;; characters stay where they are -- each is still its own item on the line, and
-;; §3.9.2 gives it cl-22 or cl-23 rather than the class its own code point would
-;; have -- and the reading is an ATTACHMENT: it has a position on the line and no
-;; advance of its own. What ruby can do to the line is push the base characters
-;; apart, and that is a SEPARATION: an amount of space forced in at a boundary
-;; because the reading had nowhere else to go.
-;;
-;; Three layouts, and which one a run gets
-;;
-;;   per-run     §3.3.5. One reading over one base character: centered on it
-;;               (nakatsuki) or started with it (katatsuki), hanging over what
-;;               stands beside it as far as §3.3.8 allows and forcing a separation
-;;               for the rest. Mono ruby is always this; so is a group run over one
-;;               base character, because §3.3.6's two methods are both stated over
-;;               "the inter-character spacing between each adjacent base character"
-;;               and a run over one base character has no adjacent base character.
-;;   distribute  §3.3.6. A group run over two or more base characters: whichever of
-;;               the reading and the base is shorter is spread across the other,
-;;               by `ruby.group_distribution`'s two methods.
-;;   compound    §F. A jukugo compound one of whose runs carries three or more ruby
-;;               characters (§F.1: two or fewer stay with their base). The whole
-;;               reading is set solid across the whole compound and the base
-;;               characters are pushed apart under it.
-;;
-;; §F.3's own formula
-;;
-;; "Total inter-character spacing = (the sum of the length of those ruby characters
-;; forced out from the corresponding base character) - (the sum ... which overhang
-;; other base characters) - (the sum ... which overhang other non-base characters)".
-;; The second and third terms are facts about a compound whose base characters have
-;; already been pushed apart by the total being computed, so the formula refers to
-;; its own result. What this engine computes instead is the least total at which the
-;; whole reading has somewhere to stand: the reading is as long as it is, the base
-;; is as long as it is, and what the two ends may hang over is what §3.3.8 allows —
-;; so the total is the reading's own excess less what the two ends absorb, and it is
-;; arrived at directly rather than by iterating the sentence.
-;;
-;; Then §F.4: the total is shared out "proportional to reading length", over the
-;; boundaries of the runs that HAVE an excess. A run whose reading is no longer than
-;; its own base character asks for nothing and its two boundaries carry none of the
-;; total, which is what makes a four-ruby run expand only the base it is over.
 
 (require racket/list
+         racket/match
          "arith.rkt"
          "model.rkt"
          "style.rkt"
          "classes.rkt"
+         "ruby-rules.rkt"
+         "distribute.rkt"
          "spacing.rkt"
          (prefix-in tables: "tables.rkt"))
 
 (provide (struct-out annotation)
          (struct-out run)
          (struct-out ruby)
+         (struct-out base)
          ruby-constructs
+         ordinary-class
          ruby-class-of
          plan-ruby
+         plan-parallel
          character-hang
+         (struct-out base-plan)
+         (struct-out reading-plan)
          (struct-out plan))
 
-;; ----------------------------------------------------------------------------
-;; The construct, read out of the request
-;; ----------------------------------------------------------------------------
 
-;; One cluster of the reading.
-(struct annotation (start end advance size) #:transparent)
+(define-type Side (U 'before 'after))
+(define-type Span (Pairof Integer Integer))
+(define-type NonemptyIntegers (Pairof Integer (Listof Integer)))
 
-;; One run: the base clusters it is set over and the reading set over them.
-(struct run (base-start base-end annotations) #:transparent)
+(struct annotation ([start : Natural] [end : Natural] [advance : Natural] [size : extent]
+                    [class : Integer] [orientation : Transform]) #:transparent)
 
-;; One ruby construct.
-(struct ruby (index kind start end em runs) #:transparent)
+(struct run ([base-start : Natural] [base-end : Natural] [annotations : (Listof annotation)]) #:transparent)
 
-(define (field what object name)
-  (define found (hash-ref object name #f))
-  (unless found
-    (fail-input "~a does not state ~a" what name))
-  found)
+(struct ruby ([index : Natural]
+              [kind : RubyKind]
+              [start : Natural]
+              [end : Natural]
+              [em : extent]
+              [runs : (Listof run)])
+  #:transparent)
 
-;; The annotation stream of one construct, as clusters.
-(define (read-annotation value)
-  (define what "a ruby annotation")
-  (unless (hash? value)
-    (fail-input "~a is not a JSON object" what))
-  (define size (field what value 'size))
-  (define default
-    (extent (hash-ref size 'inline (lambda () (fail-input "~a states no inline size" what)))
-            (hash-ref size 'block (lambda () (fail-input "~a states no block size" what)))))
-  (values default
-          (for/list ([one (in-list (field what value 'clusters))])
-            (define range (field what one 'range))
-            (define own (hash-ref one 'size #f))
-            (annotation (car range)
-                        (cadr range)
-                        (field what one 'advance)
-                        (if own (extent (hash-ref own 'inline) (hash-ref own 'block)) default)))))
+(: ordinary-class (-> Bytes cluster Frame WritingMode Style Integer))
+(define (ordinary-class source held default-frame writing-mode style)
+  (classify (folded-key (source-slice source (cluster-start held) (cluster-end held)))
+            (or (cluster-frame held) default-frame) writing-mode 'text style))
 
-;; Every ruby construct of the request, in the order the caller stated them.
-(define (ruby-constructs para)
-  (for/list ([one (in-list (paragraph-constructs para))]
-             [index (in-naturals)]
-             #:when (eq? (construct-kind one) 'ruby))
+(: ruby-constructs (-> paragraph Style (Listof ruby)))
+(define (ruby-constructs para style)
+  (for/list : (Listof ruby) ([one : construct (in-list (paragraph-constructs para))]
+                             [index : Natural (in-naturals)]
+                             #:when (eq? (construct-kind one) 'ruby))
     (define payload (construct-payload one))
-    (define kind (string->symbol (cdr (assq 'ruby-kind payload))))
-    (define-values (em clusters) (read-annotation (cdr (assq 'annotation payload))))
-    (define by-range
-      (for/list ([found (in-list (cdr (assq 'runs payload)))])
-        (define base (field "a ruby run" found 'base))
-        (define reading (field "a ruby run" found 'annotation))
-        (run (car base)
-             (cadr base)
-             (for/list ([piece (in-list clusters)]
-                        #:when (and (>= (annotation-start piece) (car reading))
-                                    (<= (annotation-end piece) (cadr reading))))
+    (unless (ruby-payload? payload)
+      (fail-input "internal.invalid-ruby-payload"))
+    (define shaped (ruby-payload-annotation payload))
+    (define annotations : (Listof annotation)
+      (for/list : (Listof annotation)
+        ([held : cluster (in-vector (shaped-value-clusters shaped))])
+        (annotation (cluster-start held)
+                    (cluster-end held)
+                    (cluster-advance held)
+                    (or (cluster-size held) (shaped-value-size shaped))
+                    (ordinary-class (shaped-value-source shaped) held (shaped-value-frame shaped)
+                                    (paragraph-writing-mode para) style)
+                    (annotation-transform (paragraph-writing-mode para)
+                                          (or (cluster-frame held) (shaped-value-frame shaped))))))
+    (define by-range : (Listof run)
+      (for/list : (Listof run) ([found : ruby-run-input (in-list (ruby-payload-runs payload))])
+        (run (ruby-run-input-base-start found)
+             (ruby-run-input-base-end found)
+             (for/list : (Listof annotation)
+               ([piece : annotation (in-list annotations)]
+                #:when (and (>= (annotation-start piece) (ruby-run-input-annotation-start found))
+                            (<= (annotation-end piece) (ruby-run-input-annotation-end found))))
                piece))))
-    (ruby index kind (construct-start one) (construct-end one) em by-range)))
+    (ruby index
+          (ruby-payload-kind payload)
+          (construct-start one)
+          (construct-end one)
+          (shaped-value-size shaped)
+          by-range)))
 
-;; §3.9.2: a base character of a ruby construct is a member of the complex rather
-;; than of its own code point's class. Jukugo ruby has a class of its own.
+(: ruby-class-of (-> ruby Integer))
 (define (ruby-class-of one)
   (if (eq? (ruby-kind one) 'jukugo) 23 22))
 
-;; ----------------------------------------------------------------------------
-;; The plan
-;; ----------------------------------------------------------------------------
 
-;; What one construct does to the line.
-;;
-;; `separations` maps an item to the space forced in BEFORE it and `tails` to the
-;; space forced in AFTER it. They are two hashes and not one because a run can end a
-;; line: the space its reading needs after it is then at the line end AND at the head
-;; of the next line, and a boundary keyed only by the item after it would lose one of
-;; the two. `attachments` is where the reading goes.
-(struct plan (separations tails attachments) #:transparent)
+(struct base ([index : Natural] [start : Natural] [advance : Integer]
+              [leading-class : Integer] [trailing-class : Integer]) #:transparent)
 
-;; A share of `total` for each weight, with the remainder going to the leading
-;; shares or the trailing ones as `adjustment.remainder` answers.
+(struct plan ([separations : (HashTable Natural Integer)]
+              [tails : (HashTable Natural Integer)]
+              [attachments : (Listof attachment)])
+  #:transparent)
+
+(struct base-plan plan () #:transparent)
+(struct reading-plan plan ([position : (-> Integer (Listof attachment))]) #:transparent)
+
+(: shares (-> Integer (Listof Integer) Style (Listof Integer)))
 (define (shares total weights style)
-  (define sum (for/fold ([sum 0]) ([one (in-list weights)]) (+ sum one)))
-  (cond
-    [(or (<= total 0) (<= sum 0)) (map (lambda (one) 0) weights)]
-    [else
-     (define floors (for/list ([one (in-list weights)]) (div-trunc (chk* total one) sum)))
-     (define left (chk- total (for/fold ([sum 0]) ([one (in-list floors)]) (chk+ sum one))))
-     (define trailing? (answer-is? style "adjustment.remainder" "trailing"))
-     (define count (length floors))
-     ;; The leftover units go one to a share, from whichever end the answer names,
-     ;; and only to shares that were entitled to something in the first place.
-     (define eligible
-       (for/list ([one (in-list weights)] [index (in-naturals)] #:when (> one 0)) index))
-     (define taking
-       (let loop ([rest (if trailing? (reverse eligible) eligible)] [left left] [out '()])
-         (cond
-           [(or (<= left 0) (null? rest)) out]
-           [else (loop (cdr rest) (sub1 left) (cons (car rest) out))])))
-     (for/list ([one (in-list floors)] [index (in-naturals)])
-       (if (memv index taking) (add1 one) one))]))
+  (define positive (map (lambda ([weight : Integer]) (max 0 weight)) weights))
+  (define capacities
+    (map (lambda ([weight : Integer]) (if (positive? weight) (max 0 total) 0)) positive))
+  (weighted-shares total positive capacities
+                   (answer-is? style "adjustment.remainder" "trailing")))
 
-;; §3.3.6's own two methods, as a weight vector over `count + 1` gaps.
-;;
-;; `jis` is the ratio the section states -- "1 unit of spacing between the start of
-;; the base text and the start of the ruby text, and between the end of the ruby
-;; text and the end of the base text", with two units between every interior pair --
-;; so the vector is 1, 2, ..., 2, 1. `flush` aligns the two leading characters and
-;; the two trailing ones and spaces out "the rest", so the two end gaps are zero.
-(define (distribution-weights count flush?)
+(: distribution-weights (-> (Listof Integer) (Listof Integer) Boolean (Listof Integer)))
+(define (distribution-weights leading trailing flush?)
+  (define count (length leading))
   (cond
     [(<= count 1) (if flush? (list 0 0) (list 1 1))]
     [else
-     (define interior (for/list ([index (in-range (sub1 count))]) 2))
-     (if flush?
-         (append (list 0) (map (lambda (one) 1) interior) (list 0))
-         (append (list 1) interior (list 1)))]))
+     (define interior : (Listof Integer)
+       (for/list : (Listof Integer) ([before : Integer (in-list trailing)]
+                                      [after : Integer (in-list (cdr leading))])
+         (if (ruby-solid-boundary before after) 0 (if flush? 1 2))))
+     (define edge (if (and flush? (ormap positive? interior)) 0 1))
+     (append (list edge) interior (list edge))]))
 
-;; The reading laid out along the base, or the base along the reading.
+(: spread
+   (-> Integer (Listof Integer) (Listof Integer) Style
+       (Values (Listof Integer) (Listof Integer))))
 (define (spread total widths weights style)
   (define gaps (shares total weights style))
-  (let walk ([rest widths] [open (cdr gaps)] [at (car gaps)] [out '()])
+  (let walk : (Values (Listof Integer) (Listof Integer))
+    ([rest : (Listof Integer) widths]
+     [open : (Listof Integer) (cdr gaps)]
+     [at : Integer (car gaps)]
+     [out : (Listof Integer) '()])
     (cond
       [(null? rest) (values (reverse out) gaps)]
       [else
        (walk (cdr rest) (cdr open) (chk+ (chk+ at (car rest)) (car open)) (cons at out))])))
 
-;; ----------------------------------------------------------------------------
-;; §3.3.8: what a reading may hang over
-;; ----------------------------------------------------------------------------
 
-;; "The full-width size of the ruby characters", which every one of §3.3.8's
-;; allowances and §F.1's own overhang are stated in.
-;;
-;; Two things a reading of one size cannot say, and one whose characters differ can.
-;; The size is the largest of the run's own characters and not the size the construct
-;; declared for its annotation -- the declared size is a default for a cluster that
-;; states none rather than an answer of its own -- and it belongs to the RUN whose
-;; reading is doing the overhanging, because that is the subject of every sentence
-;; that states an allowance: "a run of ruby text for a given base character is
-;; allowed to overhang" is a fact about that run's characters and not about a
-;; character somewhere else in the compound.
+(: run-unit (-> run Positive-Integer))
 (define (run-unit piece)
-  (for/fold ([widest 0]) ([found (in-list (run-annotations piece))])
+  (for/fold ([widest : Positive-Integer 1]) ([found : annotation (in-list (run-annotations piece))])
     (max widest (extent-inline (annotation-size found)))))
 
-;; How far a reading may reach over the neighbor on one side of its construct.
-;;
-;; §3.3.8 states seven allowances and they are not one rule with exceptions: three
-;; name a character the reading may go over, one names a space it may go over, one
-;; names a mixture of the two, and the Notes' variations reach only the first. `side`
-;; is which side of the construct the neighbor stands on, because three of the seven
-;; are stated for one side and not the other. `space` is how much of the amount
-;; Table 1 states at the boundary the NEIGHBOR's own em paid for; `unit` is the
-;; full-width size of the ruby characters.
-;;
-;; `neighbor-script` is what `spec/derived/scripts.tsv` names the character, as a
-;; string, or #f where the item is not one code point. §3.3.8's second allowance
-;; names "hiragana (cl-15), katakana (cl-16), prolonged sound mark (cl-10) or small
-;; kana (cl-11)", which is two scripts and two classes spelled in them, and the two
-;; readings part at exactly the marks they disagree about -- U+30FC is cl-10 and
-;; Script=Common, and the katakana iteration marks are cl-09 and Script=Katakana
-;; (docs/decisions/ruby-overhang-permission.md).
-(define (character-hang neighbor-class neighbor-script side style unit space)
+(: character-hang
+   (-> Integer (Option String) Side Style Positive-Integer Integer Integer Integer))
+(define (character-hang neighbor-class neighbor-script side style unit space width)
   (define chosen (answer style "ruby.overhang_kana"))
+  (define over-character (min unit width))
   (cond
-    ;; A middle dot (cl-05), whose allowance is the one §3.3.8 states as a sum: the
-    ;; spacing on the far side of the dot plus half a ruby character. The section
-    ;; states it for a dot whose spacing "is reduced ... as a result of the line
-    ;; adjustment" and states one ruby character otherwise; the sum is the smaller of
-    ;; the two wherever the spacing stands unreduced, so taking it always is taking
-    ;; the section's own answer at every coordinate it states one for.
-    [(= neighbor-class 5) (min unit (chk+ space (div-trunc unit 2)))]
-    ;; An inseparable character (cl-08), and §B.2 note 8's ideographic space (cl-14).
-    [(memv neighbor-class '(8 14)) unit]
-    ;; §3.3.8's two bracket allowances, each stated for one side only. An opening
-    ;; bracket BEFORE the object and a closing bracket, full stop or comma AFTER it
-    ;; are characters the reading may go over; on the other side, what the section
-    ;; offers is the half em that stands between them and the object, and no more.
-    [(= neighbor-class 1) (if (eq? side 'before) unit (min unit space))]
-    [(memv neighbor-class '(2 6 7)) (if (eq? side 'after) unit (min unit space))]
-    [(string=? chosen "any") unit]
+    [(= neighbor-class 5) (min unit (chk+ space (em-amount 360 unit)))]
+    [(memv neighbor-class '(8 14)) over-character]
+    [(= neighbor-class 1) (if (eq? side 'before) over-character (min unit space))]
+    [(memv neighbor-class '(2 6 7)) (if (eq? side 'after) over-character (min unit space))]
+    [(string=? chosen "any") over-character]
     [(string=? chosen "none") 0]
-    [(equal? neighbor-script "Hiragana") unit]
-    [(and (equal? neighbor-script "Katakana") (not (string=? chosen "jis"))) unit]
+    [(equal? neighbor-script "Hiragana") over-character]
+    [(and (equal? neighbor-script "Katakana") (not (string=? chosen "jis"))) over-character]
     [else 0]))
 
-;; ----------------------------------------------------------------------------
-;; Planning one construct
-;; ----------------------------------------------------------------------------
 
-;; `bases` is a vector of `(index start advance)` triples, one per base item of the
-;; construct, in line order -- the item's own place in the paragraph, the byte offset
-;; its text starts at, and the advance it was shaped with. `lead` and `trail` answer
-;; how far the reading may hang before the first base character and after the last;
-;; each takes the full-width size of the ruby characters that would do the hanging,
-;; because §3.3.8 states every one of its allowances in that size and the run at one
-;; end of a compound need not be set at the size of the run at the other.
-(define (plan-ruby one bases lead trail style)
-  (define compound?
+(: plan-ruby
+   (-> ruby (Vectorof base) (-> Positive-Integer Integer) (-> Positive-Integer Integer) Style WritingMode plan))
+(define (plan-ruby one bases lead trail style mode)
+  (define compound? : Boolean
     (and (eq? (ruby-kind one) 'jukugo)
-         (for/or ([piece (in-list (ruby-runs one))]) (>= (length (run-annotations piece)) 3))))
+         (for/or : Boolean ([piece : run (in-list (ruby-runs one))])
+           (>= (length (run-annotations piece)) 3))))
   (cond
-    ;; §3.3.7 names two methods for a jukugo compound one of whose runs is too long
-    ;; to stay with its base: the one JIS X 4051 specifies, which is §3.3.6's own
-    ;; group method applied to the whole compound, and the one decided by the
-    ;; phonetic structure, which is Appendix F's. `ruby.jukugo_layout` chooses.
-    ;; §3.3.7 names its first method by author -- "the method specified in JIS X
-    ;; 4051" -- and not by §3.3.6's own choice, so `ruby.group_distribution` selects
-    ;; nothing here: the ratio is the one that section states, and the flush method
-    ;; is the other reading of §3.3.6 rather than another reading of §3.3.7.
     [(and compound? (answer-is? style "ruby.jukugo_layout" "group"))
-     (plan-distributed one bases (whole-reading one) style #f)]
+     (plan-distributed one bases (whole-reading one) lead trail style #f)]
     [compound? (plan-compound one bases lead trail style)]
-    [(and (eq? (ruby-kind one) 'group) (> (vector-length bases) 1))
-     (plan-distributed one bases (run-annotations (car (ruby-runs one))) style
-                       (answer-is? style "ruby.group_distribution" "flush"))]
-    [else (plan-per-run one bases lead trail style)]))
+    [(eq? (ruby-kind one) 'group)
+     (define first-run
+       (match (ruby-runs one)
+         [(cons found _) found]
+         [_ (fail-input "internal.ruby-without-runs")]))
+     (if (and (= (vector-length bases) 1)
+              (> (reading-width first-run) (base-advance (vector-ref bases 0))))
+         (plan-per-run one bases lead trail style mode)
+         (plan-distributed one bases (run-annotations first-run) lead trail style
+                           (answer-is? style "ruby.group_distribution" "flush")))]
+    [else (plan-per-run one bases lead trail style mode)]))
 
-;; Every reading cluster of the construct, in order.
+(: whole-reading (-> ruby (Listof annotation)))
 (define (whole-reading one)
-  (append* (for/list ([piece (in-list (ruby-runs one))]) (run-annotations piece))))
+  (append* (for/list : (Listof (Listof annotation)) ([piece : run (in-list (ruby-runs one))])
+             (run-annotations piece))))
 
+(: total-of (-> (Listof Integer) Integer))
 (define (total-of widths)
   (for/fold ([sum 0]) ([one (in-list widths)]) (chk+ sum one)))
 
+(: reading-width (-> run Integer))
 (define (reading-width piece)
-  (total-of (for/list ([found (in-list (run-annotations piece))]) (annotation-advance found))))
+  (total-of
+   (for/list : (Listof Integer) ([found : annotation (in-list (run-annotations piece))])
+     (annotation-advance found))))
 
-;; The base items one run covers. A run names its base by BYTE RANGE, which is what
-;; the caller stated it in; the item's own index is what a separation is keyed by.
-(define (base-index found) (first found))
-(define (base-start found) (second found))
-(define (base-advance found) (third found))
+(: plan-parallel (-> ruby (Vectorof base) plan plan))
+(define (plan-parallel one bases ordinary)
+  (define width
+    (for/fold ([sum : Integer 0]) ([b : base (in-vector bases)])
+      (chk+ sum (base-advance b))))
+  (match (ruby-runs one)
+    [(list piece)
+     (define excess (chk- (reading-width piece) width))
+     (if (positive? excess)
+         (plan (ann (make-hash) (HashTable Natural Integer))
+               (ann (make-hash) (HashTable Natural Integer))
+               (place-annotations (ruby-index one) (base-index (vector-ref bases 0))
+                                  (- (quotient excess 2)) (run-annotations piece)))
+         ordinary)]
+    [_ ordinary]))
 
+(: run-bases (-> run (Vectorof base) (Listof base)))
 (define (run-bases piece bases)
-  (for/list ([found (in-vector bases)]
-             #:when (and (>= (base-start found) (run-base-start piece))
-                         (< (base-start found) (run-base-end piece))))
+  (for/list : (Listof base) ([found : base (in-vector bases)]
+                             #:when (and (>= (base-start found) (run-base-start piece))
+                                         (< (base-start found) (run-base-end piece))))
     found))
 
-;; ----------------------------------------------------------------------------
-;; §3.3.5: one reading over one base character
-;; ----------------------------------------------------------------------------
+(: place-annotations (-> Natural Natural Integer (Listof annotation) (Listof attachment)))
+(define (place-annotations ruby-index anchor at readings)
+  (cond
+    [(null? readings) '()]
+    [else
+     (define found (car readings))
+     (cons (attachment ruby-index anchor 0 0 at
+                       (annotation-start found) (annotation-end found)
+                       (annotation-advance found) (annotation-size found) (annotation-orientation found) #f)
+           (place-annotations ruby-index anchor (chk+ at (annotation-advance found))
+                              (cdr readings)))]))
 
-(define (plan-per-run one bases lead trail style)
-  (define katatsuki? (answer-is? style "ruby.alignment" "katatsuki"))
-  (define separations (make-hash))
-  (define tails (make-hash))
-  (define attachments '())
-  (for ([piece (in-list (ruby-runs one))] [rank (in-naturals)])
-    (define here (run-bases piece bases))
-    (when (pair? here)
-      (define anchor (base-index (car here)))
-      (define width (total-of (map base-advance here)))
-      (define reading (reading-width piece))
-      (define overflow (max 0 (chk- reading width)))
-      ;; §3.3.5's own centering takes the lower half of an odd difference. The space
-      ;; that centering then forces is two adjustment sites and takes
-      ;; `adjustment.remainder`'s own order, so the two roundings are not the same
-      ;; number and are not computed from each other.
-      ;; §3.3.5(b): katatsuki starts the reading with its base character. Its own
-      ;; text for the three-or-more case states two methods, and the second -- which
-      ;; way the overflow leans -- is a choice among overhangs onto the adjacent
-      ;; characters. Where the reading is longer than its base there is no choice
-      ;; left to make that is not an overhang, and what remains is (b)(i): the same
-      ;; centering nakatsuki states. So the two alignments part only where the
-      ;; reading FITS (docs/decisions/mono-ruby-separation-split.md).
-      (define offset
-        (cond
-          [(positive? overflow) (- (div-trunc overflow 2))]
-          [katatsuki? 0]
-          [else (div-trunc (chk- width reading) 2)]))
-      (define split (shares overflow (list 1 1) style))
-      (define first? (zero? rank))
-      (define last? (= rank (sub1 (length (ruby-runs one)))))
-      ;; A run's own excess may hang over what stands outside the construct; inside
-      ;; it, the next base character is where the neighboring run's own reading is,
-      ;; so the excess is forced rather than hung.
-      (define unit (run-unit piece))
-      (define before (max 0 (chk- (first split) (if first? (lead unit) 0))))
-      (define after (max 0 (chk- (second split) (if last? (trail unit) 0))))
-      (when (positive? before)
-        (hash-update! separations anchor (lambda (found) (max found before)) 0))
-      (when (positive? after)
-        (hash-update! tails (base-index (last here)) (lambda (found) (max found after)) 0))
-      (let walk ([rest (run-annotations piece)] [at offset])
-        (unless (null? rest)
-          (define found (car rest))
-          (set! attachments
-                (cons (attachment (ruby-index one) anchor 0 0 at
-                                  (annotation-start found) (annotation-end found)
-                                  (annotation-advance found) (annotation-size found) #f)
-                      attachments))
-          (walk (cdr rest) (chk+ at (annotation-advance found)))))))
-  (plan separations tails (reverse attachments)))
 
-;; ----------------------------------------------------------------------------
-;; §3.3.6: a group run over two or more base characters
-;; ----------------------------------------------------------------------------
+(: plan-per-run
+   (-> ruby (Vectorof base) (-> Positive-Integer Integer) (-> Positive-Integer Integer) Style WritingMode plan))
+(define (plan-per-run one bases lead trail style mode)
+  (define katatsuki? (and (eq? mode 'vertical-rl) (answer-is? style "ruby.alignment" "katatsuki")))
+  (define separations : (HashTable Natural Integer) (make-hash))
+  (define tails : (HashTable Natural Integer) (make-hash))
+  (define attachments : (Listof (Listof attachment))
+    (for/list : (Listof (Listof attachment))
+      ([piece : run (in-list (ruby-runs one))] [rank : Natural (in-naturals)])
+      (define here (run-bases piece bases))
+      (cond
+        [(null? here) '()]
+        [else
+         (define anchor (base-index (car here)))
+         (define width (total-of (map base-advance here)))
+         (define reading (reading-width piece))
+         (define overflow (max 0 (chk- reading width)))
+         (define offset
+           (cond
+             [(positive? overflow) (- (div-trunc overflow 2))]
+             [katatsuki? 0]
+             [else (div-trunc (chk- width reading) 2)]))
+         (define split (shares overflow (list 1 1) style))
+         (define first? (zero? rank))
+         (define last? (= rank (sub1 (length (ruby-runs one)))))
+         (define unit (run-unit piece))
+         (define before (max 0 (chk- (first split) (if first? (lead unit) 0))))
+         (define after (max 0 (chk- (second split) (if last? (trail unit) 0))))
+         (when (positive? before)
+           (hash-update! separations anchor
+                         (lambda ([found : Integer]) (max found before))
+                         (lambda () 0)))
+         (when (positive? after)
+           (hash-update! tails
+                         (base-index (last here))
+                         (lambda ([found : Integer]) (max found after))
+                         (lambda () 0)))
+         (place-annotations (ruby-index one) anchor offset (run-annotations piece))])))
+  (plan separations tails (append* attachments)))
 
-(define (plan-distributed one bases readings style flush?)
-  (define widths (for/list ([found (in-list readings)]) (annotation-advance found)))
+
+(: plan-distributed
+   (-> ruby (Vectorof base) (Listof annotation)
+       (-> Positive-Integer Integer) (-> Positive-Integer Integer) Style Boolean plan))
+(define (plan-distributed one bases readings lead trail style flush?)
+  (define widths : (Listof Integer)
+    (for/list : (Listof Integer) ([found : annotation (in-list readings)])
+      (annotation-advance found)))
   (define reading (total-of widths))
-  (define base-widths (for/list ([found (in-vector bases)]) (base-advance found)))
+  (define base-widths : (Listof Integer)
+    (for/list : (Listof Integer) ([found : base (in-vector bases)]) (base-advance found)))
   (define width (total-of base-widths))
   (define anchor (base-index (vector-ref bases 0)))
+  (define reading-classes (map annotation-class readings))
+  (define leading-classes
+    (for/list : (Listof Integer) ([found : base (in-vector bases)]) (base-leading-class found)))
+  (define trailing-classes
+    (for/list : (Listof Integer) ([found : base (in-vector bases)]) (base-trailing-class found)))
   (cond
-    ;; The reading is the shorter one: spread it across the base.
     [(<= reading width)
-     (define-values (offsets gaps)
-       (spread (chk- width reading) widths (distribution-weights (length widths) flush?) style))
-     (plan (make-hash) (make-hash)
-           (for/list ([found (in-list readings)] [at (in-list offsets)])
-             (attachment (ruby-index one) anchor 0 0 at
-                         (annotation-start found) (annotation-end found)
-                         (annotation-advance found) (annotation-size found) #f)))]
-    ;; The base is the shorter one: spread IT across the reading, which is what
-    ;; pushes the base characters apart and is the construct's own separation.
+     (define (position [extra : Integer]) : (Listof attachment)
+       (define-values (offsets _gaps)
+         (spread (chk+ (chk- width reading) extra) widths
+                 (distribution-weights reading-classes reading-classes flush?) style))
+       (for/list : (Listof attachment)
+         ([found : annotation (in-list readings)] [at : Integer (in-list offsets)])
+         (attachment (ruby-index one) anchor 0 0 at
+                     (annotation-start found) (annotation-end found)
+                     (annotation-advance found) (annotation-size found) (annotation-orientation found) #f)))
+     (reading-plan (ann (make-hash) (HashTable Natural Integer))
+                   (ann (make-hash) (HashTable Natural Integer))
+                   (position 0) position)]
     [else
      (define-values (offsets gaps)
        (spread (chk- reading width) base-widths
-               (distribution-weights (vector-length bases) flush?) style))
-     (define separations (make-hash))
-     (define tails (make-hash))
-     (for ([found (in-vector bases)] [amount (in-list gaps)])
+               (distribution-weights leading-classes trailing-classes flush?) style))
+     (define solid?
+       (and (> (vector-length bases) 1)
+            (for/and : Boolean ([before : Integer (in-list trailing-classes)]
+                                  [after : Integer (in-list (cdr leading-classes))])
+              (ruby-solid-boundary before after))))
+     (define unit
+       (for/fold ([widest : Positive-Integer 1]) ([found : annotation (in-list readings)])
+         (max widest (extent-inline (annotation-size found)))))
+     (define separations : (HashTable Natural Integer) (make-hash))
+     (define tails : (HashTable Natural Integer) (make-hash))
+     (for ([found (in-vector bases)] [gap (in-list gaps)] [rank : Natural (in-naturals)])
+       (define amount (max 0 (chk- gap (if (and solid? (zero? rank)) (lead unit) 0))))
        (when (positive? amount)
          (hash-set! separations (base-index found) amount)))
-     (define final (last gaps))
+     (define final (max 0 (chk- (last gaps) (if solid? (trail unit) 0))))
      (when (positive? final)
        (hash-set! tails (base-index (vector-ref bases (sub1 (vector-length bases)))) final))
-     (plan separations tails
-           (let walk ([rest readings] [at (- (car gaps))] [out '()])
-             (cond
-               [(null? rest) (reverse out)]
-               [else
-                (define found (car rest))
-                (walk (cdr rest)
-                      (chk+ at (annotation-advance found))
-                      (cons (attachment (ruby-index one) anchor 0 0 at
-                                        (annotation-start found) (annotation-end found)
-                                        (annotation-advance found) (annotation-size found) #f)
-                            out))])))]))
+     (define marks (place-annotations (ruby-index one) anchor (- (car gaps)) readings))
+     (if solid? (plan separations tails marks) (base-plan separations tails marks))]))
 
-;; ----------------------------------------------------------------------------
-;; §F: the whole compound at once
-;; ----------------------------------------------------------------------------
 
-;; §F.2 and §F.3, in the order §F.2 states them: let each run reach over the base
-;; character beside it, then over what stands outside the compound, and only then
-;; open the compound up.
-;;
-;; §F.2's own order is what makes the arrangement asymmetric. "Let a run of ruby
-;; text for a given base character overhang either or both of the adjacent base
-;; characters up to a maximum of one em in the ruby character size. THE FIRST CHOICE
-;; SHOULD BE THE SUCCEEDING BASE CHARACTER" -- and, where no arrangement following
-;; that choice exists, "let them overhang the preceding base characters". So a run
-;; goes as far forward as its own excess needs and no further, unless a later run
-;; leaves it nowhere to be, in which case it moves back.
-;;
-;; That is two passes and not a search. `latest` walks the runs from the last
-;; backwards and is the furthest forward each run may stand once every run after it
-;; has somewhere to go; `natural` is where §F.2's first choice puts a run reading
-;; nothing else; and a run stands at the later of its natural place and the end of
-;; the run before it, brought back to `latest` where that is earlier.
 
-;; Where one run's base characters stand, relative to the first base character of the
-;; construct, once `gaps` has been forced in: the start of each run's base text and
-;; the end of it.
+(: run-extents (-> (Listof Integer) NonemptyIntegers (Listof Span)))
 (define (run-extents widths gaps)
-  (let walk ([rest widths] [open (cdr gaps)] [at 0] [out '()])
+  (let walk : (Listof Span) ([rest : (Listof Integer) widths]
+                             [open : (Listof Integer) (cdr gaps)]
+                             [at : Integer 0]
+                             [out : (Listof Span) '()])
     (cond
-      [(null? rest) (reverse out)]
-      [else
+      [(and (null? rest) (null? open)) (reverse out)]
+      [(and (pair? rest) (pair? open))
        (define end (chk+ at (car rest)))
-       (walk (cdr rest) (cdr open) (chk+ end (car open)) (cons (cons at end) out))])))
+       (walk (cdr rest) (cdr open) (chk+ end (car open)) (cons (cons at end) out))]
+      [else (fail-input "internal.mismatched-ruby-runs")])))
 
-;; The two limits one run's reading stands between: how far back it may reach and how
-;; far forward, both relative to the first base character.
-;;
-;; Inside the compound the limit is the adjacent base CHARACTER less §F.1's one em in
-;; the ruby character size -- the space forced in between them is the compound's own
-;; and the reading may stand in all of it. Outside, it is whatever §3.3.8 allowed,
-;; measured from the neighbor's own edge.
+(: run-limits
+   (-> (Listof Span)
+       (Listof Positive-Integer)
+       (-> Positive-Integer Integer)
+       (-> Positive-Integer Integer)
+       NonemptyIntegers
+       (Listof Span)))
 (define (run-limits extents units lead trail gaps)
-  (define count (length extents))
-  (for/list ([here (in-list extents)] [unit (in-list units)] [index (in-naturals)])
-    (define back
-      (if (zero? index)
-          (chk- (- (car gaps)) (lead unit))
-          (chk- (cdr (list-ref extents (sub1 index))) unit)))
-    (define forward
-      (if (= index (sub1 count))
-          (chk+ (chk+ (cdr here) (last gaps)) (trail unit))
-          (chk+ (car (list-ref extents (add1 index))) unit)))
-    (cons back forward)))
-
-;; Whether every run has somewhere to stand once `gaps` has been forced in: the
-;; earliest arrangement is the one that leaves the most room for the runs after it,
-;; so a compound that does not fit in that one does not fit at all.
-(define (compound-fits? readings limits)
-  (let walk ([rest readings] [here limits] [at #f])
+  (let walk : (Listof Span) ([remaining : (Listof Span) extents]
+                             [remaining-units : (Listof Positive-Integer) units]
+                             [previous : (Option Span) #f])
     (cond
-      [(null? rest) #t]
-      [else
+      [(and (null? remaining) (null? remaining-units)) '()]
+      [(and (pair? remaining) (pair? remaining-units))
+       (define here (car remaining))
+       (define unit (car remaining-units))
+       (define back
+         (if previous
+             (chk- (cdr previous) unit)
+             (chk- (- (car gaps)) (lead unit))))
+       (define forward
+         (if (pair? (cdr remaining))
+             (chk+ (car (car (cdr remaining))) unit)
+             (chk+ (chk+ (cdr here) (last gaps)) (trail unit))))
+       (cons (cons back forward)
+             (walk (cdr remaining) (cdr remaining-units) here))]
+      [else (fail-input "internal.mismatched-ruby-runs")])))
+
+(: compound-fits? (-> (Listof Integer) (Listof Span) Boolean))
+(define (compound-fits? readings limits)
+  (let walk : Boolean ([rest : (Listof Integer) readings]
+                       [here : (Listof Span) limits]
+                       [at : (Option Integer) #f])
+    (cond
+      [(and (null? rest) (null? here)) #t]
+      [(and (pair? rest) (pair? here))
        (define bound (car here))
        (define lower (if at (max (car bound) at) (car bound)))
        (define end (chk+ lower (car rest)))
-       (and (<= end (cdr bound)) (walk (cdr rest) (cdr here) end))])))
+       (and (<= end (cdr bound)) (walk (cdr rest) (cdr here) end))]
+      [else (fail-input "internal.mismatched-ruby-runs")])))
 
-;; §F.3's own two steps, in its own order: the total is first "distributed across
-;; those base characters accompanied by more than two ruby characters in accordance
-;; with the number of ruby characters (or the length of ruby characters when set
-;; solid)", and only then does each base character "expand the preceding and
-;; succeeding inter-character spacing equally by half of the assigned space".
-;;
-;; Two divisions and not one. Summing the two halves that meet at a boundary and
-;; dividing the total over the sums instead is the same arithmetic wherever nothing
-;; is left over and a different answer wherever something is: a base character
-;; assigned an odd amount has one unit that halving cannot place, and it is placed by
-;; `adjustment.remainder` at that base character rather than at the whole compound.
+(: split-gap (-> Integer Boolean Span))
+(define (split-gap amount trailing?)
+  (match (positional-shares amount (list 1 1) trailing?)
+    [(list before after) (cons before after)]
+    [_ (fail-input "internal.invalid-distribution")]))
+
+(: compound-gaps (-> Integer (Listof Integer) Style NonemptyIntegers))
 (define (compound-gaps total asking style)
-  (define assigned (shares total asking style))
-  (for/list ([index (in-range (add1 (length asking)))])
-    (chk+ (if (> index 0) (second (shares (list-ref assigned (sub1 index)) (list 1 1) style)) 0)
-          (if (< index (length asking)) (first (shares (list-ref assigned index) (list 1 1) style)) 0))))
+  (define trailing? (answer-is? style "adjustment.remainder" "trailing"))
+  (define halves : (Listof Span)
+    (map (lambda ([amount : Integer]) (split-gap amount trailing?))
+         (positional-shares total asking trailing?)))
+  (cond
+    [(null? halves) (list 0)]
+    [else
+     (cons (car (car halves))
+           (let walk : (Listof Integer) ([previous : Span (car halves)]
+                                         [remaining : (Listof Span) (cdr halves)])
+             (cond
+               [(null? remaining) (list (cdr previous))]
+               [else
+                (define here (car remaining))
+                (cons (chk+ (cdr previous) (car here))
+                      (walk here (cdr remaining)))])))]))
 
-;; §F.3's total, as the least one the compound fits at
-;; (docs/decisions/ruby-distribution-and-rounding.md). The formula states the total
-;; as a function of a layout the total itself produces, so what is evaluated here is
-;; the fixed point rather than the sentence, and the fixed point is found by
-;; bisection over a predicate that only ever turns true.
+(: least-total
+   (-> (Listof Integer)
+       (Listof Integer)
+       (Listof Integer)
+       (Listof Positive-Integer)
+       (-> Positive-Integer Integer)
+       (-> Positive-Integer Integer)
+       Style
+       Integer))
 (define (least-total readings widths asking units lead trail style)
+  (: fits? (-> Integer Boolean))
   (define (fits? total)
     (define gaps (compound-gaps total asking style))
     (define extents (run-extents widths gaps))
@@ -502,66 +435,86 @@
     [(fits? 0) 0]
     [(not (fits? ceiling)) ceiling]
     [else
-     (let bisect ([low 0] [high ceiling])
+     (let bisect : Integer ([low : Integer 0] [high : Integer ceiling])
        (cond
          [(>= (add1 low) high) high]
          [else
           (define middle (div-trunc (chk+ low high) 2))
           (if (fits? middle) (bisect low middle) (bisect middle high))]))]))
 
+(: plan-compound
+   (-> ruby (Vectorof base) (-> Positive-Integer Integer) (-> Positive-Integer Integer) Style plan))
 (define (plan-compound one bases lead trail style)
   (define runs (ruby-runs one))
-  (define units (for/list ([piece (in-list runs)]) (run-unit piece)))
-  (define readings (for/list ([piece (in-list runs)]) (reading-width piece)))
-  (define widths
-    (for/list ([piece (in-list runs)]) (total-of (map base-advance (run-bases piece bases)))))
-  ;; §F.3: "inter-character spacing can be expanded only for those base characters
-  ;; which are accompanied by more than two ruby characters", and the share is "in
-  ;; accordance with the number of ruby characters (or the length of ruby characters
-  ;; when set solid)". Two or fewer stay with their base by §F.1 and ask for nothing,
-  ;; whether or not they happen to be wider than it.
-  (define asking
-    (for/list ([piece (in-list runs)] [one-reading (in-list readings)])
+  (define units : (Listof Positive-Integer)
+    (for/list : (Listof Positive-Integer) ([piece : run (in-list runs)]) (run-unit piece)))
+  (define readings : (Listof Integer)
+    (for/list : (Listof Integer) ([piece : run (in-list runs)]) (reading-width piece)))
+  (define widths : (Listof Integer)
+    (for/list : (Listof Integer) ([piece : run (in-list runs)])
+      (total-of (map base-advance (run-bases piece bases)))))
+  (define asking : (Listof Integer)
+    (for/list : (Listof Integer) ([piece : run (in-list runs)]
+                                  [one-reading : Integer (in-list readings)])
       (if (> (length (run-annotations piece)) 2) one-reading 0)))
   (define total (least-total readings widths asking units lead trail style))
   (define gaps (compound-gaps total asking style))
   (define extents (run-extents widths gaps))
   (define limits (run-limits extents units lead trail gaps))
-  ;; The furthest forward each run may stand, walked from the last backwards: a run
-  ;; that stood any further forward would leave the run after it nowhere to go.
-  (define latest
-    (let walk ([rest (reverse (map list readings limits))] [ahead #f] [out '()])
+  (define latest : (Listof Integer)
+    (let walk : (Listof Integer)
+      ([remaining-readings : (Listof Integer) (reverse readings)]
+       [remaining-limits : (Listof Span) (reverse limits)]
+       [ahead : (Option Integer) #f]
+       [out : (Listof Integer) '()])
       (cond
-        [(null? rest) out]
-        [else
-         (define width (first (car rest)))
-         (define forward (cdr (second (car rest))))
+        [(and (null? remaining-readings) (null? remaining-limits)) out]
+        [(and (pair? remaining-readings) (pair? remaining-limits))
+         (define width (car remaining-readings))
+         (define forward (cdr (car remaining-limits)))
          (define here
            (if ahead (min (chk- forward width) (chk- ahead width)) (chk- forward width)))
-         (walk (cdr rest) here (cons here out))])))
-  ;; §F.2's first choice: a run's excess goes over the succeeding character as far as
-  ;; that reaches, and over the preceding one for what is left.
-  (define natural
-    (for/list ([one-reading (in-list readings)] [one-width (in-list widths)]
-               [here (in-list extents)] [bound (in-list limits)])
+         (walk (cdr remaining-readings) (cdr remaining-limits) here (cons here out))]
+        [else (fail-input "internal.mismatched-ruby-runs")])))
+  (define natural : (Listof Integer)
+    (for/list : (Listof Integer)
+      ([one-reading : Integer (in-list readings)] [one-width : Integer (in-list widths)]
+       [here : Span (in-list extents)] [bound : Span (in-list limits)])
       (define over (max 0 (chk- one-reading one-width)))
       (define ahead (max 0 (chk- (cdr bound) (cdr here))))
       (chk- (car here) (max 0 (chk- over ahead)))))
-  ;; Each run at its natural place, moved on where the run before it has not ended
-  ;; and moved back where standing there would crowd the runs after it out.
-  (define places
-    (let walk ([rest (map list readings natural latest limits)] [after #f] [out '()])
+  (define places : (Listof Integer)
+    (let walk : (Listof Integer)
+      ([remaining-readings : (Listof Integer) readings]
+       [remaining-natural : (Listof Integer) natural]
+       [remaining-latest : (Listof Integer) latest]
+       [remaining-limits : (Listof Span) limits]
+       [after : (Option Integer) #f]
+       [out : (Listof Integer) '()])
       (cond
-        [(null? rest) (reverse out)]
-        [else
-         (define width (first (car rest)))
-         (define want (second (car rest)))
-         (define furthest (third (car rest)))
-         (define back (car (fourth (car rest))))
+        [(and (null? remaining-readings)
+              (null? remaining-natural)
+              (null? remaining-latest)
+              (null? remaining-limits))
+         (reverse out)]
+        [(and (pair? remaining-readings)
+              (pair? remaining-natural)
+              (pair? remaining-latest)
+              (pair? remaining-limits))
+         (define width (car remaining-readings))
+         (define want (car remaining-natural))
+         (define furthest (car remaining-latest))
+         (define back (car (car remaining-limits)))
          (define at (min furthest (max want back (or after want))))
-         (walk (cdr rest) (chk+ at width) (cons at out))])))
-  (define separations (make-hash))
-  (define tails (make-hash))
+         (walk (cdr remaining-readings)
+               (cdr remaining-natural)
+               (cdr remaining-latest)
+               (cdr remaining-limits)
+               (chk+ at width)
+               (cons at out))]
+        [else (fail-input "internal.mismatched-ruby-runs")])))
+  (define separations : (HashTable Natural Integer) (make-hash))
+  (define tails : (HashTable Natural Integer) (make-hash))
   (for ([piece (in-list runs)] [amount (in-list gaps)])
     (define here (run-bases piece bases))
     (when (and (pair? here) (positive? amount))
@@ -572,15 +525,6 @@
   (define anchor (base-index (vector-ref bases 0)))
   (plan separations tails
         (append*
-         (for/list ([piece (in-list runs)] [at (in-list places)])
-           (let walk ([rest (run-annotations piece)] [at at] [out '()])
-             (cond
-               [(null? rest) (reverse out)]
-               [else
-                (define found (car rest))
-                (walk (cdr rest)
-                      (chk+ at (annotation-advance found))
-                      (cons (attachment (ruby-index one) anchor 0 0 at
-                                        (annotation-start found) (annotation-end found)
-                                        (annotation-advance found) (annotation-size found) #f)
-                            out))]))))))
+         (for/list : (Listof (Listof attachment))
+           ([piece : run (in-list runs)] [at : Integer (in-list places)])
+           (place-annotations (ruby-index one) anchor at (run-annotations piece))))))

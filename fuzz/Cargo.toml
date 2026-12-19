@@ -17,7 +17,130 @@ libfuzzer-sys = "=0.4.13"
 font-test-data = "=0.10.1"
 jlreq = { path = "../crates/jlreq" }
 jlreq-core = { path = "../crates/jlreq-core" }
+xtask = { path = "../xtask" }
+quote = { version = "=1.0.47", default-features = false }
+serde = "1.0"
 serde_json = "1.0"
+
+# The root workspace's `[workspace.lints]`, entry for entry.
+# This directory is a workspace of its own, so that table does not reach it, and `workspace = true` here would ask this workspace for a `[workspace.lints]` it does not have.
+# The reasons for each entry are written beside it in the root `Cargo.toml`, and `xtask/tests/fuzz.rs` fails when the two tables stop being the same table.
+[lints.clippy]
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+unwrap_in_result = "deny"
+expect_used = "deny"
+panic = "deny"
+panic_in_result_fn = "deny"
+cognitive_complexity = "deny"
+unreachable = "deny"
+arithmetic_side_effects = "deny"
+map_err_ignore = "deny"
+disallowed_methods = "deny"
+string_slice = "deny"
+indexing_slicing = "deny"
+shadow_unrelated = "deny"
+assertions_on_result_states = "deny"
+as_conversions = "deny"
+clone_on_ref_ptr = "deny"
+get_unwrap = "deny"
+let_underscore_must_use = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+exit = "deny"
+lossy_float_literal = "deny"
+verbose_file_reads = "deny"
+str_to_string = "deny"
+mem_forget = "deny"
+try_err = "deny"
+unused_result_ok = "deny"
+create_dir = "deny"
+error_impl_error = "deny"
+disallowed_types = "deny"
+wildcard_enum_match_arm = "deny"
+mutex_atomic = "deny"
+mutex_integer = "deny"
+rc_mutex = "deny"
+rc_buffer = "deny"
+string_add = "deny"
+fallible_impl_from = "deny"
+float_cmp_const = "deny"
+rest_pat_in_fully_bound_structs = "deny"
+partial_pub_fields = "deny"
+format_push_string = "deny"
+iter_over_hash_type = "deny"
+unneeded_field_pattern = "deny"
+module_name_repetitions = "allow"
+multiple_crate_versions = "allow"
+redundant_pub_crate = "allow"
+option_if_let_else = "allow"
+manual_unwrap_or = "allow"
+manual_unwrap_or_default = "allow"
+manual_ok_err = "allow"
+single_match_else = "allow"
+manual_let_else = "allow"
+
+[lints.rust]
+unused = { level = "deny", priority = -1 }
+future_incompatible = { level = "deny", priority = -1 }
+rust_2018_idioms = { level = "deny", priority = -1 }
+keyword_idents = { level = "deny", priority = -1 }
+trivial_casts = "deny"
+unsafe_code = "forbid"
+non_ascii_idents = "deny"
+missing_docs = "deny"
+missing_debug_implementations = "deny"
+missing_copy_implementations = "deny"
+unreachable_pub = "deny"
+unnameable_types = "deny"
+private_bounds = "allow"
+unused_lifetimes = "deny"
+single_use_lifetimes = "deny"
+redundant_lifetimes = "deny"
+trivial_numeric_casts = "deny"
+variant_size_differences = "deny"
+meta_variable_misuse = "deny"
+unit_bindings = "deny"
+let_underscore_drop = "deny"
+ambiguous_negative_literals = "deny"
+unused_import_braces = "deny"
+unused_qualifications = "deny"
+elided_lifetimes_in_paths = "deny"
+unexpected_cfgs = { level = "deny", check-cfg = [
+  "cfg(docsrs)",
+  "cfg(kani)",
+  "cfg(jlreq_lean_vectors)",
+] }
+
+[lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+bare_urls = "deny"
+invalid_html_tags = "deny"
+invalid_codeblock_attributes = "deny"
+invalid_rust_codeblocks = "deny"
+unescaped_backticks = "deny"
+redundant_explicit_links = "deny"
+missing_crate_level_docs = "deny"
+
+[[bin]]
+name = "workflow"
+path = "fuzz_targets/workflow.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rust_source"
+path = "fuzz_targets/rust_source.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "input_validation"
@@ -49,6 +172,20 @@ doc = false
 [[bin]]
 name = "font_name_table"
 path = "fuzz_targets/font_name_table.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "replay_bundle"
+path = "fuzz_targets/replay_bundle.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "region_flow"
+path = "fuzz_targets/region_flow.rs"
 test = false
 doc = false
 bench = false

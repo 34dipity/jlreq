@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2026 jlreq contributors
+#
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 set -eu
@@ -61,8 +62,6 @@ esac
 
 case $candidate in
     *.zip)
-        # Native 7-Zip prints backslash-separated entries on Windows. Normalize its
-        # listing so the archive contract is identical on every runner shell.
         listing=$(7z l -slt "$candidate" | sed -n 's/^Path = //p' | tr '\134' '/')
         for required in "jlreq-conformance$suffix" "jlreq-sample-engine$suffix" README.md LICENSE-MIT LICENSE-APACHE; do
             printf '%s\n' "$listing" | grep -Fx "$name/$required" >/dev/null || {

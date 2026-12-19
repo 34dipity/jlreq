@@ -1,0 +1,7 @@
+name: No workflow job declarations
+on:
+  push:
+    branches:
+      - main
+steps:
+  - run: outside-jobs

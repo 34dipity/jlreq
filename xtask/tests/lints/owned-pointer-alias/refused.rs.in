@@ -1,0 +1,13 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::cell::RefCell;
+use std::rc::Rc as Shared; //~ owned-pointer-alias
+use std::sync::{Arc as Counted, Mutex}; //~ owned-pointer-alias
+
+type Owned<T> = Box<T>; //~ owned-pointer-alias
+
+type Cell<T> = std::rc::Rc<RefCell<T>>; //~ owned-pointer-alias
+
+type Guarded<T> = Vec<std::sync::Arc<Mutex<T>>>; //~ owned-pointer-alias

@@ -1,4 +1,5 @@
 (* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
 (** {!Jlreq.Tsv}: comment preambles, escapes, and ragged rows. *)
@@ -27,7 +28,6 @@ let run () =
   Check.equal_string "an empty trailing field survives" ~expected:"" ~actual:rows.(2).(3);
   Check.equal_string "an empty interior field survives" ~expected:"" ~actual:rows.(2).(2);
 
-  (* Escapes. *)
   Check.equal_string "a backslash escape" ~expected:"a\\b"
     ~actual:(Jlreq.Tsv.unescape "a\\\\b");
   Check.equal_string "a field with no escape is itself" ~expected:"plain"
@@ -37,13 +37,10 @@ let run () =
   Check.raises "an escape nothing writes" (fun () -> Jlreq.Tsv.unescape "a\\tb");
   Check.raises "a trailing backslash" (fun () -> Jlreq.Tsv.unescape "a\\");
 
-  (* Structure. *)
   Check.raises "a file with no header" (fun () -> Jlreq.Tsv.parse "# only comments\n\n");
   Check.raises "a short row" (fun () -> Jlreq.Tsv.parse "a\tb\tc\n1\t2\n");
   Check.raises "a long row" (fun () -> Jlreq.Tsv.parse "a\tb\n1\t2\t3\n");
 
-  (* Comments and blank lines are dropped wherever they appear, and a file
-     checked out with CRLF endings reads the same as one with LF. *)
   let interleaved = Jlreq.Tsv.parse "a\tb\r\n1\t2\r\n# a late comment\r\n\r\n3\t4\r\n" in
   Check.equal_int "CRLF and late comments" ~expected:2
     ~actual:(Jlreq.Tsv.row_count interleaved);
@@ -52,7 +49,6 @@ let run () =
   Check.equal_string "the header loses its carriage return too" ~expected:"b"
     ~actual:interleaved.Jlreq.Tsv.header.(1);
 
-  (* A file with no trailing newline still yields its last row. *)
   let unterminated = Jlreq.Tsv.parse "a\tb\n1\t2" in
   Check.equal_int "an unterminated last line is a row" ~expected:1
     ~actual:(Jlreq.Tsv.row_count unterminated)

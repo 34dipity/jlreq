@@ -1,0 +1,14 @@
+# tab-stops
+# two tab signs, one reaching a start stop and one an end stop
+# lines=1 diagnostics=0
+jlreq.trace/1 events=10 categories=0x3e7fb truncated=0
+0000 prepare.paragraph        P   c0..5 b0..11 clusters=5 candidates=6 constructs=0 fast=0 extent=12000 mode=horizontal-tb align=justify
+0001 search.chosen            L00 c0..5 b0..11 line=0 start=0 end=5 edge=(0,12960000)
+0002 line.fit                 L00 c0..5 b0..11 last=1 content=7000 avail=12000 remaining=5000 clusters=5 justify=0 need=0 offset=0 3.8.1
+0003 space.boundary           L00 c0 b0..3 before=19 after=19 bsize=1000 asize=1000 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
+0004 space.boundary           L00 c1 b3..4 before=19 after=19 bsize=1000 asize=1000 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
+0005 space.boundary           L00 c2 b4..7 before=19 after=19 bsize=1000 asize=1000 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
+0006 space.boundary           L00 c3 b7..8 before=19 after=19 bsize=1000 asize=1000 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
+0007 tab.stop                 L00 c1 b3..4 c1 stop=0 from=1000 to=3000 advance=2000 3.6.2
+0008 tab.stop                 L00 c3 b7..8 c3 stop=1 from=4000 to=6000 advance=2000 3.6.2
+0009 line.finished            L00 c0..5 b0..11 inline=0 block=0 extent=7000 block_extent=1000 clusters=5 attachments=0 3.8.1

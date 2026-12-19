@@ -1,0 +1,311 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Check the facade's published units, rejections and default limits.
+
+use std::num::NonZeroU16;
+
+use jlreq::{
+    DocumentBuilder, FontLibrary, FontVariation, LayoutError, LayoutOptions, OpenTypeTag,
+    OptionKind, PageFormat, ResourceLimits, RubyScale, SpanStyle, Style,
+    core::{CompositionLimits, Size},
+};
+
+#[test]
+fn page_dimensions_keep_both_column_minima_and_distinct_gaps() {
+    let base = PageFormat::try_new(12.0, 15, 8, 2).unwrap();
+    assert_eq!(base.line_minima(), (NonZeroU16::MIN, NonZeroU16::MIN));
+    let orphan = NonZeroU16::new(2).unwrap();
+    let widow = NonZeroU16::new(3).unwrap();
+    let format = base
+        .with_line_minima(orphan, widow)
+        .with_gaps(1.25, 2.5)
+        .unwrap();
+    assert_eq!(format.line_minima(), (orphan, widow));
+    assert_eq!(format.characters_per_line(), 15);
+    assert_eq!(format.lines_per_column(), 8);
+    assert_eq!(format.columns(), 2);
+    assert_eq!(format.column_gap().to_bits(), 2.5_f32.to_bits());
+}
+
+#[test]
+fn ruby_scale_and_budgets_start_at_the_published_defaults() {
+    assert_eq!(jlreq::replay::DEFAULT_ATTEMPTS, 10_000);
+    assert_eq!(jlreq::trace::DocumentTrace::new().max_events(), 1_000_000);
+    assert_eq!(
+        Style::default().ruby_alignment(),
+        jlreq::style::RubyAlignment::Nakatsuki
+    );
+    let options = LayoutOptions::try_new(64.0, 12.0).unwrap();
+    assert_eq!(options.ruby_scale(), RubyScale::HALF);
+    let glyphs = jlreq::GlyphScale::try_new(0.75, 0.25).unwrap();
+    assert_eq!(SpanStyle::plain().with_scale(glyphs).scale(), glyphs);
+    let scale = RubyScale::try_new(0.25, 0.75).unwrap();
+    let changed = options.with_ruby_scale(scale);
+    assert_eq!(changed.ruby_scale(), scale);
+    assert_eq!(changed.ruby_scale().inline().to_bits(), 0.25_f32.to_bits());
+    assert_eq!(changed.ruby_scale().block().to_bits(), 0.75_f32.to_bits());
+    assert_eq!(ResourceLimits::default(), ResourceLimits::DEFAULT);
+    assert_eq!(jlreq::trace::DocumentTrace::DEFAULT_MAX_EVENTS, 1_000_000);
+}
+
+#[test]
+fn tab_stops_return_the_quantized_position_and_requested_alignment() {
+    const SUBPIXEL: f32 = 1.0 / 64.0;
+    const MIDPOINT: f32 = 1.0 + SUBPIXEL / 2.0;
+    for alignment in [
+        jlreq::TabAlignment::Start,
+        jlreq::TabAlignment::Center,
+        jlreq::TabAlignment::End,
+        jlreq::TabAlignment::Character('。'),
+    ] {
+        for (position, expected) in [
+            (SUBPIXEL, SUBPIXEL),
+            (MIDPOINT - SUBPIXEL / 4.0, 1.0),
+            (MIDPOINT, 1.0 + SUBPIXEL),
+            (MIDPOINT + SUBPIXEL / 4.0, 1.0 + SUBPIXEL),
+        ] {
+            let stop = jlreq::TabStop::try_new(position, alignment).unwrap();
+            assert_eq!(jlreq::TabStop::position(stop).to_bits(), expected.to_bits());
+            assert_eq!(jlreq::TabStop::alignment(stop), alignment);
+        }
+    }
+}
+
+#[test]
+fn option_errors_identify_the_rejected_dimension() {
+    let options = LayoutOptions::try_new(64.0, 12.0).unwrap();
+    let page = PageFormat::try_new(12.0, 15, 8, 2).unwrap();
+    let tag = OpenTypeTag::try_new("wght").unwrap();
+    let mut document = DocumentBuilder::new("ab");
+    for (error, expected) in [
+        (
+            PageFormat::try_new(1.0, 8_388_608, 1, 1).unwrap_err(),
+            OptionKind::PageFormat,
+        ),
+        (
+            RubyScale::try_new(0.0, 1.0).unwrap_err(),
+            OptionKind::RubyScale,
+        ),
+        (
+            jlreq::GlyphScale::try_new(0.0, 1.0).unwrap_err(),
+            OptionKind::GlyphScale,
+        ),
+        (
+            jlreq::TabStop::try_new(0.0, jlreq::TabAlignment::Start).unwrap_err(),
+            OptionKind::TabStop,
+        ),
+        (
+            LayoutOptions::try_new(0.0, 12.0).unwrap_err(),
+            OptionKind::LineExtent,
+        ),
+        (
+            page.with_gaps(1.0, -1.0).unwrap_err(),
+            OptionKind::ColumnGap,
+        ),
+        (
+            options.clone().with_first_line_indent(-1.0).unwrap_err(),
+            OptionKind::FirstLineIndent,
+        ),
+        (
+            options.clone().with_language("").unwrap_err(),
+            OptionKind::Language,
+        ),
+        (options.with_tab_width(0).unwrap_err(), OptionKind::TabWidth),
+        (
+            SpanStyle::plain().with_font_size(0.0).unwrap_err(),
+            OptionKind::SpanFontSize,
+        ),
+        (
+            document.furiwake(0..2, 2, -1.0).unwrap_err(),
+            OptionKind::ConstructGeometry,
+        ),
+        (
+            FontVariation::try_new(tag, f32::NAN).unwrap_err(),
+            OptionKind::Variation,
+        ),
+    ] {
+        assert!(
+            matches!(error, LayoutError::InvalidOption { option, .. } if option == expected),
+            "{expected:?}: {error:?}"
+        );
+        assert_eq!(error.code(), "layout.invalid-option");
+        assert!(error.message().is_some());
+        assert_eq!(error.range(), None);
+    }
+    let feature = LayoutError::InvalidOption {
+        option: OptionKind::Feature,
+        message: "unsupported",
+    };
+    assert_eq!(feature.to_string(), "invalid Feature: unsupported");
+}
+
+#[test]
+fn document_and_replay_failures_distinguish_ranges_from_format_errors() {
+    let mut document = DocumentBuilder::new("日");
+    let error = document.span(0..1, SpanStyle::plain()).unwrap_err();
+    assert!(matches!(error, LayoutError::InvalidDocument { .. }));
+    assert_eq!(error.code(), "document.invalid-span-range");
+    assert_eq!(error.range(), Some(0..1));
+    let replay_error = jlreq::replay::read("").unwrap_err();
+    assert!(matches!(replay_error, LayoutError::InvalidReplay { .. }));
+    assert_eq!(replay_error.code(), "replay.unknown-format");
+    assert_eq!(replay_error.range(), None);
+}
+
+#[test]
+fn a_foreign_font_identifier_differs_from_invalid_font_bytes() {
+    let mut fonts = FontLibrary::new();
+    let malformed = fonts.register_font(&b""[..]).unwrap_err();
+    assert_eq!(malformed, LayoutError::InvalidFont { face_index: 0 });
+    assert_eq!(malformed.code(), "font.invalid");
+    let id = fonts
+        .register_font(font_test_data::NOTO_SANS_JP_CFF)
+        .unwrap();
+    let mut foreign = FontLibrary::new();
+    let error = foreign.set_primary(&id).unwrap_err();
+    assert!(matches!(error, LayoutError::InvalidFontRequest { .. }));
+    assert_eq!(error.code(), "font.unknown-id");
+    assert_eq!(foreign.primary(), None);
+}
+
+#[test]
+fn core_errors_keep_the_original_cause_and_stable_code() {
+    let style = Style::builder().answer("absent", "x").unwrap_err();
+    let input = Size::square(0).unwrap_err();
+    let budget = CompositionLimits::DEFAULT
+        .with_max_search_transitions(1)
+        .charge_search_transitions(1, 1)
+        .unwrap_err();
+    let invalid_style = LayoutError::from(style);
+    assert_eq!(invalid_style, LayoutError::InvalidStyle(style));
+    assert_eq!(invalid_style.code(), "style.unknown-question");
+    assert_eq!(
+        invalid_style.message(),
+        Some("no policy question has that published name")
+    );
+    for (error, variant, code) in [
+        (
+            LayoutError::from(input.clone()),
+            LayoutError::CoreInput(input),
+            "input.invalid-size",
+        ),
+        (
+            LayoutError::from(budget),
+            LayoutError::CoreComposition(budget),
+            "compose.transition-limit",
+        ),
+    ] {
+        assert_eq!(error, variant);
+        assert_eq!(error.code(), code);
+        assert!(std::error::Error::source(&error).is_some());
+    }
+}
+
+#[test]
+fn document_blocks_return_only_their_own_headings_and_note_anchors() {
+    use jlreq::{Anchor, BlockHeading, Endnote, Illustration, InlineHeading, SpanningHeading};
+    let mut builder = DocumentBuilder::new("a\nb\nc\nde\nf\ng\nh\ni");
+    let title = BlockHeading::new(2).unwrap();
+    let span = SpanningHeading::new(title, 2).unwrap();
+    let inline = InlineHeading::run_in();
+    let mark = Anchor::new("body", 1);
+    let plate = Illustration::try_new(8.0, 4.0).unwrap();
+    builder
+        .heading("title", 0..1, title)
+        .unwrap()
+        .spanning_heading("span", 2..3, span)
+        .unwrap()
+        .inline_heading("inline", 4..5, inline)
+        .unwrap()
+        .paragraph("body", 6..8)
+        .unwrap()
+        .footnote("foot", 9..10, mark.clone())
+        .unwrap()
+        .sidenote("side", 11..12, mark.clone())
+        .unwrap()
+        .parallel_note("parallel", 13..14, mark.clone())
+        .unwrap()
+        .endnote("end", 15..16, Endnote::new(mark.clone()))
+        .unwrap()
+        .illustration("image", mark.clone(), plate)
+        .unwrap();
+    let document = builder.build().unwrap();
+    assert_eq!(
+        document.illustrations().collect::<Vec<_>>(),
+        [("image", &mark, plate)]
+    );
+    assert_eq!(document.blocks().len(), 8);
+    for block in document.blocks() {
+        assert_eq!(
+            block.heading(),
+            matches!(block.id(), "title" | "span").then_some(title)
+        );
+        assert_eq!(
+            block.spanning_heading(),
+            (block.id() == "span").then_some(span)
+        );
+        assert_eq!(
+            block.inline_heading(),
+            (block.id() == "inline").then_some(inline)
+        );
+        assert_eq!(block.footnote(), (block.id() == "foot").then_some(&mark));
+        assert_eq!(block.sidenote(), (block.id() == "side").then_some(&mark));
+        assert_eq!(
+            block.parallel_note(),
+            (block.id() == "parallel").then_some(&mark)
+        );
+        assert_eq!(
+            block.endnote().map(Endnote::anchor),
+            (block.id() == "end").then_some(&mark)
+        );
+    }
+    assert_eq!(mark.block_id(), "body");
+    assert_eq!(mark.offset(), 1);
+}
+
+#[test]
+fn page_label_diagnostics_and_column_indices_belong_to_the_rendered_page() {
+    use jlreq::{PageLabels, ParallelNoteArea, ParallelNoteEdge, WritingMode};
+    let side = ParallelNoteArea::try_new(ParallelNoteEdge::Head, 6.5, 5).unwrap();
+    assert_eq!(side.writing_mode(), WritingMode::VerticalRl);
+    assert_eq!(side.font_size().to_bits(), 6.5_f32.to_bits());
+    let labels = PageLabels::try_new(8.0).unwrap();
+    assert_eq!(labels.font_size().to_bits(), 8.0_f32.to_bits());
+    let mut builder = DocumentBuilder::new("本");
+    builder.page_labels(labels);
+    let mut fonts = FontLibrary::new();
+    fonts
+        .register_font(font_test_data::NOTO_SANS_JP_CFF)
+        .unwrap();
+    let options = LayoutOptions::for_pages(PageFormat::try_new(16.0, 8, 4, 2).unwrap());
+    let layout = jlreq::layout_document(&builder.build().unwrap(), &fonts, options).unwrap();
+    let page = layout.pages().first().unwrap();
+    let label = page.page_number().unwrap();
+    assert_eq!(label.text(), "1");
+    let codes: Vec<_> = label
+        .diagnostics()
+        .iter()
+        .map(jlreq::Diagnostic::code)
+        .collect();
+    assert_eq!(codes, ["font.missing-glyph"]);
+    assert_eq!(page.columns().first().unwrap().index(), 0);
+}
+
+#[test]
+fn region_limits_reach_the_flow_search() {
+    let mut fonts = FontLibrary::new();
+    fonts
+        .register_font(font_test_data::NOTO_SANS_JP_CFF)
+        .unwrap();
+    let layout =
+        jlreq::layout("日本", &fonts, LayoutOptions::try_new(12.0, 12.0).unwrap()).unwrap();
+    let plan = jlreq::RegionPlan::try_new(12.0).unwrap();
+    let limits = ResourceLimits::DEFAULT.with_max_core_operations(0);
+    let bounded = plan.limits(limits).build().unwrap();
+    assert_eq!(
+        layout.flow(&bounded).unwrap_err().code(),
+        "compose.transition-limit"
+    );
+}

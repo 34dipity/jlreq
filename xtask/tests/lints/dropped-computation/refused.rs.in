@@ -1,0 +1,18 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::io::Write;
+use std::mem::drop as release; //~ dropped-computation
+
+fn flush(out: &mut impl Write) {
+    drop(out.flush()); //~ dropped-computation
+}
+
+fn write(out: &mut impl Write) {
+    std::mem::drop(out.write_all(b"text")); //~ dropped-computation
+}
+
+fn renamed(out: &mut impl Write) {
+    release(out.flush()); //~ dropped-computation
+}

@@ -1,15 +1,14 @@
 (* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
 (** {!Jlreq_proto.Json}: integers only, and null is not absence.
 
-    The two properties this file exists to pin are the two that would otherwise
-    fail eighty-nine cases at once with a diff that reads like an arithmetic bug. *)
+    These properties would otherwise fail every case with a misleading arithmetic diff. *)
 
 open Jlreq_proto.Json
 
 let run () =
-  (* Integers, and nothing that is not one. *)
   Check.ok "a positive integer" (parse "1" = Int 1L);
   Check.ok "a negative integer" (parse "-1" = Int (-1L));
   Check.ok "zero" (parse "0" = Int 0L);
@@ -26,7 +25,6 @@ let run () =
   Check.raises "an integer wider than 64 bits" (fun () -> parse "9223372036854775808");
   Check.ok "zero is not a leading zero" (parse "-0" = Int 0L);
 
-  (* The printer never emits a float, because it cannot construct one. *)
   Check.equal_string "an integer prints bare" ~expected:"2500"
     ~actual:(to_string (Int 2500L));
   Check.equal_string "a negative integer prints bare" ~expected:"-2500"
@@ -34,7 +32,6 @@ let run () =
   Check.equal_string "i64::MIN prints exactly" ~expected:"-9223372036854775808"
     ~actual:(to_string (Int Int64.min_int));
 
-  (* Null is a value; absence is not. *)
   let stated = parse "{\"symbol\":null}" and absent = parse "{}" in
   Check.ok "a stated null reads as Null" (member "symbol" stated = Some Null);
   Check.ok "an absent field reads as None" (member "symbol" absent = None);
@@ -43,7 +40,6 @@ let run () =
   Check.equal_string "a stated null survives a round trip" ~expected:"{\"symbol\":null}"
     ~actual:(to_string stated);
 
-  (* Objects keep their order and refuse a repeated key. *)
   Check.ok "field order is the order written"
     (names (parse "{\"b\":1,\"a\":2}") = [ "b"; "a" ]);
   Check.raises "a repeated key" (fun () -> parse "{\"a\":1,\"a\":2}");
@@ -51,7 +47,6 @@ let run () =
   Check.ok "the empty array" (parse "[]" = Array []);
   Check.ok "member on a non-object" (member "a" (Int 1L) = None);
 
-  (* Strings. *)
   Check.ok "a simple string" (parse "\"hi\"" = String "hi");
   Check.ok "an escaped quote" (parse "\"a\\\"b\"" = String "a\"b");
   Check.ok "an escaped solidus" (parse "\"a\\/b\"" = String "a/b");
@@ -68,7 +63,6 @@ let run () =
   Check.equal_string "non-ASCII is written as UTF-8, not escaped"
     ~expected:"\"\xe3\x81\x82\"" ~actual:(to_string (String "\xe3\x81\x82"));
 
-  (* Whole messages. *)
   Check.raises "trailing content after the value" (fun () -> parse "{} {}");
   Check.raises "an unclosed object" (fun () -> parse "{\"a\":1");
   Check.raises "an unclosed array" (fun () -> parse "[1,2");
@@ -81,7 +75,6 @@ let run () =
   Check.ok "false" (parse "false" = Bool false);
   Check.ok "null" (parse "null" = Null);
 
-  (* A round trip of the shape the engine actually writes. *)
   let envelope =
     "{\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"quick-start/two-lines\",\"response\":{\"lines\":[],\"diagnostics\":[]}}"
   in

@@ -1,0 +1,170 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The vocabulary ledger: every Japanese term this repository writes, and what makes each spelling the right one.
+#
+# `spec/derived/terms.tsv` is Appendix G — the specification's own glossary — read into a table.
+# This file names the terms of it this workspace uses, plus the two kinds of word that are not in it, and `xtask/src/vocabulary.rs` holds the repository against all three.
+#
+#   [[spec]]     A term Appendix G defines, spelled the way Appendix G spells it. The gate
+#                resolves `anchor` in the glossary and requires `term` to be that row's
+#                romanization, one of its words, or its English name.
+#   [[house]]    A spelling this project coined, because no term of the glossary serves.
+#                It carries the specification address it stands for and why.
+#   [[english]]  An ordinary English word that sits one edit from a romanization and is not
+#                a misspelling of it.
+#
+# Every entry must be used: a declaration naming a spelling nothing writes is a claim the present has already answered, and deleting it is the reviewable act.
+# That is the same discipline docs/conformance-deferrals.toml holds its own entries to.
+
+
+# ---------------------------------------------------------------------------------------
+# Terms of the specification's own glossary.
+# ---------------------------------------------------------------------------------------
+# `anchor` names a row of spec/derived/terms.tsv; `term` must be that row's romanization,
+# one of that romanization's words, or its English name.
+# The gate resolves both, so an entry claiming a spelling Appendix G does not carry fails rather than being believed.
+
+[[spec]]
+term = "furiwake"
+anchor = "furiwake"
+
+[[spec]]
+term = "warichu"
+anchor = "warichu"
+
+[[spec]]
+term = "jidori"
+anchor = "jidori"
+
+[[spec]]
+term = "tate-chu-yoko"
+anchor = "tate-chu-yoko"
+
+[[spec]]
+term = "ruby"
+anchor = "ruby"
+
+[[spec]]
+term = "mono-ruby"
+anchor = "mono-ruby"
+
+[[spec]]
+term = "group-ruby"
+anchor = "group-ruby"
+
+[[spec]]
+term = "jukugo-ruby"
+anchor = "jukugo-ruby"
+
+[[spec]]
+term = "jukugo"
+anchor = "compound-word"
+
+[[spec]]
+term = "katatsuki"
+anchor = "katatsuki"
+
+[[spec]]
+term = "nakatsuki"
+anchor = "nakatsuki"
+
+[[spec]]
+term = "tentsuki"
+anchor = "tentsuki"
+
+[[spec]]
+term = "kinsoku"
+anchor = "line-breaking-rules"
+
+[[spec]]
+term = "burasage"
+anchor = "line-adjustment-by-hanging-punctuation"
+
+[[spec]]
+term = "oikomi"
+anchor = "line-adjustment-by-inter-character-space-reduction"
+
+[[spec]]
+term = "oidashi"
+anchor = "line-adjustment-by-inter-character-space-expansion"
+
+[[spec]]
+term = "yakumono"
+anchor = "punctuation-marks"
+
+[[spec]]
+term = "kumihan"
+anchor = "composition"
+
+[[spec]]
+term = "hanmen"
+anchor = "hanmen"
+
+[[spec]]
+term = "kihon-hanmen"
+anchor = "kihon-hanmen"
+
+[[spec]]
+term = "yokogumi"
+anchor = "horizontal-writing-mode"
+
+[[spec]]
+term = "tategumi"
+anchor = "vertical-writing-mode"
+
+
+# ---------------------------------------------------------------------------------------
+# Spellings this project coined.
+# ---------------------------------------------------------------------------------------
+# `rule` is the specification address the coinage stands for, so a reader can go and read what it means; `why` is the argument that no term of Appendix G serves.
+# A coinage is not a failure — some of these name things the glossary has no word for at all — but every one of them is a word an adopter has to learn from this repository rather than from JLReq, and that is a cost worth writing down one entry at a time.
+
+[[house]]
+term = "mojikumi"
+rule = "3.1"
+why = "文字組 — inter-character spacing. JLReq never romanizes it: the only 文字組 in the document is inside the compound 文字組版, and Appendix G has no row for either. The word is JIS X 4051's and the typesetting industry's, and it is the one this workspace uses because §3.1's own English names the quantity — spacing between characters — rather than the subject."
+
+[[house]]
+term = "tcy"
+rule = "3.2.5"
+why = "An abbreviation of tate-chu-yoko (縦中横) used in exactly one place: the trace event kind `tcy.group`. Appendix G writes the term out and so does every other surface here, including the protocol schema and the core's own frozen projection. This one is short because a trace line is a fixed-width column format whose kind column is the one a reader scans down, and the written-out term is wider than the format's own kind width."
+
+[[house]]
+term = "jlreq"
+rule = "1.1"
+why = "The short name of the specification itself — Requirements for Japanese Text Layout — and of this workspace. It is W3C's own short name for the document, used in its URL and its citation key; Appendix G has no row for it because a document does not define itself."
+
+[[house]]
+term = "clreq"
+rule = "1.1"
+why = "The sibling W3C document, Requirements for Chinese Text Layout, named where this one explains what it is not. Absent from Appendix G for the same reason `jlreq` is."
+
+
+# ---------------------------------------------------------------------------------------
+# English words that sit one edit from a romanization.
+# ---------------------------------------------------------------------------------------
+# The near-miss check compares every token in the repository with every romanization Appendix G carries, and an ordinary English word occasionally lands one edit away from one.
+# Each is written down rather than silenced by a threshold,
+# because the day a real misspelling lands next to one of these, the gate has to still be able to tell the difference.
+
+[[english]]
+term = "chosen"
+near = "chosei"
+why = "The past participle of choose, written wherever a line, a break or a candidate was selected. `chōsei` is 調整 — adjustment — inside 行の調整処理, which this workspace spells line adjustment in English throughout and never romanizes."
+
+[[english]]
+term = "chose"
+near = "chosei"
+why = "The past tense of the same verb, and the same distinction."
+
+[[english]]
+term = "points"
+near = "pointo"
+why = "The plural of point: a code point, a break point, a coordinate. `pointo` is ポイント, the typographic unit, which this workspace never uses — all geometry is in the caller's own units and in 1/720 em (ADR 0005, ADR 0007)."
+
+[[english]]
+term = "arabic"
+near = "arabia"
+why = "The script and language name, as Unicode spells it. `arabia` is the first word of アラビア数字 — arabia sūji, European numerals — which this workspace calls by JLReq's own English name, European numerals, and never by its romanization."

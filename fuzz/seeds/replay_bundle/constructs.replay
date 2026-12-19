@@ -1,0 +1,19 @@
+jlreq.replay/1
+# the shapes a reporter's bundle actually holds
+text "東京都は\n上付き字取り"
+option line-extent=15360 font-size=1024 writing-mode=vertical-rl alignment=justify base-direction=right-to-left line-gap=160 tab-width=7 first-line-indent=1024 widow=3 ruby-inline=240 ruby-block=360 language="ja"
+limits input-bytes=4096 fonts=3 font-bytes=9000000 paragraphs=5 runs=64 glyphs=512 constructs=32 core-operations=500000
+policy kinsoku.level=loose
+policy adjustment.reduction_table=table-5
+feature kern=1
+variation wght=44800
+tab-stop position=2560 alignment=character:"。"
+face family="Noto Sans JP" weight=400 width=100 slant=normal index=0 bytes=1 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+span 0..12 families="Noto Sans JP","Tinos" weight=700 width=75 slant=italic size=1152 language="ja-JP" role=plain frame=full-em inline-scale=648 block-scale=720 features=palt:1 variations=wght:22400
+paragraph-style 0..12 line-extent=12800 alignment=center first-line-indent=512 widow=2 tab-stops=stated
+paragraph-tab-stop 0..12 position=1920 alignment=character:","
+paragraph-policy 0..12 kinsoku.level=very-loose
+break mandatory 12
+construct ruby kind=mono base=0..9 annotation="とうきょうと" inline-scale=288 block-scale=360 runs=0..3:0..6,3..6:6..12,6..9:12..18
+construct script range=13..22 annotation="ちゅう" position=superscript
+construct jidori range=22..31 cells=4

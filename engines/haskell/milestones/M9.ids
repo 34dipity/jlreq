@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+3.6.2/specified-character-tab-is-direction-independent
+3.6.2/start-tab-follows-the-reduced-cursor
+3.6.3/exhausted-stop-continues-at-next-line-first-stop
+3.6.3/exhausted-tab-splits-an-emphasis-run
+3.6.3/zero-advance-prefix-still-precedes-an-exhausted-tab
+3.5.4/widow-keeps-two-clusters-on-last-line
+3.5.4/widow-is-never-bought-with-an-overrun
+3.1.5/pattern-2-rounds-an-odd-half-em-up

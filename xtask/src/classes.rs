@@ -2,11 +2,9 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The character-class data path: Appendix A, the ideograph predicate, the compatibility
-//! folding, and the script property.
+//! The character-class data path: Appendix A, the ideograph predicate, the compatibility folding, and the script property.
 //!
-//! Four derivations and four generation units, reading the vendored snapshot and emitting
-//! the private tables the unified `jlreq` engine looks up:
+//! Four derivations and four generation units, reading the vendored snapshot and emitting the private tables the unified `jlreq` engine looks up:
 //!
 //! | derived | generated | what it is |
 //! | --- | --- | --- |
@@ -17,43 +15,31 @@
 //!
 //! # What this module refuses
 //!
-//! A silent drop is the failure mode the whole pipeline exists to prevent
-//! (`docs/design/generation.md`), so every reading here is checked against a figure written
-//! down in this file by hand. `CENSUS` states, class by class, how many single-code-point
-//! rows and how many code-point-sequence rows the published Appendix A holds; `REMARKS`
-//! states every distinct Remarks cell the document writes, verbatim in both locales, with
-//! the count of cells holding it and the frame (字幅), writing direction and role it
-//! states. A revision of JLReq that adds a row, moves a row, or writes a Remarks cell this
-//! module has never seen fails the build, naming what changed. It cannot regenerate
-//! quietly, and it cannot be absorbed.
+//! A silent drop is the failure mode the whole pipeline exists to prevent (`docs/design/generation.md`), so every reading here is checked against a figure written down in this file by hand.
+//! `CENSUS` states, class by class, how many single-code-point rows and how many code-point-sequence rows the published Appendix A holds; `REMARKS` states every distinct Remarks cell the document writes, verbatim in both locales, with the count of cells holding it and the frame (字幅), writing direction and role it states.
+//! A revision of JLReq that adds a row, moves a row, or writes a Remarks cell this module has never seen fails the build, naming what changed.
+//! It cannot regenerate quietly, and it cannot be absorbed.
 //!
-//! The counts are not derived from the file being read. A count the extractor computes
-//! from its own input proves only that the extractor is self-consistent; these were
-//! measured against the published document and are hand-maintained here, which is the only
-//! arrangement in which the check means anything.
+//! The counts are not derived from the file being read.
+//! A count the extractor computes from its own input proves only that the extractor is self-consistent; these were measured against the published document and are hand-maintained here, which is the only arrangement in which the check means anything.
 //!
 //! # Why a key is a sequence
 //!
-//! Twenty-five of Appendix A's rows key on an ordered pair of code points rather than on
-//! one, written `<304B, 309A>` in the UCS column, and cl-27 lists `<02E5, 02E9>` and
-//! `<02E9, 02E5>` as two distinct members. An extractor that assumes one code point per row
-//! drops those twenty-five silently, which is why `CENSUS` counts the two shapes
-//! separately and why the emitted key is an array (`docs/adr/0008`).
+//! Twenty-five of Appendix A's rows key on an ordered pair of code points rather than on one, written `<304B, 309A>` in the UCS column, and cl-27 lists `<02E5, 02E9>` and `<02E9, 02E5>` as two distinct members.
+//! An extractor that assumes one code point per row drops those twenty-five silently, which is why `CENSUS` counts the two shapes separately and why the emitted key is an array (`docs/adr/0008`).
 //!
 //! # Why the Remarks column is a closed vocabulary
 //!
-//! The Remarks column is where Appendix A states the disambiguating axis: 834 cells name a
-//! frame, twelve name a writing direction, and four name the role of a digit separator or a
-//! decimal point. Read as free text it is unusable; enumerated it is exactly fourteen
-//! distinct cells, and each maps to the facts below. An unrecognized cell is a failure
-//! rather than an empty remark, because a Remarks cell nobody read is a qualification lost.
+//! The Remarks column is where Appendix A states the disambiguating axis: 834 cells name a frame, twelve name a writing direction, and four name the role of a digit separator or a decimal point.
+//! Read as free text it is unusable; enumerated it is exactly fourteen distinct cells, and each maps to the facts below.
+//! An unrecognized cell is a failure rather than an empty remark, because a Remarks cell nobody read is a qualification lost.
 
 use crate::derive::Derivation;
 use crate::generate::{Emission, Record, Table, Unit};
+use crate::specification::SpecificationError;
 
-// ---------------------------------------------------------------------------------------
-// What the published Appendix A holds
-// ---------------------------------------------------------------------------------------
+#[cfg(kani)]
+mod kani_laws;
 
 /// One Appendix A table, as measured in the vendored snapshot.
 #[derive(Debug)]
@@ -79,10 +65,9 @@ impl Census {
 
 /// Every Appendix A table, in document order, with the keys it enumerates.
 ///
-/// Twenty-five tables for thirty classes. The five that are absent have a heading and no
-/// table because their section text reads in full "Any character may participate in …";
-/// they are listed in `CONSTRUCT_CLASSES`, and the two lists together must cover all
-/// thirty or this module refuses to read the document at all.
+/// Twenty-five tables for thirty classes.
+/// The five that are absent have a heading and no table because their section text reads in full "Any character may participate in …";
+/// they are listed in `CONSTRUCT_CLASSES`, and the two lists together must cover all thirty or this module refuses to read the document at all.
 const CENSUS: &[Census] = &[
     Census::new("cl-01", 16, 0),
     Census::new("cl-02", 16, 0),
@@ -113,9 +98,7 @@ const CENSUS: &[Census] = &[
 
 /// The classes Appendix A gives a heading and no table.
 ///
-/// They are properties of a construct rather than sets of characters: §A.20 through §A.23
-/// and §A.30 read "Any character may participate in …", so there is nothing to enumerate
-/// and a lookup table for them would be a fiction (`docs/adr/0008`).
+/// They are properties of a construct rather than sets of characters: §A.20 through §A.23 and §A.30 read "Any character may participate in …", so there is nothing to enumerate and a lookup table for them would be a fiction (`docs/adr/0008`).
 const CONSTRUCT_CLASSES: &[&str] = &["cl-20", "cl-21", "cl-22", "cl-23", "cl-30"];
 
 /// How many classes §3.9.2 closes the set at.
@@ -129,8 +112,8 @@ const EXPECTED_LISTINGS: usize = 1686;
 
 /// How many keys more than one class names.
 ///
-/// Two in five. This is the measurement ADR 0008 turns on: no total function from a code
-/// point to a class exists, because Appendix A does not define one.
+/// Two in five.
+/// This is the measurement ADR 0008 turns on: no total function from a code point to a class exists, because Appendix A does not define one.
 const EXPECTED_MULTI_CLASS_KEYS: usize = 473;
 
 /// The longest key Appendix A enumerates, in code points.
@@ -138,45 +121,28 @@ const EXPECTED_MAX_KEY_LEN: usize = 2;
 
 /// The rows the published document lists twice, each with the defect that records it.
 ///
-/// `U+216B` appears twice in the cl-19 body, so §A.19 has 465 rows and 464 members. It is
-/// the only duplicate in Appendix A. A duplicate that is not recorded here fails the
-/// build, and a recorded duplicate that upstream has fixed fails it too, so a correction
-/// forces a review instead of changing an answer quietly.
+/// `U+216B` appears twice in the cl-19 body, so §A.19 has 465 rows and 464 members.
+/// It is the only duplicate in Appendix A. A duplicate that is not recorded here fails the build, and a recorded duplicate that upstream has fixed fails it too, so a correction forces a review instead of changing an answer quietly.
 const RECORDED_DUPLICATES: &[(&str, u32, &str)] =
     &[("cl-19", 0x0000_216B, "cl-19-duplicate-u216b")];
 
 /// The defect recording the three Remarks cells that carry no locale span.
 ///
-/// Three cl-25 cells hold the bare string `プロポーショナル` with no
-/// `its-locale-filter-list` attribute, so an English-locale extraction yields an empty
-/// remark for three rows that mean "proportionally-spaced".
+/// Three cl-25 cells hold the bare string `プロポーショナル` with no `its-locale-filter-list` attribute, so an English-locale extraction yields an empty remark for three rows that mean "proportionally-spaced".
 ///
-/// This is the one defect that is a statement about a cell's *shape* rather than about its
-/// content, which is why `remark` checks it and checks no other: a cell written as two
-/// locale spans is not an instance of a defect whose whole content is that the spans are
-/// missing.
+/// This is the one defect that is a statement about a cell's *shape* rather than about its content, which is why `remark` checks it and checks no other: a cell written as two locale spans is not an instance of a defect whose whole content is that the spans are missing.
 const UNLOCALISED_DEFECT: &str = "cl-25-remarks-without-locale-span";
 
-/// The defect recording the Remarks cells whose English half drops a fact the Japanese half
-/// states.
+/// The defect recording the Remarks cells whose English half drops a fact the Japanese half states.
 ///
-/// Three cells of §A.24 and §A.25 name the digit-grouping role in Japanese alone — 位取りの
-/// 空白 and 位取りのコンマ — where the English half gives the width and nothing else.
-/// `docs/design/generation.md` requires the extractor to fail on a divergence it has not
-/// recorded, so the divergence is recorded here and in that document's table of defects, and
-/// the role is read from the Japanese half, which is the half that states it. §A.24's
-/// `U+002E` does *not* diverge: both halves carry the decimal-point line.
+/// Three cells of §A.24 and §A.25 name the digit-grouping role in Japanese alone — 位取りの空白 and 位取りのコンマ — where the English half gives the width and nothing else.
+/// `docs/design/generation.md` requires the extractor to fail on a divergence it has not recorded, so the divergence is recorded here and in that document's table of defects, and the role is read from the Japanese half, which is the half that states it.
+/// §A.24's `U+002E` does *not* diverge: both halves carry the decimal-point line.
 const ROLE_ONLY_IN_JAPANESE_DEFECT: &str = "cl-24-remarks-role-stated-only-in-japanese";
-
-// ---------------------------------------------------------------------------------------
-// The Remarks vocabulary
-// ---------------------------------------------------------------------------------------
 
 /// One named value the emitted tables are written in terms of.
 ///
-/// The name, the value and the sentence explaining it are written once here and emitted
-/// into the generated module, so the constant a generated table names and the constant
-/// this program assembled it from cannot drift apart.
+/// The name, the value and the sentence explaining it are written once here and emitted into the generated module, so the constant a generated table names and the constant this program assembled it from cannot drift apart.
 #[derive(Debug)]
 struct Named {
     /// The constant's name in the generated module.
@@ -189,8 +155,8 @@ struct Named {
 
 /// The frame (字幅) vocabulary, as a mask: a Remarks cell may permit more than one.
 ///
-/// JLReq's own vocabulary, in the reading `docs/adr/0008` fixed: what the caller's supplied
-/// advance covers. `FRAMES_UNSTATED` is the empty mask and is emitted beside these.
+/// JLReq's own vocabulary, in the reading `docs/adr/0008` fixed: what the caller's supplied advance covers.
+/// `FRAMES_UNSTATED` is the empty mask and is emitted beside these.
 const FRAMES: &[Named] = &[
     Named {
         name: "FRAME_FULL_EM",
@@ -221,10 +187,8 @@ const FRAMES: &[Named] = &[
 
 /// The writing-direction qualification a Remarks cell may carry.
 ///
-/// Appendix A states two of them and no more. `Usage::HorizontalOrRotatedWestern` is not
-/// here, because Appendix A does not state it: §3.1.1 refines four of the seven
-/// `used in horizontal composition` cells, and that refinement is a rule rather than a row
-/// of this table.
+/// Appendix A states two of them and no more.
+/// `Usage::HorizontalOrRotatedWestern` is not here, because Appendix A does not state it: §3.1.1 refines four of the seven `used in horizontal composition` cells, and that refinement is a rule rather than a row of this table.
 const USAGES: &[Named] = &[
     Named {
         name: "USAGE_UNQUALIFIED",
@@ -245,8 +209,7 @@ const USAGES: &[Named] = &[
 
 /// The role a Remarks cell may name.
 ///
-/// Two of the three the role axis has, because Appendix A's Remarks column states only
-/// these two; the rest of the axis is stated in prose (§3.1.3, §B.2#12, §C.2#11).
+/// Two of the three the role axis has, because Appendix A's Remarks column states only these two; the rest of the axis is stated in prose (§3.1.3, §B.2#12, §C.2#11).
 const ROLES: &[Named] = &[
     Named {
         name: "ROLE_UNSTATED",
@@ -275,8 +238,7 @@ struct Remark {
     en: &'static str,
     /// The Japanese half, likewise.
     ja: &'static str,
-    /// How many cells of Appendix A hold exactly this pair, measured against the published
-    /// document.
+    /// How many cells of Appendix A hold exactly this pair, measured against the published document.
     cells: usize,
     /// The frames it permits, as a mask over `FRAMES`.
     frames: u8,
@@ -290,11 +252,9 @@ struct Remark {
 
 /// Every distinct Remarks cell the published Appendix A writes.
 ///
-/// Fourteen, covering all 1687 cells. The first is the empty cell, which is not a
-/// statement about anything and therefore states nothing; the rest are the qualifications.
-/// Two pairs share an English half and differ in Japanese — `quarter em width` is written
-/// against both 字幅は四分角 and 位取りの空白/字幅は四分角 — which is why the key is the
-/// pair and not either half (`docs/design/generation.md`).
+/// Fourteen, covering all 1687 cells.
+/// The first is the empty cell, which is not a statement about anything and therefore states nothing; the rest are the qualifications.
+/// Two pairs share an English half and differ in Japanese — `quarter em width` is written against both 字幅は四分角 and 位取りの空白/字幅は四分角 — which is why the key is the pair and not either half (`docs/design/generation.md`).
 const REMARKS: &[Remark] = &[
     Remark {
         en: "",
@@ -424,16 +384,11 @@ const REMARKS: &[Remark] = &[
     },
 ];
 
-// ---------------------------------------------------------------------------------------
-// What the Unicode Character Database holds
-// ---------------------------------------------------------------------------------------
-
 /// The property §A.19's missing members are read from.
 ///
 /// `Unified_Ideograph=Yes` is the base and the alternatives are both wrong:
-/// `Ideographic=Yes` over-covers with Tangut, Nushu and Khitan, and `Script=Han`
-/// over-covers with `U+3005`, which JLReq puts in cl-09. `Unified_Ideograph` excludes
-/// `U+3005` and `U+303B` exactly as JLReq needs (`docs/design/generation.md`).
+/// `Ideographic=Yes` over-covers with Tangut, Nushu and Khitan, and `Script=Han` over-covers with `U+3005`, which JLReq puts in cl-09.
+/// `Unified_Ideograph` excludes `U+3005` and `U+303B` exactly as JLReq needs (`docs/design/generation.md`).
 const UNIFIED_IDEOGRAPH: &str = "Unified_Ideograph";
 
 /// How many ranges the vendored `PropList.txt` gives that property.
@@ -449,8 +404,7 @@ const NOT_IDEOGRAPHS: &[(u32, &str)] = &[(0x0000_3005, "cl-09"), (0x0000_303B, "
 
 /// A code point the ideograph predicate must claim although §A.19 also lists it.
 ///
-/// `U+4EDD` 仝 is enumerated in cl-19 *and* is a unified ideograph, so "listed" and "is an
-/// ideograph" are not disjoint and nothing downstream may assume they are.
+/// `U+4EDD` 仝 is enumerated in cl-19 *and* is a unified ideograph, so "listed" and "is an ideograph" are not disjoint and nothing downstream may assume they are.
 const BOTH_LISTED_AND_IDEOGRAPH: u32 = 0x0000_4EDD;
 
 /// The decomposition tag naming a full-width compatibility form.
@@ -473,13 +427,8 @@ const EXPECTED_SCRIPT_RANGES: usize = 22;
 
 /// How many code points those ranges cover.
 ///
-/// Stated beside the range count because the two fail on different edits: a deleted row
-/// moves the count, and a moved bound moves only this.
+/// Stated beside the range count because the two fail on different edits: a deleted row moves the count, and a moved bound moves only this.
 const EXPECTED_KANA: u32 = 702;
-
-// ---------------------------------------------------------------------------------------
-// Stage 1: the derivations
-// ---------------------------------------------------------------------------------------
 
 /// The vendored rendering of the published document.
 const SNAPSHOT: &str = "spec/snapshot/index.html";
@@ -547,7 +496,7 @@ struct Row {
 }
 
 /// Read Appendix A out of the published document.
-fn read_appendix_a(sources: &[String]) -> Result<String, String> {
+fn read_appendix_a(sources: &[String]) -> Result<String, SpecificationError> {
     let html = source(sources, 0)?;
     check_class_coverage(html)?;
     let rows = appendix_a_rows(html)?;
@@ -573,16 +522,12 @@ fn read_appendix_a(sources: &[String]) -> Result<String, String> {
 /// Read the thirty class names out of §3.9.2's own list.
 ///
 /// The names come from §3.9.2 and not from the Appendix A headings, because the two differ:
-/// §A.21 heads "Ornamented character complexes" where §3.9.2 names the class for the
-/// characters *in* one, and §A.10 writes the prolonged sound mark in the singular where
-/// §3.9.2 writes it in the plural. §3.9.2 is the section that closes the set, so it is the
-/// section the names are read from.
+/// §A.21 heads "Ornamented character complexes" where §3.9.2 names the class for the characters *in* one, and §A.10 writes the prolonged sound mark in the singular where §3.9.2 writes it in the plural.
+/// §3.9.2 is the section that closes the set, so it is the section the names are read from.
 ///
 /// Each item of that list is published with an id of its own — `cl-01-en` and `cl-01-ja` —
-/// which is what makes the list machine-readable at all; the class id in parentheses that
-/// closes every name is the same one the id carries, so it is removed here rather than
-/// stored twice.
-fn read_classes(sources: &[String]) -> Result<String, String> {
+/// which is what makes the list machine-readable at all; the class id in parentheses that closes every name is the same one the id carries, so it is removed here rather than stored twice.
+fn read_classes(sources: &[String]) -> Result<String, SpecificationError> {
     let html = source(sources, 0)?;
     check_class_coverage(html)?;
     let mut records = Vec::with_capacity(CLASS_COUNT);
@@ -596,16 +541,14 @@ fn read_classes(sources: &[String]) -> Result<String, String> {
         } else {
             rendered.clone()
         };
-        // The class number and the rendered section number are two facts, and this
-        // derivation states the second. They agree today, and holding them equal is what
-        // makes a renumbered Appendix A a build failure rather than a wrong specification
-        // address published on the frozen public surface (`Class::enumeration`).
+
         if rendered != format!("A.{number}") {
             return Err(format!(
                 "§A numbers `{class}`'s section `{rendered}` where this repository was \
                  written against `A.{number}`; the address is published by \
                  `Class::enumeration`, so a renumbering is reviewed rather than absorbed"
-            ));
+            )
+            .into());
         }
         records.push(format!("{class}\t{en}\t{ja}\t{enumeration}"));
     }
@@ -614,12 +557,9 @@ fn read_classes(sources: &[String]) -> Result<String, String> {
 
 /// The rendered section number of the Appendix A heading that enumerates one class.
 ///
-/// Read from that heading's own `<bdi class="secno">`, which ADR 0013 makes the only place a
-/// section number may come from: the anchor slug is the class id and says nothing about
-/// where the section sits, and the appendix legend anchors are off by one from the tables
-/// they render. Computing `A.{number}` from the class number instead would be arithmetic
-/// wearing a derived file's provenance header.
-fn enumerating_section(html: &str, class: &str) -> Result<String, String> {
+/// Read from that heading's own `<bdi class="secno">`, which ADR 0013 makes the only place a section number may come from: the anchor slug is the class id and says nothing about where the section sits, and the appendix legend anchors are off by one from the tables they render.
+/// Computing `A.{number}` from the class number instead would be arithmetic wearing a derived file's provenance header.
+fn enumerating_section(html: &str, class: &str) -> Result<String, SpecificationError> {
     let open = format!("<h3 id=\"{class}\">");
     let start = html
         .find(&open)
@@ -632,7 +572,7 @@ fn enumerating_section(html: &str, class: &str) -> Result<String, String> {
 }
 
 /// One class name, in one locale, with the class id that closes it removed.
-fn class_name(html: &str, class: &str, locale: &str) -> Result<String, String> {
+fn class_name(html: &str, class: &str, locale: &str) -> Result<String, SpecificationError> {
     let open = format!("<p id=\"{class}-{locale}\"");
     let start = html
         .find(&open)
@@ -641,13 +581,11 @@ fn class_name(html: &str, class: &str, locale: &str) -> Result<String, String> {
         .ok_or_else(|| format!("§3.9.2's `{class}` item in `{locale}` is never closed"))?;
     let stripped = strip_markup(markup)?;
     let named = collapse(&stripped);
-    // Both locales close the name with the class id, in ASCII parentheses in English and in
-    // full-width ones in Japanese. Refusing a name that carries neither is what keeps this
-    // from silently storing "Opening brackets (cl-01)" as the name.
+
     for closing in [format!(" ({class})"), format!("（{class}）")] {
         if let Some(name) = named.strip_suffix(&closing) {
             if name.is_empty() {
-                return Err(format!("§3.9.2 names `{class}` with nothing but its id"));
+                return Err(format!("§3.9.2 names `{class}` with nothing but its id").into());
             }
             return Ok(name.to_owned());
         }
@@ -655,37 +593,37 @@ fn class_name(html: &str, class: &str, locale: &str) -> Result<String, String> {
     Err(format!(
         "§3.9.2's `{locale}` name for `{class}` reads `{named}`, which does not close with \
          the class id; the id is what says the name belongs to that class"
-    ))
+    )
+    .into())
 }
 
 /// Markup removed from one element's content, refusing an entity this reader does not know.
 ///
-/// The class names are wrapped in an index anchor in a few places and in nothing else, so
-/// dropping tags is enough; an entity would be a character silently half-read, which is
-/// refused here for the same reason `prose` refuses one.
-fn strip_markup(markup: &str) -> Result<String, String> {
+/// The class names are wrapped in an index anchor in a few places and in nothing else, so dropping tags is enough; an entity would be a character silently half-read, which is refused here for the same reason `prose` refuses one.
+fn strip_markup(markup: &str) -> Result<String, SpecificationError> {
     let mut text = String::with_capacity(markup.len());
     let mut rest = markup;
     while let Some(open) = rest.find('<') {
         let (before, from) = rest.split_at(open);
         text.push_str(before);
-        let close = from
-            .find('>')
+        let (_, after) = from
+            .split_once('>')
             .ok_or_else(|| format!("`{markup}` holds a tag that is never closed"))?;
-        rest = from.get(close.saturating_add(1)..).unwrap_or_default();
+        rest = after;
     }
     text.push_str(rest);
     if text.contains('&') {
         return Err(format!(
             "`{markup}` holds a character entity this reader does not know, and reading past \
              it would drop whatever it says"
-        ));
+        )
+        .into());
     }
     Ok(text)
 }
 
 /// Read the ideograph predicate out of the Unicode Character Database.
-fn read_ideographs(sources: &[String]) -> Result<String, String> {
+fn read_ideographs(sources: &[String]) -> Result<String, SpecificationError> {
     let ranges = property_ranges(source(sources, 0)?, UNIFIED_IDEOGRAPH)?;
     check_ranges(
         UNIFIED_IDEOGRAPH,
@@ -701,7 +639,8 @@ fn read_ideographs(sources: &[String]) -> Result<String, String> {
             return Err(format!(
                 "U+{code_point:04X} is `{UNIFIED_IDEOGRAPH}` in this Unicode revision, and \
                  JLReq puts it in {class}; the predicate would move it into cl-19"
-            ));
+            )
+            .into());
         }
     }
     if !ranges
@@ -711,7 +650,8 @@ fn read_ideographs(sources: &[String]) -> Result<String, String> {
         return Err(format!(
             "U+{BOTH_LISTED_AND_IDEOGRAPH:04X} is enumerated in cl-19 and is no longer an \
              ideograph, so `listed` and `is an ideograph` may no longer overlap"
-        ));
+        )
+        .into());
     }
 
     let records: Vec<String> = ranges
@@ -722,7 +662,7 @@ fn read_ideographs(sources: &[String]) -> Result<String, String> {
 }
 
 /// Read the compatibility folding out of the Unicode Character Database.
-fn read_folding(sources: &[String]) -> Result<String, String> {
+fn read_folding(sources: &[String]) -> Result<String, SpecificationError> {
     let text = source(sources, 0)?;
     let wide = decompositions(text, WIDE)?;
     let narrow = decompositions(text, NARROW)?;
@@ -733,7 +673,8 @@ fn read_folding(sources: &[String]) -> Result<String, String> {
              {EXPECTED_NARROW}",
             wide = wide.len(),
             narrow = narrow.len()
-        ));
+        )
+        .into());
     }
 
     let mut folds: Vec<(u32, u32, &str)> = Vec::new();
@@ -741,14 +682,15 @@ fn read_folding(sources: &[String]) -> Result<String, String> {
     folds.extend(narrow.iter().map(|(from, to)| (*from, *to, "half-em")));
     folds.sort_unstable();
     for pair in folds.windows(2) {
-        if let [before, after] = pair {
-            if before.0 == after.0 {
-                return Err(format!(
-                    "U+{source:04X} has two compatibility decompositions, so folding it is \
+        if let [before, after] = pair
+            && before.0 == after.0
+        {
+            return Err(format!(
+                "U+{source:04X} has two compatibility decompositions, so folding it is \
                      no longer a function",
-                    source = before.0
-                ));
-            }
+                source = before.0
+            )
+            .into());
         }
     }
 
@@ -760,7 +702,7 @@ fn read_folding(sources: &[String]) -> Result<String, String> {
 }
 
 /// Read the two kana scripts out of the Unicode Character Database.
-fn read_scripts(sources: &[String]) -> Result<String, String> {
+fn read_scripts(sources: &[String]) -> Result<String, SpecificationError> {
     let text = source(sources, 0)?;
     let mut rows: Vec<(u32, u32, &str)> = Vec::new();
     for script in KANA_SCRIPTS {
@@ -786,10 +728,6 @@ fn read_scripts(sources: &[String]) -> Result<String, String> {
         .collect();
     Ok(tabulate("script\tfirst\tlast", &records))
 }
-
-// ---------------------------------------------------------------------------------------
-// Reading the published document
-// ---------------------------------------------------------------------------------------
 
 /// The element every Appendix A table is written as.
 const TABLE_OPEN: &str = "<table class=\"charclass\">";
@@ -819,7 +757,7 @@ const UCS_COLUMN: usize = 1;
 const REMARKS_COLUMN: usize = 4;
 
 /// Every row of every Appendix A table, in document order.
-fn appendix_a_rows(html: &str) -> Result<Vec<Row>, String> {
+fn appendix_a_rows(html: &str) -> Result<Vec<Row>, SpecificationError> {
     let mut rows = Vec::new();
     let mut tables = 0_usize;
     let mut cursor = 0_usize;
@@ -828,7 +766,9 @@ fn appendix_a_rows(html: &str) -> Result<Vec<Row>, String> {
         let (table, next) = between(html, TABLE_OPEN, TABLE_CLOSE, cursor)
             .ok_or_else(|| format!("{class}: a `charclass` table is never closed"))?;
         read_class_table(class, table, &mut rows)?;
-        tables = tables.saturating_add(1);
+        tables = tables
+            .checked_add(1)
+            .ok_or("too many character class tables")?;
         cursor = next;
     }
     if tables != CENSUS.len() {
@@ -836,40 +776,39 @@ fn appendix_a_rows(html: &str) -> Result<Vec<Row>, String> {
             "the document holds {tables} `charclass` table(s) where this repository was \
              written against {expected}",
             expected = CENSUS.len()
-        ));
+        )
+        .into());
     }
     Ok(rows)
 }
 
 /// The class named by the heading a table sits under.
-fn enclosing_class(html: &str, table: usize) -> Result<&str, String> {
+fn enclosing_class(html: &str, table: usize) -> Result<&str, SpecificationError> {
     let before = html
         .get(..table)
         .ok_or_else(|| "a `charclass` table begins inside a character".to_owned())?;
-    let at = before
-        .rfind(HEADING)
-        .ok_or_else(|| "a `charclass` table sits under no heading".to_owned())?
-        .saturating_add(HEADING.len());
-    let rest = html
-        .get(at..table)
-        .ok_or_else(|| "a heading begins inside a character".to_owned())?;
-    let end = rest
-        .find('"')
-        .ok_or_else(|| "a heading identifier is never closed".to_owned())?;
-    let class = rest
-        .get(..end)
-        .ok_or_else(|| "a heading identifier begins inside a character".to_owned())?;
+    let (_, rest) = before
+        .rsplit_once(HEADING)
+        .ok_or("a `charclass` table sits under no heading")?;
+    let (class, _) = rest
+        .split_once('"')
+        .ok_or("a heading identifier is never closed")?;
     if class_number(class).is_none() {
         return Err(format!(
             "a `charclass` table sits under the heading `{class}`, which names no character \
              class"
-        ));
+        )
+        .into());
     }
     Ok(class)
 }
 
 /// Read one table's body into `rows`.
-fn read_class_table(class: &str, table: &str, rows: &mut Vec<Row>) -> Result<(), String> {
+fn read_class_table(
+    class: &str,
+    table: &str,
+    rows: &mut Vec<Row>,
+) -> Result<(), SpecificationError> {
     let (body, _) = between(table, "<tbody>", "</tbody>", 0)
         .ok_or_else(|| format!("{class}: the table has no body"))?;
     let mut cursor = 0_usize;
@@ -879,7 +818,8 @@ fn read_class_table(class: &str, table: &str, rows: &mut Vec<Row>) -> Result<(),
             return Err(format!(
                 "{class}: a row holds {found} cell(s) where the table has {COLUMNS} columns",
                 found = cells.len()
-            ));
+            )
+            .into());
         }
         let ucs = cells
             .get(UCS_COLUMN)
@@ -901,36 +841,30 @@ fn read_class_table(class: &str, table: &str, rows: &mut Vec<Row>) -> Result<(),
 }
 
 /// The cells of one row.
-fn cells(row: &str) -> Result<Vec<&str>, String> {
+fn cells(row: &str) -> Result<Vec<&str>, SpecificationError> {
     let mut cells = Vec::new();
-    let mut cursor = 0_usize;
-    while let Some(open) = find_from(row, "<td", cursor) {
-        let content = find_from(row, ">", open)
-            .ok_or_else(|| "a cell's opening tag is never closed".to_owned())?
-            .saturating_add(1);
-        let close =
-            find_from(row, "</td>", content).ok_or_else(|| "a cell is never closed".to_owned())?;
-        cells.push(
-            row.get(content..close)
-                .ok_or_else(|| "a cell begins inside a character".to_owned())?,
-        );
-        cursor = close;
+    let mut rest = row;
+    while let Some((_, opening)) = rest.split_once("<td") {
+        let (_, content) = opening
+            .split_once('>')
+            .ok_or("a cell's opening tag is never closed")?;
+        let (cell, after) = content
+            .split_once("</td>")
+            .ok_or("a cell is never closed")?;
+        cells.push(cell);
+        rest = after;
     }
     Ok(cells)
 }
 
 /// The keys one UCS cell names.
 ///
-/// Three shapes are accepted and everything else is refused: a bare code point, a sequence
-/// written `<304B, 309A>`, and a sequence one of whose positions offers alternatives,
+/// Three shapes are accepted and everything else is refused: a bare code point, a sequence written `<304B, 309A>`, and a sequence one of whose positions offers alternatives,
 /// written `<0254, 0300/0301>`, which yields one key per alternative.
 ///
-/// Measured: the vendored rendering holds none of the third shape, and neither does the
-/// pre-`ReSpec` editorial source — both write `<0254, 0300>` and `<0254, 0301>` as two
-/// rows. It is read anyway, and reading it is safe rather than permissive, because
-/// `CENSUS` counts keys: a row that yielded two would move a class's total and fail before
-/// anything was emitted.
-fn keys(cell: &str) -> Result<Vec<Vec<u32>>, String> {
+/// Measured: the vendored rendering holds none of the third shape, and neither does the pre-`ReSpec` editorial source — both write `<0254, 0300>` and `<0254, 0301>` as two rows.
+/// It is read anyway, and reading it is safe rather than permissive, because `CENSUS` counts keys: a row that yielded two would move a class's total and fail before anything was emitted.
+fn keys(cell: &str) -> Result<Vec<Vec<u32>>, SpecificationError> {
     let text = collapse(cell);
     let Some(inner) = text
         .strip_prefix("&lt;")
@@ -954,23 +888,24 @@ fn keys(cell: &str) -> Result<Vec<Vec<u32>>, String> {
     if built.iter().any(|key| key.len() < 2) {
         return Err(format!(
             "`{text}` is written as a sequence and names fewer than two code points"
-        ));
+        )
+        .into());
     }
     Ok(built)
 }
 
 /// One code point, written as the document writes one.
-fn code_point(text: &str) -> Result<u32, String> {
+fn code_point(text: &str) -> Result<u32, SpecificationError> {
     let digits = text.len();
     if !(4..=6).contains(&digits) || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(format!("`{text}` is not a UCS code point"));
+        return Err(format!("`{text}` is not a UCS code point").into());
     }
     let value = u32::from_str_radix(text, 16)
         .map_err(|error| format!("`{text}` is not a UCS code point: {error}"))?;
     if char::from_u32(value).is_none() {
-        return Err(format!(
-            "`{text}` is a surrogate or beyond U+10FFFF, so no text can hold it"
-        ));
+        return Err(
+            format!("`{text}` is a surrogate or beyond U+10FFFF, so no text can hold it").into(),
+        );
     }
     Ok(value)
 }
@@ -993,10 +928,8 @@ enum Localization {
 
 /// Which `REMARKS` entry states one pair of locale halves.
 ///
-/// The one lookup both stages use. Stage 1 reads a cell out of the published document and
-/// stage 2 reads the two columns back out of `spec/derived/appendix-a.tsv`; if the two keyed
-/// differently, a cell stage 1 refused could be one stage 2 accepted, and the derived table
-/// and the generated table would disagree about what a row means.
+/// The one lookup both stages use.
+/// Stage 1 reads a cell out of the published document and stage 2 reads the two columns back out of `spec/derived/appendix-a.tsv`; if the two keyed differently, a cell stage 1 refused could be one stage 2 accepted, and the derived table and the generated table would disagree about what a row means.
 fn remark_position(en: &str, ja: &str) -> Option<usize> {
     REMARKS
         .iter()
@@ -1005,13 +938,9 @@ fn remark_position(en: &str, ja: &str) -> Option<usize> {
 
 /// Which `REMARKS` entry one Remarks cell holds.
 ///
-/// The pair of halves is what identifies the entry, and the cell's *shape* is checked
-/// against it afterwards: an entry recording `UNLOCALISED_DEFECT` describes a cell written
-/// with no locale span at all, so a cell that has spans is not an instance of it and a bare
-/// cell is not an instance of anything else. No other recorded defect is a statement about
-/// the shape, so no other one is a condition here — which is what keeps this lookup and
-/// `read_listings`'s the same lookup.
-fn remark(cell: &str) -> Result<usize, String> {
+/// The pair of halves is what identifies the entry, and the cell's *shape* is checked against it afterwards: an entry recording `UNLOCALISED_DEFECT` describes a cell written with no locale span at all, so a cell that has spans is not an instance of it and a bare cell is not an instance of anything else.
+/// No other recorded defect is a statement about the shape, so no other one is a condition here — which is what keeps this lookup and `read_listings`'s the same lookup.
+fn remark(cell: &str) -> Result<usize, SpecificationError> {
     let localization = split_locales(&collapse(cell))?;
     let found = match &localization {
         Localization::Absent => remark_position("", ""),
@@ -1026,21 +955,19 @@ fn remark(cell: &str) -> Result<usize, String> {
                 .is_some_and(|it| it.defect == UNLOCALISED_DEFECT)
         }),
     };
-    found.ok_or_else(|| {
+    Ok(found.ok_or_else(|| {
         format!(
             "the Remarks cell {localization:?} is not one this repository has read; every \
              distinct cell is enumerated in `REMARKS` with the frame, direction and role it \
              states, and a cell nobody read is a qualification lost"
         )
-    })
+    })?)
 }
 
 /// Split one Remarks cell into its two locale halves.
 ///
-/// The two spans are reassembled and compared against the cell they came out of, so a
-/// third span, a stray word between them, or a reordering is a failure rather than a
-/// silently discarded fragment.
-fn split_locales(collapsed: &str) -> Result<Localization, String> {
+/// The two spans are reassembled and compared against the cell they came out of, so a third span, a stray word between them, or a reordering is a failure rather than a silently discarded fragment.
+fn split_locales(collapsed: &str) -> Result<Localization, SpecificationError> {
     if collapsed.is_empty() {
         return Ok(Localization::Absent);
     }
@@ -1056,7 +983,8 @@ fn split_locales(collapsed: &str) -> Result<Localization, String> {
         return Err(format!(
             "`{collapsed}` is not two locale spans and nothing else, so reading it would \
              discard part of the cell"
-        ));
+        )
+        .into());
     }
     Ok(Localization::Localized {
         en: prose(en)?,
@@ -1065,77 +993,69 @@ fn split_locales(collapsed: &str) -> Result<Localization, String> {
 }
 
 /// One half of a Remarks cell as prose: line breaks kept, markup refused.
-fn prose(text: &str) -> Result<String, String> {
+fn prose(text: &str) -> Result<String, SpecificationError> {
     let broken = text.replace("<br>", "\n");
     if broken.contains('<') || broken.contains('&') {
         return Err(format!(
             "`{text}` holds markup this reader does not know, and reading past it would \
              drop whatever it says"
-        ));
+        )
+        .into());
     }
     Ok(broken)
 }
 
-// ---------------------------------------------------------------------------------------
-// Reading the Unicode Character Database
-// ---------------------------------------------------------------------------------------
-
 /// Every range one property file gives one property, in file order.
 ///
-/// The file is required to be sorted and disjoint rather than assumed to be: a property
-/// file that had grown a second entry for one range would otherwise be read as two.
-fn property_ranges(text: &str, property: &str) -> Result<Vec<(u32, u32)>, String> {
+/// The file is required to be sorted and disjoint rather than assumed to be: a property file that had grown a second entry for one range would otherwise be read as two.
+fn property_ranges(text: &str, property: &str) -> Result<Vec<(u32, u32)>, SpecificationError> {
     let mut ranges: Vec<(u32, u32)> = Vec::new();
-    for (number, line) in text.lines().enumerate() {
+    for (line_number, line) in (1_usize..).zip(text.lines()) {
         let line = line.split('#').next().unwrap_or(line).trim();
         if line.is_empty() {
             continue;
         }
         let (codes, name) = line.split_once(';').ok_or_else(|| {
-            format!(
-                "line {line_number}: `{line}` is not a `code points ; property` line",
-                line_number = number.saturating_add(1)
-            )
+            format!("line {line_number}: `{line}` is not a `code points ; property` line")
         })?;
         if name.trim() != property {
             continue;
         }
         let range = range(codes.trim())?;
-        if let Some(previous) = ranges.last() {
-            if previous.1 >= range.0 {
-                return Err(format!(
-                    "the range beginning U+{first:04X} is not after the one before it, so \
+        if let Some(previous) = ranges.last()
+            && previous.1 >= range.0
+        {
+            return Err(format!(
+                "the range beginning U+{first:04X} is not after the one before it, so \
                      `{property}` is no longer a sorted, disjoint list",
-                    first = range.0
-                ));
-            }
+                first = range.0
+            )
+            .into());
         }
         ranges.push(range);
     }
     if ranges.is_empty() {
-        return Err(format!("`{property}` covers no code point"));
+        return Err(format!("`{property}` covers no code point").into());
     }
     Ok(ranges)
 }
 
 /// One `first..last` or single code point of a property file.
-fn range(codes: &str) -> Result<(u32, u32), String> {
+fn range(codes: &str) -> Result<(u32, u32), SpecificationError> {
     let (first, last) = codes.split_once("..").unwrap_or((codes, codes));
     let range = (code_point(first.trim())?, code_point(last.trim())?);
     if range.0 > range.1 {
-        return Err(format!("`{codes}` ends before it begins"));
+        return Err(format!("`{codes}` ends before it begins").into());
     }
     Ok(range)
 }
 
 /// Every decomposition of one tag in `UnicodeData.txt`, in file order.
 ///
-/// A tagged decomposition of more than one code point would not be a folding, so it is
-/// refused rather than truncated to its first.
-fn decompositions(text: &str, tag: &str) -> Result<Vec<(u32, u32)>, String> {
+/// A tagged decomposition of more than one code point would not be a folding, so it is refused rather than truncated to its first.
+fn decompositions(text: &str, tag: &str) -> Result<Vec<(u32, u32)>, SpecificationError> {
     let mut mappings = Vec::new();
-    for (number, line) in text.lines().enumerate() {
-        let line_number = number.saturating_add(1);
+    for (line_number, line) in (1_usize..).zip(text.lines()) {
         if line.trim().is_empty() {
             continue;
         }
@@ -1144,7 +1064,8 @@ fn decompositions(text: &str, tag: &str) -> Result<Vec<(u32, u32)>, String> {
             return Err(format!(
                 "line {line_number}: a record of the character database has fewer than six \
                  fields"
-            ));
+            )
+            .into());
         };
         let Some(rest) = decomposition.trim().strip_prefix(tag) else {
             continue;
@@ -1154,7 +1075,8 @@ fn decompositions(text: &str, tag: &str) -> Result<Vec<(u32, u32)>, String> {
             return Err(format!(
                 "line {line_number}: `{tag}` decomposes to something other than one code \
                  point, which is not a folding"
-            ));
+            )
+            .into());
         };
         mappings.push((code_point(code.trim())?, code_point(target)?));
     }
@@ -1162,16 +1084,12 @@ fn decompositions(text: &str, tag: &str) -> Result<Vec<(u32, u32)>, String> {
 }
 
 /// Whether an inclusive range covers a code point.
-fn covers(first: u32, last: u32, code_point: u32) -> bool {
+const fn covers(first: u32, last: u32, code_point: u32) -> bool {
     first <= code_point && code_point <= last
 }
 
-// ---------------------------------------------------------------------------------------
-// Checking the reading against what was measured
-// ---------------------------------------------------------------------------------------
-
 /// Every class either has a table or is one of the five that enumerate nothing.
-fn check_class_coverage(html: &str) -> Result<(), String> {
+fn check_class_coverage(html: &str) -> Result<(), SpecificationError> {
     let mut covered: Vec<usize> = Vec::new();
     for class in CENSUS
         .iter()
@@ -1181,13 +1099,14 @@ fn check_class_coverage(html: &str) -> Result<(), String> {
         let number =
             class_number(class).ok_or_else(|| format!("`{class}` names no character class"))?;
         if covered.contains(&number) {
-            return Err(format!("`{class}` is accounted for twice"));
+            return Err(format!("`{class}` is accounted for twice").into());
         }
         if !html.contains(&format!("{HEADING}{class}\"")) {
             return Err(format!(
                 "the document has no heading for `{class}`, so Appendix A no longer covers \
                  the classes this repository was written against"
-            ));
+            )
+            .into());
         }
         covered.push(number);
     }
@@ -1196,13 +1115,14 @@ fn check_class_coverage(html: &str) -> Result<(), String> {
             "{found} class(es) are accounted for where §3.9.2 closes the set at \
              {CLASS_COUNT}",
             found = covered.len()
-        ));
+        )
+        .into());
     }
     Ok(())
 }
 
 /// The rows read agree, class by class, with what was measured.
-fn check_census(rows: &[Row]) -> Result<(), String> {
+fn check_census(rows: &[Row]) -> Result<(), SpecificationError> {
     for census in CENSUS {
         let singles = rows
             .iter()
@@ -1220,7 +1140,8 @@ fn check_census(rows: &[Row]) -> Result<(), String> {
                 class = census.class,
                 expected_singles = census.singles,
                 expected_sequences = census.sequences,
-            ));
+            )
+            .into());
         }
     }
     let longest = rows.iter().map(|row| row.key.len()).max().unwrap_or(0);
@@ -1228,13 +1149,14 @@ fn check_census(rows: &[Row]) -> Result<(), String> {
         return Err(format!(
             "the longest key is {longest} code point(s) where this repository was written \
              against {EXPECTED_MAX_KEY_LEN}"
-        ));
+        )
+        .into());
     }
     Ok(())
 }
 
 /// Every distinct Remarks cell occurs as many times as was measured.
-fn check_remark_counts(rows: &[Row]) -> Result<(), String> {
+fn check_remark_counts(rows: &[Row]) -> Result<(), SpecificationError> {
     for (index, remark) in REMARKS.iter().enumerate() {
         let found = rows.iter().filter(|row| row.remark == index).count();
         if found != remark.cells {
@@ -1244,7 +1166,8 @@ fn check_remark_counts(rows: &[Row]) -> Result<(), String> {
                 en = remark.en.replace('\n', "\\n"),
                 ja = remark.ja.replace('\n', "\\n"),
                 expected = remark.cells,
-            ));
+            )
+            .into());
         }
     }
     Ok(())
@@ -1256,41 +1179,38 @@ fn class_number(class: &str) -> Option<usize> {
     if digits.len() != 2 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    let number = digits.parse::<usize>().ok()?;
+    let number = match digits.parse::<usize>() {
+        Ok(number) => number,
+        Err(_) => return None,
+    };
     (1..=CLASS_COUNT).contains(&number).then_some(number)
 }
 
-// ---------------------------------------------------------------------------------------
-// Small readers shared by the four derivations
-// ---------------------------------------------------------------------------------------
-
 /// One of the texts a derivation was handed, by position.
-fn source(sources: &[String], index: usize) -> Result<&str, String> {
-    sources
+fn source(sources: &[String], index: usize) -> Result<&str, SpecificationError> {
+    Ok(sources
         .get(index)
         .map(String::as_str)
-        .ok_or_else(|| format!("the derivation was handed no source at position {index}"))
+        .ok_or_else(|| format!("the derivation was handed no source at position {index}"))?)
 }
 
 /// The next occurrence of `needle` at or after `from`.
 fn find_from(text: &str, needle: &str, from: usize) -> Option<usize> {
     text.get(from..)
         .and_then(|rest| rest.find(needle))
-        .map(|at| from.saturating_add(at))
+        .and_then(|at| from.checked_add(at))
 }
 
 /// The text between the next `open` and the `close` after it, and where the close ends.
 fn between<'t>(text: &'t str, open: &str, close: &str, from: usize) -> Option<(&'t str, usize)> {
-    let start = find_from(text, open, from)?.saturating_add(open.len());
+    let start = find_from(text, open, from)?.checked_add(open.len())?;
     let end = find_from(text, close, start)?;
-    Some((text.get(start..end)?, end.saturating_add(close.len())))
+    Some((text.get(start..end)?, end.checked_add(close.len())?))
 }
 
-/// Collapse runs of ASCII whitespace to one space and trim, leaving every other character
-/// alone.
+/// Collapse runs of ASCII whitespace to one space and trim, leaving every other character alone.
 ///
-/// Deliberately not `split_whitespace`, which treats `U+3000` as whitespace: the ideographic
-/// space is a character this appendix classifies (cl-14) rather than layout of the source.
+/// Deliberately not `split_whitespace`, which treats `U+3000` as whitespace: the ideographic space is a character this appendix classifies (cl-14) rather than layout of the source.
 fn collapse(text: &str) -> String {
     let mut collapsed = String::with_capacity(text.len());
     let mut pending = false;
@@ -1317,15 +1237,16 @@ fn render_key(key: &[u32]) -> String {
 }
 
 /// A key, as a tab-separated file wrote one.
-fn parse_key(text: &str) -> Result<Vec<u32>, String> {
-    let key: Result<Vec<u32>, String> = text.split(' ').map(code_point).collect();
+fn parse_key(text: &str) -> Result<Vec<u32>, SpecificationError> {
+    let key: Result<Vec<u32>, SpecificationError> = text.split(' ').map(code_point).collect();
     let key = key?;
     if key.is_empty() || key.len() > EXPECTED_MAX_KEY_LEN {
         return Err(format!(
             "`{text}` names {found} code point(s), and a key holds one to \
              {EXPECTED_MAX_KEY_LEN}",
             found = key.len()
-        ));
+        )
+        .into());
     }
     Ok(key)
 }
@@ -1336,7 +1257,7 @@ fn escape(text: &str) -> String {
 }
 
 /// The inverse of `escape`, refusing an escape it did not write.
-fn unescape(text: &str) -> Result<String, String> {
+fn unescape(text: &str) -> Result<String, SpecificationError> {
     let mut out = String::with_capacity(text.len());
     let mut characters = text.chars();
     while let Some(character) = characters.next() {
@@ -1351,16 +1272,13 @@ fn unescape(text: &str) -> Result<String, String> {
                 return Err(format!(
                     "`{text}` holds the escape `\\{shown}`, which nothing writes",
                     shown = other.map_or_else(|| "<end of field>".to_owned(), String::from)
-                ));
+                )
+                .into());
             },
         }
     }
     Ok(out)
 }
-
-// ---------------------------------------------------------------------------------------
-// Stage 2: the generation units
-// ---------------------------------------------------------------------------------------
 
 /// The Appendix A tables, keyed by code-point sequence.
 pub(crate) const APPENDIX_A_TABLE: Unit = Unit {
@@ -1395,7 +1313,7 @@ pub(crate) const IDEOGRAPH_TABLE: Unit = Unit {
     input: "spec/derived/ideographs.tsv",
     generator: &["xtask/src/classes.rs"],
     output: "crates/jlreq-class/src/generated/ideograph.rs",
-    summary: "The members of cl-19 that §A.19's table deliberately does not list.",
+    summary: "The ideographs in cl-19 that the table in Appendix A.19 omits.",
     emit: emit_ideograph,
 };
 
@@ -1404,7 +1322,7 @@ pub(crate) const UNIFIED_IDEOGRAPH_TABLE: Unit = Unit {
     input: "spec/derived/ideographs.tsv",
     generator: &["xtask/src/classes.rs"],
     output: "crates/jlreq-core/src/generated/ideograph.rs",
-    summary: "The members of cl-19 that §A.19's table deliberately does not list.",
+    summary: "The ideographs in cl-19 that the table in Appendix A.19 omits.",
     emit: emit_ideograph,
 };
 
@@ -1456,7 +1374,7 @@ struct Listing {
 }
 
 /// Emit the Appendix A tables.
-fn emit_appendix_a(table: &Table) -> Result<Emission, String> {
+fn emit_appendix_a(table: &Table) -> Result<Emission, SpecificationError> {
     let listings = read_listings(table)?;
     let mut items = String::new();
     items.push_str(&key_length_item(&listings));
@@ -1473,13 +1391,13 @@ fn emit_appendix_a(table: &Table) -> Result<Emission, String> {
 }
 
 /// Read the derived Appendix A into the listings the table holds.
-fn read_listings(table: &Table) -> Result<Vec<Listing>, String> {
+fn read_listings(table: &Table) -> Result<Vec<Listing>, SpecificationError> {
     expect_columns(table, &["class", "key", "remark-en", "remark-ja"])?;
     let mut rows: Vec<(String, Listing)> = Vec::new();
     for record in &table.records {
         let class = field(record, 0)?;
         let number = class_number(class)
-            .ok_or_else(|| at(record, &format!("`{class}` names no character class")))?;
+            .ok_or_else(|| at(record, format!("`{class}` names no character class")))?;
         let key = parse_key(field(record, 1)?).map_err(|reason| at(record, &reason))?;
         let en = unescape(field(record, 2)?).map_err(|reason| at(record, &reason))?;
         let ja = unescape(field(record, 3)?).map_err(|reason| at(record, &reason))?;
@@ -1506,7 +1424,7 @@ fn read_listings(table: &Table) -> Result<Vec<Listing>, String> {
 }
 
 /// The derived table agrees, class by class, with what was measured.
-fn check_derived_census(rows: &[(String, Listing)]) -> Result<(), String> {
+fn check_derived_census(rows: &[(String, Listing)]) -> Result<(), SpecificationError> {
     let derived: Vec<Row> = rows
         .iter()
         .map(|(class, listing)| Row {
@@ -1520,7 +1438,7 @@ fn check_derived_census(rows: &[(String, Listing)]) -> Result<(), String> {
 }
 
 /// Sort the listings and remove the rows the published document repeats.
-fn deduplicate(rows: Vec<(String, Listing)>) -> Result<Vec<Listing>, String> {
+fn deduplicate(rows: Vec<(String, Listing)>) -> Result<Vec<Listing>, SpecificationError> {
     let mut listings: Vec<Listing> = rows.into_iter().map(|(_, listing)| listing).collect();
     listings.sort();
     let mut kept: Vec<Listing> = Vec::with_capacity(listings.len());
@@ -1534,10 +1452,7 @@ fn deduplicate(rows: Vec<(String, Listing)>) -> Result<Vec<Listing>, String> {
             kept.push(listing);
             continue;
         }
-        // The same key under the same class twice. Two rows that agree are a repeated row,
-        // which is a defect of the published table and must be recorded; two that disagree
-        // are the table contradicting itself about one member, and no record makes that
-        // readable, so there is nothing to do but refuse.
+
         if previous.remark != listing.remark {
             return Err(format!(
                 "cl-{class:02} lists U+{code_point:04X} twice with two different Remarks \
@@ -1545,7 +1460,8 @@ fn deduplicate(rows: Vec<(String, Listing)>) -> Result<Vec<Listing>, String> {
                  member and neither reading can be preferred here",
                 class = listing.class,
                 code_point = listing.key.first().copied().unwrap_or_default(),
-            ));
+            )
+            .into());
         }
         repeated.push((
             listing.class,
@@ -1557,17 +1473,18 @@ fn deduplicate(rows: Vec<(String, Listing)>) -> Result<Vec<Listing>, String> {
 }
 
 /// The repeated rows are exactly the ones the recorded defects name.
-fn check_duplicates(repeated: &[(usize, u32)]) -> Result<(), String> {
+fn check_duplicates(repeated: &[(usize, u32)]) -> Result<(), SpecificationError> {
     for (class, code_point) in repeated {
         let recorded = RECORDED_DUPLICATES.iter().any(|(recorded, value, _)| {
-            class_number(recorded) == Some(*class) && value == code_point
+            (class_number(recorded), value) == (Some(*class), code_point)
         });
         if !recorded {
             return Err(format!(
                 "cl-{class:02} lists U+{code_point:04X} twice and no recorded defect says so; \
                  a duplicate is a defect of the published table and is recorded with its \
                  evidence rather than absorbed (docs/design/generation.md)"
-            ));
+            )
+            .into());
         }
     }
     for (class, code_point, defect) in RECORDED_DUPLICATES {
@@ -1581,70 +1498,57 @@ fn check_duplicates(repeated: &[(usize, u32)]) -> Result<(), String> {
                 "`{defect}` records that {class} lists U+{code_point:04X} twice and it now \
                  lists it once; a defect fixed upstream forces a review rather than changing \
                  an answer quietly"
-            ));
+            )
+            .into());
         }
     }
     Ok(())
 }
 
 /// The de-duplicated table holds what was measured.
-fn check_listing_totals(listings: &[Listing]) -> Result<(), String> {
+fn check_listing_totals(listings: &[Listing]) -> Result<(), SpecificationError> {
     if listings.len() != EXPECTED_LISTINGS {
         return Err(format!(
             "the table holds {found} listing(s) where this repository was written against \
              {EXPECTED_LISTINGS}",
             found = listings.len()
-        ));
+        )
+        .into());
     }
-    // One pass, because the table is sorted: a key's listings are one contiguous run, so a
-    // run that begins is a distinct key and a run longer than one is a key more than one
-    // class names.
-    let mut keys = 0_usize;
-    let mut multi_class_keys = 0_usize;
-    let mut run = 0_usize;
-    for (index, listing) in listings.iter().enumerate() {
-        let same = index
-            .checked_sub(1)
-            .and_then(|previous| listings.get(previous))
-            .is_some_and(|previous| previous.key == listing.key);
-        if same {
-            run = run.saturating_add(1);
-            if run == 2 {
-                multi_class_keys = multi_class_keys.saturating_add(1);
-            }
-            continue;
-        }
-        keys = keys.saturating_add(1);
-        run = 1;
-    }
+
+    let runs = || listings.chunk_by(|a, b| a.key == b.key);
+    let keys = runs().count();
+    let multi_class_keys = runs().filter(|run| run.len() > 1).count();
     if keys != EXPECTED_KEYS || multi_class_keys != EXPECTED_MULTI_CLASS_KEYS {
         return Err(format!(
             "the table holds {keys} distinct key(s), {multi_class_keys} of them named by \
              more than one class, where this repository was written against \
              {EXPECTED_KEYS} and {EXPECTED_MULTI_CLASS_KEYS}"
-        ));
+        )
+        .into());
     }
     Ok(())
 }
 
 /// Emit the thirty class names.
-fn emit_classes(table: &Table) -> Result<Emission, String> {
+fn emit_classes(table: &Table) -> Result<Emission, SpecificationError> {
     expect_columns(table, &["class", "name_en", "name_ja", "enumeration"])?;
     if table.records.len() != CLASS_COUNT {
         return Err(format!(
             "holds {found} class(es) where §3.9.2 closes the set at {CLASS_COUNT}",
             found = table.records.len()
-        ));
+        )
+        .into());
     }
     let mut entries = Vec::with_capacity(CLASS_COUNT);
-    for (position, record) in table.records.iter().enumerate() {
+    for (position, record) in (1..).zip(&table.records) {
         let class = field(record, 0)?;
         let number = class_number(class)
-            .ok_or_else(|| at(record, &format!("`{class}` names no character class")))?;
-        if number != position.saturating_add(1) {
+            .ok_or_else(|| at(record, format!("`{class}` names no character class")))?;
+        if number != position {
             return Err(at(
                 record,
-                &format!("`{class}` is out of order; the table is read by class number"),
+                format!("`{class}` is out of order; the table is read by class number"),
             ));
         }
         let en = field(record, 1)?;
@@ -1657,7 +1561,7 @@ fn emit_classes(table: &Table) -> Result<Emission, String> {
         if enumerates == CONSTRUCT_CLASSES.contains(&class) {
             return Err(at(
                 record,
-                &format!(
+                format!(
                     "states `{enumeration}` as the section enumerating `{class}`, and this \
                      repository was written against the five classes whose section text \
                      reads in full \"Any character may participate in …\": \
@@ -1705,27 +1609,23 @@ fn emit_classes(table: &Table) -> Result<Emission, String> {
     })
 }
 
-/// Ranges read back out of a derived table are sorted, disjoint, and cover what was
-/// measured.
+/// Ranges read back out of a derived table are sorted, disjoint, and cover what was measured.
 ///
-/// Stage 1 checks these figures against the Unicode Character Database and stage 2 checks
-/// them again against the table stage 1 wrote, because the two edits fail differently: a
-/// deleted row moves the count, and a moved bound moves only the coverage. Without both, a
-/// hand edit to a derived table reaches the generated Rust and is caught, if at all, by a
-/// compile-time assertion in the crate that reads it — which is a check on the wrong side of
-/// the boundary this gate exists to hold.
+/// Stage 1 checks these figures against the Unicode Character Database and stage 2 checks them again against the table stage 1 wrote, because the two edits fail differently: a deleted row moves the count, and a moved bound moves only the coverage.
+/// Without both, a hand edit to a derived table reaches the generated Rust and is caught, if at all, by a compile-time assertion in the crate that reads it — which is a check on the wrong side of the boundary this gate exists to hold.
 fn check_ranges(
     subject: &str,
     ranges: &[(u32, u32)],
     expected_ranges: usize,
     expected_covered: u32,
-) -> Result<(), String> {
+) -> Result<(), SpecificationError> {
     if ranges.len() != expected_ranges {
         return Err(format!(
             "{subject} holds {found} range(s) where this repository was written against \
              {expected_ranges}",
             found = ranges.len()
-        ));
+        )
+        .into());
     }
     let mut covered = 0_u32;
     let mut previous: Option<u32> = None;
@@ -1733,28 +1633,32 @@ fn check_ranges(
         if first > last {
             return Err(format!(
                 "{subject} holds U+{first:04X}..U+{last:04X}, which ends before it begins"
-            ));
+            )
+            .into());
         }
         if previous.is_some_and(|before| *first <= before) {
             return Err(format!(
                 "{subject}'s range beginning U+{first:04X} is not past the one before it, so \
                  the table is no longer sorted and disjoint"
-            ));
+            )
+            .into());
         }
         previous = Some(*last);
-        covered = covered.saturating_add(last.saturating_sub(*first).saturating_add(1));
+        covered = include_range(covered, *first, *last)
+            .ok_or_else(|| format!("{subject} covers more than {} code points", u32::MAX))?;
     }
     if covered != expected_covered {
         return Err(format!(
             "{subject} covers {covered} code point(s) where this repository was written \
              against {expected_covered}"
-        ));
+        )
+        .into());
     }
     Ok(())
 }
 
 /// Emit the ideograph predicate.
-fn emit_ideograph(table: &Table) -> Result<Emission, String> {
+fn emit_ideograph(table: &Table) -> Result<Emission, SpecificationError> {
     expect_columns(table, &["first", "last"])?;
     let mut rows = Vec::new();
     for record in &table.records {
@@ -1776,7 +1680,8 @@ fn emit_ideograph(table: &Table) -> Result<Emission, String> {
             return Err(format!(
                 "U+{code_point:04X} is claimed by the ideograph predicate, and JLReq puts it \
                  in {class}"
-            ));
+            )
+            .into());
         }
     }
     if !rows
@@ -1786,11 +1691,11 @@ fn emit_ideograph(table: &Table) -> Result<Emission, String> {
         return Err(format!(
             "U+{BOTH_LISTED_AND_IDEOGRAPH:04X} is enumerated in cl-19 and the predicate no \
              longer claims it, so `listed` and `is an ideograph` may no longer overlap"
-        ));
+        )
+        .into());
     }
     let mut items = String::from(
-        "/// One range of code points the Unicode Character Database gives\n\
-         /// `Unified_Ideograph=Yes`.\n\
+        "/// One range of code points the Unicode Character Database gives `Unified_Ideograph=Yes`.\n\
          ///\n\
          /// JLReq: §A.19\n\
          #[derive(Debug)]\n\
@@ -1808,12 +1713,12 @@ fn emit_ideograph(table: &Table) -> Result<Emission, String> {
          \x20   }\n\
          }\n\
          \n\
-         /// Every such range, sorted and disjoint.\n\
+         /// Disjoint ranges in ascending order.\n\
          ///\n\
-         /// §A.19's table lists only the *non-ideographic* members of cl-19, so the\n\
-         /// ideographs come from here. `Unified_Ideograph` is the property and the\n\
-         /// alternatives are both wrong: `Ideographic` over-covers with Tangut, Nushu and\n\
-         /// Khitan, and `Script=Han` over-covers with `U+3005`, which JLReq puts in cl-09.\n\
+         /// The table in A.19 lists only the non-ideographic members of cl-19.\n\
+         /// `Unified_Ideograph` supplies the ideographs.\n\
+         /// `Ideographic` also includes Tangut, Nushu, and Khitan.\n\
+         /// `Script=Han` includes `U+3005`, which belongs to cl-09.\n\
          ///\n\
          /// JLReq: §A.19\n\
          pub(crate) const RANGES: &[Range] = &[\n",
@@ -1836,7 +1741,7 @@ fn emit_ideograph(table: &Table) -> Result<Emission, String> {
 }
 
 /// Emit the compatibility folding.
-fn emit_folding(table: &Table) -> Result<Emission, String> {
+fn emit_folding(table: &Table) -> Result<Emission, SpecificationError> {
     expect_columns(table, &["source", "target", "frame"])?;
     let mut rows = Vec::new();
     for record in &table.records {
@@ -1848,7 +1753,7 @@ fn emit_folding(table: &Table) -> Result<Emission, String> {
             other => {
                 return Err(at(
                     record,
-                    &format!(
+                    format!(
                         "`{other}` is not a frame a compatibility code point asserts; only a \
                          full-width form and a half-width form fold"
                     ),
@@ -1857,32 +1762,47 @@ fn emit_folding(table: &Table) -> Result<Emission, String> {
         };
         rows.push((from, to, frame));
     }
+    check_folding(&rows)?;
+    Ok(folding_emission(&rows))
+}
+
+fn check_folding(rows: &[(u32, u32, &str)]) -> Result<(), SpecificationError> {
     let wide = rows
         .iter()
         .filter(|(_, _, it)| *it == "FRAME_FULL_EM")
         .count();
-    let narrow = rows.len().saturating_sub(wide);
+    let narrow = rows
+        .iter()
+        .filter(|(_, _, it)| *it != "FRAME_FULL_EM")
+        .count();
     if wide != EXPECTED_WIDE || narrow != EXPECTED_NARROW {
         return Err(format!(
             "the table holds {wide} full-width and {narrow} half-width fold(s) where this \
              repository was written against {EXPECTED_WIDE} and {EXPECTED_NARROW}"
-        ));
+        )
+        .into());
     }
     let mut previous: Option<u32> = None;
-    for (from, to, _) in &rows {
+    for (from, to, _) in rows {
         if previous.is_some_and(|before| *from <= before) {
             return Err(format!(
                 "U+{from:04X} does not follow the source before it, so folding is no longer \
                  a function and the binary search over this table would not find it"
-            ));
+            )
+            .into());
         }
         if from == to {
             return Err(format!(
                 "U+{from:04X} folds onto itself, which is not a compatibility decomposition"
-            ));
+            )
+            .into());
         }
         previous = Some(*from);
     }
+    Ok(())
+}
+
+fn folding_emission(rows: &[(u32, u32, &str)]) -> Emission {
     let mut items = String::from(
         "use super::appendix_a::{FRAME_FULL_EM, FRAME_HALF_EM};\n\
          \n\
@@ -1912,11 +1832,9 @@ fn emit_folding(table: &Table) -> Result<Emission, String> {
          \n\
          /// Every fold, sorted by source.\n\
          ///\n\
-         /// Only the Wide and Narrow decomposition mappings: full compatibility folding\n\
-         /// would fold `U+2160` Ⅰ, a genuine cl-19 member, onto `I`. A source that\n\
-         /// Appendix A itself enumerates is keyed in its own right — `U+3000` is cl-14 and\n\
-         /// folds onto `U+0020`, which is cl-26 — so a lookup tries the literal key before\n\
-         /// it tries the folded one.\n\
+         /// The table contains only Wide and Narrow decomposition mappings.\n\
+         /// Full compatibility folding would map the cl-19 character `U+2160` to `I`.\n\
+         /// Lookup tries the literal key first because `U+3000` in cl-14 folds to `U+0020` in cl-26.\n\
          ///\n\
          /// JLReq: §A preamble\n\
          pub(crate) const FOLDS: &[Fold] = &[\n",
@@ -1932,14 +1850,14 @@ fn emit_folding(table: &Table) -> Result<Emission, String> {
         })
         .collect();
     items.push_str(&close(&entries));
-    Ok(Emission {
+    Emission {
         entries: rows.len(),
         items,
-    })
+    }
 }
 
 /// Emit the two kana scripts.
-fn emit_script(table: &Table) -> Result<Emission, String> {
+fn emit_script(table: &Table) -> Result<Emission, SpecificationError> {
     expect_columns(table, &["script", "first", "last"])?;
     let mut rows = Vec::new();
     for record in &table.records {
@@ -1950,7 +1868,7 @@ fn emit_script(table: &Table) -> Result<Emission, String> {
             other => {
                 return Err(at(
                     record,
-                    &format!("`{other}` is not one of the two scripts §C.2 note 3 reads"),
+                    format!("`{other}` is not one of the two scripts §C.2 note 3 reads"),
                 ));
             },
         };
@@ -2005,9 +1923,8 @@ fn emit_script(table: &Table) -> Result<Emission, String> {
          \n\
          /// Every such range, sorted by first code point and disjoint.\n\
          ///\n\
-         /// §C.2 note 3 permits a small kana to be treated as the full-size one at a line\n\
-         /// head, and the fallback needs to know a kana when it sees one beyond the forty\n\
-         /// §A.11 enumerates.\n\
+         /// Under §C.2 note 3, small kana at the start of a line can follow the rules for full-size kana.\n\
+         /// The fallback uses script ranges to identify kana beyond the entries in §A.11.\n\
          ///\n\
          /// JLReq: §C.2#3\n\
          pub(crate) const RANGES: &[Range] = &[\n",
@@ -2029,15 +1946,9 @@ fn emit_script(table: &Table) -> Result<Emission, String> {
     })
 }
 
-// ---------------------------------------------------------------------------------------
-// Rendering the generated Rust
-// ---------------------------------------------------------------------------------------
-
 /// One code point, as every generated table writes one.
 ///
-/// Grouped in fours so a reader can count digits and Clippy's readability lints are
-/// satisfied without a suppression, and always the full width of a `u32` so that a table
-/// holding an astral code point is written the same way as one that does not.
+/// Grouped in fours so a reader can count digits and Clippy's readability lints are satisfied without a suppression, and always the full width of a `u32` so that a table holding an astral code point is written the same way as one that does not.
 fn literal(value: u32) -> String {
     format!(
         "0x{high:04X}_{low:04X}",
@@ -2048,11 +1959,9 @@ fn literal(value: u32) -> String {
 
 /// A tab-separated file: a header line, then one line per record.
 ///
-/// Written this way rather than by appending a formatted string to a growing one, which
-/// Clippy refuses in the same breath as this program refuses an `#[allow]`.
+/// Written this way rather than by appending a formatted string to a growing one, which Clippy refuses in the same breath as this program refuses an `#[allow]`.
 fn tabulate(header: &str, records: &[String]) -> String {
-    let mut text = String::with_capacity(header.len().saturating_add(records.len()));
-    text.push_str(header);
+    let mut text = header.to_owned();
     text.push('\n');
     for record in records {
         text.push_str(record);
@@ -2076,18 +1985,14 @@ fn close(entries: &[String]) -> String {
 /// The item stating the longest key, measured from the listings it is emitted beside.
 ///
 /// The value is the longest key in the table this run read, not `EXPECTED_MAX_KEY_LEN`.
-/// `check_listing_totals` holds the two equal, so emitting the measurement rather than the
-/// constant changes no byte today and makes the emitted doc comment true: a file whose whole
-/// purpose is to be auditable without running anything may not say it measured something it
-/// asserted.
+/// `check_listing_totals` holds the two equal, so emitting the measurement rather than the constant changes no byte today and makes the emitted doc comment true: a file whose whole purpose is to be auditable without running anything may not say it measured something it asserted.
 fn key_length_item(listings: &[Listing]) -> String {
     let longest = listings.iter().map(|listing| listing.key.len()).max();
     format!(
         "/// The longest key Appendix A enumerates, in code points.\n\
          ///\n\
-         /// Measured from the table below rather than assumed.\n\
-         /// `xtask attest` asserts the value this engine is written against, so a revision adding a\n\
-         /// three-code-point member is a build failure rather than a silent truncation.\n\
+         /// The generator measures the longest key and rejects keys longer than two code points.\n\
+         /// `xtask attest` checks the source record for the JLReq snapshot.\n\
          ///\n\
          /// JLReq: §A\n\
          pub(crate) const MAX_KEY_LEN: usize = {longest};\n\n",
@@ -2114,11 +2019,9 @@ fn named_items(values: &[Named], lead: &str) -> String {
     items.concat()
 }
 
-/// How one named value is written: a mask in binary, grouped in fours, and an ordinal in
-/// decimal.
+/// How one named value is written: a mask in binary, grouped in fours, and an ordinal in decimal.
 ///
-/// An axis is a mask when no value on it is zero, because a mask needs a bit per value and
-/// an ordinal does not.
+/// An axis is a mask when no value on it is zero, because a mask needs a bit per value and an ordinal does not.
 fn mask(values: &[Named], value: u8) -> String {
     if values.iter().any(|named| named.value == 0) {
         return format!("{value}");
@@ -2150,9 +2053,8 @@ fn remark_items() -> String {
          pub(crate) struct Remark {\n\
          \x20   /// The English half of the cell, verbatim, with its line break kept.\n\
          \x20   pub(crate) en: &'static str,\n\
-         \x20   /// The Japanese half, likewise. Three cells carry no English at all, which\n\
-         \x20   /// is a recorded defect of the published document rather than an omission\n\
-         \x20   /// here.\n\
+         \x20   /// The Japanese half, likewise.\n\
+         \x20   /// Three cells carry no English at all, which is a recorded defect of the published document rather than an omission here.\n\
          \x20   pub(crate) ja: &'static str,\n\
          \x20   /// The frames the cell permits, as a mask.\n\
          \x20   pub(crate) frames: u8,\n\
@@ -2164,9 +2066,8 @@ fn remark_items() -> String {
          \n\
          /// Every distinct Remarks cell the published Appendix A writes.\n\
          ///\n\
-         /// The Remarks column is where Appendix A states the axis that separates two\n\
-         /// classes naming one key, so a cell nobody read is a qualification lost. The\n\
-         /// generator enumerates them and refuses a cell it has not seen.\n\
+         /// Remarks distinguish classes that share a key by frame, writing direction, or role.\n\
+         /// The generator rejects unknown remarks.\n\
          ///\n\
          /// JLReq: §A Remarks\n\
          pub(crate) const REMARKS: &[Remark] = &[\n",
@@ -2195,9 +2096,7 @@ fn remark_items() -> String {
     items
 }
 
-/// One string as a Rust literal: this vocabulary holds line breaks and nothing else that
-/// needs escaping, and a cell that grew a quotation mark would be written wrong, so it is
-/// refused at the point it would be.
+/// One string as a Rust literal: this vocabulary holds line breaks and nothing else that needs escaping, and a cell that grew a quotation mark would be written wrong, so it is refused at the point it would be.
 fn quoted(text: &str) -> String {
     text.replace('\\', "\\\\")
         .replace('"', "\\\"")
@@ -2228,12 +2127,9 @@ fn named_for(values: &[Named], value: u8) -> String {
 /// The `Listing` type and the table itself.
 fn listing_items(listings: &[Listing]) -> String {
     let mut items = String::from(
-        "/// One Appendix A listing: one key, one class that names it, and the Remarks cell\n\
-         /// that listing carries.\n\
+        "/// One Appendix A listing: one key, one class that names it, and the Remarks cell that listing carries.\n\
          ///\n\
-         /// Keyed by a listing rather than by a key, because two in five keys are named by\n\
-         /// more than one class and the Remarks cell that separates them belongs to the\n\
-         /// row, not to the key (`docs/adr/0008`).\n\
+         /// Keyed by a listing rather than by a key, because two in five keys are named by more than one class and the Remarks cell that separates them belongs to the row, not to the key (`docs/adr/0008`).\n\
          ///\n\
          /// JLReq: §A\n\
          #[derive(Debug)]\n\
@@ -2241,16 +2137,16 @@ fn listing_items(listings: &[Listing]) -> String {
          \x20   /// The key, as code points, zero beyond `key_len`.\n\
          \x20   pub(crate) key: [u32; MAX_KEY_LEN],\n\
          \x20   /// How many code points of `key` are the key.\n\
-         \x20   pub(crate) key_len: u8,\n\
+         \x20   pub(crate) key_len: usize,\n\
          \x20   /// The class that lists the key, `1` through `30`.\n\
          \x20   pub(crate) class: u8,\n\
          \x20   /// Which `REMARKS` entry this listing's Remarks cell holds.\n\
-         \x20   pub(crate) remark: u8,\n\
+         \x20   pub(crate) remark: usize,\n\
          }\n\
          \n\
          impl Listing {\n\
          \x20   /// One row of the table below.\n\
-         \x20   const fn new(key: [u32; MAX_KEY_LEN], key_len: u8, class: u8, remark: u8) -> Self {\n\
+         \x20   const fn new(key: [u32; MAX_KEY_LEN], key_len: usize, class: u8, remark: usize) -> Self {\n\
          \x20       Self {\n\
          \x20           key,\n\
          \x20           key_len,\n\
@@ -2260,11 +2156,9 @@ fn listing_items(listings: &[Listing]) -> String {
          \x20   }\n\
          }\n\
          \n\
-         /// Every listing, sorted by key and then by class, so a lookup is a binary search\n\
-         /// and the listings for one key are one contiguous run.\n\
+         /// Every listing, sorted by key and then by class, so a lookup is a binary search and the listings for one key are one contiguous run.\n\
          ///\n\
-         /// The published table lists one row twice, `U+216B` in cl-19; it appears once\n\
-         /// here, and the duplicate is a recorded defect rather than an absorbed one.\n\
+         /// The published table lists one row twice, `U+216B` in cl-19; it appears once here, and the duplicate is a recorded defect rather than an absorbed one.\n\
          ///\n\
          /// JLReq: §A\n\
          pub(crate) const LISTINGS: &[Listing] = &[\n",
@@ -2289,33 +2183,37 @@ fn listing_items(listings: &[Listing]) -> String {
     items
 }
 
-// ---------------------------------------------------------------------------------------
-// Reading a derived table
-// ---------------------------------------------------------------------------------------
-
 /// The derived table names the columns this generator reads, in order.
-fn expect_columns(table: &Table, columns: &[&str]) -> Result<(), String> {
+fn expect_columns(table: &Table, columns: &[&str]) -> Result<(), SpecificationError> {
     if table.columns != columns {
         return Err(format!(
             "names the columns {found:?} where this generator reads {columns:?}",
             found = table.columns
-        ));
+        )
+        .into());
     }
     Ok(())
 }
 
 /// One field of one record.
-fn field(record: &Record, index: usize) -> Result<&str, String> {
-    record
+fn field(record: &Record, index: usize) -> Result<&str, SpecificationError> {
+    Ok(record
         .fields
         .get(index)
         .map(String::as_str)
-        .ok_or_else(|| format!("line {line}: has no field {index}", line = record.line))
+        .ok_or_else(|| format!("line {line}: has no field {index}", line = record.line))?)
 }
 
 /// A rejection, with the line it belongs to.
-fn at(record: &Record, reason: &str) -> String {
-    format!("line {line}: {reason}", line = record.line)
+fn at(record: &Record, reason: impl std::fmt::Display) -> SpecificationError {
+    format!("line {line}: {reason}", line = record.line).into()
+}
+
+/// Count both endpoints and reject a reversed range or an unrepresentable total.
+fn include_range(covered: u32, first: u32, last: u32) -> Option<u32> {
+    covered
+        .checked_add(last.checked_sub(first)?)?
+        .checked_add(1)
 }
 
 #[cfg(test)]
@@ -2346,19 +2244,16 @@ mod tests {
         assert!(!generated.contains("crates/jlreq-"), "{generated}");
     }
 
-    /// Two rows of §A.1, copied out of the vendored snapshot: one carrying a Remarks cell
-    /// in both locales, one carrying none.
+    /// Two rows of §A.1, copied out of the vendored snapshot: one carrying a Remarks cell in both locales, one carrying none.
     const OPENING_BRACKETS: &str = "<tbody>\n<tr>\n<td class=\"character\">\u{2018}</td>\n<td>2018</td>\n<td>LEFT SINGLE QUOTATION MARK</td>\n<td>\u{5DE6}\u{30B7}\u{30F3}\u{30B0}\u{30EB}\u{5F15}\u{7528}\u{7B26}\u{FF0C}<span class=\"br\"></span>\u{5DE6}\u{30B7}\u{30F3}\u{30B0}\u{30EB}\u{30AF}\u{30A9}\u{30FC}\u{30C6}\u{30FC}\u{30B7}\u{30E7}\u{30F3}\u{30DE}\u{30FC}\u{30AF}</td>\n<td><span its-locale-filter-list=\"en\" lang=\"en\">used in horizontal composition</span> <span its-locale-filter-list=\"ja\" lang=\"ja\">\u{6A2A}\u{7D44}\u{3067}\u{4F7F}\u{7528}</span></td>\n</tr>\n<tr>\n<td class=\"character\">\u{FF08}</td>\n<td>0028</td>\n<td>LEFT PARENTHESIS</td>\n<td>\u{59CB}\u{3081}\u{5C0F}\u{62EC}\u{5F27}\u{FF0C}\u{59CB}\u{3081}\u{4E38}\u{62EC}\u{5F27}</td>\n<td></td>\n</tr>\n</tbody>";
 
     /// The one §A.11 row whose UCS cell is a sequence, copied out of the snapshot.
     const SMALL_KANA_SEQUENCE: &str = "<tbody>\n<tr>\n<td class=\"character\">\u{31F7}\u{309A}</td>\n<td>&lt;31F7, 309A&gt;</td>\n<td>&lt;KATAKANA LETTER SMALL PU&gt;</td>\n<td></td>\n<td></td>\n</tr>\n</tbody>";
 
-    /// The §A.12 row whose first cell is `character-latn` rather than `character`, which is
-    /// why a row is counted as a row and not as a `td.character`.
+    /// The §A.12 row whose first cell is `character-latn` rather than `character`, which is why a row is counted as a row and not as a `td.character`.
     const NUMERO_SIGN: &str = "<tbody>\n<tr>\n<td class=\"character-latn\">\u{2116}</td>\n<td>2116</td>\n<td>NUMERO SIGN</td>\n<td>\u{5168}\u{89D2}NO</td>\n<td></td>\n</tr>\n</tbody>";
 
-    /// One of the three §A.25 cells whose Remarks carry no locale span at all, which is a
-    /// recorded defect of the published document.
+    /// One of the three §A.25 cells whose Remarks carry no locale span at all, which is a recorded defect of the published document.
     const UNLOCALISED_REMARK: &str = "<tbody>\n<tr>\n<td class=\"character\">D</td>\n<td>0044</td>\n<td>LATIN CAPITAL LETTER D</td>\n<td>\u{30E9}\u{30C6}\u{30F3}\u{5927}\u{6587}\u{5B57}D</td>\n<td>\u{30D7}\u{30ED}\u{30DD}\u{30FC}\u{30B7}\u{30E7}\u{30CA}\u{30EB}</td>\n</tr>\n</tbody>";
 
     /// Four lines of the vendored `PropList.txt`, copied verbatim.
@@ -2508,14 +2403,23 @@ mod tests {
     }
 
     #[test]
+    fn disjoint_ranges_cannot_hide_the_last_code_point() {
+        let split = [(0, 1), (2, u32::MAX)];
+        assert!(super::check_ranges("split", &split, 2, u32::MAX).is_err());
+        assert!(super::check_ranges("whole", &[(0, u32::MAX)], 1, u32::MAX).is_err());
+        super::check_ranges("prefix", &[(1, u32::MAX)], 1, u32::MAX)
+            .expect("the largest representable count fits");
+    }
+
+    #[test]
     fn the_measured_totals_agree_with_one_another() {
         let rows: usize = CENSUS
             .iter()
-            .map(|census| census.singles.saturating_add(census.sequences))
+            .map(|census| census.singles + census.sequences)
             .sum();
         assert_eq!(
             rows,
-            EXPECTED_LISTINGS.saturating_add(1),
+            EXPECTED_LISTINGS + 1,
             "the published table lists one row twice, so it holds one row more than the \
              emitted table holds listings"
         );
@@ -2580,7 +2484,7 @@ mod tests {
             super::parse_key("31F7 309A").expect("two"),
             vec![0x31F7, 0x309A]
         );
-        assert!(super::parse_key("").is_err());
+        super::parse_key("").unwrap_err();
     }
 
     #[test]
@@ -2699,7 +2603,7 @@ mod tests {
             "the id is what says the name belongs to that class, so a mismatch is a \
              revision to read rather than a name to store"
         );
-        assert!(class_name(bare, "cl-01", "en").is_err());
+        class_name(bare, "cl-01", "en").unwrap_err();
     }
 
     #[test]

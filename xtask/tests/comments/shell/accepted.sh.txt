@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+set -eu
+
+# shellcheck disable=SC2016 shell=sh
+printf '%s\n' '# inside single quotes' "# inside double quotes" a\#b "$#" "${#}" "${0##*/}"
+# REUSE-IgnoreStart
+printf '%s\n' "$(printf '# inside a substitution')" "$((1 << 2))" "${unset:-#}"
+# REUSE-IgnoreEnd
+cat <<EOF
+# inside a here-document
+EOF
+cat <<-'END'
+	# inside a here-document whose lines are indented
+	END

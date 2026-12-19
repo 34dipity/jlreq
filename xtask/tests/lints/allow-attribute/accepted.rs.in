@@ -1,0 +1,19 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+#[expect(dead_code, reason = "nothing calls it")]
+fn unused() {}
+
+#[cfg_attr(test, expect(clippy::too_many_lines, reason = "a table written out"))]
+fn long() {}
+
+#[doc = "An `#[allow(dead_code)]` written as text is not an attribute."]
+fn documented() {}
+
+macro_rules! generated {
+    () => {
+        #[expect(dead_code, reason = "nothing calls it")]
+        fn expanded() {}
+    };
+}

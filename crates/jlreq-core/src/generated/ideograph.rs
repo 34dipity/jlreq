@@ -2,22 +2,13 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The members of cl-19 that §A.19's table deliberately does not list.
+//! The ideographs in cl-19 that the table in Appendix A.19 omits.
 //!
-//! Do not edit. `cargo run -p xtask -- generate` writes this file, and
-//! `generate --check` fails when regenerating it would change a byte. A hand
-//! edit is a bug even when it is correct, because the next revision of the
-//! specification will not carry it forward (ADR 0009).
-//!
-//! - Source: `spec/derived/ideographs.tsv`
-//! - Source SHA-256: `4faa81a44f8f497198975ff8dad10e843f4da629fee83bb7786f12b61958b0ba`
-//! - Specification: JLReq, 2020-08-11
-//! - Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs`
-//! - Generator SHA-256: `085b66191503c549cb51ba66e6ad248c982bebc64f23e3a013031ab4d76718dd`
-//! - Entries: 16
+//! Source: `spec/derived/ideographs.tsv` (`91dbe600d5c014c531a02647f36f04b607229af0aa417839c3ed6b4705eebf9f`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`80eba5f5e5af9cd29a859998a3a996c7a5848d68d4a9ebc4cf89727eaa6273f6`).
+//! JLReq 2020-08-11; 16 entries.
 
-/// One range of code points the Unicode Character Database gives
-/// `Unified_Ideograph=Yes`.
+/// One range of code points the Unicode Character Database gives `Unified_Ideograph=Yes`.
 ///
 /// JLReq: §A.19
 #[derive(Debug)]
@@ -35,12 +26,12 @@ impl Range {
     }
 }
 
-/// Every such range, sorted and disjoint.
+/// Disjoint ranges in ascending order.
 ///
-/// §A.19's table lists only the *non-ideographic* members of cl-19, so the
-/// ideographs come from here. `Unified_Ideograph` is the property and the
-/// alternatives are both wrong: `Ideographic` over-covers with Tangut, Nushu and
-/// Khitan, and `Script=Han` over-covers with `U+3005`, which JLReq puts in cl-09.
+/// The table in A.19 lists only the non-ideographic members of cl-19.
+/// `Unified_Ideograph` supplies the ideographs.
+/// `Ideographic` also includes Tangut, Nushu, and Khitan.
+/// `Script=Han` includes `U+3005`, which belongs to cl-09.
 ///
 /// JLReq: §A.19
 pub(crate) const RANGES: &[Range] = &[

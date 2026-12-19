@@ -1,53 +1,56 @@
-#lang racket/base
+#lang typed/racket/base
 ;; SPDX-FileCopyrightText: 2026 jlreq contributors
+;;
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
 
-;; The engine process.
-;;
-;; `jlreq-conformance run` starts this executable once, with no arguments and no
-;; environment it tells us about, writes every request to stdin as one JSON object
-;; per line, closes stdin, and reads one response line per request after the
-;; process exits. There is no handshake and no way to ask a question back.
-;;
-;; Exit codes are the protocol's:
-;;
-;; - 0, every request was answered;
-;; - 2, the specification tables did not come out right, a line was not JSON, or an
-;;   envelope named a protocol or a specification this engine does not speak.
-;;
-;; A wrong ANSWER is not an error here. It is reported by the runner as a DIFF and
-;; exits the RUNNER 1. At R0 every one of the eighty-nine cases is such a DIFF.
 
 (require "protocol.rkt" (prefix-in tables: "tables.rkt"))
 
-(define program "jlreq-engine-racket")
-
+(: die (-> String Nothing))
 (define (die message)
-  (eprintf "~a: ~a\n" program message)
+  (eprintf "jlreq: ~a\n" message)
   (exit 2))
 
-;; Answer every line of stdin.
+(: decode-line (-> Bytes Positive-Integer String))
+(define (decode-line line number)
+  (with-handlers ([exn:fail:contract?
+                   (lambda ([_ : exn:fail:contract])
+                     (die (format "line ~a: input is not UTF-8" number)))])
+    (bytes->string/utf-8 line #f)))
+
+;;; Count LF against the stream and stop as soon as either byte budget runs out.
+(: read-record (-> Input-Port Natural (Values (Option Bytes) Natural)))
+(define (read-record in total)
+  (define out (open-output-bytes))
+  (let loop ([size : Natural 0] [used : Natural total])
+    (define byte (read-byte in))
+    (cond
+      [(eof-object? byte)
+       (values (and (positive? size) (get-output-bytes out)) used)]
+      [(= used 268435456) (die "input exceeds the 268435456 byte total limit")]
+      [(= byte 10) (values (get-output-bytes out) (add1 used))]
+      [(= size 1048576) (die "input message exceeds the 1048576 byte line limit")]
+      [else
+       (write-byte byte out)
+       (loop (add1 size) (add1 used))])))
+
+(: serve (-> Void))
 (define (serve)
   (define in (current-input-port))
   (define out (current-output-port))
-  (let loop ()
-    ;; 'linefeed and not 'any: the runner splits the answer stream on U+000A and
-    ;; writes its own requests the same way, so U+000D is data here rather than a
-    ;; terminator. A JSON string cannot carry a raw one -- the format escapes every
-    ;; control character -- so nothing is lost by not looking for it.
-    (define line (read-line in 'linefeed))
-    (unless (eof-object? line)
-      (define one (line->request line))
+  (let loop ([number : Positive-Integer 1] [total : Natural 0] [messages : Natural 0])
+    (define-values (line consumed) (read-record in total))
+    (when line
+      (define one (line->request (decode-line line number) (= messages 200000) number))
       (when one
-        (write-response (answer one) out))
-      (loop))))
+        (write-response (answer one) out)
+        (flush-output out))
+      (loop (add1 number) consumed (if one (add1 messages) messages)))))
 
 (module+ main
-  ;; The tables are built when tables.rkt is instantiated, which has already
-  ;; happened by the time this runs; the census is what decides whether what was
-  ;; built is what `spec/` states.
-  (with-handlers ([exn:fail? (lambda (raised) (die (format "specification tables: ~a" (exn-message raised))))])
+  (with-handlers ([exn:fail? (lambda ([raised : exn:fail])
+                               (die (format "specification tables: ~a" (exn-message raised))))])
     (tables:self-check))
-  (with-handlers ([exn:fail? (lambda (raised) (die (exn-message raised)))])
+  (with-handlers ([exn:fail? (lambda ([raised : exn:fail]) (die (exn-message raised)))])
     (serve))
   (flush-output))

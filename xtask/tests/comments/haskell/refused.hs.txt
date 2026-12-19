@@ -1,0 +1,23 @@
+-- SPDX-FileCopyrightText: 2026 jlreq contributors
+--
+-- SPDX-License-Identifier: MIT OR Apache-2.0
+
+-- | A module whose every refused comment is on a line that says so in capitals.
+module Refused where
+
+-- REFUSED: a plain line comment
+a :: Int
+a = 1 -- REFUSED: after code
+--- REFUSED: three dashes are not Haddock
+-- * REFUSED: a heading outside the export list
+{- REFUSED: a block comment {- REFUSED: nested -} REFUSED: still the outer one -}
+
+-- | Documentation, which the blank line below ends.
+
+-- REFUSED: so this line is not part of it
+b :: String
+b = "-- not a comment" -- REFUSED: but this is
+c :: Char
+c = '"' -- REFUSED: after a quote in a character literal
+{- REFUSED: a block comment.
+   REFUSED: It runs over two lines. -}

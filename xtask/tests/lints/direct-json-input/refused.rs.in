@@ -1,0 +1,18 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use serde_json::Value;
+use serde_json::from_reader; //~ direct-json-input
+
+fn read(line: &str) -> serde_json::Result<Value> {
+    serde_json::from_str(line) //~ direct-json-input
+}
+
+fn bytes(line: &[u8]) -> serde_json::Result<Value> {
+    serde_json::from_slice(line) //~ direct-json-input
+}
+
+fn parsed(line: &str) -> serde_json::Result<Value> {
+    line.parse::<Value>() //~ direct-json-input
+}

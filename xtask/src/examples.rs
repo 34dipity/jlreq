@@ -4,23 +4,22 @@
 
 //! Every documentation example compiles, and the runnable ones run.
 //!
-//! The crate READMEs are compiled by rustdoc through `#![doc = include_str!]`.
-//! This gate checks the root README, English and Japanese guides, and tracing guide.
-//! It extracts their Rust fences into a scratch crate under `target/doc-examples/`.
-//! The scratch crate depends on the facade and compiles each fence as its own binary.
-//! The gate executes runnable fences with the packaged fixture font.
+//! Rustdoc compiles the crate READMEs.
+//! The example checks compile Rust code from the root README, both guides, and the design documents.
+//! Runnable examples receive a fixture font.
 //!
-//! An HTML comment before a fence can name it: `<!-- jlreq-example: NAME -->`.
-//! Fences sharing a name across checked files, including the crate README, must be byte-identical.
-//! The comparison keeps the English guide's quickstart identical to the compiled doctest.
+//! The `<!-- jlreq-example: NAME -->` marker gives a code block a shared name.
+//! Every copy of a named example must match byte for byte.
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::process::Command;
 
-use crate::shared::{Gate, workspace_root};
+use crate::process;
+use crate::shared::{self, Gate, workspace_root};
+use crate::write;
 
 pub(crate) const GATE: Gate = Gate {
     name: "examples",
@@ -35,21 +34,70 @@ const SOURCES: &[&str] = &[
     "docs/guide.md",
     "docs/guide.ja.md",
     "docs/design/tracing.md",
+    "docs/design/geometry.md",
+    "docs/design/invariants.md",
+    "docs/design/api-spine.md",
 ];
 
-/// Files participating in shared-fence identity checks. The crate README is
-/// compiled by rustdoc already, so it is only cross-checked here.
+/// Each reader guide and executable design document must include a runnable example.
+const RUNNABLE_SOURCES: &[&str] = &[
+    "README.md",
+    "docs/guide.md",
+    "docs/guide.ja.md",
+    "docs/design/tracing.md",
+    "docs/design/geometry.md",
+    "docs/design/invariants.md",
+];
+
+/// Files participating in shared-fence identity checks.
+/// The crate README is compiled by rustdoc already, so it is only cross-checked here.
 const SYNC_SOURCES: &[&str] = &[
     "README.md",
     "docs/guide.md",
     "crates/jlreq/README.md",
+    "crates/jlreq-core/README.md",
     "docs/guide.ja.md",
     "docs/design/tracing.md",
+    "docs/design/geometry.md",
+    "docs/design/invariants.md",
+    "docs/design/api-spine.md",
+    "docs/adr/0031-a-line-reserves-annotation-space-on-the-wrong-side.md",
 ];
+
+/// Require every Rust fence in the repository to be one this gate sees.
+///
+/// The lists above are hand-maintained, and a hand-maintained list of files is a list that stops being complete the day someone documents something in a new one.
+/// A Rust example nobody compiles is worse than no example: it is a promise, in the voice of the project,
+/// that code which may no longer build does.
+/// So every tracked Markdown file is scanned, and a Rust fence outside the declared sources is a violation naming the file rather than a silence.
+///
+/// `SYNC_SOURCES` is the widest of the three lists — every file whose fences are read at all — so it is the one a fence has to be in.
+fn undeclared_fence_violations(root: &Path) -> io::Result<Vec<String>> {
+    let mut violations = Vec::new();
+    for relative in shared::tracked_markdown(root)? {
+        if SYNC_SOURCES.contains(&relative.as_str()) {
+            continue;
+        }
+        let text = fs::read_to_string(root.join(&relative))?;
+        let count = text
+            .lines()
+            .filter(|line| line.trim_start().starts_with("```rust"))
+            .count();
+        if count > 0 {
+            violations.push(format!(
+                "{relative}: {count} Rust fence(s) no gate compiles; add the file to \
+                 `SYNC_SOURCES` in xtask/src/examples.rs, or make the fence `text`"
+            ));
+        }
+    }
+    Ok(violations)
+}
 
 /// The marker naming the fence that follows it.
 const NAME_MARKER_PREFIX: &str = "<!-- jlreq-example: ";
 const NAME_MARKER_SUFFIX: &str = " -->";
+
+const FIXTURE_WRITER: &str = "doc_example_fixture_font";
 
 /// How a fence participates in the gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +119,7 @@ struct Fence {
 fn run(_arguments: &[String]) -> io::Result<Vec<String>> {
     let root = workspace_root()?;
     let mut violations = Vec::new();
+    violations.extend(undeclared_fence_violations(&root)?);
     let mut fences = Vec::new();
     for file in SYNC_SOURCES {
         let text = fs::read_to_string(root.join(file))?;
@@ -82,9 +131,8 @@ fn run(_arguments: &[String]) -> io::Result<Vec<String>> {
         .iter()
         .filter(|fence| SOURCES.contains(&fence.file) && fence.mode != Mode::Skip)
         .collect();
-    // A gate that can pass by having nothing to check is not a gate: each
-    // documented entry point must keep at least one executed program.
-    for file in SOURCES {
+
+    for file in RUNNABLE_SOURCES {
         if !checked
             .iter()
             .any(|fence| fence.file == *file && fence.mode == Mode::Run)
@@ -104,11 +152,11 @@ fn run(_arguments: &[String]) -> io::Result<Vec<String>> {
         }
     }
 
-    let mut built = 0_usize;
-    let mut executed = 0_usize;
-    if violations.is_empty() && !checked.is_empty() {
-        build_and_run(&root, &checked, &mut built, &mut executed, &mut violations)?;
-    }
+    let ExampleRuns { built, executed } = if violations.is_empty() && !checked.is_empty() {
+        build_and_run(&root, &checked, &mut violations)?
+    } else {
+        ExampleRuns::default()
+    };
     let shared = shared_names(&fences).len();
     println!(
         "examples: extracted {} Rust fence(s) from {} file(s); built {built}, executed {executed} \
@@ -127,40 +175,34 @@ fn extract_fences(
 ) {
     let mut pending_name: Option<String> = None;
     let mut open: Option<(usize, Mode, String)> = None;
-    let mut anonymous = 0_usize;
-    for (index, line) in text.lines().enumerate() {
-        let number = index.saturating_add(1);
+    let mut anonymous = 1_usize..;
+    for (number, line) in (1_usize..).zip(text.lines()) {
         let trimmed = line.trim();
         if let Some((start, mode, body)) = open.take() {
             if trimmed == "```" {
-                let name = pending_name.take().unwrap_or_else(|| {
-                    anonymous = anonymous.saturating_add(1);
-                    format!("{file}-{anonymous}")
-                });
-                // Names collide globally, not per file: two fences differing
-                // only in punctuation would otherwise share one scratch
-                // binary and silently overwrite each other.
-                let collision = fences
-                    .iter()
-                    .find(|fence| binary_name(&fence.name) == binary_name(&name))
-                    .filter(|other| other.file == file || other.body != body);
-                if let Some(other) = collision {
-                    violations.push(format!(
-                        "{file}:{start}: example name `{name}` collides with `{}` at {}:{}",
-                        other.name, other.file, other.line
-                    ));
-                }
-                fences.push(Fence {
+                let Some(name) = pending_name
+                    .take()
+                    .or_else(|| anonymous.next().map(|n| format!("{file}-{n}")))
+                else {
+                    violations.push(format!("{file}:{start}: example number overflow"));
+                    break;
+                };
+
+                let fence = Fence {
                     file,
                     line: start,
                     name,
                     body,
                     mode,
-                });
+                };
+                check_binary_name(&fence, fences, violations);
+                fences.push(fence);
             } else {
                 let mut body = body;
-                body.push_str(line);
-                body.push('\n');
+                if let Some(shown) = shown_line(line) {
+                    body.push_str(shown);
+                    body.push('\n');
+                }
                 open = Some((start, mode, body));
             }
             continue;
@@ -183,8 +225,51 @@ fn extract_fences(
     }
 }
 
-/// Read the fence info string the way rustdoc does: tokens split on
-/// whitespace and commas.
+fn check_binary_name(candidate: &Fence, fences: &[Fence], violations: &mut Vec<String>) {
+    let Fence {
+        file, line, name, ..
+    } = candidate;
+    let binary = binary_name(name);
+    if binary == FIXTURE_WRITER {
+        violations.push(format!(
+            "{file}:{line}: example name `{name}` collides with the fixture font writer"
+        ));
+    }
+    let collision = fences.iter().find(|other| {
+        binary_name(&other.name) == binary
+            && (other.file == candidate.file
+                || other.name != candidate.name
+                || other.body != candidate.body)
+    });
+    if let Some(other) = collision {
+        violations.push(format!(
+            "{file}:{line}: example name `{name}` collides with `{}` at {}:{}",
+            other.name, other.file, other.line
+        ));
+    }
+}
+
+/// One source line of a fence as rustdoc renders and compiles it.
+///
+/// rustdoc hides a line beginning `# ` (or consisting of `#` alone) from the reader and still compiles it, and treats a leading `##` as an escaped `#`.
+/// A gate that claims to read a fence the way rustdoc does has to do the same, or every fence written in the house style of the crate documentation fails to compile here for a reason a reader of the document cannot see.
+///
+/// Returning `None` would hide the line from the compiler too, which is the one thing rustdoc does not do; the hidden line is part of the program.
+fn shown_line(line: &str) -> Option<&str> {
+    let rest = line.trim_start();
+    if rest.starts_with("##") {
+        return rest.strip_prefix('#');
+    }
+    if rest == "#" {
+        return Some("");
+    }
+    if let Some(after) = rest.strip_prefix("# ") {
+        return Some(after);
+    }
+    Some(line)
+}
+
+/// Read the fence info string the way rustdoc does: tokens split on whitespace and commas.
 fn fence_mode(info: &str) -> Mode {
     let tokens: Vec<&str> = info
         .split(|character: char| character.is_whitespace() || character == ',')
@@ -228,26 +313,20 @@ fn check_shared_identity(fences: &[Fence], violations: &mut Vec<String>) {
     }
 }
 
-fn build_and_run(
-    root: &Path,
-    checked: &[&Fence],
-    built: &mut usize,
-    executed: &mut usize,
-    violations: &mut Vec<String>,
-) -> io::Result<()> {
-    let scratch = root.join("target").join("doc-examples");
+#[derive(Default)]
+struct ExampleRuns {
+    built: usize,
+    executed: usize,
+}
+
+fn write_example_sources(scratch: &Path, checked: &[&Fence]) -> io::Result<()> {
     let sources = scratch.join("src").join("bin");
-    fs::create_dir_all(&sources)?;
-    // Remove bins from renamed or deleted fences so stale programs cannot
-    // keep the gate green.
-    for entry in fs::read_dir(&sources)? {
-        fs::remove_file(entry?.path())?;
-    }
-    // The empty [workspace] table detaches the scratch crate from the
-    // repository workspace it physically sits inside.
-    fs::write(
-        scratch.join("Cargo.toml"),
-        "# Generated by `cargo run -p xtask -- examples`; not committed.\n\
+
+    write::emptied_directory(&sources)?;
+
+    write::file(
+        &scratch.join("Cargo.toml"),
+        b"# Generated by `cargo run -p xtask -- examples`; not committed.\n\
          [package]\n\
          name = \"doc-examples\"\n\
          version = \"0.0.0\"\n\
@@ -259,50 +338,64 @@ fn build_and_run(
          jlreq-core = { path = \"../../crates/jlreq-core\" }\n\
          font-test-data = \"=0.10.1\"\n",
     )?;
-    fs::write(
-        sources.join("doc_example_fixture_font.rs"),
-        "fn main() -> Result<(), std::io::Error> {\n\
+    write::file(
+        &sources.join(format!("{FIXTURE_WRITER}.rs")),
+        b"fn main() -> Result<(), std::io::Error> {\n\
              let path = std::env::args().nth(1).expect(\"destination path\");\n\
              std::fs::write(path, font_test_data::NOTO_SANS_JP_CFF)\n\
          }\n",
     )?;
     for fence in checked {
-        fs::write(
-            sources.join(format!("{}.rs", binary_name(&fence.name))),
-            &fence.body,
+        write::file(
+            &sources.join(format!("{}.rs", binary_name(&fence.name))),
+            fence.body.as_bytes(),
         )?;
     }
+    Ok(())
+}
 
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+fn build_and_run(
+    root: &Path,
+    checked: &[&Fence],
+    violations: &mut Vec<String>,
+) -> io::Result<ExampleRuns> {
+    let mut runs = ExampleRuns::default();
+    let scratch = root.join("target").join("doc-examples");
+    write_example_sources(&scratch, checked)?;
+
     let target_dir = root.join("target").join("doc-examples-target");
-    let compilation = Command::new(&cargo)
-        .arg("build")
-        .arg("--bins")
-        .arg("--quiet")
-        .arg("--manifest-path")
-        .arg(scratch.join("Cargo.toml"))
-        .env("CARGO_TARGET_DIR", &target_dir)
-        .output()?;
-    if !compilation.status.success() {
+    let manifest = scratch.join("Cargo.toml");
+    let compilation = process::cargo(
+        root,
+        &[
+            OsStr::new("build"),
+            OsStr::new("--bins"),
+            OsStr::new("--quiet"),
+            OsStr::new("--manifest-path"),
+            manifest.as_os_str(),
+        ],
+        &[("CARGO_TARGET_DIR", target_dir.as_os_str())],
+    )?;
+    if !compilation.succeeded() {
         violations.push(format!(
             "the documentation examples do not compile:\n{}",
-            String::from_utf8_lossy(&compilation.stderr)
+            compilation.stderr_text()?
         ));
-        return Ok(());
+        return Ok(runs);
     }
-    *built = checked.len();
+    runs.built = checked.len();
 
     let fixture = scratch.join("NotoSansJP-fixture.otf");
     let binaries = target_dir.join("debug");
     let suffix = std::env::consts::EXE_SUFFIX;
-    let writer = binaries.join(format!("doc_example_fixture_font{suffix}"));
-    let wrote = Command::new(&writer).arg(&fixture).output()?;
-    if !wrote.status.success() {
+    let writer = binaries.join(format!("{FIXTURE_WRITER}{suffix}"));
+    let wrote = process::program(&writer, &[fixture.as_os_str()])?;
+    if !wrote.succeeded() {
         violations.push(format!(
             "the fixture font could not be written:\n{}",
-            String::from_utf8_lossy(&wrote.stderr)
+            wrote.stderr_text()?
         ));
-        return Ok(());
+        return Ok(runs);
     }
 
     for fence in checked {
@@ -310,20 +403,23 @@ fn build_and_run(
             continue;
         }
         let program = binaries.join(format!("{}{suffix}", binary_name(&fence.name)));
-        let output = Command::new(&program).arg(&fixture).output()?;
-        if output.status.success() {
-            *executed = executed.saturating_add(1);
+        let output = process::program(&program, &[fixture.as_os_str()])?;
+        if output.succeeded() {
+            runs.executed = runs
+                .executed
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("too many examples"))?;
         } else {
             violations.push(format!(
                 "{}:{}: example `{}` failed at runtime:\n{}",
                 fence.file,
                 fence.line,
                 fence.name,
-                String::from_utf8_lossy(&output.stderr)
+                output.stderr_text()?
             ));
         }
     }
-    Ok(())
+    Ok(runs)
 }
 
 fn binary_name(name: &str) -> String {
@@ -340,13 +436,31 @@ fn binary_name(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::collections::BTreeMap;
+    use std::fs;
+
+    use super::{
+        Fence, Mode, SOURCES, SYNC_SOURCES, binary_name, check_shared_identity, extract_fences,
+        fence_mode, run, shared_names, shown_line, workspace_root,
+    };
 
     fn extract(text: &str) -> (Vec<Fence>, Vec<String>) {
         let mut fences = Vec::new();
         let mut violations = Vec::new();
         extract_fences("README.md", text, &mut fences, &mut violations);
         (fences, violations)
+    }
+
+    #[test]
+    fn hidden_lines_are_compiled_and_an_escaped_hash_is_source() {
+        assert_eq!(shown_line("# fn main() {}"), Some("fn main() {}"));
+        assert_eq!(shown_line("#"), Some(""));
+        assert_eq!(shown_line("    # let x = 1;"), Some("let x = 1;"));
+
+        assert_eq!(shown_line("##[derive(Debug)]"), Some("#[derive(Debug)]"));
+
+        assert_eq!(shown_line("#[derive(Debug)]"), Some("#[derive(Debug)]"));
+        assert_eq!(shown_line("let x = 1;"), Some("let x = 1;"));
     }
 
     #[test]
@@ -401,11 +515,14 @@ cargo add jlreq
 
     #[test]
     fn malformed_inputs_are_reported_not_ignored() {
-        let (_, violations) = extract("```rust\nfn main() {}\n");
-        assert_eq!(violations.len(), 1);
-        assert!(violations[0].contains("unterminated"));
+        {
+            let (_, violations) = extract("```rust\nfn main() {}\n");
+            assert_eq!(violations.len(), 1);
+            assert!(violations[0].contains("unterminated"));
+        }
 
-        let duplicated = "\
+        {
+            let duplicated = "\
 <!-- jlreq-example: twice -->
 ```rust
 fn main() {}
@@ -415,10 +532,40 @@ fn main() {}
 fn main() {}
 ```
 ";
-        let (fences, violations) = extract(duplicated);
-        assert_eq!(fences.len(), 2);
-        assert_eq!(violations.len(), 1);
-        assert!(violations[0].contains("collides with"), "{violations:?}");
+            let (fences, violations) = extract(duplicated);
+            assert_eq!(fences.len(), 2);
+            assert_eq!(violations.len(), 1);
+            assert!(violations[0].contains("collides with"), "{violations:?}");
+        }
+    }
+
+    #[test]
+    fn generated_binary_names_cannot_shadow_the_fixture_writer() {
+        for name in ["fixture_font", "Fixture-Font"] {
+            let source = format!("<!-- jlreq-example: {name} -->\n```rust\nfn main() {{}}\n```\n");
+            let (_, violations) = extract(&source);
+            assert_eq!(violations.len(), 1, "{name}: {violations:?}");
+            assert!(violations[0].contains("fixture font"), "{violations:?}");
+        }
+    }
+
+    #[test]
+    fn only_identical_copies_in_distinct_files_can_share_a_binary() {
+        let source = "<!-- jlreq-example: guide.ja-1 -->\n```rust\nfn main() {}\n```\n";
+        let (mut fences, mut violations) = extract(source);
+        extract_fences("docs/guide.md", source, &mut fences, &mut violations);
+        assert!(violations.is_empty(), "{violations:?}");
+
+        for (file, name) in [
+            ("docs/guide.md", "guide.ja-1"),
+            ("docs/guide.ja.md", "guide-ja-1"),
+        ] {
+            let copy = source.replace("guide.ja-1", name);
+            extract_fences(file, &copy, &mut fences, &mut violations);
+            assert_eq!(violations.len(), 1, "{file}: {violations:?}");
+            assert!(violations[0].contains("collides with"), "{violations:?}");
+            violations.clear();
+        }
     }
 
     #[test]
@@ -464,11 +611,11 @@ fn main() {}
 
     #[test]
     fn documentation_inventory_preserves_examples_and_shared_partners() {
-        let root = workspace_root().unwrap();
+        let root = workspace_root().expect("the workspace root exists");
         let mut fences = Vec::new();
         let mut violations = Vec::new();
         for file in SYNC_SOURCES {
-            let text = fs::read_to_string(root.join(file)).unwrap();
+            let text = fs::read_to_string(root.join(file)).expect("the example source is readable");
             extract_fences(file, &text, &mut fences, &mut violations);
         }
         check_shared_identity(&fences, &mut violations);
@@ -478,13 +625,13 @@ fn main() {}
             .iter()
             .filter(|fence| SOURCES.contains(&fence.file) && fence.mode != Mode::Skip)
             .collect();
-        assert_eq!(checked.len(), 16);
+        assert_eq!(checked.len(), 22);
         assert_eq!(
             checked
                 .iter()
                 .filter(|fence| fence.mode == Mode::Run)
                 .count(),
-            9
+            11
         );
         assert_eq!(
             checked

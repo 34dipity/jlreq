@@ -4,23 +4,14 @@
 
 //! Appendix A: every enumerated key, the classes naming it, and the Remarks cell.
 //!
-//! Do not edit. `cargo run -p xtask -- generate` writes this file, and
-//! `generate --check` fails when regenerating it would change a byte. A hand
-//! edit is a bug even when it is correct, because the next revision of the
-//! specification will not carry it forward (ADR 0009).
-//!
-//! - Source: `spec/derived/appendix-a.tsv`
-//! - Source SHA-256: `f671a4b9daae12d52ddb8fdbbdf7b75f8882da3f57491d4dc553d07477d2e22c`
-//! - Specification: JLReq, 2020-08-11
-//! - Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs`
-//! - Generator SHA-256: `085b66191503c549cb51ba66e6ad248c982bebc64f23e3a013031ab4d76718dd`
-//! - Entries: 1686
+//! Source: `spec/derived/appendix-a.tsv` (`2c2ffa26371f349253f4d03332cdd7e50b5f0970ce9ffc99716608e8c4746f4b`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`80eba5f5e5af9cd29a859998a3a996c7a5848d68d4a9ebc4cf89727eaa6273f6`).
+//! JLReq 2020-08-11; 1686 entries.
 
 /// The longest key Appendix A enumerates, in code points.
 ///
-/// Measured from the table below rather than assumed.
-/// `xtask attest` asserts the value this engine is written against, so a revision adding a
-/// three-code-point member is a build failure rather than a silent truncation.
+/// The generator measures the longest key and rejects keys longer than two code points.
+/// `xtask attest` checks the source record for the JLReq snapshot.
 ///
 /// JLReq: §A
 pub(crate) const MAX_KEY_LEN: usize = 2;
@@ -92,9 +83,8 @@ pub(crate) const ROLE_DIGIT_GROUP_SEPARATOR: u8 = 2;
 pub(crate) struct Remark {
     /// The English half of the cell, verbatim, with its line break kept.
     pub(crate) en: &'static str,
-    /// The Japanese half, likewise. Three cells carry no English at all, which
-    /// is a recorded defect of the published document rather than an omission
-    /// here.
+    /// The Japanese half, likewise.
+    /// Three cells carry no English at all, which is a recorded defect of the published document rather than an omission here.
     pub(crate) ja: &'static str,
     /// The frames the cell permits, as a mask.
     pub(crate) frames: u8,
@@ -106,9 +96,8 @@ pub(crate) struct Remark {
 
 /// Every distinct Remarks cell the published Appendix A writes.
 ///
-/// The Remarks column is where Appendix A states the axis that separates two
-/// classes naming one key, so a cell nobody read is a qualification lost. The
-/// generator enumerates them and refuses a cell it has not seen.
+/// Remarks distinguish classes that share a key by frame, writing direction, or role.
+/// The generator rejects unknown remarks.
 ///
 /// JLReq: §A Remarks
 pub(crate) const REMARKS: &[Remark] = &[
@@ -212,12 +201,9 @@ pub(crate) const REMARKS: &[Remark] = &[
     },
 ];
 
-/// One Appendix A listing: one key, one class that names it, and the Remarks cell
-/// that listing carries.
+/// One Appendix A listing: one key, one class that names it, and the Remarks cell that listing carries.
 ///
-/// Keyed by a listing rather than by a key, because two in five keys are named by
-/// more than one class and the Remarks cell that separates them belongs to the
-/// row, not to the key (`docs/adr/0008`).
+/// Keyed by a listing rather than by a key, because two in five keys are named by more than one class and the Remarks cell that separates them belongs to the row, not to the key (`docs/adr/0008`).
 ///
 /// JLReq: §A
 #[derive(Debug)]
@@ -225,16 +211,16 @@ pub(crate) struct Listing {
     /// The key, as code points, zero beyond `key_len`.
     pub(crate) key: [u32; MAX_KEY_LEN],
     /// How many code points of `key` are the key.
-    pub(crate) key_len: u8,
+    pub(crate) key_len: usize,
     /// The class that lists the key, `1` through `30`.
     pub(crate) class: u8,
     /// Which `REMARKS` entry this listing's Remarks cell holds.
-    pub(crate) remark: u8,
+    pub(crate) remark: usize,
 }
 
 impl Listing {
     /// One row of the table below.
-    const fn new(key: [u32; MAX_KEY_LEN], key_len: u8, class: u8, remark: u8) -> Self {
+    const fn new(key: [u32; MAX_KEY_LEN], key_len: usize, class: u8, remark: usize) -> Self {
         Self {
             key,
             key_len,
@@ -244,11 +230,9 @@ impl Listing {
     }
 }
 
-/// Every listing, sorted by key and then by class, so a lookup is a binary search
-/// and the listings for one key are one contiguous run.
+/// Every listing, sorted by key and then by class, so a lookup is a binary search and the listings for one key are one contiguous run.
 ///
-/// The published table lists one row twice, `U+216B` in cl-19; it appears once
-/// here, and the duplicate is a recorded defect rather than an absorbed one.
+/// The published table lists one row twice, `U+216B` in cl-19; it appears once here, and the duplicate is a recorded defect rather than an absorbed one.
 ///
 /// JLReq: §A
 pub(crate) const LISTINGS: &[Listing] = &[

@@ -1,0 +1,34 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! A source whose every refused comment is on a line that says so in capitals.
+
+// REFUSED: a line comment
+fn trailing() {} // REFUSED: after code
+
+/* REFUSED: a block comment */
+/* REFUSED: outer /* REFUSED: nested */ REFUSED: still the outer one */
+/* REFUSED: a block comment over lines.
+
+   REFUSED: The blank line above is not counted.
+   REFUSED: Nor is the code after the comment. */ fn after_a_block() {}
+
+//// REFUSED: four slashes are not documentation
+/*** REFUSED: three stars are not documentation */
+/**/ fn empty() {} // REFUSED: an empty block comment, and this one
+
+/// Documentation that says // is no comment.
+fn string() -> &'static str {
+    "// not a comment" // REFUSED: but this is
+}
+
+/// A quote in a character literal opens no string.
+fn quote() -> char {
+    '"' // REFUSED: so this comment is read as one
+}
+
+/// A raw string ends only at its own closing quote and hashes.
+fn raw() -> &'static str {
+    r#"/* not a comment, with "quotes" inside */"# // REFUSED
+}

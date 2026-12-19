@@ -1,12 +1,12 @@
 # shared-space
 # the two places a cell's charged advance is not the step to its neighbor: a Japanese-Latin boundary bills its quarter em to both sides, and a tate-chu-yoko run's halves share one coordinate. Deriving positions from advances alone was wrong at both, and no golden reached either until this one
 # lines=1
-jlreq.trace/1 document events=45 facade=0x0041 core=0x0ffb truncated=0
+jlreq.trace/1 document events=41 facade=0x0041 core=0x3effb truncated=0
 0000 doc text.segmented           b0..27 paragraphs=1 bytes=27 mode=vertical-rl base=auto extent=10560 size=1024
 0001 P00 para.segment             b0..27 index=0 blank=0 extent=10560 align=justify indent=0 widow=allow
 0002 P00 prepare.paragraph        P   c0..11 b0..27 clusters=11 candidates=10 constructs=1 fast=1 extent=10560 mode=vertical-rl align=justify
-0003 P00 search.chosen            L00 c0..11 b0..27 line=0 start=0 end=9 edge=0 3.1.1
-0004 P00 line.fit                 L00 c0..11 b0..27 last=1 content=10863 avail=10560 remaining=-303 clusters=11 justify=0 need=-303 offset=0 3.8.1
+0003 P00 search.chosen            L00 c0..11 b0..27 line=0 start=0 end=9 edge=(0,21609)
+0004 P00 line.fit                 L00 c0..11 b0..27 last=1 content=10351 avail=10560 remaining=209 clusters=11 justify=0 need=0 offset=0 3.8.1
 0005 P00 space.boundary           L00 c0 b0..3 before=19 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
 0006 P00 space.boundary           L00 c1 b3..6 before=19 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
 0007 P00 space.boundary           L00 c2 b6..9 before=19 after=27 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=256,0 applied=256 B.1@cl-19,cl-27
@@ -17,33 +17,29 @@ jlreq.trace/1 document events=45 facade=0x0041 core=0x0ffb truncated=0
 0012 P00 space.boundary           L00 c7 b19..22 before=19 after=30 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-30
 0013 P00 space.boundary           L00 c8 b22..23 before=30 after=30 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-30,cl-30
 0014 P00 space.boundary           L00 c9 b23..24 before=30 after=06 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-30,cl-06
-0015 P00 reduce.site              L00 c2 b6..9 boundary=2 weight=1024 capacity=128 stage=6 discrete=0 3.8.3
-0016 P00 reduce.site              L00 c3 b9..10 boundary=3 weight=1024 capacity=128 stage=6 discrete=0 3.8.3
-0017 P00 reduce.site              L00 c10 b24..27 boundary=10 weight=1024 capacity=512 stage=2 discrete=1 3.8.3
-0018 P00 reduce.stage             L00 c0..11 b0..27 stage=1 need=303 discrete=0 capacity=0 taken=0 remaining=303 3.8.3
-0019 P00 reduce.stage             L00 c0..11 b0..27 stage=2 need=303 discrete=512 capacity=0 taken=0 remaining=-209 3.8.3
-0020 P00 tcy.group                L00 c8..10 b22..24 members=2 horizontal=1172 block_extent=1172 3.2.4
-0021 P00 place.cluster            L00 c0..11 b0..3 ordinal=0 inline=0 block=0 advance=1024 transform=identity
-0022 P00 place.cluster            L00 c0..11 b3..6 ordinal=1 inline=1024 block=0 advance=1024 transform=identity
-0023 P00 place.cluster            L00 c0..11 b6..9 ordinal=2 inline=2048 block=0 advance=1280 transform=identity
-0024 P00 place.cluster            L00 c0..11 b9..10 ordinal=3 inline=3328 block=0 advance=879 transform=rotate-clockwise
-0025 P00 place.cluster            L00 c0..11 b10..13 ordinal=4 inline=4207 block=0 advance=1024 transform=identity
-0026 P00 place.cluster            L00 c0..11 b13..16 ordinal=5 inline=5231 block=0 advance=1024 transform=identity
-0027 P00 place.cluster            L00 c0..11 b16..19 ordinal=6 inline=6255 block=0 advance=1024 transform=identity
-0028 P00 place.cluster            L00 c0..11 b19..22 ordinal=7 inline=7279 block=0 advance=1024 transform=identity
-0029 P00 place.cluster            L00 c0..11 b22..23 ordinal=8 inline=8303 block=-586 advance=586 transform=tate-chu-yoko
-0030 P00 place.cluster            L00 c0..11 b23..24 ordinal=9 inline=8303 block=0 advance=586 transform=tate-chu-yoko
-0031 P00 place.cluster            L00 c0..11 b24..27 ordinal=10 inline=9327 block=0 advance=1536 transform=identity
-0032 P00 line.finished            L00 c0..11 b0..27 inline=0 block=0 extent=10351 block_extent=1172 clusters=11 attachments=0 3.8.1
-0033 P00 draw.cell                b0..27 ordinal=0 inline=0 advance=1024 step=1024
-0034 P00 draw.cell                b0..27 ordinal=1 inline=1024 advance=1024 step=1024
-0035 P00 draw.cell                b0..27 ordinal=2 inline=2048 advance=1280 step=1280
-0036 P00 draw.cell                b0..27 ordinal=3 inline=3328 advance=879 step=879
-0037 P00 draw.cell                b0..27 ordinal=4 inline=4207 advance=1024 step=1024
-0038 P00 draw.cell                b0..27 ordinal=5 inline=5231 advance=1024 step=1024
-0039 P00 draw.cell                b0..27 ordinal=6 inline=6255 advance=1024 step=1024
-0040 P00 draw.cell                b0..27 ordinal=7 inline=7279 advance=1024 step=1024
-0041 P00 draw.cell                b0..27 ordinal=8 inline=8303 advance=586 step=0
-0042 P00 draw.cell                b0..27 ordinal=9 inline=8303 advance=586 step=1024
-0043 P00 draw.cell                b0..27 ordinal=10 inline=9327 advance=1536 step=1536
-0044 P00 draw.line                b0..27 line=0 cells=11 cursor=0 extent=10351 content=10863
+0015 P00 tcy.group                L00 c8..10 b22..24 members=2 horizontal=1172 block_extent=1172 3.2.5
+0016 P00 place.cluster            L00 c0..11 b0..3 ordinal=0 inline=0 block=0 advance=1024 transform=identity
+0017 P00 place.cluster            L00 c0..11 b3..6 ordinal=1 inline=1024 block=0 advance=1024 transform=identity
+0018 P00 place.cluster            L00 c0..11 b6..9 ordinal=2 inline=2048 block=0 advance=1280 transform=identity
+0019 P00 place.cluster            L00 c0..11 b9..10 ordinal=3 inline=3328 block=0 advance=879 transform=rotate-clockwise
+0020 P00 place.cluster            L00 c0..11 b10..13 ordinal=4 inline=4207 block=0 advance=1024 transform=identity
+0021 P00 place.cluster            L00 c0..11 b13..16 ordinal=5 inline=5231 block=0 advance=1024 transform=identity
+0022 P00 place.cluster            L00 c0..11 b16..19 ordinal=6 inline=6255 block=0 advance=1024 transform=identity
+0023 P00 place.cluster            L00 c0..11 b19..22 ordinal=7 inline=7279 block=0 advance=1024 transform=identity
+0024 P00 place.cluster            L00 c0..11 b22..23 ordinal=8 inline=8303 block=-586 advance=586 transform=tate-chu-yoko
+0025 P00 place.cluster            L00 c0..11 b23..24 ordinal=9 inline=8303 block=0 advance=586 transform=tate-chu-yoko
+0026 P00 place.cluster            L00 c0..11 b24..27 ordinal=10 inline=9327 block=0 advance=1024 transform=identity
+0027 P00 trim.frame               L00 c10 b24..27 c10 supplied=1024 intrinsic=512 before=0 after=512 3.1.2
+0028 P00 line.finished            L00 c0..11 b0..27 inline=0 block=0 extent=10351 block_extent=1172 clusters=11 attachments=0 3.8.1
+0029 P00 draw.cell                b0..27 ordinal=0 inline=0 advance=1024 step=1024
+0030 P00 draw.cell                b0..27 ordinal=1 inline=1024 advance=1024 step=1024
+0031 P00 draw.cell                b0..27 ordinal=2 inline=2048 advance=1280 step=1280
+0032 P00 draw.cell                b0..27 ordinal=3 inline=3328 advance=879 step=879
+0033 P00 draw.cell                b0..27 ordinal=4 inline=4207 advance=1024 step=1024
+0034 P00 draw.cell                b0..27 ordinal=5 inline=5231 advance=1024 step=1024
+0035 P00 draw.cell                b0..27 ordinal=6 inline=6255 advance=1024 step=1024
+0036 P00 draw.cell                b0..27 ordinal=7 inline=7279 advance=1024 step=1024
+0037 P00 draw.cell                b0..27 ordinal=8 inline=8303 advance=586 step=0
+0038 P00 draw.cell                b0..27 ordinal=9 inline=8303 advance=586 step=1024
+0039 P00 draw.cell                b0..27 ordinal=10 inline=9327 advance=1024 step=1024
+0040 P00 draw.line                b0..27 line=0 cells=11 cursor=0 extent=10351 content=10351

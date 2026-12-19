@@ -2,23 +2,31 @@
 #
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# Install tools with `mise install`. Rust configuration is in rust-toolchain.toml.
+# Install tools with `mise install`.
+# The Rust release below is the one rust-toolchain.toml pins, and a toolchain bump changes both (rust-toolchain.toml says what else it changes).
+# mise exports RUSTUP_TOOLCHAIN for the release it names here, in every `mise exec` and every activated shell, and rustup ranks that variable above rust-toolchain.toml.
+# So this entry is what picks the compiler every gate runs on locally, and `stable` here would quietly outrank the pin.
 
-# The reference engines under engines/ are deliberately outside this file. Their
-# toolchains (OCaml and opam today) are not part of the product build, and the versions
-# they are held to live in the conform-ocaml job of .github/workflows/ci.yml, which is the
-# single source of them; engines/ocaml/README.md records them for a reader. A developer
-# who has not installed them still passes `just ci`, where `conform-engines` skips loudly
-# and the CI job is the enforcing gate.
+# The GHCup backend accepts the exact GHC release as a ref.
+[tool_alias]
+ghc = "asdf:mise-plugins/mise-ghcup"
 
 [tools]
-rust = "stable"
+rust = "1.100.1"
+ghc = "ref:9.14.2"
+cabal = "3.18.2.0"
+racket = "9.3"
+opam = "2.6.1"
 
 lefthook = "2.1.9"
 committed = "1.1.11"
 just = "1.50.0"
 
-typos = "1.48.0"
+# The core is `no_std + alloc` and integer-only, so it *runs* in a WebAssembly sandbox with nothing else present.
+# `just wasm` proved it compiled; wasmtime is what lets `just wasm-run` execute its whole test suite there, which is the difference between "the target accepts this crate" and "this crate behaves the same with no operating system under it".
+wasmtime = "48.0.11"
+
+typos = "1.53.0"
 taplo = "0.10.0"
 actionlint = "1.7.12"
 zizmor = "1.28.0"
@@ -34,11 +42,14 @@ cargo-binstall = "1.21.1"
 "cargo:cargo-hack" = "0.6.45"
 "cargo:cargo-nextest" = "0.9.140"
 "cargo:cargo-shear" = "1.13.3"
-"cargo:cargo-mutants" = "27.1.0"
 "cargo:cargo-fuzz" = "0.13.2"
 "cargo:cargo-llvm-cov" = "0.9.0"
 "cargo:cargo-cyclonedx" = "0.5.9"
 "cargo:cargo-semver-checks" = "0.50.0"
+# Release acceptance installs the Kani release used by the local proof checks.
+# Its first run unpacks Kani's bundle, CBMC included, into ~/.kani and installs through rustup the nightly toolchain Kani builds with; `cargo kani setup` does the same ahead of time.
+"cargo:kani-verifier" = "0.68.0"
+"github:Z3Prover/z3" = "z3-5.1.0"
 
 [settings.cargo]
 binstall = true

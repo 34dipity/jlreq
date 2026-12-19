@@ -10,7 +10,7 @@
 # Source: spec/snapshot/index.html
 # Source SHA-256: cfb1def5bf1594d59080a26d8d03c2670bb3116490ab57ef6e131b166a7c832f
 # Reader: xtask/src/derive.rs, xtask/src/inventory.rs
-# Reader SHA-256: 68fb7e0413b34f8aafd1b75ca94ac1234d7c40d5cb2652b9319af6ccdfd20168
+# Reader SHA-256: 9934b84623b2e2cdf4896a260a642b6a67544f86e37daa1c30591a0494401a8a
 
 address	anchor	title_en	title_ja
 # Three numbered sections are absent, deliberately. The address grammar

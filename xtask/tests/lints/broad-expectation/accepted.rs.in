@@ -1,0 +1,21 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+#[expect(dead_code, reason = "nothing calls it")]
+fn unused() {}
+
+mod quiet {
+    #[expect(clippy::too_many_lines, reason = "a table written out")]
+    fn long() {}
+}
+
+#[cfg_attr(test, expect(dead_code, reason = "only the tests call it"))]
+fn helper() {}
+
+macro_rules! generated {
+    (#[expect($lint:path)] mod $name:ident) => {
+        #[expect(dead_code, reason = "nothing calls it")]
+        fn expanded() {}
+    };
+}

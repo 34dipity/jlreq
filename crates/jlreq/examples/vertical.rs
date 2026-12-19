@@ -1,15 +1,18 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Lay the same text out horizontally and vertically and compare geometry.
+
+mod arguments;
 
 use std::error::Error;
 
 use jlreq::{FontLibrary, GlyphTransform, LayoutOptions, WritingMode};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let path = std::env::args()
-        .nth(1)
+    let path = arguments::read()
+        .next()
         .ok_or("pass a TTF, OTF, or TTC path")?;
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(path)?)?;

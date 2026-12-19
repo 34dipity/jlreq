@@ -1,21 +1,6 @@
 # SPDX-FileCopyrightText: 2026 jlreq contributors
 #
 # SPDX-License-Identifier: MIT OR Apache-2.0
-#
-# Milestone M6 of the Racket reference engine: 23 conformance case(s).
-#
-# Ruby, all three kinds: mono, group and jukugo, with association and
-# overhang.
-#
-# One case identifier per line, in the order `jlreq-conformance list` prints
-# them. A `#` line and a blank line are comments. The nine files partition the
-# eighty-nine built-in cases: every case is in exactly one of them, so the
-# cumulative suite M1..Mn grows monotonically and M1..M9 is the whole suite.
-#
-# M6 is complete when the cumulative suite through M6 runs green:
-#
-#   cat engines/racket/milestones/M{1..6}.ids | ...select from suite.ndjson...
-#   cargo run -p jlreq-conformance -- run ENGINE PARTIAL.ndjson   # exit 0
 
 F.2/following-overhang-precedes-expansion
 F.3/expansion-is-proportional-to-reading-length
@@ -23,6 +8,9 @@ F.4/four-ruby-run-expands-only-eligible-base
 F.1/two-or-fewer-stay-with-base
 3.3.4/ruby-above-horizontal-mixed-size
 3.3.4/ruby-right-vertical-mixed-size
+3.3.5/horizontal-katatsuki-keeps-the-center
+3.3.7/short-phonetic-readings-center-in-horizontal-text
+3.3.5/vertical-katatsuki-aligns-the-head
 3.3.1/mono-ruby-preserves-per-base-associations
 3.3.1/group-ruby-preserves-whole-word-association
 3.3.1/jukugo-ruby-splits-only-at-run-boundary
@@ -31,6 +19,9 @@ F.1/two-or-fewer-stay-with-base
 E.2-note-6/simple-ruby-complex-run-aware-expansion
 B.2-note-11/jukugo-ruby-complex-run-aware-expansion
 B.2-note-1/opening-bracket-allows-ruby-overhang
+3.3.8/ruby-overhangs-an-inseparable-character
+3.3.8/ruby-overhang-into-space-stops-at-one-ruby-em
+3.3.8/any-overhang-stops-at-the-trimmed-bracket
 B.2-note-8/ideographic-space-allows-ruby-overhang
 B.2-note-8/paragraph-indent-permits-ruby-overhang
 B.2-note-8/paragraph-indent-can-prohibit-ruby-overhang

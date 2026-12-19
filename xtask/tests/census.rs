@@ -1,0 +1,302 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Census comparisons distinguish genuine differences from tool failures.
+
+#![cfg(unix)]
+
+mod check_support;
+
+use check_support::{ensure, ensure_eq};
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::io;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+use std::process::Output;
+use xtask::{command, environment, write};
+
+fn executable(path: &Path, text: &str) -> io::Result<()> {
+    write::file(path, text.as_bytes())?;
+    let mut permissions = fs::metadata(path)?.permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(path, permissions)
+}
+
+struct Census {
+    root: write::Scratch,
+    path: OsString,
+}
+
+impl Census {
+    #[track_caller]
+    fn new(diff: &str) -> io::Result<Self> {
+        let caller = std::panic::Location::caller();
+        let root = write::Scratch::empty(&format!("census-{}", caller.line()))?;
+        let commands = root.path().join("bin");
+        write::directory(&commands)?;
+        let target = root.path().join("target/debug");
+        write::directory(&target)?;
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_xtask"), target.join("xtask"))?;
+        executable(&commands.join("diff"), &format!("#!/bin/sh\n{diff}\n"))?;
+        executable(
+            &root.path().join("probe"),
+            "#!/bin/sh\nset -eu\ncase $1 in\n\
+             kinds) printf 'kind%02d\\n' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 ;;\n\
+             generate) cat requests ;;\n\
+             normalize) cat ;;\n\
+             *) exit 2 ;;\nesac\n",
+        )?;
+        write::file(
+            &root.path().join("requests"),
+            envelope("a", "request", "{}").as_bytes(),
+        )?;
+        for (name, advance) in [("first", 1_u8), ("second", 2_u8)] {
+            let body = format!(r#"{{"advance":{advance}}}"#);
+            write::file(
+                &root.path().join(format!("{name}.answers")),
+                envelope("a", "response", &body).as_bytes(),
+            )?;
+            executable(
+                &root.path().join(name),
+                &format!("#!/bin/sh\ncat > /dev/null\ncat {name}.answers\n"),
+            )?;
+        }
+        let mut paths = vec![commands];
+        paths.extend(std::env::split_paths(
+            &environment("PATH").unwrap_or_default(),
+        ));
+        Ok(Self {
+            root,
+            path: std::env::join_paths(paths).map_err(io::Error::other)?,
+        })
+    }
+
+    fn run(&self) -> io::Result<Output> {
+        command(OsStr::new("sh"), &[])
+            .arg(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engines/census-all.sh"))
+            .args([
+                "./probe",
+                "committed.md",
+                "First=./first",
+                "Second=./second",
+            ])
+            .current_dir(self.root.path())
+            .env("PATH", &self.path)
+            .output()
+    }
+}
+
+fn diagnostic(output: &Output) -> io::Result<String> {
+    String::from_utf8(output.stderr.clone()).map_err(io::Error::other)
+}
+
+fn envelope(id: &str, key: &str, body: &str) -> String {
+    format!(
+        "{{\"id\":\"{id}\",\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"{key}\":{body}}}\n"
+    )
+}
+
+#[track_caller]
+fn compare(requests: &str, left: &str, right: &str, report: &str) -> io::Result<(Output, String)> {
+    let caller = std::panic::Location::caller();
+    let scratch = write::Scratch::empty(&format!("census-answers-{}", caller.line()))?;
+    for (file, contents) in [("requests", requests), ("left", left), ("right", right)] {
+        write::file(&scratch.path().join(file), contents.as_bytes())?;
+    }
+    let output = command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+        .args(["census", "requests", "left", "right", report])
+        .current_dir(scratch.path())
+        .output()?;
+    let path = scratch.path().join(report);
+    let difference = match fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::IsADirectory
+            ) =>
+        {
+            String::new()
+        },
+        Err(error) => return Err(error),
+    };
+    Ok((output, difference))
+}
+
+#[test]
+fn census_pairs_responses_by_request_id_and_preserves_array_order() -> io::Result<()> {
+    let requests = [
+        envelope("a", "request", "{}"),
+        envelope("b", "request", "{}"),
+    ]
+    .concat();
+    let layout = envelope("a", "response", r#"{"lines":[1,2],"diagnostics":[]}"#);
+    let refusal = envelope(
+        "b",
+        "response",
+        r#"{"refusal":{"code":"break","range":[0,1]}}"#,
+    );
+    let left = format!("{layout}{refusal}");
+    let reordered = [
+        refusal,
+        envelope("a", "response", r#"{"diagnostics":[],"lines":[1,2]}"#),
+    ]
+    .concat();
+    let (same, empty) = compare(&requests, &left, &reordered, "result")?;
+    ensure!(same.status.success(), "{}", diagnostic(&same)?);
+    ensure!(empty.is_empty());
+    let reversed = reordered.replace("[1,2]", "[2,1]");
+    let (different, diff) = compare(&requests, &left, &reversed, "result")?;
+    ensure!(!different.status.success());
+    ensure!(diagnostic(&different)?.contains("1 differing response"));
+    ensure!(
+        diff.contains("a $.response.lines[0]") && diff.contains("[1,2]") && diff.contains("[2,1]")
+    );
+    ensure!(!diff.contains("refusal"));
+    let (refused, codes) = compare(
+        &requests,
+        &left,
+        &reordered.replace("break", "range"),
+        "result",
+    )?;
+    ensure!(!refused.status.success());
+    ensure!(codes.contains("b $.response.refusal.code") && codes.contains("break"));
+    Ok(())
+}
+
+#[test]
+fn census_rejects_broken_id_sets_and_comparison_failures() -> io::Result<()> {
+    let request = envelope("a", "request", "{}");
+    let requests = [request.as_str(), &envelope("b", "request", "{}")].concat();
+    let first = envelope("a", "response", r#"{"lines":[]}"#);
+    let answers = [
+        first.as_str(),
+        &envelope("b", "response", r#"{"lines":[]}"#),
+    ]
+    .concat();
+    for (candidate, reason) in [
+        (first.repeat(2), "duplicate response"),
+        (first.clone(), "missing response"),
+        (
+            [first, envelope("c", "response", "{}")].concat(),
+            "unexpected response",
+        ),
+        (String::from("{\n"), "invalid JSON"),
+        (request.clone(), "invalid response"),
+    ] {
+        for (left, right) in [(&answers, &candidate), (&candidate, &answers)] {
+            let (output, _) = compare(&requests, left, right, "result")?;
+            let said = diagnostic(&output)?;
+            ensure!(!output.status.success() && said.contains(reason), "{said}");
+            ensure!(!said.contains("differing response"), "{said}");
+        }
+    }
+    for (input, reason) in [
+        (String::new(), "empty"),
+        (request.repeat(2), "duplicate request"),
+    ] {
+        let (output, _) = compare(&input, &answers, &answers, "result")?;
+        let said = diagnostic(&output)?;
+        ensure!(!output.status.success() && said.contains(reason), "{said}");
+    }
+    let (failed, _) = compare(&requests, &answers, &answers, ".")?;
+    ensure!(!failed.status.success() && diagnostic(&failed)?.contains("could not run"));
+    Ok(())
+}
+
+#[test]
+fn a_copied_engine_cannot_supply_two_census_labels() -> io::Result<()> {
+    let census = Census::new("exit 2")?;
+    let root = census.root.path();
+    let first = fs::read_to_string(root.join("first"))?;
+    executable(&root.join("second"), &first)?;
+    let output = census.run()?;
+    let said = diagnostic(&output)?;
+    ensure_eq!(output.status.code(), Some(2));
+    ensure!(said.contains("Second duplicates First"), "{said}");
+    ensure!(
+        !root
+            .join("target/census/kind01.requests.ndjson")
+            .try_exists()?
+    );
+    Ok(())
+}
+
+#[test]
+fn matching_counts_and_identical_answers_cannot_hide_a_duplicate_id() -> io::Result<()> {
+    let census = Census::new("exit 2")?;
+    let requests = [
+        envelope("a", "request", "{}"),
+        envelope("b", "request", "{}"),
+    ]
+    .concat();
+    let answer = envelope("a", "response", r#"{"lines":[]}"#);
+    let duplicate = answer.repeat(2);
+    let root = census.root.path();
+    write::file(&root.join("requests"), requests.as_bytes())?;
+    write::file(&root.join("first.answers"), duplicate.as_bytes())?;
+    write::file(&root.join("second.answers"), duplicate.as_bytes())?;
+    let output = census.run()?;
+    let said = diagnostic(&output)?;
+    ensure!(!output.status.success());
+    ensure!(said.contains("duplicate response ID a"), "{said}");
+    ensure!(!said.contains("differs between"), "{said}");
+
+    let valid = [envelope("b", "response", "{}"), answer].concat();
+    write::file(&root.join("first.answers"), valid.as_bytes())?;
+    let second = census.run()?;
+    let second_error = diagnostic(&second)?;
+    ensure!(!second.status.success());
+    ensure!(
+        second_error.contains("kind01.second.raw")
+            && second_error.contains("duplicate response ID a"),
+        "{second_error}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_difference_keeps_the_actual_diff_and_fails_the_census() -> io::Result<()> {
+    let census = Census::new("exec /usr/bin/diff \"$@\"")?;
+    let output = census.run()?;
+    let said = diagnostic(&output)?;
+    ensure_eq!(output.status.code(), Some(1), "{said}");
+    ensure!(said.contains("differs between First and Second"), "{said}");
+    let difference = fs::read_to_string(
+        census
+            .root
+            .path()
+            .join("target/census/kind01.first-second.diff"),
+    )?;
+    ensure!(difference.contains("{\"advance\":1}"), "{difference}");
+    ensure!(difference.contains("{\"advance\":2}"), "{difference}");
+    Ok(())
+}
+
+#[test]
+fn a_diff_tool_failure_keeps_its_status_and_diagnostic() -> io::Result<()> {
+    let census = Census::new("echo 'injected diff failure' >&2; exit 2")?;
+    let output = census.run()?;
+    let said = diagnostic(&output)?;
+    ensure_eq!(output.status.code(), Some(2), "{said}");
+    ensure!(said.contains("injected diff failure"), "{said}");
+    ensure!(said.contains("diff failed with status 2"), "{said}");
+    ensure!(!said.contains("differs between"), "{said}");
+    Ok(())
+}
+
+#[test]
+fn diff_cannot_claim_equality_after_cmp_found_a_difference() -> io::Result<()> {
+    let census = Census::new("exit 0")?;
+    let output = census.run()?;
+    let said = diagnostic(&output)?;
+    ensure_eq!(output.status.code(), Some(1), "{said}");
+    ensure!(
+        said.contains("diff reported equality after cmp failed"),
+        "{said}"
+    );
+    ensure!(!said.contains("differs between"), "{said}");
+    Ok(())
+}

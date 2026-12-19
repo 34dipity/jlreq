@@ -1,0 +1,1365 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Joint shortest paths for a paragraph on a page grid with changing line measures.
+
+use super::{
+    CandidateEdge, CandidateLine, Composer, LinePreparation, ParagraphInput, SearchPass,
+    add_widow_diagnostic, cost_sum, line_block_extent, paragraph_em, report_frame_contradictions,
+    widow_penalty,
+};
+use crate::axis::{Block, BlockExtent, InlineExtent, WideOffset};
+use crate::layout::{Diagnostic, DiagnosticCode, Layout, Severity};
+use crate::limits::{ComposeError, InvariantId};
+use crate::paragraph::{Paragraph, Widow};
+use crate::region::{
+    BlockHeading, BodyFold, Endnote, HeadingStart, Illustration, IllustrationPosition,
+    InlineHeading, LineSpace, NoteRow, PageError, PageLayout, PagePlan, PagePosition, PageSlot,
+    Reservation, SpanColumns, SpanningHeading,
+};
+use crate::style::Style;
+use crate::trace::{SearchCost, Trace};
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::vec::Vec;
+use core::cmp::{Ordering, Reverse};
+
+#[cfg(kani)]
+mod kani_laws;
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, Clone, Default, Eq, PartialEq, Ord, PartialOrd)]
+struct State {
+    at: PageSlot,
+    lines: usize,
+    pending: Vec<usize>,
+    active: Vec<Reservation>,
+    endnote: Option<(PageSlot, BlockExtent)>,
+    heading: Vec<BlockExtent>,
+    inline_rows: Vec<(InlineExtent, BlockExtent)>,
+    keep: bool,
+    table_split: bool,
+    remaining: Option<BlockExtent>,
+    sides: Option<NoteRow>,
+    trail: Vec<Trail>,
+    booked: Option<PageSlot>,
+    spans: SpanColumns,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+struct Trail {
+    slot: i32,
+    paragraph: usize,
+    line: usize,
+}
+
+#[derive(Clone)]
+struct Step {
+    paragraph_index: usize,
+    line: CandidateLine,
+    at: PageSlot,
+    measure: InlineExtent,
+    inset: InlineExtent,
+    released: Vec<Reservation>,
+    heading: Option<Vec<PagePosition>>,
+    notes: Vec<NoteRow>,
+    side_offsets: Vec<(usize, BlockExtent)>,
+    tables: Vec<(usize, crate::region::TableFragment)>,
+    pictures: Vec<(usize, PagePosition, IllustrationPosition)>,
+}
+
+#[derive(Clone, Default)]
+struct Path {
+    cost: SearchCost,
+    space: u128,
+    steps: Vec<Step>,
+}
+
+type Layer = BTreeMap<State, Vec<Path>>;
+type Graph = BTreeMap<(usize, usize), Layer>;
+
+struct Work<'a> {
+    index: usize,
+    candidates: Vec<super::Candidate>,
+    failed_table: Option<(usize, usize, usize)>,
+    prepared: super::PreparedParagraph,
+    paragraph: Paragraph,
+    style: &'a Style,
+    plan: &'a PagePlan,
+    widow: Widow,
+}
+
+struct Advance {
+    state: State,
+    closed: Vec<PageSlot>,
+    step: Step,
+    shift: Option<(i32, i32)>,
+    fold: Option<BodyFold>,
+    cost: SearchCost,
+    space: u128,
+}
+
+impl Step {
+    fn short_widow(&self, paragraph: &Paragraph) -> bool {
+        self.line.is_last
+            && widow_penalty(
+                paragraph.widow,
+                paragraph,
+                self.line.source_start,
+                self.line.candidate.offset,
+            ) > 0
+    }
+
+    const fn key(&self) -> (usize, usize, Reverse<usize>) {
+        (
+            self.paragraph_index,
+            self.line.candidate.offset,
+            Reverse(self.at.ordinal),
+        )
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Ceilings {
+    overrun: bool,
+    rest: bool,
+}
+
+impl Advance {
+    fn track_columns(&mut self, plan: &PagePlan, unobstructed: bool) -> Result<(), ComposeError> {
+        let after = PagePlan::reserved(self.state.at, &self.state.active);
+        let free = unobstructed
+            && self.step.released.is_empty()
+            && self.state.active.is_empty()
+            && self.step.tables.is_empty()
+            && self.step.pictures.is_empty()
+            && self.step.notes.is_empty()
+            && self.state.remaining.is_none()
+            && self.state.booked.is_none();
+        self.state
+            .spans
+            .record(
+                (plan, self.step.paragraph_index),
+                (self.step.at, after),
+                free,
+            )
+            .ok_or_else(invalid)
+    }
+
+    fn record_line(&mut self, work: &Work<'_>, movable: bool) -> Option<()> {
+        let start = (work.index, self.step.line.source_start);
+        if movable
+            && self.step.notes.is_empty()
+            && self.step.released.is_empty()
+            && self.state.active.is_empty()
+            && work.plan.may_displace(start)
+        {
+            self.state.trail.push(Trail {
+                slot: self.step.at.used,
+                paragraph: work.index,
+                line: self.state.lines.checked_sub(1)?,
+            });
+        } else {
+            self.state.trail.clear();
+        }
+        Some(())
+    }
+
+    fn split_cost(&mut self, plan: &PagePlan, first: Trail) -> Option<()> {
+        if first.line == 0 {
+            return Some(());
+        }
+        let until = first.line.checked_add(usize::from(plan.widow()))?;
+        let mut cost = plan.orphan_cost(first.line);
+        if first.paragraph == self.step.paragraph_index && !self.step.line.is_last {
+            if until > self.state.lines {
+                self.state.pending.push(until);
+            }
+        } else {
+            let short = self
+                .state
+                .trail
+                .iter()
+                .filter(|row| row.paragraph == first.paragraph && row.slot >= first.slot)
+                .count()
+                < usize::from(plan.widow());
+            cost = cost.checked_add(PagePlan::widow_cost(usize::from(short))?)?;
+        }
+        self.space = self.space.checked_add(cost)?;
+        Some(())
+    }
+
+    fn enter_booked(&mut self, plan: &PagePlan) -> Option<()> {
+        if let Some(slot) = self.state.booked.take() {
+            let used = PagePlan::reserved(self.state.at, &self.state.active);
+            let spare = plan.break_cost(used, 0, self.state.remaining)?;
+            self.space = self.space.checked_add(spare)?;
+            self.state.at = slot;
+            self.state.remaining = None;
+            self.state.active.clear();
+            self.state.trail.clear();
+            self.state.table_split = true;
+            self.state.keep = false;
+        }
+        Some(())
+    }
+
+    fn picture(&mut self, work: &Work<'_>, id: usize, picture: Illustration) -> Option<()> {
+        let plan = work.plan;
+        self.enter_booked(plan)?;
+        let used = PagePlan::reserved(self.state.at, &self.state.active);
+        let (bottom, room) = plan.relative_room(used, self.state.remaining);
+        let placement = plan.relative_choice(picture, room)?;
+        let mode = work.paragraph.writing_mode;
+        let mut position = placement;
+        let first = if placement == IllustrationPosition::ColumnFoot {
+            self.state
+                .trail
+                .iter()
+                .rev()
+                .copied()
+                .find(|row| plan.relative_space(bottom, row.slot) >= picture.size().block())
+                .and_then(|row| {
+                    let (floor, after) = self.state.spans.suffix(plan, used, row.slot)?;
+                    Some((row, floor, after))
+                })
+        } else {
+            None
+        };
+        let at = if let Some((row, floor, after)) = first {
+            self.split_cost(plan, row)?;
+            self.shift = Some((row.slot, floor));
+            self.state.at = after;
+            self.state.remaining = None;
+            PageSlot {
+                used: row.slot,
+                ..used
+            }
+        } else if placement == IllustrationPosition::AfterReference {
+            used
+        } else {
+            position = IllustrationPosition::NextColumn;
+            self.state.spans.next_fit(used, |at| {
+                plan.relative_room(at, None).1 >= picture.size().block()
+            })?
+        };
+        let limit = if position == IllustrationPosition::NextColumn {
+            plan.relative_room(at, None).0
+        } else {
+            bottom
+        };
+        let (point, after) = plan.place_relative(mode, at, (picture, position, limit))?;
+        self.step.pictures.push((id, point, position));
+        self.state.trail.clear();
+        match position {
+            IllustrationPosition::AfterReference => {
+                self.state.at = after;
+                self.state.active.clear();
+                self.state.keep &= plan.has_room(after);
+            },
+            IllustrationPosition::NextColumn => self.state.booked = Some(after),
+            IllustrationPosition::ColumnFoot => {},
+        }
+        Some(())
+    }
+}
+
+impl Path {
+    fn picture_columns(&self) -> impl Iterator<Item = (usize, i32)> + '_ {
+        self.steps.iter().flat_map(|step| {
+            step.pictures
+                .iter()
+                .map(|(_, at, _)| (at.page(), at.column()))
+        })
+    }
+
+    fn compare(&self, other: &Self, capped: Ceilings) -> Ordering {
+        let key = |path: &Self| {
+            (
+                if capped.overrun { 0 } else { path.cost.overrun },
+                if capped.rest { 0 } else { path.cost.rest },
+                path.space,
+            )
+        };
+        key(self)
+            .cmp(&key(other))
+            .then_with(|| {
+                self.steps
+                    .iter()
+                    .map(Step::key)
+                    .cmp(other.steps.iter().map(Step::key))
+            })
+            .then_with(|| self.picture_columns().cmp(other.picture_columns()))
+    }
+
+    fn extend(&self, edge: &Advance) -> Option<Self> {
+        let mut steps = self.steps.clone();
+        if let Some(fold) = edge.fold {
+            let end =
+                steps.partition_point(|step| step.paragraph_index < edge.step.paragraph_index);
+            for (index, step) in steps
+                .get_mut(end.checked_sub(fold.count)?..end)?
+                .iter_mut()
+                .enumerate()
+            {
+                step.at = fold.line(index)?;
+            }
+        }
+        steps.push(edge.step.clone());
+        if let Some((first, floor)) = edge.shift {
+            let source = edge.step.at.ordinal;
+            for step in steps
+                .iter_mut()
+                .rev()
+                .take_while(|s| s.at.ordinal == source && s.at.used >= first)
+            {
+                step.at = step.at.shifted(first, floor)?;
+            }
+        }
+        Some(Self {
+            cost: cost_sum(self.cost, edge.cost),
+            space: self.space.checked_add(edge.space)?,
+            steps,
+        })
+    }
+
+    /// Each component of the line cost can reach its ceiling on a common suffix.
+    /// Keep the winner for each subset of components still distinguishing paths.
+    fn keep(paths: &mut Vec<Self>, candidate: Self) {
+        paths.push(candidate);
+        if paths.len() == 1 {
+            return;
+        }
+        let mut winners = Vec::new();
+        for overrun in [false, true] {
+            for rest in [false, true] {
+                let capped = Ceilings { overrun, rest };
+                if let Some((id, _)) = paths
+                    .iter()
+                    .enumerate()
+                    .min_by(|(_, left), (_, right)| left.compare(right, capped))
+                {
+                    winners.push(id);
+                }
+            }
+        }
+        *paths = core::mem::take(paths)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(id, path)| winners.contains(&id).then_some(path))
+            .collect();
+    }
+}
+
+impl State {
+    fn next_column(&self) -> Option<PageSlot> {
+        let next = self.at.next()?;
+        Some(
+            self.booked
+                .filter(|slot| slot.ordinal == next.ordinal)
+                .unwrap_or(next),
+        )
+    }
+
+    fn remaining_at(&self, slot: PageSlot) -> Option<BlockExtent> {
+        self.remaining.filter(|_| slot.ordinal == self.at.ordinal)
+    }
+
+    fn next_paragraph(self) -> Self {
+        Self {
+            lines: 0,
+            endnote: None,
+            pending: Vec::new(),
+            table_split: false,
+            ..self
+        }
+    }
+
+    const fn carried(&self) -> bool {
+        self.table_split || (self.at.used == 0_i32 && self.remaining.is_some())
+    }
+
+    fn advance(
+        &self,
+        work: &Work<'_>,
+        strip: LineSpace,
+        priced: (CandidateLine, SearchCost),
+    ) -> Option<Advance> {
+        let plan = work.plan;
+        let (line, cost) = priced;
+        let step = Step {
+            paragraph_index: work.index,
+            line,
+            at: strip.at,
+            measure: strip.measure,
+            inset: strip.inset,
+            released: strip.released,
+            heading: None,
+            notes: Vec::new(),
+            side_offsets: Vec::new(),
+            tables: Vec::new(),
+            pictures: Vec::new(),
+        };
+        let mut pending = self.pending.clone();
+        let mut space = 0;
+        let moved = step.at.ordinal != self.at.ordinal;
+        if moved && (self.at.used > 0_i32 || self.remaining.is_some()) {
+            space = plan.break_cost(
+                PagePlan::reserved(self.at, &self.active),
+                self.lines,
+                self.remaining,
+            )?;
+        } else if self.carried() {
+            space = plan.orphan_cost(self.lines);
+        }
+        if let Some(booked) = self.booked.filter(|slot| step.at.ordinal > slot.ordinal) {
+            space = space.checked_add(plan.break_cost(booked, 0, None)?)?;
+        }
+        if self.lines > 0 && (moved || self.carried()) {
+            pending.push(self.lines.checked_add(usize::from(plan.widow()))?);
+        }
+        let lines = self.lines.checked_add(1)?;
+        pending.retain(|n| *n > lines);
+        if step.line.is_last {
+            space = space.checked_add(PagePlan::widow_cost(pending.len())?)?;
+        }
+        Some(Advance {
+            closed: Vec::new(),
+            state: Self {
+                at: strip.after,
+                keep: strip.active.iter().any(|band| band.is_heading()),
+                active: strip.active,
+                endnote: None,
+                heading: Vec::new(),
+                inline_rows: Vec::new(),
+                table_split: false,
+                remaining: self.remaining_at(strip.at),
+                sides: self.sides,
+                booked: self.booked.filter(|slot| slot.ordinal > step.at.ordinal),
+                spans: self.spans.clone(),
+                trail: if moved {
+                    Vec::new()
+                } else {
+                    self.trail.clone()
+                },
+                lines,
+                pending,
+            },
+            step,
+            shift: None,
+            fold: None,
+            cost,
+            space,
+        })
+    }
+}
+
+impl Work<'_> {
+    const fn exchange(&mut self, composer: &mut Composer) {
+        core::mem::swap(&mut self.candidates, &mut composer.candidates);
+        core::mem::swap(&mut self.prepared, &mut composer.prepared);
+    }
+
+    const fn input(&self) -> ParagraphInput<'_> {
+        ParagraphInput {
+            paragraph: &self.paragraph,
+            style: self.style,
+        }
+    }
+
+    const fn preparation(&self, line: CandidateLine) -> LinePreparation<'_> {
+        LinePreparation {
+            paragraph: &self.paragraph,
+            style: self.style,
+            context: line.context,
+            is_last: line.is_last,
+        }
+    }
+}
+
+const fn invalid() -> ComposeError {
+    ComposeError::invariant(InvariantId::SearchOriginMissing)
+}
+
+impl Composer {
+    /// Report the first paragraph that no reachable page layout could finish.
+    ///
+    /// The index counts empty paragraphs and resets at the start of each composition.
+    #[must_use]
+    pub const fn unplaced_paragraph(&self) -> Option<usize> {
+        self.unplaced
+    }
+
+    /// Report the table registration that prevented placement in the last page search.
+    ///
+    /// Invalid dimensions take registration order.
+    /// After search, the last failed anchor at the furthest reachable line start takes precedence.
+    #[must_use]
+    pub const fn unplaced_table(&self) -> Option<usize> {
+        self.unplaced_table
+    }
+
+    /// Choose both line and column boundaries using the measures in the page plan.
+    ///
+    /// A mandatory break ends a line even if the following text would fit.
+    /// Only placements that fit the column depth enter the search.
+    ///
+    /// # Errors
+    ///
+    /// Returns the underlying composition error or [`PageError::NoPlacement`] without a partial result.
+    pub fn compose_pages(
+        &mut self,
+        paragraph: &Paragraph,
+        style: &Style,
+        plan: &PagePlan,
+    ) -> Result<PageLayout, PageError> {
+        self.compose_page_sequence(&[(paragraph, style)], plan)?
+            .pop()
+            .ok_or(PageError::NoPlacement)
+    }
+
+    /// Optimize a sequence of paragraphs on one grid.
+    ///
+    /// Every paragraph retains its local source ranges and its own logical line origin.
+    /// Active illustrations and available column space survive a paragraph boundary.
+    ///
+    /// # Errors
+    ///
+    /// Reject the entire sequence on an invalid anchor, an impossible layout or a composition limit.
+    pub fn compose_page_sequence(
+        &mut self,
+        paragraphs: &[(&Paragraph, &Style)],
+        plan: &PagePlan,
+    ) -> Result<Vec<PageLayout>, PageError> {
+        self.reset_for_call();
+        let unpaired = self.validate_page_plan(paragraphs, plan)?;
+        let mut work = Vec::new();
+        for (index, &(paragraph, style)) in paragraphs.iter().enumerate() {
+            self.check_static_limits(paragraph)?;
+            super::super::ruby::validate_ruby_sources(paragraph)?;
+            self.prepare_candidates(paragraph);
+            self.prepare_indexes(paragraph, style);
+            let mut block = Work {
+                index,
+                paragraph: Paragraph {
+                    on_grid: true,
+                    ..paragraph.clone()
+                },
+                style,
+                plan,
+                widow: Widow::Allow,
+                candidates: Vec::new(),
+                failed_table: None,
+                prepared: super::PreparedParagraph::new(),
+            };
+            if block.paragraph.text.clusters().is_empty() {
+                block.paragraph.widow = Widow::Allow;
+            }
+            block.exchange(self);
+            work.push(block);
+        }
+        let mut path = self.page_search(&mut work, unpaired)?;
+        let mut retry = false;
+        for step in &path.steps {
+            let block = work.get_mut(step.paragraph_index).ok_or_else(invalid)?;
+            if step.short_widow(&block.paragraph) {
+                block.widow = block.paragraph.widow;
+                retry = true;
+            }
+        }
+        if retry {
+            let bought = self.page_search(&mut work, unpaired)?;
+            if bought.steps.len() == path.steps.len()
+                && bought.steps.iter().zip(&path.steps).all(|(after, before)| {
+                    after.paragraph_index == before.paragraph_index
+                        && work
+                            .get(after.paragraph_index)
+                            .is_some_and(|p| !after.short_widow(&p.paragraph))
+                })
+            {
+                path = bought;
+            }
+        }
+        let notes = path
+            .steps
+            .iter()
+            .flat_map(|step| step.notes.iter().copied())
+            .collect::<Vec<_>>();
+        let offsets = path
+            .steps
+            .iter()
+            .flat_map(|s| s.side_offsets.iter().copied())
+            .collect::<Vec<_>>();
+        let mut steps = path.steps.into_iter().peekable();
+        let mut laid = Vec::new();
+        for block in &mut work {
+            block.exchange(self);
+            let index = block.index;
+            let rows = core::iter::from_fn(|| steps.next_if(|step| step.paragraph_index == index));
+            laid.push(self.place_page(block, rows)?);
+        }
+        if steps.next().is_some() {
+            return Err(PageError::NoPlacement);
+        }
+        plan.close_columns(&mut laid)
+            .ok_or(PageError::NoPlacement)?;
+        plan.place_notes(&notes, &offsets, &mut laid)
+            .ok_or(PageError::NoPlacement)?;
+        Ok(laid)
+    }
+
+    fn validate_page_plan(
+        &mut self,
+        paragraphs: &[(&Paragraph, &Style)],
+        plan: &PagePlan,
+    ) -> Result<Option<usize>, PageError> {
+        let body = |i: usize| {
+            paragraphs
+                .get(i)
+                .filter(|_| plan.inline_heading(i).is_none() && plan.endnote(i).is_none())
+        };
+        let source = |i| body(i).map(|(p, _)| (&p.text, p.writing_mode));
+        plan.check_notes(source)?;
+        plan.check_tables(source).map_err(|(id, error)| {
+            self.unplaced_table = Some(id);
+            error
+        })?;
+        if !plan.valid_anchors(|i| body(i).map(|(p, _)| &p.text))
+            || !plan.relative_anchors(|i| body(i).map(|(p, _)| &p.text))
+        {
+            return Err(PageError::InvalidIllustrationAnchor);
+        }
+        let unpaired = plan.unpaired(|i| {
+            paragraphs
+                .get(i)
+                .and_then(|(p, _)| (!p.text.clusters().is_empty()).then_some(p.writing_mode))
+        });
+        if let Some(index) = unpaired.filter(|&i| i >= paragraphs.len()) {
+            self.unplaced = Some(index);
+            return Err(PageError::NoPlacement);
+        }
+        if !plan.valid_headings(|i| {
+            paragraphs
+                .get(i)
+                .is_some_and(|(p, _)| !p.text.clusters().is_empty())
+        }) {
+            return Err(PageError::NoPlacement);
+        }
+        Ok(unpaired)
+    }
+
+    fn page_search(
+        &mut self,
+        work: &mut [Work<'_>],
+        unpaired: Option<usize>,
+    ) -> Result<Path, PageError> {
+        for block in work.iter_mut() {
+            block.failed_table = None;
+        }
+        let mut graph = Graph::new();
+        let mut queue = BTreeSet::from([(
+            SearchCost::default(),
+            0_u128,
+            (0_usize, 0_usize),
+            State::default(),
+        )]);
+        graph
+            .entry((0, 0))
+            .or_default()
+            .entry(State::default())
+            .or_default()
+            .push(Path::default());
+        while let Some((cost, space, address, state)) = queue.pop_first() {
+            let layer = graph.get(&address).ok_or_else(invalid)?;
+            let (index, start) = address;
+            if index == work.len() {
+                return self.complete_path(layer, work);
+            }
+            let Some(path) = layer
+                .get(&state)
+                .filter(|_| unpaired != Some(index))
+                .and_then(|paths| paths.iter().find(|p| p.cost == cost && p.space == space))
+                .cloned()
+            else {
+                continue;
+            };
+            let block = work.get_mut(index).ok_or_else(invalid)?;
+            let last = block.candidates.len().checked_sub(1).ok_or_else(invalid)?;
+            if block
+                .plan
+                .ends_paragraph(start, last, block.paragraph.text.clusters().is_empty())
+            {
+                let next = (index.checked_add(1).ok_or_else(invalid)?, 0);
+                let dest = state.next_paragraph();
+                let paths = graph
+                    .entry(next)
+                    .or_default()
+                    .entry(dest.clone())
+                    .or_default();
+                Path::keep(paths, path);
+                queue.extend([(cost, space, next, dest)]);
+                continue;
+            }
+            block.exchange(self);
+            for end in start.checked_add(1).ok_or_else(invalid)?..=last {
+                self.charge_transitions(1)?;
+                let line = self.candidate_line(CandidateEdge { start, end }, state.lines)?;
+                if self
+                    .prepared
+                    .legal_candidates
+                    .get(end)
+                    .copied()
+                    .ok_or_else(invalid)?
+                {
+                    for mut edge in self.page_placements(block, &state, line)? {
+                        if block.plan.has_sidenotes() {
+                            self.side_notes(block, &mut edge)?;
+                        }
+                        let targets = graph.entry((index, end)).or_default();
+                        let dest = targets.entry(edge.state.clone()).or_default();
+                        let candidate = path.extend(&edge).ok_or(PageError::NoPlacement)?;
+                        let score = (candidate.cost, candidate.space);
+                        Path::keep(dest, candidate);
+                        if dest.iter().any(|item| (item.cost, item.space) == score) {
+                            queue.extend([(score.0, score.1, (index, end), edge.state)]);
+                        }
+                    }
+                }
+                if line.candidate.mandatory {
+                    break;
+                }
+            }
+            block.exchange(self);
+        }
+        Err(self.page_failure(&graph, work))
+    }
+
+    fn page_failure(&mut self, graph: &Graph, work: &[Work<'_>]) -> PageError {
+        let last = graph.last_key_value();
+        self.unplaced = last.map(|(&(index, _), _)| index);
+        self.unplaced_table = last.and_then(|(&(block, start), _)| {
+            let item = work.get(block)?;
+            let offset = item.candidates.get(start)?.offset;
+            Self::failed_table(item.failed_table, offset)
+        });
+        if self.unplaced_table.is_some() {
+            PageError::TableDoesNotFit
+        } else {
+            PageError::NoPlacement
+        }
+    }
+
+    fn failed_table(failure: Option<(usize, usize, usize)>, start: usize) -> Option<usize> {
+        let (origin, _, id) = failure?;
+        (origin == start).then_some(id)
+    }
+
+    fn page_depth(
+        &mut self,
+        work: &Work<'_>,
+        line: CandidateLine,
+    ) -> Result<BlockExtent, ComposeError> {
+        if work.paragraph.constructs.is_empty() {
+            return Ok(line_block_extent(
+                &work.paragraph,
+                line.context.start,
+                line.context.end,
+            ));
+        }
+        let (_, _, depth) = self.place_line(
+            &work.preparation(line),
+            WideOffset::zero(),
+            &mut Trace::off(),
+        )?;
+        Ok(depth.reserved)
+    }
+
+    fn page_placements(
+        &mut self,
+        work: &mut Work<'_>,
+        state: &State,
+        line: CandidateLine,
+    ) -> Result<Vec<Advance>, PageError> {
+        if let Some(note) = work.plan.endnote(work.index) {
+            return self.endnote_candidates(work, state, (line, note));
+        }
+        if let Some(heading) = work.plan.inline_heading(work.index) {
+            return self.inline_candidates(work, state, (line, heading));
+        }
+        if let Some(heading) = work.plan.spanning(work.index) {
+            return self.spanning_candidates(work, state, (line, heading));
+        }
+        if let Some(heading) = work.plan.heading(work.index) {
+            return self.heading_candidates(work, state, (line, heading));
+        }
+        let mut out = Vec::new();
+        let at = state.at;
+        let next = if (at.used == 0_i32 && state.remaining.is_none()) || state.keep {
+            None
+        } else {
+            state.next_column()
+        };
+        let beyond = state
+            .booked
+            .filter(|slot| slot.ordinal.checked_sub(at.ordinal) == Some(1))
+            .filter(|_| !state.keep || state.active.is_empty())
+            .and_then(PageSlot::next);
+        for start in [Some(at), next, beyond].into_iter().flatten() {
+            let start = state.spans.start(start);
+            self.charge_line(work, line)?;
+            let Some((_, initial)) = work.plan.fit(start, work.paragraph.text.size().block())
+            else {
+                continue;
+            };
+            work.paragraph.line_extent = initial;
+            let depth = self.page_depth(work, line)?;
+            let active = if start.ordinal == at.ordinal {
+                state.active.as_slice()
+            } else {
+                &[]
+            };
+            let range = (work.index, line.source_start)..(work.index, line.candidate.offset);
+            let Some(strip) = work.plan.line_space(start, (range, depth), active) else {
+                continue;
+            };
+            if state.keep && !active.is_empty() && strip.at != start {
+                continue;
+            }
+            let occupied = PagePlan::reserved(strip.after, &strip.active);
+            if !work
+                .plan
+                .above_notes(occupied, state.remaining_at(start), false)
+            {
+                continue;
+            }
+            let mut edge = self.price_slot(work, state, (line, strip))?;
+            if !work.plan.has_sidenotes() {
+                self.attach_notes(work, occupied, &mut edge)?;
+            }
+            if edge.state.booked.is_some() && edge.state.at.ordinal != start.ordinal {
+                continue;
+            }
+            self.attach_pictures(work, &mut edge, !state.keep && active.is_empty())?;
+            if self.attach_tables(work, &mut edge)? {
+                edge.track_columns(work.plan, active.is_empty())?;
+                out.push(edge);
+            }
+        }
+        Ok(out)
+    }
+
+    fn attach_pictures(
+        &mut self,
+        work: &Work<'_>,
+        edge: &mut Advance,
+        movable: bool,
+    ) -> Result<(), PageError> {
+        let line = edge.step.line;
+        let start = if edge.step.heading.is_some() {
+            0
+        } else {
+            line.source_start
+        };
+        let range = (work.index, start)..(work.index, line.candidate.offset);
+        edge.record_line(work, movable)
+            .ok_or(PageError::NoPlacement)?;
+        for (id, picture) in work.plan.relative_between(range) {
+            self.charge_transitions(edge.state.trail.len().checked_add(1).ok_or_else(invalid)?)?;
+            edge.picture(work, id, picture)
+                .ok_or(PageError::NoPlacement)?;
+        }
+        Ok(())
+    }
+
+    fn attach_tables(
+        &mut self,
+        work: &mut Work<'_>,
+        edge: &mut Advance,
+    ) -> Result<bool, PageError> {
+        let index = work.index;
+        let line = edge.step.line;
+        let range = (index, line.source_start)..(index, line.candidate.offset);
+        if edge.state.booked.is_some() && work.plan.has_table(&range) {
+            edge.enter_booked(work.plan).ok_or(PageError::NoPlacement)?;
+        }
+        let occupied = PagePlan::reserved(edge.state.at, &edge.state.active);
+        let tables = match work.plan.place_tables(
+            (occupied, edge.state.remaining),
+            (work.paragraph.writing_mode, &edge.state.spans),
+            range,
+        ) {
+            Ok(tables) => tables,
+            Err((byte, id)) => {
+                work.failed_table = work.failed_table.max(Some((line.source_start, byte, id)));
+                return Ok(false);
+            },
+        };
+        if !tables.parts.is_empty() {
+            self.charge_transitions(tables.rows)?;
+            edge.state.trail.clear();
+            edge.state.table_split = tables.after.ordinal != edge.step.at.ordinal;
+            edge.state.at = tables.after;
+            edge.state.remaining = tables.remaining;
+            edge.state.active.clear();
+            edge.step.tables = tables.parts;
+            edge.closed = tables.closed;
+            edge.space = edge
+                .space
+                .checked_add(tables.slack)
+                .ok_or(PageError::NoPlacement)?;
+        }
+        Ok(true)
+    }
+
+    fn side_notes(&mut self, work: &Work<'_>, edge: &mut Advance) -> Result<(), PageError> {
+        let at = PagePlan::reserved(edge.state.at, &edge.state.active);
+        let line = edge.step.line;
+        let range = (work.index, line.source_start)..(work.index, line.candidate.offset);
+        work.plan
+            .release_sidenotes(
+                &mut edge.step.notes,
+                (at, &mut edge.state.remaining, &edge.closed),
+                (range, &mut edge.state.sides),
+            )
+            .ok_or(PageError::NoPlacement)?;
+        let next = work.index.checked_add(1).ok_or_else(invalid)?;
+        if line.is_last
+            && work.plan.heading(next).is_some_and(|h| {
+                matches!(
+                    h.start(),
+                    HeadingStart::Page | HeadingStart::Recto | HeadingStart::Verso
+                )
+            })
+        {
+            let (last, cost) = work
+                .plan
+                .end_sidenotes(
+                    (at, &mut edge.state.remaining),
+                    (edge.state.sides.take(), work.index),
+                    (&mut edge.step.notes, &mut edge.step.side_offsets),
+                )
+                .ok_or(PageError::NoPlacement)?;
+            if last != at {
+                edge.space = edge.space.checked_add(cost).ok_or_else(invalid)?;
+                edge.state.at = last;
+                edge.state.active.clear();
+                edge.state.remaining = None;
+                edge.state.trail.clear();
+            }
+        }
+        self.charge_transitions(edge.step.notes.len())?;
+        Ok(())
+    }
+
+    fn complete_path(&mut self, layer: &Layer, work: &[Work<'_>]) -> Result<Path, PageError> {
+        let (state, selected) = layer
+            .iter()
+            .flat_map(|(state, paths)| paths.iter().map(move |p| (state, p)))
+            .min_by(|(_, l), (_, r)| l.compare(r, Ceilings::default()))
+            .ok_or(PageError::NoPlacement)?;
+        let mut path = selected.clone();
+        if let Some(first) = state.sides {
+            let plan = work.first().ok_or_else(invalid)?.plan;
+            let rows = &mut path.steps.last_mut().ok_or_else(invalid)?.notes;
+            let before = rows.len();
+            plan.finish_sidenotes(first, rows)
+                .ok_or(PageError::NoPlacement)?;
+            self.charge_transitions(rows.len().checked_sub(before).ok_or_else(invalid)?)?;
+        }
+        Ok(path)
+    }
+
+    fn attach_notes(
+        &mut self,
+        work: &Work<'_>,
+        occupied: PageSlot,
+        edge: &mut Advance,
+    ) -> Result<(), PageError> {
+        let line = edge.step.line;
+        let index = work.index;
+        let range = (index, line.source_start)..(index, line.candidate.offset);
+        let notes = work
+            .plan
+            .reserve_notes((occupied, edge.state.remaining), &edge.state.spans, range)
+            .ok_or(PageError::NoPlacement)?;
+        self.charge_transitions(notes.placed.len())?;
+        if notes.at.ordinal != occupied.ordinal {
+            edge.state.at = notes.at;
+            edge.state.table_split = true;
+            edge.state.active.clear();
+            edge.space = edge
+                .space
+                .checked_add(notes.slack)
+                .ok_or(PageError::NoPlacement)?;
+        }
+        edge.state.remaining = notes.remaining;
+        edge.step.notes = notes.placed;
+        Ok(())
+    }
+
+    fn endnote_candidates(
+        &mut self,
+        work: &mut Work<'_>,
+        state: &State,
+        (line, note): (CandidateLine, Endnote),
+    ) -> Result<Vec<Advance>, PageError> {
+        let plan = work.plan;
+        let mut out = Vec::new();
+        let cell = work.paragraph.text.size().inline();
+        let Some((measure, inset)) = plan.endnote_measure(note, cell, state.lines > 0) else {
+            return Ok(out);
+        };
+        work.paragraph.line_extent = measure;
+        let depth = self.page_depth(work, line)?;
+        let current = PagePlan::reserved(state.at, &state.active);
+        let first = state.endnote.unwrap_or((current, BlockExtent::zero()));
+        let next = if state.keep || (current.used == 0_i32 && state.remaining.is_none()) {
+            None
+        } else {
+            state.next_column().map(|at| (at, BlockExtent::zero()))
+        };
+        for (start, previous) in [Some(first), next].into_iter().flatten() {
+            let at = state.spans.start(start);
+            self.charge_line(work, line)?;
+            let Some((strip, total)) =
+                plan.endnote_space(note, (at, previous), (measure, inset, depth))
+            else {
+                continue;
+            };
+            if !plan.above_notes(strip.after, state.remaining_at(at), false) {
+                continue;
+            }
+            let mut edge = self.price_slot(work, state, (line, strip))?;
+            edge.state.endnote = Some((at, total));
+            edge.state.trail.clear();
+            edge.track_columns(plan, false)?;
+            out.push(edge);
+        }
+        Ok(out)
+    }
+
+    fn inline_candidates(
+        &mut self,
+        work: &mut Work<'_>,
+        state: &State,
+        pair: (CandidateLine, InlineHeading),
+    ) -> Result<Vec<Advance>, PageError> {
+        let (line, heading) = pair;
+        let mut out = Vec::new();
+        let mode = work.paragraph.writing_mode;
+        let range = line.context.start..line.context.end;
+        let Some(shape) = heading.shape(&work.paragraph.text, range) else {
+            return Ok(out);
+        };
+        let first = PagePlan::reserved(state.at, &state.active);
+        let next =
+            if state.inline_rows.is_empty() && (first.used > 0_i32 || state.remaining.is_some()) {
+                state.next_column()
+            } else {
+                None
+            };
+        let row = CandidateLine {
+            is_last: true,
+            ..line
+        };
+        for at in [Some(first), next].into_iter().flatten() {
+            let at = state.spans.start(at);
+            self.charge_line(work, row)?;
+            let Some((_, measure)) = work.plan.fit(at, work.paragraph.text.size().block()) else {
+                continue;
+            };
+            work.paragraph.line_extent = measure;
+            let (placed, _, depth) = self.place_line(
+                &work.preparation(row),
+                WideOffset::zero(),
+                &mut Trace::off(),
+            )?;
+            let Some(metrics) = InlineHeading::metrics(
+                placed.inline_origin(),
+                placed.inline_extent(),
+                depth.reserved,
+            ) else {
+                continue;
+            };
+            let mut rows = state.inline_rows.clone();
+            rows.push(metrics);
+            let Some((mut strip, centers)) = work.plan.inline_space(at, (shape, mode), &rows)
+            else {
+                continue;
+            };
+            let occupied = PagePlan::reserved(at, &strip.active);
+            if !work
+                .plan
+                .above_notes(occupied, state.remaining_at(at), false)
+            {
+                continue;
+            }
+            if !line.is_last {
+                strip.active.clear();
+            }
+            let mut edge = self.price_slot(work, state, (row, strip))?;
+            if line.is_last {
+                edge.step.heading = Some(centers);
+                edge.state.keep = true;
+                edge.state.trail.clear();
+                edge.track_columns(work.plan, false)?;
+            } else {
+                edge.state.inline_rows = rows;
+            }
+            out.push(edge);
+        }
+        Ok(out)
+    }
+
+    fn spanning_candidates(
+        &mut self,
+        work: &mut Work<'_>,
+        state: &State,
+        row: (CandidateLine, SpanningHeading),
+    ) -> Result<Vec<Advance>, PageError> {
+        let (line, heading) = row;
+        let mode = work.paragraph.writing_mode;
+        let plan = work.plan;
+        let first = PagePlan::reserved(state.at, &state.active);
+        let Some(fold) = state
+            .spans
+            .turn(plan, (heading, mode), (first, state.booked))
+        else {
+            return Ok(Vec::new());
+        };
+        self.charge_line(work, line)?;
+        self.charge_transitions(state.heading.len())?;
+        let start = fold.heading().ok_or_else(invalid)?;
+        let measure = plan.spanning_measure(heading).ok_or_else(invalid)?;
+        work.paragraph.line_extent = measure;
+        let mut depths = state.heading.clone();
+        depths.push(self.page_depth(work, line)?);
+        let block = heading.heading().with_start(HeadingStart::Auto);
+        let Some((mut strip, positions)) = plan.heading_space((block, mode), start, &depths) else {
+            return Ok(Vec::new());
+        };
+        if !plan.above_notes(strip.after, state.remaining_at(start), true) {
+            return Ok(Vec::new());
+        }
+        strip.measure = measure;
+        if !line.is_last {
+            strip.at = state.at;
+            strip.after = state.at;
+        } else if start.ordinal < state.at.ordinal {
+            strip.at = state.at;
+        }
+        let mut edge = self.price_slot(work, state, (line, strip))?;
+        edge.step.at = start;
+        if line.is_last {
+            self.charge_transitions(fold.count)?;
+            edge.fold = Some(fold);
+            edge.state.booked = edge.state.booked.filter(|slot| fold.precedes(*slot));
+            edge.step.heading = Some(positions);
+            edge.state
+                .spans
+                .reserve(plan, fold, edge.state.at)
+                .ok_or_else(invalid)?;
+            edge.state.keep = true;
+            edge.state.trail.clear();
+        } else {
+            edge.state.heading = depths;
+        }
+        Ok(alloc::vec![edge])
+    }
+
+    fn heading_candidates(
+        &mut self,
+        work: &mut Work<'_>,
+        state: &State,
+        row: (CandidateLine, BlockHeading),
+    ) -> Result<Vec<Advance>, PageError> {
+        let (line, heading) = row;
+        let head = (heading, work.paragraph.writing_mode);
+        let mut out = Vec::new();
+        let first = PagePlan::reserved(state.at, &state.active);
+        let optional = (state.booked.is_some() || heading.start() == HeadingStart::Auto)
+            && state.heading.is_empty()
+            && (first.used > 0_i32 || state.remaining.is_some());
+        let next = if optional { state.next_column() } else { None };
+        for start in [Some(first), next].into_iter().flatten() {
+            let start = state.spans.start(start);
+            self.charge_line(work, line)?;
+            self.charge_transitions(state.heading.len())?;
+            let mut depths = state.heading.clone();
+            depths.push(work.paragraph.text.size().block());
+            let Some((initial, _)) =
+                state
+                    .spans
+                    .ordinary_heading(work.plan, head, (start, &depths))
+            else {
+                continue;
+            };
+            work.paragraph.line_extent = initial.measure;
+            let measured = self.page_depth(work, line)?;
+            *depths.last_mut().ok_or_else(invalid)? = measured;
+            let Some((mut strip, positions)) =
+                state
+                    .spans
+                    .ordinary_heading(work.plan, head, (start, &depths))
+            else {
+                continue;
+            };
+
+            if !work
+                .plan
+                .above_notes(strip.after, state.remaining_at(strip.at), true)
+            {
+                continue;
+            }
+            if state
+                .booked
+                .is_some_and(|slot| slot.ordinal == strip.at.ordinal && strip.at.used < slot.used)
+            {
+                continue;
+            }
+            if out.iter().any(|edge: &Advance| edge.step.at == strip.at) {
+                continue;
+            }
+            let keep = line.is_last && work.plan.has_room(strip.after);
+            if !line.is_last {
+                strip.after = strip.at;
+            }
+            let mut edge = self.price_slot(work, state, (line, strip))?;
+            edge.state.keep = keep;
+            if line.is_last {
+                edge.step.heading = Some(positions);
+                self.attach_pictures(work, &mut edge, false)?;
+                edge.track_columns(work.plan, false)?;
+            } else {
+                edge.state.heading = depths;
+            }
+            out.push(edge);
+        }
+        Ok(out)
+    }
+
+    fn charge_line(&mut self, work: &Work<'_>, line: CandidateLine) -> Result<(), ComposeError> {
+        self.charge_transitions(1)?;
+        if !self.prepared.regular {
+            let amount = line
+                .context
+                .end
+                .checked_sub(line.context.start)
+                .and_then(|n| n.checked_add(work.paragraph.constructs.len()))
+                .ok_or_else(invalid)?;
+            self.charge_transitions(amount)?;
+        }
+        Ok(())
+    }
+
+    fn price_slot(
+        &mut self,
+        work: &mut Work<'_>,
+        state: &State,
+        placement: (CandidateLine, LineSpace),
+    ) -> Result<Advance, PageError> {
+        let (line, strip) = placement;
+        let measure = strip.measure;
+        work.paragraph.line_extent = measure;
+        let pass = SearchPass {
+            input: work.input(),
+            widow: work.widow,
+            em: paragraph_em(&work.paragraph),
+            prunes: false,
+        };
+        let fit = self.measure_candidate_line(pass.input, line)?;
+        let cost = Self::candidate_charges(&pass, line, &fit).edge_cost;
+        state
+            .advance(work, strip, (line, cost))
+            .ok_or(PageError::NoPlacement)
+    }
+
+    fn place_page(
+        &mut self,
+        work: &mut Work<'_>,
+        steps: impl Iterator<Item = Step>,
+    ) -> Result<PageLayout, PageError> {
+        let mut result = PageLayout {
+            layout: Layout::empty(),
+            max_reserved: BlockExtent::zero(),
+            first: None,
+            positions: Vec::new(),
+            measures: Vec::new(),
+            illustrations: Vec::new(),
+            relative: Vec::new(),
+            footnotes: Vec::new(),
+            sidenotes: Vec::new(),
+            tables: Vec::new(),
+        };
+        let mut cursor = WideOffset::<Block>::zero();
+        let mode = work.paragraph.writing_mode;
+        let endnote = work.plan.endnote(work.index);
+        let mut rows = Vec::new();
+        for step in steps {
+            result.first.get_or_insert((mode, step.at));
+            work.paragraph.line_extent = step.measure;
+            let position = work
+                .plan
+                .position(step.at, mode, step.inset)
+                .ok_or(PageError::NoPlacement)?;
+            result.tables.extend(step.tables);
+            result.relative.extend(step.pictures);
+            for band in step.released {
+                let picture = work
+                    .plan
+                    .picture(step.at, mode, band)
+                    .ok_or(PageError::NoPlacement)?;
+                result.illustrations.push(picture);
+            }
+            let origin = super::line_origin(mode, cursor);
+            let (line, occupied, depth) =
+                self.place_line(&work.preparation(step.line), origin, &mut Trace::off())?;
+            let context = step.line.context;
+            report_frame_contradictions(
+                &work.paragraph,
+                context.start,
+                context.end,
+                &mut result.layout.diagnostics,
+            );
+            if occupied > i64::from(work.paragraph.line_extent_units()) {
+                result.layout.diagnostics.push(Diagnostic {
+                    code: DiagnosticCode::Overfull,
+                    severity: Severity::Warning,
+                    range: Some(line.range()),
+                });
+            }
+            cursor = cursor.advanced_by(depth.full);
+            result.max_reserved = result.max_reserved.max(depth.reserved);
+            if endnote.is_some() {
+                rows.push((step.at, step.inset, depth.reserved));
+            }
+            result.layout.lines.push(line);
+            result.measures.push(step.measure);
+            result
+                .positions
+                .push(position.with_interlinear(depth.before));
+            if let Some(mut group) = step.heading {
+                if result.positions.len() != group.len() {
+                    return Err(PageError::NoPlacement);
+                }
+                for (cell, row) in group.iter_mut().zip(&result.positions) {
+                    *cell = cell.with_interlinear(row.interlinear_before());
+                }
+                result.positions = group;
+            }
+        }
+        if let Some(note) = endnote {
+            let group = work
+                .plan
+                .endnote_positions(note, mode, &rows)
+                .ok_or(PageError::NoPlacement)?;
+            for (pos, at) in result.positions.iter_mut().zip(group) {
+                *pos = at.with_interlinear(pos.interlinear_before());
+            }
+        }
+        add_widow_diagnostic(&work.paragraph, &mut result.layout);
+        Ok(result)
+    }
+}

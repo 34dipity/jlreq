@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+enum Mode {
+    Horizontal,
+    Vertical,
+}
+
+impl From<()> for Mode { //~ unit-domain-conversion
+    fn from((): ()) -> Self {
+        Self::Horizontal
+    }
+}
+
+impl Into<Mode> for () { //~ unit-domain-conversion
+    fn into(self) -> Mode {
+        Mode::Vertical
+    }
+}
+
+type Nothing = (); //~ unit-domain-conversion
+
+struct Side;
+
+impl core::convert::From<Nothing> for Side { //~ unit-domain-conversion
+    fn from((): Nothing) -> Self {
+        Self
+    }
+}
+
+macro_rules! conversions {
+    ($target:ident) => {
+        impl From<()> for $target { //~ unit-domain-conversion
+            fn from((): ()) -> Self {
+                Self::neutral()
+            }
+        }
+    };
+}

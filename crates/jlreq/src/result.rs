@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use std::ops::Range;
@@ -7,67 +8,95 @@ use std::sync::Arc;
 use icu_segmenter::options::{SentenceBreakInvariantOptions, WordBreakInvariantOptions};
 use icu_segmenter::{GraphemeClusterSegmenter, SentenceSegmenter, WordSegmenter};
 
-use crate::units::{finite, quantize, to_f32};
-use crate::{FontId, FontResource, LayoutError, LayoutOptions, OptionKind, WritingMode};
+use crate::units::{
+    Fixed26_6, finite, fixed_difference, fixed_sum, partition_fixed_interval, raw_block_extent,
+    raw_difference, raw_inline_extent, raw_sum, squared_distance, to_f32,
+};
+use crate::{FontId, FontResource, LayoutError, LayoutOptions, OptionKind, TrimSide, WritingMode};
 
 /// Physical point represented internally in deterministic 26.6 fixed point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Point {
-    x: i32,
-    y: i32,
+    x: Fixed26_6,
+    y: Fixed26_6,
 }
 
 impl Point {
     /// Validate and quantize a physical point.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when `x` or `y` is not a finite 26.6 fixed-point value.
     pub fn try_new(x: f32, y: f32) -> Result<Self, LayoutError> {
         let x = finite(x, OptionKind::Point)?;
         let y = finite(y, OptionKind::Point)?;
         Ok(Self {
-            x: quantize(x),
-            y: quantize(y),
+            x: Fixed26_6::from_f32(x),
+            y: Fixed26_6::from_f32(y),
         })
     }
 
     pub(crate) const fn from_fixed(x: i32, y: i32) -> Self {
+        Self {
+            x: Fixed26_6::from_raw(x),
+            y: Fixed26_6::from_raw(y),
+        }
+    }
+
+    const fn from_components(x: Fixed26_6, y: Fixed26_6) -> Self {
         Self { x, y }
     }
 
     /// Horizontal coordinate.
     #[must_use]
     pub fn x(self) -> f32 {
-        to_f32(self.x)
+        self.x.to_f32()
     }
 
     /// Vertical coordinate.
     #[must_use]
     pub fn y(self) -> f32 {
-        to_f32(self.y)
+        self.y.to_f32()
     }
 
     /// Raw 26.6 horizontal coordinate.
     #[must_use]
     pub const fn x_26_6(self) -> i32 {
-        self.x
+        self.x.raw()
     }
 
     /// Raw 26.6 vertical coordinate.
     #[must_use]
     pub const fn y_26_6(self) -> i32 {
-        self.y
+        self.y.raw()
     }
 }
 
 /// Axis-aligned physical rectangle in deterministic 26.6 fixed point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Rect {
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    x: Fixed26_6,
+    y: Fixed26_6,
+    width: Fixed26_6,
+    height: Fixed26_6,
 }
 
 impl Rect {
     pub(crate) const fn from_fixed(x: i32, y: i32, width: i32, height: i32) -> Self {
+        Self {
+            x: Fixed26_6::from_raw(x),
+            y: Fixed26_6::from_raw(y),
+            width: Fixed26_6::from_raw(width),
+            height: Fixed26_6::from_raw(height),
+        }
+    }
+
+    const fn from_components(
+        x: Fixed26_6,
+        y: Fixed26_6,
+        width: Fixed26_6,
+        height: Fixed26_6,
+    ) -> Self {
         Self {
             x,
             y,
@@ -76,83 +105,144 @@ impl Rect {
         }
     }
 
+    pub(crate) const fn from_composed(
+        origin: (jlreq_core::InlineOffset, jlreq_core::BlockOffset),
+        extent: (jlreq_core::InlineExtent, jlreq_core::BlockExtent),
+        writing_mode: WritingMode,
+    ) -> Self {
+        let (inline, block) = origin;
+        let (inline_extent, block_extent) = extent;
+        let block = match writing_mode {
+            WritingMode::HorizontalTb => block,
+            WritingMode::VerticalRl => block.retreated_by(block_extent),
+        };
+        FlowRect {
+            inline_start: Fixed26_6::from_raw(crate::units::raw_inline_offset(inline)),
+            block_start: Fixed26_6::from_raw(crate::units::raw_block_offset(block)),
+            inline_extent: Fixed26_6::from_raw(raw_inline_extent(inline_extent)),
+            block_extent: Fixed26_6::from_raw(raw_block_extent(block_extent)),
+        }
+        .physical(writing_mode)
+    }
+
     /// Left edge.
     #[must_use]
     pub fn x(self) -> f32 {
-        to_f32(self.x)
+        self.x.to_f32()
     }
 
     /// Top edge.
     #[must_use]
     pub fn y(self) -> f32 {
-        to_f32(self.y)
+        self.y.to_f32()
     }
 
     /// Width.
     #[must_use]
     pub fn width(self) -> f32 {
-        to_f32(self.width)
+        self.width.to_f32()
     }
 
     /// Height.
     #[must_use]
     pub fn height(self) -> f32 {
-        to_f32(self.height)
+        self.height.to_f32()
     }
 
     /// Raw 26.6 components `(x, y, width, height)`.
     #[must_use]
     pub const fn as_26_6(self) -> (i32, i32, i32, i32) {
-        (self.x, self.y, self.width, self.height)
+        (
+            self.x.raw(),
+            self.y.raw(),
+            self.width.raw(),
+            self.height.raw(),
+        )
     }
 
     /// Whether the point lies in this rectangle, edges included.
     ///
-    /// Every rectangle this crate returns is a layout cell, and cells meet edge
-    /// to edge, so a point on a shared edge belongs to both. Hit testing here
-    /// resolves that by order rather than by exclusion, and a caller comparing
-    /// a cursor against [`Self::contains`] gets the same answer this crate does.
+    /// Every rectangle this crate returns is a layout cell, and cells meet edge to edge, so a point on a shared edge belongs to both.
+    /// Hit testing here resolves that by order rather than by exclusion, and a caller comparing a cursor against [`Self::contains`] gets the same answer this crate does.
     #[must_use]
     pub fn contains(self, point: Point) -> bool {
         point.x >= self.x
             && point.y >= self.y
-            && point.x <= self.x.saturating_add(self.width)
-            && point.y <= self.y.saturating_add(self.height)
+            && point.x <= fixed_sum(self.x, self.width)
+            && point.y <= fixed_sum(self.y, self.height)
     }
 
     /// The smallest rectangle holding both, in the same quantized units.
     ///
-    /// [`TextLayout::selection_rects`] returns one rectangle per visually
-    /// contiguous run, so a caller that wants a single repaint region folds
-    /// them with this rather than reimplementing saturating fixed-point
-    /// arithmetic.
+    /// [`TextLayout::selection_rects`] returns one rectangle per visually contiguous run, so a caller that wants a single repaint region folds them with this rather than reimplementing saturating fixed-point arithmetic.
     #[must_use]
-    pub fn union(self, other: Self) -> Self {
+    pub const fn union(self, other: Self) -> Self {
         let min_x = self.x.min(other.x);
         let min_y = self.y.min(other.y);
-        let max_x = self
-            .x
-            .saturating_add(self.width)
-            .max(other.x.saturating_add(other.width));
-        let max_y = self
-            .y
-            .saturating_add(self.height)
-            .max(other.y.saturating_add(other.height));
-        Self::from_fixed(
+        let max_x = fixed_sum(self.x, self.width).max(fixed_sum(other.x, other.width));
+        let max_y = fixed_sum(self.y, self.height).max(fixed_sum(other.y, other.height));
+        Self::from_components(
             min_x,
             min_y,
-            max_x.saturating_sub(min_x),
-            max_y.saturating_sub(min_y),
+            fixed_difference(max_x, min_x),
+            fixed_difference(max_y, min_y),
         )
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FlowRect {
+    inline_start: Fixed26_6,
+    block_start: Fixed26_6,
+    inline_extent: Fixed26_6,
+    block_extent: Fixed26_6,
+}
+
+impl FlowRect {
+    const fn from_physical(rect: Rect, mode: WritingMode) -> Self {
+        match mode {
+            WritingMode::HorizontalTb => Self {
+                inline_start: rect.x,
+                block_start: rect.y,
+                inline_extent: rect.width,
+                block_extent: rect.height,
+            },
+            WritingMode::VerticalRl => Self {
+                inline_start: rect.y,
+                block_start: rect.x,
+                inline_extent: rect.height,
+                block_extent: rect.width,
+            },
+        }
+    }
+
+    const fn physical(self, mode: WritingMode) -> Rect {
+        match mode {
+            WritingMode::HorizontalTb => Rect::from_components(
+                self.inline_start,
+                self.block_start,
+                self.inline_extent,
+                self.block_extent,
+            ),
+            WritingMode::VerticalRl => Rect::from_components(
+                self.block_start,
+                self.inline_start,
+                self.block_extent,
+                self.inline_extent,
+            ),
+        }
+    }
+
+    const fn inline_end(self) -> Fixed26_6 {
+        fixed_sum(self.inline_start, self.inline_extent)
+    }
+}
+
 /// Local transform a renderer applies around a glyph origin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum GlyphTransform {
     /// No rotation.
-    #[default]
     Identity,
     /// Rotate a horizontal glyph clockwise in vertical text.
     RotateClockwise,
@@ -160,9 +250,12 @@ pub enum GlyphTransform {
     TateChuYoko,
 }
 
+impl GlyphTransform {
+    test_unit_variants!(pub(crate) const ALL = [Identity, RotateClockwise, TateChuYoko]);
+}
+
 /// Annotation stream attribution for a glyph not stored in the main source string.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub struct AnnotationSource {
     construct: usize,
     range: Range<usize>,
@@ -186,11 +279,43 @@ impl AnnotationSource {
     }
 }
 
+#[derive(Clone)]
+pub(crate) struct LayoutFontId(FontId);
+
+impl LayoutFontId {
+    pub(crate) const fn id(&self) -> &FontId {
+        &self.0
+    }
+
+    fn get(&self) -> usize {
+        self.0.get()
+    }
+}
+
+impl From<FontId> for LayoutFontId {
+    fn from(id: FontId) -> Self {
+        Self(id)
+    }
+}
+
+impl PartialEq for LayoutFontId {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.slot() == other.0.slot()
+    }
+}
+
+impl Eq for LayoutFontId {}
+
+impl std::fmt::Debug for LayoutFontId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
 /// One glyph in visual draw order with no renderer-specific handles.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct GlyphPlacement {
-    pub(crate) font_id: FontId,
+    pub(crate) font_id: LayoutFontId,
     pub(crate) glyph_id: u32,
     pub(crate) source_range: Range<usize>,
     pub(crate) annotation: Option<AnnotationSource>,
@@ -200,8 +325,8 @@ pub struct GlyphPlacement {
     pub(crate) advance_y: i32,
     pub(crate) offset_x: i32,
     pub(crate) offset_y: i32,
-    pub(crate) font_size: i32,
-    pub(crate) inline_size: i32,
+    pub(crate) font_size: jlreq_core::BlockExtent,
+    pub(crate) inline_size: jlreq_core::InlineExtent,
     pub(crate) variations: Arc<[crate::FontVariation]>,
     pub(crate) transform: GlyphTransform,
     pub(crate) bidi_level: u8,
@@ -212,11 +337,12 @@ pub struct GlyphPlacement {
 impl GlyphPlacement {
     /// Font resource identifier.
     #[must_use]
-    pub const fn font_id(&self) -> FontId {
-        self.font_id
+    pub const fn font_id(&self) -> &FontId {
+        self.font_id.id()
     }
 
-    /// OpenType glyph identifier. Zero is `.notdef`.
+    /// OpenType glyph identifier.
+    /// Zero is `.notdef`.
     #[must_use]
     pub const fn glyph_id(&self) -> u32 {
         self.glyph_id
@@ -236,11 +362,8 @@ impl GlyphPlacement {
 
     /// Ordinal of the typed construct this glyph belongs to, when it does.
     ///
-    /// Base glyphs inside a construct's range and the construct's own
-    /// annotation glyphs both report the same ordinal, which indexes
-    /// [`crate::Document::construct`] and matches
-    /// [`AnnotationSource::construct`]. Editors use this to select or
-    /// highlight a whole ruby group or other structure at once.
+    /// Base glyphs inside a construct's range and the construct's own annotation glyphs both report the same ordinal, which indexes [`crate::Document::construct`] and matches [`AnnotationSource::construct`].
+    /// Editors use this to select or highlight a whole ruby group or other structure at once.
     #[must_use]
     pub const fn construct(&self) -> Option<usize> {
         self.construct
@@ -248,10 +371,7 @@ impl GlyphPlacement {
 
     /// Physical glyph origin: the cell's inline-start, block-end corner.
     ///
-    /// In horizontal text that is the cell's left and bottom edges; in vertical
-    /// text its **right** and top, because the block axis runs in −x. It is the
-    /// corner, not the baseline — see [`Self::draw_origin`] — and it is the
-    /// unoffset one, so a shaper offset moves `draw_origin` and not this.
+    /// In horizontal text that is the cell's left and bottom edges; in vertical text its **right** and top, because the block axis runs in −x. It is the corner, not the baseline — see [`Self::draw_origin`] — and it is the unoffset one, so a shaper offset moves `draw_origin` and not this.
     #[must_use]
     pub const fn origin(&self) -> Point {
         Point::from_fixed(self.x, self.y)
@@ -259,14 +379,10 @@ impl GlyphPlacement {
 
     /// Physical draw origin after applying the shaper's glyph offset.
     ///
-    /// **This is not the baseline.** It is [`Self::origin`] — the cell's
-    /// inline-start, block-end corner — moved by the shaper's own offset for
-    /// this glyph. An outline placed here sits one descent too far along the
-    /// block axis, which for a typical Japanese face is about a tenth of an em:
-    /// small enough to look like hinting, wrong enough to misalign every
-    /// underline. The baseline is one em-relative descent back from the cell's
-    /// block-end edge, and [`FontMetrics::descent`](crate::FontMetrics::descent)
-    /// is negative, which is exactly the correction:
+    /// **This is not the baseline.** It is [`Self::origin`] — the cell's inline-start, block-end corner — moved by the shaper's own offset for this glyph.
+    /// An outline placed here sits one descent too far along the block axis, which for a typical Japanese face is about a tenth of an em:
+    /// small enough to look like hinting, wrong enough to misalign every underline.
+    /// The baseline is one em-relative descent back from the cell's block-end edge, and [`FontMetrics::descent`](crate::FontMetrics::descent) is negative, which is exactly the correction:
     ///
     /// ```rust,ignore
     /// let cell = glyph.cell_bounds();
@@ -277,14 +393,13 @@ impl GlyphPlacement {
     /// let baseline_y = cell.y() + cell.height() + descent * glyph.font_size();
     /// ```
     ///
-    /// Apply [`Self::transform`] after positioning. `docs/design/geometry.md`
-    /// states the whole coordinate system, and `examples/render_svg.rs` draws a
-    /// layout using this expression so a wrong reading is visible.
+    /// Apply [`Self::transform`] after positioning.
+    /// `docs/design/geometry.md` states the whole coordinate system, and `examples/render_svg.rs` draws a layout using this expression so a wrong reading is visible.
     #[must_use]
     pub const fn draw_origin(&self) -> Point {
         Point::from_fixed(
-            self.x.saturating_add(self.offset_x),
-            self.y.saturating_add(self.offset_y),
+            raw_sum(self.x, self.offset_x),
+            raw_sum(self.y, self.offset_y),
         )
     }
 
@@ -327,44 +442,38 @@ impl GlyphPlacement {
     /// Resolved font size used to shape this glyph.
     #[must_use]
     pub fn font_size(&self) -> f32 {
-        to_f32(self.font_size)
+        to_f32(raw_block_extent(self.font_size))
     }
 
-    /// Resolved font size in signed 26.6 fixed point.
+    /// Resolved block-axis font size.
     #[must_use]
-    pub const fn font_size_26_6(&self) -> i32 {
+    pub const fn font_size_fixed(&self) -> jlreq_core::BlockExtent {
         self.font_size
     }
 
-    /// The em **across** the inline axis, where it differs from
-    /// [`Self::font_size`].
+    /// The em **across** the inline axis, where it differs from [`Self::font_size`].
     ///
-    /// One character size is two numbers, not one. JLReq §3.3.3 gives 三分ルビ a
-    /// block extent of half the base em and an inline extent of a third, so a
-    /// reading set at that size is condensed rather than merely small, and a
-    /// single scalar cannot say it. [`ADR 0007`] made the core's size
-    /// anisotropic for this reason; this is the same statement in the drawing
-    /// contract.
+    /// One character size is two numbers, not one.
+    /// JLReq §3.3.3 gives 三分ルビ a block extent of half the base em and an inline extent of a third, so a reading set at that size is condensed rather than merely small, and a single scalar cannot say it.
+    /// [`ADR 0007`] made the core's size anisotropic for this reason; this is the same statement in the drawing contract.
     ///
-    /// Equal to [`Self::font_size_26_6`] for every glyph whose size is square,
-    /// which is all of them unless a
-    /// [`RubyScale`](crate::RubyScale) said otherwise. A renderer sets the face
-    /// at [`Self::font_size`] and scales the inline axis by this over that;
+    /// Equal to [`Self::font_size_fixed`] for every glyph whose size is square,
+    /// which is all of them unless a [`RubyScale`](crate::RubyScale) said otherwise.
+    /// A renderer sets the face at [`Self::font_size`] and scales the inline axis by this over that;
     /// where they are equal that factor is one and there is nothing to do.
     ///
     /// [`ADR 0007`]: https://github.com/P4suta/jlreq
     #[must_use]
-    pub const fn inline_size_26_6(&self) -> i32 {
+    pub const fn inline_size_fixed(&self) -> jlreq_core::InlineExtent {
         self.inline_size
     }
 
     /// The em across the inline axis, in the caller's unit.
     ///
-    /// See [`Self::inline_size_26_6`] for what makes it differ from
-    /// [`Self::font_size`].
+    /// See [`Self::inline_size_fixed`] for what makes it differ from [`Self::font_size`].
     #[must_use]
     pub fn inline_size(&self) -> f32 {
-        to_f32(self.inline_size)
+        to_f32(raw_inline_extent(self.inline_size))
     }
 
     /// Effective variable-font settings used for shaping.
@@ -396,11 +505,8 @@ impl GlyphPlacement {
 
     /// The writing mode this glyph's own cell is measured in.
     ///
-    /// A glyph reached through [`TextLayout::glyphs`] has no line to ask, and
-    /// the block axis it advances along decides where its baseline sits and
-    /// which way [`Self::cell_bounds`] extends. This is normally the layout's
-    /// mode; a tate-chu-yoko run reports the mode its own short horizontal run
-    /// is set in.
+    /// A glyph reached through [`TextLayout::glyphs`] has no line to ask, and the block axis it advances along decides where its baseline sits and which way [`Self::cell_bounds`] extends.
+    /// This is normally the layout's mode; a tate-chu-yoko run reports the mode its own short horizontal run is set in.
     #[must_use]
     pub const fn writing_mode(&self) -> WritingMode {
         self.writing_mode
@@ -417,39 +523,24 @@ impl GlyphPlacement {
     /// Rasterizer outline bounds may be smaller or may overhang this rectangle.
     #[must_use]
     pub fn cell_bounds(&self) -> Rect {
+        let font_size = raw_block_extent(self.font_size);
         match (self.writing_mode, self.transform) {
-            // A tate-chu-yoko member stands upright, but it stands in the
-            // column like everything else on its line. Its cell is the width
-            // the composer gave it *across* the column — its own reduced
-            // advance, which is why the line reserves the run's total rather
-            // than an em per member — by one em *down* the column, which is the
-            // one em of column the whole run occupies.
             (WritingMode::VerticalRl, GlyphTransform::TateChuYoko) => {
                 let width = self.advance_x.abs().max(1);
                 Rect::from_fixed(
-                    self.x.saturating_sub(width),
+                    raw_difference(self.x, width),
                     self.y,
                     width,
-                    self.inline_size,
+                    raw_inline_extent(self.inline_size),
                 )
             },
             (WritingMode::HorizontalTb, _) => {
                 let width = self.advance_x.abs().max(1);
-                Rect::from_fixed(
-                    self.x,
-                    self.y.saturating_sub(self.font_size),
-                    width,
-                    self.font_size,
-                )
+                Rect::from_fixed(self.x, raw_difference(self.y, font_size), width, font_size)
             },
             (WritingMode::VerticalRl, _) => {
                 let height = self.advance_y.abs().max(1);
-                Rect::from_fixed(
-                    self.x.saturating_sub(self.font_size),
-                    self.y,
-                    self.font_size,
-                    height,
-                )
+                Rect::from_fixed(raw_difference(self.x, font_size), self.y, font_size, height)
             },
         }
     }
@@ -469,7 +560,6 @@ pub enum DiagnosticSeverity {
 
 /// Recoverable, positioned issue accompanying a complete layout.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct Diagnostic {
     pub(crate) code: &'static str,
     pub(crate) severity: DiagnosticSeverity,
@@ -503,7 +593,7 @@ impl Diagnostic {
         self.message
     }
 
-    /// JLReq address when this diagnostic originated in the core composer.
+    /// The JLReq address of the rule this diagnostic reports, as the core states it for a composition's diagnostics, or `None` for a font's and a block-axis flow's, which no rule of JLReq states.
     #[must_use]
     pub const fn jlreq(&self) -> Option<&'static str> {
         self.jlreq
@@ -512,19 +602,69 @@ impl Diagnostic {
 
 /// One physical line and its glyphs in visual draw order.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct TextLine {
     pub(crate) range: Range<usize>,
+    pub(crate) trims: Vec<Trim>,
     pub(crate) origin: Point,
-    pub(crate) inline_extent: i32,
-    pub(crate) block_extent: i32,
+    pub(crate) inline_extent: jlreq_core::InlineExtent,
+    pub(crate) block_extent: jlreq_core::BlockExtent,
     pub(crate) writing_mode: WritingMode,
     pub(crate) glyphs: Vec<GlyphPlacement>,
+    pub(crate) glyphless_cells: Vec<GlyphlessCell>,
     pub(crate) hit_bounds: Option<Rect>,
     pub(crate) index: usize,
     pub(crate) paragraph_index: usize,
     pub(crate) first_in_paragraph: bool,
     pub(crate) last_in_paragraph: bool,
+}
+
+/// One conditional space the composer took out of an advance a caller supplied.
+///
+/// §3.1.2 makes commas (cl-07), full stops (cl-06), opening brackets (cl-01), closing brackets (cl-02) and middle dots (cl-05) half-width and states the amount added beside each "which makes them appear as if they were intrinsically full-width (one em)".
+/// A font that reports one em for such a character has put that amount inside the advance already,
+/// so composition subtracts it rather than spending a second one ([ADR 0017](https://github.com/P4suta/jlreq/blob/main/docs/adr/0017-normalized-line-geometry.md)).
+///
+/// The subtraction is never silent, and this is where a caller sees it.
+/// A renderer that wants the cell the *caller* declared — for a selection highlight, an underline, a background fill — adds these amounts back to the glyph cell on the side each one names;
+/// a caller auditing a line's arithmetic reads why a comma stepped half an em.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trim {
+    pub(crate) range: Range<usize>,
+    pub(crate) amount: i32,
+    pub(crate) side: TrimSide,
+    pub(crate) jlreq: &'static str,
+}
+
+impl Trim {
+    /// Original document bytes of the character the amount came off.
+    #[must_use]
+    pub fn range(&self) -> Range<usize> {
+        self.range.clone()
+    }
+
+    /// How much was taken, in signed 26.6 fixed point — the same units every other `_26_6` accessor reports, because it is added back to a cell measured in them.
+    #[must_use]
+    pub const fn amount(&self) -> i32 {
+        self.amount
+    }
+
+    /// The same amount as an `f32`, for arithmetic a renderer does in its own space.
+    #[must_use]
+    pub fn amount_f32(&self) -> f32 {
+        to_f32(self.amount)
+    }
+
+    /// Which side of that character's advance the space stood on.
+    #[must_use]
+    pub const fn side(&self) -> TrimSide {
+        self.side
+    }
+
+    /// The specification address that states the amount — §3.1.2, or the Table 1 cell.
+    #[must_use]
+    pub const fn jlreq(&self) -> &'static str {
+        self.jlreq
+    }
 }
 
 impl TextLine {
@@ -542,22 +682,19 @@ impl TextLine {
 
     /// Ordinal of the source paragraph this line belongs to.
     ///
-    /// Paragraphs are the segments produced by the paragraph separators
-    /// (`\n`, `\r\n`, U+2028, U+2029), counted from zero.
+    /// Paragraphs are the segments produced by the paragraph separators (`\n`, `\r\n`, U+2028, U+2029), counted from zero.
     #[must_use]
     pub const fn paragraph_index(&self) -> usize {
         self.paragraph_index
     }
 
-    /// Whether this is its paragraph's first line — where a first-line
-    /// indent renders and a drop cap would sit.
+    /// Whether this is its paragraph's first line — where a first-line indent renders and a drop cap would sit.
     #[must_use]
     pub const fn is_first_in_paragraph(&self) -> bool {
         self.first_in_paragraph
     }
 
-    /// Whether this is its paragraph's final line — the line the widow
-    /// policy governs.
+    /// Whether this is its paragraph's final line — the line the widow policy governs.
     #[must_use]
     pub const fn is_last_in_paragraph(&self) -> bool {
         self.last_in_paragraph
@@ -571,40 +708,33 @@ impl TextLine {
 
     /// Occupied inline length, excluding hanging punctuation.
     ///
-    /// A line that hangs a full stop or comma past its measure — JLReq's
-    /// `ぶら下げ`, selected by
-    /// [`HangingPunctuation`](jlreq_core::style::HangingPunctuation) — reports
-    /// the length without it, because that is the length the measure was met
-    /// at. The hung glyph is still placed and still has a cell, so
-    /// [`Self::bounds`] covers it and this does not. A renderer painting a line
-    /// background wants the bounds; a caller checking whether the measure was
-    /// met wants this.
+    /// A line that hangs a full stop or comma past its measure — JLReq's `ぶら下げ`, selected by [`HangingPunctuation`](jlreq_core::style::HangingPunctuation) — reports the length without it, because that is the length the measure was met at.
+    /// The hung glyph is still placed and still has a cell, so [`Self::bounds`] covers it and this does not.
+    /// A renderer painting a line background wants the bounds; a caller checking whether the measure was met wants this.
     #[must_use]
     pub fn inline_extent(&self) -> f32 {
-        to_f32(self.inline_extent)
+        to_f32(raw_inline_extent(self.inline_extent))
     }
 
     /// Block-axis demand.
     #[must_use]
     pub fn block_extent(&self) -> f32 {
-        to_f32(self.block_extent)
+        to_f32(raw_block_extent(self.block_extent))
     }
 
     /// Inline-axis demand in signed 26.6 fixed point.
     ///
     /// Everything else that carries geometry offers its exact units —
-    /// [`Point::x_26_6`], [`Rect::as_26_6`], [`GlyphPlacement::font_size_26_6`]
-    /// — because comparing a layout against another layout, or against a cell
-    /// this crate returned, is comparing integers. The `f32` forms are for
-    /// arithmetic a renderer does in its own space.
+    /// [`Point::x_26_6`], [`Rect::as_26_6`], [`GlyphPlacement::font_size_fixed`] — because comparing a layout against another layout, or against a cell this crate returned, is comparing integers.
+    /// The `f32` forms are for arithmetic a renderer does in its own space.
     #[must_use]
-    pub const fn inline_extent_26_6(&self) -> i32 {
+    pub const fn inline_extent_fixed(&self) -> jlreq_core::InlineExtent {
         self.inline_extent
     }
 
     /// Block-axis demand in signed 26.6 fixed point.
     #[must_use]
-    pub const fn block_extent_26_6(&self) -> i32 {
+    pub const fn block_extent_fixed(&self) -> jlreq_core::BlockExtent {
         self.block_extent
     }
 
@@ -612,6 +742,15 @@ impl TextLine {
     #[must_use]
     pub fn glyphs(&self) -> &[GlyphPlacement] {
         &self.glyphs
+    }
+
+    /// Every conditional space this line took out of a caller's own advance, in the order the characters they came off stand on the line.
+    ///
+    /// Empty for a line holding none of §3.1.2's five punctuation classes, and for a line whose caller declared those characters at the width they actually occupy — a declaration and an advance that already agree leave nothing to take.
+    /// See [`Trim`].
+    #[must_use]
+    pub fn trims(&self) -> &[Trim] {
+        &self.trims
     }
 
     /// Writing mode used for physical conversion.
@@ -622,46 +761,39 @@ impl TextLine {
 
     /// Physical layout-cell bounds for the line.
     ///
-    /// These are not ink bounds. They retain whitespace and include the cell
-    /// bounds of ruby and other automatically positioned annotations.
+    /// These are not ink bounds.
+    /// They retain whitespace and include the cell bounds of ruby and other automatically positioned annotations.
     #[must_use]
     pub fn bounds(&self) -> Rect {
         let base = match self.writing_mode {
-            WritingMode::HorizontalTb => Rect::from_fixed(
+            WritingMode::HorizontalTb => Rect::from_components(
                 self.origin.x,
                 self.origin.y,
-                self.inline_extent,
-                self.block_extent,
+                Fixed26_6::from_raw(raw_inline_extent(self.inline_extent)),
+                Fixed26_6::from_raw(raw_block_extent(self.block_extent)),
             ),
-            WritingMode::VerticalRl => Rect::from_fixed(
-                self.origin.x.saturating_sub(self.block_extent),
+            WritingMode::VerticalRl => Rect::from_components(
+                fixed_difference(
+                    self.origin.x,
+                    Fixed26_6::from_raw(raw_block_extent(self.block_extent)),
+                ),
                 self.origin.y,
-                self.block_extent,
-                self.inline_extent,
+                Fixed26_6::from_raw(raw_block_extent(self.block_extent)),
+                Fixed26_6::from_raw(raw_inline_extent(self.inline_extent)),
             ),
         };
+        let base = self
+            .glyphless_cells
+            .iter()
+            .fold(base, |bounds, cell| bounds.union(cell.cell.bounds));
         self.hit_bounds.map_or(base, |bounds| base.union(bounds))
     }
 
     pub(crate) fn hit_bounds_for(glyphs: &[GlyphPlacement]) -> Option<Rect> {
-        let mut bounds = glyphs.iter().map(GlyphPlacement::cell_bounds);
-        let first = bounds.next()?;
-        let mut min_x = first.x;
-        let mut min_y = first.y;
-        let mut max_x = first.x.saturating_add(first.width);
-        let mut max_y = first.y.saturating_add(first.height);
-        for rect in bounds {
-            min_x = min_x.min(rect.x);
-            min_y = min_y.min(rect.y);
-            max_x = max_x.max(rect.x.saturating_add(rect.width));
-            max_y = max_y.max(rect.y.saturating_add(rect.height));
-        }
-        Some(Rect::from_fixed(
-            min_x,
-            min_y,
-            max_x.saturating_sub(min_x),
-            max_y.saturating_sub(min_y),
-        ))
+        glyphs
+            .iter()
+            .map(GlyphPlacement::cell_bounds)
+            .reduce(Rect::union)
     }
 }
 
@@ -675,12 +807,21 @@ pub enum Affinity {
     Downstream,
 }
 
+impl Affinity {
+    const ALL: [Self; 2] = {
+        match Self::Upstream {
+            Self::Upstream | Self::Downstream => {},
+        }
+        [Self::Upstream, Self::Downstream]
+    };
+}
+
 /// Result of mapping a physical point back to source text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct HitTest {
     byte_offset: usize,
     affinity: Affinity,
-    inside: bool,
+    kind: HitKind,
 }
 
 impl HitTest {
@@ -699,14 +840,175 @@ impl HitTest {
     /// Whether the point fell inside a glyph cell rather than merely nearest to it.
     #[must_use]
     pub const fn is_inside(self) -> bool {
-        self.inside
+        matches!(self.kind, HitKind::Inside)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum HitKind {
+    Nearest,
+    Inside,
+}
+
+impl HitKind {
+    fn for_point(point: Point, bounds: Rect) -> Self {
+        if bounds.contains(point) {
+            Self::Inside
+        } else {
+            Self::Nearest
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Previous,
+    Next,
+}
+
+impl Direction {
+    fn accepts(self, candidate: Fixed26_6, current: Fixed26_6) -> bool {
+        match self {
+            Self::Previous => candidate < current,
+            Self::Next => candidate > current,
+        }
+    }
+
+    const fn neighbor(self, index: usize) -> Option<usize> {
+        match self {
+            Self::Previous => index.checked_sub(1_usize),
+            Self::Next => index.checked_add(1_usize),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VisualEdge {
+    Start,
+    End,
+}
+
+const BIDI_LEVEL_PARITY: u8 = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CaretStop {
+    rect: Rect,
+    line_index: usize,
+    byte_offset: usize,
+    affinity: Affinity,
+}
+
+impl CaretStop {
+    const fn hit(self) -> HitTest {
+        HitTest {
+            byte_offset: self.byte_offset,
+            affinity: self.affinity,
+            kind: HitKind::Inside,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GlyphlessCell {
+    pub(crate) before_glyph: usize,
+    pub(crate) cell: EditingCell,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct EditingCell {
+    source_range: Range<usize>,
+    bounds: Rect,
+    bidi_level: u8,
+    writing_mode: WritingMode,
+}
+
+impl EditingCell {
+    pub(crate) const fn new(
+        source_range: Range<usize>,
+        bounds: Rect,
+        bidi_level: u8,
+        writing_mode: WritingMode,
+    ) -> Self {
+        Self {
+            source_range,
+            bounds,
+            bidi_level,
+            writing_mode,
+        }
+    }
+
+    fn grapheme_cells(&self, source: &str) -> Option<Vec<Self>> {
+        const BOUNDARY_PAIR: usize = 2;
+        let text = source.get(self.source_range.clone())?;
+        let mut segments = GraphemeClusterSegmenter::new().segment_str(text);
+        let first = segments.next()?;
+        let second = segments.next()?;
+        let third = segments.next()?;
+        let boundaries = [first, second, third]
+            .into_iter()
+            .chain(segments)
+            .collect::<Vec<_>>();
+        let mut ranges = boundaries
+            .windows(BOUNDARY_PAIR)
+            .filter_map(|pair| match pair {
+                [start, end] => Some((start, end)),
+                _ => None,
+            })
+            .map(|(start, end)| {
+                Some(
+                    self.source_range.start.checked_add(*start)?
+                        ..self.source_range.start.checked_add(*end)?,
+                )
+            })
+            .collect::<Option<Vec<_>>>()?;
+        if self.bidi_level % BIDI_LEVEL_PARITY == 1_u8 {
+            ranges.reverse();
+        }
+        let count = ranges.len();
+        ranges
+            .into_iter()
+            .enumerate()
+            .map(|(ordinal, source_range)| {
+                Some(Self {
+                    source_range,
+                    bounds: self.partition_bounds(ordinal, count)?,
+                    bidi_level: self.bidi_level,
+                    writing_mode: self.writing_mode,
+                })
+            })
+            .collect()
+    }
+
+    fn partition_bounds(&self, ordinal: usize, count: usize) -> Option<Rect> {
+        let flow = FlowRect::from_physical(self.bounds, self.writing_mode);
+        let (inline_start, inline_extent) =
+            partition_fixed_interval(flow.inline_start, flow.inline_extent, ordinal, count)?;
+        Some(
+            FlowRect {
+                inline_start,
+                inline_extent,
+                ..flow
+            }
+            .physical(self.writing_mode),
+        )
     }
 }
 
 /// Complete renderer-independent layout that owns every font resource it references.
+///
+/// Editing geometry divides multi-grapheme shaping clusters into equal inline cells.
+/// Carets, hit testing, and selections therefore retain the positions inside a ligature.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct TextLayout {
+    pub(crate) tables: Vec<crate::TableFragment>,
+    pub(crate) footnotes: Vec<crate::FootnoteFragment>,
+    pub(crate) sidenotes: Vec<crate::NoteFragment>,
+    pub(crate) parallel_notes: Vec<crate::NoteFragment>,
+    pub(crate) endnotes: Vec<crate::NoteFragment>,
+    pub(crate) source_order: Vec<usize>,
+    pub(crate) illustrations: Vec<crate::PlacedIllustration>,
+    pub(crate) blocks: Vec<crate::DocumentBlock>,
+    pub(crate) pages: Vec<crate::Page>,
     pub(crate) source: String,
     pub(crate) lines: Vec<TextLine>,
     pub(crate) fonts: Vec<FontResource>,
@@ -715,7 +1017,78 @@ pub struct TextLayout {
     pub(crate) options: LayoutOptions,
 }
 
+mod page_geometry;
+
 impl TextLayout {
+    /// Table fragments in page and column order.
+    #[must_use]
+    pub fn tables(&self) -> &[crate::TableFragment] {
+        &self.tables
+    }
+
+    /// Parallel note fragments in page and reference order.
+    #[must_use]
+    pub fn parallel_notes(&self) -> &[crate::NoteFragment] {
+        &self.parallel_notes
+    }
+
+    /// Endnote fragments in page and column order.
+    #[must_use]
+    pub fn endnotes(&self) -> &[crate::NoteFragment] {
+        &self.endnotes
+    }
+
+    /// Vertical sidenotes in page and column order.
+    #[must_use]
+    pub fn sidenotes(&self) -> &[crate::NoteFragment] {
+        &self.sidenotes
+    }
+
+    /// Footnote fragments in page and column order.
+    #[must_use]
+    pub fn footnotes(&self) -> &[crate::FootnoteFragment] {
+        &self.footnotes
+    }
+
+    /// Visit each placed line in the order of its bytes in the original document.
+    /// The line index still refers to [`Self::lines`].
+    pub fn lines_in_source_order(&self) -> impl Iterator<Item = &TextLine> {
+        (0..self.lines.len()).filter_map(|i| {
+            let index = self.source_order.get(i).copied().unwrap_or(i);
+            self.lines.get(index)
+        })
+    }
+
+    /// Physical illustration rectangles in order of reference.
+    #[must_use]
+    pub fn illustrations(&self) -> &[crate::PlacedIllustration] {
+        &self.illustrations
+    }
+
+    /// Named paragraphs in source order.
+    #[must_use]
+    pub fn blocks(&self) -> &[crate::DocumentBlock] {
+        &self.blocks
+    }
+
+    /// The named paragraph containing the line at the given logical index.
+    #[must_use]
+    pub fn block_for_line(&self, index: usize) -> Option<&crate::DocumentBlock> {
+        let line = self.lines.get(index)?;
+        let at = self
+            .blocks
+            .partition_point(|block| block.range.end <= line.range.start);
+        self.blocks.get(at).filter(|block| {
+            block.range.start <= line.range.start && line.range.end <= block.range.end
+        })
+    }
+
+    /// Pages in reading order, or an empty slice for continuous text.
+    #[must_use]
+    pub fn pages(&self) -> &[crate::Page] {
+        &self.pages
+    }
+
     /// Original unnormalized UTF-8 text.
     #[must_use]
     pub fn source(&self) -> &str {
@@ -732,8 +1105,7 @@ impl TextLayout {
 
     /// The exact options the layout was produced with.
     ///
-    /// Editors can clone this value to lay the same content out again after
-    /// an edit without retaining their own copy.
+    /// Editors can clone this value to lay the same content out again after an edit without retaining their own copy.
     #[must_use]
     pub const fn options(&self) -> &LayoutOptions {
         &self.options
@@ -751,30 +1123,24 @@ impl TextLayout {
         &self.fonts
     }
 
-    /// Look up a retained font by its library identifier.
-    ///
-    /// Retained resources can have non-contiguous identifiers because a
-    /// layout owns only the faces used by its glyphs. An identifier minted by
-    /// a different [`crate::FontLibrary`] returns `None` instead of the wrong
-    /// font, even when its slot index is in range.
+    /// Look up the exact retained font registration.
     #[must_use]
-    pub fn font(&self, id: FontId) -> Option<&FontResource> {
-        self.fonts
-            .binary_search_by_key(&id, FontResource::id)
-            .ok()
-            .and_then(|index| self.fonts.get(index))
-            .filter(|font| font.id.same_provenance(id))
+    pub fn font(&self, id: &FontId) -> Option<&FontResource> {
+        match self
+            .fonts
+            .binary_search_by_key(&id.get(), |font| font.id.get())
+        {
+            Ok(index) => self.fonts.get(index).filter(|font| font.id == *id),
+            Err(_) => None,
+        }
     }
 
     /// Union of all physical line-cell bounds, or `None` for an empty layout.
     ///
-    /// This is a layout-cell boundary rather than an ink boundary: whitespace
-    /// and annotation cells are included.
+    /// This is a layout-cell boundary rather than an ink boundary: whitespace and annotation cells are included.
     #[must_use]
     pub fn bounds(&self) -> Option<Rect> {
-        let mut lines = self.lines.iter().map(TextLine::bounds);
-        let first = lines.next()?;
-        Some(lines.fold(first, Rect::union))
+        self.lines.iter().map(TextLine::bounds).reduce(Rect::union)
     }
 
     /// Recoverable issues in source order.
@@ -790,43 +1156,33 @@ impl TextLayout {
 
     /// Index of the line holding the caret position `offset`, when one holds it.
     ///
-    /// Every offset a caret can occupy is addressable: an offset inside a
-    /// line belongs to it, an offset ending a line belongs to that line
-    /// unless the next line starts there (a wrap, where the following line
-    /// owns the position), and an empty line — a blank paragraph — holds its
-    /// own start. Only an offset past the end of the text returns `None`.
+    /// Every offset a caret can occupy is addressable: an offset inside a line belongs to it, an offset ending a line belongs to that line unless the next line starts there (a wrap, where the following line owns the position), and an empty line — a blank paragraph — holds its own start.
+    /// A layout without lines or an offset past the end of the text returns `None`.
     #[must_use]
     pub fn line_index_at(&self, offset: usize) -> Option<usize> {
-        let index = self.lines.partition_point(|line| {
-            let held_end = line.range.end.max(line.range.start.saturating_add(1));
-            held_end <= offset
-        });
-        if self
-            .lines
-            .get(index)
-            .is_some_and(|line| line.range.start <= offset)
-        {
-            return Some(index);
+        if offset > self.source.len() {
+            return None;
         }
-        // The offset ends the preceding line: a paragraph separator follows,
-        // or the text does.
-        let previous = index.checked_sub(1)?;
+        if !self.source_order.is_empty() {
+            let at = self.source_order.partition_point(|&i| {
+                self.lines
+                    .get(i)
+                    .is_some_and(|line| line.range.start <= offset)
+            });
+            return self.source_order.get(at.checked_sub(1)?).copied();
+        }
         self.lines
-            .get(previous)
-            .filter(|line| line.range.end == offset)
-            .map(|_| previous)
+            .partition_point(|line| line.range.start <= offset)
+            .checked_sub(1)
     }
 
     /// The grapheme-cluster boundary strictly after `offset`, when one exists.
     ///
     /// This is the position an editor's forward arrow or delete works on;
-    /// stepping bytes or chars instead can land inside a combining sequence
-    /// or emoji. Mid-cluster offsets snap forward to the cluster's end.
+    /// stepping bytes or chars instead can land inside a combining sequence or emoji.
+    /// Mid-cluster offsets snap forward to the cluster's end.
     #[must_use]
     pub fn next_grapheme_boundary(&self, offset: usize) -> Option<usize> {
-        if offset >= self.source.len() {
-            return None;
-        }
         GraphemeClusterSegmenter::new()
             .segment_str(&self.source)
             .find(|boundary| *boundary > offset)
@@ -835,32 +1191,21 @@ impl TextLayout {
     /// The grapheme-cluster boundary strictly before `offset`, when one exists.
     #[must_use]
     pub fn prev_grapheme_boundary(&self, offset: usize) -> Option<usize> {
-        if offset == 0 {
-            return None;
-        }
-        let mut previous = None;
-        for boundary in GraphemeClusterSegmenter::new().segment_str(&self.source) {
-            if boundary >= offset.min(self.source.len()) {
-                break;
-            }
-            previous = Some(boundary);
-        }
-        if offset > self.source.len() {
-            return Some(self.source.len());
-        }
-        previous
+        GraphemeClusterSegmenter::new()
+            .segment_str(&self.source)
+            .take_while(|boundary| *boundary < offset)
+            .last()
     }
 
     /// The UAX #29 word segment containing `offset`, when one exists.
     ///
-    /// Segmentation uses the dictionary-backed automatic segmenter, so
-    /// double-click selection works for Japanese text without spaces. The
-    /// enclosing segment is returned even over whitespace or punctuation;
-    /// inspect the source slice to distinguish. `offset` past the end
-    /// returns `None`.
+    /// Segmentation uses the dictionary-backed automatic segmenter, so double-click selection works for Japanese text without spaces.
+    /// The enclosing segment is returned even over whitespace or punctuation;
+    /// inspect the source slice to distinguish.
+    /// `offset` past the end returns `None`.
     #[must_use]
     pub fn word_range_at(&self, offset: usize) -> Option<Range<usize>> {
-        self.segment_range_at(
+        Self::segment_range_at(
             offset,
             WordSegmenter::new_auto(WordBreakInvariantOptions::default()).segment_str(&self.source),
         )
@@ -869,7 +1214,7 @@ impl TextLayout {
     /// The UAX #29 sentence segment containing `offset`, when one exists.
     #[must_use]
     pub fn sentence_range_at(&self, offset: usize) -> Option<Range<usize>> {
-        self.segment_range_at(
+        Self::segment_range_at(
             offset,
             SentenceSegmenter::new(SentenceBreakInvariantOptions::default())
                 .segment_str(&self.source),
@@ -877,13 +1222,9 @@ impl TextLayout {
     }
 
     fn segment_range_at(
-        &self,
         offset: usize,
         boundaries: impl Iterator<Item = usize>,
     ) -> Option<Range<usize>> {
-        if offset >= self.source.len() {
-            return None;
-        }
         let mut start = 0;
         for boundary in boundaries {
             if boundary > offset {
@@ -896,233 +1237,292 @@ impl TextLayout {
 
     /// The caret one visual position toward the line's inline end.
     ///
-    /// "Visual" means the reading surface: in bidi text this can jump
-    /// logically, and at a line's end it continues onto the following line.
+    /// "Visual" means the reading surface: in bidi text this can jump logically, and at a line's end it continues onto the following line.
     /// The starting position must be a valid caret on this layout.
     #[must_use]
     pub fn next_visual_caret(&self, offset: usize, affinity: Affinity) -> Option<HitTest> {
-        self.step_visual_caret(offset, affinity, true)
+        self.step_visual_caret(offset, affinity, Direction::Next)
     }
 
     /// The caret one visual position toward the line's inline start.
     #[must_use]
     pub fn prev_visual_caret(&self, offset: usize, affinity: Affinity) -> Option<HitTest> {
-        self.step_visual_caret(offset, affinity, false)
+        self.step_visual_caret(offset, affinity, Direction::Previous)
     }
 
     fn step_visual_caret(
         &self,
         offset: usize,
         affinity: Affinity,
-        forward: bool,
+        direction: Direction,
     ) -> Option<HitTest> {
-        let current = self.caret_rect(offset, affinity)?;
-        let line_index = self.line_index_for_rect(current)?;
-        let current_inline = self.rect_inline_start(current);
+        let current = self.caret_stop(offset, affinity)?;
+        let current_inline = self.rect_inline_start(current.rect);
         let same_line = self
-            .caret_candidates(line_index)
+            .caret_candidates(current.line_index)
             .into_iter()
-            .filter(|(rect, _, _)| {
-                if self.line_index_for_rect(*rect) != Some(line_index) {
-                    return false;
-                }
-                let inline = self.rect_inline_start(*rect);
-                if forward {
-                    inline > current_inline
-                } else {
-                    inline < current_inline
-                }
+            .filter(|candidate| {
+                direction.accepts(self.rect_inline_start(candidate.rect), current_inline)
             })
-            .min_by_key(|(rect, candidate_offset, candidate_affinity)| {
-                let inline = self.rect_inline_start(*rect);
+            .min_by_key(|candidate| {
+                let inline = self.rect_inline_start(candidate.rect);
                 let distance = inline.abs_diff(current_inline);
                 (
                     distance,
-                    *candidate_offset,
-                    matches!(candidate_affinity, Affinity::Downstream),
+                    candidate.byte_offset,
+                    matches!(candidate.affinity, Affinity::Downstream),
                 )
             });
-        if let Some((_, next_offset, next_affinity)) = same_line {
-            return Some(HitTest {
-                byte_offset: next_offset,
-                affinity: next_affinity,
-                inside: true,
-            });
+        if let Some(next) = same_line {
+            return Some(next.hit());
         }
-        let neighbor = if forward {
-            line_index.saturating_add(1)
-        } else {
-            line_index.checked_sub(1)?
+        let neighbor = direction.neighbor(current.line_index)?;
+        let candidates = self.caret_candidates(neighbor).into_iter();
+        let extreme = match direction {
+            Direction::Next => candidates.min_by_key(|candidate| {
+                (
+                    self.rect_inline_start(candidate.rect),
+                    candidate.byte_offset,
+                )
+            }),
+            Direction::Previous => candidates.max_by_key(|candidate| {
+                (
+                    self.rect_inline_start(candidate.rect),
+                    std::cmp::Reverse(candidate.byte_offset),
+                )
+            }),
         };
-        let mut candidates = self.caret_candidates(neighbor);
-        candidates.retain(|(rect, _, _)| self.line_index_for_rect(*rect) == Some(neighbor));
-        let extreme = if forward {
-            candidates
-                .into_iter()
-                .min_by_key(|(rect, candidate_offset, _)| {
-                    (self.rect_inline_start(*rect), *candidate_offset)
-                })
-        } else {
-            candidates
-                .into_iter()
-                .max_by_key(|(rect, candidate_offset, _)| {
-                    (
-                        self.rect_inline_start(*rect),
-                        usize::MAX.saturating_sub(*candidate_offset),
-                    )
-                })
-        };
-        extreme.map(|(_, next_offset, next_affinity)| HitTest {
-            byte_offset: next_offset,
-            affinity: next_affinity,
-            inside: true,
-        })
+        extreme.map(CaretStop::hit)
     }
 
     /// The caret at the same inline position on the previous line.
     ///
-    /// Lines are in reading order, so in horizontal writing this is the line
-    /// above and in vertical writing the column to the right. The first line
-    /// returns `None`.
+    /// Lines are in reading order, so in horizontal writing this is the line above and in vertical writing the column to the right.
+    /// The first line returns `None`.
     #[must_use]
     pub fn caret_previous_line(&self, offset: usize, affinity: Affinity) -> Option<HitTest> {
-        self.caret_on_neighbor_line(offset, affinity, false)
+        self.caret_on_neighbor_line(offset, affinity, Direction::Previous)
     }
 
     /// The caret at the same inline position on the following line.
     #[must_use]
     pub fn caret_next_line(&self, offset: usize, affinity: Affinity) -> Option<HitTest> {
-        self.caret_on_neighbor_line(offset, affinity, true)
+        self.caret_on_neighbor_line(offset, affinity, Direction::Next)
+    }
+
+    /// Opening page and subsequent pairs in reading order.
+    pub fn spreads(&self) -> impl Iterator<Item = crate::Spread<'_>> {
+        self.pages
+            .chunk_by(|a, b| a.spread_index() == b.spread_index())
+            .enumerate()
+            .map(|(index, pages)| crate::Spread { index, pages })
+    }
+
+    /// The page on which the requested side of the caret appears.
+    #[must_use]
+    pub fn caret_page(&self, byte_offset: usize, affinity: Affinity) -> Option<usize> {
+        let stop = self.caret_stop(byte_offset, affinity)?;
+        self.page_for_line(stop.line_index).map(crate::Page::number)
+    }
+
+    fn page_lines(&self, number: usize) -> Option<&[TextLine]> {
+        let page = self.pages.get(number.checked_sub(1)?)?;
+        self.lines.get(page.lines())
+    }
+
+    /// Exact selected runs on one page, in physical coordinates.
+    #[must_use]
+    pub fn selection_rects_on_page(&self, number: usize, range: Range<usize>) -> Vec<Rect> {
+        self.selected_runs(range, self.page_lines(number).unwrap_or_default())
+    }
+
+    /// One filled rectangle per selected line on one page.
+    #[must_use]
+    pub fn selection_rects_filled_on_page(&self, number: usize, range: Range<usize>) -> Vec<Rect> {
+        self.filled_runs(range, self.page_lines(number).unwrap_or_default())
+    }
+
+    /// Find a page by the zero-based index of a document line.
+    /// Continuous text has no page number.
+    #[must_use]
+    pub fn page_for_line(&self, index: usize) -> Option<&crate::Page> {
+        let at = self.pages.partition_point(|page| page.lines().end <= index);
+        self.pages.get(at).filter(|p| p.lines().contains(&index))
+    }
+
+    pub(crate) fn column_for_line(&self, index: usize) -> Option<&crate::PageColumn> {
+        let columns = self.page_for_line(index)?.columns();
+        let at = columns.partition_point(|column| column.lines().end <= index);
+        columns.get(at).filter(|c| c.lines().contains(&index))
+    }
+
+    fn column_start(&self, index: usize) -> Option<i32> {
+        let col = self.column_for_line(index)?.index();
+        let (x, y) = self
+            .options
+            .page_format?
+            .grid
+            .line_origin(self.writing_mode.core(), col, 0)?
+            .coordinates();
+        Some(match self.writing_mode {
+            WritingMode::HorizontalTb => x,
+            WritingMode::VerticalRl => y,
+        })
+    }
+
+    fn neighbor_inline(&self, from: CaretStop, to: usize) -> Option<Fixed26_6> {
+        let inline = self.rect_inline_start(from.rect);
+        if self.pages.is_empty() {
+            return Some(inline);
+        }
+        let start = self.column_start(from.line_index)?;
+        let end = self.column_start(to)?;
+        let shift = i64::from(end).checked_sub(i64::from(start))?;
+        let value = i64::from(inline.raw()).checked_add(shift)?;
+        let Ok(shifted) = i32::try_from(value) else {
+            return None;
+        };
+        Some(Fixed26_6::from_raw(shifted))
     }
 
     fn caret_on_neighbor_line(
         &self,
         offset: usize,
         affinity: Affinity,
-        forward: bool,
+        direction: Direction,
     ) -> Option<HitTest> {
-        let current = self.caret_rect(offset, affinity)?;
-        let line_index = self.line_index_for_rect(current)?;
-        let target = if forward {
-            line_index.saturating_add(1)
-        } else {
-            line_index.checked_sub(1)?
-        };
-        let bounds = self.lines.get(target)?.bounds();
+        let current = self.caret_stop(offset, affinity)?;
+        let target = direction.neighbor(current.line_index)?;
+        let line = self.lines.get(target)?;
+        let bounds = line.bounds();
+        let inline = self.neighbor_inline(current, target)?;
         let point = match self.writing_mode {
-            WritingMode::HorizontalTb => Point::from_fixed(
-                self.rect_inline_start(current),
-                bounds.y.saturating_add(bounds.height / 2),
-            ),
-            WritingMode::VerticalRl => Point::from_fixed(
-                bounds.x.saturating_add(bounds.width / 2),
-                self.rect_inline_start(current),
-            ),
-        };
-        Some(self.hit_test(point))
-    }
-
-    fn rect_inline_start(&self, rect: Rect) -> i32 {
-        match self.writing_mode {
-            WritingMode::HorizontalTb => rect.x,
-            WritingMode::VerticalRl => rect.y,
-        }
-    }
-
-    fn line_index_for_rect(&self, rect: Rect) -> Option<usize> {
-        let center = match self.writing_mode {
             WritingMode::HorizontalTb => {
-                Point::from_fixed(rect.x, rect.y.saturating_add(rect.height / 2))
+                Point::from_components(inline, fixed_sum(bounds.y, bounds.height.half()))
             },
             WritingMode::VerticalRl => {
-                Point::from_fixed(rect.x.saturating_add(rect.width / 2), rect.y)
+                Point::from_components(fixed_sum(bounds.x, bounds.width.half()), inline)
             },
         };
-        let mut nearest: Option<(usize, i64)> = None;
-        for (index, line) in self.lines.iter().enumerate() {
-            let distance = rect_distance(center, line.bounds());
-            if nearest.is_none_or(|(_, kept)| distance < kept) {
-                nearest = Some((index, distance));
-            }
-        }
-        nearest.map(|(index, _)| index)
+        Some(if self.pages.is_empty() {
+            self.hit_test(point)
+        } else {
+            self.hit_in(point, std::slice::from_ref(line))
+        })
     }
 
-    fn caret_candidates(&self, line_index: usize) -> Vec<(Rect, usize, Affinity)> {
+    const fn rect_inline_start(&self, rect: Rect) -> Fixed26_6 {
+        FlowRect::from_physical(rect, self.writing_mode).inline_start
+    }
+
+    fn caret_candidates(&self, line_index: usize) -> Vec<CaretStop> {
         let Some(line) = self.lines.get(line_index) else {
             return Vec::new();
         };
-        let mut offsets = vec![line.range.start, line.range.end];
-        for glyph in &line.glyphs {
+        let mut offsets = self
+            .editing_cells(line)
+            .into_iter()
+            .flat_map(|glyph| [glyph.source_range.start, glyph.source_range.end])
+            .chain([line.range.start, line.range.end])
+            .collect::<Vec<_>>();
+        offsets.sort_unstable();
+        offsets.dedup();
+        offsets
+            .into_iter()
+            .flat_map(|candidate_offset| {
+                Affinity::ALL
+                    .into_iter()
+                    .filter_map(move |candidate_affinity| {
+                        self.caret_stop(candidate_offset, candidate_affinity)
+                    })
+            })
+            .filter(|candidate| candidate.line_index == line_index)
+            .collect()
+    }
+
+    fn editing_cells(&self, line: &TextLine) -> Vec<EditingCell> {
+        let mut clusters: Vec<EditingCell> = Vec::new();
+        let mut glyphless = line.glyphless_cells.iter().peekable();
+        for (ordinal, glyph) in line.glyphs.iter().enumerate() {
+            while let Some(cell) = glyphless.next_if(|cell| cell.before_glyph <= ordinal) {
+                clusters.push(cell.cell.clone());
+            }
             if glyph.annotation.is_some() {
                 continue;
             }
-            offsets.push(glyph.source_range.start);
-            offsets.push(glyph.source_range.end);
-        }
-        offsets.sort_unstable();
-        offsets.dedup();
-        let mut result = Vec::new();
-        for candidate_offset in offsets {
-            for candidate_affinity in [Affinity::Upstream, Affinity::Downstream] {
-                if let Some(rect) = self.caret_rect(candidate_offset, candidate_affinity) {
-                    result.push((rect, candidate_offset, candidate_affinity));
-                }
+            if let Some(previous) = clusters.last_mut().filter(|previous| {
+                previous.source_range == glyph.source_range
+                    && previous.bidi_level == glyph.bidi_level
+                    && previous.writing_mode == glyph.writing_mode
+            }) {
+                previous.bounds = previous.bounds.union(glyph.cell_bounds());
+            } else {
+                clusters.push(EditingCell {
+                    source_range: glyph.source_range.clone(),
+                    bounds: glyph.cell_bounds(),
+                    bidi_level: glyph.bidi_level,
+                    writing_mode: glyph.writing_mode,
+                });
             }
         }
-        result
+        clusters.extend(glyphless.map(|cell| cell.cell.clone()));
+        let mut cells = Vec::with_capacity(clusters.len());
+        for cluster in clusters {
+            if let Some(parts) = cluster.grapheme_cells(&self.source) {
+                cells.extend(parts);
+            } else {
+                cells.push(cluster);
+            }
+        }
+        cells
     }
 
     /// Selection rectangles with each line filled to its layout edge.
     ///
-    /// [`selection_rects`](Self::selection_rects) returns exact glyph-cell
-    /// unions; this variant returns what editors usually paint instead — one
-    /// rectangle per touched line, extended to the line's trailing layout
-    /// edge whenever the selection continues past that line, and to its
-    /// leading edge whenever the selection began earlier. A bidi selection
-    /// yields each line's bounding box rather than split runs. The same
-    /// validity rules apply: an empty or misaligned range yields no
-    /// rectangles.
+    /// [`selection_rects`](Self::selection_rects) returns exact glyph-cell unions; this variant returns what editors usually paint instead — one rectangle per touched line, extended to the line's trailing layout edge whenever the selection continues past that line, and to its leading edge whenever the selection began earlier.
+    /// A bidi selection yields each line's bounding box rather than split runs.
+    /// A selected empty paragraph contributes a zero-inline-extent rectangle at its caret origin.
+    /// The document-end caret is excluded by the selection's half-open range.
+    /// The same validity rules apply: an empty or misaligned range yields no rectangles.
     #[must_use]
     pub fn selection_rects_filled(&self, range: Range<usize>) -> Vec<Rect> {
+        self.filled_runs(range, &self.lines)
+    }
+
+    fn filled_runs(&self, range: Range<usize>, lines: &[TextLine]) -> Vec<Rect> {
         if !is_valid_selection_range(&self.source, &range) {
             return Vec::new();
         }
         let mut result = Vec::new();
-        for line in &self.lines {
-            if line.range.start >= range.end || line.range.end <= range.start {
-                continue;
-            }
+        for line in lines {
             let clamped = range.start.max(line.range.start)..range.end.min(line.range.end);
-            let pieces = self.selection_rects(clamped.clone());
+            let pieces = self.selection_rects(clamped);
             let mut piece_iter = pieces.iter().copied();
-            let Some(first) = piece_iter.next() else {
+            let first = piece_iter.next().or_else(|| {
+                (line.range.is_empty() && range.contains(&line.range.start)).then(|| line.bounds())
+            });
+            let Some(first) = first else {
                 continue;
             };
-            let merged = piece_iter.fold(first, Rect::union);
-            let bounds = line.bounds();
-            let (mut lead, mut trail) = match self.writing_mode {
-                WritingMode::HorizontalTb => (merged.x, merged.x.saturating_add(merged.width)),
-                WritingMode::VerticalRl => (merged.y, merged.y.saturating_add(merged.height)),
-            };
-            let (line_lead, line_trail) = match self.writing_mode {
-                WritingMode::HorizontalTb => (bounds.x, bounds.x.saturating_add(bounds.width)),
-                WritingMode::VerticalRl => (bounds.y, bounds.y.saturating_add(bounds.height)),
-            };
+            let merged =
+                FlowRect::from_physical(piece_iter.fold(first, Rect::union), self.writing_mode);
+            let bounds = FlowRect::from_physical(line.bounds(), self.writing_mode);
+            let mut lead = merged.inline_start;
+            let mut trail = merged.inline_end();
             if range.start < line.range.start {
-                lead = lead.min(line_lead);
+                lead = lead.min(bounds.inline_start);
             }
             if range.end > line.range.end {
-                trail = trail.max(line_trail);
+                trail = trail.max(bounds.inline_end());
             }
-            result.push(match self.writing_mode {
-                WritingMode::HorizontalTb => {
-                    Rect::from_fixed(lead, merged.y, trail.saturating_sub(lead), merged.height)
-                },
-                WritingMode::VerticalRl => {
-                    Rect::from_fixed(merged.x, lead, merged.width, trail.saturating_sub(lead))
-                },
-            });
+            result.push(
+                FlowRect {
+                    inline_start: lead,
+                    inline_extent: fixed_difference(trail, lead),
+                    ..merged
+                }
+                .physical(self.writing_mode),
+            );
         }
         result
     }
@@ -1130,44 +1530,48 @@ impl TextLayout {
     /// Map a physical point to the nearest logical UTF-8 boundary.
     #[must_use]
     pub fn hit_test(&self, point: Point) -> HitTest {
-        let mut nearest_line: Option<(&TextLine, i64)> = None;
-        for line in &self.lines {
-            let bounds = line.bounds();
-            let distance = rect_distance(point, bounds);
-            if nearest_line.is_none_or(|(_, old)| distance < old) {
-                nearest_line = Some((line, distance));
-            }
-        }
-        let Some((line, _)) = nearest_line else {
+        self.hit_in(point, &self.lines)
+    }
+
+    /// Find the nearest character on one page using page coordinates.
+    /// The first page has number one.
+    /// An absent page or a page with no text has no hit.
+    #[must_use]
+    pub fn hit_test_on_page(&self, number: usize, point: Point) -> Option<HitTest> {
+        let lines = self.page_lines(number)?;
+        (!lines.is_empty()).then(|| self.hit_in(point, lines))
+    }
+
+    fn hit_in(&self, point: Point, lines: &[TextLine]) -> HitTest {
+        let line = nearest_rect_index(point, lines.iter().map(TextLine::bounds))
+            .and_then(|index| lines.get(index));
+        let Some(line) = line else {
             return HitTest {
                 byte_offset: 0,
                 affinity: Affinity::Downstream,
-                inside: false,
+                kind: HitKind::Nearest,
             };
         };
 
-        let mut best: Option<(&GlyphPlacement, i64, bool)> = None;
-        for glyph in line
-            .glyphs
-            .iter()
-            .filter(|glyph| glyph.annotation.is_none())
-        {
-            let bounds = glyph.cell_bounds();
-            let inside = bounds.contains(point);
+        let mut best: Option<(EditingCell, i64, HitKind)> = None;
+        for glyph in self.editing_cells(line) {
+            let bounds = glyph.bounds;
+            let kind = HitKind::for_point(point, bounds);
             let distance = rect_distance(point, bounds);
-            if best.is_none_or(|(_, old, old_inside)| better_hit(inside, distance, old_inside, old))
-            {
-                best = Some((glyph, distance, inside));
+            if best.as_ref().is_none_or(|(_, old_distance, old_kind)| {
+                better_hit(kind, distance, *old_kind, *old_distance)
+            }) {
+                best = Some((glyph, distance, kind));
             }
         }
-        let Some((glyph, _, inside)) = best else {
+        let Some((glyph, _, kind)) = best else {
             return HitTest {
                 byte_offset: line.range.start,
                 affinity: Affinity::Downstream,
-                inside: line.bounds().contains(point),
+                kind: HitKind::for_point(point, line.bounds()),
             };
         };
-        let bounds = glyph.cell_bounds();
+        let bounds = glyph.bounds;
         let after_visual_midpoint = is_after_visual_midpoint(point, bounds, glyph.writing_mode);
         let logical_after = is_logically_after(after_visual_midpoint, glyph.bidi_level);
         HitTest {
@@ -1181,71 +1585,59 @@ impl TextLayout {
             } else {
                 Affinity::Upstream
             },
-            inside,
+            kind,
         }
     }
 
     /// Convenience wrapper around [`Self::hit_test`].
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when `x` or `y` is not a finite 26.6 fixed-point value.
     pub fn hit_test_xy(&self, x: f32, y: f32) -> Result<HitTest, LayoutError> {
         Ok(self.hit_test(Point::try_new(x, y)?))
     }
 
     /// Return a one-subpixel caret for one logical side of a UTF-8 boundary.
     ///
-    /// Affinity disambiguates wrapping, paragraph breaks, and bidirectional
-    /// boundaries. Passing back both fields of [`HitTest`] reproduces the same
-    /// visual edge.
+    /// Affinity disambiguates wrapping, paragraph breaks, and bidirectional boundaries.
+    /// Passing back both fields of [`HitTest`] reproduces the same visual edge.
     #[must_use]
     pub fn caret_rect(&self, byte_offset: usize, affinity: Affinity) -> Option<Rect> {
+        self.caret_stop(byte_offset, affinity).map(|stop| stop.rect)
+    }
+
+    fn caret_stop(&self, byte_offset: usize, affinity: Affinity) -> Option<CaretStop> {
         if !is_valid_caret_offset(&self.source, byte_offset) {
             return None;
         }
-        for line in &self.lines {
-            let mut candidates = line
-                .glyphs
-                .iter()
-                .filter(|glyph| glyph.annotation.is_none())
-                .filter(|glyph| match affinity {
-                    Affinity::Upstream => glyph.source_range.start == byte_offset,
-                    Affinity::Downstream => glyph.source_range.end == byte_offset,
-                });
+        for (line_index, line) in self.lines.iter().enumerate() {
+            let mut candidates =
+                self.editing_cells(line)
+                    .into_iter()
+                    .filter(|glyph| match affinity {
+                        Affinity::Upstream => glyph.source_range.start == byte_offset,
+                        Affinity::Downstream => glyph.source_range.end == byte_offset,
+                    });
             if let Some(first) = candidates.next() {
-                let bounds = candidates.fold(first.cell_bounds(), |bounds, glyph| {
-                    bounds.union(glyph.cell_bounds())
+                let bounds =
+                    candidates.fold(first.bounds, |bounds, glyph| bounds.union(glyph.bounds));
+                return Some(CaretStop {
+                    rect: caret_for_bounds(
+                        bounds,
+                        visual_edge(affinity, first.bidi_level),
+                        first.writing_mode,
+                    ),
+                    line_index,
+                    byte_offset,
+                    affinity,
                 });
-                let visual_end = is_visual_end(affinity == Affinity::Upstream, first.bidi_level);
-                return Some(caret_for_bounds(bounds, visual_end, first.writing_mode));
-            }
-            let has_main_glyph = line.glyphs.iter().any(|glyph| glyph.annotation.is_none());
-            if line.range.start == byte_offset && !has_main_glyph {
-                return Some(empty_line_caret(line));
             }
         }
-        self.caret_at_an_offset_no_glyph_names(byte_offset)
+        self.unnamed_caret_stop(byte_offset, affinity)
     }
 
-    /// A caret for an offset that no glyph begins or ends at, under **either**
-    /// affinity.
-    ///
-    /// Both answers being `None` is the one thing that cannot be right: an
-    /// editor has to be able to put the cursor at every offset the layout
-    /// covers. A tab is the case that reaches here — the composer spends its
-    /// advance without the shaper producing a glyph for it — and the fuzz
-    /// target found it, at offset zero, where an editor opens.
-    ///
-    /// Deliberately not reached when the *other* affinity has an answer:
-    /// nothing ends at the start of the source and nothing starts at its end,
-    /// and those two `None`s are the affinity distinction doing its job.
-    ///
-    /// **The position is the preceding glyph's edge, not the far side of the
-    /// advance that was spent.** For `"A\t"` the caret at offset 2 sits where
-    /// the tab began rather than where it ended, and both affinities return it.
-    /// Placing it correctly needs the composer to keep a caret stop for an
-    /// advance no glyph carries, which is a change in lowering rather than
-    /// here. An editor that can put the cursor at every offset is what this
-    /// method is for, and it does that; an editor that wants the tab's far edge
-    /// has to measure the line.
-    fn caret_at_an_offset_no_glyph_names(&self, byte_offset: usize) -> Option<Rect> {
+    fn unnamed_caret_stop(&self, byte_offset: usize, affinity: Affinity) -> Option<CaretStop> {
         let named = self
             .lines
             .iter()
@@ -1257,50 +1649,83 @@ impl TextLayout {
         if named {
             return None;
         }
-        let line = self
-            .lines
+        let line_index = self.line_index_at(byte_offset)?;
+        let line = self.lines.get(line_index)?;
+        if let Some(cell) = line
+            .glyphless_cells
             .iter()
-            .find(|line| line.range.start <= byte_offset && byte_offset <= line.range.end)?;
+            .map(|held| &held.cell)
+            .find(|cell| {
+                cell.source_range.start == byte_offset || cell.source_range.end == byte_offset
+            })
+        {
+            let edge = if cell.source_range.start == byte_offset {
+                Affinity::Upstream
+            } else {
+                Affinity::Downstream
+            };
+            return Some(CaretStop {
+                rect: caret_for_bounds(
+                    cell.bounds,
+                    visual_edge(edge, cell.bidi_level),
+                    cell.writing_mode,
+                ),
+                line_index,
+                byte_offset,
+                affinity,
+            });
+        }
+        if byte_offset > line.range.end
+            && !self
+                .source
+                .get(line.range.end..byte_offset)
+                .is_some_and(|gap| {
+                    gap.chars()
+                        .all(|character| matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}'))
+                })
+        {
+            return None;
+        }
         let preceding = line
             .glyphs
             .iter()
             .filter(|glyph| glyph.annotation.is_none())
-            .filter(|glyph| glyph.source_range.end <= byte_offset)
+            .filter(|glyph| glyph.source_range.end.cmp(&byte_offset) == std::cmp::Ordering::Less)
             .max_by_key(|glyph| glyph.source_range.end);
-        Some(preceding.map_or_else(
+        let rect = preceding.map_or_else(
             || empty_line_caret(line),
             |glyph| {
                 caret_for_bounds(
                     glyph.cell_bounds(),
-                    is_visual_end(false, glyph.bidi_level),
+                    visual_edge(Affinity::Downstream, glyph.bidi_level),
                     glyph.writing_mode,
                 )
             },
-        ))
+        );
+        Some(CaretStop {
+            rect,
+            line_index,
+            byte_offset,
+            affinity,
+        })
     }
 
     /// Return one rectangle per visually contiguous selected run on each line.
     #[must_use]
     pub fn selection_rects(&self, range: Range<usize>) -> Vec<Rect> {
+        self.selected_runs(range, &self.lines)
+    }
+
+    fn selected_runs(&self, range: Range<usize>, lines: &[TextLine]) -> Vec<Rect> {
         if !is_valid_selection_range(&self.source, &range) {
             return Vec::new();
         }
         let mut result = Vec::new();
-        let first_line = self
-            .lines
-            .partition_point(|line| line.range.end <= range.start);
-        for line in &self.lines[first_line..] {
-            if line.range.start >= range.end {
-                break;
-            }
+        for line in lines {
             let mut current = None;
-            for glyph in line
-                .glyphs
-                .iter()
-                .filter(|glyph| glyph.annotation.is_none())
-            {
+            for glyph in self.editing_cells(line) {
                 if ranges_overlap(&glyph.source_range, &range) {
-                    let bounds = glyph.cell_bounds();
+                    let bounds = glyph.bounds;
                     current = Some(current.map_or(bounds, |rect: Rect| rect.union(bounds)));
                 } else if let Some(bounds) = current.take() {
                     result.push(bounds);
@@ -1314,97 +1739,98 @@ impl TextLayout {
     }
 }
 
-fn axis_distance(value: i32, start: i32, extent: i32) -> i64 {
-    let end = start.saturating_add(extent);
-    let before = start.saturating_sub(value).max(0);
-    let after = value.saturating_sub(end).max(0);
-    i64::from(before.max(after))
+fn axis_distance(value: Fixed26_6, start: Fixed26_6, extent: Fixed26_6) -> i64 {
+    let end = fixed_sum(start, extent);
+    let before = fixed_difference(start, value).max(Fixed26_6::ZERO);
+    let after = fixed_difference(value, end).max(Fixed26_6::ZERO);
+    i64::from(before.max(after).raw())
 }
 
 fn rect_distance(point: Point, bounds: Rect) -> i64 {
     let dx = axis_distance(point.x, bounds.x, bounds.width);
     let dy = axis_distance(point.y, bounds.y, bounds.height);
-    dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy))
+    squared_distance(dx, dy)
 }
 
-fn better_hit(inside: bool, distance: i64, old_inside: bool, old_distance: i64) -> bool {
-    (inside && !old_inside) || (inside == old_inside && distance < old_distance)
+fn nearest_rect_index(point: Point, bounds: impl IntoIterator<Item = Rect>) -> Option<usize> {
+    let mut nearest = None;
+    for (index, candidate) in bounds.into_iter().enumerate() {
+        let distance = rect_distance(point, candidate);
+        if nearest.is_none_or(|(_, kept)| distance < kept) {
+            nearest = Some((index, distance));
+        }
+    }
+    nearest.map(|(index, _)| index)
+}
+
+fn better_hit(kind: HitKind, distance: i64, old_kind: HitKind, old_distance: i64) -> bool {
+    kind > old_kind || (kind == old_kind && distance < old_distance)
 }
 
 fn is_after_visual_midpoint(point: Point, bounds: Rect, mode: WritingMode) -> bool {
     match mode {
-        WritingMode::HorizontalTb => point.x >= bounds.x.saturating_add(bounds.width / 2),
-        WritingMode::VerticalRl => point.y >= bounds.y.saturating_add(bounds.height / 2),
+        WritingMode::HorizontalTb => point.x >= fixed_sum(bounds.x, bounds.width.half()),
+        WritingMode::VerticalRl => point.y >= fixed_sum(bounds.y, bounds.height.half()),
     }
 }
 
-fn is_logically_after(after_visual_midpoint: bool, bidi_level: u8) -> bool {
-    after_visual_midpoint ^ (bidi_level % 2 == 1)
+const fn is_logically_after(after_visual_midpoint: bool, bidi_level: u8) -> bool {
+    after_visual_midpoint ^ (bidi_level % BIDI_LEVEL_PARITY == 1)
 }
 
-fn is_valid_caret_offset(source: &str, offset: usize) -> bool {
+const fn is_valid_caret_offset(source: &str, offset: usize) -> bool {
     offset <= source.len() && source.is_char_boundary(offset)
 }
 
-fn is_visual_end(at_start: bool, bidi_level: u8) -> bool {
-    at_start == (bidi_level % 2 == 1)
+const fn visual_edge(affinity: Affinity, bidi_level: u8) -> VisualEdge {
+    match (affinity, bidi_level % BIDI_LEVEL_PARITY) {
+        (Affinity::Upstream, 1) | (Affinity::Downstream, 0) => VisualEdge::End,
+        _ => VisualEdge::Start,
+    }
 }
 
-fn caret_for_bounds(bounds: Rect, visual_end: bool, mode: WritingMode) -> Rect {
-    match mode {
-        WritingMode::HorizontalTb => Rect::from_fixed(
-            if visual_end {
-                bounds.x.saturating_add(bounds.width)
-            } else {
-                bounds.x
-            },
-            bounds.y,
-            1,
-            bounds.height,
-        ),
-        WritingMode::VerticalRl => Rect::from_fixed(
-            bounds.x,
-            if visual_end {
-                bounds.y.saturating_add(bounds.height)
-            } else {
-                bounds.y
-            },
-            bounds.width,
-            1,
-        ),
+const fn caret_for_bounds(bounds: Rect, edge: VisualEdge, mode: WritingMode) -> Rect {
+    let flow = FlowRect::from_physical(bounds, mode);
+    FlowRect {
+        inline_start: match edge {
+            VisualEdge::Start => flow.inline_start,
+            VisualEdge::End => flow.inline_end(),
+        },
+        inline_extent: Fixed26_6::ONE,
+        ..flow
     }
+    .physical(mode)
 }
 
 fn empty_line_caret(line: &TextLine) -> Rect {
     let bounds = line.bounds();
     match line.writing_mode {
-        WritingMode::HorizontalTb => Rect::from_fixed(line.origin.x, bounds.y, 1, bounds.height),
-        WritingMode::VerticalRl => Rect::from_fixed(bounds.x, line.origin.y, bounds.width, 1),
+        WritingMode::HorizontalTb => {
+            Rect::from_components(line.origin.x, bounds.y, Fixed26_6::ONE, bounds.height)
+        },
+        WritingMode::VerticalRl => {
+            Rect::from_components(bounds.x, line.origin.y, bounds.width, Fixed26_6::ONE)
+        },
     }
 }
 
-fn is_valid_selection_range(source: &str, range: &Range<usize>) -> bool {
+const fn is_valid_selection_range(source: &str, range: &Range<usize>) -> bool {
     if range.start >= range.end {
-        return false;
-    }
-    if range.end > source.len() {
         return false;
     }
     source.is_char_boundary(range.start) && source.is_char_boundary(range.end)
 }
 
-fn ranges_overlap(left: &Range<usize>, right: &Range<usize>) -> bool {
+const fn ranges_overlap(left: &Range<usize>, right: &Range<usize>) -> bool {
     left.start < right.end && right.start < left.end
 }
 
 /// The three result types a person prints while investigating a layout.
 ///
-/// The README used to hand-assemble these strings, which is the usual sign a type owes its
-/// caller a readable default. `Debug` is not that default: it is not a stable format, and it
-/// prints every field at equal weight, so the one that matters is buried.
+/// The README used to hand-assemble these strings, which is the usual sign a type owes its caller a readable default.
+/// `Debug` is not that default: it is not a stable format, and it prints every field at equal weight, so the one that matters is buried.
 ///
-/// Coordinates print in caller units, since that is what the caller supplied and what a
-/// renderer consumes; the 26.6 accessors remain for anyone who needs the exact integers.
+/// Coordinates print in caller units, since that is what the caller supplied and what a renderer consumes; the 26.6 accessors remain for anyone who needs the exact integers.
 impl std::fmt::Display for Diagnostic {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let severity = match self.severity {
@@ -1440,8 +1866,8 @@ impl std::fmt::Display for TextLine {
             end = self.range.end,
             x = self.origin.x(),
             y = self.origin.y(),
-            inline = to_f32(self.inline_extent),
-            block = to_f32(self.block_extent),
+            inline = to_f32(raw_inline_extent(self.inline_extent)),
+            block = to_f32(raw_block_extent(self.block_extent)),
             glyphs = self.glyphs.len(),
         )
     }
@@ -1462,14 +1888,15 @@ impl std::fmt::Display for GlyphPlacement {
             y = origin.y(),
             ax = to_f32(self.advance_x),
             ay = to_f32(self.advance_y),
-            size = to_f32(self.font_size),
+            size = to_f32(raw_block_extent(self.font_size)),
         )?;
-        // Said only when there is something to say. One character size is two
-        // numbers, and a reading at §3.3.3's 三分ルビ is narrower than the size
-        // it is set at — printing it as square would be the readable default
-        // quietly disagreeing with the geometry.
-        if self.inline_size != self.font_size {
-            write!(formatter, " condensed to {}", to_f32(self.inline_size))?;
+
+        if raw_inline_extent(self.inline_size) != raw_block_extent(self.font_size) {
+            write!(
+                formatter,
+                " condensed to {}",
+                to_f32(raw_inline_extent(self.inline_size))
+            )?;
         }
         if self.transform != GlyphTransform::Identity {
             let transform = match self.transform {
@@ -1490,10 +1917,49 @@ impl std::fmt::Display for GlyphPlacement {
     }
 }
 
+#[cfg(kani)]
+mod kani_laws;
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::fmt::Write as _;
+    use std::ops::Range;
     use std::sync::Arc;
+
+    use super::{
+        Affinity, AnnotationSource, Diagnostic, DiagnosticSeverity, Fixed26_6, FlowRect, FontId,
+        GlyphPlacement, GlyphTransform, HitKind, HitTest, LayoutOptions, Point, Rect, TextLayout,
+        TextLine, VisualEdge, WritingMode, axis_distance, better_hit, caret_for_bounds,
+        empty_line_caret, fixed_sum, is_after_visual_midpoint, is_logically_after,
+        is_valid_caret_offset, is_valid_selection_range, ranges_overlap, rect_distance,
+        visual_edge,
+    };
+
+    struct RefusingAfter {
+        accepted: usize,
+    }
+
+    impl std::fmt::Write for RefusingAfter {
+        fn write_str(&mut self, _: &str) -> std::fmt::Result {
+            if self.accepted == 0_usize {
+                return Err(std::fmt::Error);
+            }
+            self.accepted = self.accepted.checked_sub(1_usize).ok_or(std::fmt::Error)?;
+            Ok(())
+        }
+    }
+
+    fn every_display_error_is_propagated(value: &impl std::fmt::Display) {
+        let mut completed = false;
+        for accepted in 0_usize..64_usize {
+            let mut writer = RefusingAfter { accepted };
+            if write!(&mut writer, "{value}").is_ok() {
+                completed = true;
+                break;
+            }
+        }
+        assert!(completed);
+    }
 
     fn test_options() -> LayoutOptions {
         LayoutOptions::try_new(100.0, 10.0).unwrap()
@@ -1501,6 +1967,14 @@ mod tests {
 
     fn assert_float(actual: f32, expected: f32) {
         assert_eq!(actual.to_bits(), expected.to_bits());
+    }
+
+    const fn inline(units: i32) -> jlreq_core::InlineExtent {
+        jlreq_core::InlineExtent::from_units(units)
+    }
+
+    const fn block(units: i32) -> jlreq_core::BlockExtent {
+        jlreq_core::BlockExtent::from_units(units)
     }
 
     fn font_id() -> FontId {
@@ -1512,7 +1986,7 @@ mod tests {
 
     fn glyph(mode: WritingMode) -> GlyphPlacement {
         GlyphPlacement {
-            font_id: font_id(),
+            font_id: font_id().into(),
             glyph_id: 77,
             source_range: 2..5,
             annotation: Some(AnnotationSource::new(3, 7..11)),
@@ -1522,8 +1996,8 @@ mod tests {
             advance_y: -384,
             offset_x: 96,
             offset_y: -128,
-            font_size: 192,
-            inline_size: 192,
+            font_size: block(192),
+            inline_size: inline(192),
             variations: Arc::from([crate::FontVariation::try_new(
                 crate::OpenTypeTag::try_new("wght").unwrap(),
                 650.0,
@@ -1536,8 +2010,7 @@ mod tests {
         }
     }
 
-    /// The readable defaults exist so nobody hand-assembles these strings again, so they are
-    /// pinned exactly rather than probed for substrings.
+    /// The readable defaults exist so nobody hand-assembles these strings again, so they are pinned exactly rather than probed for substrings.
     #[test]
     fn the_result_types_read_without_help() {
         let diagnostic = Diagnostic {
@@ -1552,6 +2025,7 @@ mod tests {
             "warning: the line could not be reduced to the measure at bytes 4..9 \
              (layout.overfull, JLReq 3.8.1)"
         );
+        every_display_error_is_propagated(&diagnostic);
 
         let bare = Diagnostic {
             code: "font.unknown-family",
@@ -1565,16 +2039,14 @@ mod tests {
             "info: no registered face declares the requested family (font.unknown-family)"
         );
 
-        // A square size says nothing about its inline axis, and a condensed one
-        // says exactly what it narrowed to. Both are pinned, so neither the
-        // silence nor the sentence can drift.
         let mut condensed = glyph(WritingMode::VerticalRl);
-        condensed.inline_size = 128;
+        condensed.inline_size = inline(128);
         assert_eq!(
             condensed.to_string(),
             "glyph 77 from face 0 for bytes 2..5 at (3.5, 3) advance (4, -6) size 3 \
              condensed to 2 rotate-clockwise annotating construct 3"
         );
+        every_display_error_is_propagated(&condensed);
 
         let placed = glyph(WritingMode::VerticalRl);
         assert_eq!(
@@ -1584,12 +2056,14 @@ mod tests {
         );
 
         let line = TextLine {
+            trims: Vec::new(),
             range: 2..5,
             origin: Point::from_fixed(64, 128),
-            inline_extent: 192,
-            block_extent: 640,
+            inline_extent: inline(192),
+            block_extent: block(640),
             writing_mode: WritingMode::HorizontalTb,
             glyphs: vec![placed],
+            glyphless_cells: Vec::new(),
             hit_bounds: None,
             index: 1,
             paragraph_index: 0,
@@ -1623,30 +2097,34 @@ mod tests {
             return HitTest {
                 byte_offset: 0,
                 affinity: Affinity::Downstream,
-                inside: false,
+                kind: HitKind::Nearest,
             };
         };
-        let mut best: Option<(&GlyphPlacement, i64, bool)> = None;
+        let mut best: Option<(&GlyphPlacement, i64, HitKind)> = None;
         for glyph in line
             .glyphs
             .iter()
             .filter(|glyph| glyph.annotation.is_none())
         {
             let bounds = glyph.cell_bounds();
-            let inside = bounds.contains(point);
+            let kind = HitKind::for_point(point, bounds);
             let dx = axis_distance(point.x, bounds.x, bounds.width);
             let dy = axis_distance(point.y, bounds.y, bounds.height);
-            let distance = dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy));
-            if best.is_none_or(|(_, old, old_inside)| better_hit(inside, distance, old_inside, old))
-            {
-                best = Some((glyph, distance, inside));
+            let distance = dx
+                .checked_mul(dx)
+                .and_then(|x| dy.checked_mul(dy).and_then(|y| x.checked_add(y)))
+                .expect("two squared fixed-point deltas fit in i64");
+            if best.is_none_or(|(_, old_distance, old_kind)| {
+                better_hit(kind, distance, old_kind, old_distance)
+            }) {
+                best = Some((glyph, distance, kind));
             }
         }
-        let Some((glyph, _, inside)) = best else {
+        let Some((glyph, _, kind)) = best else {
             return HitTest {
                 byte_offset: line.range.start,
                 affinity: Affinity::Downstream,
-                inside: line.bounds().contains(point),
+                kind: HitKind::for_point(point, line.bounds()),
             };
         };
         let bounds = glyph.cell_bounds();
@@ -1663,7 +2141,7 @@ mod tests {
             } else {
                 Affinity::Upstream
             },
-            inside,
+            kind,
         }
     }
 
@@ -1686,28 +2164,25 @@ mod tests {
                 });
             if let Some(glyph) = candidates.next() {
                 let bounds = glyph.cell_bounds();
-                let at_start = affinity == Affinity::Upstream;
-                let visual_end = is_visual_end(at_start, glyph.bidi_level);
+                let edge = visual_edge(affinity, glyph.bidi_level);
                 return Some(match glyph.writing_mode {
-                    WritingMode::HorizontalTb => Rect::from_fixed(
-                        if visual_end {
-                            bounds.x.saturating_add(bounds.width)
-                        } else {
-                            bounds.x
+                    WritingMode::HorizontalTb => Rect::from_components(
+                        match edge {
+                            VisualEdge::Start => bounds.x,
+                            VisualEdge::End => fixed_sum(bounds.x, bounds.width),
                         },
                         bounds.y,
-                        1,
+                        Fixed26_6::ONE,
                         bounds.height,
                     ),
-                    WritingMode::VerticalRl => Rect::from_fixed(
+                    WritingMode::VerticalRl => Rect::from_components(
                         bounds.x,
-                        if visual_end {
-                            bounds.y.saturating_add(bounds.height)
-                        } else {
-                            bounds.y
+                        match edge {
+                            VisualEdge::Start => bounds.y,
+                            VisualEdge::End => fixed_sum(bounds.y, bounds.height),
                         },
                         bounds.width,
-                        1,
+                        Fixed26_6::ONE,
                     ),
                 });
             }
@@ -1746,78 +2221,181 @@ mod tests {
         result
     }
 
+    fn assert_hit_kinds(rect: Rect) {
+        for x in [127_i32, 128_i32, 256_i32, 384_i32, 385_i32] {
+            for y in [-193_i32, -192_i32, 0_i32, 128_i32, 129_i32] {
+                let point = Point::from_fixed(x, y);
+                let expected = if rect.contains(point) {
+                    HitKind::Inside
+                } else {
+                    HitKind::Nearest
+                };
+                assert_eq!(HitKind::for_point(point, rect), expected);
+            }
+        }
+    }
+
     #[test]
     fn rectangle_accessors_preserve_all_signed_fixed_components() {
-        let rect = Rect::from_fixed(128, -192, 256, 320);
-        assert_float(rect.x(), 2.0);
-        assert_float(rect.y(), -3.0);
-        assert_float(rect.width(), 4.0);
-        assert_float(rect.height(), 5.0);
-        assert_eq!(rect.as_26_6(), (128, -192, 256, 320));
-        assert!(rect.contains(Point::from_fixed(128, -192)));
-        assert!(rect.contains(Point::from_fixed(384, 128)));
-        assert!(!rect.contains(Point::from_fixed(127, -192)));
-        assert!(!rect.contains(Point::from_fixed(128, 129)));
+        let rect = Rect::from_fixed(128_i32, -192_i32, 256_i32, 320_i32);
+        assert_float(rect.x(), 2.0_f32);
+        assert_float(rect.y(), -3.0_f32);
+        assert_float(rect.width(), 4.0_f32);
+        assert_float(rect.height(), 5.0_f32);
+        assert_eq!(rect.as_26_6(), (128_i32, -192_i32, 256_i32, 320_i32));
+        assert!(rect.contains(Point::from_fixed(128_i32, -192_i32)));
+        assert!(rect.contains(Point::from_fixed(384_i32, 128_i32)));
+        assert!(!rect.contains(Point::from_fixed(127_i32, -192_i32)));
+        assert!(!rect.contains(Point::from_fixed(128_i32, 129_i32)));
+        assert_hit_kinds(rect);
+        for mode in WritingMode::ALL {
+            assert_eq!(FlowRect::from_physical(rect, mode).physical(mode), rect);
+        }
+    }
+
+    fn assert_hit_priority() {
+        assert!(better_hit(
+            HitKind::Inside,
+            100_i64,
+            HitKind::Nearest,
+            1_i64
+        ));
+        assert!(!better_hit(
+            HitKind::Nearest,
+            1_i64,
+            HitKind::Inside,
+            100_i64
+        ));
+        assert!(better_hit(HitKind::Nearest, 4_i64, HitKind::Nearest, 5_i64));
+        assert!(!better_hit(
+            HitKind::Nearest,
+            5_i64,
+            HitKind::Nearest,
+            5_i64
+        ));
+        assert!(!better_hit(
+            HitKind::Nearest,
+            6_i64,
+            HitKind::Nearest,
+            5_i64
+        ));
+        assert!(better_hit(HitKind::Inside, 4_i64, HitKind::Inside, 5_i64));
+    }
+
+    fn assert_midpoints(bounds: Rect) {
+        for (point, mode, expected) in [
+            (
+                Point::from_fixed(139_i32, 259_i32),
+                WritingMode::HorizontalTb,
+                false,
+            ),
+            (
+                Point::from_fixed(140_i32, 259_i32),
+                WritingMode::HorizontalTb,
+                true,
+            ),
+            (
+                Point::from_fixed(139_i32, 259_i32),
+                WritingMode::VerticalRl,
+                false,
+            ),
+            (
+                Point::from_fixed(139_i32, 260_i32),
+                WritingMode::VerticalRl,
+                true,
+            ),
+        ] {
+            assert_eq!(is_after_visual_midpoint(point, bounds, mode), expected);
+        }
+    }
+
+    fn assert_caret_edges(bounds: Rect) {
+        for (mode, edge, expected) in [
+            (
+                WritingMode::HorizontalTb,
+                VisualEdge::Start,
+                (100_i32, 200_i32, 1_i32, 120_i32),
+            ),
+            (
+                WritingMode::HorizontalTb,
+                VisualEdge::End,
+                (180_i32, 200_i32, 1_i32, 120_i32),
+            ),
+            (
+                WritingMode::VerticalRl,
+                VisualEdge::Start,
+                (100_i32, 200_i32, 80_i32, 1_i32),
+            ),
+            (
+                WritingMode::VerticalRl,
+                VisualEdge::End,
+                (100_i32, 320_i32, 80_i32, 1_i32),
+            ),
+        ] {
+            assert_eq!(caret_for_bounds(bounds, edge, mode).as_26_6(), expected);
+        }
     }
 
     #[test]
     fn hit_distance_priority_and_both_writing_mode_midpoints_are_exact() {
-        assert_eq!(axis_distance(5, 10, 4), 5);
-        assert_eq!(axis_distance(10, 10, 4), 0);
-        assert_eq!(axis_distance(12, 10, 4), 0);
-        assert_eq!(axis_distance(14, 10, 4), 0);
-        assert_eq!(axis_distance(15, 10, 4), 1);
-
-        assert!(better_hit(true, 100, false, 1));
-        assert!(!better_hit(false, 1, true, 100));
-        assert!(better_hit(false, 4, false, 5));
-        assert!(!better_hit(false, 5, false, 5));
-        assert!(!better_hit(false, 6, false, 5));
-        assert!(better_hit(true, 4, true, 5));
-
-        let bounds = Rect::from_fixed(100, 200, 80, 120);
-        assert!(!is_after_visual_midpoint(
-            Point::from_fixed(139, 259),
-            bounds,
-            WritingMode::HorizontalTb
-        ));
-        assert!(is_after_visual_midpoint(
-            Point::from_fixed(140, 259),
-            bounds,
-            WritingMode::HorizontalTb
-        ));
-        assert!(!is_after_visual_midpoint(
-            Point::from_fixed(139, 259),
-            bounds,
-            WritingMode::VerticalRl
-        ));
-        assert!(is_after_visual_midpoint(
-            Point::from_fixed(139, 260),
-            bounds,
-            WritingMode::VerticalRl
-        ));
-
-        assert!(!is_logically_after(false, 0));
-        assert!(is_logically_after(true, 0));
-        assert!(is_logically_after(false, 1));
-        assert!(!is_logically_after(true, 1));
-        assert!(!is_logically_after(false, 2));
-        assert!(is_logically_after(false, 3));
+        let fixed = Fixed26_6::from_raw;
+        assert_eq!(
+            axis_distance(fixed(5_i32), fixed(10_i32), fixed(4_i32)),
+            5_i64
+        );
+        assert_eq!(
+            axis_distance(fixed(10_i32), fixed(10_i32), fixed(4_i32)),
+            0_i64
+        );
+        assert_eq!(
+            axis_distance(fixed(12_i32), fixed(10_i32), fixed(4_i32)),
+            0_i64
+        );
+        assert_eq!(
+            axis_distance(fixed(14_i32), fixed(10_i32), fixed(4_i32)),
+            0_i64
+        );
+        assert_eq!(
+            axis_distance(fixed(15_i32), fixed(10_i32), fixed(4_i32)),
+            1_i64
+        );
+        assert_hit_priority();
+        let bounds = Rect::from_fixed(100_i32, 200_i32, 80_i32, 120_i32);
+        assert_midpoints(bounds);
+        for (after, level, expected) in [
+            (false, 0_u8, false),
+            (true, 0_u8, true),
+            (false, 1_u8, true),
+            (true, 1_u8, false),
+            (false, 2_u8, false),
+            (false, 3_u8, true),
+        ] {
+            assert_eq!(is_logically_after(after, level), expected);
+        }
+        assert_caret_edges(bounds);
     }
 
     #[test]
-    fn caret_and_selection_predicates_preserve_utf8_and_half_open_edges() {
+    fn caret_offsets_preserve_utf8_boundaries() {
         let source = "éAB";
         assert!(is_valid_caret_offset(source, 0));
         assert!(!is_valid_caret_offset(source, 1));
         assert!(is_valid_caret_offset(source, 2));
         assert!(is_valid_caret_offset(source, source.len()));
         assert!(!is_valid_caret_offset(source, source.len() + 1));
-        assert!(!is_visual_end(true, 0));
-        assert!(is_visual_end(false, 0));
-        assert!(is_visual_end(true, 1));
-        assert!(!is_visual_end(false, 1));
+    }
 
+    #[test]
+    fn caret_edges_follow_affinity_and_bidi_level() {
+        assert_eq!(visual_edge(Affinity::Upstream, 0), VisualEdge::Start);
+        assert_eq!(visual_edge(Affinity::Downstream, 0), VisualEdge::End);
+        assert_eq!(visual_edge(Affinity::Upstream, 1), VisualEdge::End);
+        assert_eq!(visual_edge(Affinity::Downstream, 1), VisualEdge::Start);
+    }
+
+    #[test]
+    fn selection_ranges_preserve_half_open_utf8_edges() {
+        let source = "éAB";
         assert!(is_valid_selection_range(source, &(0..2)));
         assert!(!is_valid_selection_range(source, &(2..2)));
         assert!(!is_valid_selection_range(source, &(0..source.len() + 1)));
@@ -1827,9 +2405,65 @@ mod tests {
         assert!(!ranges_overlap(&(2..5), &(0..2)));
         assert!(!ranges_overlap(&(2..5), &(5..6)));
     }
+    #[test]
+    fn empty_layout_geometry_queries_are_total() {
+        let empty = TextLayout {
+            illustrations: Vec::new(),
+            tables: Vec::new(),
+            footnotes: Vec::new(),
+            sidenotes: Vec::new(),
+            parallel_notes: Vec::new(),
+            endnotes: Vec::new(),
+            source_order: Vec::new(),
+            blocks: Vec::new(),
+            pages: Vec::new(),
+            source: String::new(),
+            lines: Vec::new(),
+            fonts: Vec::new(),
+            diagnostics: Vec::new(),
+            writing_mode: WritingMode::HorizontalTb,
+            options: test_options(),
+        };
+        assert_eq!(empty.bounds(), None);
+        assert_eq!(empty.line_index_at(0_usize), None);
+        assert_eq!(TextLine::hit_bounds_for(&[]), None);
+    }
 
     #[test]
-    fn glyph_and_annotation_accessors_preserve_draw_ready_geometry() {
+    fn boundary_queries_are_total() {
+        let layout = stacked_layout();
+        assert_eq!(layout.next_grapheme_boundary(layout.source.len()), None);
+        assert_eq!(layout.next_grapheme_boundary(usize::MAX), None);
+        assert_eq!(layout.prev_grapheme_boundary(0_usize), None);
+        assert_eq!(
+            layout.prev_grapheme_boundary(layout.source.len() + 1_usize),
+            Some(layout.source.len())
+        );
+        assert_eq!(layout.word_range_at(layout.source.len()), None);
+        assert_eq!(layout.sentence_range_at(layout.source.len()), None);
+        assert_eq!(
+            layout.next_visual_caret(usize::MAX, Affinity::Upstream),
+            None
+        );
+        assert_eq!(layout.prev_visual_caret(0_usize, Affinity::Upstream), None);
+        assert_eq!(
+            layout.caret_previous_line(0_usize, Affinity::Upstream),
+            None
+        );
+        assert_eq!(
+            layout.rect_inline_start(Rect::from_fixed(11, 13, 17, 19)),
+            Fixed26_6::from_raw(11)
+        );
+        let mut vertical = layout.clone();
+        vertical.writing_mode = WritingMode::VerticalRl;
+        assert_eq!(
+            vertical.rect_inline_start(Rect::from_fixed(11, 13, 17, 19)),
+            Fixed26_6::from_raw(13)
+        );
+        assert_eq!(layout.selection_rects_filled(0..usize::MAX), []);
+    }
+    #[test]
+    fn glyph_identity_and_annotation_accessors_preserve_source_geometry() {
         let horizontal = glyph(WritingMode::HorizontalTb);
         assert_eq!(horizontal.font_id().get(), 0);
         assert_eq!(horizontal.glyph_id(), 77);
@@ -1837,10 +2471,15 @@ mod tests {
         let annotation = horizontal.annotation().unwrap();
         assert_eq!(annotation.construct(), 3);
         assert_eq!(annotation.range(), 7..11);
-        assert_eq!(horizontal.origin().x_26_6(), 128);
-        assert_eq!(horizontal.origin().y_26_6(), 320);
-        assert_eq!(horizontal.draw_origin().x_26_6(), 224);
-        assert_eq!(horizontal.draw_origin().y_26_6(), 192);
+        assert_eq!(horizontal.origin().x_26_6(), 128_i32);
+        assert_eq!(horizontal.origin().y_26_6(), 320_i32);
+        assert_eq!(horizontal.draw_origin().x_26_6(), 224_i32);
+        assert_eq!(horizontal.draw_origin().y_26_6(), 192_i32);
+    }
+
+    #[test]
+    fn glyph_drawing_accessors_preserve_fixed_coordinates() {
+        let horizontal = glyph(WritingMode::HorizontalTb);
         assert_float(horizontal.x(), 2.0);
         assert_float(horizontal.y(), 5.0);
         assert_float(horizontal.advance_x(), 4.0);
@@ -1848,73 +2487,119 @@ mod tests {
         assert_float(horizontal.offset_x(), 1.5);
         assert_float(horizontal.offset_y(), -2.0);
         assert_float(horizontal.font_size(), 3.0);
-        assert_eq!(horizontal.font_size_26_6(), 192);
-        assert_eq!(horizontal.variations()[0].value_26_6(), 650 * 64);
-        assert_eq!(horizontal.geometry_26_6(), (128, 320, 256, -384, 96, -128));
-        assert_eq!(horizontal.transform(), GlyphTransform::RotateClockwise);
-        assert_eq!(horizontal.bidi_level(), 2);
-        assert_eq!(horizontal.cell_bounds().as_26_6(), (128, 128, 256, 192));
-
-        let vertical = glyph(WritingMode::VerticalRl);
-        assert_eq!(vertical.cell_bounds().as_26_6(), (-64, 320, 192, 384));
-        // A tate-chu-yoko member stands in the column like everything else on
-        // its line: the cell is a square em at the block-end edge, not the
-        // horizontal cell the run's own upright orientation might suggest.
-        let mut tate_chu_yoko = vertical;
-        tate_chu_yoko.transform = GlyphTransform::TateChuYoko;
-        assert_eq!(tate_chu_yoko.cell_bounds().as_26_6(), (-128, 320, 256, 192));
+        assert_eq!(horizontal.font_size_fixed(), block(192));
+        assert_eq!(horizontal.variations()[0].value_26_6(), 650_i32 * 64_i32);
+        assert_eq!(
+            horizontal.geometry_26_6(),
+            (128_i32, 320_i32, 256_i32, -384_i32, 96_i32, -128_i32)
+        );
     }
 
     #[test]
-    fn diagnostic_line_hit_caret_and_selection_values_are_exact() {
-        let diagnostic = Diagnostic {
-            code: "test.code",
-            severity: DiagnosticSeverity::Error,
-            range: Some(2..5),
-            message: "test message",
-            jlreq: Some("3.1.2"),
-        };
+    fn glyph_transforms_preserve_both_writing_mode_cells() {
+        let horizontal = glyph(WritingMode::HorizontalTb);
+        assert_eq!(horizontal.transform(), GlyphTransform::RotateClockwise);
+        assert_eq!(horizontal.bidi_level(), 2);
+        assert_eq!(
+            horizontal.cell_bounds().as_26_6(),
+            (128_i32, 128_i32, 256_i32, 192_i32)
+        );
+
+        let vertical = glyph(WritingMode::VerticalRl);
+        assert_eq!(
+            vertical.cell_bounds().as_26_6(),
+            (-64_i32, 320_i32, 192_i32, 384_i32)
+        );
+
+        let mut tate_chu_yoko = vertical;
+        tate_chu_yoko.transform = GlyphTransform::TateChuYoko;
+        assert_eq!(
+            tate_chu_yoko.cell_bounds().as_26_6(),
+            (-128_i32, 320_i32, 256_i32, 192_i32)
+        );
+    }
+    #[test]
+    fn diagnostic_accessors_preserve_code_range_and_explanation() {
+        let diagnostic = geometry_diagnostic();
         assert_eq!(diagnostic.code(), "test.code");
         assert_eq!(diagnostic.severity(), DiagnosticSeverity::Error);
         assert_eq!(diagnostic.range(), Some(2..5));
         assert_eq!(diagnostic.message(), "test message");
         assert_eq!(diagnostic.jlreq(), Some("3.1.2"));
+    }
 
+    const fn geometry_diagnostic() -> Diagnostic {
+        Diagnostic {
+            code: "test.code",
+            severity: DiagnosticSeverity::Error,
+            range: Some(2..5),
+            message: "test message",
+            jlreq: Some("3.1.2"),
+        }
+    }
+
+    fn geometry_line() -> TextLine {
         let mut rendered = glyph(WritingMode::HorizontalTb);
         rendered.annotation = None;
         let glyphs = vec![rendered];
         let hit_bounds = TextLine::hit_bounds_for(&glyphs);
-        let line = TextLine {
+        TextLine {
+            trims: Vec::new(),
             range: 2..5,
             origin: Point::from_fixed(32, 64),
-            inline_extent: 448,
-            block_extent: 192,
+            inline_extent: inline(448),
+            block_extent: block(192),
             writing_mode: WritingMode::HorizontalTb,
             glyphs,
+            glyphless_cells: Vec::new(),
             hit_bounds,
             index: 0,
             paragraph_index: 0,
             first_in_paragraph: true,
             last_in_paragraph: true,
-        };
+        }
+    }
+
+    #[test]
+    fn line_accessors_preserve_drawn_geometry() {
+        let line = geometry_line();
         assert_eq!(line.range(), 2..5);
-        assert_eq!(line.origin().x_26_6(), 32);
-        assert_eq!(line.origin().y_26_6(), 64);
+        assert_eq!(line.origin().x_26_6(), 32_i32);
+        assert_eq!(line.origin().y_26_6(), 64_i32);
         assert_float(line.inline_extent(), 7.0);
         assert_float(line.block_extent(), 3.0);
         assert_eq!(line.writing_mode(), WritingMode::HorizontalTb);
         assert_eq!(line.glyphs().len(), 1);
-        assert_eq!(line.bounds().as_26_6(), (32, 64, 448, 256));
+        assert_eq!(line.bounds().as_26_6(), (32_i32, 64_i32, 448_i32, 256_i32));
+    }
 
-        let layout = TextLayout {
+    fn geometry_layout() -> TextLayout {
+        TextLayout {
+            illustrations: Vec::new(),
+            tables: Vec::new(),
+            footnotes: Vec::new(),
+            sidenotes: Vec::new(),
+            parallel_notes: Vec::new(),
+            endnotes: Vec::new(),
+            source_order: Vec::new(),
+            blocks: Vec::new(),
+            pages: Vec::new(),
             source: "abXYZq".to_owned(),
-            lines: vec![line],
+            lines: vec![geometry_line()],
             fonts: Vec::new(),
-            diagnostics: vec![diagnostic],
+            diagnostics: vec![geometry_diagnostic()],
             writing_mode: WritingMode::HorizontalTb,
             options: test_options(),
-        };
-        assert_eq!(layout.bounds().unwrap().as_26_6(), (32, 64, 448, 256));
+        }
+    }
+
+    #[test]
+    fn hit_caret_and_selection_values_are_exact() {
+        let layout = geometry_layout();
+        assert_eq!(
+            layout.bounds().unwrap().as_26_6(),
+            (32_i32, 64_i32, 448_i32, 256_i32)
+        );
         let before = layout.hit_test(Point::from_fixed(160, 200));
         assert_eq!(before.byte_offset(), 2);
         assert_eq!(before.affinity(), Affinity::Upstream);
@@ -1925,42 +2610,56 @@ mod tests {
         assert!(after.is_inside());
         assert_eq!(
             layout.caret_rect(2, Affinity::Upstream).unwrap().as_26_6(),
-            (128, 128, 1, 192)
+            (128_i32, 128_i32, 1_i32, 192_i32)
         );
         assert_eq!(
             layout
                 .caret_rect(5, Affinity::Downstream)
                 .unwrap()
                 .as_26_6(),
-            (384, 128, 1, 192)
+            (384_i32, 128_i32, 1_i32, 192_i32)
         );
         assert_eq!(
             layout.selection_rects(2..5)[0].as_26_6(),
-            (128, 128, 256, 192)
+            (128_i32, 128_i32, 256_i32, 192_i32)
         );
-        assert_eq!(layout.selection_rects(0..2), [] as [Rect; 0]);
-        assert_eq!(layout.selection_rects(5..6), [] as [Rect; 0]);
+        assert_eq!(layout.selection_rects(0..2), Vec::<Rect>::new());
+        assert_eq!(layout.selection_rects(5..6), Vec::<Rect>::new());
 
-        let mut rtl = layout.clone();
+        let mut rtl = layout;
         rtl.lines[0].glyphs[0].bidi_level = 1;
         assert_eq!(
             rtl.caret_rect(2, Affinity::Upstream).unwrap().as_26_6(),
-            (384, 128, 1, 192)
+            (384_i32, 128_i32, 1_i32, 192_i32)
         );
         assert_eq!(
             rtl.caret_rect(5, Affinity::Downstream).unwrap().as_26_6(),
-            (128, 128, 1, 192)
+            (128_i32, 128_i32, 1_i32, 192_i32)
         );
+    }
 
+    #[test]
+    fn empty_line_carets_preserve_both_writing_mode_origins() {
         let empty_horizontal = TextLayout {
+            illustrations: Vec::new(),
+            tables: Vec::new(),
+            footnotes: Vec::new(),
+            sidenotes: Vec::new(),
+            parallel_notes: Vec::new(),
+            endnotes: Vec::new(),
+            source_order: Vec::new(),
+            blocks: Vec::new(),
+            pages: Vec::new(),
             source: "A".into(),
             lines: vec![TextLine {
+                trims: Vec::new(),
                 range: 0..0,
                 origin: Point::from_fixed(320, 640),
-                inline_extent: 0,
-                block_extent: 192,
+                inline_extent: inline(0),
+                block_extent: block(192),
                 writing_mode: WritingMode::HorizontalTb,
                 glyphs: Vec::new(),
+                glyphless_cells: Vec::new(),
                 hit_bounds: None,
                 index: 0,
                 paragraph_index: 0,
@@ -1977,7 +2676,7 @@ mod tests {
                 .caret_rect(0, Affinity::Downstream)
                 .unwrap()
                 .as_26_6(),
-            (320, 640, 1, 192)
+            (320_i32, 640_i32, 1_i32, 192_i32)
         );
         assert!(
             empty_horizontal
@@ -1991,74 +2690,12 @@ mod tests {
                 .caret_rect(0, Affinity::Downstream)
                 .unwrap()
                 .as_26_6(),
-            (128, 640, 192, 1)
+            (128_i32, 640_i32, 192_i32, 1_i32)
         );
     }
-
     #[test]
-    fn affinity_round_trips_wrapped_and_bidi_visual_edges_and_empty_lines() {
-        let mut top = glyph(WritingMode::HorizontalTb);
-        top.annotation = None;
-        top.source_range = 0..1;
-        top.x = 0;
-        top.y = 64;
-        top.advance_x = 64;
-        top.font_size = 64;
-        top.bidi_level = 0;
-        let mut bottom = top.clone();
-        bottom.source_range = 1..2;
-        bottom.y = 192;
-        let top_glyphs = vec![top];
-        let bottom_glyphs = vec![bottom];
-        let layout = TextLayout {
-            source: "ab\n".into(),
-            lines: vec![
-                TextLine {
-                    range: 0..1,
-                    origin: Point::from_fixed(0, 0),
-                    inline_extent: 64,
-                    block_extent: 64,
-                    writing_mode: WritingMode::HorizontalTb,
-                    hit_bounds: TextLine::hit_bounds_for(&top_glyphs),
-                    glyphs: top_glyphs,
-                    index: 0,
-                    paragraph_index: 0,
-                    first_in_paragraph: true,
-                    last_in_paragraph: true,
-                },
-                TextLine {
-                    range: 1..2,
-                    origin: Point::from_fixed(0, 128),
-                    inline_extent: 64,
-                    block_extent: 64,
-                    writing_mode: WritingMode::HorizontalTb,
-                    hit_bounds: TextLine::hit_bounds_for(&bottom_glyphs),
-                    glyphs: bottom_glyphs,
-                    index: 0,
-                    paragraph_index: 0,
-                    first_in_paragraph: true,
-                    last_in_paragraph: true,
-                },
-                TextLine {
-                    range: 3..3,
-                    origin: Point::from_fixed(0, 256),
-                    inline_extent: 0,
-                    block_extent: 64,
-                    writing_mode: WritingMode::HorizontalTb,
-                    hit_bounds: None,
-                    glyphs: Vec::new(),
-                    index: 0,
-                    paragraph_index: 0,
-                    first_in_paragraph: true,
-                    last_in_paragraph: true,
-                },
-            ],
-            fonts: Vec::new(),
-            diagnostics: Vec::new(),
-            writing_mode: WritingMode::HorizontalTb,
-            options: test_options(),
-        };
-
+    fn affinity_round_trips_wrapped_edges_and_empty_lines() {
+        let layout = wrapped_layout();
         let wrapped_end = layout.hit_test(Point::from_fixed(48, 32));
         assert_eq!(
             (wrapped_end.byte_offset(), wrapped_end.affinity()),
@@ -2069,7 +2706,7 @@ mod tests {
                 .caret_rect(wrapped_end.byte_offset(), wrapped_end.affinity())
                 .unwrap()
                 .as_26_6(),
-            (64, 0, 1, 64)
+            (64_i32, 0_i32, 1_i32, 64_i32)
         );
         let wrapped_start = layout.hit_test(Point::from_fixed(16, 160));
         assert_eq!(
@@ -2081,7 +2718,7 @@ mod tests {
                 .caret_rect(wrapped_start.byte_offset(), wrapped_start.affinity())
                 .unwrap()
                 .as_26_6(),
-            (0, 128, 1, 64)
+            (0_i32, 128_i32, 1_i32, 64_i32)
         );
         let empty = layout.hit_test(Point::from_fixed(0, 280));
         assert_eq!(empty.byte_offset(), 3);
@@ -2091,66 +2728,146 @@ mod tests {
                 .caret_rect(empty.byte_offset(), empty.affinity())
                 .unwrap()
                 .as_26_6(),
-            (0, 256, 1, 64)
+            (0_i32, 256_i32, 1_i32, 64_i32)
         );
+    }
 
+    fn wrapped_layout() -> TextLayout {
+        let mut top = glyph(WritingMode::HorizontalTb);
+        top.annotation = None;
+        top.source_range = 0..1;
+        top.x = 0_i32;
+        top.y = 64_i32;
+        top.advance_x = 64_i32;
+        top.font_size = block(64);
+        top.bidi_level = 0;
+        let mut bottom = top.clone();
+        bottom.source_range = 1..2;
+        bottom.y = 192_i32;
+        let top_glyphs = vec![top];
+        let bottom_glyphs = vec![bottom];
+        TextLayout {
+            illustrations: Vec::new(),
+            tables: Vec::new(),
+            footnotes: Vec::new(),
+            sidenotes: Vec::new(),
+            parallel_notes: Vec::new(),
+            endnotes: Vec::new(),
+            source_order: Vec::new(),
+            blocks: Vec::new(),
+            pages: Vec::new(),
+            source: "ab\n".into(),
+            lines: vec![
+                wrapped_line(0..1, Point::from_fixed(0, 0), top_glyphs, inline(64)),
+                wrapped_line(1..2, Point::from_fixed(0, 128), bottom_glyphs, inline(64)),
+                wrapped_line(3..3, Point::from_fixed(0, 256), Vec::new(), inline(0)),
+            ],
+            fonts: Vec::new(),
+            diagnostics: Vec::new(),
+            writing_mode: WritingMode::HorizontalTb,
+            options: test_options(),
+        }
+    }
+
+    fn wrapped_line(
+        range: Range<usize>,
+        origin: Point,
+        glyphs: Vec<GlyphPlacement>,
+        extent: jlreq_core::InlineExtent,
+    ) -> TextLine {
+        TextLine {
+            trims: Vec::new(),
+            range,
+            origin,
+            inline_extent: extent,
+            block_extent: block(64),
+            writing_mode: WritingMode::HorizontalTb,
+            hit_bounds: TextLine::hit_bounds_for(&glyphs),
+            glyphs,
+            glyphless_cells: Vec::new(),
+            index: 0,
+            paragraph_index: 0,
+            first_in_paragraph: true,
+            last_in_paragraph: true,
+        }
+    }
+
+    fn bidi_hit_layout() -> TextLayout {
         let mut visual = Vec::new();
-        for (position, (range, level)) in [(0..1, 0), (3..4, 1), (2..3, 1), (1..2, 1), (4..5, 0)]
-            .into_iter()
-            .enumerate()
-        {
+        for (position, range, level) in [
+            (0_i32, 0..1, 0),
+            (64_i32, 3..4, 1),
+            (128_i32, 2..3, 1),
+            (192_i32, 1..2, 1),
+            (256_i32, 4..5, 0),
+        ] {
             let mut placed = glyph(WritingMode::HorizontalTb);
             placed.annotation = None;
             placed.source_range = range;
-            placed.x = i32::try_from(position).unwrap().saturating_mul(64);
-            placed.y = 64;
-            placed.advance_x = 64;
-            placed.font_size = 64;
+            placed.x = position;
+            placed.y = 64_i32;
+            placed.advance_x = 64_i32;
+            placed.font_size = block(64);
             placed.bidi_level = level;
             visual.push(placed);
         }
         let bidi_line = TextLine {
+            trims: Vec::new(),
             range: 0..5,
             origin: Point::from_fixed(0, 0),
-            inline_extent: 320,
-            block_extent: 64,
+            inline_extent: inline(320),
+            block_extent: block(64),
             writing_mode: WritingMode::HorizontalTb,
             hit_bounds: TextLine::hit_bounds_for(&visual),
             glyphs: visual,
+            glyphless_cells: Vec::new(),
             index: 0,
             paragraph_index: 0,
             first_in_paragraph: true,
             last_in_paragraph: true,
         };
-        let bidi = TextLayout {
+        TextLayout {
+            illustrations: Vec::new(),
+            tables: Vec::new(),
+            footnotes: Vec::new(),
+            sidenotes: Vec::new(),
+            parallel_notes: Vec::new(),
+            endnotes: Vec::new(),
+            source_order: Vec::new(),
+            blocks: Vec::new(),
+            pages: Vec::new(),
             source: "abcde".into(),
             lines: vec![bidi_line],
             fonts: Vec::new(),
             diagnostics: Vec::new(),
             writing_mode: WritingMode::HorizontalTb,
             options: test_options(),
-        };
+        }
+    }
+
+    #[test]
+    fn affinity_round_trips_bidi_visual_edges() {
+        let bidi = bidi_hit_layout();
         for glyph in bidi.glyphs() {
             let bounds = glyph.cell_bounds();
             for (x, expected) in [
-                (bounds.x.saturating_add(16), bounds.x),
+                (fixed_sum(bounds.x, Fixed26_6::from_raw(16)), bounds.x),
                 (
-                    bounds.x.saturating_add(48),
-                    bounds.x.saturating_add(bounds.width),
+                    fixed_sum(bounds.x, Fixed26_6::from_raw(48)),
+                    fixed_sum(bounds.x, bounds.width),
                 ),
             ] {
-                let hit = bidi.hit_test(Point::from_fixed(x, 32));
+                let hit = bidi.hit_test(Point::from_components(x, Fixed26_6::from_raw(32)));
                 assert_eq!(
                     bidi.caret_rect(hit.byte_offset(), hit.affinity())
                         .unwrap()
                         .as_26_6()
                         .0,
-                    expected
+                    expected.raw()
                 );
             }
         }
     }
-
     #[test]
     fn bidi_selection_returns_only_visually_contiguous_runs() {
         let mut visual = Vec::new();
@@ -2158,26 +2875,37 @@ mod tests {
             let mut placed = glyph(WritingMode::HorizontalTb);
             placed.annotation = None;
             placed.source_range = range;
-            placed.x = i32::try_from(position).unwrap().saturating_mul(64);
-            placed.y = 64;
-            placed.advance_x = 64;
-            placed.font_size = 64;
+            placed.x = i32::try_from(position).unwrap().checked_mul(64).unwrap();
+            placed.y = 64_i32;
+            placed.advance_x = 64_i32;
+            placed.font_size = block(64);
             visual.push(placed);
         }
         let line = TextLine {
+            trims: Vec::new(),
             range: 0..5,
             origin: Point::from_fixed(0, 0),
-            inline_extent: 320,
-            block_extent: 64,
+            inline_extent: inline(320),
+            block_extent: block(64),
             writing_mode: WritingMode::HorizontalTb,
             hit_bounds: TextLine::hit_bounds_for(&visual),
             glyphs: visual,
+            glyphless_cells: Vec::new(),
             index: 0,
             paragraph_index: 0,
             first_in_paragraph: true,
             last_in_paragraph: true,
         };
         let layout = TextLayout {
+            illustrations: Vec::new(),
+            tables: Vec::new(),
+            footnotes: Vec::new(),
+            sidenotes: Vec::new(),
+            parallel_notes: Vec::new(),
+            endnotes: Vec::new(),
+            source_order: Vec::new(),
+            blocks: Vec::new(),
+            pages: Vec::new(),
             source: "abcde".into(),
             lines: vec![line],
             fonts: Vec::new(),
@@ -2192,7 +2920,10 @@ mod tests {
                 .iter()
                 .map(|rect| rect.as_26_6())
                 .collect::<Vec<_>>(),
-            [(0, 0, 64, 64), (192, 0, 64, 64)]
+            [
+                (0_i32, 0_i32, 64_i32, 64_i32),
+                (192_i32, 0_i32, 64_i32, 64_i32)
+            ]
         );
         assert_eq!(
             layout.selection_rects(1..4),
@@ -2207,32 +2938,37 @@ mod tests {
     /// Three stacked lines of two glyphs each: bytes 0..2, 2..4, 4..6.
     fn stacked_layout() -> TextLayout {
         let mut lines = Vec::new();
-        for (index, (range, y)) in [(0..2, 0_i32), (2..4, 64), (4..6, 128)]
-            .into_iter()
-            .enumerate()
+        for (index, (range, split, y, baseline)) in [
+            (0..2, 1, 0_i32, 64_i32),
+            (2..4, 3, 64_i32, 128_i32),
+            (4..6, 5, 128_i32, 192_i32),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let mut left = glyph(WritingMode::HorizontalTb);
             left.annotation = None;
-            left.source_range = range.start..range.start.saturating_add(1);
-            left.x = 0;
-            // The pipeline places a glyph at the line's block origin plus its
-            // own size, so the cell sits inside the line's own band.
-            left.y = y.saturating_add(64);
-            left.advance_x = 64;
-            left.font_size = 64;
+            left.source_range = range.start..split;
+            left.x = 0_i32;
+
+            left.y = baseline;
+            left.advance_x = 64_i32;
+            left.font_size = block(64);
             left.bidi_level = 0;
             let mut right = left.clone();
-            right.source_range = range.start.saturating_add(1)..range.end;
-            right.x = 64;
+            right.source_range = split..range.end;
+            right.x = 64_i32;
             let glyphs = vec![left, right];
             lines.push(TextLine {
+                trims: Vec::new(),
                 range,
                 origin: Point::from_fixed(-32, y),
-                inline_extent: 192,
-                block_extent: 64,
+                inline_extent: inline(192),
+                block_extent: block(64),
                 writing_mode: WritingMode::HorizontalTb,
                 hit_bounds: TextLine::hit_bounds_for(&glyphs),
                 glyphs,
+                glyphless_cells: Vec::new(),
                 index,
                 paragraph_index: 0,
                 first_in_paragraph: index == 0,
@@ -2240,6 +2976,15 @@ mod tests {
             });
         }
         TextLayout {
+            illustrations: Vec::new(),
+            tables: Vec::new(),
+            footnotes: Vec::new(),
+            sidenotes: Vec::new(),
+            parallel_notes: Vec::new(),
+            endnotes: Vec::new(),
+            source_order: Vec::new(),
+            blocks: Vec::new(),
+            pages: Vec::new(),
             source: "abcdef".to_owned(),
             lines,
             fonts: Vec::new(),
@@ -2249,38 +2994,39 @@ mod tests {
         }
     }
 
-    /// Three vertical columns of two glyphs each, contiguous and progressing
-    /// right to left the way `WritingMode::VerticalRl` composes them.
+    /// Three vertical columns of two glyphs each, contiguous and progressing right to left the way `WritingMode::VerticalRl` composes them.
     fn stacked_vertical_layout() -> TextLayout {
         let mut lines = Vec::new();
-        for (index, (range, block_origin)) in [(0..2, 0_i32), (2..4, -64), (4..6, -128)]
-            .into_iter()
-            .enumerate()
+        for (index, (range, split, block_origin)) in
+            [(0..2, 1, 0_i32), (2..4, 3, -64_i32), (4..6, 5, -128_i32)]
+                .into_iter()
+                .enumerate()
         {
             let mut first = glyph(WritingMode::VerticalRl);
             first.annotation = None;
-            first.source_range = range.start..range.start.saturating_add(1);
-            // A vertical cell spans `x - font_size ..= x`, so the glyph sits at
-            // the column's own trailing edge.
+            first.source_range = range.start..split;
+
             first.x = block_origin;
-            first.y = 0;
-            first.advance_x = 0;
-            first.advance_y = 64;
-            first.font_size = 64;
+            first.y = 0_i32;
+            first.advance_x = 0_i32;
+            first.advance_y = 64_i32;
+            first.font_size = block(64);
             first.bidi_level = 0;
             first.transform = GlyphTransform::Identity;
             let mut second = first.clone();
-            second.source_range = range.start.saturating_add(1)..range.end;
-            second.y = 64;
+            second.source_range = split..range.end;
+            second.y = 64_i32;
             let glyphs = vec![first, second];
             lines.push(TextLine {
+                trims: Vec::new(),
                 range,
                 origin: Point::from_fixed(block_origin, 0),
-                inline_extent: 128,
-                block_extent: 64,
+                inline_extent: inline(128),
+                block_extent: block(64),
                 writing_mode: WritingMode::VerticalRl,
                 hit_bounds: None,
                 glyphs,
+                glyphless_cells: Vec::new(),
                 index,
                 paragraph_index: 0,
                 first_in_paragraph: index == 0,
@@ -2288,6 +3034,15 @@ mod tests {
             });
         }
         TextLayout {
+            illustrations: Vec::new(),
+            tables: Vec::new(),
+            footnotes: Vec::new(),
+            sidenotes: Vec::new(),
+            parallel_notes: Vec::new(),
+            endnotes: Vec::new(),
+            source_order: Vec::new(),
+            blocks: Vec::new(),
+            pages: Vec::new(),
             source: "abcdef".to_owned(),
             lines,
             fonts: Vec::new(),
@@ -2305,31 +3060,9 @@ mod tests {
             .iter()
             .map(|line| line.bounds().as_26_6())
             .collect();
-        assert_eq!(bounds[0].0.saturating_add(bounds[0].2), 0);
-        assert_eq!(bounds[1].0.saturating_add(bounds[1].2), bounds[0].0);
+        assert_eq!(bounds[0].0.checked_add(bounds[0].2).unwrap(), 0_i32);
+        assert_eq!(bounds[1].0.checked_add(bounds[1].2).unwrap(), bounds[0].0);
 
-        // Attribution probes a rectangle's own middle on the block axis, so a
-        // full column resolves to itself while its trailing edge — shared with
-        // the previous column — resolves to the earlier one.
-        assert_eq!(
-            layout.line_index_for_rect(Rect::from_fixed(bounds[1].0, 0, bounds[1].2, 1)),
-            Some(1)
-        );
-        assert_eq!(
-            layout.line_index_for_rect(Rect::from_fixed(bounds[0].0, 0, 0, 1)),
-            Some(0),
-            "the shared column edge belongs to the earlier column"
-        );
-        // A rectangle straddling two columns is decided by its middle, not by
-        // the column its leading edge happens to start in.
-        assert_eq!(
-            layout.line_index_for_rect(Rect::from_fixed(bounds[2].0.saturating_add(32), 0, 64, 1)),
-            Some(1),
-            "the middle lands on the shared edge, which the earlier column wins"
-        );
-
-        // Column-to-column motion probes the middle of the target column, so
-        // it lands there rather than on its edge or past it.
         let next = layout
             .caret_next_line(0, Affinity::Upstream)
             .expect("a following column exists");
@@ -2342,17 +3075,29 @@ mod tests {
             .caret_previous_line(further.byte_offset(), further.affinity())
             .expect("a preceding column exists");
         assert_eq!(layout.line_index_at(back.byte_offset()), Some(1));
+
+        let mut narrow = stacked_vertical_layout();
+        for (line, origin) in narrow.lines.iter_mut().zip([0_i32, -1_i32, -2_i32]) {
+            line.origin = Point::from_fixed(origin, 0_i32);
+            line.block_extent = block(1_i32);
+            for glyph in &mut line.glyphs {
+                glyph.x = origin;
+                glyph.font_size = block(1_i32);
+            }
+        }
+        let narrow_next = narrow
+            .caret_next_line(0_usize, Affinity::Upstream)
+            .expect("a following one-subpixel column exists");
+        assert_eq!(
+            narrow.line_index_at(narrow_next.byte_offset()),
+            Some(1_usize)
+        );
     }
 
     #[test]
     fn line_geometry_queries_pick_the_line_the_caret_is_actually_on() {
         let layout = stacked_layout();
 
-        // A caret rect is attributed to the line that holds it, not to a
-        // neighbor: the midpoint of the rect must stay inside its own line.
-        // Affinity picks the side, so the first position is upstream-only and
-        // the last downstream-only; a wrap boundary resolves to the line the
-        // chosen side belongs to.
         for (offset, affinity, expected) in [
             (0_usize, Affinity::Upstream, 0_usize),
             (2, Affinity::Upstream, 1),
@@ -2361,18 +3106,43 @@ mod tests {
             (4, Affinity::Downstream, 1),
             (6, Affinity::Downstream, 2),
         ] {
-            let rect = layout
-                .caret_rect(offset, affinity)
+            let stop = layout
+                .caret_stop(offset, affinity)
                 .unwrap_or_else(|| panic!("offset {offset} {affinity:?} has no caret"));
+            assert_eq!(stop.line_index, expected);
+            assert_eq!(layout.caret_rect(offset, affinity), Some(stop.rect));
+        }
+
+        for (boundary, previous, next) in [(2_usize, 0_usize, 1_usize), (4_usize, 1_usize, 2_usize)]
+        {
+            let forward = layout
+                .next_visual_caret(boundary, Affinity::Downstream)
+                .expect("a wrap has a following visual caret");
             assert_eq!(
-                layout.line_index_for_rect(rect),
-                Some(expected),
-                "caret at {offset} ({affinity:?}) belongs to line {expected}"
+                (forward.byte_offset(), forward.affinity()),
+                (boundary, Affinity::Upstream)
+            );
+            assert_eq!(
+                layout
+                    .caret_stop(forward.byte_offset(), forward.affinity())
+                    .map(|stop| stop.line_index),
+                Some(next)
+            );
+            let backward = layout
+                .prev_visual_caret(boundary, Affinity::Upstream)
+                .expect("a wrap has a preceding visual caret");
+            assert_eq!(
+                (backward.byte_offset(), backward.affinity()),
+                (boundary, Affinity::Downstream)
+            );
+            assert_eq!(
+                layout
+                    .caret_stop(backward.byte_offset(), backward.affinity())
+                    .map(|stop| stop.line_index),
+                Some(previous)
             );
         }
 
-        // Line-to-line motion lands on the adjacent line, never skipping one
-        // or collapsing onto the same line.
         let start = layout
             .caret_next_line(0, Affinity::Upstream)
             .expect("a following line exists");
@@ -2390,37 +3160,12 @@ mod tests {
             .caret_previous_line(further.byte_offset(), further.affinity())
             .expect("a preceding line exists");
         assert_eq!(layout.line_index_at(back.byte_offset()), Some(1));
-
-        // Composed lines are contiguous, so attribution has to probe a
-        // rectangle's middle: its own top edge is equally close to the line
-        // above, and the earlier line wins a tie. That keeps a caret from
-        // drifting as it is re-resolved.
-        assert_eq!(
-            layout.line_index_for_rect(Rect::from_fixed(0, 64, 1, 64)),
-            Some(1),
-            "a rectangle filling the second line belongs to it"
-        );
-        assert_eq!(
-            layout.line_index_for_rect(Rect::from_fixed(0, 64, 1, 0)),
-            Some(0),
-            "a rectangle on the shared edge belongs to the earlier line"
-        );
-        assert_eq!(
-            layout.line_index_for_rect(Rect::from_fixed(0, 0, 1, 64)),
-            Some(0)
-        );
-        assert_eq!(
-            layout.line_index_for_rect(Rect::from_fixed(0, 128, 1, 64)),
-            Some(2)
-        );
     }
 
     #[test]
-    fn filled_selection_extends_only_the_sides_the_selection_continues_past() {
+    fn filled_selection_extends_only_continuing_sides() {
         let layout = stacked_layout();
 
-        // A selection confined to one line touches exactly that line, and
-        // needs no extension, so it equals the exact glyph-cell union.
         let middle = layout.selection_rects_filled(2..4);
         assert_eq!(middle.len(), 1);
         let exact_middle = layout
@@ -2430,8 +3175,6 @@ mod tests {
             .expect("the middle line is selected");
         assert_eq!(middle[0].as_26_6(), exact_middle.as_26_6());
 
-        // Spanning three lines fills the interior line edge to edge, extends
-        // the first line only forward, and the last line only backward.
         let spanning = layout.selection_rects_filled(1..5);
         assert_eq!(spanning.len(), 3);
         let bounds: Vec<_> = layout
@@ -2441,15 +3184,16 @@ mod tests {
             .collect();
         assert_eq!(
             spanning[0].as_26_6().0,
-            64,
+            64_i32,
             "the first line keeps its own leading edge"
         );
         assert_eq!(
             spanning[0]
                 .as_26_6()
                 .0
-                .saturating_add(spanning[0].as_26_6().2),
-            bounds[0].0.saturating_add(bounds[0].2),
+                .checked_add(spanning[0].as_26_6().2)
+                .unwrap(),
+            bounds[0].0.checked_add(bounds[0].2).unwrap(),
             "the first line fills to its trailing edge"
         );
         assert_eq!(spanning[1].as_26_6().0, bounds[1].0);
@@ -2457,8 +3201,9 @@ mod tests {
             spanning[1]
                 .as_26_6()
                 .0
-                .saturating_add(spanning[1].as_26_6().2),
-            bounds[1].0.saturating_add(bounds[1].2),
+                .checked_add(spanning[1].as_26_6().2)
+                .unwrap(),
+            bounds[1].0.checked_add(bounds[1].2).unwrap(),
             "the interior line fills both edges"
         );
         assert_eq!(spanning[2].as_26_6().0, bounds[2].0);
@@ -2466,24 +3211,26 @@ mod tests {
             spanning[2]
                 .as_26_6()
                 .0
-                .saturating_add(spanning[2].as_26_6().2),
-            64,
+                .checked_add(spanning[2].as_26_6().2)
+                .unwrap(),
+            64_i32,
             "the last line keeps its own trailing edge"
         );
+    }
 
-        // A selection that starts exactly where a line starts, or ends
-        // exactly where one ends, extends nothing: only continuing past the
-        // line reaches its layout edge, which is wider than its glyphs here.
+    #[test]
+    fn filled_selection_keeps_flush_and_empty_edges() {
+        let layout = stacked_layout();
         let bounds_of_middle = layout.lines[1].bounds().as_26_6();
         assert!(
-            bounds_of_middle.0 < 0,
+            bounds_of_middle.0 < 0_i32,
             "the line cell reaches past its glyphs"
         );
         let flush_start = layout.selection_rects_filled(2..3);
         assert_eq!(flush_start.len(), 1);
         assert_eq!(
             flush_start[0].as_26_6().0,
-            0,
+            0_i32,
             "a selection flush with the line start keeps the glyph edge"
         );
         let flush_end = layout.selection_rects_filled(3..4);
@@ -2492,37 +3239,39 @@ mod tests {
             flush_end[0]
                 .as_26_6()
                 .0
-                .saturating_add(flush_end[0].as_26_6().2),
-            128,
+                .checked_add(flush_end[0].as_26_6().2)
+                .unwrap(),
+            128_i32,
             "a selection flush with the line end keeps the glyph edge"
         );
-        assert_eq!(layout.selection_rects_filled(3..3), [] as [Rect; 0]);
+        assert_eq!(layout.selection_rects_filled(3..3), Vec::<Rect>::new());
     }
-
     #[test]
     fn indexed_result_queries_match_full_linear_scans_across_lines() {
         let mut lines = Vec::new();
-        for (range, y) in [(0..2, 64), (2..4, 192), (4..6, 320)] {
+        for (range, split, y) in [(0..2, 1, 64_i32), (2..4, 3, 192_i32), (4..6, 5, 320_i32)] {
             let mut left = glyph(WritingMode::HorizontalTb);
             left.annotation = None;
-            left.source_range = range.start..range.start.saturating_add(1);
-            left.x = 0;
+            left.source_range = range.start..split;
+            left.x = 0_i32;
             left.y = y;
-            left.advance_x = 64;
-            left.font_size = 64;
+            left.advance_x = 64_i32;
+            left.font_size = block(64);
             let mut right = left.clone();
-            right.source_range = range.start.saturating_add(1)..range.end;
-            right.x = 64;
+            right.source_range = split..range.end;
+            right.x = 64_i32;
             right.bidi_level = u8::from(range.start == 2);
             let glyphs = vec![left, right];
             lines.push(TextLine {
+                trims: Vec::new(),
                 range,
                 origin: Point::from_fixed(0, y),
-                inline_extent: 128,
-                block_extent: 64,
+                inline_extent: inline(128),
+                block_extent: block(64),
                 writing_mode: WritingMode::HorizontalTb,
                 hit_bounds: TextLine::hit_bounds_for(&glyphs),
                 glyphs,
+                glyphless_cells: Vec::new(),
                 index: 0,
                 paragraph_index: 0,
                 first_in_paragraph: true,
@@ -2530,6 +3279,15 @@ mod tests {
             });
         }
         let layout = TextLayout {
+            illustrations: Vec::new(),
+            tables: Vec::new(),
+            footnotes: Vec::new(),
+            sidenotes: Vec::new(),
+            parallel_notes: Vec::new(),
+            endnotes: Vec::new(),
+            source_order: Vec::new(),
+            blocks: Vec::new(),
+            pages: Vec::new(),
             source: "abcdef".to_owned(),
             lines,
             fonts: Vec::new(),
@@ -2538,14 +3296,14 @@ mod tests {
             options: test_options(),
         };
 
-        for x in [-32, 0, 63, 64, 96, 160] {
-            for y in [0, 64, 128, 192, 256, 320, 384] {
+        for x in [-32_i32, 0_i32, 63_i32, 64_i32, 96_i32, 160_i32] {
+            for y in [0_i32, 64_i32, 128_i32, 192_i32, 256_i32, 320_i32, 384_i32] {
                 let point = Point::from_fixed(x, y);
                 assert_eq!(layout.hit_test(point), linear_hit_test(&layout, point));
             }
         }
         for offset in 0..=layout.source.len() {
-            for affinity in [Affinity::Upstream, Affinity::Downstream] {
+            for affinity in Affinity::ALL {
                 assert_eq!(
                     layout.caret_rect(offset, affinity),
                     linear_caret_rect(&layout, offset, affinity)

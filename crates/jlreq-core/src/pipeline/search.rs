@@ -2,7 +2,28 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-fn check_limit(
+use core::ops::Range;
+
+use crate::arith::{clamped_wide_difference, clamped_wide_sum};
+use crate::axis::BlockExtent;
+use crate::construct::ConstructKind;
+use crate::limits::{ComposeError, CompositionResource};
+use crate::model::WritingMode;
+use crate::paragraph::{Alignment, Paragraph};
+use crate::trace::SearchCost;
+
+use super::adjustment::{
+    LineMeasure, effective_cluster_body_advance, hanging_amount, line_end_space_after,
+};
+use super::composition::{LineInput, Node, ParagraphInput, PreparedParagraph};
+use super::cost::line_overrun;
+use super::placement::line_head_indent;
+use super::ruby::{is_western_word_space, sets_nothing_at_a_line_head};
+
+#[cfg(kani)]
+mod kani_laws;
+
+pub(super) const fn check_limit(
     resource: CompositionResource,
     limit: usize,
     observed: usize,
@@ -14,34 +35,20 @@ fn check_limit(
     }
 }
 
-fn non_negative_cost(cost: i64) -> u128 {
-    u128::try_from(cost).unwrap_or(0)
-}
-
-fn search_candidate_precedes(cost: u128, start: usize, current: Node) -> bool {
+pub(super) fn search_candidate_precedes(cost: SearchCost, start: usize, current: Node) -> bool {
     (cost, start) < (current.cost, current.previous)
 }
 
-fn search_lower_bound_exceeds(
+pub(super) fn search_lower_bound_exceeds(
     minimum_width: i64,
     available: i64,
-    is_last: bool,
-    preference: AdjustmentPreference,
-    best_cost: u128,
+    best_cost: SearchCost,
 ) -> bool {
-    match minimum_width.cmp(&available) {
-        core::cmp::Ordering::Greater => {
-            non_negative_cost(line_badness(
-                available.saturating_sub(minimum_width),
-                is_last,
-                preference,
-            )) > best_cost
-        },
-        core::cmp::Ordering::Less | core::cmp::Ordering::Equal => false,
-    }
+    minimum_width > available
+        && line_overrun(clamped_wide_difference(available, minimum_width)) > best_cost.overrun
 }
 
-fn line_should_justify(
+pub(super) fn line_should_justify(
     alignment: Alignment,
     is_last: bool,
     remaining: i64,
@@ -50,7 +57,7 @@ fn line_should_justify(
     alignment == Alignment::Justify && !is_last && remaining.is_positive() && cluster_count > 1
 }
 
-fn line_adjustment_need(remaining: i64, justify: bool) -> i64 {
+pub(super) const fn line_adjustment_need(remaining: i64, justify: bool) -> i64 {
     if remaining.is_negative() || justify {
         remaining
     } else {
@@ -58,76 +65,78 @@ fn line_adjustment_need(remaining: i64, justify: bool) -> i64 {
     }
 }
 
-fn fast_measure_line(
-    prepared: &PreparedParagraph,
-    paragraph: &Paragraph,
-    style: &Style,
-    start: usize,
-    end: usize,
-    line_number: usize,
-) -> i64 {
-    if start >= end {
-        return i64::from(line_head_indent(paragraph, style, start, line_number));
-    }
-    let mut width = range_sum(&prepared.natural_prefix, start, end);
-    let last = end.saturating_sub(1);
-    let last_natural = range_sum(&prepared.natural_prefix, last, end);
-    if is_western_word_space(paragraph, last) {
-        width = width.saturating_sub(last_natural);
-    } else {
-        width = width
-            .saturating_sub(last_natural)
-            .saturating_add(i64::from(effective_cluster_body_advance(paragraph, last)))
-            .saturating_add(i64::from(line_end_space_after(paragraph, style, last)));
-    }
-    if start != last && is_western_word_space(paragraph, start) {
-        width = width.saturating_sub(range_sum(
-            &prepared.natural_prefix,
-            start,
-            start.saturating_add(1),
-        ));
-    }
-    width.saturating_add(i64::from(line_head_indent(
+pub(super) fn fast_measure_line(prepared: &PreparedParagraph, input: LineInput<'_>) -> i64 {
+    let LineInput {
         paragraph,
         style,
-        start,
-        line_number,
-    )))
-}
-
-fn fast_width_after_available_reduction(
-    prepared: &PreparedParagraph,
-    paragraph: &Paragraph,
-    style: &Style,
-    start: usize,
-    end: usize,
-    width: i64,
-    available: i64,
-) -> i64 {
-    let need = width.saturating_sub(available);
-    if need <= 0 || start >= end {
-        return width;
+        context: line,
+    } = input;
+    let start = line.start;
+    let end = line.end;
+    let Some(last) = (start..end).next_back() else {
+        return i64::from(line_head_indent(paragraph, style, line));
+    };
+    let head_sets_nothing = sets_nothing_at_a_line_head(paragraph, style, start);
+    let total = range_sum(&prepared.natural_prefix, start, end);
+    let last_natural = range_sum(&prepared.natural_prefix, last, end);
+    let mut extent = clamped_wide_difference(total, last_natural);
+    if !(is_western_word_space(paragraph, last) || (start == last && head_sets_nothing)) {
+        extent = clamped_wide_sum(
+            extent,
+            i64::from(effective_cluster_body_advance(paragraph, last)),
+        );
+        extent = clamped_wide_sum(
+            extent,
+            i64::from(line_end_space_after(paragraph, style, last)),
+        );
     }
-    let last = end.saturating_sub(1);
-    let internal_capacity = range_sum(&prepared.reduction_prefix, start, last);
-    let line_end_capacity = prepared.line_end_reduction.get(last).copied().unwrap_or(0);
-    let capacity = internal_capacity.saturating_add(line_end_capacity);
-    let reduced = width.saturating_sub(need.min(capacity));
-    reduced.saturating_sub(hanging_amount(paragraph, style, end, reduced, available))
+    if let Some(next) = (start..end).nth(1).filter(|_| head_sets_nothing) {
+        let head = range_sum(&prepared.natural_prefix, start, next);
+        extent = clamped_wide_difference(extent, head);
+    }
+    let occupied = clamped_wide_sum(extent, i64::from(line_head_indent(paragraph, style, line)));
+    super::ruby::width_with_sentence_space(input, occupied).0
 }
 
-/// The floor a line of these clusters could ever shrink to, read from the prefix index.
-///
-/// An empty or inverted span has a floor of zero. Without the second guard `range_sum` would
-/// subtract two prefix entries in the wrong order and return a *negative* floor, which
-/// `search_lower_bound_exceeds` reads as "this line can always be made to fit" and so never
-/// stops extending it.
-///
-/// The search only ever asks for a span whose start precedes its end, so this is a guard
-/// rather than a change of behavior. It is here because a bound wrong in this direction
-/// costs work and never an answer: the search would explore candidates it could have
-/// dropped and still reach the same layout, so nothing downstream would ever report it.
-fn fast_minimum_width(prepared: &PreparedParagraph, start: usize, end: usize) -> i64 {
+pub(super) fn fast_width_after_available_reduction(
+    prepared: &PreparedParagraph,
+    input: LineInput<'_>,
+    measure: LineMeasure,
+) -> i64 {
+    let LineInput {
+        paragraph,
+        style,
+        context,
+    } = input;
+    let start = context.start;
+    let end = context.end;
+    let LineMeasure {
+        natural: natural_extent,
+        available,
+    } = measure;
+    let need = clamped_wide_difference(natural_extent, available);
+    let Some(last) = (start..end).next_back().filter(|_| need > 0) else {
+        return natural_extent;
+    };
+    let head_capacity = prepared
+        .line_head_reduction
+        .get(start)
+        .copied()
+        .unwrap_or(0);
+    let internal_capacity = clamped_wide_difference(
+        range_sum(&prepared.reduction_prefix, start, last),
+        head_capacity,
+    );
+    let line_end_capacity = prepared.line_end_reduction.get(last).copied().unwrap_or(0);
+    let capacity = clamped_wide_sum(internal_capacity.max(0), line_end_capacity);
+    let reduced = clamped_wide_difference(natural_extent, need.min(capacity));
+    clamped_wide_difference(
+        reduced,
+        hanging_amount(ParagraphInput { paragraph, style }, end, reduced, available),
+    )
+}
+
+pub(super) fn fast_minimum_width(prepared: &PreparedParagraph, start: usize, end: usize) -> i64 {
     let Some(last) = end.checked_sub(1) else {
         return 0;
     };
@@ -137,22 +146,23 @@ fn fast_minimum_width(prepared: &PreparedParagraph, start: usize, end: usize) ->
     range_sum(&prepared.minimum_prefix, start, last)
 }
 
-fn range_sum(prefix: &[i64], start: usize, end: usize) -> i64 {
-    prefix
-        .get(end)
-        .copied()
-        .unwrap_or(i64::MAX)
-        .saturating_sub(prefix.get(start).copied().unwrap_or(0))
+pub(super) fn range_sum(prefix: &[i64], start: usize, end: usize) -> i64 {
+    let end = prefix.get(end).copied().unwrap_or(i64::MAX);
+    let start = prefix.get(start).copied().unwrap_or(0);
+    clamped_wide_difference(end, start)
 }
 
-fn cluster_index_at_or_after(paragraph: &Paragraph, offset: usize) -> usize {
+pub(super) fn cluster_index_at_or_after(paragraph: &Paragraph, offset: usize) -> usize {
     paragraph
         .text
         .clusters()
         .partition_point(|cluster| cluster.range().start < offset)
 }
 
-fn tate_chu_yoko_cluster_range(paragraph: &Paragraph, ordinal: usize) -> Option<Range<usize>> {
+pub(super) fn tate_chu_yoko_cluster_range(
+    paragraph: &Paragraph,
+    ordinal: usize,
+) -> Option<Range<usize>> {
     if paragraph.writing_mode != WritingMode::VerticalRl {
         return None;
     }
@@ -169,29 +179,32 @@ fn tate_chu_yoko_cluster_range(paragraph: &Paragraph, ordinal: usize) -> Option<
     )
 }
 
-fn warichu_cluster_range(paragraph: &Paragraph, ordinal: usize) -> Option<Range<usize>> {
+/// A line consumes the outermost note once, even when a nested note was declared first.
+/// The parent chain visits the innermost construct first.
+pub(super) fn warichu_cluster_range(paragraph: &Paragraph, ordinal: usize) -> Option<Range<usize>> {
     paragraph.text.clusters().get(ordinal)?;
-    let (_, construct) = paragraph.find_construct_containing(ordinal, |construct| {
-        matches!(construct.structure(), ConstructKind::Warichu(_))
-    })?;
-    let ConstructKind::Warichu(range) = construct.structure() else {
-        return None;
-    };
+    let mut outer = None;
+    paragraph.visit_constructs_containing(ordinal, |_, construct| {
+        if let ConstructKind::Warichu(range) = construct.structure() {
+            outer = Some(range.clone());
+        }
+    });
+    let range = outer?;
     Some(
         cluster_index_at_or_after(paragraph, range.start)
             ..cluster_index_at_or_after(paragraph, range.end),
     )
 }
 
-fn furawake_cluster_range(
+pub(super) fn furiwake_cluster_range(
     paragraph: &Paragraph,
     ordinal: usize,
-) -> Option<(Range<usize>, u16, i32)> {
+) -> Option<(Range<usize>, u16, BlockExtent)> {
     paragraph.text.clusters().get(ordinal)?;
     let (_, construct) = paragraph.find_construct_containing(ordinal, |construct| {
-        matches!(construct.structure(), ConstructKind::Furawake { .. })
+        matches!(construct.structure(), ConstructKind::Furiwake { .. })
     })?;
-    let ConstructKind::Furawake {
+    let ConstructKind::Furiwake {
         range,
         columns,
         line_gap,
@@ -207,7 +220,10 @@ fn furawake_cluster_range(
     ))
 }
 
-fn jidori_cluster_range(paragraph: &Paragraph, ordinal: usize) -> Option<(Range<usize>, u16)> {
+pub(super) fn jidori_cluster_range(
+    paragraph: &Paragraph,
+    ordinal: usize,
+) -> Option<(Range<usize>, u16)> {
     paragraph.text.clusters().get(ordinal)?;
     let (_, construct) = paragraph.find_construct_containing(ordinal, |construct| {
         matches!(construct.structure(), ConstructKind::Jidori { .. })
@@ -222,7 +238,7 @@ fn jidori_cluster_range(paragraph: &Paragraph, ordinal: usize) -> Option<(Range<
     ))
 }
 
-fn is_internal_jidori_boundary(paragraph: &Paragraph, ordinal: usize) -> bool {
+pub(super) fn is_internal_jidori_boundary(paragraph: &Paragraph, ordinal: usize) -> bool {
     let Some(cluster) = paragraph.text.clusters().get(ordinal) else {
         return false;
     };
@@ -235,16 +251,7 @@ fn is_internal_jidori_boundary(paragraph: &Paragraph, ordinal: usize) -> bool {
         .is_some()
 }
 
-/// Whether the boundary after `ordinal` falls inside a warichu or a furawake.
-///
-/// Both structures set their text on sublines that run *beside* the line, so a boundary
-/// with the clusters on either side of it inside the same structure is no part of what the
-/// line was composed from: the space there is the block's own, the seam where two sublines
-/// meet carries nothing on the line at all, and §3.8.3's ladder adjusts the spacing of the
-/// line (`docs/decisions/stacked-structure-geometry.md`). A boundary with one cluster
-/// inside the structure and the next outside it is the line's — that is where the block
-/// ends and the line resumes — and this is false there.
-fn is_internal_stacked_boundary(paragraph: &Paragraph, ordinal: usize) -> bool {
+pub(super) fn is_internal_stacked_boundary(paragraph: &Paragraph, ordinal: usize) -> bool {
     let Some(cluster) = paragraph.text.clusters().get(ordinal) else {
         return false;
     };
@@ -253,14 +260,14 @@ fn is_internal_stacked_boundary(paragraph: &Paragraph, ordinal: usize) -> bool {
         .find_construct_containing(ordinal, |construct| {
             matches!(
                 construct.structure(),
-                ConstructKind::Warichu(range) | ConstructKind::Furawake { range, .. }
+                ConstructKind::Warichu(range) | ConstructKind::Furiwake { range, .. }
                     if range.start < boundary && boundary < range.end
             )
         })
         .is_some()
 }
 
-fn formula_cluster_range(paragraph: &Paragraph, ordinal: usize) -> Option<Range<usize>> {
+pub(super) fn formula_cluster_range(paragraph: &Paragraph, ordinal: usize) -> Option<Range<usize>> {
     paragraph.text.clusters().get(ordinal)?;
     let (_, construct) = paragraph.find_construct_containing(ordinal, |construct| {
         matches!(construct.structure(), ConstructKind::Formula(_))
@@ -274,15 +281,14 @@ fn formula_cluster_range(paragraph: &Paragraph, ordinal: usize) -> Option<Range<
     )
 }
 
-fn is_internal_furawake_offset(paragraph: &Paragraph, offset: usize) -> bool {
+pub(super) fn is_internal_furiwake_offset(paragraph: &Paragraph, offset: usize) -> bool {
     let boundary = cluster_index_at_or_after(paragraph, offset);
     boundary.checked_sub(1).is_some_and(|ordinal| {
         paragraph
             .find_construct_containing(ordinal, |construct| {
-                matches!(construct.structure(), ConstructKind::Furawake { range, .. }
+                matches!(construct.structure(), ConstructKind::Furiwake { range, .. }
                     if range.start < offset && offset < range.end)
             })
             .is_some()
     })
 }
-

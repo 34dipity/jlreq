@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+enum Missing {
+    Empty,
+    TooLarge,
+}
+
+fn first(values: &[u8]) -> Result<u8, Missing> {
+    values.first().copied().ok_or(Missing::Empty)
+}
+
+fn check(value: u8) -> Result<(), Missing> {
+    if value > 9 { Err(Missing::TooLarge) } else { Ok(()) }
+}

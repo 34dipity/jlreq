@@ -4,18 +4,34 @@
 
 //! Repository-wide checks that do not belong to a Cargo package.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
+use crate::engines::{self, Locale, Manifest};
+use crate::facts::{CENSUS_SUMMARY, PROTOCOL_SUITE};
+use crate::process;
 use crate::shared::{self, Gate};
+use crate::workflow::{Job, Workflow};
+
+const MIN_CENSUS_FIGURE: u64 = 100;
+const MIN_REQUEST_FIGURE: u64 = 1_000;
+
+/// The archival development log, which records what each entry was written with.
+const ARCHIVAL_LOG: &str = "DEVELOPMENT-HISTORY.md";
 
 /// The repository-hygiene gate exposed by the dispatcher.
 pub(crate) const GATE: Gate = Gate {
     name: "repository",
-    purpose: "the 0.1.0 workspace is release-ready, tracked UTF-8 files use LF, and local Markdown links resolve",
+    purpose: concat!(
+        "the 0.1.0 workspace is release-ready, tracked UTF-8 files use LF, local Markdown ",
+        "links resolve, every shell script is named by shellcheck, Cargo example outputs are unique, every documented census figure is the figure the census produced, ",
+        "every CI check reaches the required status bridge through `ci-required`, each reference engine's milestones ",
+        "partition the published suite, and each engine.toml names recipes the Justfile has, a ",
+        "verification stage that requires its gate, and the transcriptions its ",
+        "build embeds, with the Rust sample engine reading en and some engine reading ja"
+    ),
     reference: "CONTRIBUTING.md",
     run,
 };
@@ -30,33 +46,68 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
 
     let root = shared::workspace_root()?;
     let files = tracked_files(&root)?;
+    let tracked: Vec<String> = files
+        .iter()
+        .map(|file| shared::repository_path(file, &root))
+        .collect::<io::Result<_>>()?;
+    let (manifests, unread) =
+        engines::discover(&tracked, |path| fs::read_to_string(root.join(path)))?;
     let mut utf8_files = 0_usize;
     let mut documents = 0_usize;
     let mut links = 0_usize;
     let mut violations = release_ready_state_violations(&root)?;
-    violations.extend(mutation_shard_violations(&root)?);
     violations.extend(fuzz_target_violations(&root)?);
     violations.extend(error_code_violations(&root)?);
+    violations.extend(census_figure_violations(&root, &files)?);
+    violations.extend(ci_required_violations(&root)?);
+    violations.extend(fuzz_harness_violations(&root)?);
+    violations.extend(duplicated_source_violations(&root)?);
+    violations.extend(ocaml_interface_violations(&root)?);
+    violations.extend(racket_strictness_violations(&root)?);
+    violations.extend(shellcheck_violations(
+        &tracked,
+        &fs::read_to_string(root.join("Justfile"))?,
+    ));
+    violations.extend(example_target_violations(&tracked, |path| {
+        fs::read_to_string(root.join(path))
+    })?);
+    violations.extend(unread);
+    violations.extend(milestone_partition_violations(
+        &tracked,
+        &manifests,
+        |path| fs::read_to_string(root.join(path)),
+    )?);
+    violations.extend(manifest_violations(
+        &manifests,
+        &fs::read_to_string(root.join("Justfile"))?,
+        |path| fs::read_to_string(root.join(path)),
+    )?);
     for file in &files {
         let bytes = fs::read(file)?;
         let Ok(source) = std::str::from_utf8(&bytes) else {
             continue;
         };
-        utf8_files = utf8_files.saturating_add(1);
-        let relative = shared::relative_name(file, &root);
+        utf8_files = utf8_files
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("repository count exceeds the host range"))?;
+        let relative_path = shared::repository_path(file, &root)?;
         if source.contains('\r') {
             violations.push(format!(
-                "{relative}: contains CR; tracked UTF-8 files use LF"
+                "{relative_path}: contains CR; tracked UTF-8 files use LF"
             ));
         }
         if file.extension().is_none_or(|extension| extension != "md") {
             continue;
         }
-        documents = documents.saturating_add(1);
+        documents = documents
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("repository count exceeds the host range"))?;
         for link in local_links(source) {
-            links = links.saturating_add(1);
-            if let Some(message) = unresolved_link(&root, file, &link.target) {
-                violations.push(format!("{relative}:{}: {message}", link.line));
+            links = links
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("repository count exceeds the host range"))?;
+            if let Some(message) = unresolved_link(&root, file, &link.target)? {
+                violations.push(format!("{relative_path}:{}: {message}", link.line));
             }
         }
     }
@@ -67,65 +118,363 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     Ok(violations)
 }
 
-/// Keep cargo-mutants' zero-based shard contract explicit while displaying shards to humans
-/// as one through four. This catches both an omitted shard and the historical 1/4..4/4 bug.
-fn mutation_shard_violations(root: &Path) -> io::Result<Vec<String>> {
-    let source = fs::read_to_string(root.join(".github/workflows/mutants.yml"))?;
-    let indices = yaml_integer_values(&source, "index");
-    let displays = yaml_integer_values(&source, "display");
-    let mut violations = Vec::new();
-    if indices != [0, 1, 2, 3] {
-        violations.push(format!(
-            ".github/workflows/mutants.yml: shard indices must be exactly 0,1,2,3; found {indices:?}"
-        ));
+fn shellcheck_violations(tracked: &[String], justfile: &str) -> Vec<String> {
+    let mut scripts = tracked
+        .iter()
+        .map(String::as_str)
+        .filter(|path| {
+            Path::new(path)
+                .extension()
+                .and_then(std::ffi::OsStr::to_str)
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("sh"))
+        })
+        .collect::<Vec<_>>();
+    scripts.sort_unstable();
+    let expected = format!("    shellcheck {}", scripts.join(" "));
+    let actual = justfile
+        .lines()
+        .skip_while(|line| *line != "shellcheck:")
+        .nth(1);
+    if actual == Some(expected.as_str()) {
+        Vec::new()
+    } else {
+        vec![format!(
+            "Justfile: shellcheck must name every repository shell script exactly once in path order: {expected}"
+        )]
     }
-    if displays != [1, 2, 3, 4] {
-        violations.push(format!(
-            ".github/workflows/mutants.yml: shard displays must be exactly 1,2,3,4; found {displays:?}"
-        ));
-    }
-    for package in ["jlreq", "jlreq-core", "jlreq-conformance"] {
-        let crate_matrix = "crate: [jlreq, jlreq-core, jlreq-conformance]";
-        if !source.contains(crate_matrix) {
-            violations.push(format!(
-                ".github/workflows/mutants.yml: mutation matrix omits `{package}`"
-            ));
+}
+
+fn example_target_violations<F>(files: &[String], mut read: F) -> io::Result<Vec<String>>
+where
+    F: FnMut(&str) -> io::Result<String>,
+{
+    let packages: BTreeSet<String> = files
+        .iter()
+        .filter_map(|file| file.strip_suffix("/Cargo.toml"))
+        .map(str::to_owned)
+        .collect();
+    let mut owners: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for file in files {
+        let Some((package, relative)) = file.split_once("/examples/") else {
+            continue;
+        };
+        if !packages.contains(package) {
+            continue;
+        }
+        if let Some(name) = automatic_example_name(relative) {
+            owners
+                .entry(name.to_owned())
+                .or_default()
+                .insert(package.to_owned());
         }
     }
-    if !source.contains("${{ matrix.shard.index }}/4") {
-        violations.push(
-            ".github/workflows/mutants.yml: cargo-mutants must receive the zero-based shard index"
-                .to_owned(),
-        );
+    for package in packages {
+        let manifest = format!("{package}/Cargo.toml");
+        for name in declared_example_names(&read(&manifest)?) {
+            owners.entry(name).or_default().insert(package.clone());
+        }
     }
-    if !source.contains("${{ matrix.shard.display }}-of-4") {
-        violations.push(
-            ".github/workflows/mutants.yml: artifacts must use the one-based shard display"
-                .to_owned(),
-        );
+    Ok(owners
+        .into_iter()
+        .filter(|(_, package_names)| package_names.len() > 1)
+        .map(|(name, package_names)| {
+            format!(
+                "Cargo example target `{name}` is emitted by {}; example target names must be workspace-unique",
+                package_names.into_iter().collect::<Vec<_>>().join(", ")
+            )
+        })
+        .collect())
+}
+
+fn automatic_example_name(relative: &str) -> Option<&str> {
+    if let Some(name) = relative
+        .strip_suffix(".rs")
+        .filter(|name| !name.contains('/'))
+    {
+        return Some(name);
+    }
+    relative
+        .strip_suffix("/main.rs")
+        .filter(|name| !name.contains('/'))
+}
+
+fn declared_example_names(manifest: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut example = false;
+    for line in manifest.lines() {
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if line.starts_with('[') {
+            example = line == "[[example]]";
+            continue;
+        }
+        if !example {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() != "name" {
+            continue;
+        }
+        let Some(name) = value
+            .trim()
+            .strip_prefix('"')
+            .and_then(|value| value.strip_suffix('"'))
+        else {
+            continue;
+        };
+        names.push(name.to_owned());
+    }
+    names
+}
+
+/// Files that exist twice on purpose, and must stay byte-identical.
+///
+/// A published crate carries its own tests and nothing above its own root, so a `#[path]` reaching into a sibling crate compiles in the workspace and fails the moment `cargo package` extracts the archive — which is where `scripts/verify-crates.sh` runs the suite.
+/// A workspace member holding the shared file would have to be published itself to be a path dev-dependency of a published crate.
+/// So the file is written twice, and the drift that would otherwise follow is answered here rather than by discipline.
+const DUPLICATED: [[&str; 2]; 2] = [
+    [
+        "crates/jlreq-core/tests/trace_support/mod.rs",
+        "crates/jlreq/tests/trace_support/mod.rs",
+    ],
+    [
+        "crates/jlreq-conformance/tests/lock_support/mod.rs",
+        "crates/jlreq/tests/behavior_support/lock.rs",
+    ],
+];
+
+/// Hold every deliberately duplicated file to its twin.
+fn duplicated_source_violations(root: &Path) -> io::Result<Vec<String>> {
+    let mut violations = Vec::new();
+    for [one, other] in DUPLICATED {
+        let first = fs::read_to_string(root.join(one))?;
+        let second = fs::read_to_string(root.join(other))?;
+        if first != second {
+            violations.push(format!(
+                "{one} and {other} are one file written twice and no longer agree; copy \
+                 whichever is right over the other"
+            ));
+        }
     }
     Ok(violations)
 }
 
-fn yaml_integer_values(source: &str, key: &str) -> Vec<usize> {
+fn ocaml_interface_violations(root: &Path) -> io::Result<Vec<String>> {
+    let mut files = Vec::new();
+    files_beneath(&root.join("engines/ocaml"), &mut files)?;
+    let mut violations = Vec::new();
+    for file in &files {
+        if file.extension().is_some_and(|extension| extension == "ml") {
+            let interface = file.with_extension("mli");
+            if !path_is_file(&interface)? {
+                let relative = shared::repository_path(file, root)?;
+                violations.push(format!(
+                    "{relative}: has no `{}` interface",
+                    interface
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or(".mli")
+                ));
+            }
+        }
+        if file.file_name().is_none_or(|name| name != "dune") {
+            continue;
+        }
+        let source = fs::read_to_string(file)?;
+        let targets = dune_targets(&source);
+        for implementation in targets.iter().filter(|target| {
+            Path::new(target)
+                .extension()
+                .is_some_and(|extension| extension == "ml")
+        }) {
+            let interface = format!("{implementation}i");
+            if !targets.contains(&interface) {
+                let relative = shared::repository_path(file, root)?;
+                violations.push(format!(
+                    "{relative}: generates `{implementation}` without `{interface}`"
+                ));
+            }
+        }
+    }
+    Ok(violations)
+}
+
+fn files_beneath(directory: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            files_beneath(&path, files)?;
+        } else {
+            files.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn dune_targets(source: &str) -> BTreeSet<String> {
     source
         .lines()
-        .filter_map(|line| {
-            let trimmed = line.trim().strip_prefix("- ").unwrap_or(line.trim());
-            let value = trimmed.strip_prefix(key)?.strip_prefix(':')?.trim();
-            value.parse().ok()
-        })
+        .filter_map(|line| line.split(';').next())
+        .filter_map(|line| line.trim().strip_prefix("(targets "))
+        .filter_map(|line| line.strip_suffix(')'))
+        .flat_map(str::split_whitespace)
+        .map(str::to_owned)
         .collect()
 }
 
-/// `ASan` cannot fuzz a statically linked musl target. `cargo-fuzz` distributed by
-/// cargo-binstall is itself a musl binary and otherwise mistakes that build triple for the
-/// target, so every Linux path through the aggregate `just ci` gate must pin the GNU host.
+fn racket_strictness_violations(root: &Path) -> io::Result<Vec<String>> {
+    let mut files = Vec::new();
+    files_beneath(&root.join("engines/racket"), &mut files)?;
+    let mut violations = Vec::new();
+    for file in files
+        .iter()
+        .filter(|file| file.extension().is_some_and(|extension| extension == "rkt"))
+    {
+        let relative = shared::repository_path(file, root)?;
+        let source = fs::read_to_string(file)?;
+        if file.file_name().is_some_and(|name| name != "info.rkt")
+            && source.lines().next() != Some("#lang typed/racket/base")
+        {
+            violations.push(format!(
+                "{relative}:1: must start with `#lang typed/racket/base`"
+            ));
+        }
+        let tokens = match crate::comments::racket_tokens(&source) {
+            Ok(tokens) => tokens,
+            Err(error) => {
+                violations.push(format!("{relative}:{error}"));
+                continue;
+            },
+        };
+        for (line, token) in &tokens {
+            let reason = match *token {
+                "require/typed" => "must not weaken a module boundary with `require/typed`",
+                "cast" => "must not replace proof with `cast`",
+                "list-ref" => "must express list position through structure, not `list-ref`",
+                "set!" => "must return state explicitly, not use `set!`",
+                _ => continue,
+            };
+            violations.push(format!("{relative}:{line}: {reason}"));
+        }
+        if let Some(line) = external_json_import(&tokens) {
+            violations.push(format!(
+                "{relative}:{line}: must use the typed local JSON implementation, not `json`"
+            ));
+        }
+    }
+    Ok(violations)
+}
+
+fn external_json_import(tokens: &[(usize, &str)]) -> Option<usize> {
+    for (start, pair) in tokens.windows(2).enumerate() {
+        let [(.., open), (.., command)] = pair else {
+            continue;
+        };
+        if !matches!(*open, "(" | "[" | "{") || *command != "require" {
+            continue;
+        }
+        let mut nesting = Vec::new();
+        for (line, token) in tokens.iter().skip(start) {
+            if matches!(*token, "(" | "[" | "{") {
+                nesting.push(());
+            } else if matches!(*token, ")" | "]" | "}") {
+                if nesting.pop().is_none() || nesting.is_empty() {
+                    break;
+                }
+            } else if *token == "json" {
+                return Some(*line);
+            }
+        }
+    }
+    None
+}
+
+/// Require every fuzz harness to be one harness everywhere it is named.
+///
+/// A target is named in five places: the file under `fuzz/fuzz_targets/`, the `[[bin]]` entry that builds it, a seed directory it starts from, the three `Justfile` recipes that run it, and the sentence in `CONTRIBUTING.md` that counts them.
+/// Nothing held those to each other, and the count in that sentence had been wrong before.
+/// A harness the `Justfile` forgets is a harness that never runs, which is the same as not having it.
+fn fuzz_harness_violations(root: &Path) -> io::Result<Vec<String>> {
+    let directory = root.join("fuzz").join("fuzz_targets");
+    let mut targets = BTreeSet::new();
+    for entry in fs::read_dir(&directory)? {
+        let path = entry?.path();
+        if path.extension().is_none_or(|extension| extension != "rs") {
+            continue;
+        }
+        if let Some(name) = path.file_stem().and_then(|stem| stem.to_str()) {
+            targets.insert(name.to_owned());
+        }
+    }
+    let mut violations = Vec::new();
+    if targets.is_empty() {
+        return Ok(vec![
+            "fuzz/fuzz_targets/ holds no harness; this check cannot state that they agree"
+                .to_owned(),
+        ]);
+    }
+    let manifest = fs::read_to_string(root.join("fuzz").join("Cargo.toml"))?;
+    let justfile = fs::read_to_string(root.join("Justfile"))?;
+    for target in &targets {
+        if !manifest.contains(&format!("name = \"{target}\"")) {
+            violations.push(format!(
+                "fuzz/Cargo.toml: no `[[bin]]` builds the harness `{target}`"
+            ));
+        }
+        let inputs = if matches!(target.as_str(), "rust_source" | "workflow") {
+            "corpus"
+        } else {
+            "seeds"
+        };
+        if !path_is_directory(&root.join("fuzz").join(inputs).join(target))? {
+            violations.push(format!("fuzz/{inputs}/{target}/ does not exist"));
+        }
+        for (recipe, seconds) in [
+            ("fuzz-check", "30"),
+            ("fuzz-check-linux-ci", "30"),
+            ("fuzz-scheduled", "900"),
+        ] {
+            if !justfile.contains(&format!(
+                "_fuzz-target{suffix} {target} {seconds}",
+                suffix = if recipe == "fuzz-check" { "" } else { "-linux" }
+            )) && !justfile.contains(&format!("_fuzz-target-linux {target} {seconds}"))
+            {
+                violations.push(format!("Justfile: `{recipe}` does not run `{target}`"));
+            }
+        }
+    }
+    let stated = fs::read_to_string(root.join("CONTRIBUTING.md"))?;
+    let counted = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    ]
+    .get(targets.len())
+    .copied()
+    .unwrap_or_default();
+    if !stated.contains(&format!("the {counted} separate nightly harnesses")) {
+        violations.push(format!(
+            "CONTRIBUTING.md: fuzz/fuzz_targets/ holds {count} harness(es); the text does not say \
+             `the {counted} separate nightly harnesses`",
+            count = targets.len()
+        ));
+    }
+    Ok(violations)
+}
+
+/// Pin the Linux target because a musl build of `cargo-fuzz` can select its own target.
+/// `AddressSanitizer` can't fuzz a statically linked musl target.
 fn fuzz_target_violations(root: &Path) -> io::Result<Vec<String>> {
     let source = fs::read_to_string(root.join("Justfile"))?;
-    let Some((_, rest)) = source.split_once("_fuzz-target target seconds:\n") else {
+
+    let Some((_, header)) = source.split_once("_fuzz-target target seconds:") else {
         return Ok(vec![
             "Justfile: missing the generic _fuzz-target recipe".to_owned(),
+        ]);
+    };
+    let Some((_, rest)) = header.split_once('\n') else {
+        return Ok(vec![
+            "Justfile: the generic _fuzz-target recipe has no body".to_owned(),
         ]);
     };
     let recipe = rest.split("\n[private]\n").next().unwrap_or(rest);
@@ -140,34 +489,482 @@ fn fuzz_target_violations(root: &Path) -> io::Result<Vec<String>> {
     }
 }
 
+fn milestone_partition_violations(
+    tracked: &[String],
+    manifests: &[Manifest],
+    mut read: impl FnMut(&str) -> io::Result<String>,
+) -> io::Result<Vec<String>> {
+    let suite = read(PROTOCOL_SUITE)?;
+    let published: BTreeSet<String> = suite
+        .lines()
+        .filter_map(|line| line.split_once(r#""id":""#))
+        .filter_map(|(_, rest)| rest.split_once('"'))
+        .map(|(id, _)| id.to_owned())
+        .collect();
+    let mut violations = Vec::new();
+    if published.is_empty() {
+        return Ok(vec![format!(
+            "{PROTOCOL_SUITE} names no case; this check cannot state that the milestones \
+             partition it and therefore does not"
+        )]);
+    }
+    for manifest in manifests {
+        let engine = manifest.name.as_str();
+        let partition = match engines::milestones(tracked, engine, &mut read)? {
+            Ok(partition) => partition,
+            Err(problem) => {
+                violations.push(problem.to_string());
+                continue;
+            },
+        };
+        if partition.current > partition.counts.len() || partition.through(partition.current) == 0 {
+            violations.push(format!(
+                "engines/{engine}/milestones/CURRENT must select a nonempty cumulative suite"
+            ));
+        }
+        let mut claimed: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for milestone in 1..=partition.counts.len() {
+            let path = format!("engines/{engine}/milestones/M{milestone}.ids");
+            for line in read(&path)?.lines() {
+                let id = line.split('#').next().unwrap_or_default().trim();
+                if !id.is_empty() {
+                    claimed.entry(id.to_owned()).or_default().push(milestone);
+                }
+            }
+        }
+        for (id, milestones) in &claimed {
+            if milestones.len() > 1 {
+                violations.push(format!(
+                    "engines/{engine}/milestones: `{id}` is claimed by {count} milestones \
+                     ({named}); the files partition the suite, so a case stands in exactly one",
+                    count = milestones.len(),
+                    named = milestones
+                        .iter()
+                        .map(|milestone| format!("M{milestone}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+        }
+        for id in claimed.keys().filter(|id| !published.contains(*id)) {
+            violations.push(format!(
+                "engines/{engine}/milestones: `{id}` is named by a milestone but is not \
+                 published in {PROTOCOL_SUITE}"
+            ));
+        }
+        for id in published.difference(&claimed.keys().cloned().collect()) {
+            violations.push(format!(
+                "engines/{engine}/milestones: `{id}` is published in {PROTOCOL_SUITE} and \
+                 named by no milestone, so `just {gate}` does not run it; add it to the \
+                 appropriate milestone",
+                gate = manifest.gate
+            ));
+        }
+    }
+    Ok(violations)
+}
+
+/// Hold prose census counts to the generated summary.
+fn census_figure_violations(root: &Path, files: &[PathBuf]) -> io::Result<Vec<String>> {
+    let summary = fs::read_to_string(root.join(CENSUS_SUMMARY))?;
+    let (counts, total) = census_counts(&summary);
+    if counts.is_empty() || total == 0 {
+        return Ok(vec![format!(
+            "{CENSUS_SUMMARY} carries no census counts; this check cannot state that the \
+             documents agree with it and therefore does not"
+        )]);
+    }
+    let known: BTreeSet<u64> = counts
+        .values()
+        .copied()
+        .chain(core::iter::once(total))
+        .collect();
+
+    let mut violations = Vec::new();
+    for file in files {
+        let relative = shared::repository_path(file, root)?;
+        let prose =
+            file.extension().is_some_and(|extension| extension == "md") || relative == "Justfile";
+        if !prose || relative == CENSUS_SUMMARY || relative == ARCHIVAL_LOG {
+            continue;
+        }
+        let Ok(source) = fs::read_to_string(file) else {
+            continue;
+        };
+        let lines: Vec<&str> = source.lines().collect();
+        for (number, line) in (1_usize..).zip(lines.iter().copied()) {
+            for (kind, expected) in &counts {
+                let Some(at) = line.find(&format!("census {kind}")) else {
+                    continue;
+                };
+
+                let tail = line
+                    .get(at..)
+                    .and_then(|value| value.strip_prefix("census "))
+                    .unwrap_or_default();
+                let stop = tail.find("census ").unwrap_or(tail.len());
+                for figure in figures(tail.get(..stop).unwrap_or(tail)) {
+                    if figure >= MIN_CENSUS_FIGURE && figure != *expected {
+                        violations.push(format!(
+                            "{relative}:{number}: names the `{kind}` census and states \
+                             {figure}; it produced {expected} ({CENSUS_SUMMARY})"
+                        ));
+                    }
+                }
+            }
+
+            let mut stated = request_figures(line);
+            if let Some(next) = lines.get(number) {
+                let joined = format!("{line} {next}");
+                let alone = request_figures(next);
+                let hidden: Vec<u64> = request_figures(&joined)
+                    .into_iter()
+                    .filter(|figure| !stated.contains(figure) && !alone.contains(figure))
+                    .collect();
+                stated.extend(hidden);
+            }
+            for figure in stated {
+                if !known.contains(&figure) {
+                    violations.push(format!(
+                        "{relative}:{number}: states {figure} request(s); no census produced \
+                         that many and the total is {total} ({CENSUS_SUMMARY})"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(violations)
+}
+
+fn census_counts(summary: &str) -> (BTreeMap<String, u64>, u64) {
+    let mut counts: BTreeMap<String, u64> = BTreeMap::new();
+    let mut total = 0_u64;
+    for line in summary.lines() {
+        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+        let [_, name, count, ..] = cells.as_slice() else {
+            continue;
+        };
+        let Ok(value) = count.trim_matches('*').replace(',', "").parse::<u64>() else {
+            continue;
+        };
+        if let Some(kind) = name
+            .strip_prefix('`')
+            .and_then(|rest| rest.strip_suffix('`'))
+        {
+            counts.insert(kind.to_owned(), value);
+        } else if name.trim_matches('*') == "Total" {
+            total = value;
+        }
+    }
+    (counts, total)
+}
+
+/// Every integer written on a line, comma grouping allowed.
+fn figures(line: &str) -> Vec<u64> {
+    line.split(|c: char| !c.is_ascii_digit() && c != ',')
+        .filter_map(figure)
+        .collect()
+}
+
+/// Decimal figures in prose can contain thousands separators.
+fn figure(text: &str) -> Option<u64> {
+    match text.replace(',', "").parse::<u64>() {
+        Ok(value) => Some(value),
+        Err(_) => None,
+    }
+}
+
+/// The phrasings a line writes a census count in.
+///
+/// `request` is the plain one.
+/// The other three name the same count in an attributive position — "the 122,199-request census", "the 122,199-case censuses", "all 122,199 census requests" — and had been escaping this check entirely, which is how nine documents kept a superseded total through a census that grew.
+/// They do not overlap: the digits before a hyphenated marker stop at the hyphen, so the plain marker reads nothing there, and the same is true of the word before `census`.
+///
+/// A bare `case` is deliberately not one of them.
+/// "Eighty-nine conformance cases" is a different count that this repository writes beside census figures constantly, and a check that read it as one would report a violation for every sentence that mentions both.
+const CENSUS_MARKERS: [&str; 4] = ["request", "-request", "-case", "census request"];
+
+/// Every integer a line writes as a count of census requests.
+///
+/// Only four digits and up, because a sentence naming three requests is describing an example rather than quoting a census.
+fn request_figures(line: &str) -> Vec<u64> {
+    let mut found: Vec<(usize, u64)> = Vec::new();
+    for marker in CENSUS_MARKERS {
+        for (at, _) in line.match_indices(marker) {
+            let whole = line.get(..at).unwrap_or("");
+            let before = if marker.starts_with('-') {
+                whole
+            } else {
+                whole.trim_end()
+            };
+            let digits = before
+                .rsplit(|c: char| !c.is_ascii_digit() && c != ',')
+                .next()
+                .unwrap_or_default();
+            if let Some(value) = figure(digits).filter(|&n| n >= MIN_REQUEST_FIGURE) {
+                found.push((at, value));
+            }
+        }
+    }
+
+    found.sort_unstable();
+    let mut figures: Vec<u64> = Vec::new();
+    for (_, value) in found {
+        if !figures.contains(&value) {
+            figures.push(value);
+        }
+    }
+    figures
+}
+
+/// The workflow whose jobs a merge is held to.
+const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
+
+/// The project aggregate whose success the required status bridge preserves.
+const REQUIRED_JOB: &str = "ci-required";
+
+/// Follow the Linux result through both mandatory status checks.
+fn ci_required_violations(root: &Path) -> io::Result<Vec<String>> {
+    let source = fs::read_to_string(root.join(CI_WORKFLOW))?;
+    Ok(ci_job_violations(&source))
+}
+
+fn ci_job_violations(source: &str) -> Vec<String> {
+    let workflow = Workflow::parse(source);
+    let [linux, aggregate, bridge] = workflow.jobs() else {
+        return vec![format!(
+            "{CI_WORKFLOW}: expected one Linux job and two status checks"
+        )];
+    };
+    let mut violations = Vec::new();
+    if linux.name() != "linux"
+        || linux.field("runs-on") != Some("ubuntu-latest")
+        || linux.field("if").is_some()
+        || linux.field("strategy").is_some()
+        || linux.field("continue-on-error").is_some()
+        || !linux.steps().iter().any(|step| {
+            step.value("run").as_deref() == Some("just ci")
+                && step.value("if").is_none()
+                && step.value("continue-on-error").is_none()
+                && step.value("uses").is_none()
+        })
+    {
+        violations.push(format!(
+            "{CI_WORKFLOW}: Linux must run `just ci` unconditionally"
+        ));
+    }
+    for (job, name, dependency) in [
+        (aggregate, REQUIRED_JOB, "linux"),
+        (bridge, "required", REQUIRED_JOB),
+    ] {
+        if !requires_success(job, name, dependency) {
+            violations.push(format!(
+                "{CI_WORKFLOW}: `{name}` must always require the success of `{dependency}`"
+            ));
+        }
+    }
+    violations
+}
+
+fn requires_success(job: &Job<'_>, name: &str, dependency: &str) -> bool {
+    if job.name() != name
+        || job.field("name") != Some(name)
+        || job.field("if") != Some("always()")
+        || job.field("continue-on-error").is_some()
+        || job.field("strategy").is_some()
+        || job.needs() != [dependency]
+    {
+        return false;
+    }
+    let [step] = job.steps() else {
+        return false;
+    };
+    step.value("if").is_none()
+        && step.value("continue-on-error").is_none()
+        && step.value("uses").is_none()
+        && step.value("RESULTS").as_deref() == Some("${{ toJSON(needs.*.result) }}")
+        && step.value("run").as_deref()
+            == Some(concat!(
+                "echo \"${RESULTS}\"\n",
+                "jq -e 'length == 1 and all(.[]; . == \"success\")' <<< \"${RESULTS}\""
+            ))
+}
+
+/// The recipes every engine is run through, whichever engine it is.
+///
+/// `_manifest` is how a recipe reads one value of a manifest, `_engine-milestone` runs a cumulative suite and `census-engine` one census, and the sample engine's own recipe is what `engines --census-args` names for it.
+const ENGINE_RECIPES: [&str; 4] = [
+    "_manifest",
+    "_engine-milestone",
+    "census-engine",
+    engines::SAMPLE.build,
+];
+
+/// Follow the two calls from an engine gate to the shared conformance runner.
+fn runs_engine_suite(justfile: &str, manifest: &Manifest) -> bool {
+    let body = |header: &str| {
+        justfile
+            .lines()
+            .skip_while(|line| *line != header)
+            .skip(1)
+            .take_while(|line| line.starts_with(' '))
+            .map(str::trim)
+            .filter(|line| !line.starts_with('#'))
+            .collect::<Vec<_>>()
+    };
+    let name = &manifest.name;
+    let gate = body(&format!("{}:", manifest.gate));
+    let milestone = body(&format!("{name}-milestone m: {}", manifest.test));
+    let runner = body("_engine-milestone engine m: _target-dir");
+    gate == [format!(
+        r#"just {name}-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/{name}/milestones/CURRENT)""#
+    )] && milestone == [format!("just _engine-milestone {name} {{{{ quote(m) }}}}")]
+        && runner.last()
+            == Some(
+                &r#"cargo run --quiet -p jlreq-conformance -- run "$executable" "$directory/suite.ndjson""#,
+            )
+}
+
+/// Require every engine's manifest to name what the tree holds.
+///
+/// Each stage must require the declared gate as a dependency of its recipe.
+/// The locale balance is held here too: the Rust sample engine reads `en`, so some reference engine has to read `ja`, or one of the two hand transcriptions of Appendices B through E is read by nothing.
+/// `read` reads one tracked file: the checkout's in the gate, a fixture's in a test.
+fn manifest_violations(
+    manifests: &[Manifest],
+    justfile: &str,
+    mut read: impl FnMut(&str) -> io::Result<String>,
+) -> io::Result<Vec<String>> {
+    let recipes = justfile_recipes(justfile);
+    let mut violations = Vec::new();
+    for recipe in ENGINE_RECIPES {
+        if !recipes.contains(recipe) {
+            violations.push(format!(
+                "Justfile: has no `{recipe}` recipe, which every engine is run through"
+            ));
+        }
+    }
+    for manifest in manifests {
+        let relative = format!("engines/{}/engine.toml", manifest.name);
+        for (role, recipe) in manifest.recipes() {
+            if !recipes.contains(recipe) {
+                violations.push(format!(
+                    "{relative}: names `{recipe}` as its {role} recipe, and the Justfile has no \
+                     such recipe"
+                ));
+            }
+        }
+        if recipes.contains(&manifest.gate) && !runs_engine_suite(justfile, manifest) {
+            violations.push(format!(
+                "{relative}: `{}` must run its own tests and cumulative suite",
+                manifest.gate
+            ));
+        }
+        let stage = &manifest.verification_stage;
+        let header = format!("{stage}:");
+        if !justfile.lines().any(|line| {
+            line.split('#')
+                .next()
+                .and_then(|code| code.strip_prefix(&header))
+                .is_some_and(|dependencies| {
+                    dependencies
+                        .split_whitespace()
+                        .any(|name| name == manifest.gate)
+                })
+        }) {
+            violations.push(format!(
+                "{relative}: `{stage}` must require `{}` in the Justfile",
+                manifest.gate
+            ));
+        }
+    }
+    violations.extend(locale_violations(manifests, &mut read)?);
+    Ok(violations)
+}
+
+/// Require every transcription a manifest states to be the one its build embeds, and both transcriptions to be read.
+fn locale_violations(
+    manifests: &[Manifest],
+    mut read: impl FnMut(&str) -> io::Result<String>,
+) -> io::Result<Vec<String>> {
+    let mut violations = Vec::new();
+    let sample = engines::SAMPLE;
+    match sample.locale(&mut read)? {
+        Ok(locale) if locale == sample.reads => {},
+        Ok(locale) => violations.push(format!(
+            "{files}: the Rust sample engine is generated from the `{found}` transcription; it \
+             reads `{reads}`, and the reference engines' manifests are balanced against that",
+            files = sample.files.join(", "),
+            found = locale.code(),
+            reads = sample.reads.code()
+        )),
+        Err(problem) => violations.push(problem.to_string()),
+    }
+    for manifest in manifests {
+        let relative = format!("engines/{}/engine.toml", manifest.name);
+        let mut held = |site: &str, declared: Locale, what: &str| -> io::Result<Option<String>> {
+            Ok(match engines::site_locale(site, &read(site)?) {
+                Ok(built) if built == declared => None,
+                Ok(built) => Some(format!(
+                    "{relative}: {what} `{declared}`, and {site}, the build it names, embeds \
+                     `{built}`",
+                    declared = declared.code(),
+                    built = built.code()
+                )),
+                Err(problem) => Some(problem.to_string()),
+            })
+        };
+        violations.extend(held(&manifest.reads_site, manifest.reads, "reads")?);
+        for locale in &manifest.cross_checks {
+            violations.extend(held(&manifest.cross_check_site, *locale, "cross-checks")?);
+        }
+    }
+    if !manifests
+        .iter()
+        .any(|manifest| manifest.reads == Locale::Japanese)
+    {
+        violations.push(
+            "engines/: no engine.toml reads `ja`; the Rust sample engine reads `en`, so the \
+             Japanese transcription of Appendices B through E would be read by nothing"
+                .to_owned(),
+        );
+    }
+    Ok(violations)
+}
+
+/// Every recipe a `Justfile` defines, by name.
+///
+/// A recipe opens at the first column with its name, its parameters and a colon.
+/// A line that opens with a name and reaches `:=` first assigns a variable instead, and so does `set` or `export`.
+fn justfile_recipes(source: &str) -> BTreeSet<String> {
+    let mut recipes = BTreeSet::new();
+    for line in source.lines() {
+        let line = line.strip_prefix('@').unwrap_or(line);
+        if !line.starts_with(|character: char| character.is_ascii_alphabetic() || character == '_')
+        {
+            continue;
+        }
+        let Some((_, tail)) = line.split_once(':') else {
+            continue;
+        };
+        if tail.starts_with('=') {
+            continue;
+        }
+        recipes.insert(
+            line.chars()
+                .take_while(|character| {
+                    character.is_ascii_alphanumeric() || "-_".contains(*character)
+                })
+                .collect(),
+        );
+    }
+    recipes
+}
+
 /// Require the user-facing error-code reference and product literals to name the same set.
 fn error_code_violations(root: &Path) -> io::Result<Vec<String>> {
     let mut code = BTreeSet::new();
-    for name in [
-        "construct.rs",
-        "limits.rs",
-        "model.rs",
-        "normalize.rs",
-        "paragraph.rs",
-        "pipeline.rs",
-        "style.rs",
-    ] {
-        let source = fs::read_to_string(root.join("crates/jlreq-core/src").join(name))?;
-        code.extend(quoted_error_codes(&source, '"'));
-    }
-    for name in [
-        "document.rs",
-        "engine.rs",
-        "error.rs",
-        "font.rs",
-        "options.rs",
-        "result.rs",
-        "units.rs",
-    ] {
-        let source = fs::read_to_string(root.join("crates/jlreq/src").join(name))?;
-        code.extend(quoted_error_codes(&source, '"'));
-    }
-    for directory in ["crates/jlreq-core/src/pipeline", "crates/jlreq/src/engine"] {
+    for directory in ["crates/jlreq-core/src", "crates/jlreq/src"] {
         for path in shared::rust_sources(&root.join(directory))? {
             let source = fs::read_to_string(path)?;
             code.extend(quoted_error_codes(&source, '"'));
@@ -189,29 +986,65 @@ fn error_code_violations(root: &Path) -> io::Result<Vec<String>> {
     Ok(violations)
 }
 
+/// The namespaces a product error code is in.
+const CODE_NAMESPACES: [&str; 10] = [
+    "input.",
+    "style.",
+    "compose.",
+    "layout.",
+    "font.",
+    "document.",
+    "limit.",
+    "replay.",
+    "shaping.",
+    "bidi.",
+];
+
+/// Every product error code `source` states, as a literal delimited by `delimiter`.
+///
+/// The delimiter is doubled in the source — a Rust `"` or a Markdown backtick — so the
+/// regions between the odd and even occurrences are the literals. An **escaped** delimiter
+/// is not one of those occurrences, and a scan that counted it would invert the parity of every literal after it: the codes would silently stop being found, one file at a time,
+/// with the gate still reporting that the reference and the product name the same set.
+/// That is not hypothetical — `crates/jlreq/src/replay.rs` writes `\"` in its own tests, and the three codes it states were invisible to this check until the escape was handled here.
 fn quoted_error_codes(source: &str, delimiter: char) -> BTreeSet<String> {
-    source
-        .split(delimiter)
-        .enumerate()
-        .filter(|(index, value)| {
-            index % 2 == 1
-                && [
-                    "input.",
-                    "style.",
-                    "compose.",
-                    "layout.",
-                    "font.",
-                    "document.",
-                    "limit.",
-                ]
+    let mut found = BTreeSet::new();
+    let mut current = String::new();
+    let mut inside = false;
+    let mut escaped = false;
+    for character in source.chars() {
+        if escaped {
+            escaped = false;
+            if inside {
+                current.push(character);
+            }
+            continue;
+        }
+        if character == '\\' {
+            escaped = true;
+            continue;
+        }
+        if character != delimiter {
+            if inside {
+                current.push(character);
+            }
+            continue;
+        }
+        if inside {
+            if CODE_NAMESPACES
                 .iter()
-                .any(|prefix| value.starts_with(prefix))
-                && value
+                .any(|prefix| current.len() > prefix.len() && current.starts_with(prefix))
+                && current
                     .chars()
-                    .all(|character| character.is_ascii_lowercase() || ".-".contains(character))
-        })
-        .map(|(_, value)| value.to_owned())
-        .collect()
+                    .all(|each| each.is_ascii_lowercase() || ".-".contains(each))
+            {
+                found.insert(core::mem::take(&mut current));
+            }
+            current.clear();
+        }
+        inside = !inside;
+    }
+    found
 }
 
 /// Keep the manifests publishable while all externally mutating release actions stay disabled.
@@ -266,10 +1099,11 @@ fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
         .lines()
         .filter(|line| line.starts_with("## ["))
         .collect::<Vec<_>>();
-    let valid = headings.as_slice() == ["## [Unreleased]"]
-        || (headings.len() == 2
-            && headings[0] == "## [Unreleased]"
-            && is_initial_release_heading(headings[1]));
+    let valid = match headings.as_slice() {
+        ["## [Unreleased]"] => true,
+        ["## [Unreleased]", release_heading] => is_initial_release_heading(release_heading),
+        _ => false,
+    };
     if !valid {
         violations.push(
             "CHANGELOG.md: use [Unreleased], optionally followed by one finalized 0.1.0 heading"
@@ -281,7 +1115,7 @@ fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
         "LICENSE-APACHE",
         ".github/REPOSITORY-SETTINGS.md",
     ] {
-        if !root.join(required).is_file() {
+        if !path_is_file(&root.join(required))? {
             violations.push(format!(
                 "{required}: required release handoff file is missing"
             ));
@@ -294,43 +1128,48 @@ fn is_initial_release_heading(line: &str) -> bool {
     let Some(date) = line.strip_prefix("## [0.1.0] - ") else {
         return false;
     };
-    let bytes = date.as_bytes();
-    bytes.len() == 10
-        && bytes[4] == b'-'
-        && bytes[7] == b'-'
-        && bytes
-            .iter()
-            .enumerate()
-            .all(|(index, byte)| matches!(index, 4 | 7) || byte.is_ascii_digit())
+    let [
+        year_0,
+        year_1,
+        year_2,
+        year_3,
+        b'-',
+        month_0,
+        month_1,
+        b'-',
+        day_0,
+        day_1,
+    ] = date.as_bytes()
+    else {
+        return false;
+    };
+    [
+        year_0, year_1, year_2, year_3, month_0, month_1, day_0, day_1,
+    ]
+    .into_iter()
+    .all(u8::is_ascii_digit)
 }
 
-fn tracked_files(root: &Path) -> io::Result<Vec<PathBuf>> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args([
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ])
-        .output()?;
-    if !output.status.success() {
-        return Err(io::Error::other(format!(
-            "git ls-files failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
+fn path_is_file(path: &Path) -> io::Result<bool> {
+    path_metadata_matches(path, fs::Metadata::is_file)
+}
+
+fn path_is_directory(path: &Path) -> io::Result<bool> {
+    path_metadata_matches(path, fs::Metadata::is_dir)
+}
+
+fn path_metadata_matches(path: &Path, predicate: fn(&fs::Metadata) -> bool) -> io::Result<bool> {
+    match fs::metadata(path) {
+        Ok(metadata) => Ok(predicate(&metadata)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
     }
-    let mut documents = output
-        .stdout
-        .split(|byte| *byte == 0)
-        .filter(|path| !path.is_empty())
-        .map(|path| root.join(String::from_utf8_lossy(path).as_ref()))
-        // During a rename, the index still names the old path until the change is staged.
-        // A clean candidate commit has no such entries; skipping them keeps the gate useful
-        // while the replacement file is being authored.
-        .filter(|path| path.exists())
+}
+
+pub(crate) fn tracked_files(root: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut documents = process::tracked_paths(root, &[])?
+        .into_iter()
+        .map(|path| root.join(path))
         .collect::<Vec<_>>();
     documents.sort();
     Ok(documents)
@@ -345,7 +1184,7 @@ struct Link {
 fn local_links(source: &str) -> Vec<Link> {
     let mut links = Vec::new();
     let mut fenced = false;
-    for (index, line) in source.lines().enumerate() {
+    for (number, line) in (1_usize..).zip(source.lines()) {
         let trimmed = line.trim_start();
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             fenced = !fenced;
@@ -364,20 +1203,20 @@ fn local_links(source: &str) -> Vec<Link> {
             let target = markdown_target(raw_target);
             if is_local_target(target) {
                 links.push(Link {
-                    line: index.saturating_add(1),
+                    line: number,
                     target: target.to_owned(),
                 });
             }
         }
-        if let Some((label, raw_target)) = line.split_once("]:") {
-            if label.trim_start().starts_with('[') {
-                let target = markdown_target(raw_target);
-                if is_local_target(target) {
-                    links.push(Link {
-                        line: index.saturating_add(1),
-                        target: target.to_owned(),
-                    });
-                }
+        if let Some((label, raw_target)) = line.split_once("]:")
+            && label.trim_start().starts_with('[')
+        {
+            let target = markdown_target(raw_target);
+            if is_local_target(target) {
+                links.push(Link {
+                    line: number,
+                    target: target.to_owned(),
+                });
             }
         }
     }
@@ -386,10 +1225,10 @@ fn local_links(source: &str) -> Vec<Link> {
 
 fn markdown_target(raw: &str) -> &str {
     let trimmed = raw.trim_start();
-    if let Some(opened) = trimmed.strip_prefix('<') {
-        if let Some((target, _)) = opened.split_once('>') {
-            return target;
-        }
+    if let Some(opened) = trimmed.strip_prefix('<')
+        && let Some((target, _)) = opened.split_once('>')
+    {
+        return target;
     }
     trimmed.split_ascii_whitespace().next().unwrap_or_default()
 }
@@ -406,32 +1245,328 @@ fn is_local_target(target: &str) -> bool {
         })
 }
 
-fn unresolved_link(root: &Path, document: &Path, target: &str) -> Option<String> {
+fn unresolved_link(root: &Path, document: &Path, target: &str) -> io::Result<Option<String>> {
     let path = target.split('#').next().unwrap_or(target);
     let path = path.split('?').next().unwrap_or(path);
     if path.is_empty() {
-        return None;
+        return Ok(None);
     }
-    let joined = document.parent()?.join(path);
-    if !joined.exists() {
-        return Some(format!("local link `{target}` does not resolve"));
-    }
-    let canonical_root = root.canonicalize().ok()?;
-    let canonical_target = joined.canonicalize().ok()?;
+    let Some(parent) = document.parent() else {
+        return Ok(Some("document has no parent directory".to_owned()));
+    };
+    let joined = parent.join(path);
+    let canonical_target = match joined.canonicalize() {
+        Ok(canonical) => canonical,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(Some(format!("local link `{target}` does not resolve")));
+        },
+        Err(error) => return Err(error),
+    };
+    let canonical_root = root.canonicalize()?;
     if !canonical_target.starts_with(canonical_root) {
-        return Some(format!("local link `{target}` escapes the repository"));
+        return Ok(Some(format!(
+            "local link `{target}` escapes the repository"
+        )));
     }
-    None
+    Ok(None)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        Link, error_code_violations, fuzz_target_violations, is_initial_release_heading,
-        local_links, mutation_shard_violations, release_ready_state_violations, unresolved_link,
-        yaml_integer_values,
+        Link, PROTOCOL_SUITE, census_figure_violations, ci_job_violations, ci_required_violations,
+        dune_targets, error_code_violations, external_json_import, figures, fuzz_target_violations,
+        is_initial_release_heading, justfile_recipes, local_links, manifest_violations,
+        milestone_partition_violations, quoted_error_codes, release_ready_state_violations,
+        request_figures, shellcheck_violations, tracked_files, unresolved_link,
     };
+    use crate::engines::{self, Locale, Manifest};
+    use crate::shared;
+    use crate::workflow::Workflow;
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::io;
     use std::path::Path;
+
+    fn engine(name: &str, reads: Locale, cross_checks: Vec<Locale>) -> Manifest {
+        Manifest {
+            name: name.to_owned(),
+            label: name.to_uppercase(),
+            language: name.to_owned(),
+            reads,
+            reads_site: format!("engines/{name}/build"),
+            cross_checks,
+            cross_check_site: format!("engines/{name}/test"),
+            toolchain: name.to_owned(),
+            build: format!("{name}-build"),
+            test: format!("{name}-test"),
+            gate: format!("{name}-gate"),
+            census: format!("census-{name}"),
+            executable: format!("target/{name}"),
+            verification_stage: "local-check".to_owned(),
+        }
+    }
+
+    fn milestone_sources() -> BTreeMap<String, String> {
+        [
+            (
+                PROTOCOL_SUITE.to_owned(),
+                "{\"id\":\"a\"}\n{\"id\":\"b\"}\n{\"id\":\"c\"}\n".to_owned(),
+            ),
+            (
+                "engines/a/milestones/M1.ids".to_owned(),
+                "a\n# comment\n\nb\nextra\n".to_owned(),
+            ),
+            ("engines/a/milestones/M2.ids".to_owned(), "b\n".to_owned()),
+            ("engines/a/milestones/CURRENT".to_owned(), "2\n".to_owned()),
+            ("engines/b/milestones/M1.ids".to_owned(), "a\n".to_owned()),
+            ("engines/b/milestones/M2.ids".to_owned(), "c\n".to_owned()),
+            ("engines/b/milestones/CURRENT".to_owned(), "2\n".to_owned()),
+        ]
+        .into_iter()
+        .collect()
+    }
+
+    fn milestone_manifests() -> [Manifest; 2] {
+        [
+            engine("a", Locale::Japanese, Vec::new()),
+            engine("b", Locale::English, Vec::new()),
+        ]
+    }
+
+    fn fixture_source(sources: &BTreeMap<String, String>, path: &str) -> io::Result<String> {
+        sources
+            .get(path)
+            .cloned()
+            .ok_or_else(|| io::Error::other(format!("the fixture holds no {path}")))
+    }
+
+    fn require(condition: bool, failure: String) -> io::Result<()> {
+        if condition {
+            Ok(())
+        } else {
+            Err(io::Error::other(failure))
+        }
+    }
+
+    #[test]
+    fn a_figure_is_read_whole_whether_or_not_it_is_comma_grouped() {
+        assert_eq!(figures("| `tabs` | 31211 | 0 |"), vec![31_211, 0]);
+        assert_eq!(figures("122,199 requests in all"), vec![122_199]);
+        assert_eq!(figures("no digits here"), Vec::<u64>::new());
+
+        assert_eq!(figures("1,000 and 2,000"), vec![1_000, 2_000]);
+    }
+
+    #[test]
+    fn dune_generated_module_targets_include_interfaces() {
+        assert_eq!(
+            dune_targets(
+                "; (targets ignored.ml)\n(rule\n (targets data.ml data.mli)\n (action (echo \"x\")))\n"
+            ),
+            ["data.ml".to_owned(), "data.mli".to_owned()]
+                .into_iter()
+                .collect()
+        );
+    }
+
+    #[test]
+    fn racket_strictness_reads_code_and_not_prose() {
+        let source = concat!(
+            "#lang typed/racket/base\n",
+            "; (set! ignored 1)\n",
+            "(define text \"list-ref cast require/typed\")\n",
+            "#;(set! omitted 1)\n",
+            "(require \"json.rkt\")\n",
+            "(set! active (list-ref values 0))\n",
+        );
+        let tokens = crate::comments::racket_tokens(source).expect("the fixture reads");
+        let selected = tokens
+            .iter()
+            .filter(|(_, token)| matches!(*token, "set!" | "list-ref" | "cast" | "require/typed"))
+            .copied()
+            .collect::<Vec<_>>();
+        assert_eq!(selected, [(6, "set!"), (6, "list-ref")]);
+        assert_eq!(external_json_import(&tokens), None);
+
+        let external = crate::comments::racket_tokens("(require (only-in json read-json))\n")
+            .expect("the fixture reads");
+        assert_eq!(external_json_import(&external), Some(1));
+    }
+
+    #[test]
+    fn only_a_count_of_requests_is_read_as_one() {
+        assert_eq!(request_figures("122,199 requests in all"), vec![122_199]);
+        assert_eq!(
+            request_figures("31,211 request(s), 0 differing"),
+            vec![31_211]
+        );
+        assert_eq!(
+            request_figures(
+                "`just census tabs` (31,211 requests) and `constructs` (20,102 requests)"
+            ),
+            vec![31_211, 20_102]
+        );
+
+        assert_eq!(request_figures("three requests"), Vec::<u64>::new());
+        assert_eq!(request_figures("999 requests"), Vec::<u64>::new());
+
+        assert_eq!(request_figures("122,199 cases"), Vec::<u64>::new());
+        assert_eq!(
+            request_figures("eighty-nine conformance cases"),
+            Vec::<u64>::new()
+        );
+
+        assert_eq!(
+            request_figures("the 125,373-request census observes no change"),
+            vec![125_373]
+        );
+        assert_eq!(
+            request_figures("the generated 125,373-case censuses"),
+            vec![125_373]
+        );
+        assert_eq!(
+            request_figures("all 125,373 census requests agree"),
+            vec![125_373]
+        );
+
+        assert_eq!(
+            request_figures("125,373 requests, and the 125,373-request census"),
+            vec![125_373]
+        );
+    }
+
+    #[test]
+    fn every_fuzz_harness_is_one_harness_everywhere_it_is_named() {
+        let root = shared::workspace_root().expect("the workspace root is locatable");
+        let violations =
+            super::fuzz_harness_violations(&root).expect("the fuzz directory is readable");
+        assert!(
+            violations.is_empty(),
+            "a fuzz harness is named in one place and not another: {violations:?}"
+        );
+    }
+
+    #[test]
+    fn cargo_example_names_are_unique_across_packages() {
+        let files = [
+            "archive/examples/shared.rs",
+            "crates/a/Cargo.toml",
+            "crates/a/examples/shared.rs",
+            "crates/b/Cargo.toml",
+            "crates/b/examples/shared/main.rs",
+            "crates/b/examples/unique.rs",
+        ]
+        .map(str::to_owned);
+        let found = super::example_target_violations(&files, |_| {
+            Ok(
+                "name = \"before-any-table\"\n[package]\nname = \"not-an-example\"\n[[example]]\nname = \"declared\"\n"
+                    .to_owned(),
+            )
+        })
+        .expect("the fixture manifests are readable");
+        assert_eq!(
+            found,
+            [
+                "Cargo example target `declared` is emitted by crates/a, crates/b; example target names must be workspace-unique",
+                "Cargo example target `shared` is emitted by crates/a, crates/b; example target names must be workspace-unique",
+            ]
+        );
+
+        let unread = std::panic::catch_unwind(|| {
+            super::example_target_violations(&["crates/a/Cargo.toml".to_owned()], |_| {
+                Err(io::Error::new(io::ErrorKind::InvalidData, "unreadable"))
+            })
+        });
+        match unread {
+            Ok(Err(error)) => assert_eq!(error.kind(), io::ErrorKind::InvalidData),
+            Ok(Ok(values)) => panic!("the read error became {values:?}"),
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    }
+
+    #[test]
+    fn trace_namespace_prefixes_are_distinct_from_product_codes() {
+        let source = r#""layout." "input." "input.invalid-table-anchor""#;
+        let found = quoted_error_codes(source, '"');
+        assert_eq!(found.len(), 1);
+        assert!(found.contains("input.invalid-table-anchor"));
+    }
+
+    #[test]
+    fn an_escaped_delimiter_does_not_hide_every_code_after_it() {
+        let source = r#"
+            let a = "layout.overfull";
+            let quoted = "he said \"hello\"";
+            let b = "document.invalid-span-range";
+        "#;
+        let found = quoted_error_codes(source, '"');
+        assert!(found.contains("layout.overfull"), "{found:?}");
+        assert!(
+            found.contains("document.invalid-span-range"),
+            "a code after an escaped quote is still a code: {found:?}"
+        );
+        assert_eq!(found.len(), 2, "{found:?}");
+
+        let reference = "| `layout.overfull` | … |\n| `document.invalid-span-range` | … |";
+        assert_eq!(quoted_error_codes(reference, '`'), found);
+
+        assert!(quoted_error_codes("\"Noto Sans JP\"", '"').is_empty());
+        assert!(quoted_error_codes("\"layout.Overfull\"", '"').is_empty());
+    }
+
+    #[test]
+    fn shellcheck_refuses_unlisted_stale_or_nonliteral_script_arguments() {
+        let checked = vec!["scripts/checked.sh".to_owned()];
+        let recipe = "shellcheck:\n    shellcheck scripts/checked.sh\n";
+        assert_eq!(
+            shellcheck_violations(&checked, recipe),
+            Vec::<String>::new()
+        );
+        let introduced = vec![
+            "scripts/checked.sh".to_owned(),
+            "scripts/unlisted.sh".to_owned(),
+        ];
+        let findings = shellcheck_violations(&introduced, recipe);
+        assert!(
+            findings
+                .iter()
+                .any(|finding| finding.contains("scripts/unlisted.sh"))
+        );
+        assert_eq!(
+            shellcheck_violations(
+                &introduced,
+                "shellcheck:\n    shellcheck scripts/checked.sh scripts/unlisted.sh\n"
+            ),
+            Vec::<String>::new()
+        );
+        for refused in [
+            "shellcheck:\n    shellcheck scripts/checked.sh scripts/stale.sh\n",
+            "shellcheck:\n    shellcheck scripts/checked.sh scripts/checked.sh\n",
+            "shellcheck:\n    shellcheck scripts/*.sh\n",
+            "shellcheck:\n    -shellcheck scripts/checked.sh\n",
+            "shellcheck:\n    shellcheck scripts/checked.sh || true\n",
+            "# shellcheck:\n    shellcheck scripts/checked.sh\n",
+            "",
+        ] {
+            assert!(
+                !shellcheck_violations(&checked, refused).is_empty(),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_documents_state_the_figures_the_census_produced() {
+        let root = shared::workspace_root().expect("the workspace root is locatable");
+        let files = tracked_files(&root).expect("the index is readable");
+        let violations = census_figure_violations(&root, &files)
+            .expect("the summary and documents are readable");
+        assert!(
+            violations.is_empty(),
+            "a document states a census figure the census did not produce: {violations:?}"
+        );
+    }
 
     #[test]
     fn local_links_ignore_external_anchors_and_fenced_examples() {
@@ -459,8 +1594,14 @@ mod tests {
             .parent()
             .expect("workspace root");
         let document = root.join("docs").join("design").join("api-spine.md");
-        assert!(unresolved_link(root, &document, "../../missing.md").is_some());
-        assert!(unresolved_link(root, &document, "../../README.md#usage").is_none());
+        assert!(matches!(
+            unresolved_link(root, &document, "../../missing.md"),
+            Ok(Some(_))
+        ));
+        assert!(matches!(
+            unresolved_link(root, &document, "../../README.md#usage"),
+            Ok(None)
+        ));
     }
 
     #[test]
@@ -472,22 +1613,380 @@ mod tests {
     }
 
     #[test]
-    fn the_workspace_is_publishable_but_external_release_actions_are_inert() -> std::io::Result<()>
-    {
+    fn the_workspace_is_publishable_but_external_release_actions_are_inert() -> io::Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
-            .expect("workspace root");
-        assert_eq!(release_ready_state_violations(root)?, Vec::<String>::new());
-        assert_eq!(mutation_shard_violations(root)?, Vec::<String>::new());
-        assert_eq!(fuzz_target_violations(root)?, Vec::<String>::new());
-        assert_eq!(error_code_violations(root)?, Vec::<String>::new());
+            .ok_or_else(|| io::Error::other("workspace root has no parent"))?;
+        let release = release_ready_state_violations(root)?;
+        require(release.is_empty(), format!("{release:#?}"))?;
+        let fuzz = fuzz_target_violations(root)?;
+        require(fuzz.is_empty(), format!("{fuzz:#?}"))?;
+        let errors = error_code_violations(root)?;
+        require(errors.is_empty(), format!("{errors:#?}"))?;
+        Ok(())
+    }
+
+    /// A job key, its `needs` list, and the lines that are neither.
+    #[test]
+    fn a_workflow_is_read_as_the_jobs_it_names_and_what_each_waits_for() {
+        let source = concat!(
+            "name: CI\n",
+            "on:\n",
+            "  push:\n",
+            "    branches: [main]\n",
+            "jobs:\n",
+            "  fmt:\n",
+            "    runs-on: ubuntu-latest\n",
+            "    steps:\n",
+            "      - run: just fmt-check\n",
+            "  ci-required:\n",
+            "    needs:\n",
+            "      # the one that formats\n",
+            "      - fmt\n",
+            "    runs-on: ubuntu-latest\n",
+            "    steps:\n",
+            "      - run: echo ok\n",
+        );
+        let workflow = Workflow::parse(source);
+        let jobs = workflow.jobs();
+        assert_eq!(
+            jobs.iter()
+                .map(crate::workflow::Job::name)
+                .collect::<Vec<_>>(),
+            ["fmt", "ci-required"],
+            "a step, a branch list and a `runs-on` are not jobs"
+        );
+        assert_eq!(jobs[0].line(), 6);
+        let no_dependencies: [&str; 0] = [];
+        assert_eq!(jobs[0].needs(), no_dependencies);
+        assert_eq!(jobs[1].needs(), ["fmt"]);
+    }
+
+    /// Every check of the CI workflow reaches the required status bridge through the project aggregate.
+    #[test]
+    fn no_ci_job_reports_without_being_required() -> io::Result<()> {
+        let root = shared::workspace_root()?;
+        let violations = ci_required_violations(&root)?;
+        require(violations.is_empty(), format!("{violations:#?}"))
+    }
+
+    #[test]
+    fn both_status_checks_require_a_successful_linux_run() {
+        let sound = concat!(
+            "jobs:\n  linux:\n    runs-on: ubuntu-latest\n    steps:\n      - run: just ci\n",
+            "  ci-required:\n    name: ci-required\n    if: always()\n    needs:\n      - linux\n",
+            "    steps:\n      - name: Check Linux\n",
+            "        env:\n          RESULTS: ${{ toJSON(needs.*.result) }}\n",
+            "        run: |\n          echo \"${RESULTS}\"\n",
+            "          jq -e 'length == 1 and all(.[]; . == \"success\")' <<< \"${RESULTS}\"\n",
+            "  required:\n    name: required\n    if: always()\n    needs:\n      - ci-required\n",
+            "    steps:\n      - name: Check aggregate\n",
+            "        env:\n          RESULTS: ${{ toJSON(needs.*.result) }}\n",
+            "        run: |\n          echo \"${RESULTS}\"\n",
+            "          jq -e 'length == 1 and all(.[]; . == \"success\")' <<< \"${RESULTS}\"\n",
+        );
+        assert_eq!(ci_job_violations(sound), Vec::<String>::new());
+        for (before, after) in [
+            ("ubuntu-latest", "windows-latest"),
+            ("    runs-on:", "    if: false\n    runs-on:"),
+            ("    runs-on:", "    continue-on-error: true\n    runs-on:"),
+            (
+                "    runs-on:",
+                "    strategy:\n      matrix:\n        os: [a, b]\n    runs-on:",
+            ),
+            ("just ci", "echo just ci"),
+            ("just ci", "just ci || true"),
+            ("just ci", "true"),
+            ("      - run:", "      - if: false\n        run:"),
+            (
+                "      - run:",
+                "      - continue-on-error: true\n        run:",
+            ),
+            ("name: ci-required", "name: skipped"),
+            ("name: required", "name: other"),
+            ("if: always()", "if: success()"),
+            ("      - ci-required\n", "      - linux\n"),
+            ("      - linux\n", "      - missing\n"),
+            ("      - linux\n", ""),
+            (
+                "      - ci-required\n",
+                "      - ci-required\n      - linux\n",
+            ),
+            ("length == 1 and ", ""),
+            (". == \"success\"", ". == \"success\" or . == \"skipped\""),
+            ("${{ toJSON(needs.*.result) }}", "${{ toJSON(needs) }}"),
+            ("      - name:", "      - if: success()\n        name:"),
+            (
+                "      - name:",
+                "      - continue-on-error: true\n        name:",
+            ),
+            ("  required:", "  another-aggregate:"),
+        ] {
+            let changed = sound.replacen(before, after, 1);
+            assert!(
+                !ci_job_violations(&changed).is_empty(),
+                "accepted {before} => {after}"
+            );
+        }
+        let orphan = format!("{sound}\n  unrequired:\n    steps:\n      - run: true\n");
+        assert_ne!(ci_job_violations(&orphan), Vec::<String>::new());
+    }
+
+    /// A recipe is its name at the first column before a colon, and an assignment is not one.
+    #[test]
+    fn a_justfile_is_read_as_the_recipes_it_defines() {
+        let source = concat!(
+            "set shell := [\"sh\", \"-cu\"]\n",
+            "export FLAGS := \"-D warnings\"\n",
+            "engine := \"target\" / \"debug:x\"\n",
+            "# comment: not a recipe\n",
+            "default:\n",
+            "    @just --list\n",
+            "[private]\n",
+            "_engine-milestone engine m: _target-dir\n",
+            "mutants crate=\"\" shard=\"\":\n",
+            "@quiet:\n",
+            "census kind: (census-engine \"ocaml\" kind)\n",
+        );
+        let recipes: Vec<String> = justfile_recipes(source).into_iter().collect();
+        assert_eq!(
+            recipes,
+            ["_engine-milestone", "census", "default", "mutants", "quiet"]
+        );
+    }
+
+    /// A fixture engine, and every way its manifest can name what the tree does not hold.
+    #[test]
+    fn a_manifest_names_recipes_a_stage_and_builds_the_tree_holds() -> io::Result<()> {
+        let embed = |locale: &str| {
+            (1..=6)
+                .map(|table| format!("(embed \"spec/captured/table{table}.{locale}.tsv\")"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let mut files: BTreeMap<String, String> = BTreeMap::new();
+        for (table, file) in (1_usize..).zip(engines::SAMPLE.files.iter()) {
+            files.insert(
+                (*file).to_owned(),
+                format!("//! - Source: `spec/captured/table{table}.en.tsv`\n"),
+            );
+        }
+        files.insert("engines/a/build".to_owned(), embed("ja"));
+        files.insert("engines/a/test".to_owned(), embed("en"));
+        files.insert("engines/b/build".to_owned(), embed("ja"));
+        files.insert("engines/b/test".to_owned(), embed("ja"));
+        let read = |path: &str| {
+            files
+                .get(path)
+                .cloned()
+                .ok_or_else(|| io::Error::other(format!("the fixture holds no {path}")))
+        };
+        let justfile = "_manifest engine key:\n_engine-milestone engine m:\ncensus-engine engine kind:\n\
+                        a-build:\na-test:\na-gate:\ncensus-a kind:\nb-build:\nlocal-check: a-gate b-gateway\n";
+        let manifests = [
+            engine("a", Locale::Japanese, vec![Locale::English]),
+            engine("b", Locale::English, vec![Locale::Japanese]),
+        ];
+        let found = manifest_violations(&manifests, justfile, read)?;
+        let expected = [
+            "Justfile: has no `_sample-engine` recipe, which every engine is run through",
+            "engines/a/engine.toml: `a-gate` must run its own tests and cumulative suite",
+            "engines/b/engine.toml: names `b-test` as its test recipe, and the Justfile has no such recipe",
+            "engines/b/engine.toml: names `b-gate` as its gate recipe, and the Justfile has no such recipe",
+            "engines/b/engine.toml: names `census-b` as its census recipe, and the Justfile has no such recipe",
+            "engines/b/engine.toml: `local-check` must require `b-gate` in the Justfile",
+            "engines/b/engine.toml: reads `en`, and engines/b/build, the build it names, embeds `ja`",
+        ];
+        require(found == expected, format!("{found:#?}"))?;
+
+        let english = [engine("b", Locale::English, Vec::new())];
+        let missing_stage = manifest_violations(&english, "b-gate:\n", read)?;
+        require(
+            missing_stage
+                .iter()
+                .any(|each| each.contains("`local-check` must require `b-gate`")),
+            format!("{missing_stage:#?}"),
+        )?;
+        require(
+            missing_stage
+                .iter()
+                .any(|each| each.contains("no engine.toml reads `ja`")),
+            format!("{missing_stage:#?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn mutation_shards_are_read_as_a_complete_zero_based_set() {
-        let source = "shard:\n  - index: 0\n    display: 1\n  - index: 1\n    display: 2\n  - index: 2\n    display: 3\n  - index: 3\n    display: 4\n";
-        assert_eq!(yaml_integer_values(source, "index"), [0, 1, 2, 3]);
-        assert_eq!(yaml_integer_values(source, "display"), [1, 2, 3, 4]);
+    fn a_milestone_partition_is_exact() {
+        let sources = milestone_sources();
+        let tracked = sources.keys().cloned().collect::<Vec<_>>();
+        let manifests = milestone_manifests();
+        let found = milestone_partition_violations(&tracked, &manifests, |path| {
+            fixture_source(&sources, path)
+        })
+        .expect("the fixture is readable");
+        assert_eq!(
+            found,
+            [
+                "engines/a/milestones: `b` is claimed by 2 milestones (M1, M2); the files partition the suite, so a case stands in exactly one",
+                "engines/a/milestones: `extra` is named by a milestone but is not published in crates/jlreq-conformance/suite.ndjson",
+                "engines/a/milestones: `c` is published in crates/jlreq-conformance/suite.ndjson and named by no milestone, so `just a-gate` does not run it; add it to the appropriate milestone",
+                "engines/b/milestones: `b` is published in crates/jlreq-conformance/suite.ndjson and named by no milestone, so `just b-gate` does not run it; add it to the appropriate milestone",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_milestone_partition_rejects_an_empty_suite_and_a_gap() {
+        let sources = milestone_sources();
+        let tracked = sources.keys().cloned().collect::<Vec<_>>();
+        let manifests = milestone_manifests();
+        let empty = sources
+            .iter()
+            .map(|(path, source)| {
+                (
+                    path.clone(),
+                    if path == PROTOCOL_SUITE {
+                        String::new()
+                    } else {
+                        source.clone()
+                    },
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(
+            milestone_partition_violations(&tracked, &manifests, |path| {
+                fixture_source(&empty, path)
+            })
+            .expect("the empty-suite fixture is readable"),
+            [
+                "crates/jlreq-conformance/suite.ndjson names no case; this check cannot state that the milestones partition it and therefore does not"
+            ]
+        );
+
+        let mut gap = sources;
+        gap.remove("engines/a/milestones/M2.ids");
+        gap.insert("engines/a/milestones/M3.ids".to_owned(), "c\n".to_owned());
+        gap.insert("engines/a/milestones/CURRENT".to_owned(), "3\n".to_owned());
+        let gap_tracked = gap.keys().cloned().collect::<Vec<_>>();
+        assert_eq!(
+            milestone_partition_violations(&gap_tracked, &manifests, |path| {
+                fixture_source(&gap, path)
+            })
+            .expect("the gap fixture is readable"),
+            [
+                "engines/a/milestones/: the milestone files skip M2; the partition is M1 onward with no gap",
+                "engines/b/milestones: `b` is published in crates/jlreq-conformance/suite.ndjson and named by no milestone, so `just b-gate` does not run it; add it to the appropriate milestone",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_milestone_partition_propagates_read_errors() {
+        let sources = milestone_sources();
+        let tracked = sources.keys().cloned().collect::<Vec<_>>();
+        let manifest = [engine("a", Locale::Japanese, Vec::new())];
+        let milestone_error = milestone_partition_violations(&tracked, &manifest, |path| {
+            if path == PROTOCOL_SUITE {
+                fixture_source(&sources, path)
+            } else {
+                Err(io::Error::other("unreadable milestone"))
+            }
+        })
+        .expect_err("milestone discovery must propagate its read error");
+        assert_eq!(milestone_error.to_string(), "unreadable milestone");
+
+        let m1_reads = std::cell::Cell::new(0_usize);
+        let listing_error = milestone_partition_violations(&tracked, &manifest, |path| {
+            if path == "engines/a/milestones/M1.ids" {
+                let seen = m1_reads.get();
+                m1_reads.set(seen.checked_add(1).expect("the fixture performs two reads"));
+                if seen == 1 {
+                    return Err(io::Error::other("unreadable listing"));
+                }
+            }
+            fixture_source(&sources, path)
+        })
+        .expect_err("partition comparison must propagate its read error");
+        assert_eq!(listing_error.to_string(), "unreadable listing");
+
+        let suite_error = milestone_partition_violations(&tracked, &[], |_| {
+            Err(io::Error::other("unreadable suite"))
+        })
+        .expect_err("suite reading happens before engine iteration");
+        assert_eq!(suite_error.to_string(), "unreadable suite");
+    }
+
+    /// Replacing a gate with output or another engine must invalidate its declaration.
+    #[test]
+    fn a_required_engine_must_run_its_own_suite() -> io::Result<()> {
+        let root = shared::workspace_root()?;
+        let relative = tracked_files(&root)?
+            .iter()
+            .map(|file| shared::repository_path(file, &root))
+            .collect::<io::Result<Vec<_>>>()?;
+        let read = |path: &str| fs::read_to_string(root.join(path));
+        let (manifests, _) = engines::discover(&relative, read)?;
+        let justfile = read("Justfile")?;
+        require(!manifests.is_empty(), "no engines to check".to_owned())?;
+        for manifest in &manifests {
+            let name = &manifest.name;
+            let current = format!("engines/{name}/milestones/CURRENT");
+            let incomplete = milestone_partition_violations(&relative, &manifests, |path| {
+                if path == current {
+                    Ok("0".to_owned())
+                } else {
+                    read(path)
+                }
+            })?;
+            require(
+                incomplete.iter().any(|message| message.contains(&current)),
+                format!("accepted {current} = 0"),
+            )?;
+            let gate = format!("    just {name}-milestone ");
+            let milestone = format!("    just _engine-milestone {name} ");
+            for (before, after) in [
+                (gate.as_str(), "    @echo "),
+                (gate.as_str(), "    true # "),
+                (milestone.as_str(), "    just _engine-milestone other "),
+                (
+                    "    cargo run --quiet -p jlreq-conformance -- run \"$executable\"",
+                    "    true # ",
+                ),
+            ] {
+                let changed = justfile.replace(before, after);
+                let violations = manifest_violations(&manifests, &changed, read)?;
+                require(
+                    violations
+                        .iter()
+                        .any(|message| message.contains(&manifest.gate)),
+                    format!("{name}: accepted {before} => {after}"),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_engine_manifests_hold_over_this_tree() -> io::Result<()> {
+        let root = shared::workspace_root()?;
+        let relative: Vec<String> = tracked_files(&root)?
+            .iter()
+            .map(|file| shared::repository_path(file, &root))
+            .collect::<io::Result<_>>()?;
+        let (manifests, unread) =
+            engines::discover(&relative, |path| fs::read_to_string(root.join(path)))?;
+        require(unread.is_empty(), format!("{unread:#?}"))?;
+        require(manifests.len() >= 2, format!("{manifests:#?}"))?;
+        let found = manifest_violations(
+            &manifests,
+            &fs::read_to_string(root.join("Justfile"))?,
+            |path| fs::read_to_string(root.join(path)),
+        )?;
+        require(found.is_empty(), format!("{found:#?}"))?;
+        let milestones = milestone_partition_violations(&relative, &manifests, |path| {
+            fs::read_to_string(root.join(path))
+        })?;
+        require(milestones.is_empty(), format!("{milestones:#?}"))
     }
 }

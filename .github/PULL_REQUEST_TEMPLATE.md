@@ -5,10 +5,10 @@
 ## Specification basis
 
 <!--
-For anything that changes layout behavior, cite what makes it correct: the JLReq section,
-the JIS X 4051 clause, or the ADR. "It looks better" is not a basis; if the specification
-permits both, this should be an option rather than a new default (see ARCHITECTURE.md).
-Delete this section for changes that do not touch layout.
+ For anything that changes layout behavior, cite what makes it correct: the JLReq section,
+ the JIS X 4051 clause, or the ADR.
+ "It looks better" is not a basis; if the specification permits both, this should be an option rather than a new default (see ARCHITECTURE.md).
+ Delete this section for changes that do not touch layout.
 -->
 
 ## Conformance
@@ -25,6 +25,6 @@ Delete this section for changes that do not touch layout.
 - [ ] No `allow` or `ignore` was added to make a gate pass
 
 <!--
-If a gate was changed rather than satisfied, say why here. That is sometimes right, and it
-always deserves a sentence.
+ If a gate was changed rather than satisfied, say why here.
+ That is sometimes right, and it always deserves a sentence.
 -->

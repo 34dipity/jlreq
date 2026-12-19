@@ -1,0 +1,15 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::fmt::Result as Written; //~ result-alias
+
+struct Failure;
+
+struct Mark;
+
+type Fallible<T> = Result<T, Failure>; //~ result-alias
+
+type Checked = core::result::Result<Mark, Failure>; //~ result-alias
+
+type Batch<E> = Vec<Result<Mark, E>>; //~ result-alias

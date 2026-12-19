@@ -1,0 +1,19 @@
+(* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
+(* SPDX-License-Identifier: MIT OR Apache-2.0 *)
+
+(** A source whose every refused comment is on a line that says so in capitals. *)
+
+(* REFUSED: a plain comment *)
+let a = 1 (* REFUSED: after code *)
+(* REFUSED: outer (* REFUSED: nested *) REFUSED: still the outer one *)
+(* REFUSED: a string "*)" inside a comment closes nothing *)
+(* REFUSED: a character literal '"' inside a comment opens no string *)
+(*** REFUSED: three stars are not documentation *)
+(**) let b = 2 (* REFUSED: an empty comment, and this one *)
+(* REFUSED: a comment over lines
+
+   REFUSED: the blank line above is not counted *)
+let c = "(* not a comment" (* REFUSED: but this is *)
+let d = '"' (* REFUSED: after a quote in a character literal *)
+let e = {|*)|} (* REFUSED: after a quoted string holding a closer *)

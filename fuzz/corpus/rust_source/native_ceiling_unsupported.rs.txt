@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+struct WeightedLevel {
+    target: i128,
+    numerator: i128,
+    denominator: i128,
+}
+
+impl WeightedLevel {
+    fn holds_ceiling(self, weight: i32, capacity: i64) -> bool {
+        i128::from(capacity).saturating_mul(self.denominator)
+            <= self.numerator.saturating_mul(i128::from(weight.min(1_i32)))
+    }
+}

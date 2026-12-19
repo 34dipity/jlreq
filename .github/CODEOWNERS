@@ -7,13 +7,15 @@
 /rust-toolchain.toml @P4suta
 /.github/ @P4suta
 
-# The frozen decisions. A change here changes what the library is allowed to be.
+# The frozen decisions.
+# A change here changes what the library is allowed to be.
 /docs/adr/ @P4suta
 /ARCHITECTURE.md @P4suta
 
 # The gate that keeps the layout core free of std, I/O, font, and float dependencies.
 /xtask/ @P4suta
 
-# The release controls the gates read. Relaxing one is a review, never an edit in passing.
+# The release controls the gates read.
+# Relaxing one is a review, never an edit in passing.
 /docs/public-api.toml @P4suta
 /docs/conformance-deferrals.toml @P4suta

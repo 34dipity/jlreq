@@ -1,0 +1,11 @@
+# classification
+# what class each occurrence composes under, and what a construct overrode
+# lines=1 diagnostics=0
+jlreq.trace/1 events=7 categories=0x21000 truncated=0
+0000 classify.cluster         P   c0 b0..3 c0 class=19 listed=- construct=- 3.9.2
+0001 classify.cluster         P   c1 b3..6 c1 class=7 listed=- construct=- 3.9.2
+0002 classify.cluster         P   c2 b6..9 c2 class=19 listed=- construct=- 3.9.2
+0003 classify.cluster         P   c3 b9..12 c3 class=19 listed=- construct=- 3.9.2
+0004 classify.cluster         P   c4 b12..15 c4 class=22 listed=16 construct=0 3.9.2
+0005 classify.cluster         P   c5 b15..18 c5 class=22 listed=16 construct=0 3.9.2
+0006 trim.frame               L00 c1 b3..6 c1 supplied=1000 intrinsic=500 before=0 after=500 3.1.2

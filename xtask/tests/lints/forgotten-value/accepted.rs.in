@@ -1,0 +1,17 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::mem;
+
+fn release(buffer: Vec<u8>) {
+    drop(buffer);
+}
+
+fn take(slot: &mut Vec<u8>) -> Vec<u8> {
+    mem::take(slot)
+}
+
+fn swap(first: &mut Vec<u8>, second: &mut Vec<u8>) {
+    mem::swap(first, second);
+}

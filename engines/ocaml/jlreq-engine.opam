@@ -23,18 +23,16 @@ homepage: "https://github.com/P4suta/jlreq"
 bug-reports: "https://github.com/P4suta/jlreq/issues"
 dev-repo: "git+https://github.com/P4suta/jlreq.git"
 
-# The engine has no dependencies and is meant to keep none. The core Rust crate
-# is dependency-free and no_std; an independent reference implementation that
-# pulled in a JSON library would be testing that library's agreement with
-# serde_json rather than this project's agreement with JLReq. The JSON reader,
+# The engine has no dependencies and is meant to keep none.
+# The core Rust crate is dependency-free and no_std; an independent reference implementation that pulled in a JSON library would be testing that library's agreement with serde_json rather than this project's agreement with JLReq.
+# The JSON reader,
 # the UTF-8 scanner and the TSV reader are all in this tree.
 depends: [
   "ocaml" {>= "5.1"}
   "dune" {>= "3.16"}
 ]
 
-# The build lives at the repository root, not here: a dune rule cannot depend on
-# a file above its project root, and the engine's tables are read out of spec/.
+# The build lives at the repository root, not here: a dune rule cannot depend on a file above its project root, and the engine's tables are read out of spec/.
 build: [
   ["dune" "build" "-p" name "-j" jobs]
 ]

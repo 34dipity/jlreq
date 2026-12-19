@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Minimal horizontal composition with explicit legal break positions.
@@ -7,11 +8,16 @@ use jlreq_core::{Break, Cluster, Frame, Paragraph, ShapedText, Size, Style};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let source = "日本語組版";
-    let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(start..start.saturating_add(character.len_utf8()), 1_000)
+    let mut scalars = source.char_indices();
+    let clusters = std::iter::from_fn(|| {
+        let (start, _) = scalars.next()?;
+        Some(Cluster::new(
+            start..scalars.offset(),
+            jlreq_core::InlineExtent::from_units(1_000),
+        ))
     });
     let text = ShapedText::new(source, Size::square(1_000)?, Frame::FullEm, clusters)?;
-    let paragraph = Paragraph::builder(text, 4_000)
+    let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(4_000))
         .breaks(
             source
                 .char_indices()
@@ -21,6 +27,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
     let layout = jlreq_core::compose(&paragraph, &Style::book_2020())?;
 
-    assert_eq!(layout.lines().len(), 2);
+    if layout.lines().len() != 2 {
+        return Err(format!("expected two lines, observed {}", layout.lines().len()).into());
+    }
     Ok(())
 }

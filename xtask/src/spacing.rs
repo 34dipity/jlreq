@@ -2,40 +2,25 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Stage 2 generation for the unified engine: the six captured matrices of Appendices B
-//! through E, turned into private `static` arrays under `crates/jlreq-core/src/generated/`.
+//! Stage 2 generation for the unified engine: the six captured matrices of Appendices B through E, turned into private `static` arrays under `crates/jlreq-core/src/generated/`.
 //!
-//! `spec/captured/table<N>.en.tsv` is the input for each unit. The Japanese rendering,
-//! `table<N>.ja.tsv`, is not: `generate`'s own `Unit` reads one file, and the control that
-//! the *other* locale agrees cell for cell is `xtask attest`'s double entry, which runs in
-//! the same `just design` recipe as `generate --check`. Together the two gates prove what
-//! neither proves alone — that the committed Rust is the byte-identical output of the
-//! English transcription, and that the English transcription agrees with the independently
-//! keyed Japanese one — which is the resolution `docs/design/generation.md` and ADR-0009
-//! call for: the transcription in `spec/captured/` is the one primary source, and the
-//! generated module is its sole machine-written projection, not a second copy of the data
-//! (see the library's own `src/lib.rs` for the fuller statement of this).
+//! `spec/captured/table<N>.en.tsv` is the input for each unit.
+//! The Japanese rendering,
+//! `table<N>.ja.tsv`, is not: `generate`'s own `Unit` reads one file, and the control that the *other* locale agrees cell for cell is `xtask attest`'s double entry, which runs in the same `just design` recipe as `generate --check`.
+//! Together the two gates prove what neither proves alone — that the committed Rust is the byte-identical output of the English transcription, and that the English transcription agrees with the independently keyed Japanese one — which is the resolution `docs/design/generation.md` and ADR-0009 call for: the transcription in `spec/captured/` is the one primary source, and the generated module is its sole machine-written projection, not a second copy of the data (see the library's own `src/lib.rs` for the fuller statement of this).
 //!
-//! Every cell's citing rule is the qualifying appendix note (`B.2#3` reads as
-//! `RuleId::B_2_NOTE_3`) when the `note` column names one, and the appendix's own legend
-//! rule otherwise (`RuleId::SPACING_BETWEEN_CHARACTERS` for Table 1, and so on) — so every
-//! emitted cell cites something, never nothing. The name is assembled as text: `xtask`
-//! deliberately reads the derived inventory rather than linking the layout library, so
-//! generated data remains a reproducible projection of the snapshot.
+//! Every cell's citing rule is the qualifying appendix note (`B.2#3` reads as `RuleId::B_2_NOTE_3`) when the `note` column names one, and the appendix's own legend rule otherwise (`RuleId::SPACING_BETWEEN_CHARACTERS` for Table 1, and so on) — so every emitted cell cites something, never nothing.
+//! The name is assembled as text: `xtask` deliberately reads the derived inventory rather than linking the layout library, so generated data remains a reproducible projection of the snapshot.
 //!
 //! The token grammar is the one `xtask/src/attest.rs`'s module doc comment publishes.
-//! Reading it here is a second, independent implementation of that grammar rather than a
-//! shared one, because `attest`'s `Value` and this module's raw cell shapes serve different
-//! ends — `attest` builds an abstract value it cross-checks between two renderings and
-//! against the registered invariants, this module builds the integer stage data the unified
-//! evaluator reads at run time — and a shared value type would have had to serve both. The
-//! two are proven to agree the same way the two locales are: `just design`
-//! runs `attest` and `generate --check` together, over the same committed files, so a
-//! divergent reading of one cell fails one gate or the other rather than neither.
-
-use std::fmt::Write as _;
+//! Reading it here is a second, independent implementation of that grammar rather than a shared one, because `attest`'s `Value` and this module's raw cell shapes serve different ends — `attest` builds an abstract value it cross-checks between two renderings and against the registered invariants, this module builds the integer stage data the unified evaluator reads at run time — and a shared value type would have had to serve both.
+//! The two are proven to agree the same way the two locales are: `just design` runs `attest` and `generate --check` together, over the same committed files, so a divergent reading of one cell fails one gate or the other rather than neither.
 
 use crate::generate::{Emission, Table, Unit};
+use crate::specification::SpecificationError;
+
+#[cfg(kani)]
+mod kani_laws;
 
 /// The six generated matrices, in `docs/design/generation.md`'s order.
 pub(crate) const TABLE1: Unit = Unit {
@@ -151,9 +136,7 @@ pub(crate) const UNIFIED_TABLE6: Unit = Unit {
     emit: |table| emit_unified_ranged(table, RangedTable::Expansion, "E"),
 };
 
-/// One transcribed row, read by column name rather than position (`generate::Record`'s
-/// fields are positional, and a captured file's column order is provenance-bearing but not
-/// guaranteed stable to a generator that only wants four of its six columns).
+/// One transcribed row, read by column name rather than position (`generate::Record`'s fields are positional, and a captured file's column order is provenance-bearing but not guaranteed stable to a generator that only wants four of its six columns).
 struct Row<'t> {
     line: usize,
     before: &'t str,
@@ -163,7 +146,7 @@ struct Row<'t> {
 }
 
 /// Read every row of a captured matrix, by column name.
-fn rows(table: &Table) -> Result<Vec<Row<'_>>, String> {
+fn rows(table: &Table) -> Result<Vec<Row<'_>>, SpecificationError> {
     let column = |name: &str| {
         table
             .columns
@@ -195,28 +178,25 @@ fn rows(table: &Table) -> Result<Vec<Row<'_>>, String> {
     Ok(out)
 }
 
-/// Read a `cl-NN`, `line-head` or `line-end` axis label into the `u8` sentinel form
-/// `crates/jlreq-spacing/src/raw.rs` uses: `0` for the line edge, `1..=30` for a class.
-fn axis(label: &str) -> Result<u8, String> {
+/// Read a `cl-NN`, `line-head` or `line-end` axis label into the `u8` sentinel form `crates/jlreq-spacing/src/raw.rs` uses: `0` for the line edge, `1..=30` for a class.
+fn axis(label: &str) -> Result<u8, SpecificationError> {
     if label == "line-head" || label == "line-end" {
         return Ok(0);
     }
     let Some(digits) = label.strip_prefix("cl-") else {
-        return Err(format!("`{label}` is not a class label or a line edge"));
+        return Err(format!("`{label}` is not a class label or a line edge").into());
     };
-    digits
-        .parse::<u8>()
-        .ok()
-        .filter(|number| (1..=30).contains(number))
-        .ok_or_else(|| format!("`{label}` is not cl-01 through cl-30"))
+    match digits.parse::<u8>() {
+        Ok(number) if (1..=30).contains(&number) => Ok(number),
+        _ => Err(format!("`{label}` is not cl-01 through cl-30").into()),
+    }
 }
 
 /// Render the row/column maps that turn JLReq class ordinals into one matrix offset.
 ///
-/// The captured tables are required to be complete row-major matrices. Keeping that proof
-/// in the generator lets the runtime cell omit an 841-entry linear search without making
-/// the handwritten evaluator duplicate the transcription's axis order.
-fn render_matrix_accessor(rows: &[Row<'_>], cell: &str) -> Result<String, String> {
+/// The captured tables are required to be complete row-major matrices.
+/// Keeping that proof in the generator lets the runtime cell omit an 841-entry linear search without making the handwritten evaluator duplicate the transcription's axis order.
+fn render_matrix_accessor(rows: &[Row<'_>], cell: &str) -> Result<String, SpecificationError> {
     let mut before_labels = Vec::new();
     let mut after_labels = Vec::new();
     for row in rows {
@@ -228,14 +208,18 @@ fn render_matrix_accessor(rows: &[Row<'_>], cell: &str) -> Result<String, String
         }
     }
     if before_labels.is_empty() || after_labels.is_empty() {
-        return Err("a generated matrix has no axes".to_owned());
+        return Err("a generated matrix has no axes".into());
     }
-    let expected = before_labels.len().saturating_mul(after_labels.len());
+    let expected = before_labels
+        .len()
+        .checked_mul(after_labels.len())
+        .ok_or("matrix dimension overflow")?;
     if rows.len() != expected {
         return Err(format!(
             "a generated matrix has {} rows, expected {expected}",
             rows.len()
-        ));
+        )
+        .into());
     }
     for (position, row) in rows.iter().enumerate() {
         let before_index = position
@@ -256,46 +240,13 @@ fn render_matrix_accessor(rows: &[Row<'_>], cell: &str) -> Result<String, String
             return Err(format!(
                 "line {} is not in complete row-major matrix order",
                 row.line
-            ));
+            )
+            .into());
         }
     }
 
-    let index = |labels: &[&str]| -> Result<[u8; 31], String> {
-        let mut result = [u8::MAX; 31];
-        for (position, label) in labels.iter().enumerate() {
-            let class = usize::from(axis(label)?);
-            let ordinal = u8::try_from(position)
-                .map_err(|_| "a generated matrix axis is too large".to_owned())?;
-            if result[class] != u8::MAX {
-                return Err(format!("matrix axis {label:?} is repeated"));
-            }
-            result[class] = ordinal;
-        }
-        Ok(result)
-    };
-    let rows_index = index(&before_labels)?;
-    let columns_index = index(&after_labels)?;
-    let render_index = |values: &[u8; 31]| {
-        let mut rendered = "[\n    ".to_owned();
-        let mut column = 4_usize;
-        for value in values {
-            let token = format!("{value},");
-            let separator = usize::from(column > 4);
-            if column.saturating_add(separator).saturating_add(token.len()) >= 100 {
-                rendered.push_str("\n    ");
-                column = 4;
-            } else if separator != 0 {
-                rendered.push(' ');
-                column = column.saturating_add(1);
-            }
-            rendered.push_str(&token);
-            column = column.saturating_add(token.len());
-        }
-        rendered.push_str("\n]");
-        rendered
-    };
-    let rows_index = render_index(&rows_index);
-    let columns_index = render_index(&columns_index);
+    let rows_index = render_axis_index(&matrix_axis_index(&before_labels)?);
+    let columns_index = render_axis_index(&matrix_axis_index(&after_labels)?);
     Ok(format!(
         concat!(
             "\nconst ROW_INDEX: [u8; 31] = {rows_index};\n",
@@ -321,21 +272,60 @@ fn render_matrix_accessor(rows: &[Row<'_>], cell: &str) -> Result<String, String
     ))
 }
 
+fn matrix_axis_index(labels: &[&str]) -> Result<[u8; 31], SpecificationError> {
+    let mut result = [u8::MAX; 31];
+    for (position, label) in labels.iter().enumerate() {
+        let class = usize::from(axis(label)?);
+        let ordinal = u8::try_from(position)
+            .map_err(|error| format!("a generated matrix axis is too large: {error}"))?;
+        let cell = result
+            .get_mut(class)
+            .ok_or_else(|| format!("matrix label {label:?} exceeds the axis"))?;
+        if *cell != u8::MAX {
+            return Err(format!("matrix axis {label:?} is repeated").into());
+        }
+        *cell = ordinal;
+    }
+    Ok(result)
+}
+
+fn render_axis_index(values: &[u8; 31]) -> String {
+    let mut rendered = String::from("[\n");
+    let mut row = String::from("    ");
+    for value in values {
+        let token = format!("{value},");
+        if row
+            .len()
+            .checked_add(token.len())
+            .is_none_or(|end| end >= 99)
+        {
+            rendered.push_str(&row);
+            rendered.push('\n');
+            row.truncate(4);
+        } else if row.len() > 4 {
+            row.push(' ');
+        }
+        row.push_str(&token);
+    }
+    rendered.push_str(&row);
+    rendered.push_str("\n]");
+    rendered
+}
+
 /// Read a fraction (`1/4`, `1/2`, `1`, `0`) into units of 1/720 em (ADR-0007), exactly —
-/// `xtask attest`'s `amounts-are-multiples-of-the-unit` invariant is what already proves
-/// every committed amount survives this without rounding.
-fn units(text: &str) -> Result<i32, String> {
+/// `xtask attest`'s `amounts-are-multiples-of-the-unit` invariant is what already proves every committed amount survives this without rounding.
+fn units(text: &str) -> Result<i32, SpecificationError> {
     let (numerator, denominator) = text.split_once('/').unwrap_or((text, "1"));
     let numerator: i64 = numerator
         .trim()
         .parse()
-        .map_err(|_| format!("`{text}` is not an amount"))?;
+        .map_err(|error| format!("`{text}` is not an amount: {error}"))?;
     let denominator: i64 = denominator
         .trim()
         .parse()
-        .map_err(|_| format!("`{text}` is not an amount"))?;
+        .map_err(|error| format!("`{text}` is not an amount: {error}"))?;
     if denominator == 0 {
-        return Err(format!("`{text}` divides by zero"));
+        return Err(format!("`{text}` divides by zero").into());
     }
     let scaled = numerator
         .checked_mul(720)
@@ -344,40 +334,33 @@ fn units(text: &str) -> Result<i32, String> {
         .checked_rem(denominator)
         .ok_or_else(|| format!("`{text}` divides by zero"))?;
     if remainder != 0 {
-        return Err(format!("`{text}` is not an exact multiple of 1/720 em"));
+        return Err(format!("`{text}` is not an exact multiple of 1/720 em").into());
     }
     let divided = scaled
         .checked_div(denominator)
         .ok_or_else(|| format!("`{text}` divides by zero"))?;
-    i32::try_from(divided).map_err(|_| format!("`{text}` overflows i32"))
+    Ok(i32::try_from(divided).map_err(|error| format!("`{text}` overflows i32: {error}"))?)
 }
 
-/// The rule that states one cell: the qualifying appendix note when `note` names one, or
-/// `fallback` — the appendix's own legend rule — when it is empty.
+/// The rule that states one cell: the qualifying appendix note when `note` names one, or `fallback` — the appendix's own legend rule — when it is empty.
 ///
-/// The identifier is assembled as text and never resolved here (`xtask` declares no
-/// dependency on `jlreq-spec`); a wrong one is a compile failure in `jlreq-spacing`, which
-/// is the same trust boundary `xtask/src/classes.rs` and `xtask/src/inventory.rs` already
-/// cross when they emit an `Address::assembled` or a `Standing::Normative` they cannot read
-/// back.
-fn rule_constant(note: &str, fallback: &str) -> Result<String, String> {
+/// The identifier is assembled as text and never resolved here (`xtask` declares no dependency on `jlreq-spec`); a wrong one is a compile failure in `jlreq-spacing`, which is the same trust boundary `xtask/src/classes.rs` and `xtask/src/inventory.rs` already cross when they emit an `Address::assembled` or a `Standing::Normative` they cannot read back.
+fn rule_constant(note: &str, fallback: &str) -> Result<String, SpecificationError> {
     if note.is_empty() {
         return Ok(format!("jlreq_spec::RuleId::{fallback}"));
     }
     let Some((section, ordinal)) = note.split_once('#') else {
-        return Err(format!("`{note}` is not `<section>#<ordinal>`"));
+        return Err(format!("`{note}` is not `<section>#<ordinal>`").into());
     };
     let section = section.replace('.', "_");
     Ok(format!("jlreq_spec::RuleId::{section}_NOTE_{ordinal}"))
 }
 
-/// A Table 1 cell's terms: one `(trailing, units)` pair per referent, at most two
-/// (ADR-0014).
+/// A Table 1 cell's terms: one `(trailing, units)` pair per referent, at most two (ADR-0014).
 type Terms = Vec<(bool, i32)>;
 
-/// Table 1: parse one cell token into its terms, its ruby-overhang permission, and whether
-/// the adjacency itself is prohibited.
-fn spacing_cell(row: &Row<'_>) -> Result<(bool, &'static str, Terms), String> {
+/// Table 1: parse one cell token into its terms, its ruby-overhang permission, and whether the adjacency itself is prohibited.
+fn spacing_cell(row: &Row<'_>) -> Result<(bool, &'static str, Terms), SpecificationError> {
     if row.token == "×" {
         return Ok((true, "RawHang::None", Vec::new()));
     }
@@ -397,109 +380,150 @@ fn spacing_cell(row: &Row<'_>) -> Result<(bool, &'static str, Terms), String> {
     for part in body.split('+') {
         let part = part.trim();
         let Some((amount, referent)) = part.rsplit_once(' ') else {
-            return Err(format!(
-                "{}:{}: `{part}` names no referent",
-                "table1", row.line
-            ));
+            return Err(format!("{}:{}: `{part}` names no referent", "table1", row.line).into());
         };
         let trailing = match referent {
             "af" => true,
             "be" => false,
-            other => return Err(format!("`{other}` is not `be` or `af`")),
+            other => return Err(format!("`{other}` is not `be` or `af`").into()),
         };
         terms.push((trailing, units(amount)?));
     }
     Ok((false, hang, terms))
 }
 
-/// Render the `terms: &[...]` field of one `RawSpacingCell`, in the exact shape
-/// `cargo fmt` gives it: empty inline, one term with the array bracket and the term's own
-/// opening brace on one line, two terms each fully expanded on their own block.
+/// Render the `terms: &[...]` field of one `RawSpacingCell`, in the exact shape `cargo fmt` gives it: empty inline, one term with the array bracket and the term's own opening brace on one line, two terms each fully expanded on their own block.
 ///
-/// `struct_lit_width` (18, the stable default `rustfmt.toml` does not override) is well
-/// under the width of a `RawTerm { trailing: .., amount: .. }` literal, so every non-empty
-/// term is always multi-line; the only question rustfmt answers differently by count is
-/// whether the array's own `[` shares a line with the first element.
-fn render_terms(terms: &[(bool, i32)]) -> String {
+/// `struct_lit_width` (18, the stable default `rustfmt.toml` does not override) is well under the width of a `RawTerm { trailing: .., amount: .. }` literal, so every non-empty term is always multi-line; the only question rustfmt answers differently by count is whether the array's own `[` shares a line with the first element.
+fn render_terms(terms: &[(bool, i32)]) -> Result<String, SpecificationError> {
+    let mut rendered = String::new();
+    write_terms(&mut rendered, terms)?;
+    Ok(rendered)
+}
+
+fn write_terms(
+    output: &mut impl std::fmt::Write,
+    terms: &[(bool, i32)],
+) -> Result<(), SpecificationError> {
     match terms {
-        [] => "terms: &[],\n".to_owned(),
-        [(trailing, value)] => format!(
+        [] => output
+            .write_str("terms: &[],\n")
+            .map_err(|error| SpecificationError::formatting("spacing terms", error)),
+        [(trailing, value)] => write!(
+            output,
             "terms: &[RawTerm {{\n            trailing: {trailing},\n            amount: em({value}),\n        }}],\n"
-        ),
+        )
+        .map_err(|error| SpecificationError::formatting("spacing terms", error)),
         many => {
-            let mut rendered = String::from("terms: &[\n");
+            output
+                .write_str("terms: &[\n")
+                .map_err(|error| SpecificationError::formatting("spacing terms", error))?;
             for (trailing, value) in many {
-                let _ = write!(
-                    rendered,
+                write!(
+                    output,
                     "            RawTerm {{\n                trailing: {trailing},\n                amount: em({value}),\n            }},\n"
-                );
+                )
+                .map_err(|error| SpecificationError::formatting("spacing terms", error))?;
             }
-            rendered.push_str("        ],\n");
-            rendered
+            output
+                .write_str("        ],\n")
+                .map_err(|error| SpecificationError::formatting("spacing terms", error))
         },
     }
 }
 
 /// Emit Table 1's generated module.
-fn emit_table1(table: &Table) -> Result<Emission, String> {
+fn emit_table1(table: &Table) -> Result<Emission, SpecificationError> {
+    let mut items = String::new();
+    let entries = write_table1(&mut items, table)?;
+    Ok(Emission { items, entries })
+}
+
+fn write_table1(
+    items: &mut impl std::fmt::Write,
+    table: &Table,
+) -> Result<usize, SpecificationError> {
     let rows = rows(table)?;
-    let mut items = String::from(
-        "use crate::raw::{RawHang, RawSpacingCell, RawTerm, em};\n\n\
+    items
+        .write_str(
+            "use crate::raw::{RawHang, RawSpacingCell, RawTerm, em};\n\n\
          /// Table 1's cells, in the order the transcription was read.\n\
          ///\n\
          /// JLReq: §B.1\n\
          pub(crate) static CELLS: &[RawSpacingCell] = &[\n",
-    );
-    let mut entries = 0usize;
+        )
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
     for row in &rows {
-        let _ = (axis(row.before)?, axis(row.after)?);
+        axis(row.before)?;
+        axis(row.after)?;
         let (prohibited, hang, terms) = spacing_cell(row)
             .map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
         let rule = rule_constant(row.note, "SPACING_BETWEEN_CHARACTERS")?;
-        let _ = write!(
+        write!(
             items,
             "    RawSpacingCell {{\n        prohibited: {prohibited},\n        hang: {hang},\n        rule: {rule},\n        \
              {terms_field}    }},\n",
-            terms_field = render_terms(&terms),
-        );
-        entries = entries.saturating_add(1);
+            terms_field = render_terms(&terms)?,
+        ).map_err(|error| SpecificationError::formatting_at(
+            "spacing cell", row.line, error,
+        ))?;
     }
-    items.push_str("];\n");
-    items.push_str(&render_matrix_accessor(&rows, "RawSpacingCell")?);
-    Ok(Emission { items, entries })
+    items
+        .write_str("];\n")
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
+    items
+        .write_str(&render_matrix_accessor(&rows, "RawSpacingCell")?)
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
+    Ok(rows.len())
 }
 
 /// Emit Table 1 for `jlreq`, retaining observable JLReq references without `RuleId`.
-fn emit_unified_table1(table: &Table) -> Result<Emission, String> {
+fn emit_unified_table1(table: &Table) -> Result<Emission, SpecificationError> {
+    let mut items = String::new();
+    let entries = write_unified_table1(&mut items, table)?;
+    Ok(Emission { items, entries })
+}
+
+fn write_unified_table1(
+    items: &mut impl std::fmt::Write,
+    table: &Table,
+) -> Result<usize, SpecificationError> {
     let rows = rows(table)?;
-    let mut items = String::from(
-        "use crate::spec::{RawHang, RawSpacingCell, RawTerm, em};\n\n\
+    items
+        .write_str(
+            "use crate::generated::{RawHang, RawSpacingCell, RawTerm, em};\n\n\
          /// Table 1's cells, in the order the transcription was read.\n\
          ///\n\
          /// JLReq: §B.1\n\
          pub(crate) static CELLS: &[RawSpacingCell] = &[\n",
-    );
-    let mut entries = 0usize;
+        )
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
     for row in &rows {
-        let _ = (axis(row.before)?, axis(row.after)?);
+        axis(row.before)?;
+        axis(row.after)?;
         let (prohibited, hang, terms) = spacing_cell(row)
             .map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
         let rule = if row.note.is_empty() { "B.1" } else { row.note };
-        let _ = write!(
+        write!(
             items,
             "    RawSpacingCell {{\n        prohibited: {prohibited},\n        hang: {hang},\n        rule: {rule:?},\n        \
              {terms_field}    }},\n",
-            terms_field = render_terms(&terms),
-        );
-        entries = entries.saturating_add(1);
+            terms_field = render_terms(&terms)?,
+        ).map_err(|error| SpecificationError::formatting_at(
+            "spacing cell", row.line, error,
+        ))?;
     }
-    items.push_str("];\n");
-    items.push_str(&render_matrix_accessor(&rows, "RawSpacingCell")?);
-    Ok(Emission { items, entries })
+    items
+        .write_str("];\n")
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
+    items
+        .write_str(&render_matrix_accessor(&rows, "RawSpacingCell")?)
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
+    Ok(rows.len())
 }
 
 /// Table 2: parse one cell token into its strictness-level bitmask.
-fn break_cell(row: &Row<'_>) -> Result<(bool, u8), String> {
+fn break_cell(row: &Row<'_>) -> Result<(bool, u8), SpecificationError> {
     if row.token == "×" {
         return Ok((true, 0b1111));
     }
@@ -510,7 +534,8 @@ fn break_cell(row: &Row<'_>) -> Result<(bool, u8), String> {
         return Err(format!(
             "`{}` is not `not`, `not <levels>`, `blank` or `×`",
             row.token
-        ));
+        )
+        .into());
     };
     let rest = rest.trim();
     if rest.is_empty() {
@@ -521,13 +546,13 @@ fn break_cell(row: &Row<'_>) -> Result<(bool, u8), String> {
         let level: u8 = part
             .trim()
             .parse()
-            .map_err(|_| format!("`{part}` is not a strictness level"))?;
+            .map_err(|error| format!("`{part}` is not a strictness level: {error}"))?;
         let bit = match level {
             1 => 0b0001,
             2 => 0b0010,
             3 => 0b0100,
             4 => 0b1000,
-            other => return Err(format!("level {other} is outside §C.3's four levels")),
+            other => return Err(format!("level {other} is outside §C.3's four levels").into()),
         };
         levels |= bit;
     }
@@ -535,65 +560,95 @@ fn break_cell(row: &Row<'_>) -> Result<(bool, u8), String> {
 }
 
 /// Emit Table 2's generated module.
-fn emit_table2(table: &Table) -> Result<Emission, String> {
+fn emit_table2(table: &Table) -> Result<Emission, SpecificationError> {
+    let mut items = String::new();
+    let entries = write_table2(&mut items, table)?;
+    Ok(Emission { items, entries })
+}
+
+fn write_table2(
+    items: &mut impl std::fmt::Write,
+    table: &Table,
+) -> Result<usize, SpecificationError> {
     let rows = rows(table)?;
-    let mut items = String::from(
-        "use crate::raw::RawBreakCell;\n\n\
+    items
+        .write_str(
+            "use crate::raw::RawBreakCell;\n\n\
          /// Table 2's cells, in the order the transcription was read.\n\
          ///\n\
          /// JLReq: §C.1\n\
          pub(crate) static CELLS: &[RawBreakCell] = &[\n",
-    );
-    let mut entries = 0usize;
+        )
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
     for row in &rows {
-        let _ = (axis(row.before)?, axis(row.after)?);
+        axis(row.before)?;
+        axis(row.after)?;
         let (prohibited, levels) =
             break_cell(row).map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
         let rule = rule_constant(
             row.note,
             "POSSIBILITIES_FOR_LINE_BREAKING_BETWEEN_CHARACTERS",
         )?;
-        let _ = write!(
+        write!(
             items,
             "    RawBreakCell {{\n        prohibited: {prohibited},\n        levels: 0b{levels:04b},\n        rule: {rule},\n    }},\n"
-        );
-        entries = entries.saturating_add(1);
+        ).map_err(|error| SpecificationError::formatting_at(
+            "break cell", row.line, error,
+        ))?;
     }
-    items.push_str("];\n");
-    items.push_str(&render_matrix_accessor(&rows, "RawBreakCell")?);
-    Ok(Emission { items, entries })
+    items
+        .write_str("];\n")
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
+    items
+        .write_str(&render_matrix_accessor(&rows, "RawBreakCell")?)
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
+    Ok(rows.len())
 }
 
 /// Emit Table 2 for `jlreq`, retaining observable JLReq references without `RuleId`.
-fn emit_unified_table2(table: &Table) -> Result<Emission, String> {
+fn emit_unified_table2(table: &Table) -> Result<Emission, SpecificationError> {
+    let mut items = String::new();
+    let entries = write_unified_table2(&mut items, table)?;
+    Ok(Emission { items, entries })
+}
+
+fn write_unified_table2(
+    items: &mut impl std::fmt::Write,
+    table: &Table,
+) -> Result<usize, SpecificationError> {
     let rows = rows(table)?;
-    let mut items = String::from(
-        "use crate::spec::RawBreakCell;\n\n\
+    items
+        .write_str(
+            "use crate::generated::RawBreakCell;\n\n\
          /// Table 2's cells, in the order the transcription was read.\n\
          ///\n\
          /// JLReq: §C.1\n\
          pub(crate) static CELLS: &[RawBreakCell] = &[\n",
-    );
-    let mut entries = 0usize;
+        )
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
     for row in &rows {
-        let _ = (axis(row.before)?, axis(row.after)?);
+        axis(row.before)?;
+        axis(row.after)?;
         let (prohibited, levels) =
             break_cell(row).map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
         let rule = if row.note.is_empty() { "C" } else { row.note };
-        let _ = write!(
+        write!(
             items,
             "    RawBreakCell {{\n        prohibited: {prohibited},\n        levels: 0b{levels:04b},\n        rule: {rule:?},\n    }},\n"
-        );
-        entries = entries.saturating_add(1);
+        ).map_err(|error| SpecificationError::formatting_at(
+            "break cell", row.line, error,
+        ))?;
     }
-    items.push_str("];\n");
-    items.push_str(&render_matrix_accessor(&rows, "RawBreakCell")?);
-    Ok(Emission { items, entries })
+    items
+        .write_str("];\n")
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
+    items
+        .write_str(&render_matrix_accessor(&rows, "RawBreakCell")?)
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
+    Ok(rows.len())
 }
 
-/// Which of the two ladders a ranged table belongs to (ADR-0014): the name is used only for
-/// the doc comment the emitted module carries, because the two share one cell shape and
-/// differ only in what the crate that reads them does with `limit`.
+/// Which of the two ladders a ranged table belongs to (ADR-0014): the name is used only for the doc comment the emitted module carries, because the two share one cell shape and differ only in what the crate that reads them does with `limit`.
 #[derive(Debug, Clone, Copy)]
 enum RangedTable {
     Reduction,
@@ -612,7 +667,7 @@ struct RangedToken {
 }
 
 /// Tables 3 through 6: parse one cell token into its amount, its limit, and its stage.
-fn ranged_cell(token: &str) -> Result<RangedToken, String> {
+fn ranged_cell(token: &str) -> Result<RangedToken, SpecificationError> {
     if token == "×" {
         return Ok(RangedToken {
             prohibited: true,
@@ -640,7 +695,7 @@ fn ranged_cell(token: &str) -> Result<RangedToken, String> {
                 ordinal
                     .trim()
                     .parse::<u8>()
-                    .map_err(|_| format!("`{ordinal}` is not a stage ordinal"))?,
+                    .map_err(|error| format!("`{ordinal}` is not a stage ordinal: {error}"))?,
             ),
         ),
         None => (token, None),
@@ -674,22 +729,39 @@ fn ranged_cell(token: &str) -> Result<RangedToken, String> {
 }
 
 /// Emit one of Tables 3 through 6's generated modules.
-fn emit_ranged(table: &Table, which: RangedTable, fallback: &str) -> Result<Emission, String> {
+fn emit_ranged(
+    table: &Table,
+    which: RangedTable,
+    fallback: &str,
+) -> Result<Emission, SpecificationError> {
+    let mut items = String::new();
+    let entries = write_ranged(&mut items, table, which, fallback)?;
+    Ok(Emission { items, entries })
+}
+
+fn write_ranged(
+    items: &mut impl std::fmt::Write,
+    table: &Table,
+    which: RangedTable,
+    fallback: &str,
+) -> Result<usize, SpecificationError> {
     let rows = rows(table)?;
     let doc = match which {
         RangedTable::Reduction => "§D.1",
         RangedTable::Expansion => "§E.1",
     };
-    let mut items = format!(
+    write!(
+        items,
         "use crate::raw::{{RawRangedCell, em}};\n\n\
          /// This table's cells, in the order the transcription was read.\n\
          ///\n\
          /// JLReq: {doc}\n\
          pub(crate) static CELLS: &[RawRangedCell] = &[\n"
-    );
-    let mut entries = 0usize;
+    )
+    .map_err(|error| SpecificationError::formatting("spacing table", error))?;
     for row in &rows {
-        let _ = (axis(row.before)?, axis(row.after)?);
+        axis(row.before)?;
+        axis(row.after)?;
         let token = ranged_cell(row.token)
             .map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
         let rule = rule_constant(row.note, fallback)?;
@@ -697,18 +769,23 @@ fn emit_ranged(table: &Table, which: RangedTable, fallback: &str) -> Result<Emis
             .limit
             .map_or_else(|| "None".to_owned(), |value| format!("Some(em({value}))"));
         let stage_text = token.stage.unwrap_or(0);
-        let _ = write!(
+        write!(
             items,
             "    RawRangedCell {{\n        limit: {limit_text},\n        two_valued: {two_valued},\n        residual: {residual},\n        \
              stage: {stage_text},\n        rule: {rule},\n    }},\n",
             two_valued = token.two_valued,
             residual = token.residual,
-        );
-        entries = entries.saturating_add(1);
+        ).map_err(|error| SpecificationError::formatting_at(
+            "ranged cell", row.line, error,
+        ))?;
     }
-    items.push_str("];\n");
-    items.push_str(&render_matrix_accessor(&rows, "RawRangedCell")?);
-    Ok(Emission { items, entries })
+    items
+        .write_str("];\n")
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
+    items
+        .write_str(&render_matrix_accessor(&rows, "RawRangedCell")?)
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
+    Ok(rows.len())
 }
 
 /// Emit one of Tables 3 through 6 for `jlreq`, retaining JLReq references as strings.
@@ -716,22 +793,35 @@ fn emit_unified_ranged(
     table: &Table,
     which: RangedTable,
     fallback: &str,
-) -> Result<Emission, String> {
+) -> Result<Emission, SpecificationError> {
+    let mut items = String::new();
+    let entries = write_unified_ranged(&mut items, table, which, fallback)?;
+    Ok(Emission { items, entries })
+}
+
+fn write_unified_ranged(
+    items: &mut impl std::fmt::Write,
+    table: &Table,
+    which: RangedTable,
+    fallback: &str,
+) -> Result<usize, SpecificationError> {
     let rows = rows(table)?;
     let doc = match which {
         RangedTable::Reduction => "§D.1",
         RangedTable::Expansion => "§E.1",
     };
-    let mut items = format!(
-        "use crate::spec::{{RawRangedCell, em}};\n\n\
+    write!(
+        items,
+        "use crate::generated::{{RawRangedCell, em}};\n\n\
          /// This table's cells, in the order the transcription was read.\n\
          ///\n\
          /// JLReq: {doc}\n\
          pub(crate) static CELLS: &[RawRangedCell] = &[\n"
-    );
-    let mut entries = 0usize;
+    )
+    .map_err(|error| SpecificationError::formatting("spacing table", error))?;
     for row in &rows {
-        let _ = (axis(row.before)?, axis(row.after)?);
+        axis(row.before)?;
+        axis(row.after)?;
         let token = ranged_cell(row.token)
             .map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
         let rule = if row.note.is_empty() {
@@ -743,31 +833,252 @@ fn emit_unified_ranged(
             .limit
             .map_or_else(|| "None".to_owned(), |value| format!("Some(em({value}))"));
         let stage_text = token.stage.unwrap_or(0);
-        let _ = write!(
+        write!(
             items,
             "    RawRangedCell {{\n        limit: {limit_text},\n        two_valued: {two_valued},\n        residual: {residual},\n        \
              stage: {stage_text},\n        rule: {rule:?},\n    }},\n",
             two_valued = token.two_valued,
             residual = token.residual,
-        );
-        entries = entries.saturating_add(1);
+        ).map_err(|error| SpecificationError::formatting_at(
+            "ranged cell", row.line, error,
+        ))?;
     }
-    items.push_str("];\n");
-    items.push_str(&render_matrix_accessor(&rows, "RawRangedCell")?);
-    Ok(Emission { items, entries })
+    items
+        .write_str("];\n")
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
+    items
+        .write_str(&render_matrix_accessor(&rows, "RawRangedCell")?)
+        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
+    Ok(rows.len())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Row, axis, break_cell, ranged_cell, rule_constant, spacing_cell, units};
+    use super::{
+        RangedTable, Row, axis, break_cell, ranged_cell, render_terms, rule_constant, spacing_cell,
+        units, write_ranged, write_table1, write_table2, write_terms, write_unified_ranged,
+        write_unified_table1, write_unified_table2,
+    };
+    use crate::generate::{Record, Table};
+    use crate::specification::SpecificationError;
 
-    fn row(before: &str, after: &str, token: &str, note: &str) -> Row<'static> {
+    struct FailOnce {
+        calls: usize,
+        fail_at: usize,
+    }
+
+    impl std::fmt::Write for FailOnce {
+        fn write_str(&mut self, _: &str) -> std::fmt::Result {
+            self.calls = self.calls.checked_add(1).ok_or(std::fmt::Error)?;
+            if self.calls == self.fail_at {
+                Err(std::fmt::Error)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    struct RejectPrefix {
+        limit: usize,
+        accepted: usize,
+        rejected: bool,
+        writes_after_rejection: usize,
+    }
+
+    impl std::fmt::Write for RejectPrefix {
+        fn write_str(&mut self, text: &str) -> std::fmt::Result {
+            if self.rejected {
+                self.writes_after_rejection = self
+                    .writes_after_rejection
+                    .checked_add(1)
+                    .ok_or(std::fmt::Error)?;
+                return Ok(());
+            }
+            let accepted = self
+                .accepted
+                .checked_add(text.len())
+                .ok_or(std::fmt::Error)?;
+            if accepted > self.limit {
+                self.rejected = true;
+                Err(std::fmt::Error)
+            } else {
+                self.accepted = accepted;
+                Ok(())
+            }
+        }
+    }
+
+    #[test]
+    fn terms_stop_and_report_a_writer_failure() {
+        let mut output = FailOnce {
+            calls: 0,
+            fail_at: 2,
+        };
+        let result = write_terms(&mut output, &[(false, 250), (true, 500)]);
+        assert_eq!(
+            result,
+            Err(SpecificationError::formatting(
+                "spacing terms",
+                std::fmt::Error
+            ))
+        );
+        assert_eq!(output.calls, 2, "no write follows the failed term");
+    }
+
+    #[test]
+    fn terms_keep_the_prior_empty_single_and_pair_bytes() {
+        assert_eq!(render_terms(&[]).as_deref(), Ok("terms: &[],\n"));
+        assert_eq!(
+            render_terms(&[(false, 250)]).as_deref(),
+            Ok(
+                "terms: &[RawTerm {\n            trailing: false,\n            amount: em(250),\n        }],\n"
+            )
+        );
+        assert_eq!(
+            render_terms(&[(false, 250), (true, 500)]).as_deref(),
+            Ok(concat!(
+                "terms: &[\n",
+                "            RawTerm {\n                trailing: false,\n                amount: em(250),\n            },\n",
+                "            RawTerm {\n                trailing: true,\n                amount: em(500),\n            },\n",
+                "        ],\n",
+            ))
+        );
+        for terms in [
+            Vec::new(),
+            vec![(false, 250)],
+            vec![(false, 250), (true, 500)],
+        ] {
+            let mut output = FailOnce {
+                calls: 0,
+                fail_at: 1,
+            };
+            assert_eq!(
+                write_terms(&mut output, &terms),
+                Err(SpecificationError::formatting(
+                    "spacing terms",
+                    std::fmt::Error
+                ))
+            );
+            assert_eq!(output.calls, 1);
+        }
+    }
+
+    #[test]
+    fn terms_propagate_failure_at_each_rejected_fixture_byte_prefix() {
+        for terms in [
+            Vec::new(),
+            vec![(false, 250)],
+            vec![(false, 250), (true, 500)],
+        ] {
+            let rendered = match render_terms(&terms) {
+                Ok(rendered) => rendered,
+                Err(error) => panic!("term fixture failed to render: {error}"),
+            };
+            for limit in 0..rendered.len() {
+                let mut output = RejectPrefix {
+                    limit,
+                    accepted: 0,
+                    rejected: false,
+                    writes_after_rejection: 0,
+                };
+                assert_eq!(
+                    write_terms(&mut output, &terms),
+                    Err(SpecificationError::formatting(
+                        "spacing terms",
+                        std::fmt::Error
+                    )),
+                    "prefix {limit}"
+                );
+                assert_eq!(output.writes_after_rejection, 0, "prefix {limit}");
+            }
+        }
+    }
+
+    struct RejectCell {
+        rejected: bool,
+        writes_after_rejection: usize,
+    }
+
+    impl std::fmt::Write for RejectCell {
+        fn write_str(&mut self, text: &str) -> std::fmt::Result {
+            if self.rejected {
+                self.writes_after_rejection = self
+                    .writes_after_rejection
+                    .checked_add(1)
+                    .ok_or(std::fmt::Error)?;
+                Ok(())
+            } else if text.starts_with("    Raw") {
+                self.rejected = true;
+                Err(std::fmt::Error)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    #[test]
+    fn each_table_serializer_reports_the_source_row_on_writer_failure() {
+        type CellWriter = fn(&mut RejectCell, &Table) -> Result<usize, SpecificationError>;
+        let fixture = Table {
+            source: "fixture.tsv".to_owned(),
+            columns: ["before", "after", "token", "note"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            records: vec![Record {
+                line: 37,
+                fields: ["cl-01", "cl-01", "blank", ""]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+            }],
+        };
+        let writers: [(CellWriter, &'static str); 6] = [
+            (write_table1, "spacing cell"),
+            (write_unified_table1, "spacing cell"),
+            (write_table2, "break cell"),
+            (write_unified_table2, "break cell"),
+            (
+                |output, input| {
+                    write_ranged(
+                        output,
+                        input,
+                        RangedTable::Reduction,
+                        "LEGEND_OF_TABLES_3_4_AND_5",
+                    )
+                },
+                "ranged cell",
+            ),
+            (
+                |output, input| write_unified_ranged(output, input, RangedTable::Expansion, "E"),
+                "ranged cell",
+            ),
+        ];
+        for (write, context) in writers {
+            let mut output = RejectCell {
+                rejected: false,
+                writes_after_rejection: 0,
+            };
+            let result = write(&mut output, &fixture);
+            assert_eq!(
+                result,
+                Err(SpecificationError::formatting_at(
+                    context,
+                    37,
+                    std::fmt::Error
+                ))
+            );
+            assert_eq!(output.writes_after_rejection, 0);
+        }
+    }
+
+    fn row<'a>(before: &'a str, after: &'a str, token: &'a str, note: &'a str) -> Row<'a> {
         Row {
             line: 1,
-            before: Box::leak(before.to_owned().into_boxed_str()),
-            after: Box::leak(after.to_owned().into_boxed_str()),
-            token: Box::leak(token.to_owned().into_boxed_str()),
-            note: Box::leak(note.to_owned().into_boxed_str()),
+            before,
+            after,
+            token,
+            note,
         }
     }
 
@@ -777,8 +1088,8 @@ mod tests {
         assert_eq!(axis("cl-30"), Ok(30));
         assert_eq!(axis("line-head"), Ok(0));
         assert_eq!(axis("line-end"), Ok(0));
-        assert!(axis("cl-31").is_err());
-        assert!(axis("cl-00").is_err());
+        axis("cl-31").unwrap_err();
+        axis("cl-00").unwrap_err();
     }
 
     #[test]
@@ -824,7 +1135,7 @@ mod tests {
         let (prohibited, hang, terms) = spacing_cell(&cell).expect("well formed");
         assert!(!prohibited);
         assert_eq!(hang, "RawHang::OverCharacter");
-        assert_eq!(terms, [] as [(bool, i32); 0]);
+        assert_eq!(terms, Vec::<(bool, i32)>::new());
     }
 
     #[test]
@@ -832,7 +1143,7 @@ mod tests {
         let cell = row("cl-14", "line-head", "×", "");
         let (prohibited, _, terms) = spacing_cell(&cell).expect("well formed");
         assert!(prohibited);
-        assert_eq!(terms, [] as [(bool, i32); 0]);
+        assert_eq!(terms, Vec::<(bool, i32)>::new());
     }
 
     #[test]
@@ -851,20 +1162,26 @@ mod tests {
         );
     }
 
+    #[derive(Debug, Clone, Copy)]
+    enum TokenMark {
+        Plain,
+        TwoValued,
+        Residual,
+        Prohibited,
+    }
+
     fn token(
-        prohibited: bool,
+        mark: TokenMark,
         amount: i32,
         limit: Option<i32>,
-        two_valued: bool,
-        residual: bool,
         stage: Option<u8>,
     ) -> super::RangedToken {
         super::RangedToken {
-            prohibited,
+            prohibited: matches!(mark, TokenMark::Prohibited),
             amount,
             limit,
-            two_valued,
-            residual,
+            two_valued: matches!(mark, TokenMark::TwoValued),
+            residual: matches!(mark, TokenMark::Residual),
             stage,
         }
     }
@@ -873,27 +1190,27 @@ mod tests {
     fn a_ranged_cell_reads_amount_limit_and_stage() {
         assert_eq!(
             ranged_cell("1/2-0 stage 4"),
-            Ok(token(false, 360, Some(0), false, false, Some(4)))
+            Ok(token(TokenMark::Plain, 360, Some(0), Some(4)))
         );
         assert_eq!(
             ranged_cell("1/2=0 stage 2"),
-            Ok(token(false, 360, Some(0), true, false, Some(2)))
+            Ok(token(TokenMark::TwoValued, 360, Some(0), Some(2)))
         );
         assert_eq!(
             ranged_cell("1/4 stage 3"),
-            Ok(token(false, 180, None, false, false, Some(3)))
+            Ok(token(TokenMark::Plain, 180, None, Some(3)))
         );
         assert_eq!(
             ranged_cell("residual"),
-            Ok(token(false, 0, None, false, true, None))
+            Ok(token(TokenMark::Residual, 0, None, None))
         );
         assert_eq!(
             ranged_cell("blank"),
-            Ok(token(false, 0, None, false, false, None))
+            Ok(token(TokenMark::Plain, 0, None, None))
         );
         assert_eq!(
             ranged_cell("×"),
-            Ok(token(true, 0, None, false, false, None))
+            Ok(token(TokenMark::Prohibited, 0, None, None))
         );
     }
 

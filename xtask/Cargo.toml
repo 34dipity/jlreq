@@ -8,15 +8,27 @@ description = "Repository maintenance tasks for the jlreq workspace"
 publish = false
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# The SHA-2 implementation used to check source data requires Rust 1.88.
+rust-version = "1.88"
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 
-# Intentionally empty. The tool that enforces "the layout core has no dependencies"
-# should not itself have any; see the note on manifest scanning in src/main.rs.
 [dependencies]
+proc-macro2 = { version = "=1.0.107", default-features = false, features = [
+  "span-locations",
+] }
+sha2 = { version = "=0.11.3", default-features = false }
+syn = { version = "=3.0.10", default-features = false, features = [
+  "extra-traits",
+  "full",
+  "parsing",
+  "printing",
+  "visit",
+] }
+
+[dev-dependencies]
+quote = { version = "=1.0.47", default-features = false }
 
 [lints]
 workspace = true

@@ -1,0 +1,12 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+static TABLE: [u8; 3] = [1, 2, 3];
+
+const LIMIT: usize = 3;
+
+/// A `static mut` named in documentation is not one.
+fn first(values: &[u8]) -> Option<&u8> {
+    values.first()
+}

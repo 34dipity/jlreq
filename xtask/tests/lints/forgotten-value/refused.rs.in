@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::mem::{self, ManuallyDrop};
+
+fn leak(buffer: Vec<u8>) {
+    mem::forget(buffer); //~ forgotten-value
+}
+
+fn keep(buffer: Vec<u8>) -> ManuallyDrop<Vec<u8>> { //~ forgotten-value
+    ManuallyDrop::new(buffer) //~ forgotten-value
+}
+
+#[cfg(kani)]
+mod proofs {
+    fn leak(buffer: Vec<u8>) {
+        core::mem::forget(buffer); //~ forgotten-value
+    }
+}
