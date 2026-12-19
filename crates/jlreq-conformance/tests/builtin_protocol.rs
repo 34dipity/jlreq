@@ -7586,7 +7586,6 @@ fn runner_returns_one_when_an_engine_differs() {
 #[test]
 fn validator_returns_two_for_a_protocol_error() {
     let mixed_bodies = r#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"mixed-bodies","request":{"source":"a","size":{"inline":1000,"block":1000},"frame":"full-em","clusters":[{"range":[0,1],"advance":500}],"line_extent":1000},"response":null}"#;
-    let mut observed = std::collections::BTreeSet::new();
     for (input, diagnostic) in [
         ("{}", "protocol is required and must be a string"),
         (mixed_bodies, "exactly one of request or response"),
@@ -7602,6 +7601,11 @@ fn validator_returns_two_for_a_protocol_error() {
             "stderr reports the protocol error"
         );
     }
+}
+
+#[test]
+fn validator_requires_one_body_in_both_protocols() {
+    let mut observed = std::collections::BTreeSet::new();
     let paragraph = parse_json(&utf8(&empty_request(b"p"))).expect("paragraph request");
     let document = document_message(
         "d",
@@ -7618,40 +7622,35 @@ fn validator_returns_two_for_a_protocol_error() {
             }),
         ),
     ] {
-        for request in [false, true] {
-            for answer in [false, true] {
-                let mut envelope = template.clone();
-                if !request {
-                    envelope
-                        .as_object_mut()
-                        .expect("protocol message")
-                        .remove("request");
-                }
-                if answer {
-                    envelope["response"].clone_from(&response);
-                }
-                let output = suite_command("validate", &envelope.to_string()).expect("validator");
-                let error = utf8(&output.stderr);
-                if request == answer {
-                    assert_eq!(output.status.code(), Some(2), "{envelope} {error}");
-                    assert!(
-                        error.contains("exactly one of request or response"),
-                        "{envelope} {error}"
-                    );
-                } else {
-                    assert_eq!(output.status.code(), Some(0), "{envelope} {error}");
-                    assert!(
-                        error.contains("validated 1 message(s)"),
-                        "{envelope} {error}"
-                    );
-                }
-                assert!(output.stdout.is_empty());
-                let version = envelope["protocol"].as_str().expect("protocol");
-                assert!(
-                    observed.insert((version.to_owned(), request, answer)),
-                    "{envelope}"
-                );
-            }
+        let mut neither = template.clone();
+        neither
+            .as_object_mut()
+            .expect("protocol message")
+            .remove("request");
+        let mut answer = neither.clone();
+        answer["response"].clone_from(&response);
+        let mut both = template.clone();
+        both["response"] = response;
+        let valid = "validated 1 message(s)";
+        let invalid = "exactly one of request or response";
+        for (envelope, status, diagnostic) in [
+            (neither, 2, invalid),
+            (template, 0, valid),
+            (answer, 0, valid),
+            (both, 2, invalid),
+        ] {
+            let output = suite_command("validate", &envelope.to_string()).expect("validator");
+            let error = utf8(&output.stderr);
+            assert_eq!(output.status.code(), Some(status), "{envelope} {error}");
+            assert!(error.contains(diagnostic), "{envelope} {error}");
+            assert!(output.stdout.is_empty());
+            let version = envelope["protocol"].as_str().expect("protocol");
+            let key = (
+                version.to_owned(),
+                envelope.get("request").is_some(),
+                envelope.get("response").is_some(),
+            );
+            assert!(observed.insert(key), "{envelope}");
         }
     }
     let expected = ["jlreq.conformance/1", "jlreq.conformance/2"]
