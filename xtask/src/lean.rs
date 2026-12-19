@@ -3465,8 +3465,8 @@ mod tests {
         (WRAPPING, "self.end > after", "self.end >= after"),
         (
             WRAPPING,
-            "end > self.grid.lines_per_column()",
-            "end >= self.grid.lines_per_column()",
+            "if end > self.grid.lines_per_column() {",
+            "if end >= self.grid.lines_per_column() {",
         ),
         (WRAPPING, "first = end;", "first = 0;"),
         (
@@ -8794,8 +8794,8 @@ mod tests {
                     "i32_value(label.get(\"x\"), \"label y\")",
                 ),
                 (
-                    "\"layout.label-does-not-fit\"",
-                    "\"layout.line-does-not-fit\"",
+                    "| \"layout.label-does-not-fit\"",
+                    "| \"layout.line-does-not-fit\"",
                 ),
             ],
         )]);
@@ -9372,7 +9372,13 @@ mod tests {
     #[test]
     fn illustrated_text_advances_exactly_to_the_reserved_band() {
         grid_rejects(&[
+            (WRAPPING, "band.first < 0_i32", "band.first <= 0_i32"),
             (WRAPPING, "band.first >= band.end", "band.first > band.end"),
+            (
+                WRAPPING,
+                "band.end > self.grid.lines_per_column()",
+                "band.end >= self.grid.lines_per_column()",
+            ),
             (WRAPPING, "band.intersects(at.used, after.used)", "true"),
             (
                 WRAPPING,
