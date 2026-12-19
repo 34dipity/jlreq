@@ -100,7 +100,7 @@ jobs:
         with:
           ocaml-compiler: "5.5.0"
           dune-cache: true
-      - uses: Bogdanp/setup-racket@8889db76ff6cdc86df8aa09fdd1729cd090b7144 # v1.16
+      - uses: Bogdanp/setup-racket@bc44014285a059d4943211af178ad2383f2c2a1f # v1.16
         with:
           version: ${{ env.RACKET_VERSION }}
           variant: CS
