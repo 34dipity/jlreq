@@ -899,16 +899,30 @@ fn a_copied_engine_cannot_supply_another_document_pair() -> io::Result<()> {
     })
 }
 
+fn engine_alias(engine: &Path) -> io::Result<PathBuf> {
+    Ok(engine.with_file_name("deps").join("..").join(
+        engine
+            .file_name()
+            .ok_or_else(|| io::Error::other("runner name"))?,
+    ))
+}
+
+#[test]
+fn a_document_engine_alias_resolves_outside_cargo() -> io::Result<()> {
+    with_suite("engine-alias", b"engine", |engine| {
+        let alias = engine_alias(engine)?;
+        assert_ne!(alias, engine);
+        assert_eq!(fs::canonicalize(&alias)?, fs::canonicalize(engine)?);
+        Ok(())
+    })
+}
+
 #[test]
 fn a_repeated_engine_cannot_supply_six_pairs() -> io::Result<()> {
     let sample = Path::new(env!("CARGO_BIN_EXE_jlreq-sample-engine"));
     let runner = Path::new(env!("CARGO_BIN_EXE_jlreq-conformance"));
     let test = std::env::current_exe()?;
-    let alias = runner.with_file_name("deps").join("..").join(
-        runner
-            .file_name()
-            .ok_or_else(|| io::Error::other("runner name"))?,
-    );
+    let alias = engine_alias(runner)?;
     for candidates in [
         [sample, sample, sample],
         [runner, sample, &test],
