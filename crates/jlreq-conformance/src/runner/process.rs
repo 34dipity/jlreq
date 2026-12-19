@@ -550,14 +550,15 @@ mod tests {
             .build()
             .expect("runtime");
         let message = "日\n".as_bytes();
-        for capacity in 0..=message.len() {
+        for capacity in 0..=message.len().saturating_add(1) {
+            let (prefix, rest) = message.split_at(capacity.min(message.len()));
             let mut buffer = vec![0; capacity];
             let mut pipe = OutputPipe {
                 unwritten: &mut buffer,
                 stopped: false,
             };
             let result = runtime.block_on(super::write_message(&mut pipe, message));
-            if capacity == message.len() {
+            if rest.is_empty() {
                 result.expect("exact fit");
             } else {
                 assert_eq!(
@@ -569,7 +570,9 @@ mod tests {
                     .expect_err("a second zero write hid the retry");
                 assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
             }
-            assert_eq!(buffer, &message[..capacity]);
+            let (written, untouched) = buffer.split_at(prefix.len());
+            assert_eq!(written, prefix);
+            assert!(untouched.iter().all(|byte| *byte == 0));
         }
     }
 
