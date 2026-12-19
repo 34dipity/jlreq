@@ -522,6 +522,35 @@ fn main() {}
     }
 
     #[test]
+    fn generated_binary_names_cannot_shadow_the_fixture_writer() {
+        for name in ["fixture_font", "Fixture-Font"] {
+            let source = format!("<!-- jlreq-example: {name} -->\n```rust\nfn main() {{}}\n```\n");
+            let (_, violations) = extract(&source);
+            assert_eq!(violations.len(), 1, "{name}: {violations:?}");
+            assert!(violations[0].contains("fixture font"), "{violations:?}");
+        }
+    }
+
+    #[test]
+    fn only_identical_copies_in_distinct_files_can_share_a_binary() {
+        let source = "<!-- jlreq-example: guide.ja-1 -->\n```rust\nfn main() {}\n```\n";
+        let (mut fences, mut violations) = extract(source);
+        extract_fences("docs/guide.md", source, &mut fences, &mut violations);
+        assert!(violations.is_empty(), "{violations:?}");
+
+        for (file, name) in [
+            ("docs/guide.md", "guide.ja-1"),
+            ("docs/guide.ja.md", "guide-ja-1"),
+        ] {
+            let copy = source.replace("guide.ja-1", name);
+            extract_fences(file, &copy, &mut fences, &mut violations);
+            assert_eq!(violations.len(), 1, "{file}: {violations:?}");
+            assert!(violations[0].contains("collides with"), "{violations:?}");
+            violations.clear();
+        }
+    }
+
+    #[test]
     fn shared_fences_must_stay_byte_identical() {
         let mut fences = Vec::new();
         let mut violations = Vec::new();
