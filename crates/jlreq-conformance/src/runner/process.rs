@@ -511,6 +511,62 @@ mod tests {
         bytes.chain(End(Some(())))
     }
 
+    struct OutputPipe<'a> {
+        unwritten: &'a mut [u8],
+    }
+
+    impl tokio::io::AsyncWrite for OutputPipe<'_> {
+        fn poll_write(
+            mut self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            bytes: &[u8],
+        ) -> std::task::Poll<io::Result<usize>> {
+            std::task::Poll::Ready(io::Write::write(&mut self.unwritten, bytes))
+        }
+
+        fn poll_flush(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(
+            self: std::pin::Pin<&mut Self>,
+            context: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<io::Result<()>> {
+            self.poll_flush(context)
+        }
+    }
+
+    #[test]
+    fn a_zero_write_stops_a_partial_request() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        let message = "日\n".as_bytes();
+        for capacity in 0..=message.len() {
+            let mut buffer = vec![0; capacity];
+            let mut pipe = OutputPipe {
+                unwritten: &mut buffer,
+            };
+            let result = runtime.block_on(super::write_message(&mut pipe, message));
+            if capacity == message.len() {
+                result.expect("exact fit");
+            } else {
+                assert_eq!(
+                    result.expect_err("short pipe").kind(),
+                    io::ErrorKind::WriteZero
+                );
+                let error = runtime
+                    .block_on(pipe.write(b"x"))
+                    .expect_err("a second zero write hid the retry");
+                assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+            }
+            assert_eq!(buffer, &message[..capacity]);
+        }
+    }
+
     #[test]
     fn the_stderr_fixture_rejects_a_read_after_eof() {
         let runtime = tokio::runtime::Builder::new_current_thread()
