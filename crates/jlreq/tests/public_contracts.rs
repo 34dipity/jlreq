@@ -52,6 +52,8 @@ fn ruby_scale_and_budgets_start_at_the_published_defaults() {
 
 #[test]
 fn tab_stops_return_the_quantized_position_and_requested_alignment() {
+    const SUBPIXEL: f32 = 1.0 / 64.0;
+    const MIDPOINT: f32 = 1.0 + SUBPIXEL / 2.0;
     for alignment in [
         jlreq::TabAlignment::Start,
         jlreq::TabAlignment::Center,
@@ -59,10 +61,10 @@ fn tab_stops_return_the_quantized_position_and_requested_alignment() {
         jlreq::TabAlignment::Character('。'),
     ] {
         for (position, expected) in [
-            (1.0 / 64.0, 1.0_f32 / 64.0),
-            (1.0 + 1.0 / 256.0, 1.0),
-            (1.0 + 2.0 / 256.0, 65.0 / 64.0),
-            (1.0 + 3.0 / 256.0, 65.0 / 64.0),
+            (SUBPIXEL, SUBPIXEL),
+            (MIDPOINT - SUBPIXEL / 4.0, 1.0),
+            (MIDPOINT, 1.0 + SUBPIXEL),
+            (MIDPOINT + SUBPIXEL / 4.0, 1.0 + SUBPIXEL),
         ] {
             let stop = jlreq::TabStop::try_new(position, alignment).unwrap();
             assert_eq!(jlreq::TabStop::position(stop).to_bits(), expected.to_bits());
