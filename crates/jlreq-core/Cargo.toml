@@ -15,7 +15,6 @@ rust-version = "1.85"
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 include = [
   "src/**",
   "tests/**",
