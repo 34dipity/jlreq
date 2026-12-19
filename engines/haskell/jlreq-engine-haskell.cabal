@@ -1,7 +1,8 @@
+cabal-version: 3.0
+
 -- SPDX-FileCopyrightText: 2026 jlreq contributors
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 
-cabal-version: 3.0
 name: jlreq-engine-haskell
 version: 0.1.0.0
 synopsis: Independent specification-derived JLReq conformance engine

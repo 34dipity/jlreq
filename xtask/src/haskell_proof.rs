@@ -205,6 +205,9 @@ fn build_identity(root: &Path) -> io::Result<()> {
         ));
     }
     let manifest = fs::read_to_string(root.join("engines/haskell/jlreq-engine-haskell.cabal"))?;
+    if manifest.lines().next() != Some("cabal-version: 3.0") {
+        return Err(invalid("expected the Cabal version on the first line"));
+    }
     let (_, strict) = manifest
         .split_once("common strict\n")
         .ok_or_else(|| invalid("production Cabal compiler settings are absent"))?;
