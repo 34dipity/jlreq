@@ -900,11 +900,14 @@ fn a_copied_engine_cannot_supply_another_document_pair() -> io::Result<()> {
 }
 
 fn engine_alias(engine: &Path) -> io::Result<PathBuf> {
-    Ok(engine.with_file_name("deps").join("..").join(
-        engine
-            .file_name()
-            .ok_or_else(|| io::Error::other("runner name"))?,
-    ))
+    let directory = engine
+        .parent()
+        .ok_or_else(|| io::Error::other("missing engine directory"))?;
+    let parent = directory
+        .parent()
+        .ok_or_else(|| io::Error::other("missing parent of engine directory"))?;
+    let relative = engine.strip_prefix(parent).map_err(io::Error::other)?;
+    Ok(directory.join("..").join(relative))
 }
 
 #[test]
