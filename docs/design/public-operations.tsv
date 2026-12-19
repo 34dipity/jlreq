@@ -157,7 +157,7 @@ jlreq::Spread	index left pages right	jlreq/document_pages#a_selection_and_a_care
 jlreq::TabAlignment	Center	jlreq/lib#replay::tests::every_name_this_format_writes_is_a_name_it_reads
 jlreq::TabAlignment	Character End	jlreq/lib#engine::lowering::tests::tab_stops_and_annotation_options_honor_exact_boundaries
 jlreq::TabAlignment	Start	jlreq/high_level#paragraph_styles_override_tab_stops
-jlreq::TabStop	alignment position try_new	jlreq/lib#engine::lowering::tests::tab_stops_and_annotation_options_honor_exact_boundaries
+jlreq::TabStop	alignment position try_new	jlreq/public_contracts#tab_stops_return_the_quantized_position_and_requested_alignment
 jlreq::Table	repeat_every_header show_both_rules try_new with_header	jlreq/document_pages#tables_keep_their_rule_and_repetition_options_and_require_a_body_anchor
 jlreq::Table	with_caption with_gap	jlreq/document_pages#table_only_pages_link_to_the_original_rows
 jlreq::TableFragment	anchor bounds column has_caption has_header id leading_rule next page previous reference rows trailing_rule	jlreq/document_pages#table_only_pages_link_to_the_original_rows
