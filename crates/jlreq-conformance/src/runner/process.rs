@@ -513,6 +513,7 @@ mod tests {
 
     struct OutputPipe<'a> {
         unwritten: &'a mut [u8],
+        stopped: bool,
     }
 
     impl tokio::io::AsyncWrite for OutputPipe<'_> {
@@ -521,6 +522,10 @@ mod tests {
             _: &mut std::task::Context<'_>,
             bytes: &[u8],
         ) -> std::task::Poll<io::Result<usize>> {
+            if self.stopped {
+                return std::task::Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
+            }
+            self.stopped = self.unwritten.is_empty() && !bytes.is_empty();
             std::task::Poll::Ready(io::Write::write(&mut self.unwritten, bytes))
         }
 
@@ -549,6 +554,7 @@ mod tests {
             let mut buffer = vec![0; capacity];
             let mut pipe = OutputPipe {
                 unwritten: &mut buffer,
+                stopped: false,
             };
             let result = runtime.block_on(super::write_message(&mut pipe, message));
             if capacity == message.len() {
