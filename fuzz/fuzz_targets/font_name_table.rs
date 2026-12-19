@@ -37,7 +37,7 @@ fn check_font(data: &[u8]) {
                         .is_none_or(|m| m.ascent().is_finite() && m.descent().is_finite())
             }));
         },
-        Err(error) => assert!(!error.code().is_empty()),
+        Err(error) => assert_ne!(error.code(), ""),
     }
 }
 

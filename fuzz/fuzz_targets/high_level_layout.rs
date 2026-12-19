@@ -87,14 +87,14 @@ fn check_editing(layout: &jlreq::TextLayout, offset: usize, affinity: Affinity) 
 
 fn check_setup<T>(result: Result<T, jlreq::LayoutError>) {
     if let Err(error) = result {
-        assert!(!error.code().is_empty());
+        assert_ne!(error.code(), "");
     }
 }
 
 fn check_result(result: Result<jlreq::TextLayout, jlreq::LayoutError>) {
     match result {
         Ok(layout) => check_geometry(&layout),
-        Err(error) => assert!(!error.code().is_empty()),
+        Err(error) => assert_ne!(error.code(), ""),
     }
 }
 
@@ -240,7 +240,7 @@ fn exercise(data: &[u8]) {
                 };
                 check_editing(&layout, offset, affinity);
             },
-            Err(error) => assert!(!error.code().is_empty()),
+            Err(error) => assert_ne!(error.code(), ""),
         }
         let Some(reference) = assert_ok(
             LayoutOptions::try_new(RECOVERY_LINE_EXTENT, RECOVERY_FONT_SIZE),
@@ -256,7 +256,7 @@ fn exercise(data: &[u8]) {
         );
 
         match sample_document(&text, controls) {
-            Err(error) => assert!(!error.code().is_empty()),
+            Err(error) => assert_ne!(error.code(), ""),
             Ok(document) => {
                 check_replay(&mut engine, &document, &valid_fonts, &options);
             },

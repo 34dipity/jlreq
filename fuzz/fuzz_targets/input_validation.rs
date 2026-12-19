@@ -148,7 +148,7 @@ fn construct(source_len: usize, data: &[u8], cursor: &mut usize) -> Option<Const
             match Ruby::new(kind, range, reading, [run]) {
                 Ok(ruby) => Some(Construct::ruby(ruby)),
                 Err(error) => {
-                    assert!(!error.code().as_str().is_empty());
+                    assert_ne!(error.code().as_str(), "");
                     None
                 },
             }
