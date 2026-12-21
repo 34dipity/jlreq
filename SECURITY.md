@@ -62,7 +62,10 @@ mutation testing, CodeQL, `cargo deny`, REUSE, package isolation, and SHA-pinned
 
 ## Reporting
 
-Report privately through GitHub's [Report a vulnerability][advisories] flow, not a public issue.
+To report a vulnerability, email [security@yasunobu.dev](mailto:security@yasunobu.dev).
+You can also use [GitHub's private reporting form][advisories].
+Keep vulnerability details out of public issues.
+
 Include the smallest reproducing text/font if disclosure is safe, the options and limits used, target and Rust versions, and observed behavior.
 Expect acknowledgement within seven days.
 

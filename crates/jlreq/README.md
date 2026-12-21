@@ -244,3 +244,5 @@ Global values,
 system-selected defaults, and span values are merged per variation tag in that order, with the last value winning.
 
 Licensed under MIT or Apache-2.0, at your option.
+
+See the [project contacts](https://github.com/P4suta/jlreq#contact) for bug reports, feature requests, and private inquiries.

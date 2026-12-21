@@ -39,3 +39,5 @@ The packaged, executable examples cover [minimal composition](examples/minimal.r
 [Composer reuse and a resource refusal](examples/composer.rs), and [vertical placement](examples/core_vertical.rs).
 The repository's [ICU4X + HarfRust integration test](https://github.com/P4suta/jlreq/blob/main/crates/jlreq-conformance/tests/reference_integration.rs) shows the intended segmentation/shaping boundary.
 See the [repository guide](https://github.com/P4suta/jlreq) for scope and protocol details, or run `cargo doc -p jlreq-core --open` for the API reference.
+
+See the [project contacts](https://github.com/P4suta/jlreq#contact) for bug reports, feature requests, and private inquiries.
