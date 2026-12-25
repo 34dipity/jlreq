@@ -228,7 +228,7 @@ impl Fault {
     /// The stable name of this kind of fault.
     ///
     /// There is no wildcard arm: a new [`Fault`] does not compile until it is named.
-    /// That is [ADR 0012](https://github.com/34dipity/jlreq)'s frozen-projection requirement met by the compiler rather than by review, the same way [`crate::trace::Fact`] meets it.
+    /// That is [ADR 0012](https://github.com/34dipity/jlreq/blob/main/docs/adr/0012-outcome-and-detail-compatibility.md)'s frozen-projection requirement met by the compiler rather than by review, the same way [`crate::trace::Fact`] meets it.
     #[must_use]
     pub const fn kind(&self) -> &'static str {
         match *self {

@@ -1596,6 +1596,23 @@ mod tests {
     }
 
     #[test]
+    fn source_links_open_a_page_below_the_front_page() {
+        let root = shared::workspace_root().expect("the workspace root is locatable");
+        let sources = root.join("crates").join("jlreq-core");
+        let mut front_page_links = Vec::new();
+        for file in shared::rust_sources(&sources).expect("the sources are listed") {
+            let source = fs::read_to_string(&file).expect("the source is readable");
+            for (number, line) in (1_usize..).zip(source.lines()) {
+                let mut targets = line.split(env!("CARGO_PKG_REPOSITORY")).skip(1);
+                if targets.any(|target| !target.starts_with('/')) {
+                    front_page_links.push((file.clone(), number));
+                }
+            }
+        }
+        assert_eq!(front_page_links, []);
+    }
+
+    #[test]
     fn the_mutation_tool_comes_from_its_current_repository() {
         let root = shared::workspace_root().expect("the workspace root is locatable");
         let script = fs::read_to_string(root.join("scripts").join("install-rust-mutants.sh"))
