@@ -614,6 +614,8 @@ For example, the brackets in `日〈注〉` keep cl-01 and cl-02 and their frame
 For [ruby overhang](../decisions/ruby-overhang-permission.md), the project applies the punctuation rules of §3.3.8 before the general permission in `ruby.overhang_kana`.
 Even `any` keeps the reading within the adjacent body or the space that the rule names.
 The largest em in the reading run caps each side.
+A reduced line leaves the part of a space that a reading stands over.
+In `始、漢続、尾` with three half-em kana over `漢`, a line of 5,500 units leaves a quarter em after the first comma and nothing after the second.
 
 The [sentence-final space](../decisions/sentence-final-one-em-realization.md) replaces the normal space at the boundary.
 Tables 3 to 5 still limit how much of the gap the line can give back.
