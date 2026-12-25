@@ -340,7 +340,7 @@ fn unknown_answer(expression: &syn::Expr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{DerivedQuestion, Direction, check_published_answer_names};
+    use super::super::{Direction, policy};
     use super::{expand, source_range};
 
     const SOUND: &str = r#"
@@ -376,15 +376,29 @@ impl StyleBuilder {
 "#;
 
     fn violations(source: &str) -> Vec<String> {
-        check_published_answer_names(
-            source,
-            &[DerivedQuestion {
-                path: "kinsoku.level".to_owned(),
-                constant: "KINSOKU_LEVEL".to_owned(),
-                answers: 2,
-                permits: ["loose", "strict"].map(str::to_owned).to_vec(),
-            }],
-        )
+        let answers = ["loose", "strict"].map(str::to_owned).to_vec();
+        policy::names(source, &[("kinsoku.level".to_owned(), answers)].into())
+    }
+
+    #[test]
+    fn both_tables_publish_the_recorded_names() {
+        let inline = SOUND
+            .replace(
+                "self.choice.answer()",
+                "match self.choice {\nChoice::Loose => \"loose\",\nChoice::Strict => \"strict\",\n}",
+            )
+            .replace(
+                "Choice::parse_answer(answer)?",
+                "match answer {\n\"loose\" => Choice::Loose,\n\"strict\" => Choice::Strict,\n_ => return Err(E),\n}",
+            );
+        assert_eq!(violations(&inline), [""; 0]);
+        let drifted = inline.replace("Strict => \"strict\"", "Strict => \"stricter\"");
+        let [writer] = &*violations(&drifted) else {
+            panic!("{:?}", violations(&drifted));
+        };
+        assert!(writer.contains("Style::answers") && writer.contains("stricter"));
+        assert_eq!(violations(&inline.replace(".level", ".levels")).len(), 4);
+        assert_eq!(violations("").len(), 2);
     }
 
     #[test]

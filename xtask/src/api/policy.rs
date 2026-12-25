@@ -10,6 +10,7 @@ use std::{
 
 use super::contract::{self, Choices};
 use super::source::invalid;
+use super::{Direction, answers};
 use crate::generate::read_table;
 
 /// The questions of the specification, as its derived table records them.
@@ -61,6 +62,63 @@ pub(super) fn mapping(
     }
     for question in questions.keys().filter(|key| !choices.contains_key(*key)) {
         violations.push(format!("{} doesn't answer `{question}`", contract::FILE));
+    }
+    violations
+}
+
+/// Read the answers that the method under `signature` publishes for each question.
+///
+/// A quoted name that holds a `.` opens a question, and each match arm after it quotes one answer.
+fn published(source: &str, signature: &str, direction: Direction) -> Questions {
+    let source = answers::expand(source, direction);
+    let method = source
+        .split_once(signature)
+        .map_or("", |(_, method)| method);
+    let body = method
+        .split_once("\n    }")
+        .map_or(method, |(body, _)| body);
+    let quoted = |text: &str| text.split('"').nth(1).map(str::to_owned);
+    let mut table = Questions::new();
+    let mut question = String::new();
+    for line in body.lines() {
+        let arm = line.split_once("=>");
+        let pattern = arm.map_or(line, |(pattern, _)| pattern);
+        if let Some(path) = quoted(pattern).filter(|name| name.contains('.')) {
+            question.clone_from(&path);
+            table.entry(path).or_default();
+        } else if let Some((pattern, value)) = arm
+            && let Some(answers) = table.get_mut(&question)
+        {
+            answers.extend(quoted(match direction {
+                Direction::Writes => value,
+                Direction::Reads => pattern,
+            }));
+        }
+    }
+    table
+}
+
+/// Report each question whose published answers differ from the recorded ones.
+pub(super) fn names(source: &str, questions: &Questions) -> Vec<String> {
+    let mut violations = Vec::new();
+    for (method, signature, direction) in [
+        ("Style::answers", "fn answers(&self)", Direction::Writes),
+        (
+            "StyleBuilder::answer",
+            "fn answer(mut self,",
+            Direction::Reads,
+        ),
+    ] {
+        let published = published(source, signature, direction);
+        let paths: BTreeSet<_> = published.keys().chain(questions.keys()).collect();
+        for path in paths {
+            let (found, recorded) = (published.get(path), questions.get(path));
+            if found != recorded {
+                violations.push(format!(
+                    "`{method}` answers `{path}` with {found:?}, but {FILE} records {recorded:?}"
+                ));
+            }
+        }
     }
     violations
 }
