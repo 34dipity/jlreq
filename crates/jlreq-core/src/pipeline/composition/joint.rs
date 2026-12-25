@@ -276,7 +276,11 @@ pub(super) fn prepare(
         rendered: accepted.body,
         ruby: accepted.ruby,
         alignment_offset: fit.alignment_offset,
-        fitting_width: candidate_fitting_width(&fit, final_width, accepted.tabs.complete),
+        fitting_width: candidate_fitting_width(
+            &fit,
+            final_width,
+            natural.pass.tabs.complete && accepted.tabs.complete,
+        ),
         jidori: Some(state.planned.runs),
     })
 }

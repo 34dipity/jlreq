@@ -8,17 +8,17 @@ mod text_support;
 
 use composition_support::FixtureError;
 use jlreq_core::{
-    Cluster, Composer, CompositionLimits, Construct, Frame, InlineExtent, Layout, Paragraph, Ruby,
-    RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop,
+    Alignment, Cluster, Composer, CompositionLimits, Construct, Frame, InlineExtent, Paragraph,
+    Ruby, RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop,
 };
 
-/// One line of em-square ideographs and half-em letters, behind a tab where it has a stop.
+/// Em-square ideographs and half-em letters with a reading over `漢`.
 #[derive(Clone, Copy)]
-struct Line<'a> {
-    stop: Option<i32>,
-    text: &'a str,
-    /// The advance of each of the two characters that are set over `漢`.
+struct Text<'a> {
+    source: &'a str,
+    /// The advance of each of the two characters of the reading.
     reading: i32,
+    stop: Option<i32>,
     measure: i32,
 }
 
@@ -34,13 +34,9 @@ fn shaped(source: &str, em: i32, advance: i32) -> Result<ShapedText, FixtureErro
     Ok(ShapedText::new(source, size, Frame::FullEm, clusters)?)
 }
 
-impl Line<'_> {
+impl Text<'_> {
     fn paragraph(self) -> Result<Paragraph, FixtureError> {
-        let source = match self.stop {
-            Some(_) => format!("\t{}", self.text),
-            None => self.text.to_owned(),
-        };
-        let base = text_support::characters(&source)
+        let base = text_support::characters(self.source)
             .find_map(|(range, character)| (character == '漢').then_some(range))
             .ok_or_else(|| FixtureError::from("a line without 漢".to_owned()))?;
         let reading = Ruby::new(
@@ -53,22 +49,22 @@ impl Line<'_> {
             .stop
             .map(|stop| TabStop::new(InlineExtent::from_units(stop), TabAlignment::Start))
             .transpose()?;
-        let measure = InlineExtent::from_units(self.measure);
-        Ok(Paragraph::builder(shaped(&source, 1_000, 1_000)?, measure)
-            .constructs([Construct::ruby(reading)])
-            .tab_stops(stop)
-            .build()?)
-    }
-
-    fn compose(self, transitions: usize) -> Result<Layout, FixtureError> {
-        let limits = CompositionLimits::DEFAULT.with_max_search_transitions(transitions);
-        Ok(Composer::with_limits(limits).compose(&self.paragraph()?, &Style::jlreq_2020())?)
+        let text = shaped(self.source, 1_000, 1_000)?;
+        Ok(
+            Paragraph::builder(text, InlineExtent::from_units(self.measure))
+                .alignment(Alignment::Start)
+                .constructs([Construct::ruby(reading)])
+                .tab_stops(stop)
+                .build()?,
+        )
     }
 
     /// The inline offset and the advance of each cluster, in the order of the text.
     fn placements(self) -> Result<Vec<(i32, i32)>, FixtureError> {
-        Ok(self
-            .compose(100)?
+        let limits = CompositionLimits::DEFAULT.with_max_search_transitions(100);
+        let layout =
+            Composer::with_limits(limits).compose(&self.paragraph()?, &Style::jlreq_2020())?;
+        Ok(layout
             .lines()
             .iter()
             .flat_map(jlreq_core::Line::clusters)
@@ -79,18 +75,12 @@ impl Line<'_> {
 
 #[test]
 fn a_cluster_reports_its_clearance_on_a_line_with_a_tab() {
-    let plain = Line {
-        stop: None,
-        text: "始漢終",
+    let tabbed = Text {
+        source: "\t始漢終",
         reading: 750,
+        stop: Some(4_000),
         measure: 20_000,
     };
-    let tabbed = Line {
-        stop: Some(4_000),
-        ..plain
-    };
-    let behind_the_tab = [(0, 1_250), (1_250, 1_250), (2_500, 1_000)];
-    assert_eq!(plain.placements(), Ok(behind_the_tab.to_vec()));
     assert_eq!(
         tabbed.placements(),
         Ok(vec![
@@ -105,14 +95,14 @@ fn a_cluster_reports_its_clearance_on_a_line_with_a_tab() {
 /// The reading keeps clear of the quarter em before `A`, so the clearance and the reduced quarter em both stand there.
 #[test]
 fn a_line_with_a_tab_keeps_its_reduction_beside_a_reading() {
-    let line = Line {
-        stop: Some(2_000),
-        text: "漢A字字字",
+    let tabbed = Text {
+        source: "\t漢A字字字",
         reading: 750,
+        stop: Some(2_000),
         measure: 7_000,
     };
     assert_eq!(
-        line.placements(),
+        tabbed.placements(),
         Ok(vec![
             (0, 2_000),
             (2_000, 1_500),
@@ -128,14 +118,14 @@ fn a_line_with_a_tab_keeps_its_reduction_beside_a_reading() {
 #[test]
 fn a_reading_moves_its_base_past_a_tab_stop_in_one_repair() {
     for (stop, base) in [(999, 1_000), (4_999, 5_000), (499_999, 500_000)] {
-        let line = Line {
-            stop: Some(stop),
-            text: "漢終",
+        let tabbed = Text {
+            source: "\t漢終",
             reading: base + 500,
+            stop: Some(stop),
             measure: 4_000_000,
         };
         assert_eq!(
-            line.placements(),
+            tabbed.placements(),
             Ok(vec![
                 (0, base),
                 (base, base + 1_000),
@@ -145,21 +135,47 @@ fn a_reading_moves_its_base_past_a_tab_stop_in_one_repair() {
     }
 }
 
+/// `漢A` ends 50 units past the stop, and the line could reduce its spacing by more than that.
+#[test]
+fn a_tab_starts_a_line_when_the_natural_spacing_has_passed_its_stop() {
+    let tabbed = Text {
+        source: "漢A\t字A字、字",
+        reading: 900,
+        stop: Some(2_500),
+        measure: 7_800,
+    };
+    assert_eq!(
+        tabbed.placements(),
+        Ok(vec![
+            (400, 1_650),
+            (2_050, 500),
+            (0, 2_500),
+            (2_500, 1_250),
+            (3_750, 750),
+            (4_500, 1_000),
+            (5_500, 1_000),
+            (6_500, 1_000)
+        ]),
+    );
+}
+
 /// The measures run from a line that can't hold its text to a line that holds it at the natural spacing.
 #[test]
 fn a_tab_at_the_head_of_a_line_only_moves_the_rest_of_the_line() {
     const STOP: i32 = 3_000;
     for neighbor in ["", "字", "あ", "A"] {
-        let text = format!("始{neighbor}漢{neighbor}終");
+        let source = format!("始{neighbor}漢{neighbor}終");
+        let behind_a_tab = format!("\t{source}");
         for reading in [250, 500, 750, 1_000] {
             for measure in (3_000..=7_000).step_by(125) {
-                let plain = Line {
-                    stop: None,
-                    text: &text,
+                let plain = Text {
+                    source: &source,
                     reading,
+                    stop: None,
                     measure,
                 };
-                let tabbed = Line {
+                let tabbed = Text {
+                    source: &behind_a_tab,
                     stop: Some(STOP),
                     measure: measure + STOP,
                     ..plain
@@ -175,7 +191,7 @@ fn a_tab_at_the_head_of_a_line_only_moves_the_rest_of_the_line() {
                 assert_eq!(
                     tabbed.placements(),
                     Ok(moved),
-                    "{text} with a reading of {reading} on a measure of {measure}"
+                    "{source} with a reading of {reading} on a measure of {measure}"
                 );
             }
         }
