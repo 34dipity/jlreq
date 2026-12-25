@@ -66,9 +66,9 @@ impl Line<'_> {
     }
 
     /// The inline offset and the advance of each cluster, in the order of the text.
-    fn placements(self) -> Result<Vec<(i32, i32)>, String> {
-        let layout = self.compose(100).map_err(|error| error.to_string())?;
-        Ok(layout
+    fn placements(self) -> Result<Vec<(i32, i32)>, FixtureError> {
+        Ok(self
+            .compose(100)?
             .lines()
             .iter()
             .flat_map(jlreq_core::Line::clusters)
@@ -142,5 +142,42 @@ fn a_reading_moves_its_base_past_a_tab_stop_in_one_repair() {
                 (base + base + 1_000, 1_000)
             ]),
         );
+    }
+}
+
+/// The measures run from a line that can't hold its text to a line that holds it at the natural spacing.
+#[test]
+fn a_tab_at_the_head_of_a_line_only_moves_the_rest_of_the_line() {
+    const STOP: i32 = 3_000;
+    for neighbor in ["", "字", "あ", "A"] {
+        let text = format!("始{neighbor}漢{neighbor}終");
+        for reading in [250, 500, 750, 1_000] {
+            for measure in (3_000..=7_000).step_by(125) {
+                let plain = Line {
+                    stop: None,
+                    text: &text,
+                    reading,
+                    measure,
+                };
+                let tabbed = Line {
+                    stop: Some(STOP),
+                    measure: measure + STOP,
+                    ..plain
+                };
+                let mut moved = vec![(0, STOP)];
+                moved.extend(
+                    plain
+                        .placements()
+                        .expect("a line without a tab")
+                        .into_iter()
+                        .map(|(inline, advance)| (inline + STOP, advance)),
+                );
+                assert_eq!(
+                    tabbed.placements(),
+                    Ok(moved),
+                    "{text} with a reading of {reading} on a measure of {measure}"
+                );
+            }
+        }
     }
 }

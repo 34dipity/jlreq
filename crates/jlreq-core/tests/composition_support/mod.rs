@@ -5,7 +5,7 @@
 use jlreq_core::{ComposeError, InputError};
 use std::fmt;
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(crate) enum FixtureError {
     Input(InputError),
     Composition(ComposeError),
