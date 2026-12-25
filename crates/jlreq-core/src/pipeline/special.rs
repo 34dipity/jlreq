@@ -35,17 +35,9 @@ mod kani_laws;
 #[cfg(jlreq_lean_vectors)]
 mod lean_vectors;
 
-pub(super) fn furiwake_segment(
-    paragraph: &Paragraph,
-    input: FuriwakeBodyInput,
-    line_end: usize,
-) -> FuriwakeSegment {
-    let FuriwakeBodyInput {
-        source: range,
-        columns,
-        line_gap,
-    } = input;
-    let mut lanes = Vec::with_capacity(usize::from(columns));
+fn furiwake_lanes(paragraph: &Paragraph, furiwake: &FuriwakeBodyInput) -> Vec<Range<usize>> {
+    let range = &furiwake.source;
+    let mut lanes = Vec::with_capacity(usize::from(furiwake.columns));
     let mut start = range.start;
     if let Some([first, .., last]) = paragraph.text.clusters().get(range.clone()) {
         let begin = first.range().start;
@@ -61,32 +53,54 @@ pub(super) fn furiwake_segment(
         }
     }
     lanes.push(start..range.end);
+    lanes
+}
 
-    let widest = lanes
-        .iter()
-        .map(|lane| construct_lane_width(paragraph, lane))
-        .max()
-        .unwrap_or(0_i32);
-    let block_extents: Vec<_> = lanes
+fn lane_block_extents(paragraph: &Paragraph, lanes: &[Range<usize>]) -> Vec<BlockExtent> {
+    lanes
         .iter()
         .map(|lane| construct_lane_block_extent(paragraph, lane))
-        .collect();
-    let lane_extent = block_extents
+        .collect()
+}
+
+fn stacked_block_extent(lanes: &[BlockExtent], line_gap: BlockExtent) -> BlockExtent {
+    let lane_extent = lanes
         .iter()
         .copied()
         .map(ExactBlockExtent::from_extent)
         .fold(ExactBlockExtent::zero(), ExactBlockExtent::clamped_add);
     let gaps = lanes.windows(2).len();
-    let block_extent = lane_extent.with_gaps(line_gap, gaps).narrow();
-    let after = outer_space(paragraph, &Style::default(), &range, line_end);
-    let advance = clamped_metric_sum(widest, after);
+    lane_extent.with_gaps(line_gap, gaps).narrow()
+}
+
+/// The block extent of a furiwake, which no style changes.
+pub(super) fn furiwake_block_extent(
+    paragraph: &Paragraph,
+    furiwake: &FuriwakeBodyInput,
+) -> BlockExtent {
+    let lanes = furiwake_lanes(paragraph, furiwake);
+    stacked_block_extent(&lane_block_extents(paragraph, &lanes), furiwake.line_gap)
+}
+
+pub(super) fn furiwake_segment(
+    paragraph: &Paragraph,
+    furiwake: FuriwakeBodyInput,
+    line_end: usize,
+) -> FuriwakeSegment {
+    let lanes = furiwake_lanes(paragraph, &furiwake);
+    let widths = lanes
+        .iter()
+        .map(|lane| construct_lane_width(paragraph, lane));
+    let after = outer_space(paragraph, &Style::default(), &furiwake.source, line_end);
+    let advance = clamped_metric_sum(widths.max().unwrap_or(0_i32), after);
+    let block_extents = lane_block_extents(paragraph, &lanes);
     FuriwakeSegment {
-        range,
+        range: furiwake.source,
         lanes,
+        block_extent: stacked_block_extent(&block_extents, furiwake.line_gap),
         block_extents,
-        line_gap,
+        line_gap: furiwake.line_gap,
         advance: WideExtent::<Inline>::from_wide(i64::from(advance)).narrow(),
-        block_extent,
     }
 }
 

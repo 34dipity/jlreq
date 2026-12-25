@@ -49,8 +49,9 @@ use super::search::{
     search_lower_bound_exceeds, tate_chu_yoko_cluster_range, warichu_cluster_range,
 };
 use super::special::{
-    ConstructPlacement, formula_break_penalty, furiwake_segment, place_furiwake_segment,
-    place_tate_chu_yoko_group, place_warichu_segment, warichu_break_penalty, warichu_segment,
+    ConstructPlacement, formula_break_penalty, furiwake_block_extent, furiwake_segment,
+    place_furiwake_segment, place_tate_chu_yoko_group, place_warichu_segment,
+    warichu_break_penalty, warichu_segment,
 };
 
 #[cfg(test)]
@@ -2143,20 +2144,16 @@ fn line_block_extent(
         if ordinal < covered {
             continue;
         }
-        if let Some((group, columns, line_gap)) = furiwake_cluster_range(paragraph, ordinal)
+        if let Some((source, columns, line_gap)) = furiwake_cluster_range(paragraph, ordinal)
             .filter(|(group, _, _)| group.start == ordinal)
         {
-            let segment = furiwake_segment(
-                paragraph,
-                FuriwakeBodyInput {
-                    source: group,
-                    columns,
-                    line_gap,
-                },
-                end_cluster,
-            );
-            extent = extent.max(segment.block_extent);
-            covered = segment.range.end;
+            covered = source.end;
+            let furiwake = FuriwakeBodyInput {
+                source,
+                columns,
+                line_gap,
+            };
+            extent = extent.max(furiwake_block_extent(paragraph, &furiwake));
         } else if let Some(group) = warichu_cluster_range(paragraph, ordinal)
             .filter(|group| group.start.max(start_cluster) == ordinal)
         {
