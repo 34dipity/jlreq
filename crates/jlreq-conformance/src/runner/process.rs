@@ -1141,4 +1141,47 @@ mod tests {
         assert!(failure.contains("engine line 2: invalid JSON"), "{failure}");
         end_the_lease_of_a_live_writer(&writer).expect("the lease ends");
     }
+
+    #[test]
+    fn a_surviving_writer_cannot_delay_the_watchdog() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("the test runtime starts");
+        let cases = crate::runner::suite::parse_cases(crate::BUILTIN_SUITE)
+            .expect("the built-in suite is valid");
+        let (outcome, writer) = runtime
+            .block_on(async {
+                let (mut child, mut held, writer) = engine_with_a_writer().await?;
+                let mut captured = StderrCapture {
+                    retained: Vec::new(),
+                    discarded: 0,
+                };
+                let activity = Mutex::new(clock());
+                let mut silence = tokio::io::sink();
+                let outcome = drive_io(
+                    Workers {
+                        writer: write_requests(held.stdin, &cases, &activity),
+                        reader: async {
+                            let copied = tokio::io::copy(&mut held.stdout, &mut silence).await;
+                            copied.map(drop).map_err(|error| error.to_string().into())
+                        },
+                        stderr: drain_stderr(held.stderr, &mut captured),
+                        child: child.wait(),
+                    },
+                    &activity,
+                    Duration::from_millis(20),
+                )
+                .await;
+                stop_child(&mut child).await?;
+                Ok::<_, io::Error>((outcome, writer))
+            })
+            .expect("the engine starts its writer");
+        drop(runtime);
+        let failure = outcome
+            .expect_err("the engine makes no progress")
+            .to_string();
+        assert!(failure.contains("no stdin/stdout progress"), "{failure}");
+        end_the_lease_of_a_live_writer(&writer).expect("the lease ends");
+    }
 }
