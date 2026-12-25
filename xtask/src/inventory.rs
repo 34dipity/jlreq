@@ -71,7 +71,7 @@ pub(crate) use passages::PASSAGES;
 
 use crate::derive::Derivation;
 use crate::generate::{Emission, Record, Table, Unit};
-use crate::shared::{Detail, address};
+use crate::shared::address;
 use crate::specification::SpecificationError;
 
 /// The vendored rendering of the published document.
@@ -1323,30 +1323,18 @@ const NORMATIVE: &str = "Normative";
 struct Row {
     /// The canonical address, for the doc comment and for the messages.
     rendered: String,
-    /// The appendix letter, when the path is a lettered one.
-    appendix: Option<char>,
-    /// The numbered components, padded to `ADDRESS_PARTS`.
-    values: [u8; ADDRESS_PARTS],
-    /// How many of `values` are components.
-    depth: u8,
-    /// The note ordinal, or zero when the address names a whole section.
-    note: u8,
     /// The identifier the emitted constant is named by.
     name: String,
     /// Whether evaluating the rule consults the writing direction.
     direction_conditional: bool,
-    /// The sentence, quoted from the published document.
-    statement: String,
 }
 
 /// Emit the rule inventory.
 fn emit_inventory(table: &Table) -> Result<Emission, SpecificationError> {
     let rows = read_inventory(table)?;
-    let mut items = String::new();
-    items.push_str(&inventory_rows(&rows));
     Ok(Emission {
         entries: rows.len(),
-        items,
+        items: String::new(),
     })
 }
 
@@ -1387,28 +1375,12 @@ fn read_row(record: &Record) -> Result<Row, SpecificationError> {
                 format!("`{rendered}` is not the canonical rendering of an address"),
             )
         })?;
-    let note = match parsed.detail {
-        Detail::Whole => 0,
-        Detail::Note(ordinal) => ordinal,
-        Detail::Cell(_, _) => {
-            return Err(at(
-                record,
-                "a matrix cell is transcribed rather than derived and joins the inventory \
-                 with the captured matrices (docs/adr/0009)",
-            ));
-        },
-    };
     if parsed.section.parts.len() > ADDRESS_PARTS {
         return Err(at(
             record,
             format!("`{rendered}` is deeper than the {ADDRESS_PARTS} components an address holds"),
         ));
     }
-    let mut values = [0u8; ADDRESS_PARTS];
-    for (slot, part) in values.iter_mut().zip(parsed.section.parts.iter()) {
-        *slot = *part;
-    }
-
     let name = field(record, 1)?.to_owned();
     if !is_constant_name(&name) {
         return Err(at(
@@ -1437,8 +1409,7 @@ fn read_row(record: &Record) -> Result<Row, SpecificationError> {
             ));
         },
     };
-    let statement = field(record, 4)?.to_owned();
-    if statement.is_empty() {
+    if field(record, 4)?.is_empty() {
         return Err(at(
             record,
             "quotes nothing; a rule with no sentence cannot be reported to a reader who has \
@@ -1448,16 +1419,8 @@ fn read_row(record: &Record) -> Result<Row, SpecificationError> {
 
     Ok(Row {
         rendered,
-        appendix: parsed.section.appendix,
-        values,
-        depth: match u8::try_from(parsed.section.parts.len()) {
-            Ok(depth) => depth,
-            Err(_) => u8::MAX,
-        },
-        note,
         name,
         direction_conditional,
-        statement,
     })
 }
 
@@ -1515,64 +1478,6 @@ fn is_constant_name(name: &str) -> bool {
         && name.chars().all(|character| {
             character.is_ascii_uppercase() || character.is_ascii_digit() || character == '_'
         })
-}
-
-/// The rows of the emitted inventory.
-fn inventory_rows(rows: &[Row]) -> String {
-    let written: Vec<String> = rows
-        .iter()
-        .map(|row| {
-            format!(
-                "    Rule {{\n\
-                 \x20       address: Address::assembled({appendix}, {values:?}, {depth}, {note}),\n\
-                 \x20       statement: {statement},\n\
-                 \x20       direction_conditional: {mark},\n\
-                 \x20       standing: Standing::Normative,\n\
-                 \x20   }},\n",
-                appendix = match row.appendix {
-                    Some(letter) => format!("Some(Appendix::{letter})"),
-                    None => "None".to_owned(),
-                },
-                values = row.values,
-                depth = row.depth,
-                note = row.note,
-                statement = literal(&row.statement),
-                mark = row.direction_conditional,
-            )
-        })
-        .collect();
-    format!("{HEAD}{body}];\n\n", body = written.concat())
-}
-
-/// What the emitted table says about itself, above its first row.
-const HEAD: &str = "use crate::rule::{Address, Appendix, Rule, RuleId, Standing};\n\
-                    \n\
-                    /// Every inventoried rule, in the specification's own reading order.\n\
-                    ///\n\
-                    /// The address is written as its components rather than as text, because\n\
-                    /// a table read at run time is not a `const`; `crates/jlreq-spec/src/\n\
-                    /// rule.rs` reads every one of them back through the address grammar at\n\
-                    /// compile time, so a component the grammar refuses is a build failure\n\
-                    /// rather than a rule nobody can cite.\n\
-                    ///\n\
-                    /// JLReq: \u{a7}3, \u{a7}B, \u{a7}C, \u{a7}D, \u{a7}E, \u{a7}F\n\
-                    pub(crate) const RULES: &[Rule] = &[\n";
-
-/// One Rust string literal holding `text`.
-///
-/// Only the backslash and the double quote need escaping: every other byte of a derived field is printable UTF-8, because the derivation collapsed each statement onto one line and refused a tab.
-fn literal(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    out.push('"');
-    for character in text.chars() {
-        match character {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            other => out.push(other),
-        }
-    }
-    out.push('"');
-    out
 }
 
 /// One field of one record.
@@ -2045,19 +1950,6 @@ mod tests {
             .expect("the derived inventory is tab separated");
         let emission = emit_inventory(&table).expect("the derived inventory is readable");
         assert_eq!(emission.entries, RULE_ROWS);
-        assert_eq!(
-            emission.items.matches("    Rule {").count(),
-            RULE_ROWS,
-            "one emitted row per inventoried statement"
-        );
-        assert!(!emission.items.contains("impl RuleId"));
-        assert_eq!(
-            emission
-                .items
-                .matches("direction_conditional: true")
-                .count(),
-            DIRECTION_CONDITIONAL.len(),
-            "the emitted mark and the derived mark are two forms of one inventory"
-        );
+        assert_eq!(emission.items, "");
     }
 }
