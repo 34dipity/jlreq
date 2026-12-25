@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use syn::{Attribute, Item, UseTree, Visibility};
+use syn::{Attribute, Item, TypeParamBound, UseTree, Visibility};
 
 use super::contract::FILE;
 use super::operations::public;
@@ -63,6 +63,30 @@ pub(super) fn compare(path: &str, items: &BTreeSet<String>, file: &syn::File) ->
     unlisted.chain(absent).collect()
 }
 
+/// Whether the module keeps the trait or module that starts a supertrait's path to itself.
+fn private(bound: &TypeParamBound, items: &[Item]) -> bool {
+    let TypeParamBound::Trait(bound) = bound else {
+        return false;
+    };
+    let first = bound.path.segments.first().map(|first| &first.ident);
+    items.iter().any(|item| match item {
+        Item::Mod(item) => Some(&item.ident) == first && !public(&item.vis),
+        Item::Trait(item) => Some(&item.ident) == first && !public(&item.vis),
+        _ => false,
+    })
+}
+
+/// Report a trait of the module that an adopter can implement.
+pub(super) fn unsealed(path: &str, file: &syn::File) -> Option<String> {
+    let sealed = file.items.iter().any(|item| {
+        matches!(item, Item::Trait(item)
+            if path.ends_with(&format!("::{}", item.ident))
+                && public(&item.vis)
+                && item.supertraits.iter().any(|bound| private(bound, &file.items)))
+    });
+    (!sealed).then(|| format!("{FILE} seals `{path}`, which has no private supertrait"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::compare;
@@ -91,5 +115,28 @@ mod tests {
             compare(&format!("{exact} pub use detail::*;")),
             ["`jlreq` re-exports `*`, so its names aren't in its source"]
         );
+    }
+
+    #[test]
+    fn a_sealed_trait_is_public_and_has_a_private_supertrait() {
+        let unsealed = |source: &str| {
+            let file = syn::parse_str(source).expect("a module");
+            super::unsealed("jlreq_core::axis::Axis", &file)
+        };
+        for closed in [
+            "mod private { pub trait Sealed {} } pub trait Axis: Copy + private::Sealed {}",
+            "trait Sealed {} pub trait Axis: Sealed {}",
+        ] {
+            assert_eq!(unsealed(closed), None, "{closed}");
+        }
+        for open in [
+            "pub trait Axis {}",
+            "use core::marker::Copy; pub trait Axis: Copy {}",
+            "pub mod open { pub trait Sealed {} } pub trait Axis: open::Sealed {}",
+            "trait Sealed {} trait Axis: Sealed {}",
+            "trait Sealed {} pub struct Axis;",
+        ] {
+            assert!(unsealed(open).is_some(), "{open}");
+        }
     }
 }
