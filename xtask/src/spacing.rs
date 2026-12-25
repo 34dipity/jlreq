@@ -46,7 +46,7 @@ pub(crate) const TABLE3: Unit = Unit {
     generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table3.rs",
     summary: "Table 3, JLReq's own reduction-priority reading (Appendix D).",
-    emit: |table| emit_unified_ranged(table, RangedTable::Reduction, "D.1"),
+    emit: |table| emit_ranged(table, RangedTable::Reduction, "D.1"),
 };
 
 /// Table 4, the JIS X 4051 reduction-priority reading (Appendix D).
@@ -55,7 +55,7 @@ pub(crate) const TABLE4: Unit = Unit {
     generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table4.rs",
     summary: "Table 4, the JIS X 4051 reduction-priority reading (Appendix D).",
-    emit: |table| emit_unified_ranged(table, RangedTable::Reduction, "D.1"),
+    emit: |table| emit_ranged(table, RangedTable::Reduction, "D.1"),
 };
 
 /// Table 5, the book-practice reduction-priority reading (Appendix D).
@@ -64,31 +64,16 @@ pub(crate) const TABLE5: Unit = Unit {
     generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table5.rs",
     summary: "Table 5, the book-practice reduction-priority reading (Appendix D).",
-    emit: |table| emit_unified_ranged(table, RangedTable::Reduction, "D.1"),
+    emit: |table| emit_ranged(table, RangedTable::Reduction, "D.1"),
 };
 
 /// Table 6, "Opportunities for Inter-character Space Expansion" (Appendix E).
 pub(crate) const TABLE6: Unit = Unit {
     input: "spec/captured/table6.en.tsv",
     generator: &["xtask/src/spacing.rs"],
-    output: "crates/jlreq-spacing/src/generated/table6.rs",
-    summary: "Table 6, \"Opportunities for Inter-character Space Expansion\" (Appendix E).",
-    emit: |table| {
-        emit_ranged(
-            table,
-            RangedTable::Expansion,
-            "OPPORTUNITIES_FOR_INTER_CHARACTER_SPACE_EXPANSION_DURING_LINE_ADJUSTMENT",
-        )
-    },
-};
-
-/// Table 6 behind the public core library's dependency-free private boundary.
-pub(crate) const UNIFIED_TABLE6: Unit = Unit {
-    input: "spec/captured/table6.en.tsv",
-    generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table6.rs",
     summary: "Table 6, \"Opportunities for Inter-character Space Expansion\" (Appendix E).",
-    emit: |table| emit_unified_ranged(table, RangedTable::Expansion, "E"),
+    emit: |table| emit_ranged(table, RangedTable::Expansion, "E"),
 };
 
 /// One transcribed row, read by column name rather than position (`generate::Record`'s fields are positional, and a captured file's column order is provenance-bearing but not guaranteed stable to a generator that only wants four of its six columns).
@@ -295,20 +280,6 @@ fn units(text: &str) -> Result<i32, SpecificationError> {
         .checked_div(denominator)
         .ok_or_else(|| format!("`{text}` divides by zero"))?;
     Ok(i32::try_from(divided).map_err(|error| format!("`{text}` overflows i32: {error}"))?)
-}
-
-/// The rule that states one cell: the qualifying appendix note when `note` names one, or `fallback` — the appendix's own legend rule — when it is empty.
-///
-/// The identifier is assembled as text and never resolved here (`xtask` declares no dependency on `jlreq-spec`); a wrong one is a compile failure in `jlreq-spacing`, which is the same trust boundary `xtask/src/classes.rs` and `xtask/src/inventory.rs` already cross when they emit an `Address::assembled` or a `Standing::Normative` they cannot read back.
-fn rule_constant(note: &str, fallback: &str) -> Result<String, SpecificationError> {
-    if note.is_empty() {
-        return Ok(format!("jlreq_spec::RuleId::{fallback}"));
-    }
-    let Some((section, ordinal)) = note.split_once('#') else {
-        return Err(format!("`{note}` is not `<section>#<ordinal>`").into());
-    };
-    let section = section.replace('.', "_");
-    Ok(format!("jlreq_spec::RuleId::{section}_NOTE_{ordinal}"))
 }
 
 /// A Table 1 cell's terms: one `(trailing, units)` pair per referent, at most two (ADR-0014).
@@ -616,66 +587,6 @@ fn write_ranged(
     };
     write!(
         items,
-        "use crate::raw::{{RawRangedCell, em}};\n\n\
-         /// This table's cells, in the order the transcription was read.\n\
-         ///\n\
-         /// JLReq: {doc}\n\
-         pub(crate) static CELLS: &[RawRangedCell] = &[\n"
-    )
-    .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    for row in &rows {
-        axis(row.before)?;
-        axis(row.after)?;
-        let token = ranged_cell(row.token)
-            .map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
-        let rule = rule_constant(row.note, fallback)?;
-        let limit_text = token
-            .limit
-            .map_or_else(|| "None".to_owned(), |value| format!("Some(em({value}))"));
-        let stage_text = token.stage.unwrap_or(0);
-        write!(
-            items,
-            "    RawRangedCell {{\n        limit: {limit_text},\n        two_valued: {two_valued},\n        residual: {residual},\n        \
-             stage: {stage_text},\n        rule: {rule},\n    }},\n",
-            two_valued = token.two_valued,
-            residual = token.residual,
-        ).map_err(|error| SpecificationError::formatting_at(
-            "ranged cell", row.line, error,
-        ))?;
-    }
-    items
-        .write_str("];\n")
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    items
-        .write_str(&render_matrix_accessor(&rows, "RawRangedCell")?)
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    Ok(rows.len())
-}
-
-/// Emit one of Tables 3 through 6 for `jlreq`, retaining JLReq references as strings.
-fn emit_unified_ranged(
-    table: &Table,
-    which: RangedTable,
-    fallback: &str,
-) -> Result<Emission, SpecificationError> {
-    let mut items = String::new();
-    let entries = write_unified_ranged(&mut items, table, which, fallback)?;
-    Ok(Emission { items, entries })
-}
-
-fn write_unified_ranged(
-    items: &mut impl std::fmt::Write,
-    table: &Table,
-    which: RangedTable,
-    fallback: &str,
-) -> Result<usize, SpecificationError> {
-    let rows = rows(table)?;
-    let doc = match which {
-        RangedTable::Reduction => "§D.1",
-        RangedTable::Expansion => "§E.1",
-    };
-    write!(
-        items,
         "use crate::generated::{{RawRangedCell, em}};\n\n\
          /// This table's cells, in the order the transcription was read.\n\
          ///\n\
@@ -720,7 +631,7 @@ fn write_unified_ranged(
 mod tests {
     use super::{
         RangedTable, Row, axis, break_cell, ranged_cell, render_terms, spacing_cell, units,
-        write_table1, write_table2, write_terms, write_unified_ranged,
+        write_ranged, write_table1, write_table2, write_terms,
     };
     use crate::generate::{Record, Table};
     use crate::specification::SpecificationError;
@@ -900,7 +811,7 @@ mod tests {
             (write_table1, "spacing cell"),
             (write_table2, "break cell"),
             (
-                |output, input| write_unified_ranged(output, input, RangedTable::Expansion, "E"),
+                |output, input| write_ranged(output, input, RangedTable::Expansion, "E"),
                 "ranged cell",
             ),
         ];
@@ -1061,7 +972,6 @@ mod tests {
             super::TABLE4,
             super::TABLE5,
             super::TABLE6,
-            super::UNIFIED_TABLE6,
         ] {
             assert!(unit.input.starts_with("spec/captured/table"));
             assert!(unit.output.contains("/src/generated/table"));

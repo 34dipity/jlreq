@@ -142,16 +142,12 @@ const UNITS: &[Unit] = &[
     spacing::TABLE3,
     spacing::TABLE4,
     spacing::TABLE5,
-    spacing::UNIFIED_TABLE6,
+    spacing::TABLE6,
 ];
 
 /// Superseded Rust outputs whose declarations remain compiled but are no longer rendered.
 /// The derivation code they share with the unified outputs remains part of `xtask`.
-const HISTORICAL_UNITS: &[Unit] = &[
-    inventory::RULE_INVENTORY,
-    policy::POLICY_SPACE_UNIT,
-    spacing::TABLE6,
-];
+const HISTORICAL_UNITS: &[Unit] = &[inventory::RULE_INVENTORY, policy::POLICY_SPACE_UNIT];
 
 /// A tab-separated input, as a generator sees it.
 #[derive(Debug)]
@@ -1244,7 +1240,7 @@ mod tests {
             }));
         }
         let superseded: Vec<&String> = declared.difference(&rendered).collect();
-        assert_eq!(superseded.len(), 3, "{superseded:?}");
+        assert_eq!(superseded.len(), 2, "{superseded:?}");
     }
 
     #[test]
