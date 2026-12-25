@@ -148,7 +148,6 @@ const UNITS: &[Unit] = &[
 /// Superseded Rust outputs whose declarations remain compiled but are no longer rendered.
 /// The derivation code they share with the unified outputs remains part of `xtask`.
 const HISTORICAL_UNITS: &[Unit] = &[
-    classes::CLASS_TABLE,
     inventory::RULE_INVENTORY,
     policy::POLICY_SPACE_UNIT,
     spacing::TABLE1,
@@ -1250,7 +1249,7 @@ mod tests {
             }));
         }
         let superseded: Vec<&String> = declared.difference(&rendered).collect();
-        assert_eq!(superseded.len(), 9, "{superseded:?}");
+        assert_eq!(superseded.len(), 8, "{superseded:?}");
     }
 
     #[test]
