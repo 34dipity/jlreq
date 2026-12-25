@@ -8,8 +8,8 @@ mod text_support;
 
 use composition_support::FixtureError;
 use jlreq_core::{
-    Alignment, Cluster, Composer, Construct, Frame, InlineExtent, Paragraph, Ruby, RubyKind,
-    RubyRun, ShapedText, Size, Style, style::RubyOverhangKana,
+    Alignment, Break, Cluster, Composer, Construct, Frame, InlineExtent, Layout, Paragraph, Ruby,
+    RubyKind, RubyRun, ShapedText, Size, Style, style::RubyOverhangKana,
 };
 
 fn shaped(source: &str, em: i32) -> Result<ShapedText, FixtureError> {
@@ -55,14 +55,19 @@ impl Fixture<'_> {
         )?)
     }
 
-    /// The offset of each character, then the offset of the first character of the reading.
-    fn offsets(&self, measure: i32) -> Result<(Vec<i32>, Option<i32>), FixtureError> {
+    fn compose(&self, measure: i32, breaks: &[usize]) -> Result<Layout, FixtureError> {
         let text = shaped(self.source, 1_000)?;
         let paragraph = Paragraph::builder(text, InlineExtent::from_units(measure))
             .alignment(Alignment::Start)
+            .breaks(breaks.iter().copied().map(Break::allowed))
             .constructs([Construct::ruby(self.ruby()?)])
             .build()?;
-        let layout = Composer::new().compose(&paragraph, &self.style)?;
+        Ok(Composer::new().compose(&paragraph, &self.style)?)
+    }
+
+    /// The offset of each character, then the offset of the first character of the reading.
+    fn offsets(&self, measure: i32) -> Result<(Vec<i32>, Option<i32>), FixtureError> {
+        let layout = self.compose(measure, &[])?;
         let lines = layout.lines().iter();
         let characters = lines.clone().flat_map(jlreq_core::Line::clusters);
         let mut reading = lines.flat_map(jlreq_core::Line::attachments);
@@ -96,6 +101,22 @@ fn a_reading_hangs_over_the_space_of_a_mark() {
             )),
             "a line of {measure}"
         );
+    }
+}
+
+/// The search counts only the space that a reduction can take, so a line ends earlier when the reading keeps the rest.
+#[test]
+fn a_line_ends_before_a_character_that_only_the_room_of_a_reading_would_fit() {
+    let paragraph = Fixture {
+        source: "始、漢続尾次",
+        kind: RubyKind::Mono,
+        readings: &[('漢', "かなか")],
+        style: Style::jlreq_2020(),
+    };
+    for (measure, end) in [(5_000, 15), (4_950, 12)] {
+        let layout = paragraph.compose(measure, &[12, 15]);
+        let first = layout.map(|layout| layout.lines().first().map(jlreq_core::Line::range));
+        assert_eq!(first, Ok(Some(0..end)), "a line of {measure}");
     }
 }
 

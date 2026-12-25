@@ -1084,41 +1084,31 @@ pub(super) struct LineMeasure {
     pub(super) available: i64,
 }
 
-pub(super) fn width_after_available_reduction_with_scratch(
-    input: ParagraphInput<'_>,
-    source: &Range<usize>,
+pub(super) fn reduced_line_width(
+    line: LineInput<'_>,
     measure: LineMeasure,
     sites: &mut Vec<ReductionSite>,
-) -> i64 {
-    let ParagraphInput { paragraph, style } = input;
+) -> Result<i64, crate::ComposeError> {
+    let input = ParagraphInput {
+        paragraph: line.paragraph,
+        style: line.style,
+    };
     let LineMeasure {
         natural: natural_extent,
         available,
     } = measure;
     let need = clamped_wide_difference(natural_extent, available);
     if need <= 0 {
-        return natural_extent;
+        return Ok(natural_extent);
     }
-    let line_start = cluster_index_at_or_after(paragraph, source.start);
-    let line_end = cluster_index_at_or_after(paragraph, source.end);
-    collect_reduction_sites(
-        ParagraphInput { paragraph, style },
-        &(line_start..line_end),
-        sites,
-    );
+    collect_reduction_sites(input, &(line.context.start..line.context.end), sites);
+    leave_readings_their_room(line, sites)?;
     let capacity = sites.iter().fold(0_i64, |sum, site| {
         clamped_wide_sum(sum, i64::from(site.capacity))
     });
     let reduced = clamped_wide_difference(natural_extent, need.min(capacity));
-    clamped_wide_difference(
-        reduced,
-        hanging_amount(
-            ParagraphInput { paragraph, style },
-            line_end,
-            reduced,
-            available,
-        ),
-    )
+    let hanging = hanging_amount(input, line.context.end, reduced, available);
+    Ok(clamped_wide_difference(reduced, hanging))
 }
 
 #[cfg(test)]
@@ -1127,8 +1117,14 @@ pub(super) fn width_after_available_reduction(
     source: &Range<usize>,
     measure: LineMeasure,
 ) -> i64 {
-    let mut sites = Vec::new();
-    width_after_available_reduction_with_scratch(input, source, measure, &mut sites)
+    let ParagraphInput { paragraph, style } = input;
+    let line = LineContext {
+        start: cluster_index_at_or_after(paragraph, source.start),
+        end: cluster_index_at_or_after(paragraph, source.end),
+        index: 0,
+    };
+    reduced_line_width(line.with_style(paragraph, style), measure, &mut Vec::new())
+        .expect("a valid line")
 }
 
 pub(super) fn append_line_end_reduction_site(
