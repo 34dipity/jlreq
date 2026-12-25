@@ -1086,7 +1086,7 @@ mod tests {
     fn a_generated_module_states_its_provenance() {
         let declared = unit(
             "spec/derived/appendix-a.tsv",
-            "crates/jlreq-class/src/generated/appendix_a.rs",
+            "crates/jlreq-core/src/generated/appendix_a.rs",
         );
         let emission = Emission {
             items: "/// The keys.\npub static KEYS: [u32; 0] = [];".to_owned(),
@@ -1132,7 +1132,7 @@ mod tests {
     fn the_same_input_composes_the_same_bytes_twice() {
         let declared = unit(
             "spec/derived/rules.tsv",
-            "crates/jlreq-spec/src/generated/rule.rs",
+            "crates/jlreq-core/src/generated/rule_address.rs",
         );
         let emission = Emission {
             items: "pub static RULES: [u32; 1] = [1];".to_owned(),
@@ -1164,17 +1164,17 @@ mod tests {
     #[test]
     fn a_generated_module_sits_directly_in_a_crates_generated_directory() {
         assert!(is_generated_module(
-            "crates/jlreq-class/src/generated/appendix_a.rs"
+            "crates/jlreq-core/src/generated/appendix_a.rs"
         ));
         assert!(
-            !is_generated_module("crates/jlreq-class/src/generated.rs"),
+            !is_generated_module("crates/jlreq-core/src/generated.rs"),
             "the module declaring the directory is hand-written and lives beside it"
         );
         assert!(
-            !is_generated_module("crates/jlreq-class/src/generated/deeper/table.rs"),
+            !is_generated_module("crates/jlreq-core/src/generated/deeper/table.rs"),
             "a nested module would escape the scan that claims files"
         );
-        assert!(!is_generated_module("crates/jlreq-class/src/class.rs"));
+        assert!(!is_generated_module("crates/jlreq-core/src/class.rs"));
         assert!(!is_generated_module("spec/derived/appendix-a.tsv"));
     }
 
@@ -1182,7 +1182,7 @@ mod tests {
     fn a_unit_writing_outside_a_generated_directory_is_rejected() {
         let violations = check_declarations(&[unit(
             "spec/derived/appendix-a.tsv",
-            "crates/jlreq-class/src/appendix_a.rs",
+            "crates/jlreq-core/src/appendix_a.rs",
         )]);
         assert_eq!(violations.len(), 1, "{violations:?}");
         assert!(
@@ -1197,14 +1197,14 @@ mod tests {
     fn a_unit_reading_outside_the_specification_data_is_rejected() {
         let violations = check_declarations(&[unit(
             "docs/design/generation.md",
-            "crates/jlreq-class/src/generated/appendix_a.rs",
+            "crates/jlreq-core/src/generated/appendix_a.rs",
         )]);
         assert_eq!(violations.len(), 1, "{violations:?}");
     }
 
     #[test]
     fn two_units_writing_one_file_are_rejected() {
-        let output = "crates/jlreq-line/src/generated/figures.rs";
+        let output = "crates/jlreq-core/src/generated/figures.rs";
         let violations = check_declarations(&[
             unit("spec/captured/figures.tsv", output),
             unit("spec/derived/notes.tsv", output),
@@ -1238,8 +1238,8 @@ mod tests {
     #[test]
     fn a_generated_module_no_unit_writes_is_reported() {
         let found: BTreeSet<String> = [
-            "crates/jlreq-class/src/generated/appendix_a.rs".to_owned(),
-            "crates/jlreq-class/src/generated/mod.rs".to_owned(),
+            "crates/jlreq-core/src/generated/appendix_a.rs".to_owned(),
+            "crates/jlreq-core/src/generated/mod.rs".to_owned(),
         ]
         .into_iter()
         .collect();
@@ -1247,7 +1247,7 @@ mod tests {
         check_orphans(
             &[unit(
                 "spec/derived/appendix-a.tsv",
-                "crates/jlreq-class/src/generated/appendix_a.rs",
+                "crates/jlreq-core/src/generated/appendix_a.rs",
             )],
             &found,
             &mut violations,
@@ -1319,7 +1319,7 @@ mod tests {
     fn the_manifest_records_every_output_and_every_input() {
         let rendered = vec![Rendered {
             input: "spec/derived/appendix-a.tsv".to_owned(),
-            output: "crates/jlreq-class/src/generated/appendix_a.rs".to_owned(),
+            output: "crates/jlreq-core/src/generated/appendix_a.rs".to_owned(),
             contents: "pub static KEYS: [u32; 0] = [];\n".to_owned(),
             input_digest: sha256(b"a\tb\n"),
         }];
@@ -1360,7 +1360,7 @@ mod tests {
             Some(&sha256(b"a\tb\n"))
         );
         assert_eq!(
-            entries.get("crates/jlreq-class/src/generated/appendix_a.rs"),
+            entries.get("crates/jlreq-core/src/generated/appendix_a.rs"),
             Some(&sha256(b"pub static KEYS: [u32; 0] = [];\n"))
         );
     }
@@ -1370,7 +1370,7 @@ mod tests {
         let mut entries = BTreeMap::new();
         entries.insert("spec/derived/appendix-a.tsv".to_owned(), sha256(b"one"));
         entries.insert(
-            "crates/jlreq-class/src/generated/appendix_a.rs".to_owned(),
+            "crates/jlreq-core/src/generated/appendix_a.rs".to_owned(),
             sha256(b"two"),
         );
         let mut violations = Vec::new();

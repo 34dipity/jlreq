@@ -561,7 +561,7 @@ mod tests {
     const CORPUS: &str = "docs/design/address-corpus.tsv";
 
     #[test]
-    fn the_address_grammar_agrees_with_the_corpus_jlreq_spec_reads() {
+    fn the_address_grammar_agrees_with_its_corpus() {
         let path = workspace_root().expect("the workspace root").join(CORPUS);
         let corpus = std::fs::read_to_string(&path).expect("the address corpus is readable");
         let mut rows = 0_usize;
@@ -621,8 +621,8 @@ mod tests {
     #[test]
     fn reads_the_package_name_and_not_another_tables_name() {
         let manifest =
-            "[package]\nname = \"jlreq-unit\"\nedition = \"2024\"\n\n[lints]\nname = \"decoy\"\n";
-        assert_eq!(package_name(manifest), Some("jlreq-unit"));
+            "[package]\nname = \"jlreq-core\"\nedition = \"2024\"\n\n[lints]\nname = \"decoy\"\n";
+        assert_eq!(package_name(manifest), Some("jlreq-core"));
         assert_eq!(package_name("[lints]\nname = \"decoy\"\n"), None);
     }
 
