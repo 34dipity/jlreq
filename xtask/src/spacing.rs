@@ -35,18 +35,9 @@ pub(crate) const TABLE1: Unit = Unit {
 pub(crate) const TABLE2: Unit = Unit {
     input: "spec/captured/table2.en.tsv",
     generator: &["xtask/src/spacing.rs"],
-    output: "crates/jlreq-spacing/src/generated/table2.rs",
-    summary: "Table 2, \"Possibilities for Line-breaking between Characters\" (Appendix C).",
-    emit: emit_table2,
-};
-
-/// Table 2 behind the public core library's dependency-free private boundary.
-pub(crate) const UNIFIED_TABLE2: Unit = Unit {
-    input: "spec/captured/table2.en.tsv",
-    generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table2.rs",
     summary: "Table 2, \"Possibilities for Line-breaking between Characters\" (Appendix C).",
-    emit: emit_unified_table2,
+    emit: emit_table2,
 };
 
 /// Table 3, JLReq's own reduction-priority reading (Appendix D).
@@ -519,52 +510,6 @@ fn write_table2(
     let rows = rows(table)?;
     items
         .write_str(
-            "use crate::raw::RawBreakCell;\n\n\
-         /// Table 2's cells, in the order the transcription was read.\n\
-         ///\n\
-         /// JLReq: §C.1\n\
-         pub(crate) static CELLS: &[RawBreakCell] = &[\n",
-        )
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    for row in &rows {
-        axis(row.before)?;
-        axis(row.after)?;
-        let (prohibited, levels) =
-            break_cell(row).map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
-        let rule = rule_constant(
-            row.note,
-            "POSSIBILITIES_FOR_LINE_BREAKING_BETWEEN_CHARACTERS",
-        )?;
-        write!(
-            items,
-            "    RawBreakCell {{\n        prohibited: {prohibited},\n        levels: 0b{levels:04b},\n        rule: {rule},\n    }},\n"
-        ).map_err(|error| SpecificationError::formatting_at(
-            "break cell", row.line, error,
-        ))?;
-    }
-    items
-        .write_str("];\n")
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    items
-        .write_str(&render_matrix_accessor(&rows, "RawBreakCell")?)
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    Ok(rows.len())
-}
-
-/// Emit Table 2 for `jlreq`, retaining observable JLReq references without `RuleId`.
-fn emit_unified_table2(table: &Table) -> Result<Emission, SpecificationError> {
-    let mut items = String::new();
-    let entries = write_unified_table2(&mut items, table)?;
-    Ok(Emission { items, entries })
-}
-
-fn write_unified_table2(
-    items: &mut impl std::fmt::Write,
-    table: &Table,
-) -> Result<usize, SpecificationError> {
-    let rows = rows(table)?;
-    items
-        .write_str(
             "use crate::generated::RawBreakCell;\n\n\
          /// Table 2's cells, in the order the transcription was read.\n\
          ///\n\
@@ -803,7 +748,6 @@ mod tests {
     use super::{
         RangedTable, Row, axis, break_cell, ranged_cell, render_terms, rule_constant, spacing_cell,
         units, write_ranged, write_table1, write_table2, write_terms, write_unified_ranged,
-        write_unified_table2,
     };
     use crate::generate::{Record, Table};
     use crate::specification::SpecificationError;
@@ -979,10 +923,9 @@ mod tests {
                     .collect(),
             }],
         };
-        let writers: [(CellWriter, &'static str); 5] = [
+        let writers: [(CellWriter, &'static str); 4] = [
             (write_table1, "spacing cell"),
             (write_table2, "break cell"),
-            (write_unified_table2, "break cell"),
             (
                 |output, input| {
                     write_ranged(
@@ -1164,7 +1107,6 @@ mod tests {
         for unit in [
             super::TABLE1,
             super::TABLE2,
-            super::UNIFIED_TABLE2,
             super::TABLE3,
             super::UNIFIED_TABLE3,
             super::TABLE4,
