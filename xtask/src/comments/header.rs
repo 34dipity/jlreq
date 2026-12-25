@@ -54,7 +54,7 @@ impl Marker {
 
     /// One comment for each text, each ended by a line feed.
     fn lines<const COUNT: usize>(self, texts: [&str; COUNT]) -> String {
-        texts.map(|text| self.line(text) + "\n").concat()
+        texts.map(|text| format!("{}\n", self.line(text))).concat()
     }
 
     /// The whole header in this syntax, with an empty comment between its two tags.

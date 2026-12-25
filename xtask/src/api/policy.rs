@@ -82,8 +82,8 @@ fn published(source: &str, signature: &str, direction: Direction) -> Questions {
     let mut question = String::new();
     for line in body.lines() {
         let arm = line.split_once("=>");
-        let pattern = arm.map_or(line, |(pattern, _)| pattern);
-        if let Some(path) = quoted(pattern).filter(|name| name.contains('.')) {
+        let opening = quoted(arm.map_or(line, |(pattern, _)| pattern));
+        if let Some(path) = opening.filter(|name| name.contains('.')) {
             question.clone_from(&path);
             table.entry(path).or_default();
         } else if let Some((pattern, value)) = arm

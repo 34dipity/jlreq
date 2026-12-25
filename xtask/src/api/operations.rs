@@ -169,8 +169,8 @@ fn operations(
             }
             for name in items {
                 let path = format!("{module}::{name}");
-                if let Some(items) = members.get(name).filter(|items| !items.is_empty()) {
-                    for operation in items {
+                if let Some(found) = members.get(name).filter(|found| !found.is_empty()) {
+                    for operation in found {
                         required.insert((path.clone(), operation.clone()));
                     }
                 } else {

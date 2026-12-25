@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use syn::{Attribute, Item, TypeParamBound, UseTree, Visibility};
+use syn::{Attribute, Ident, Item, TypeParamBound, UseTree, Visibility};
 
 use super::contract::FILE;
 use super::operations::public;
@@ -22,21 +22,40 @@ fn imported(tree: &UseTree) -> Vec<String> {
     }
 }
 
+/// The attributes, the visibility, and the name of an item that declares one name.
+fn named(item: &Item) -> Option<(&[Attribute], &Visibility, &Ident)> {
+    Some(if let Item::Const(item) = item {
+        (&item.attrs, &item.vis, &item.ident)
+    } else if let Item::Enum(item) = item {
+        (&item.attrs, &item.vis, &item.ident)
+    } else if let Item::ExternCrate(item) = item {
+        let name = item.rename.as_ref().map_or(&item.ident, |(_, name)| name);
+        (&item.attrs, &item.vis, name)
+    } else if let Item::Fn(item) = item {
+        (&item.attrs, &item.vis, &item.sig.ident)
+    } else if let Item::Mod(item) = item {
+        (&item.attrs, &item.vis, &item.ident)
+    } else if let Item::Static(item) = item {
+        (&item.attrs, &item.vis, &item.ident)
+    } else if let Item::Struct(item) = item {
+        (&item.attrs, &item.vis, &item.ident)
+    } else if let Item::Trait(item) = item {
+        (&item.attrs, &item.vis, &item.ident)
+    } else if let Item::Type(item) = item {
+        (&item.attrs, &item.vis, &item.ident)
+    } else if let Item::Union(item) = item {
+        (&item.attrs, &item.vis, &item.ident)
+    } else {
+        return None;
+    })
+}
+
 /// The names that an item gives its module, with the attributes and visibility that qualify them.
 fn declared(item: &Item) -> Option<(&[Attribute], &Visibility, Vec<String>)> {
-    let (attributes, visibility, name) = match item {
-        Item::Const(item) => (&item.attrs, &item.vis, &item.ident),
-        Item::Enum(item) => (&item.attrs, &item.vis, &item.ident),
-        Item::Fn(item) => (&item.attrs, &item.vis, &item.sig.ident),
-        Item::Mod(item) => (&item.attrs, &item.vis, &item.ident),
-        Item::Static(item) => (&item.attrs, &item.vis, &item.ident),
-        Item::Struct(item) => (&item.attrs, &item.vis, &item.ident),
-        Item::Trait(item) => (&item.attrs, &item.vis, &item.ident),
-        Item::Type(item) => (&item.attrs, &item.vis, &item.ident),
-        Item::Union(item) => (&item.attrs, &item.vis, &item.ident),
-        Item::Use(item) => return Some((&item.attrs, &item.vis, imported(&item.tree))),
-        _ => return None,
-    };
+    if let Item::Use(item) = item {
+        return Some((&item.attrs, &item.vis, imported(&item.tree)));
+    }
+    let (attributes, visibility, name) = named(item)?;
     Some((attributes, visibility, vec![name.to_string()]))
 }
 
@@ -69,11 +88,11 @@ fn private(bound: &TypeParamBound, items: &[Item]) -> bool {
         return false;
     };
     let first = bound.path.segments.first().map(|first| &first.ident);
-    items.iter().any(|item| match item {
-        Item::Mod(item) => Some(&item.ident) == first && !public(&item.vis),
-        Item::Trait(item) => Some(&item.ident) == first && !public(&item.vis),
-        _ => false,
-    })
+    items
+        .iter()
+        .filter(|item| matches!(item, Item::Mod(_) | Item::Trait(_)))
+        .filter_map(named)
+        .any(|(_, visibility, name)| Some(name) == first && !public(visibility))
 }
 
 /// Report a trait of the module that an adopter can implement.
@@ -114,6 +133,10 @@ mod tests {
         assert_eq!(
             compare(&format!("{exact} pub use detail::*;")),
             ["`jlreq` re-exports `*`, so its names aren't in its source"]
+        );
+        assert_eq!(
+            compare(&format!("{exact} pub extern crate alloc as heap;")),
+            ["`jlreq::heap` is public, but docs/public-api.toml doesn't list it"]
         );
     }
 
