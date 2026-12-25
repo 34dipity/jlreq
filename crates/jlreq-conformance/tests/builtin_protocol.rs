@@ -631,6 +631,68 @@ fn wire_initial_mono_moves_the_tab_without_changing_source_advances() {
     }
 }
 
+/// A line of three-byte characters, whose `漢` and the characters after it carry readings of so many half-em characters.
+fn reduced_ruby(source: &str, readings: &[usize], measure: u32) -> Value {
+    let ends = (3..=source.len()).step_by(3);
+    let cells: Vec<_> = (0..source.len()).step_by(3).zip(ends).collect();
+    let first = source.find('漢').unwrap_or_default();
+    let bases = cells.iter().skip_while(|(start, _)| *start < first);
+    let mut reading = String::new();
+    let mut runs = Vec::new();
+    let mut last = first;
+    for ((start, end), count) in bases.zip(readings) {
+        let before = reading.len();
+        reading.extend(std::iter::repeat_n('r', *count));
+        runs.push(json!({"base": [start, end], "annotation": [before, reading.len()]}));
+        last = *end;
+    }
+    let cluster =
+        |advance: u32| move |(start, end)| json!({"range": [start, end], "advance": advance});
+    let marks: Vec<_> = (0..reading.len()).zip(1..).map(cluster(500)).collect();
+    let clusters: Vec<_> = cells.into_iter().map(cluster(1000)).collect();
+    json!({
+        "source": source, "size": {"inline": 1000, "block": 1000}, "frame": "full-em",
+        "clusters": clusters, "line_extent": measure, "alignment": "start",
+        "style": {"adjustment.reduction_table": "table-3", "ruby.jukugo_layout": "phonetic"},
+        "constructs": [{
+            "kind": "ruby", "ruby_kind": if readings.len() > 1 { "jukugo" } else { "mono" },
+            "range": [first, last], "runs": runs,
+            "annotation": {
+                "source": reading, "size": {"inline": 500, "block": 500},
+                "frame": "full-em", "clusters": marks
+            }
+        }]
+    })
+}
+
+#[test]
+fn wire_reduction_keeps_a_reading_off_the_marks_beside_it() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (source, readings, measure, (index, inline), extent) in [
+            ("始、漢続尾", &[3][..], 5000, (2, 1750), 5000),
+            ("始、漢続尾", &[3], 4750, (2, 1750), 5000),
+        ] {
+            let mut request = reduced_ruby(source, readings, measure);
+            request["writing_mode"] = json!(mode);
+            let response = wire_layout("reduced-ruby", &request).expect("a reduced line");
+            let line = &response["lines"][0];
+            assert_eq!(
+                line["clusters"][index]["inline"], inline,
+                "{source}: {line}"
+            );
+            assert_eq!(line["inline_extent"], extent, "{source}: {line}");
+        }
+        for (measure, end) in [(5000, 15), (4950, 12)] {
+            let mut request = reduced_ruby("始、漢続尾次", &[3], measure);
+            request["breaks"] =
+                Value::from([12, 15].map(|at| json!({"offset": at, "kind": "allowed"})));
+            request["writing_mode"] = json!(mode);
+            let response = wire_layout("reduced-ruby-break", &request).expect("two lines");
+            assert_eq!(response["lines"][0]["range"], json!([0, end]), "{response}");
+        }
+    }
+}
+
 #[test]
 fn wire_odd_mono_distinguishes_centering_from_distributed_clearance() {
     let stop = json!({"alignment": "start", "position": 5000});
