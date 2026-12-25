@@ -225,21 +225,6 @@ fuzz-check:
     {{ if os() == "windows" { "cargo +nightly check --manifest-path fuzz/Cargo.toml --bins" } else { "just _fuzz-target replay_bundle 30" } }}
     {{ if os() == "windows" { "cargo +nightly check --manifest-path fuzz/Cargo.toml --bins" } else { "just _fuzz-target region_flow 30" } }}
 
-# The install-action cargo-fuzz binary is itself built for musl. cargo-fuzz 0.13.2
-# otherwise mistakes that build triple for the fuzz target, but ASan requires the
-# dynamically linked GNU target used by GitHub's Ubuntu runner.
-fuzz-check-linux-ci:
-    cargo test --locked -p xtask --test rust_source --test workflow_corpus
-    just _fuzz-target-linux workflow 30
-    just _fuzz-target-linux rust_source 30
-    just _fuzz-target-linux input_validation 30
-    just _fuzz-target-linux composition 30
-    just _fuzz-target-linux protocol_parser 30
-    just _fuzz-target-linux high_level_layout 30
-    just _fuzz-target-linux font_name_table 30
-    just _fuzz-target-linux replay_bundle 30
-    just _fuzz-target-linux region_flow 30
-
 # Keep tools from scanning build output.
 [private]
 _target-dir:
@@ -253,21 +238,17 @@ _fuzz-target target seconds: _target-dir
     {{ if target =~ "^(rust_source|workflow)$" { "cp fuzz/corpus/" + target + "/* target/fuzz-corpus/" + target + "/" } else { "cp fuzz/seeds/" + target + "/* target/fuzz-corpus/" + target + "/" } }}
     cargo +nightly fuzz run {{ target }} target/fuzz-corpus/{{ target }} --fuzz-dir fuzz {{ if os() == "linux" { "--target x86_64-unknown-linux-gnu" } else { "" } }} -- -max_total_time={{ seconds }} -timeout=10
 
-[private]
-_fuzz-target-linux target seconds:
-    just _fuzz-target {{ target }} {{ seconds }}
-
 # The extended manual run gives each target 15 minutes.
 fuzz-scheduled:
-    just _fuzz-target-linux workflow 900
-    just _fuzz-target-linux rust_source 900
-    just _fuzz-target-linux input_validation 900
-    just _fuzz-target-linux composition 900
-    just _fuzz-target-linux protocol_parser 900
-    just _fuzz-target-linux high_level_layout 900
-    just _fuzz-target-linux font_name_table 900
-    just _fuzz-target-linux replay_bundle 900
-    just _fuzz-target-linux region_flow 900
+    just _fuzz-target workflow 900
+    just _fuzz-target rust_source 900
+    just _fuzz-target input_validation 900
+    just _fuzz-target composition 900
+    just _fuzz-target protocol_parser 900
+    just _fuzz-target high_level_layout 900
+    just _fuzz-target font_name_table 900
+    just _fuzz-target replay_bundle 900
+    just _fuzz-target region_flow 900
 
 # Each handwritten product must independently stay above both release thresholds. Generated
 # tables, test fixtures, xtask, and independent engines are covered by their own gates. The

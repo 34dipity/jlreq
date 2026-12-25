@@ -396,7 +396,7 @@ fn external_json_import(tokens: &[(usize, &str)]) -> Option<usize> {
 
 /// Require every fuzz harness to be one harness everywhere it is named.
 ///
-/// A target is named in five places: the file under `fuzz/fuzz_targets/`, the `[[bin]]` entry that builds it, a seed directory it starts from, the three `Justfile` recipes that run it, and the sentence in `CONTRIBUTING.md` that counts them.
+/// A target is named in five places: the file under `fuzz/fuzz_targets/`, the `[[bin]]` entry that builds it, a seed directory it starts from, the two `Justfile` recipes that run it, and the sentence in `CONTRIBUTING.md` that counts them.
 /// Nothing held those to each other, and the count in that sentence had been wrong before.
 /// A harness the `Justfile` forgets is a harness that never runs, which is the same as not having it.
 fn fuzz_harness_violations(root: &Path) -> io::Result<Vec<String>> {
@@ -434,19 +434,7 @@ fn fuzz_harness_violations(root: &Path) -> io::Result<Vec<String>> {
         if !path_is_directory(&root.join("fuzz").join(inputs).join(target))? {
             violations.push(format!("fuzz/{inputs}/{target}/ does not exist"));
         }
-        for (recipe, seconds) in [
-            ("fuzz-check", "30"),
-            ("fuzz-check-linux-ci", "30"),
-            ("fuzz-scheduled", "900"),
-        ] {
-            if !justfile.contains(&format!(
-                "_fuzz-target{suffix} {target} {seconds}",
-                suffix = if recipe == "fuzz-check" { "" } else { "-linux" }
-            )) && !justfile.contains(&format!("_fuzz-target-linux {target} {seconds}"))
-            {
-                violations.push(format!("Justfile: `{recipe}` does not run `{target}`"));
-            }
-        }
+        violations.extend(fuzz_campaign_violations(target, &justfile));
     }
     let stated = fs::read_to_string(root.join("CONTRIBUTING.md"))?;
     let counted = [
@@ -463,6 +451,17 @@ fn fuzz_harness_violations(root: &Path) -> io::Result<Vec<String>> {
         ));
     }
     Ok(violations)
+}
+
+/// Name each fuzz campaign of a `Justfile` that doesn't run `target` for its number of seconds.
+fn fuzz_campaign_violations(target: &str, justfile: &str) -> Vec<String> {
+    [("fuzz-check", "30"), ("fuzz-scheduled", "900")]
+        .into_iter()
+        .filter(|(_, seconds)| !justfile.contains(&format!("just _fuzz-target {target} {seconds}")))
+        .map(|(recipe, seconds)| {
+            format!("Justfile: `{recipe}` does not run `{target}` for {seconds} seconds")
+        })
+        .collect()
 }
 
 /// Pin the Linux target because a musl build of `cargo-fuzz` can select its own target.
@@ -1482,6 +1481,22 @@ mod tests {
         assert!(
             violations.is_empty(),
             "a fuzz harness is named in one place and not another: {violations:?}"
+        );
+    }
+
+    #[test]
+    fn each_fuzz_campaign_runs_every_harness() {
+        let justfile = "    just _fuzz-target one 30\n    just _fuzz-target one 900\n";
+        assert_eq!(
+            super::fuzz_campaign_violations("one", justfile),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            super::fuzz_campaign_violations("two", justfile),
+            [
+                "Justfile: `fuzz-check` does not run `two` for 30 seconds",
+                "Justfile: `fuzz-scheduled` does not run `two` for 900 seconds",
+            ]
         );
     }
 
