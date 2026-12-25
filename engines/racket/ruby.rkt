@@ -170,20 +170,18 @@
     (and (eq? (ruby-kind one) 'jukugo)
          (for/or : Boolean ([piece : run (in-list (ruby-runs one))])
            (>= (length (run-annotations piece)) 3))))
+  (define group? (eq? (ruby-kind one) 'group))
+  (define reading (whole-reading one))
+  (define beyond-one-base?
+    (and (= (vector-length bases) 1)
+         (> (total-of (map annotation-advance reading)) (base-advance (vector-ref bases 0)))))
   (cond
-    [(and compound? (answer-is? style "ruby.jukugo_layout" "group"))
-     (plan-distributed one bases (whole-reading one) lead trail style #f)]
-    [compound? (plan-compound one bases lead trail style)]
-    [(eq? (ruby-kind one) 'group)
-     (define first-run
-       (match (ruby-runs one)
-         [(cons found _) found]
-         [_ (fail-input "internal.ruby-without-runs")]))
-     (if (and (= (vector-length bases) 1)
-              (> (reading-width first-run) (base-advance (vector-ref bases 0))))
+    [(or group? (and compound? (answer-is? style "ruby.jukugo_layout" "group")))
+     (if beyond-one-base?
          (plan-per-run one bases lead trail style mode)
-         (plan-distributed one bases (run-annotations first-run) lead trail style
-                           (answer-is? style "ruby.group_distribution" "flush")))]
+         (plan-distributed one bases reading lead trail style
+                           (and group? (answer-is? style "ruby.group_distribution" "flush"))))]
+    [compound? (plan-compound one bases lead trail style)]
     [else (plan-per-run one bases lead trail style mode)]))
 
 (: whole-reading (-> ruby (Listof annotation)))
