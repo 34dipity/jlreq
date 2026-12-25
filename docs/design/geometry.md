@@ -317,6 +317,10 @@ The distance to the next cell is a different number, and the composer is the aut
 
 - A conditional space at a class boundary is billed to the boundary, so each side's advance holds part of it and the next cluster legitimately begins *inside* the preceding advance.
   `漢`+`A` places one quarter em; deriving positions by summing advances places it twice.
+- The room that a reading needs after a cluster is part of that cluster's advance.
+  A mono base that stands alone between the tabs and the edges of its line reports only its own advance.
+  A tab before such a base reports no advance once the reading has moved the base past the stop.
+  The step to the next cell holds the whole room in both cases.
 - The two halves of a tate-chu-yoko run share **one** inline coordinate and differ only in block, so the step between them is zero.
   Advancing anyway spends an em the line never had.
 - A warichu or furiwake lane restarts at the construct's own inline origin.
