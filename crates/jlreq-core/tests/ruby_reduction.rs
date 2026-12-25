@@ -9,12 +9,18 @@ mod text_support;
 use composition_support::FixtureError;
 use jlreq_core::{
     Alignment, Cluster, Composer, Construct, Frame, InlineExtent, Paragraph, Ruby, RubyKind,
-    RubyRun, ShapedText, Size, Style,
+    RubyRun, ShapedText, Size, Style, style::RubyOverhangKana,
 };
 
 fn shaped(source: &str, em: i32) -> Result<ShapedText, FixtureError> {
-    let clusters = text_support::characters(source)
-        .map(|(range, _)| Cluster::new(range, InlineExtent::from_units(em)));
+    let clusters = text_support::characters(source).map(|(range, character)| {
+        let frame = if character.is_ascii() {
+            Frame::Proportional
+        } else {
+            Frame::FullEm
+        };
+        Cluster::new(range, InlineExtent::from_units(em)).with_frame(frame)
+    });
     let size = Size::square(em)?;
     Ok(ShapedText::new(source, size, Frame::FullEm, clusters)?)
 }
@@ -90,5 +96,28 @@ fn a_reading_hangs_over_the_space_of_a_mark() {
             )),
             "a line of {measure}"
         );
+    }
+}
+
+/// Half a character of a reading may lie over a middle dot, and the whole reading may lie over a letter if the style allows it.
+#[test]
+fn a_reading_keeps_only_the_space_that_it_needs() {
+    let jlreq = Style::jlreq_2020();
+    let over_letters = Style::builder().ruby_overhang_kana(RubyOverhangKana::Any);
+    let over_letters = over_letters.build().expect("a valid style");
+    for (source, reading, style, measure, base) in [
+        ("始A漢続尾", "かなか", over_letters, 5_250, 2_250),
+        ("始・漢続尾", "かなか", jlreq, 4_750, 1_500),
+        ("始・漢続尾", "かなかな", jlreq, 5_000, 1_750),
+    ] {
+        let line = Fixture {
+            source,
+            kind: RubyKind::Mono,
+            readings: &[('漢', reading)],
+            style,
+        };
+        let offsets = line.offsets(measure);
+        let base_offset = offsets.map(|(characters, _)| characters.get(2).copied());
+        assert_eq!(base_offset, Ok(Some(base)), "{reading} in {source}");
     }
 }

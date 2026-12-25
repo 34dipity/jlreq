@@ -1940,10 +1940,12 @@ pub(super) struct RubyBoundary {
 }
 
 impl RubyBoundary {
-    fn hang(&mut self, reach: i32, allowance: i32) {
+    /// Of the `allowance`, `over_neighbor` lies over the neighbor itself, and the rest needs the space between them.
+    fn hang(&mut self, reach: i32, allowance: i32, over_neighbor: i32) {
         let rest = clamped_metric_difference(reach, allowance);
+        let room = clamped_metric_difference(reach.min(allowance), over_neighbor);
         self.separation = self.separation.max(rest);
-        self.room = self.room.max(reach.min(allowance));
+        self.room = self.room.max(room);
     }
 }
 
@@ -2007,7 +2009,9 @@ pub(super) fn ruby_boundary_after(
                     RubySide::Leading,
                     overhang.ruby_em,
                 );
-                boundary.hang(overhang.leading, allowance);
+                let over =
+                    ruby_overhang_over(paragraph, before, RubySide::Leading, overhang.ruby_em);
+                boundary.hang(overhang.leading, allowance, over);
             }
             if overhang.base.end == next {
                 let allowance = if overhang.base.end < line_end {
@@ -2020,7 +2024,9 @@ pub(super) fn ruby_boundary_after(
                 } else {
                     0_i32
                 };
-                boundary.hang(overhang.trailing, allowance);
+                let over =
+                    ruby_overhang_over(paragraph, next, RubySide::Trailing, overhang.ruby_em);
+                boundary.hang(overhang.trailing, allowance, over);
             }
             Ok(())
         },
@@ -2140,6 +2146,32 @@ enum RubyNeighborShape {
     Other,
 }
 
+impl RubyNeighborShape {
+    fn of(character: char) -> Self {
+        if is_opening_bracket(character) {
+            Self::Opening
+        } else if is_closing_bracket(character) || is_full_stop(character) || is_comma(character) {
+            Self::Closing
+        } else if is_middle_dot(character) {
+            Self::MiddleDot
+        } else {
+            Self::Other
+        }
+    }
+}
+
+/// How far a reading may lie over its neighbor itself, rather than over the space between them (JLReq §3.3.8, rules 2 and 4).
+fn ruby_overhang_over(paragraph: &Paragraph, neighbor: usize, side: RubySide, ruby_em: i32) -> i32 {
+    let cluster = paragraph.text.clusters().get(neighbor);
+    let character = cluster.and_then(|cluster| single_cluster_character(paragraph, cluster));
+    match (side, character.map(RubyNeighborShape::of)) {
+        (RubySide::Leading, Some(RubyNeighborShape::Closing))
+        | (RubySide::Trailing, Some(RubyNeighborShape::Opening)) => 0_i32,
+        (_, Some(RubyNeighborShape::MiddleDot)) => half_rounded_up(ruby_em),
+        _ => ruby_em,
+    }
+}
+
 struct RubyNeighborMetrics {
     body: InlineExtent,
     space: InlineExtent,
@@ -2176,15 +2208,6 @@ pub(super) fn ruby_neighbor_overhang_with_space(
         RubyOverhangKana::Any => true,
         RubyOverhangKana::None => false,
     };
-    let shape = if is_opening_bracket(character) {
-        RubyNeighborShape::Opening
-    } else if is_closing_bracket(character) || is_full_stop(character) || is_comma(character) {
-        RubyNeighborShape::Closing
-    } else if is_middle_dot(character) {
-        RubyNeighborShape::MiddleDot
-    } else {
-        RubyNeighborShape::Other
-    };
     ruby_neighbor_allowance_from_metrics(
         input.side,
         &RubyNeighborMetrics {
@@ -2193,7 +2216,7 @@ pub(super) fn ruby_neighbor_overhang_with_space(
                 .space
                 .unwrap_or_else(|| InlineExtent::from_units(nominal_space)),
             em: input.em,
-            shape,
+            shape: RubyNeighborShape::of(character),
             body_allowed: character == '\u{3000}' || is_inseparable_character(character) || kana,
         },
     )
