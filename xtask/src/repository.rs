@@ -1576,20 +1576,26 @@ mod tests {
         Ok(files)
     }
 
-    /// Every address under which the files link to a repository with the name of this one.
-    fn own_addresses(files: &[PathBuf]) -> io::Result<BTreeSet<String>> {
-        let mut addresses = BTreeSet::new();
-        for file in files {
-            let source = fs::read_to_string(file)?;
-            for link in source.split(GITHUB).skip(1) {
-                if let Some((account, name)) = link.split_once('/')
-                    && name.starts_with("jlreq")
-                {
-                    addresses.insert(format!("{GITHUB}{account}/jlreq"));
-                }
-            }
-        }
-        Ok(addresses)
+    /// Every address under which a source links to this repository.
+    /// The W3C keeps the specification in a repository with the same name.
+    fn own_addresses(source: &str) -> BTreeSet<String> {
+        source
+            .split(GITHUB)
+            .skip(1)
+            .filter_map(|link| link.split_once('/'))
+            .filter(|(account, name)| *account != "w3c" && name.starts_with("jlreq"))
+            .map(|(account, _)| format!("{GITHUB}{account}/jlreq"))
+            .collect()
+    }
+
+    #[test]
+    fn a_link_to_the_specification_names_another_repository() {
+        let source =
+            format!("[issue]({GITHUB}w3c/jlreq/issues/15) [record]({GITHUB}former/jlreq/blob)");
+        assert_eq!(
+            own_addresses(&source),
+            BTreeSet::from([format!("{GITHUB}former/jlreq")])
+        );
     }
 
     #[test]
@@ -1597,8 +1603,13 @@ mod tests {
         let root = shared::workspace_root().expect("the workspace root is locatable");
         let mut files = tracked_rust_sources(&root).expect("the index is readable");
         files.push(root.join("scripts").join("finalize-release.sh"));
+        let mut addresses = BTreeSet::new();
+        for file in files {
+            let source = fs::read_to_string(&file).expect("the source is readable");
+            addresses.extend(own_addresses(&source));
+        }
         assert_eq!(
-            own_addresses(&files).expect("the sources are readable"),
+            addresses,
             BTreeSet::from([env!("CARGO_PKG_REPOSITORY").to_owned()])
         );
     }
