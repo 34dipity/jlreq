@@ -52,7 +52,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::derive::Derivation;
-use crate::generate::{Emission, Table, Unit};
 use crate::inventory;
 use crate::specification::SpecificationError;
 
@@ -1529,52 +1528,6 @@ fn is_answer(text: &str) -> bool {
         })
 }
 
-/// The policy space, as `jlreq-spec` indexes it.
-pub(crate) const POLICY_SPACE_UNIT: Unit = Unit {
-    input: QUESTIONS_FILE,
-    generator: &["xtask/src/policy.rs"],
-    output: "crates/jlreq-spec/src/generated/policy.rs",
-    summary: "The policy space: one row and one named `Question` identifier per place JLReq \
-              permits more than one answer.",
-    emit: emit_policy,
-};
-
-/// The columns this generator reads, in the order `read_questions` writes them.
-const COLUMNS: [&str; 17] = [
-    "question",
-    "constant",
-    "address",
-    "permission",
-    "locale",
-    "permits",
-    "rule",
-    "answer_rules",
-    "statements",
-    "preferred",
-    "jlreq",
-    "jis_reading",
-    "book",
-    "magazine",
-    "newspaper",
-    "excludes",
-    "evidence",
-];
-
-/// Emit the policy space.
-fn emit_policy(table: &Table) -> Result<Emission, SpecificationError> {
-    if table.columns != COLUMNS {
-        return Err(format!(
-            "names the columns {found:?} where this generator reads {COLUMNS:?}",
-            found = table.columns
-        )
-        .into());
-    }
-    Ok(Emission {
-        entries: table.records.len(),
-        items: String::new(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
@@ -1584,20 +1537,6 @@ mod tests {
         check_against_document, check_answers, check_answers_against_document, check_table,
         classes_named, is_answer, is_constant, is_path, row,
     };
-
-    #[test]
-    fn the_derived_policy_space_is_readable() {
-        let root = crate::shared::workspace_root().expect("a workspace root");
-        let text = std::fs::read_to_string(root.join(super::QUESTIONS_FILE))
-            .expect("the derived policy space is committed")
-            .replace("|reclassify|", "|");
-        let table = crate::generate::read_table(super::QUESTIONS_FILE.to_owned(), &text)
-            .expect("the derived policy space is tab separated");
-        let entries = super::emit_policy(&table)
-            .ok()
-            .map(|emission| emission.entries);
-        assert_eq!(entries, Some(QUESTION_COUNT));
-    }
 
     /// A document holding one section, in both renderings.
     fn document(address: &str, english: &str, japanese: &str) -> BTreeMap<String, [String; 2]> {

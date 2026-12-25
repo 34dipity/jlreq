@@ -42,7 +42,6 @@ use std::path::Path;
 
 use crate::classes;
 use crate::derive;
-use crate::policy;
 use crate::rule_address;
 use crate::shared::{self, Gate};
 use crate::spacing;
@@ -144,10 +143,6 @@ const UNITS: &[Unit] = &[
     spacing::TABLE6,
 ];
 
-/// Superseded Rust outputs whose declarations remain compiled but are no longer rendered.
-/// The derivation code they share with the unified outputs remains part of `xtask`.
-const HISTORICAL_UNITS: &[Unit] = &[policy::POLICY_SPACE_UNIT];
-
 /// A tab-separated input, as a generator sees it.
 #[derive(Debug)]
 pub(crate) struct Table {
@@ -242,7 +237,6 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     let root = shared::workspace_root()?;
 
     let mut violations = check_declarations(UNITS);
-    violations.extend(check_declarations(HISTORICAL_UNITS));
     let rendered = render(&root, UNITS, &mut violations)?;
     let digests = digests(&root, &rendered, &mut violations)?;
 
@@ -257,7 +251,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     check_manifest(&digests, &recorded, &mut violations);
 
     println!(
-        "{NAME}: examined {units} active generation unit(s), {modules} module(s) under \
+        "{NAME}: examined {units} generation unit(s), {modules} module(s) under \
          crates/*/src/{GENERATED_DIRECTORY}/ and {entries} digest(s) recorded \
          in {MANIFEST_PATH}",
         units = UNITS.len(),
@@ -1238,8 +1232,7 @@ mod tests {
                 output.starts_with("crates/").then(|| output.to_owned())
             }));
         }
-        let superseded: Vec<&String> = declared.difference(&rendered).collect();
-        assert_eq!(superseded.len(), 1, "{superseded:?}");
+        assert_eq!(declared, rendered);
     }
 
     #[test]
