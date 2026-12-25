@@ -9,8 +9,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 - Applies to: the warichu and furiwake rounds in [`pipeline`](../../crates/jlreq-core/src/pipeline.rs), and the same rounds in [`engines/ocaml/lib/pipeline.ml`](../../engines/ocaml/lib/pipeline.ml) and [`engines/racket/structure.rkt`](../../engines/racket/structure.rkt)
 - Standing: `Unstated`
 - JLReq: §3.4.2, §3.4.3, §3.7.2, §B.2#13, §C.3
-- Observed by: `just census constructs` (20,102 requests), the warichu and furiwake variants; the last two readings below by the third engine's convergence on the same census, and the block-axis and in-block readings by its `warichu-full-size`, `warichu-pair-inside`, `warichu-pair-inside-reduced` and `furiwake-pair-inside` variants ([#26](https://github.com/34dipity/jlreq/issues/26), [#27](https://github.com/34dipity/jlreq/issues/27));
-  the precise measure of a warichu's part on a line by `just census construct-breaks`, whose `warichu` variants state a break inside a note at every class pair, and by the `warichu-bracket` requests of `just census relaxation`
+- Observed by: `just census constructs` (20,102 requests), the warichu and furiwake variants; the last two readings below by the third engine's convergence on the same census, and the block-axis and in-block readings by its `warichu-full-size`, `warichu-pair-inside`, `warichu-pair-inside-reduced` and `furiwake-pair-inside` variants ([#26](https://github.com/34dipity/jlreq/issues/26), [#27](https://github.com/34dipity/jlreq/issues/27)); the precise measure of a warichu's part on a line by `just census construct-breaks`, whose `warichu` variants state a break inside a note at every class pair, and by the `warichu-bracket` requests of `just census relaxation`
 
 ## The silence
 
@@ -112,11 +111,9 @@ The sublines are not lines of their own,
 so what they cover is not a height the line has to make room for, exactly as their combined width is not a width the line advances by.
 It is the same argument that keeps the closing bracket's trailing space off the bracket, applied to the axis the section never spells out separately.
 
-**Inside the block, there is no structure to be at the edge of.** The two readings above withdraw a space because the character stands where the *line* stops and the block begins;
-between two characters of one subline there is no such edge, and the note is text being set.
+**Inside the block, there is no structure to be at the edge of.** The two readings above withdraw a space because the character stands where the *line* stops and the block begins; between two characters of one subline there is no such edge, and the note is text being set.
 Table 1 is what sets text, so it answers there like anywhere else, and an engine that withheld it would be composing the note by a rule the specification states for nothing.
-The advance follows from the same place the line's own advances do: the number an implementation reports as a character's advance is the number that reaches the character after it, and an answer whose advances did not add up to its own positions would be two geometries at once —
-the defect [#24](https://github.com/34dipity/jlreq/issues/24) records.
+The advance follows from the same place the line's own advances do: the number an implementation reports as a character's advance is the number that reaches the character after it, and an answer whose advances did not add up to its own positions would be two geometries at once — the defect [#24](https://github.com/34dipity/jlreq/issues/24) records.
 The ladders are the other half of it: a boundary the line was not composed from is not a boundary the line can adjust, which is why the two of them read the *line's* geometry and stop at the block.
 
 **The seam is that same sentence at the one place two engines read it differently.** It is the only boundary of a block that is neither strictly interior to a subline nor at the block's edge, so an implementation can reach it by asking Table 1 about two adjacent characters without ever asking which object they are adjacent *on* — which is exactly what [#26](https://github.com/34dipity/jlreq/issues/26) records two of the three reference engines doing differently.
@@ -148,13 +145,11 @@ For the third, an Appendix B legend that distinguishes the end of a *line* from 
 where it belongs, because it is a fact about how the matrix is addressed rather than about what a warichu is.
 That same legend settles the fourth reading in the same stroke: the two edges are one question and a note about either of them answers both.
 
-A sentence in §3.4.2 stating how deep a line carrying a note is, or an Appendix B legend that says whether the matrix is asked between two characters of one subline, settles the two readings above in the same stroke: both are questions about which object a rule is addressed to, and both were reached by measurement before anything was written down here ([#23](https://github.com/34dipity/jlreq/issues/23),
-[#24](https://github.com/34dipity/jlreq/issues/24)).
+A sentence in §3.4.2 stating how deep a line carrying a note is, or an Appendix B legend that says whether the matrix is asked between two characters of one subline, settles the two readings above in the same stroke: both are questions about which object a rule is addressed to, and both were reached by measurement before anything was written down here ([#23](https://github.com/34dipity/jlreq/issues/23), [#24](https://github.com/34dipity/jlreq/issues/24)).
 
 The same legend settles the seam and the two edges' classes, and would settle them in either direction.
 A sentence in §3.8.3 saying what a boundary of a *line* is — or an Appendix D note saying whether a reduction stage may be offered a coordinate no amount stands at — decides whether the ladder reaches the place two sublines meet; today the only argument against it is that the line was not composed from it, which is this project's own and not the specification's.
-A note in §3.4.2 or §3.7.2 saying which of a structure's own characters the amount beside the structure is looked up under decides the other; an implementation that read both edges at the first character would answer a warichu one way and a furiwake another unless it also stopped composing the furiwake as one object, which is how the disagreement was found ([#26](https://github.com/34dipity/jlreq/issues/26),
-[#27](https://github.com/34dipity/jlreq/issues/27)).
+A note in §3.4.2 or §3.7.2 saying which of a structure's own characters the amount beside the structure is looked up under decides the other; an implementation that read both edges at the first character would answer a warichu one way and a furiwake another unless it also stopped composing the furiwake as one object, which is how the disagreement was found ([#26](https://github.com/34dipity/jlreq/issues/26), [#27](https://github.com/34dipity/jlreq/issues/27)).
 
 For the fifth, a sentence in §3.4.3 that states what its figures show as a rule — how much of a note goes on the first base-text line, and what yields to what when a division that balances the note costs the line something — settles it.
 Any weighting is publishable, and the one above is this project's; an implementation that ranked the balance above the measure, or ignored it, would differ from this one on a paragraph whose note cannot fit one line.

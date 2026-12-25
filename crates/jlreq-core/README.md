@@ -35,8 +35,7 @@ Composition returns either a complete exact `Layout` or a typed `ComposeError`; 
 `CompositionLimits` bounds clusters, break candidates, constructs, tab stops, and exact-search transitions.
 A `Composer` retains scratch allocation across calls and remains reusable after an error.
 
-The packaged, executable examples cover [minimal composition](examples/minimal.rs),
-[Composer reuse and a resource refusal](examples/composer.rs), and [vertical placement](examples/core_vertical.rs).
+The packaged, executable examples cover [minimal composition](examples/minimal.rs), [Composer reuse and a resource refusal](examples/composer.rs), and [vertical placement](examples/core_vertical.rs).
 The repository's [ICU4X + HarfRust integration test](https://github.com/34dipity/jlreq/blob/main/crates/jlreq-conformance/tests/reference_integration.rs) shows the intended segmentation/shaping boundary.
 See the [repository guide](https://github.com/34dipity/jlreq) for scope and protocol details, or run `cargo doc -p jlreq-core --open` for the API reference.
 

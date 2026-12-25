@@ -130,5 +130,4 @@ A sentence saying that a structure's first character is a character of the line 
 **What the census covers.** The `tabs` census covers a sign beside a construct and inside an emphasis run, a superscript, a jidori and a tate-chu-yoko run; a sign that *opens* a tate-chu-yoko run; a sign inside a warichu and inside a furiwake; a sign that opens either of those; and a sign of the line standing *after* such a structure, whose own stop has to be measured from a walk in which the whole block is one step.
 Every one of them at both a stop the line has gone past and one it has not, and all three reference engines answer all of them alike at every class pair (31,211 requests, no difference).
 The last four shapes went in when the Racket engine reached the reading published here ([#19](https://github.com/34dipity/jlreq/issues/19)); until then they were deliberately left out, because a census is a gate and a gate that is red is not one.
-`engines/ocaml/test/test_pipeline.ml`,
-[`crates/jlreq-core/tests/public_api.rs`](../../crates/jlreq-core/tests/public_api.rs) and `engines/racket/tests/test-compose.rkt` pin the individual shapes as well.
+`engines/ocaml/test/test_pipeline.ml`, [`crates/jlreq-core/tests/public_api.rs`](../../crates/jlreq-core/tests/public_api.rs) and `engines/racket/tests/test-compose.rkt` pin the individual shapes as well.
