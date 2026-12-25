@@ -135,8 +135,7 @@ Only the first is a permission JLReq grants.
 Those map onto `Standing` — `Alternative`,
 `Adjudicated`, `Adjudicated`, `Unstated` — so the column is what stops a silence being laundered into a requirement on the way to the generated table.
 
-Three further controls hold that file.
-`docs/design/api-spine.md` publishes one `Question` constant per row and the `api` gate subtracts the two lists in both directions, so a constant nobody read the specification for and a row no caller can name each fail the build.
+Two further controls hold that file.
 `docs/public-api.toml` maps every one of the questions to a dedicated public enum and records its answer count; the API gate holds those mappings against the derived rows in both directions.
 A `divergent` row is also checked for still diverging: the derivation compares the character classes the two renderings of its address cite and refuses to publish the permission if they ever agree.
 No row carries that value today.
