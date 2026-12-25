@@ -63,6 +63,16 @@ impl std::error::Error for TestError {
 /// The workflow whose jobs a merge is held to.
 const CI: &str = ".github/workflows/ci.yml";
 
+/// The manual workflow that runs every gate and builds the release artifacts.
+const RELEASE_CHECK: &str = ".github/workflows/release-check.yml";
+
+/// The line that reuses the sharded mutation workflow.
+const CALL_MUTANTS: &str = "uses: ./.github/workflows/mutants.yml";
+
+/// The script that runs the recipes of one matrix row and refuses a changed tree.
+const RUN_GATES: &str =
+    "for recipe in $RECIPES; do\nopam exec -- just \"$recipe\"\ndone\ngit diff --exit-code";
+
 /// The project aggregate whose `needs` list names the checks the required status bridge preserves.
 const AGGREGATOR: &str = "ci-required";
 
@@ -328,8 +338,56 @@ fn only_coverage_runs_the_reader_proofs() {
     assert_eq!(repeated, Vec::<String>::new());
 }
 
+/// The recipes that the release workflow runs, read from the rows of its matrix.
+fn hosted_gates(workflow: &str) -> BTreeSet<String> {
+    workflow
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| *line != "recipes: >-")
+        .take_while(|line| *line != "]') }}")
+        .filter_map(|line| line.strip_prefix('"'))
+        .map(|row| row.trim_end_matches(['"', ',']))
+        .flat_map(str::split_whitespace)
+        .map(str::to_owned)
+        .collect()
+}
+
 #[test]
-fn release_acceptance_runs_the_full_local_checks() -> Result<(), TestError> {
+fn the_release_workflow_runs_every_local_gate() {
+    let recipes = recipes(&read("Justfile").expect("the Justfile is readable"));
+    let local = recipes.get("local-check").expect("local-check exists");
+    let source = read(RELEASE_CHECK).expect("the release workflow is readable");
+    let workflow = Workflow::parse(&source);
+
+    let mut hosted = hosted_gates(&source);
+    if source.lines().any(|line| line.trim() == CALL_MUTANTS) {
+        hosted.insert("mutants".to_owned());
+    }
+    let required: BTreeSet<String> = local.dependencies.iter().cloned().collect();
+    assert_eq!(hosted, required, "each local gate needs a hosted job");
+    assert!(source.contains("census-all conform-documents"));
+
+    let gates = workflow
+        .jobs()
+        .iter()
+        .find(|job| job.name() == "gates")
+        .expect("the gates have a job");
+    let run = gates
+        .steps()
+        .iter()
+        .find(|step| step.value("run").is_some_and(|run| run == RUN_GATES))
+        .expect("the job runs the recipes of its row");
+    assert_eq!(gates.condition(), None, "a selected gate runs in this job");
+    assert_eq!(run.value("if"), None);
+    assert_eq!(run.value("continue-on-error"), None);
+
+    let release = recipes.get("release-check").expect("release-check exists");
+    let steps = ["_clean-tree", "local-check", "release-candidate"];
+    assert_eq!(release.runs(), steps);
+}
+
+#[test]
+fn the_full_local_check_keeps_every_gate() -> Result<(), TestError> {
     let recipes = recipes(&read("Justfile")?);
     let full = recipes
         .get("local-check")
@@ -359,29 +417,6 @@ fn release_acceptance_runs_the_full_local_checks() -> Result<(), TestError> {
             "{name} must fail without its toolchain"
         );
     }
-    let release = recipes
-        .get("release-check")
-        .ok_or_else(|| "missing release-check".to_owned())?;
-    ensure!(
-        release.body.iter().any(|line| line == "just local-check"),
-        "release-check must require the full local suite"
-    );
-    let source = read(".github/workflows/release-check.yml")?;
-    let workflow = Workflow::parse(&source);
-    let acceptance = workflow
-        .jobs()
-        .iter()
-        .find(|job| job.name() == "acceptance")
-        .ok_or_else(|| "missing release acceptance".to_owned())?;
-    ensure!(
-        acceptance.condition().is_none()
-            && acceptance.steps().iter().any(|step| {
-                step.value("if").is_none()
-                    && step.value("continue-on-error").is_none()
-                    && step.value("run").as_deref() == Some("opam exec -- just release-check")
-            }),
-        "release acceptance must run the release recipe unconditionally"
-    );
     Ok(())
 }
 
@@ -403,7 +438,7 @@ fn every_recipe_a_workflow_runs_is_one_the_justfile_declares() -> Result<(), Tes
     }
     for recipe in [
         "ci",
-        "release-check",
+        "release-candidate",
         "fuzz-scheduled",
         "_mutants",
         "mutants-merge",

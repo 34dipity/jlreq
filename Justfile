@@ -948,8 +948,12 @@ local-check: ci feature-matrix verify doc examples package no-std wasm wasm-run 
     @echo "full local checks passed"
 
 # Verify a clean candidate without publishing or tagging it.
-release-check:
-    test -z "$(git status --porcelain --untracked-files=no)" || { echo "release-check requires a clean tracked tree" >&2; exit 1; }
-    just local-check
-    just publish-dry-run
+release-check: _clean-tree local-check release-candidate
+
+[private]
+_clean-tree:
+    test -z "$(git status --porcelain --untracked-files=no)" || { echo "a release check requires a clean tracked tree" >&2; exit 1; }
+
+[doc("Check the archives that `just package` wrote and the release state.")]
+release-candidate: _clean-tree publish-dry-run
     sh scripts/verify-release-state.sh
