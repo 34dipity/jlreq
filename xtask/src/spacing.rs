@@ -2,18 +2,18 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Stage 2 generation for the unified engine: the six captured matrices of Appendices B through E, turned into private `static` arrays under `crates/jlreq-core/src/generated/`.
+//! Stage 2 generation for the core: the six captured matrices of Appendices B through E, turned into private `static` arrays under `crates/jlreq-core/src/generated/`.
 //!
 //! `spec/captured/table<N>.en.tsv` is the input for each unit.
 //! The Japanese rendering,
 //! `table<N>.ja.tsv`, is not: `generate`'s own `Unit` reads one file, and the control that the *other* locale agrees cell for cell is `xtask attest`'s double entry, which runs in the same `just design` recipe as `generate --check`.
-//! Together the two gates prove what neither proves alone — that the committed Rust is the byte-identical output of the English transcription, and that the English transcription agrees with the independently keyed Japanese one — which is the resolution `docs/design/generation.md` and ADR-0009 call for: the transcription in `spec/captured/` is the one primary source, and the generated module is its sole machine-written projection, not a second copy of the data (see the library's own `src/lib.rs` for the fuller statement of this).
+//! Together the two gates prove what neither proves alone — that the committed Rust is the byte-identical output of the English transcription, and that the English transcription agrees with the independently keyed Japanese one — which is the resolution `docs/design/generation.md` and ADR-0009 call for: the transcription in `spec/captured/` is the one primary source, and the generated module is its sole machine-written projection, not a second copy of the data.
 //!
-//! Every cell's citing rule is the qualifying appendix note (`B.2#3` reads as `RuleId::B_2_NOTE_3`) when the `note` column names one, and the appendix's own legend rule otherwise (`RuleId::SPACING_BETWEEN_CHARACTERS` for Table 1, and so on) — so every emitted cell cites something, never nothing.
-//! The name is assembled as text: `xtask` deliberately reads the derived inventory rather than linking the layout library, so generated data remains a reproducible projection of the snapshot.
+//! Every cell cites the address of the qualifying appendix note (`B.2#3`) when the `note` column names one, and the address of the appendix's own legend otherwise (`B.1` for Table 1, and so on) — so every emitted cell cites something, never nothing.
+//! `xtask` deliberately reads the transcription rather than linking the layout library, so generated data remains a reproducible projection of its source.
 //!
 //! The token grammar is the one `xtask/src/attest.rs`'s module doc comment publishes.
-//! Reading it here is a second, independent implementation of that grammar rather than a shared one, because `attest`'s `Value` and this module's raw cell shapes serve different ends — `attest` builds an abstract value it cross-checks between two renderings and against the registered invariants, this module builds the integer stage data the unified evaluator reads at run time — and a shared value type would have had to serve both.
+//! Reading it here is a second, independent implementation of that grammar rather than a shared one, because `attest`'s `Value` and this module's raw cell shapes serve different ends — `attest` builds an abstract value it cross-checks between two renderings and against the registered invariants, this module builds the integer stage data the core reads at run time — and a shared value type would have had to serve both.
 //! The two are proven to agree the same way the two locales are: `just design` runs `attest` and `generate --check` together, over the same committed files, so a divergent reading of one cell fails one gate or the other rather than neither.
 
 use crate::generate::{Emission, Table, Unit};

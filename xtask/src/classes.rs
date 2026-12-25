@@ -4,7 +4,7 @@
 
 //! The character-class data path: Appendix A, the ideograph predicate, the compatibility folding, and the script property.
 //!
-//! Four derivations and four generation units, reading the vendored snapshot and emitting the private tables the unified `jlreq` engine looks up:
+//! Four derivations and four generation units, reading the vendored snapshot and emitting the private tables the core looks up:
 //!
 //! | derived | generated | what it is |
 //! | --- | --- | --- |

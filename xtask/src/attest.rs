@@ -1605,7 +1605,7 @@ fn prohibition_agrees_across_tables(evidence: &Evidence<'_>, findings: &mut Find
 /// cl-24×cl-13 (C.2#9) and cl-27×cl-27 (C.2#12) are transcribed as `not` — C.2#9 and C.2#12 each state an unconditional "no line break opportunity" in their first sentence, so Table 1's own B.2#3/B.2#5 precedent (substitute the note's stated value for a bare footnote marker) applies, and both agree with Table 6's `blank` at the same coordinates with no exemption needed.
 ///
 /// cl-24×cl-27 (C.2#10) is the one coordinate still exempted: its note states a genuine two-way choice with no stated JLReq preference ("one is to allow...
-/// the other is not to"), already carried as `Question::GROUPED_NUMERAL_BEFORE_WESTERN` whose `jlreq` preset reads `breakable` — the captured `blank` is that default, not an unadjudicated token (`spec/captured/table2.en.tsv`'s own preamble records the adjudication).
+/// the other is not to"), already carried as the question `kinsoku.grouped_numeral_before_western`, which the `jlreq` profile answers `breakable` — the captured `blank` is that default, not an unadjudicated token (`spec/captured/table2.en.tsv`'s own preamble records the adjudication).
 /// The exemption is narrowed to this one coordinate rather than to every noted cell, so a future capture error at some other noted coordinate is not silently absorbed here.
 fn table6_blank_faces_table2_not(evidence: &Evidence<'_>, findings: &mut Findings) {
     let (Some(expansion), Some(breaks)) = (
