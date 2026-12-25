@@ -11,7 +11,7 @@ It does not import, execute, or translate another engine's algorithms.
 
 GHC 9.14.2 and Cabal 3.18.2.0 are the pinned toolchain.
 Every dependency ships with that compiler, so the repository's direct GHC commands need no package download.
-Run `just haskell-build`, `just haskell-test`, and `just haskell-gate` from the repository root.
+Run `just haskell-build`, `just haskell-test`, `just conform-haskell`, and `just haskell-gate` from the repository root.
 The executable is `target/haskell/jlreq-engine-haskell` and takes no arguments.
 
 `Spec.hs` embeds the English captures of Tables 1 through 6 and the derived Appendix A, Unicode folding, ideograph, and style tables at compile time.
