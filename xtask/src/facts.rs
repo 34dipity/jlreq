@@ -1764,7 +1764,7 @@ struct PathDocument {
 /// A bullet runs on over the indented lines after it.
 fn path_document(source: &str, tree: &Tree) -> PathDocument {
     let mut document = PathDocument {
-        superseded: false,
+        superseded: front_matter_value(source, "status") == Some("superseded"),
         absent: Vec::new(),
         named: Vec::new(),
     };
@@ -1780,15 +1780,6 @@ fn path_document(source: &str, tree: &Tree) -> PathDocument {
                 bullet = line;
             } else if !line.starts_with("  ") {
                 bullet = "";
-            }
-            if line.starts_with("- Status:")
-                && line
-                    .trim_start_matches("- Status:")
-                    .trim()
-                    .to_lowercase()
-                    .starts_with("superseded")
-            {
-                document.superseded = true;
             }
         }
         let trimmed = line.trim_start();
@@ -1814,6 +1805,15 @@ fn path_document(source: &str, tree: &Tree) -> PathDocument {
         }
     }
     document
+}
+
+/// The value of one key in the YAML front matter that opens a document.
+fn front_matter_value<'s>(source: &'s str, key: &str) -> Option<&'s str> {
+    let (front_matter, _) = source.strip_prefix("---\n")?.split_once("\n---\n")?;
+    front_matter
+        .lines()
+        .find_map(|line| line.strip_prefix(key)?.strip_prefix(':'))
+        .map(str::trim)
 }
 
 /// Every single-backtick code span on one line.
@@ -2529,18 +2529,25 @@ mod tests {
                 (10, "docs/direction-sites.toml".to_owned()),
             ]
         );
-        let superseded = path_document(
-            "# ADR\n\n- Status: superseded by ADR 0022;\n  kept\n\n`docs/gone.toml`\n",
-            &tree,
-        );
-        assert!(superseded.superseded);
+        for (source, superseded) in [
+            ("---\nstatus: superseded\n---\n\n# Old\n", true),
+            ("---\nstatus: accepted\n---\n\nstatus: superseded\n", false),
+            ("# Note\n\nstatus: superseded\n", false),
+            ("---\nstatus: superseded\n", false),
+        ] {
+            assert_eq!(
+                path_document(source, &tree).superseded,
+                superseded,
+                "{source}"
+            );
+        }
     }
 
     /// The path check's decision, against a fixture checkout and a fixture of what git ignores.
     #[test]
     fn a_named_path_is_held_to_the_tree() {
         let accepted = "# ADR-0011: axes\n\n- Status: accepted\n- Not built: `docs/api-frozen.toml` and\n  `docs/public-api.toml`, which ADR 0036 restates.\n\n## Decision\n\n`docs/api-frozen.toml` is planned, `Justfile` runs it, `docs/scalar-sites.toml` is not there,\nand `spec/upstream/jlreq.pdf` is where a developer drops the PDF.\n";
-        let superseded = "# ADR-0003: old\n\n- Status: superseded by ADR 0011\n\n## Decision\n\n`docs/gone.toml` held it.\n";
+        let superseded = "---\ndate: 2026-08-05\nstatus: superseded\n---\n\n# Old\n\n## Decision\n\n`docs/gone.toml` held it.\n";
         let design = "# Pipeline\n\nSee `docs/design/missing.md` and `docs/adr/0011`.\n";
         let (mut tracked, read) = fixture_checkout(&[
             ("Justfile", ""),
