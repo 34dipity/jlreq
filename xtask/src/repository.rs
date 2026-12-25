@@ -50,8 +50,9 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
         .iter()
         .map(|file| shared::repository_path(file, &root))
         .collect::<io::Result<_>>()?;
-    let (manifests, unread) =
-        engines::discover(&tracked, |path| fs::read_to_string(root.join(path)))?;
+    let read = |path: &str| fs::read_to_string(root.join(path));
+    let justfile = read("Justfile")?;
+    let (manifests, unread) = engines::discover(&tracked, read)?;
     let mut utf8_files = 0_usize;
     let mut documents = 0_usize;
     let mut links = 0_usize;
@@ -64,27 +65,12 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     violations.extend(duplicated_source_violations(&root)?);
     violations.extend(ocaml_interface_violations(&root)?);
     violations.extend(racket_strictness_violations(&root)?);
-    violations.extend(shellcheck_violations(
-        &tracked,
-        &fs::read_to_string(root.join("Justfile"))?,
-    ));
-    violations.extend(example_target_violations(&tracked, |path| {
-        fs::read_to_string(root.join(path))
-    })?);
-    violations.extend(unused_recipe_violations(&tracked, |path| {
-        fs::read_to_string(root.join(path))
-    })?);
+    violations.extend(shellcheck_violations(&tracked, &justfile));
+    violations.extend(example_target_violations(&tracked, read)?);
+    violations.extend(unused_recipe_violations(&tracked, read)?);
     violations.extend(unread);
-    violations.extend(milestone_partition_violations(
-        &tracked,
-        &manifests,
-        |path| fs::read_to_string(root.join(path)),
-    )?);
-    violations.extend(manifest_violations(
-        &manifests,
-        &fs::read_to_string(root.join("Justfile"))?,
-        |path| fs::read_to_string(root.join(path)),
-    )?);
+    violations.extend(milestone_partition_violations(&tracked, &manifests, read)?);
+    violations.extend(manifest_violations(&manifests, &justfile, read)?);
     for file in &files {
         let bytes = fs::read(file)?;
         let Ok(source) = std::str::from_utf8(&bytes) else {
@@ -943,21 +929,23 @@ fn unused_recipe_violations(
 ) -> io::Result<Vec<String>> {
     let justfile = read("Justfile")?;
     let mut unused = justfile_recipes(&justfile);
-    let mut drop_named = |source: &str| {
-        for word in source.split(|character: char| {
-            !character.is_ascii_alphanumeric() && !"-_".contains(character)
-        }) {
+    let mut open = "";
+    for line in justfile.lines().filter(|line| !line.starts_with('#')) {
+        let runs = match line.split_once(':') {
+            Some((header, dependencies)) if !line.starts_with(' ') => {
+                open = words(header).find(|word| !word.is_empty()).unwrap_or("");
+                dependencies
+            },
+            _ => line,
+        };
+        for word in words(runs).filter(|word| *word != open) {
             unused.remove(word);
         }
-    };
-    for line in justfile.lines().filter(|line| !line.starts_with('#')) {
-        drop_named(match line.split_once(':') {
-            Some((_, dependencies)) if !line.starts_with(' ') => dependencies,
-            _ => line,
-        });
     }
     for path in tracked.iter().filter(|path| runs_recipes(path)) {
-        drop_named(&read(path)?);
+        for word in words(&read(path)?) {
+            unused.remove(word);
+        }
     }
     Ok(unused
         .into_iter()
@@ -967,6 +955,11 @@ fn unused_recipe_violations(
             )
         })
         .collect())
+}
+
+/// The runs of characters in `source` that a recipe's name can hold.
+fn words(source: &str) -> impl Iterator<Item = &str> {
+    source.split(|character: char| !character.is_ascii_alphanumeric() && !"-_".contains(character))
 }
 
 /// Whether a tracked file runs recipes or tells a reader to, which neither a history nor a decision record does.
@@ -1914,7 +1907,7 @@ mod tests {
             (
                 "Justfile",
                 "# just stale\nci: check\ncheck:\n    just _each one\n_each name:\n    \
-                 echo {{ name }}\nby-hand:\n    just check\nstale:\n    just check\n",
+                 echo {{ name }}\nby-hand:\n    just check\nstale:\n    just check || echo stale\n",
             ),
             ("docs/adr/stale.md", "The decision removed `just stale`.\n"),
         ]);
