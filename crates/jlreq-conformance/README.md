@@ -27,6 +27,6 @@ Run `--help` for `--verbose`, timeout, and size-limit controls.
 The package includes `protocol.schema.json`, `document.schema.json`, the built-in suite, and `jlreq-sample-engine`.
 The crate provides command-line tools only.
 
-See the [protocol design](https://github.com/P4suta/jlreq/blob/main/docs/design/conformance.md) and [main repository guide](https://github.com/P4suta/jlreq) for the 0.1.0 contract.
+See the [protocol design](https://github.com/34dipity/jlreq/blob/main/docs/design/conformance.md) and [main repository guide](https://github.com/34dipity/jlreq) for the 0.1.0 contract.
 
-See the [project contacts](https://github.com/P4suta/jlreq#contact) for bug reports, feature requests, and private inquiries.
+See the [project contacts](https://github.com/34dipity/jlreq#contact) for bug reports, feature requests, and private inquiries.

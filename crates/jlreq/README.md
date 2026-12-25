@@ -245,4 +245,4 @@ system-selected defaults, and span values are merged per variation tag in that o
 
 Licensed under MIT or Apache-2.0, at your option.
 
-See the [project contacts](https://github.com/P4suta/jlreq#contact) for bug reports, feature requests, and private inquiries.
+See the [project contacts](https://github.com/34dipity/jlreq#contact) for bug reports, feature requests, and private inquiries.
