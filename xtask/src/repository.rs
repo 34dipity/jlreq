@@ -380,11 +380,13 @@ fn external_json_import(tokens: &[(usize, &str)]) -> Option<usize> {
     None
 }
 
+/// The manual workflow that gives each fuzz harness a longer run.
+const EXTENDED_FUZZ: &str = ".github/workflows/fuzz-scheduled.yml";
+
 /// Require every fuzz harness to be one harness everywhere it is named.
 ///
-/// A target is named in five places: the file under `fuzz/fuzz_targets/`, the `[[bin]]` entry that builds it, a seed directory it starts from, the two `Justfile` recipes that run it, and the sentence in `CONTRIBUTING.md` that counts them.
-/// Nothing held those to each other, and the count in that sentence had been wrong before.
-/// A harness the `Justfile` forgets is a harness that never runs, which is the same as not having it.
+/// Six places name a target: its file under `fuzz/fuzz_targets/`, the `[[bin]]` entry that builds it, its seed directory, the `fuzz-check` recipe, the matrix of [`EXTENDED_FUZZ`], and the sentence in `CONTRIBUTING.md` that counts the harnesses.
+/// A harness that neither campaign names never runs.
 fn fuzz_harness_violations(root: &Path) -> io::Result<Vec<String>> {
     let directory = root.join("fuzz").join("fuzz_targets");
     let mut targets = BTreeSet::new();
@@ -406,6 +408,7 @@ fn fuzz_harness_violations(root: &Path) -> io::Result<Vec<String>> {
     }
     let manifest = fs::read_to_string(root.join("fuzz").join("Cargo.toml"))?;
     let justfile = fs::read_to_string(root.join("Justfile"))?;
+    let workflow = fs::read_to_string(root.join(EXTENDED_FUZZ))?;
     for target in &targets {
         if !manifest.contains(&format!("name = \"{target}\"")) {
             violations.push(format!(
@@ -420,7 +423,7 @@ fn fuzz_harness_violations(root: &Path) -> io::Result<Vec<String>> {
         if !path_is_directory(&root.join("fuzz").join(inputs).join(target))? {
             violations.push(format!("fuzz/{inputs}/{target}/ does not exist"));
         }
-        violations.extend(fuzz_campaign_violations(target, &justfile));
+        violations.extend(campaigns_without(target, &justfile, &workflow));
     }
     let stated = fs::read_to_string(root.join("CONTRIBUTING.md"))?;
     let counted = [
@@ -439,15 +442,21 @@ fn fuzz_harness_violations(root: &Path) -> io::Result<Vec<String>> {
     Ok(violations)
 }
 
-/// Name each fuzz campaign of a `Justfile` that doesn't run `target` for its number of seconds.
-fn fuzz_campaign_violations(target: &str, justfile: &str) -> Vec<String> {
-    [("fuzz-check", "30"), ("fuzz-scheduled", "900")]
-        .into_iter()
-        .filter(|(_, seconds)| !justfile.contains(&format!("just _fuzz-target {target} {seconds}")))
-        .map(|(recipe, seconds)| {
-            format!("Justfile: `{recipe}` does not run `{target}` for {seconds} seconds")
-        })
-        .collect()
+/// Name each fuzz campaign that doesn't run `target`: the recipe of a `Justfile` and the matrix of the extended workflow.
+fn campaigns_without(target: &str, justfile: &str, workflow: &str) -> Vec<String> {
+    let has = |source: &str, expected: &str| source.lines().any(|line| line.trim() == expected);
+    let mut violations = Vec::new();
+    if !has(justfile, &format!("just _fuzz-target {target} 30")) {
+        violations.push(format!(
+            "Justfile: `fuzz-check` does not run `{target}` for 30 seconds"
+        ));
+    }
+    if !has(workflow, &format!("- {target}")) {
+        violations.push(format!(
+            "{EXTENDED_FUZZ}: the matrix does not name `{target}`"
+        ));
+    }
+    violations
 }
 
 /// Pin the Linux target because a musl build of `cargo-fuzz` can select its own target.
@@ -1479,16 +1488,17 @@ mod tests {
 
     #[test]
     fn each_fuzz_campaign_runs_every_harness() {
-        let justfile = "    just _fuzz-target one 30\n    just _fuzz-target one 900\n";
+        let justfile = "fuzz-check:\n    just _fuzz-target one 30\n";
+        let workflow = "        target:\n          - one\n";
         assert_eq!(
-            super::fuzz_campaign_violations("one", justfile),
+            super::campaigns_without("one", justfile, workflow),
             Vec::<String>::new()
         );
         assert_eq!(
-            super::fuzz_campaign_violations("two", justfile),
+            super::campaigns_without("on", justfile, workflow),
             [
-                "Justfile: `fuzz-check` does not run `two` for 30 seconds",
-                "Justfile: `fuzz-scheduled` does not run `two` for 900 seconds",
+                "Justfile: `fuzz-check` does not run `on` for 30 seconds",
+                ".github/workflows/fuzz-scheduled.yml: the matrix does not name `on`",
             ]
         );
     }
