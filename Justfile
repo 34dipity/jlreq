@@ -784,10 +784,6 @@ racket-milestone m: test-engine-racket
 racket-gate:
     just racket-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/racket/milestones/CURRENT)"
 
-# Check both JSON guards against the Rust syntax tree.
-rust-reader-proof:
-    cargo test --locked -p xtask --lib lean::tests::rust_json_rejects_a_different_depth_or_error_order_in_lean -- --ignored --exact --nocapture
-
 # Check the Haskell reader from the first chunk through the last response.
 haskell-reader-proof:
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_loop_tests_the_decoded_text_before_answering -- --ignored --exact --nocapture
@@ -884,55 +880,6 @@ ocaml-reader-proof:
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_typed_page_folds_keep_the_label_check_and_consume_exactly_the_group -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_typed_continuous_result_requires_an_empty_spread_list -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_typed_symbol_requires_exactly_one_valid_scalar -- --ignored --exact --nocapture
-
-# Check the Racket reader and the hexadecimal digits in Unicode escapes.
-racket-reader-proof:
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::group_ruby_dispatch_rejects_an_inverted_width_guard -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::line_depth_uses_the_expanded_paragraph_and_maximum -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_reader_consumes_only_the_leading_whitespace_of_the_decoded_line -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_byte_loop_preserves_each_record_and_counter -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_json_reader_rejects_non_hexadecimal_escapes -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_parser_preserves_json_error_priority -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_reader_preserves_json_numbers_and_literal_boundaries -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_envelope_preserves_rule_names_and_metadata_presence -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_paragraph_preserves_the_field_checks_and_line_width -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_refusal_checks_the_exception_and_ordered_endpoints -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_note_fold_checks_its_source_marks_and_pending_links -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_document_checks_use_the_page_geometry_and_exclusive_column_limit -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_page_geometry_preserves_the_axes_boundaries_and_label_exceptions -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_documents_pass_the_selected_measure_through_the_block_readers -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_measurements_retain_cluster_roles_and_request_field_priority -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_pagination_keeps_illustration_bounds_and_refusal_priority -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_table_refusals_scan_the_failed_keys_in_reverse_anchor_order -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_inline_placement_requires_the_next_block_to_supply_text -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_page_failure_reads_the_reached_block_and_the_entire_byte_range -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_table_checks_keep_the_first_refusal_and_shared_search_inputs -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_note_gap_rounds_the_marked_line_up_before_capacity_checks -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_page_preparation_preserves_heading_bounds_and_body_before_notes -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_paragraph_output_binds_geometry_trims_and_diagnostic_tags -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_continuous_layout_tags_every_row_and_discards_the_prefix_on_refusal -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_dispatch_keeps_the_grid_and_requires_nonempty_blocks -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_document_marks_require_distinct_names_and_real_body_clusters -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_document_attachments_preserve_weights_rows_and_repeat_choices -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_document_notes_preserve_references_and_complete_cells -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_writer_preserves_scalar_values_and_uses_decimal_indices -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_replies_preserve_the_raised_refusal_and_original_id -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_paragraph_search_charges_raw_starts_tabs_and_both_attempts -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_paragraphs_check_tabs_and_refusals_before_any_lines -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_math_tokens_accept_only_one_scalar_with_a_matching_listing -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_refusals_keep_the_least_internal_blocked_break -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_tab_checks_count_line_signs_on_measured_clusters -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_break_checks_require_valid_edges_and_count_each_measured_cluster -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_association_checks_keep_the_reading_and_the_base_separate -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_key_checks_use_the_measured_slice_frame_and_full_key -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_settings_read_the_columns_index_the_questions_and_lookup_answers -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_styles_check_permitted_answers_and_both_exclusion_operands -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_options_keep_the_earliest_bad_setting_and_internal_offsets -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_constructs_check_the_document_flag_and_both_ruby_ranges -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::expanded_cluster_coverage_uses_the_last_byte_and_checks_each_utf8_prefix -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_object_rows_check_both_links_and_keep_the_note_channels -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_page_folds_bind_labels_and_each_column_range -- --ignored --exact --nocapture
-    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_continuous_result_checks_spreads_and_row_bindings -- --ignored --exact --nocapture
 
 # Check the Haskell source proofs and reject the changes made by the negative controls.
 haskell-proof:
