@@ -273,7 +273,7 @@ pub(crate) fn basic_string(rest: &str) -> Option<&str> {
 }
 
 /// The string literals on a line, in order, without their quotes.
-fn quoted_values(line: &str) -> Vec<&str> {
+pub(crate) fn quoted_values(line: &str) -> Vec<&str> {
     let mut values = Vec::new();
     let mut rest = line;
     while let Some((_, after)) = rest.split_once('"') {

@@ -57,6 +57,8 @@ use crate::shared::{self, Gate};
 
 mod answers;
 mod checks;
+#[cfg(test)]
+mod contract;
 mod operations;
 mod source;
 
