@@ -101,14 +101,8 @@ fn published(source: &str, signature: &str, direction: Direction) -> Questions {
 /// Report each question whose published answers differ from the recorded ones.
 pub(super) fn names(source: &str, questions: &Questions) -> Vec<String> {
     let mut violations = Vec::new();
-    for (method, signature, direction) in [
-        ("Style::answers", "fn answers(&self)", Direction::Writes),
-        (
-            "StyleBuilder::answer",
-            "fn answer(mut self,",
-            Direction::Reads,
-        ),
-    ] {
+    for direction in Direction::BOTH {
+        let (method, signature) = direction.method();
         let published = published(source, signature, direction);
         let paths: BTreeSet<_> = published.keys().chain(questions.keys()).collect();
         for path in paths {
@@ -127,7 +121,10 @@ pub(super) fn names(source: &str, questions: &Questions) -> Vec<String> {
 mod tests {
     #[test]
     fn each_question_has_one_exported_enum_that_counts_its_answers() {
-        let text = "question\tconstant\tpermits\nkinsoku.level\tKINSOKU_LEVEL\tloose strict\n";
+        let text = concat!(
+            "question\tconstant\tpermits\n",
+            "kinsoku.level\tLEVEL\tloose strict\n"
+        );
         let questions = super::questions(text).expect("a table");
         let exported = ["Level".to_owned()].into();
         let mapping = |choices: &[(&str, &str, usize)]| {

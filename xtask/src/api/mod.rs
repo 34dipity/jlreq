@@ -87,10 +87,22 @@ enum Direction {
     Reads,
 }
 
+impl Direction {
+    unit_variants!(const BOTH: 2 = [Writes, Reads]);
+
+    /// The public method on this side, and the text that opens its declaration.
+    const fn method(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Writes => ("Style::answers", "fn answers(&self)"),
+            Self::Reads => ("StyleBuilder::answer", "fn answer(mut self,"),
+        }
+    }
+}
+
 /// Expand the helper calls of the published answers, first for the writer and then for the reader.
 #[must_use]
 pub fn expand_style_answer_helpers(source: &str) -> [String; 2] {
-    [Direction::Writes, Direction::Reads].map(|direction| answers::expand(source, direction))
+    Direction::BOTH.map(|direction| answers::expand(source, direction))
 }
 
 #[cfg(test)]
@@ -154,6 +166,15 @@ mod tests {
     #[test]
     fn the_gate_takes_no_arguments() {
         super::run(&["--bless".to_owned()]).unwrap_err();
+    }
+
+    #[test]
+    fn each_side_names_a_method_of_the_style_module() {
+        let style = include_str!("../../../crates/jlreq-core/src/style.rs");
+        for direction in [super::Direction::Writes, super::Direction::Reads] {
+            let (_, signature) = direction.method();
+            assert_eq!(style.matches(signature).count(), 1, "{signature}");
+        }
     }
 
     #[test]
@@ -225,7 +246,7 @@ mod tests {
                 (contract::FILE, &format!("{sealed}{choices}")),
                 (
                     policy::FILE,
-                    "question\tpermits\nkinsoku.level\tloose strict\n",
+                    concat!("question\tpermits\n", "kinsoku.level\tloose strict\n"),
                 ),
             ],
         );
