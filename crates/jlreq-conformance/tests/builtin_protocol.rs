@@ -745,11 +745,17 @@ fn wire_a_subline_spaces_its_characters_like_a_line() {
             ("warichu", "文ア！イ/ウエオ文", (3, 4000), 6000),
             ("furiwake", "文ア！イ/ウエオ文", (3, 4000), 6000),
             ("warichu", "文ア？イ/ウエオ文", (3, 3500), 5500),
+            ("furiwake", "文ア？イ/ウエオ文", (3, 3500), 5500),
             ("warichu", "文アイ/ウ？文", (5, 3500), 4500),
+            ("furiwake", "文アイ/ウ？文", (5, 3500), 4500),
+            ("furiwake", "文アイ/ウエ𝑥文", (6, 4000), 5000),
         ] {
             let mut request = two_sublines(kind, sublines);
             request["writing_mode"] = json!(mode);
-            request["style"] = json!({"spacing.sentence_medial_dividing_mark": "quarter-em"});
+            request["style"] = json!({
+                "classification.unlisted_code_point": "ideographic",
+                "spacing.sentence_medial_dividing_mark": "quarter-em"
+            });
             let response = wire_layout("sublines", &request).expect("two sublines");
             let line = &response["lines"][0];
             assert_eq!(

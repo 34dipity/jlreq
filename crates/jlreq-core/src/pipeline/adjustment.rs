@@ -38,7 +38,7 @@ use super::search::{
     warichu_cluster_range,
 };
 use super::special::{
-    furiwake_segment, quarter_inline_size, single_cluster_character, warichu_segment,
+    measure_furiwake, quarter_inline_size, single_cluster_character, warichu_segment,
 };
 
 #[cfg(kani)]
@@ -1552,25 +1552,11 @@ pub(super) fn effective_cluster_advance(
 }
 
 pub(super) fn effective_cluster_body_advance(paragraph: &Paragraph, ordinal: usize) -> i32 {
-    if let Some((group, columns, line_gap)) = furiwake_cluster_range(paragraph, ordinal) {
-        if group.start != ordinal {
-            return 0;
-        }
-        segment_units(
-            furiwake_segment(
-                paragraph,
-                FuriwakeBodyInput {
-                    source: group,
-                    columns,
-                    line_gap,
-                },
-                paragraph.text.clusters().len(),
-            )
-            .advance,
-        )
-    } else {
-        nested_cluster_body_advance(paragraph, ordinal)
+    let furiwake = furiwake_cluster_range(paragraph, ordinal);
+    if furiwake.is_some_and(|(group, _, _)| group.start != ordinal) {
+        return 0;
     }
+    nested_cluster_body_advance(paragraph, ordinal)
 }
 
 pub(super) enum SourceMemberBody {
@@ -2055,18 +2041,13 @@ pub(super) fn effective_cluster_advance_on_line_without_ruby(
         if ordinal != group.start {
             return 0;
         }
-        return segment_units(
-            furiwake_segment(
-                paragraph,
-                FuriwakeBodyInput {
-                    source: group,
-                    columns,
-                    line_gap,
-                },
-                line_end,
-            )
-            .advance,
-        );
+        let furiwake = FuriwakeBodyInput {
+            source: group,
+            columns,
+            line_gap,
+        };
+        let input = ParagraphInput { paragraph, style };
+        return segment_units(measure_furiwake(input, furiwake, line_end).advance);
     }
     if let Some(group) = warichu_cluster_range(paragraph, ordinal) {
         let segment_start = group.start.max(line_start);

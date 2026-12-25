@@ -15,7 +15,8 @@ use crate::paragraph::Paragraph;
 use crate::style::Style;
 
 use super::adjustment::{
-    cluster_own_advance, effective_cluster_body_advance, nested_cluster_body_advance,
+    cluster_own_advance, effective_cluster_advance_on_line_without_ruby,
+    nested_cluster_body_advance,
 };
 use super::composition::{
     FuriwakeBodyInput, FuriwakeSegment, ParagraphInput, WarichuSegment, construct_block_start,
@@ -26,7 +27,9 @@ use super::cost::{
 };
 use super::placement::{PlacedBody, break_is_legal, local_orientation};
 use super::ruby::{boundary_space_after_with_style, is_western_word_space};
-use super::search::{cluster_index_at_or_after, tate_chu_yoko_cluster_range};
+use super::search::{
+    cluster_index_at_or_after, furiwake_cluster_range, tate_chu_yoko_cluster_range,
+};
 
 #[cfg(kani)]
 mod kani_laws;
@@ -87,14 +90,25 @@ pub(super) fn furiwake_segment(
     furiwake: FuriwakeBodyInput,
     line_end: usize,
 ) -> FuriwakeSegment {
+    let style = &Style::default();
+    measure_furiwake(ParagraphInput { paragraph, style }, furiwake, line_end)
+}
+
+pub(super) fn measure_furiwake(
+    input: ParagraphInput<'_>,
+    furiwake: FuriwakeBodyInput,
+    line_end: usize,
+) -> FuriwakeSegment {
+    let ParagraphInput { paragraph, style } = input;
     let lanes = furiwake_lanes(paragraph, &furiwake);
     let widths = lanes
         .iter()
-        .map(|lane| construct_lane_width(paragraph, lane));
-    let after = outer_space(paragraph, &Style::default(), &furiwake.source, line_end);
+        .map(|lane| construct_lane_width(paragraph, style, lane));
+    let after = outer_space(paragraph, style, &furiwake.source, line_end);
     let advance = clamped_metric_sum(widths.max().unwrap_or(0_i32), after);
     let block_extents = lane_block_extents(paragraph, &lanes);
     FuriwakeSegment {
+        style: *style,
         range: furiwake.source,
         lanes,
         block_extent: stacked_block_extent(&block_extents, furiwake.line_gap),
@@ -126,12 +140,12 @@ fn lane_boundary(paragraph: &Paragraph, style: &Style, ordinal: usize, end: usiz
     }
 }
 
-pub(super) fn construct_lane_width(paragraph: &Paragraph, lane: &Range<usize>) -> i32 {
+fn construct_lane_width(paragraph: &Paragraph, style: &Style, lane: &Range<usize>) -> i32 {
     lane.clone().fold(0_i32, |sum, ordinal| {
         let body = nested_cluster_body_advance(paragraph, ordinal);
         clamped_metric_sum(
             clamped_metric_sum(sum, body),
-            lane_boundary(paragraph, &Style::default(), ordinal, lane.end),
+            lane_boundary(paragraph, style, ordinal, lane.end),
         )
     })
 }
@@ -208,7 +222,7 @@ pub(super) fn place_furiwake_segment(
         for ordinal in lane.clone() {
             let advance_units = clamped_metric_sum(
                 nested_cluster_body_advance(paragraph, ordinal),
-                lane_boundary(paragraph, &Style::default(), ordinal, lane.end),
+                lane_boundary(paragraph, &segment.style, ordinal, lane.end),
             );
             let advance = WideExtent::<Inline>::from_wide(i64::from(advance_units));
             place_construct_member(
@@ -420,10 +434,13 @@ fn warichu_member_advance(
             && tate_chu_yoko_cluster_range(paragraph, ordinal)
                 .is_none_or(|group| group.end <= lane.end)
     );
-    clamped_metric_sum(
-        effective_cluster_body_advance(paragraph, ordinal),
-        lane_boundary(paragraph, style, ordinal, lane.end),
-    )
+    let body = if furiwake_cluster_range(paragraph, ordinal).is_some() {
+        let source = 0..paragraph.text.clusters().len();
+        effective_cluster_advance_on_line_without_ruby(paragraph, style, ordinal, &source)
+    } else {
+        nested_cluster_body_advance(paragraph, ordinal)
+    };
+    clamped_metric_sum(body, lane_boundary(paragraph, style, ordinal, lane.end))
 }
 
 fn check_warichu_lanes(

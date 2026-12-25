@@ -49,7 +49,7 @@ use super::search::{
     search_lower_bound_exceeds, tate_chu_yoko_cluster_range, warichu_cluster_range,
 };
 use super::special::{
-    ConstructPlacement, formula_break_penalty, furiwake_block_extent, furiwake_segment,
+    ConstructPlacement, formula_break_penalty, furiwake_block_extent, measure_furiwake,
     place_furiwake_segment, place_tate_chu_yoko_group, place_warichu_segment,
     warichu_break_penalty, warichu_segment,
 };
@@ -144,6 +144,7 @@ pub(super) struct WarichuSegment {
 
 #[derive(Debug, Clone)]
 pub(super) struct FuriwakeSegment {
+    pub(super) style: Style,
     pub(super) range: Range<usize>,
     pub(super) lanes: Vec<Range<usize>>,
     pub(super) block_extents: Vec<BlockExtent>,
@@ -1963,7 +1964,11 @@ fn render_furiwake_body(
     let ordinal = positioned.ordinal;
     let local = positioned.local;
     let columns = furiwake.columns;
-    let segment = furiwake_segment(input.paragraph, furiwake, input.context.end);
+    let source = ParagraphInput {
+        paragraph: input.paragraph,
+        style: input.style,
+    };
+    let segment = measure_furiwake(source, furiwake, input.context.end);
     if trace.wants(Categories::STRUCTURE) {
         trace.push(
             line_site(
