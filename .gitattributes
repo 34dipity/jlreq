@@ -32,3 +32,8 @@ crates/jlreq-conformance/suite.ndjson text eol=lf
 # `attest --digests`, not be silently normalized into agreement with the old one.
 spec/snapshot/** -text
 spec/upstream/** -text
+
+spec/derived/** linguist-generated
+crates/*/src/generated/** linguist-generated
+data/manifest.toml linguist-generated
+docs/generated/** linguist-generated
