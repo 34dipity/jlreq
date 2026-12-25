@@ -1823,7 +1823,7 @@ fn held_path_violations(
         }
         let (_, text) = prose(relative, &read(relative)?);
         let document = path_document(&text, &tree);
-        if document.superseded {
+        if document.superseded && relative.starts_with("docs/adr/") {
             continue;
         }
         report.documents = report
@@ -2494,7 +2494,7 @@ mod tests {
     fn a_named_path_is_held_to_the_tree() {
         let accepted = "---\ndate: 2026-08-05\nstatus: accepted\n---\n\n# Axes\n\n`Justfile` runs it, `docs/scalar-sites.toml` is not there,\nand `spec/upstream/jlreq.pdf` is where a developer drops the PDF.\n";
         let superseded = "---\ndate: 2026-08-05\nstatus: superseded\n---\n\n# Old\n\n## Decision\n\n`docs/gone.toml` held it.\n";
-        let design = "# Pipeline\n\nSee `docs/design/missing.md` and `docs/adr/0011`.\n";
+        let design = "---\nstatus: superseded\n---\n\n# Pipeline\n\nSee `docs/design/missing.md` and `docs/adr/0011`.\n";
         let (mut tracked, read) = fixture_checkout(&[
             ("Justfile", ""),
             ("docs/adr/0003-old.md", superseded),
@@ -2522,11 +2522,11 @@ mod tests {
                 "docs/adr/0011-axes.md:8: names `docs/scalar-sites.toml`, which is not in the \
                  tree; name a tracked path or remove the citation"
                     .to_owned(),
-                "docs/design/pipeline.md:3: names `docs/design/missing.md`, which is not in the \
+                "docs/design/pipeline.md:7: names `docs/design/missing.md`, which is not in the \
                  tree; name a tracked path or remove the citation"
                     .to_owned(),
             ],
-            "nothing from the superseded ADR or the ignored PDF"
+            "nothing from the superseded ADR or the ignored PDF, and a design document has no status to exempt it"
         );
         assert_eq!(
             asked,
