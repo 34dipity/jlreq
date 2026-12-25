@@ -463,7 +463,7 @@ impl Default for ResourceLimits {
 /// The specification closes neither set: for headings at twelve points or more it says only that the ruby "is generally smaller than half the size of the base characters", with no ratio given.
 /// So this states a size rather than selecting from a list, and [`Self::try_new`] is that third case.
 ///
-/// Held in units of 1/720 of the base em, which is [ADR 0007](https://github.com/P4suta/jlreq)'s unit: the fractions the specification names are halves, thirds, quarters, fifths and eighths, whose lowest common multiple is 120, and 720 keeps a quantity at either named ruby scale exact when it is restated in base ems.
+/// Held in units of 1/720 of the base em, which is [ADR 0007](https://github.com/34dipity/jlreq)'s unit: the fractions the specification names are halves, thirds, quarters, fifths and eighths, whose lowest common multiple is 120, and 720 keeps a quantity at either named ruby scale exact when it is restated in base ems.
 /// Applying that held fraction to the base em chooses the nearest whole 26.6 subpixel, the larger at a tie, and never zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RubyScale {
@@ -501,7 +501,7 @@ impl RubyScale {
     /// Both axes must be finite, positive, and no larger than the base: a reading set wider or taller than the text it annotates is not ruby.
     /// Each fraction is held as the 720th of the base em nearest its exact value, the larger of the two at a tie, and as one 720th where the nearest is none, below `1/1440`.
     /// So the two named sizes round-trip exactly, a third written as `1.0 / 3.0` or to seven places as `0.333_333_3` included, and anything else lands on its nearest 720th.
-    /// The rule is published as the reading [em-fraction-rounding](https://github.com/P4suta/jlreq/blob/main/docs/decisions/em-fraction-rounding.md).
+    /// The rule is published as the reading [em-fraction-rounding](https://github.com/34dipity/jlreq/blob/main/docs/decisions/em-fraction-rounding.md).
     ///
     /// # Errors
     ///
@@ -546,13 +546,13 @@ impl RubyScale {
 
 /// A character set narrower or shorter than the size it is declared at.
 ///
-/// **JLReq describes no such processing.** The vendored specification names neither of the two shapes the trade calls 長体 and 平体, and this type states nothing about Japanese composition: it is the renderer channel [ADR 0033](https://github.com/P4suta/jlreq/blob/main/docs/adr/0033-one-character-size-is-two-numbers.md) built for ruby, offered on an ordinary span.
+/// **JLReq describes no such processing.** The vendored specification names neither of the two shapes the trade calls 長体 and 平体, and this type states nothing about Japanese composition: it is the renderer channel [ADR 0033](https://github.com/34dipity/jlreq/blob/main/docs/adr/0033-one-character-size-is-two-numbers.md) built for ruby, offered on an ordinary span.
 ///
 /// That channel is two numbers per character.
 /// A renderer sets the face at [`GlyphPlacement::font_size`](crate::GlyphPlacement::font_size) and scales the inline axis by `inline_size / font_size`, so a narrowed character declares the smaller inline fraction and a flattened one the smaller block fraction.
 /// Everything downstream follows from the two sizes and needs no further rule: the advance narrows with the em, the cell is the composer's advance, and the boundary amounts Appendix B states "with respect to the corresponding character size" are taken against the axis they stand on.
 ///
-/// Held in the same 1/720 unit `RubyScale` is, for the same reason ([ADR 0007](https://github.com/P4suta/jlreq/blob/main/docs/adr/0007-two-scalars-and-the-fixed-point-unit.md)).
+/// Held in the same 1/720 unit `RubyScale` is, for the same reason ([ADR 0007](https://github.com/34dipity/jlreq/blob/main/docs/adr/0007-two-scalars-and-the-fixed-point-unit.md)).
 /// Applying it to the declared size follows the same nearest-length rule as `RubyScale`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct GlyphScale {

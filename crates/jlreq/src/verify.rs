@@ -60,7 +60,7 @@ pub enum Fault {
     /// Two things legitimately pass the measure.
     /// A line may hold more than it fits, which the diagnostic reports; and the line's own tail may sit past it — JLReq's `ぶら下げ` hangs a full stop or a comma, and the composer collapses the advance of whatever falls at the line edge after it, so a line ending `", "` draws two cells that [`TextLine::inline_extent`](crate::TextLine::inline_extent) does not count.
     /// The exemption is therefore the trailing *run*, not the last cell —
-    /// and the leading run alongside it, for a line whose cells overrun its own account of itself at both ends, which [ADR 0032](https://github.com/P4suta/jlreq) records and says is fitted rather than derived.
+    /// and the leading run alongside it, for a line whose cells overrun its own account of itself at both ends, which [ADR 0032](https://github.com/34dipity/jlreq) records and says is fitted rather than derived.
     ///
     /// None of that excuses an **interior** cell — one with a fitting cell on each side of it — which is a line silently holding more than it says it does.
     CellEscapesTheMeasureSilently {
@@ -142,7 +142,7 @@ pub enum Fault {
     ///
     /// Asked only of a cell whose interior no other cell in the layout intersects.
     /// A cell is one em along the inline axis while an advance is whatever the font says, so cells overlap by construction, and where two of them hold a point there is no single owner to demand — which of them answers is [`TextLayout::hit_test`]'s tie-break, stated by its own tests.
-    /// [ADR 0032](https://github.com/P4suta/jlreq) records the bound.
+    /// [ADR 0032](https://github.com/34dipity/jlreq) records the bound.
     HitTestMissesItsOwnCell {
         /// The line ordinal.
         line: usize,
@@ -157,7 +157,7 @@ impl Fault {
     /// The stable name of this kind of fault.
     ///
     /// There is no wildcard arm: a new [`Fault`] does not compile until it is named here.
-    /// That is the frozen-projection requirement of [ADR 0012](https://github.com/P4suta/jlreq) met by the compiler rather than by review, the same way [`jlreq_core::verify::Fault`] and [`jlreq_core::trace::Fact`] meet it.
+    /// That is the frozen-projection requirement of [ADR 0012](https://github.com/34dipity/jlreq) met by the compiler rather than by review, the same way [`jlreq_core::verify::Fault`] and [`jlreq_core::trace::Fact`] meet it.
     #[must_use]
     pub const fn kind(&self) -> &'static str {
         match *self {
