@@ -37,7 +37,14 @@ Use `just verify` to run the workspace [invariants](docs/design/invariants.md) a
 
 Run `just local-check` on Linux or macOS with all reference toolchains available.
 The recipe includes `ci`, the OCaml and Racket gates, proofs, fuzzing, Miri, coverage, the full census, and mutation tests.
-The manual **Release check** workflow runs `just release-check` on a clean candidate and runs `just test-ci` on Windows and macOS.
+The manual **Release check** workflow runs the same gates in parallel jobs and runs `just test-ci` on Windows and macOS.
+It builds the release artifacts after every gate passes.
+The `recipes` input runs the named recipes alone and builds nothing, so a branch can check one heavy gate:
+
+```sh
+gh workflow run release-check.yml --ref BRANCH -f recipes="smt miri-check"
+```
+
 Release verification requires identical layout results on Linux, Windows, and macOS.
 Investigate any difference in the integer coordinates.
 See the [verification stages](docs/adr/verify-reference-engines-by-stage.md).

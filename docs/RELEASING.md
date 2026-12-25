@@ -24,8 +24,9 @@ It then packages, extracts, builds, tests, documents, and where applicable insta
 2. `jlreq-0.1.0.crate`; and
 3. `jlreq-conformance-0.1.0.crate`.
 
-The manual **Release check** workflow runs `just release-check` on Linux and `just test-ci` on Windows and macOS.
-It adds one CycloneDX SBOM and provenance attestation per crate.
+The manual **Release check** workflow runs every gate of `just release-check` in parallel Linux jobs and `just test-ci` on Windows and macOS.
+Leave its `recipes` input empty for a candidate, because a run of selected recipes builds no artifacts.
+After every gate passes, the workflow adds one CycloneDX SBOM and provenance attestation per crate.
 Its six target jobs build archives for Linux x86_64 GNU/musl, Linux AArch64 GNU,
 Windows x86_64 MSVC, and macOS x86_64/AArch64.
 Each target archive contains both `jlreq-conformance` and `jlreq-sample-engine`, licenses, and README, with a target checksum, SBOM, and attestations.
