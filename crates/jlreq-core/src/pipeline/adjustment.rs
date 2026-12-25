@@ -994,7 +994,7 @@ fn prepare_reduction_stage(scratch: &mut LineScratch, stage: u8) -> i64 {
 ///
 /// A line-head cluster that [`sets_nothing_at_a_line_head`] offers nothing at the boundary after it, neither its own site nor Appendix D's cell there.
 /// Neither it nor the Table 1 space after it was set, so a site there would give back space the line does not hold, and the character after it would be set before the line's origin.
-/// The line first took back the width of a line-head Western word space a second time ([ADR 0032](https://github.com/P4suta/jlreq/blob/main/docs/adr/0032-a-forced-break-leaves-a-line-that-under-reports-itself.md)), and then Table 3's half em before an opening bracket and quarter em before a middle dot after that space and after the one em a sentence-final mark carries (`docs/decisions/nothing-before-the-line-head.md`).
+/// The line first took back the width of a line-head Western word space a second time ([ADR 0032](https://github.com/34dipity/jlreq/blob/main/docs/adr/0032-a-forced-break-leaves-a-line-that-under-reports-itself.md)), and then Table 3's half em before an opening bracket and quarter em before a middle dot after that space and after the one em a sentence-final mark carries (`docs/decisions/nothing-before-the-line-head.md`).
 /// The last cluster's own site is [`append_line_end_reduction_site`]'s, because the loop stops one short of the line end.
 fn collect_reduction_sites(
     input: ParagraphInput<'_>,
@@ -1652,7 +1652,7 @@ pub(super) fn cluster_own_advance(paragraph: &Paragraph, ordinal: usize) -> i32 
 /// What §3.1.2's conditional space occupies inside a caller's own full-em advance.
 ///
 /// Zero unless the cluster is one of the five classes §3.1.2 names *and* the frame it was declared on says the advance holds the appearance rather than the character.
-/// The amount is the caller's own advance less the half em §3.1.2 calls the intrinsic width, split across the sides that section puts it on, so nothing here assumes an em the caller did not supply ([ADR 0002](https://github.com/P4suta/jlreq/blob/main/docs/adr/0002-caller-supplied-metrics.md)).
+/// The amount is the caller's own advance less the half em §3.1.2 calls the intrinsic width, split across the sides that section puts it on, so nothing here assumes an em the caller did not supply ([ADR 0002](https://github.com/34dipity/jlreq/blob/main/docs/adr/0002-caller-supplied-metrics.md)).
 ///
 /// **Every measurement composition makes is made in the normalized geometry**, this one included, which is what ADR 0017's "composition works in one geometry, and it is the specification's" means for a ruby overhang budget: §3.3.8 names the adjacent *character* and "the half em spacing which is **added** after closing brackets (cl-02), full stops (cl-06) or commas (cl-07)" as two things a reading may hang over, and a geometry in which the space is inside the character has no second thing to name.
 ///

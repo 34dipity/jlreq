@@ -4,7 +4,7 @@
 
 //! Cutting a composed run of lines into regions, along the block axis.
 //!
-//! [ADR 0015](https://github.com/P4suta/jlreq/blob/main/docs/adr/0015-the-crate-graph-and-the-inline-line-seam.md) places break selection here, and this is the other axis of it.
+//! [ADR 0015](https://github.com/34dipity/jlreq/blob/main/docs/adr/0015-the-crate-graph-and-the-inline-line-seam.md) places break selection here, and this is the other axis of it.
 //! The inline axis chooses where a line ends; this chooses where a region does — a page, a column, a text frame —
 //! and the two are the same problem asked one dimension apart: a shortest path over the places a break may fall, with a cost that says what a bad break costs.
 //!
@@ -13,7 +13,7 @@
 //!
 //! **What it adds over filling greedily.** Filling until the next line does not fit is a scan, and a scan cannot buy anything: an orphan at the foot of one region and a widow at the head of the next are avoidable only by leaving an *earlier* region short, which means weighing one against the other.
 //! That is a search.
-//! It also reports what it could not do — a line taller than its region, a plan whose region count ran out — rather than silently dropping it, because [ADR 0010](https://github.com/P4suta/jlreq/blob/main/docs/adr/0010-prohibition-is-not-a-penalty-value.md) applies to this axis as much as to the other.
+//! It also reports what it could not do — a line taller than its region, a plan whose region count ran out — rather than silently dropping it, because [ADR 0010](https://github.com/34dipity/jlreq/blob/main/docs/adr/0010-prohibition-is-not-a-penalty-value.md) applies to this axis as much as to the other.
 
 mod grid;
 mod page_plan;
@@ -677,7 +677,7 @@ impl SearchProblem for FlowProblem<'_> {
 /// # Errors
 ///
 /// `compose.transition-limit` when the search would consider more arrangements than [`CompositionLimits`] permits.
-/// Nothing else: a run that cannot be placed as the plan asks is placed anyway and reported, which is [ADR 0010](https://github.com/P4suta/jlreq/blob/main/docs/adr/0010-prohibition-is-not-a-penalty-value.md) on this axis.
+/// Nothing else: a run that cannot be placed as the plan asks is placed anyway and reported, which is [ADR 0010](https://github.com/34dipity/jlreq/blob/main/docs/adr/0010-prohibition-is-not-a-penalty-value.md) on this axis.
 pub fn flow(lines: &[FlowLine], plan: &RegionPlan) -> Result<Flow, ComposeError> {
     let prepared = Prepared::of(lines);
     let path = choose_path(lines, plan, &prepared)?;

@@ -156,7 +156,7 @@ pub enum GroupedNumeralBeforeWestern {
 /// §E.2 note 4 opens a third-order quarter em "between two consecutive inseparable characters (cl-08) which are of different kinds" and never defines 種類 over a set whose six members are visibly not alike: three unrelated punctuation marks, and three code points Appendix A's own Remarks column ties together as halves of one repeat mark.
 ///
 /// The two answers differ at exactly six ordered pairs — those drawn from U+3033, U+3034 and U+3035 where the two are not the same code point.
-/// The reading is published as [inseparable-character-kind](https://github.com/P4suta/jlreq/blob/main/docs/decisions/inseparable-character-kind.md).
+/// The reading is published as [inseparable-character-kind](https://github.com/34dipity/jlreq/blob/main/docs/decisions/inseparable-character-kind.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum InseparableKind {
