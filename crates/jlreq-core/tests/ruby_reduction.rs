@@ -9,7 +9,7 @@ mod text_support;
 use composition_support::FixtureError;
 use jlreq_core::{
     Alignment, Break, Cluster, Composer, Construct, Frame, InlineExtent, Layout, Paragraph, Ruby,
-    RubyKind, RubyRun, ShapedText, Size, Style, style::RubyOverhangKana,
+    RubyKind, RubyRun, ShapedText, Size, Style, style::JukugoRubyLayout, style::RubyOverhangKana,
 };
 
 fn shaped(source: &str, em: i32) -> Result<ShapedText, FixtureError> {
@@ -117,6 +117,38 @@ fn a_line_ends_before_a_character_that_only_the_room_of_a_reading_would_fit() {
         let layout = paragraph.compose(measure, &[12, 15]);
         let first = layout.map(|layout| layout.lines().first().map(jlreq_core::Line::range));
         assert_eq!(first, Ok(Some(0..end)), "a line of {measure}");
+    }
+}
+
+/// The first reading of a compound needs the space before it, the last reading needs the space after it, and another mark gives the rest.
+#[test]
+fn a_compound_keeps_the_space_that_its_outer_readings_need() {
+    let phonetic = Style::builder().jukugo_ruby_layout(JukugoRubyLayout::Phonetic);
+    let phonetic = phonetic.build().expect("a valid style");
+    for (source, readings, after_mark, offset) in [
+        (
+            "始、漢字続、尾",
+            [('漢', "かなか"), ('字', "なに")],
+            2,
+            2_000,
+        ),
+        ("始漢字「続、尾", [('漢', "な"), ('字', "かなか")], 3, 3_500),
+    ] {
+        let line = Fixture {
+            source,
+            kind: RubyKind::Jukugo,
+            readings: &readings,
+            style: phonetic,
+        };
+        for (measure, end) in [(7_000, 6_000), (6_750, 5_750), (6_500, 5_500)] {
+            let offsets = line.offsets(measure);
+            let moved = offsets.map(|(all, _)| (all.get(after_mark).copied(), all.last().copied()));
+            assert_eq!(
+                moved,
+                Ok((Some(offset), Some(end))),
+                "{source} at {measure}"
+            );
+        }
     }
 }
 

@@ -97,12 +97,49 @@ pub(super) struct PhoneticJukugoPlan {
     gaps_after: Vec<(usize, i32)>,
 }
 
+/// How far the first or the last reading of a compound reaches out of it, and the part that may lie over the neighbor itself.
+struct OuterReach {
+    reach: i32,
+    over_neighbor: i32,
+}
+
 impl PhoneticJukugoPlan {
     pub(super) fn gap_after(&self, ordinal: usize) -> i32 {
         self.gaps_after
             .iter()
             .find_map(|(boundary, gap)| (*boundary == ordinal).then_some(*gap))
             .unwrap_or(0)
+    }
+
+    /// The reach of a first reading after `before`, and the reach of a last reading before `next`.
+    fn outer_reaches(
+        &self,
+        paragraph: &Paragraph,
+        before: usize,
+        next: usize,
+    ) -> [Option<OuterReach>; 2] {
+        let first = self.runs.first().filter(|run| run.base.start == next);
+        let last = self.runs.last().filter(|run| run.base.end == next);
+        [
+            first.map(|run| OuterReach {
+                reach: clamp_i32(clamped_wide_difference(0, run.annotation_start)),
+                over_neighbor: ruby_overhang_over(
+                    paragraph,
+                    before,
+                    RubySide::Leading,
+                    run.ruby_em,
+                ),
+            }),
+            last.map(|run| {
+                let reading_end = clamped_wide_sum(run.annotation_start, run.annotation_width);
+                let base_end = clamped_wide_sum(run.base_end, i64::from(self.gap_after(before)));
+                let side = RubySide::Trailing;
+                OuterReach {
+                    reach: clamp_i32(clamped_wide_difference(reading_end, base_end)),
+                    over_neighbor: ruby_overhang_over(paragraph, next, side, run.ruby_em),
+                }
+            }),
+        ]
     }
 }
 
@@ -2034,6 +2071,9 @@ pub(super) fn ruby_boundary_after(
     visit_rubies_overlapping(paragraph, before, boundary_end, |ruby| {
         if let Some(plan) = phonetic_jukugo_plan(input, ruby) {
             boundary.separation = boundary.separation.max(plan.gap_after(before));
+            for outer in plan.outer_reaches(paragraph, before, next).iter().flatten() {
+                boundary.hang(outer.reach, outer.reach, outer.over_neighbor);
+            }
         }
     });
     boundary.separation = clamped_metric_sum(boundary.separation, distributed);
