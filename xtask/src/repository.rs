@@ -1698,19 +1698,18 @@ mod tests {
     }
 
     #[test]
-    fn the_workspace_is_publishable_and_its_harnesses_and_codes_agree() -> io::Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .ok_or_else(|| io::Error::other("workspace root has no parent"))?;
-        assert_eq!(
-            release_ready_state_violations(root).map_err(|error| error.to_string()),
-            Ok(Vec::new())
-        );
-        let fuzz = fuzz_target_violations(root)?;
-        require(fuzz.is_empty(), format!("{fuzz:#?}"))?;
-        let errors = error_code_violations(root)?;
-        require(errors.is_empty(), format!("{errors:#?}"))?;
-        Ok(())
+    fn the_workspace_is_publishable_and_its_harnesses_and_codes_agree() {
+        let root = shared::workspace_root().expect("the workspace root is locatable");
+        for violations in [
+            release_ready_state_violations,
+            fuzz_target_violations,
+            error_code_violations,
+        ] {
+            assert_eq!(
+                violations(&root).map_err(|error| error.to_string()),
+                Ok(Vec::new())
+            );
+        }
     }
 
     /// A job key, its `needs` list, and the lines that are neither.
