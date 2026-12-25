@@ -72,11 +72,6 @@ const AGGREGATOR: &str = "ci-required";
 /// The condition that leaves a job out of a release check of selected recipes.
 const COMPLETE_RUN: &str = "inputs.recipes == ''";
 
-/// The one toolchain a workflow may install besides the pinned release.
-///
-/// cargo-fuzz needs it for its sanitizer flags, and every job that installs it runs it by name as `cargo +nightly`, which rustup ranks above `rust-toolchain.toml`.
-const NIGHTLY: &str = "nightly";
-
 /// Names `taiki-e/install-action` gives a tool that are not the name `mise.toml` pins it under.
 const INSTALLER_NAMES: [(&str, &str); 3] = [
     ("nextest", "cargo:cargo-nextest"),
@@ -335,7 +330,7 @@ fn every_stable_toolchain_is_the_release_rust_toolchain_toml_pins() -> Result<()
                     .filter_map(|line| line.trim().strip_prefix("rustup toolchain install "))
                 {
                     let version = line.split_whitespace().next().unwrap_or_default();
-                    if version == xtask::MIRI_TOOLCHAIN {
+                    if version == xtask::MIRI_TOOLCHAIN && file == "release-check.yml" {
                         ensure!(line.ends_with("--component miri"), "missing Miri in {file}");
                     }
                     installed.insert(version.to_owned());
@@ -345,12 +340,12 @@ fn every_stable_toolchain_is_the_release_rust_toolchain_toml_pins() -> Result<()
                 ("ci.yml", AGGREGATOR | "required")
                 | ("codeql.yml", "analyze")
                 | ("release-check.yml", "mutants") => BTreeSet::new(),
-                ("fuzz-scheduled.yml", "fuzz") => BTreeSet::from([NIGHTLY.to_owned()]),
-                ("release-check.yml", "gates") => BTreeSet::from([
-                    channel.clone(),
-                    NIGHTLY.to_owned(),
-                    xtask::MIRI_TOOLCHAIN.to_owned(),
-                ]),
+                ("fuzz-scheduled.yml", "fuzz") => {
+                    BTreeSet::from([xtask::MIRI_TOOLCHAIN.to_owned()])
+                },
+                ("release-check.yml", "gates") => {
+                    BTreeSet::from([channel.clone(), xtask::MIRI_TOOLCHAIN.to_owned()])
+                },
                 _ => BTreeSet::from([channel.clone()]),
             };
             ensure_eq!(
@@ -558,6 +553,26 @@ fn release_packaging_waits_for_every_gate() {
         };
         assert_eq!(waits, dependencies, "{}", job.name());
         assert_eq!(condition.as_deref(), selected, "{}", job.name());
+    }
+}
+
+#[test]
+fn a_failed_fuzz_run_keeps_the_input_that_failed() {
+    for (file, name) in [
+        ("fuzz-scheduled.yml", "fuzz"),
+        ("release-check.yml", "gates"),
+    ] {
+        let source = read(&format!(".github/workflows/{file}")).expect("the workflow is readable");
+        let workflow = Workflow::parse(&source);
+        let kept: Vec<_> = workflow
+            .jobs()
+            .iter()
+            .filter(|job| job.name() == name)
+            .flat_map(|job| job.using("actions/upload-artifact@"))
+            .map(|step| (step.value("if"), step.value("path")))
+            .collect();
+        let expected = ["failure()", "fuzz/artifacts/"].map(|value| Some(value.to_owned()));
+        assert_eq!(kept, [<(_, _)>::from(expected)], "{file}");
     }
 }
 

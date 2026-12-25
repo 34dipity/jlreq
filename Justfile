@@ -10,6 +10,8 @@ export RUSTDOCFLAGS := "-D warnings"
 # The layout core must stay free of std, I/O, and font access (docs/adr/0001).
 core_crates := "-p jlreq-core"
 
+nightly := "nightly-2026-10-01"
+
 # A developer must be able to inspect an archive before committing; CI packages a clean
 # checkout and therefore deliberately omits Cargo's dirty-tree escape hatch.
 package_dirty := if env_var_or_default("CI", "") == "true" { "" } else { "--allow-dirty" }
@@ -215,15 +217,15 @@ fuzz-clippy:
 # below target/ so a run never dirties the source tree.
 fuzz-check:
     cargo test --locked -p xtask --test rust_source --test workflow_corpus
-    {{ if os() == "windows" { "cargo +nightly check --manifest-path fuzz/Cargo.toml --bin workflow" } else { "just _fuzz-target workflow 30" } }}
-    {{ if os() == "windows" { "cargo +nightly check --manifest-path fuzz/Cargo.toml --bin rust_source" } else { "just _fuzz-target rust_source 30" } }}
-    {{ if os() == "windows" { "cargo +nightly check --manifest-path fuzz/Cargo.toml --bins" } else { "just _fuzz-target input_validation 30" } }}
-    {{ if os() == "windows" { "cargo +nightly check --manifest-path fuzz/Cargo.toml --bins" } else { "just _fuzz-target composition 30" } }}
-    {{ if os() == "windows" { "cargo +nightly check --manifest-path fuzz/Cargo.toml --bins" } else { "just _fuzz-target protocol_parser 30" } }}
-    {{ if os() == "windows" { "cargo +nightly check --manifest-path fuzz/Cargo.toml --bins" } else { "just _fuzz-target high_level_layout 30" } }}
-    {{ if os() == "windows" { "cargo +nightly check --manifest-path fuzz/Cargo.toml --bins" } else { "just _fuzz-target font_name_table 30" } }}
-    {{ if os() == "windows" { "cargo +nightly check --manifest-path fuzz/Cargo.toml --bins" } else { "just _fuzz-target replay_bundle 30" } }}
-    {{ if os() == "windows" { "cargo +nightly check --manifest-path fuzz/Cargo.toml --bins" } else { "just _fuzz-target region_flow 30" } }}
+    just _fuzz-target composition 30
+    just _fuzz-target font_name_table 30
+    just _fuzz-target high_level_layout 30
+    just _fuzz-target input_validation 30
+    just _fuzz-target protocol_parser 30
+    just _fuzz-target region_flow 30
+    just _fuzz-target replay_bundle 30
+    just _fuzz-target rust_source 30
+    just _fuzz-target workflow 30
 
 # Keep tools from scanning build output.
 [private]
@@ -236,19 +238,7 @@ _target-dir:
 _fuzz-target target seconds: _target-dir
     mkdir -p target/fuzz-corpus/{{ target }}
     {{ if target =~ "^(rust_source|workflow)$" { "cp fuzz/corpus/" + target + "/* target/fuzz-corpus/" + target + "/" } else { "cp fuzz/seeds/" + target + "/* target/fuzz-corpus/" + target + "/" } }}
-    cargo +nightly fuzz run {{ target }} target/fuzz-corpus/{{ target }} --fuzz-dir fuzz {{ if os() == "linux" { "--target x86_64-unknown-linux-gnu" } else { "" } }} -- -max_total_time={{ seconds }} -timeout=10
-
-# The extended manual run gives each target 15 minutes.
-fuzz-scheduled:
-    just _fuzz-target workflow 900
-    just _fuzz-target rust_source 900
-    just _fuzz-target input_validation 900
-    just _fuzz-target composition 900
-    just _fuzz-target protocol_parser 900
-    just _fuzz-target high_level_layout 900
-    just _fuzz-target font_name_table 900
-    just _fuzz-target replay_bundle 900
-    just _fuzz-target region_flow 900
+    cargo +{{ nightly }} fuzz run {{ target }} target/fuzz-corpus/{{ target }} --fuzz-dir fuzz {{ if os() == "linux" { "--target x86_64-unknown-linux-gnu" } else { "" } }} -- -max_total_time={{ seconds }} -timeout=10
 
 # Each handwritten product must independently stay above both release thresholds. Generated
 # tables, test fixtures, xtask, and independent engines are covered by their own gates. The
@@ -290,9 +280,9 @@ coverage: _nextest-leak-fixture
 # tests outside `pipeline::` take eight of those hours on their own. The cost is the
 # interpreter's, spread across the whole crate, not one slow module's.
 miri:
-    rustup toolchain install nightly-2026-10-01 --component miri
-    cargo +nightly-2026-10-01 miri test -p jlreq-core --lib --all-features
-    cargo +nightly-2026-10-01 miri test -p jlreq --lib sfnt
+    rustup toolchain install {{ nightly }} --component miri
+    cargo +{{ nightly }} miri test -p jlreq-core --lib --all-features
+    cargo +{{ nightly }} miri test -p jlreq --lib sfnt
 
 # Interpret the selected arithmetic, region, and SFNT tests under the pinned Miri and require every named test to pass.
 miri-check:
@@ -313,14 +303,14 @@ smt-selftest:
 fuzz-cmin target: _target-dir
     mkdir -p target/fuzz-corpus/{{ target }}
     {{ if target =~ "^(rust_source|workflow)$" { "cp fuzz/corpus/" + target + "/* target/fuzz-corpus/" + target + "/" } else { "cp fuzz/seeds/" + target + "/* target/fuzz-corpus/" + target + "/" } }}
-    cargo +nightly fuzz cmin {{ target }} target/fuzz-corpus/{{ target }}
+    cargo +{{ nightly }} fuzz cmin {{ target }} target/fuzz-corpus/{{ target }}
 
 # Report what a fuzz corpus actually reaches, as an HTML line-and-region profile.
 #
 # A target that has run for hours and reaches one branch is worth knowing about, and nothing
 # else in this workspace can say so: `just coverage` measures the tests.
 fuzz-coverage target:
-    cargo +nightly fuzz coverage {{ target }} target/fuzz-corpus/{{ target }}
+    cargo +{{ nightly }} fuzz coverage {{ target }} target/fuzz-corpus/{{ target }}
     cargo cov -- show target/*/coverage/*/release/{{ target }} \
         --instr-profile=fuzz/coverage/{{ target }}/coverage.profdata \
         --format=html --output-dir=target/fuzz-coverage/{{ target }} \
@@ -331,12 +321,12 @@ fuzz-coverage target:
 # `cargo fuzz fmt` prints the input as the target itself decoded it, so a reproduction can
 # be read before it is run.
 fuzz-replay target input:
-    cargo +nightly fuzz fmt {{ target }} {{ input }}
-    cargo +nightly fuzz run {{ target }} {{ input }}
+    cargo +{{ nightly }} fuzz fmt {{ target }} {{ input }}
+    cargo +{{ nightly }} fuzz run {{ target }} {{ input }}
 
 # Shrink a crashing input to the smallest one that still crashes.
 fuzz-tmin target input:
-    cargo +nightly fuzz tmin {{ target }} {{ input }}
+    cargo +{{ nightly }} fuzz tmin {{ target }} {{ input }}
 
 # Reject std, I/O, and font dependencies in the layout core (docs/adr/0001).
 purity:

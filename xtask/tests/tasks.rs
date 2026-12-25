@@ -439,7 +439,7 @@ fn every_recipe_a_workflow_runs_is_one_the_justfile_declares() -> Result<(), Tes
     for recipe in [
         "ci",
         "release-candidate",
-        "fuzz-scheduled",
+        "_fuzz-target",
         "_mutants",
         "mutants-merge",
     ] {
@@ -450,6 +450,23 @@ fn every_recipe_a_workflow_runs_is_one_the_justfile_declares() -> Result<(), Tes
         "a workflow runs a recipe the Justfile does not declare, so the job fails for a reason that is not the gate it names: {unknown:#?}"
     );
     Ok(())
+}
+
+/// A floating nightly brings new lints and flags without a change to this tree.
+#[test]
+fn every_nightly_command_runs_the_dated_toolchain() {
+    let justfile = read("Justfile").expect("the Justfile is readable");
+    let loose: Vec<&str> = justfile
+        .lines()
+        .filter(|line| {
+            line.split("cargo +")
+                .skip(1)
+                .any(|command| !command.starts_with("{{ nightly }} "))
+        })
+        .collect();
+    assert_eq!(loose, Vec::<&str>::new());
+    let pin = format!("nightly := \"{}\"", xtask::MIRI_TOOLCHAIN);
+    assert_eq!(justfile.lines().filter(|line| *line == pin).count(), 1);
 }
 
 #[test]
