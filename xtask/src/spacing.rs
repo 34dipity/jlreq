@@ -22,22 +22,13 @@ use crate::specification::SpecificationError;
 #[cfg(kani)]
 mod kani_laws;
 
-/// The six generated matrices, in `docs/design/generation.md`'s order.
+/// Table 1, "Spacing between Characters" (Appendix B).
 pub(crate) const TABLE1: Unit = Unit {
-    input: "spec/captured/table1.en.tsv",
-    generator: &["xtask/src/spacing.rs"],
-    output: "crates/jlreq-spacing/src/generated/table1.rs",
-    summary: "Table 1, \"Spacing between Characters\" (Appendix B).",
-    emit: emit_table1,
-};
-
-/// Table 1 behind the public core library's dependency-free private boundary.
-pub(crate) const UNIFIED_TABLE1: Unit = Unit {
     input: "spec/captured/table1.en.tsv",
     generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table1.rs",
     summary: "Table 1, \"Spacing between Characters\" (Appendix B).",
-    emit: emit_unified_table1,
+    emit: emit_table1,
 };
 
 /// Table 2, "Possibilities for Line-breaking between Characters" (Appendix C).
@@ -446,51 +437,6 @@ fn write_table1(
     let rows = rows(table)?;
     items
         .write_str(
-            "use crate::raw::{RawHang, RawSpacingCell, RawTerm, em};\n\n\
-         /// Table 1's cells, in the order the transcription was read.\n\
-         ///\n\
-         /// JLReq: §B.1\n\
-         pub(crate) static CELLS: &[RawSpacingCell] = &[\n",
-        )
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    for row in &rows {
-        axis(row.before)?;
-        axis(row.after)?;
-        let (prohibited, hang, terms) = spacing_cell(row)
-            .map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
-        let rule = rule_constant(row.note, "SPACING_BETWEEN_CHARACTERS")?;
-        write!(
-            items,
-            "    RawSpacingCell {{\n        prohibited: {prohibited},\n        hang: {hang},\n        rule: {rule},\n        \
-             {terms_field}    }},\n",
-            terms_field = render_terms(&terms)?,
-        ).map_err(|error| SpecificationError::formatting_at(
-            "spacing cell", row.line, error,
-        ))?;
-    }
-    items
-        .write_str("];\n")
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    items
-        .write_str(&render_matrix_accessor(&rows, "RawSpacingCell")?)
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    Ok(rows.len())
-}
-
-/// Emit Table 1 for `jlreq`, retaining observable JLReq references without `RuleId`.
-fn emit_unified_table1(table: &Table) -> Result<Emission, SpecificationError> {
-    let mut items = String::new();
-    let entries = write_unified_table1(&mut items, table)?;
-    Ok(Emission { items, entries })
-}
-
-fn write_unified_table1(
-    items: &mut impl std::fmt::Write,
-    table: &Table,
-) -> Result<usize, SpecificationError> {
-    let rows = rows(table)?;
-    items
-        .write_str(
             "use crate::generated::{RawHang, RawSpacingCell, RawTerm, em};\n\n\
          /// Table 1's cells, in the order the transcription was read.\n\
          ///\n\
@@ -857,7 +803,7 @@ mod tests {
     use super::{
         RangedTable, Row, axis, break_cell, ranged_cell, render_terms, rule_constant, spacing_cell,
         units, write_ranged, write_table1, write_table2, write_terms, write_unified_ranged,
-        write_unified_table1, write_unified_table2,
+        write_unified_table2,
     };
     use crate::generate::{Record, Table};
     use crate::specification::SpecificationError;
@@ -1033,9 +979,8 @@ mod tests {
                     .collect(),
             }],
         };
-        let writers: [(CellWriter, &'static str); 6] = [
+        let writers: [(CellWriter, &'static str); 5] = [
             (write_table1, "spacing cell"),
-            (write_unified_table1, "spacing cell"),
             (write_table2, "break cell"),
             (write_unified_table2, "break cell"),
             (
@@ -1218,7 +1163,6 @@ mod tests {
     fn the_generation_units_hold_over_this_repository() {
         for unit in [
             super::TABLE1,
-            super::UNIFIED_TABLE1,
             super::TABLE2,
             super::UNIFIED_TABLE2,
             super::TABLE3,
