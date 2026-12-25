@@ -521,6 +521,55 @@ mod tests {
     }
 
     #[test]
+    fn a_value_that_reaches_no_assertion_is_not_observed() {
+        for body in [
+            r#"assert_eq!("CALL", "unrelated");"#,
+            "let _ = CALL; assert!(true);",
+            "let x = 1; { let x = CALL; } assert_eq!(x, 1);",
+            "let x = 1; { let x: u8 = CALL; } assert_eq!(x, 1);",
+            "let x = 1; { let (x, _) = (CALL, 2); } assert_eq!(x, 1);",
+            "let x = 1; { let x = jlreq::Existing; x.units(); } assert_eq!(x, 1);",
+            "CALL; let x = 1; assert_eq!(x, 1);",
+            "let _x = jlreq::Existing; _x.units(); let y = 1; assert_eq!(y, 1);",
+            "let x = CALL; drop(x); let y = 1; assert_eq!(y, 1);",
+            "let x = CALL; core::mem::drop(x); let y = 1; assert_eq!(y, 1);",
+            "let unused: u8 = CALL; let x = 1; assert_eq!(x, 1);",
+            "let (unused, _) = (CALL, 1); let x = 1; assert_eq!(x, 1);",
+            "let (unused, x) = (CALL, 1); assert_eq!(x, 1);",
+            "let (_unused, (x, _)) = (0, (1, CALL)); assert_eq!(x, 1);",
+            "let value = CALL; let unused = value; let x = 1; assert_eq!(x, 1);",
+            "let value = CALL; let value = 1; assert_eq!(value, 1);",
+            r#"let x = 1; assert_eq!(x, 1, "{}", CALL);"#,
+            r#"let x = 1; assert!(x > 0, "{}", CALL);"#,
+        ] {
+            assert!(!observes(&width(body), "units"), "{body}");
+        }
+        let helper = "fn measure() -> u8 { CALL }";
+        let body = width("let unused = measure(); let x = 1; assert_eq!(x, 1);");
+        assert!(!observes(&format!("{helper} {body}"), "units"));
+    }
+
+    #[test]
+    fn an_assertion_that_cannot_fail_observes_nothing() {
+        for body in [
+            "let x = CALL; assert_eq!(x, x);",
+            "let x = CALL; assert_eq!((x), x);",
+            "let x = CALL; assert!(x == x);",
+            "let x = CALL; assert!(x <= x);",
+            "assert!(true || CALL == 7);",
+            "assert!(!(false && CALL == 7));",
+            "let x = CALL; assert!((x == 7) || true);",
+            "let x = 1; assert!((x == 1) && (true || CALL == 7));",
+            "let x = 1; if (false && CALL == 7) || !true { assert!(false); } assert_eq!(x, 1);",
+            "let x = 1; #[cfg(any())] assert_eq!(CALL, 7); assert_eq!(x, 1);",
+            "let x = 1; if false { assert_eq!(CALL, 7); } assert_eq!(x, 1);",
+            "let x = 1; if !(false || true) { assert_eq!(CALL, 7); } assert_eq!(x, 1);",
+        ] {
+            assert!(!observes(&width(body), "units"), "{body}");
+        }
+    }
+
+    #[test]
     fn another_type_observes_no_member_of_the_public_one() {
         let other =
             "struct Other; impl Other { fn new() -> Self { Self } fn units(self) -> u8 { 7 } }";
