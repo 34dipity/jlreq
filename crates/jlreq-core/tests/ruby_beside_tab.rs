@@ -1,0 +1,103 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! A ruby and a tab on one line: the clearance of the reading, the reduction of the line, and the reported advances.
+
+mod composition_support;
+mod text_support;
+
+use composition_support::FixtureError;
+use jlreq_core::{
+    Cluster, Composer, CompositionLimits, Construct, Frame, InlineExtent, Layout, Paragraph, Ruby,
+    RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop,
+};
+
+/// One line of em-square ideographs and half-em letters, behind a tab where it has a stop.
+#[derive(Clone, Copy)]
+struct Line<'a> {
+    stop: Option<i32>,
+    text: &'a str,
+    /// The advance of each of the two characters that are set over `漢`.
+    reading: i32,
+    measure: i32,
+}
+
+fn shaped(source: &str, em: i32, advance: i32) -> Result<ShapedText, FixtureError> {
+    let clusters = text_support::characters(source).map(|(range, character)| {
+        if character.is_ascii_alphabetic() {
+            Cluster::new(range, InlineExtent::from_units(500)).with_frame(Frame::Proportional)
+        } else {
+            Cluster::new(range, InlineExtent::from_units(advance))
+        }
+    });
+    let size = Size::square(em)?;
+    Ok(ShapedText::new(source, size, Frame::FullEm, clusters)?)
+}
+
+impl Line<'_> {
+    fn paragraph(self) -> Result<Paragraph, FixtureError> {
+        let source = match self.stop {
+            Some(_) => format!("\t{}", self.text),
+            None => self.text.to_owned(),
+        };
+        let base = text_support::characters(&source)
+            .find_map(|(range, character)| (character == '漢').then_some(range))
+            .ok_or_else(|| FixtureError::from("a line without 漢".to_owned()))?;
+        let reading = Ruby::new(
+            RubyKind::Mono,
+            base.clone(),
+            shaped("かな", 500, self.reading)?,
+            [RubyRun::new(base, 0..6)],
+        )?;
+        let stop = self
+            .stop
+            .map(|stop| TabStop::new(InlineExtent::from_units(stop), TabAlignment::Start))
+            .transpose()?;
+        let measure = InlineExtent::from_units(self.measure);
+        Ok(Paragraph::builder(shaped(&source, 1_000, 1_000)?, measure)
+            .constructs([Construct::ruby(reading)])
+            .tab_stops(stop)
+            .build()?)
+    }
+
+    fn compose(self, transitions: usize) -> Result<Layout, FixtureError> {
+        let limits = CompositionLimits::DEFAULT.with_max_search_transitions(transitions);
+        Ok(Composer::with_limits(limits).compose(&self.paragraph()?, &Style::jlreq_2020())?)
+    }
+
+    /// The inline offset and the advance of each cluster, in the order of the text.
+    fn placements(self) -> Result<Vec<(i32, i32)>, String> {
+        let layout = self.compose(100).map_err(|error| error.to_string())?;
+        Ok(layout
+            .lines()
+            .iter()
+            .flat_map(jlreq_core::Line::clusters)
+            .map(|cluster| (cluster.inline().units(), cluster.advance().units()))
+            .collect())
+    }
+}
+
+#[test]
+fn a_cluster_reports_its_clearance_on_a_line_with_a_tab() {
+    let plain = Line {
+        stop: None,
+        text: "始漢終",
+        reading: 750,
+        measure: 20_000,
+    };
+    let tabbed = Line {
+        stop: Some(4_000),
+        ..plain
+    };
+    let behind_the_tab = [(0, 1_250), (1_250, 1_250), (2_500, 1_000)];
+    assert_eq!(plain.placements(), Ok(behind_the_tab.to_vec()));
+    assert_eq!(
+        tabbed.placements(),
+        Ok(vec![
+            (0, 4_000),
+            (4_000, 1_250),
+            (5_250, 1_250),
+            (6_500, 1_000)
+        ]),
+    );
+}

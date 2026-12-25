@@ -1796,6 +1796,7 @@ struct PositionedLineBodyInput<'a, 'b> {
     line: &'a LineBodyInput<'b>,
     ordinal: usize,
     local: usize,
+    clearance: WideExtent<Inline>,
 }
 
 pub(super) struct FuriwakeBodyInput {
@@ -1846,6 +1847,7 @@ pub(super) fn render_line_body_with_pressure(
             line: input,
             ordinal,
             local,
+            clearance: charges.get(local).copied().unwrap_or_else(WideExtent::zero),
         };
         let after = match unit {
             Some(unit) => render_parallel_body(&positioned, &mut body, unit, trace)?,
@@ -2081,7 +2083,9 @@ fn render_ordinary_body(
         range: cluster.range(),
         inline,
         block: BlockOffset::zero(),
-        advance: WideExtent::<Inline>::from_wide(i64::from(advance)).narrow(),
+        advance: WideExtent::<Inline>::from_wide(i64::from(advance))
+            .clamped_add(positioned.clearance)
+            .narrow(),
         size,
         frame,
         writing_mode,
