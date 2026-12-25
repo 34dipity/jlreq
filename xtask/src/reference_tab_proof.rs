@@ -10044,7 +10044,8 @@ mod tests {
         let original = fs::read_to_string(&file).expect("ruby planner");
         let extract = || super::checked(project, "racket", &[frontend, "ruby-producers"]);
         extract().expect("production ruby dispatch");
-        let guard = "(> (reading-width first-run) (base-advance (vector-ref bases 0)))";
+        let guard =
+            "(> (total-of (map annotation-advance reading)) (base-advance (vector-ref bases 0)))";
         assert_eq!(original.matches(guard).count(), 1);
         let inverted = original.replace(guard, &guard.replace('>', "<"));
         write::file(&file, inverted.as_bytes()).expect("inverted width guard");
@@ -10391,6 +10392,19 @@ mod tests {
             "compiler unavailable",
             "completion"
         ));
+    }
+
+    #[test]
+    fn every_control_names_text_that_its_source_holds() {
+        let root = shared::workspace_root().expect("workspace root");
+        let source = |path: &str| fs::read_to_string(root.join(path)).expect("production source");
+        for (path, before, _, refusal) in super::SOURCE_REFUSALS {
+            assert!(source(path).contains(before), "{path}: {refusal}");
+        }
+        for (path, before, _, occurrences, theorem, _) in super::MUTATIONS {
+            let found = source(path).matches(before).count();
+            assert_eq!(found, occurrences, "{path}: {theorem}");
+        }
     }
 
     #[test]
