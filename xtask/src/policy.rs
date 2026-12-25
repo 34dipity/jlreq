@@ -1567,8 +1567,6 @@ struct Row {
     path: String,
     /// Every permitted answer, in the order the specification states them.
     answers: Vec<RowAnswer>,
-    /// This question's own citing rule.
-    rule: u16,
     /// The `excludes` field, unresolved: one `(owner, question, answer, rule)` tuple per entry.
     /// Resolved into each `RowAnswer::excludes` by [`resolve_excludes`] once every row's own answers are known, because an entry may name a question later in the file.
     raw_excludes: Vec<(String, String, String, String)>,
@@ -1579,10 +1577,6 @@ struct Row {
 struct RowAnswer {
     /// The stable name.
     name: String,
-    /// The sentence it rests on.
-    statement: String,
-    /// The rule that states it.
-    rule: u16,
     /// Whether JLReq calls it preferred.
     preferred: bool,
     /// The answers of other questions it excludes, resolved to a position in `QUESTIONS` and an index into that question's own answers.
@@ -1601,7 +1595,7 @@ fn emit_policy(table: &Table) -> Result<Emission, SpecificationError> {
     let rows = read_rows(table)?;
     Ok(Emission {
         entries: rows.len(),
-        items: policy_rows(&rows)?,
+        items: String::new(),
     })
 }
 
@@ -1626,7 +1620,6 @@ fn read_rows(table: &Table) -> Result<Vec<Row>, SpecificationError> {
 fn read_row(record: &Record) -> Result<Row, SpecificationError> {
     let path = field(record, "question")?.to_owned();
     let permits: Vec<&str> = field(record, "permits")?.split_whitespace().collect();
-    let rule: Vec<&str> = field(record, "rule")?.split('|').collect();
     let answer_rules: Vec<&str> = field(record, "answer_rules")?.split('|').collect();
     let statements: Vec<&str> = field(record, "statements")?.split('|').collect();
     let preferred = field(record, "preferred")?;
@@ -1643,22 +1636,13 @@ fn read_row(record: &Record) -> Result<Row, SpecificationError> {
             ),
         ));
     }
-    let [rule] = rule.as_slice() else {
-        return Err(at(
-            record,
-            format!("`{path}`'s own `rule` names more than one ordinal"),
-        ));
-    };
-    let rule = ordinal(record, rule)?;
 
     let mut answers = Vec::new();
-    for ((name, statement), answer_rule) in permits.into_iter().zip(statements).zip(answer_rules) {
+    for name in permits {
         let name = name.to_owned();
         answers.push(RowAnswer {
             preferred: preferred == name,
             name,
-            statement: statement.to_owned(),
-            rule: ordinal(record, answer_rule)?,
             excludes: Vec::new(),
         });
     }
@@ -1692,15 +1676,8 @@ fn read_row(record: &Record) -> Result<Row, SpecificationError> {
     Ok(Row {
         path,
         answers,
-        rule,
         raw_excludes,
     })
-}
-
-/// Parse one `|`-joined ordinal field.
-fn ordinal(record: &Record, text: &str) -> Result<u16, SpecificationError> {
-    text.parse::<u16>()
-        .map_err(|error| at(record, format!("`{text}` is not a rule ordinal: {error}")))
 }
 
 /// Resolve every row's [`Row::raw_excludes`] against the full row set, folding each entry onto the [`RowAnswer`] that owns it.
@@ -1772,79 +1749,6 @@ fn at(record: &Record, reason: impl std::fmt::Display) -> SpecificationError {
     format!("line {line}: {reason}", line = record.line).into()
 }
 
-/// The rows of the emitted policy space.
-fn policy_rows(rows: &[Row]) -> Result<String, SpecificationError> {
-    let written: Vec<String> = rows
-        .iter()
-        .map(|row| {
-            let choices: Vec<String> = row
-                .answers
-                .iter()
-                .map(choice_of)
-                .collect::<Result<_, _>>()?;
-            Ok(format!(
-                "    QuestionRecord {{\n\
-                 \x20       path: {path},\n\
-                 \x20       rule: RuleId({rule}),\n\
-                 \x20       choices: &[\n{choices}\x20       ],\n\
-                 \x20   }},\n",
-                path = literal(&row.path),
-                rule = row.rule,
-                choices = choices.concat(),
-            ))
-        })
-        .collect::<Result<_, SpecificationError>>()?;
-    Ok(format!("{HEAD}{body}];\n\n", body = written.concat()))
-}
-
-/// How many spaces a `ChoiceRecord` sits at inside a `QuestionRecord`'s `choices`, and every deeper level this function's output reaches, each four more than its parent — the nesting `rustfmt` produces for a struct literal that is itself an array element.
-const CHOICE_INDENT: usize = 12;
-/// One level deeper: a `ChoiceRecord`'s own fields.
-const CHOICE_FIELD_INDENT: usize = CHOICE_INDENT + 4;
-
-/// One `ChoiceRecord`, indented to sit inside a `QuestionRecord`'s `choices`.
-fn choice_of(answer: &RowAnswer) -> Result<String, SpecificationError> {
-    Ok(format!(
-        "{at}ChoiceRecord {{\n\
-         {field}name: {name},\n\
-         {field}statement: {statement},\n\
-         {field}rule: RuleId({rule}),\n\
-         {field}preferred: {preferred},\n\
-         {at}}},\n",
-        at = " ".repeat(CHOICE_INDENT),
-        field = " ".repeat(CHOICE_FIELD_INDENT),
-        name = literal(&answer.name),
-        statement = literal(&answer.statement),
-        rule = answer.rule,
-        preferred = answer.preferred,
-    ))
-}
-
-/// What the emitted table says about itself, above its first row.
-const HEAD: &str = "use crate::policy::{ChoiceRecord, Exclusion, Question, QuestionRecord};\n\
-                    use crate::rule::RuleId;\n\
-                    \n\
-                    /// Every place JLReq permits more than one answer, in the specification's\n\
-                    /// own reading order.\n\
-                    ///\n\
-                    /// JLReq: \u{a7}B.2, \u{a7}C.2, \u{a7}C.3, \u{a7}D, \u{a7}E.2\n\
-                    pub(crate) const QUESTIONS: &[QuestionRecord] = &[\n";
-
-/// One Rust string literal holding `text`.
-fn literal(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    out.push('"');
-    for character in text.chars() {
-        match character {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            other => out.push(other),
-        }
-    }
-    out.push('"');
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
@@ -1864,10 +1768,7 @@ mod tests {
             .expect("the derived policy space is tab separated");
         let emission = super::emit_policy(&table).expect("the derived policy space is readable");
         assert_eq!(emission.entries, QUESTION_COUNT);
-        let records = emission.items.matches("QuestionRecord {").count();
-        assert_eq!(records, QUESTION_COUNT);
-        assert!(!emission.items.contains("excludes"));
-        assert!(!emission.items.contains("presets"));
+        assert_eq!(emission.items, "");
     }
 
     /// A document holding one section, in both renderings.
