@@ -1318,9 +1318,6 @@ const ADDRESS_PARTS: usize = 4;
 /// The standing every derived row carries, as the Rust enum spells it.
 const NORMATIVE: &str = "Normative";
 
-/// The column `rustfmt.toml` sets as the width of a line of this workspace's Rust.
-const MAX_WIDTH: usize = 100;
-
 /// One row of the inventory, read out of the derived table.
 #[derive(Debug)]
 struct Row {
@@ -1347,7 +1344,6 @@ fn emit_inventory(table: &Table) -> Result<Emission, SpecificationError> {
     let rows = read_inventory(table)?;
     let mut items = String::new();
     items.push_str(&inventory_rows(&rows));
-    items.push_str(&inventory_identifiers(&rows));
     Ok(Emission {
         entries: rows.len(),
         items,
@@ -1562,42 +1558,6 @@ const HEAD: &str = "use crate::rule::{Address, Appendix, Rule, RuleId, Standing}
                     /// JLReq: \u{a7}3, \u{a7}B, \u{a7}C, \u{a7}D, \u{a7}E, \u{a7}F\n\
                     pub(crate) const RULES: &[Rule] = &[\n";
 
-/// The named identifier of every inventoried rule.
-///
-/// A rule is cited in code by a name and in a report by its address, which is what makes a failure readable to someone who has never seen this code (ADR 0013).
-/// The ordinal is the row's position in `RULES`, so the two tables cannot drift apart.
-fn inventory_identifiers(rows: &[Row]) -> String {
-    let written: Vec<String> = rows
-        .iter()
-        .enumerate()
-        .map(|(ordinal, row)| {
-            format!(
-                "{gap}    /// The statement JLReq makes at \u{a7}{rendered}.\n\
-                 \x20   ///\n\
-                 \x20   /// JLReq: \u{a7}{rendered}\n\
-                 {declaration}",
-                gap = if ordinal == 0 { "" } else { "\n" },
-                rendered = row.rendered,
-                declaration = declaration(&row.name, ordinal),
-            )
-        })
-        .collect();
-    format!("impl RuleId {{\n{body}}}\n", body = written.concat())
-}
-
-/// One named identifier, wrapped where `rustfmt` would wrap it.
-///
-/// The emitted file has to be what `cargo fmt` would leave alone, because `just fmt-check` and `generate --check` both run over it and a file only one of them accepts fails the build whichever way it is written.
-/// JLReq's own section headings spell some of these constants past the hundred columns `rustfmt.toml` sets, and there is nothing to shorten:
-/// the name is the heading.
-fn declaration(name: &str, ordinal: usize) -> String {
-    let one_line = format!("    pub const {name}: Self = Self({ordinal});\n");
-    if one_line.trim_end().chars().count() <= MAX_WIDTH {
-        return one_line;
-    }
-    format!("    pub const {name}: Self =\n        Self({ordinal});\n")
-}
-
 /// One Rust string literal holding `text`.
 ///
 /// Only the backslash and the double quote need escaping: every other byte of a derived field is printable UTF-8, because the derivation collapsed each statement onto one line and refused a tab.
@@ -1632,11 +1592,11 @@ fn at(record: &Record, reason: impl std::fmt::Display) -> SpecificationError {
 #[cfg(test)]
 mod tests {
     use super::{
-        ADDRESSABLE_SECTIONS, ANCHORS, DIRECTION_CONDITIONAL, HEADINGS, Heading, Locale, MAX_WIDTH,
+        ADDRESSABLE_SECTIONS, ANCHORS, DIRECTION_CONDITIONAL, HEADINGS, Heading, Locale,
         NOTE_RULES, NOTE_SECTIONS, NOTES, NUMBERED_HEADINGS, RULE_ROWS, RULE_SECTIONS, RULES,
-        RULES_FILE, SNAPSHOT, UNADDRESSABLE, UNNUMBERED_HEADINGS, canonical, collapse, declaration,
-        emit_inventory, headings, identifier, in_scope, is_constant_name, items, literal,
-        names_a_direction, one_locale, paragraphs, plain, read_document, row, rule_ordinals,
+        RULES_FILE, SNAPSHOT, UNADDRESSABLE, UNNUMBERED_HEADINGS, canonical, collapse,
+        emit_inventory, headings, identifier, in_scope, is_constant_name, items, names_a_direction,
+        one_locale, paragraphs, plain, read_document, row, rule_ordinals,
     };
     use crate::generate::read_table;
     use crate::shared;
@@ -2074,42 +2034,6 @@ mod tests {
     }
 
     #[test]
-    fn a_statement_becomes_a_rust_literal_that_says_the_same_thing() {
-        assert_eq!(literal("plain"), "\"plain\"");
-        assert_eq!(
-            literal("the mark \u{300c}\u{300d} is quoted"),
-            "\"the mark \u{300c}\u{300d} is quoted\"",
-            "a quotation JLReq writes in Japanese needs no escaping and gets none"
-        );
-        assert_eq!(
-            literal("says \"this\""),
-            "\"says \\\"this\\\"\"",
-            "a quotation mark inside a statement would end the literal early"
-        );
-        assert_eq!(
-            literal("a backslash \\ stands for itself"),
-            "\"a backslash \\\\ stands for itself\""
-        );
-    }
-
-    #[test]
-    fn a_declaration_is_wrapped_exactly_where_rustfmt_would_wrap_it() {
-        let short = declaration("SHORT", 3);
-        assert_eq!(short, "    pub const SHORT: Self = Self(3);\n");
-        assert!(short.trim_end().chars().count() <= MAX_WIDTH);
-
-        let long = declaration(
-            "DIFFERENCES_IN_VERTICAL_AND_HORIZONTAL_COMPOSITION_IN_USE_OF_PUNCTUATION_MARKS",
-            0,
-        );
-        assert!(
-            long.lines().count() == 2 && long.lines().all(|line| line.chars().count() <= MAX_WIDTH),
-            "JLReq's own headings spell some of these past a hundred columns, and the \
-             emitted file has to be what `cargo fmt` would leave alone"
-        );
-    }
-
-    #[test]
     fn the_generated_inventory_is_read_from_the_derived_one() {
         let text = std::fs::read_to_string(
             shared::workspace_root()
@@ -2126,12 +2050,7 @@ mod tests {
             RULE_ROWS,
             "one emitted row per inventoried statement"
         );
-        assert_eq!(
-            emission.items.matches("pub const ").count(),
-            RULE_ROWS,
-            "and one named identifier per row, so a rule is cited by name in code and by \
-             address in a report"
-        );
+        assert!(!emission.items.contains("impl RuleId"));
         assert_eq!(
             emission
                 .items
