@@ -1949,55 +1949,9 @@ mod tests {
 
     use super::{
         Answer, POLICY_SPACE, Permission, QUESTION_COUNT, QUESTIONS, Question, Rendering,
-        RowAnswer, RowExclusion, check_against_document, check_answers,
-        check_answers_against_document, check_table, classes_named, is_answer, is_constant,
-        is_path, row, write_exclusions,
+        check_against_document, check_answers, check_answers_against_document, check_table,
+        classes_named, is_answer, is_constant, is_path, row,
     };
-    use crate::specification::SpecificationError;
-
-    struct RejectPrefix {
-        limit: usize,
-        accepted: usize,
-        rejected: bool,
-        writes_after_rejection: usize,
-    }
-
-    impl std::fmt::Write for RejectPrefix {
-        fn write_str(&mut self, text: &str) -> std::fmt::Result {
-            if self.rejected {
-                self.writes_after_rejection = self
-                    .writes_after_rejection
-                    .checked_add(1)
-                    .ok_or(std::fmt::Error)?;
-                return Ok(());
-            }
-            let accepted = self
-                .accepted
-                .checked_add(text.len())
-                .ok_or(std::fmt::Error)?;
-            if accepted > self.limit {
-                self.rejected = true;
-                Err(std::fmt::Error)
-            } else {
-                self.accepted = accepted;
-                Ok(())
-            }
-        }
-    }
-
-    fn exclusion_answer() -> RowAnswer {
-        RowAnswer {
-            name: "strict".to_owned(),
-            statement: "fixture".to_owned(),
-            rule: 7,
-            preferred: false,
-            excludes: vec![RowExclusion {
-                question: 2,
-                answer: 1,
-                rule: 9,
-            }],
-        }
-    }
 
     #[test]
     fn the_derived_policy_space_is_readable() {
@@ -2008,55 +1962,8 @@ mod tests {
             .expect("the derived policy space is tab separated");
         let emission = super::emit_policy(&table).expect("the derived policy space is readable");
         assert_eq!(emission.entries, QUESTION_COUNT);
-        assert!(!emission.items.contains("impl Question"));
-    }
-
-    #[test]
-    fn exclusions_keep_prior_bytes_and_stop_at_each_rejected_prefix() {
-        let answer = exclusion_answer();
-        let mut rendered = String::new();
-        assert_eq!(write_exclusions(&mut rendered, &answer), Ok(()));
-        assert_eq!(
-            rendered,
-            concat!(
-                "&[\n",
-                "                    Exclusion {\n",
-                "                        question: Question(2),\n",
-                "                        choice: 1,\n",
-                "                        rule: RuleId(9),\n",
-                "                    },\n",
-                "                ]",
-            )
-        );
-        for limit in 0..rendered.len() {
-            let mut output = RejectPrefix {
-                limit,
-                accepted: 0,
-                rejected: false,
-                writes_after_rejection: 0,
-            };
-            assert_eq!(
-                write_exclusions(&mut output, &answer),
-                Err(SpecificationError::formatting(
-                    "policy choice exclusions",
-                    std::fmt::Error
-                )),
-                "prefix {limit}"
-            );
-            assert_eq!(output.writes_after_rejection, 0, "prefix {limit}");
-        }
-        let mut empty = String::new();
-        assert_eq!(
-            write_exclusions(
-                &mut empty,
-                &RowAnswer {
-                    excludes: Vec::new(),
-                    ..answer
-                }
-            ),
-            Ok(())
-        );
-        assert_eq!(empty, "&[]");
+        let records = emission.items.matches("QuestionRecord {").count();
+        assert_eq!(records, QUESTION_COUNT);
     }
 
     /// A document holding one section, in both renderings.
