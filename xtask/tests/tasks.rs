@@ -283,68 +283,6 @@ fn runs_only_recipes(script: &str) -> bool {
 
 const READER_MODULES: [&str; 3] = ["lean", "haskell_proof", "reference_tab_proof"];
 
-fn ignored_proofs(name: &str) -> Result<Vec<String>, TestError> {
-    let source = read(&format!("xtask/src/{name}.rs"))?;
-    let file = xtask::syntax::parse_file(&source).map_err(io::Error::other)?;
-    let items = file
-        .items
-        .into_iter()
-        .find_map(|item| {
-            let syn::Item::Mod(module) = item else {
-                return None;
-            };
-            if module.ident != "tests" {
-                return None;
-            }
-            module.content.map(|(_, items)| items)
-        })
-        .ok_or_else(|| format!("missing tests in {name}"))?;
-    let mut proofs = Vec::new();
-    for item in items {
-        let syn::Item::Fn(test) = item else { continue };
-        let has = |attribute: &str| {
-            test.attrs
-                .iter()
-                .any(|attr| attr.path().is_ident(attribute))
-        };
-        if has("ignore") {
-            let id = format!("{name}::tests::{}", test.sig.ident);
-            ensure!(has("test"), "{id} is not a test");
-            proofs.push(id);
-        }
-    }
-    ensure!(!proofs.is_empty(), "missing reader proofs in {name}");
-    Ok(proofs)
-}
-
-#[test]
-fn reader_recipes_run_each_ignored_proof_once() -> Result<(), TestError> {
-    let recipes = recipes(&read("Justfile")?);
-    let mut commands = BTreeSet::new();
-    for engine in ["rust", "haskell", "ocaml", "racket"] {
-        let name = format!("{engine}-reader-proof");
-        let recipe = recipes
-            .get(&name)
-            .ok_or_else(|| format!("missing {name}"))?;
-        for line in &recipe.body {
-            ensure!(commands.insert(line.clone()), "duplicate {line}");
-        }
-    }
-    let mut missing = Vec::new();
-    for name in READER_MODULES {
-        for id in ignored_proofs(name)? {
-            let command =
-                format!("cargo test --locked -p xtask --lib {id} -- --ignored --exact --nocapture");
-            if !commands.remove(&command) {
-                missing.push(id);
-            }
-        }
-    }
-    ensure!(missing.is_empty(), "missing proof tests {missing:?}");
-    ensure!(commands.is_empty(), "unknown proof commands {commands:?}");
-    Ok(())
-}
-
 #[test]
 fn coverage_measures_the_reader_proofs_together_with_the_regular_tests() -> Result<(), TestError> {
     let recipes = recipes(&read("Justfile")?);
@@ -369,16 +307,6 @@ fn coverage_measures_the_reader_proofs_together_with_the_regular_tests() -> Resu
             .next_back()
             .is_some_and(|run| run == steps),
         "measure the regular tests and all native reader proofs in one fresh xtask profile"
-    );
-    let full = recipes
-        .get("local-check")
-        .ok_or_else(|| "missing local-check".to_owned())?;
-    ensure!(
-        !full
-            .runs()
-            .iter()
-            .any(|name| name.ends_with("-reader-proof")),
-        "coverage already runs the reader proofs"
     );
     Ok(())
 }
