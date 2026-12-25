@@ -201,7 +201,7 @@ fn a_tab_starts_a_line_when_the_natural_spacing_has_passed_its_stop() {
 #[test]
 fn a_tab_at_the_head_of_a_line_only_moves_the_rest_of_the_line() {
     const STOP: i32 = 3_000;
-    for neighbor in ["", "字", "あ", "A"] {
+    for neighbor in ["", "字", "あ", "A", "、", "。", "「", "」", "・", "…"] {
         let source = format!("始{neighbor}漢{neighbor}終");
         let behind_a_tab = format!("\t{source}");
         for reading in [250, 500, 750, 1_000] {
