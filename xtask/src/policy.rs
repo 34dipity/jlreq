@@ -1570,11 +1570,6 @@ const PRESET_COLUMNS: [&str; 5] = ["jlreq", "jis_reading", "book", "magazine", "
 struct Row {
     /// The stable dotted path.
     path: String,
-    /// The section or note that permits the alternative, for the doc comment on the named `Question` constant.
-    /// Not `rule`: a reader citing the constant wants the specification's own spelling, and an ordinal into a table that regenerates on every revision is not it.
-    address: String,
-    /// The `Question` constant this row is named by.
-    constant: String,
     /// Every permitted answer, in the order the specification states them.
     answers: Vec<RowAnswer>,
     /// This question's own citing rule.
@@ -1622,12 +1617,9 @@ fn emit_policy(table: &Table) -> Result<Emission, SpecificationError> {
         .into());
     }
     let rows = read_rows(table)?;
-    let mut items = String::new();
-    items.push_str(&policy_rows(&rows)?);
-    items.push_str(&policy_identifiers(&rows));
     Ok(Emission {
         entries: rows.len(),
-        items,
+        items: policy_rows(&rows)?,
     })
 }
 
@@ -1651,8 +1643,6 @@ fn read_rows(table: &Table) -> Result<Vec<Row>, SpecificationError> {
 /// Read one row, refusing everything the emitted table could not state.
 fn read_row(record: &Record) -> Result<Row, SpecificationError> {
     let path = field(record, "question")?.to_owned();
-    let address = field(record, "address")?.to_owned();
-    let constant = field(record, "constant")?.to_owned();
     let permits: Vec<&str> = field(record, "permits")?.split_whitespace().collect();
     let rule: Vec<&str> = field(record, "rule")?.split('|').collect();
     let answer_rules: Vec<&str> = field(record, "answer_rules")?.split('|').collect();
@@ -1724,8 +1714,6 @@ fn read_row(record: &Record) -> Result<Row, SpecificationError> {
 
     Ok(Row {
         path,
-        address,
-        constant,
         answers,
         rule,
         presets,
@@ -1940,39 +1928,6 @@ const HEAD: &str = "use crate::policy::{ChoiceRecord, Exclusion, Question, Quest
                     /// JLReq: \u{a7}B.2, \u{a7}C.2, \u{a7}C.3, \u{a7}D, \u{a7}E.2\n\
                     pub(crate) const QUESTIONS: &[QuestionRecord] = &[\n";
 
-/// The named identifier of every question.
-fn policy_identifiers(rows: &[Row]) -> String {
-    let written: Vec<String> = rows
-        .iter()
-        .enumerate()
-        .map(|(ordinal, row)| {
-            format!(
-                "{gap}    /// The place at `{path}`.\n\
-                 \x20   ///\n\
-                 \x20   /// JLReq: \u{a7}{address}\n\
-                 {declaration}",
-                gap = if ordinal == 0 { "" } else { "\n" },
-                path = row.path,
-                address = row.address,
-                declaration = declaration(&row.constant, ordinal),
-            )
-        })
-        .collect();
-    format!("impl Question {{\n{body}}}\n", body = written.concat())
-}
-
-/// One named identifier, wrapped where `rustfmt` would wrap it.
-const MAX_WIDTH: usize = 100;
-
-/// One named `Question` constant, wrapped the way `rustfmt` would leave it.
-fn declaration(name: &str, ordinal: usize) -> String {
-    let one_line = format!("    pub const {name}: Self = Self({ordinal});\n");
-    if one_line.trim_end().chars().count() <= MAX_WIDTH {
-        return one_line;
-    }
-    format!("    pub const {name}: Self =\n        Self({ordinal});\n")
-}
-
 /// One Rust string literal holding `text`.
 fn literal(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -1999,22 +1954,6 @@ mod tests {
         is_path, row, write_exclusions,
     };
     use crate::specification::SpecificationError;
-
-    struct FailOnce {
-        calls: usize,
-        fail_at: usize,
-    }
-
-    impl std::fmt::Write for FailOnce {
-        fn write_str(&mut self, _: &str) -> std::fmt::Result {
-            self.calls = self.calls.checked_add(1).ok_or(std::fmt::Error)?;
-            if self.calls == self.fail_at {
-                Err(std::fmt::Error)
-            } else {
-                Ok(())
-            }
-        }
-    }
 
     struct RejectPrefix {
         limit: usize,
@@ -2061,21 +2000,15 @@ mod tests {
     }
 
     #[test]
-    fn exclusions_stop_and_report_a_writer_failure() {
-        let answer = exclusion_answer();
-        let mut output = FailOnce {
-            calls: 0,
-            fail_at: 2,
-        };
-        let result = write_exclusions(&mut output, &answer);
-        assert_eq!(
-            result,
-            Err(SpecificationError::formatting(
-                "policy choice exclusions",
-                std::fmt::Error
-            ))
-        );
-        assert_eq!(output.calls, 2, "no write follows the failed exclusion");
+    fn the_derived_policy_space_is_readable() {
+        let root = crate::shared::workspace_root().expect("a workspace root");
+        let text = std::fs::read_to_string(root.join(super::QUESTIONS_FILE))
+            .expect("the derived policy space is committed");
+        let table = crate::generate::read_table(super::QUESTIONS_FILE.to_owned(), &text)
+            .expect("the derived policy space is tab separated");
+        let emission = super::emit_policy(&table).expect("the derived policy space is readable");
+        assert_eq!(emission.entries, QUESTION_COUNT);
+        assert!(!emission.items.contains("impl Question"));
     }
 
     #[test]
