@@ -13,9 +13,11 @@ The [Lean package](../../proofs/lean/README.md) explains how the audit checks th
 ## Check the inputs to a pruning decision
 
 The Rust threshold check compares an `i64` width and a `u64` overrun with an independent difference in `i128`.
-The pruning argument requires the eventual measured width to meet or exceed the lower bound.
-A proof under that premise leaves two questions open.
-The search must construct a valid bound and visit every competing path that survives pruning.
+The [line-break cost reading](../readings/line-break-cost.md) gives the complete pruning argument, which requires each measured width to meet or exceed the lower bound.
+The [Kani search proofs](../../crates/jlreq-core/src/pipeline/search/kani_laws.rs) assume that bound and cover every machine integer.
+The Lean theorem `Jlreq.Wire.prune_scan` assumes the same bound and shows that a stopped scan keeps the winner of the full scan.
+No proof covers the construction of the bound.
+The [search tests](../../crates/jlreq-core/src/pipeline/tests/search.rs) measure a finite set of lines against it and compare each pruned search with the full search.
 
 The [Kani reservation tests](../../crates/jlreq-core/src/pipeline/jidori/kani_laws.rs) account for both parities and all three influences on the tail.
 They compare a proposed advance with completing alternatives.

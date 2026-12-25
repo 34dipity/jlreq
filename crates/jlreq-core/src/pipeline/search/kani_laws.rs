@@ -202,7 +202,8 @@ fn search_pruning_threshold_matches_exact_wide_difference() {
     kani::cover!(true, "jlreq-law-reached");
 }
 
-/// The width lower bound is the sole assumption; its construction is a separate obligation.
+/// The width lower bound is the sole assumption.
+/// `pipeline::tests::search::no_line_is_narrower_than_the_floor_the_search_prunes_on` checks the bound that the search constructs on a finite set of lines.
 #[kani::proof]
 fn pruned_width_lower_bound_cannot_improve_accumulated_search_cost() {
     let minimum_width: i64 = kani::any();
