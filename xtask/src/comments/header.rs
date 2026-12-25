@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The SPDX header every source file opens with, in the one form each comment syntax spells it.
+//! The SPDX header every source file opens with, as each comment syntax spells it.
 //!
-//! It is three lines: the copyright holder, an empty comment, and the license expression, which is the block most of the tree was already written with.
+//! It is the copyright holder and the license expression, with or without an empty comment between them.
 //! Each line is a comment of its own, so the syntax that has only block comments closes one on every line and spells the empty one `(* *)`.
 //! A shell script and a Racket module may put one line before it, because theirs has to come first: the `#!` line and the `#lang` line.
 //!
@@ -52,14 +52,14 @@ impl Marker {
         }
     }
 
-    /// The whole header in this syntax, each of its three lines ended by a line feed.
+    /// One comment for each text, each ended by a line feed.
+    fn lines<const COUNT: usize>(self, texts: [&str; COUNT]) -> String {
+        texts.map(|text| self.line(text) + "\n").concat()
+    }
+
+    /// The whole header in this syntax, with an empty comment between its two tags.
     pub(super) fn header(self) -> String {
-        let mut header = String::new();
-        for text in [COPYRIGHT, "", LICENSE] {
-            header.push_str(&self.line(text));
-            header.push('\n');
-        }
-        header
+        self.lines([COPYRIGHT, "", LICENSE])
     }
 }
 
@@ -94,9 +94,14 @@ pub(super) fn span(language: Language, source: &str) -> Option<Range<usize>> {
         Some(prelude) if source.starts_with(prelude) => source.split_inclusive('\n').next()?.len(),
         _ => 0,
     };
-    let header = language.marker().header();
-    let end = start.checked_add(header.len())?;
-    (source.get(start..end)? == header).then_some(start..end)
+    let marker = language.marker();
+    let rest = source.get(start..)?;
+    let separated = marker.header();
+    let adjoining = marker.lines([COPYRIGHT, LICENSE]);
+    let found = [separated, adjoining]
+        .into_iter()
+        .find(|header| rest.starts_with(header))?;
+    Some(start..start.checked_add(found.len())?)
 }
 
 #[cfg(test)]
@@ -149,9 +154,17 @@ mod tests {
     }
 
     #[test]
+    fn the_empty_comment_of_a_header_is_optional() {
+        let rust = format!("// {COPYRIGHT}\n// {LICENSE}\n");
+        assert_eq!(span(Language::Rust, &rust), Some(0..rust.len()));
+        let module = format!("#lang racket/base\n;; {COPYRIGHT}\n;; {LICENSE}\n");
+        assert_eq!(span(Language::Racket, &module), Some(18..module.len()));
+        let reversed = format!("// {LICENSE}\n// {COPYRIGHT}\n");
+        assert_eq!(span(Language::Rust, &reversed), None);
+    }
+
+    #[test]
     fn a_header_in_another_form_or_place_is_not_the_header() {
-        let two_lines = format!("// {COPYRIGHT}\n// {LICENSE}\n");
-        assert_eq!(span(Language::Rust, &two_lines), None);
         let late = format!("\n{}", Marker::Slashes.header());
         assert_eq!(span(Language::Rust, &late), None);
         let foreign = Marker::Slashes.header();
