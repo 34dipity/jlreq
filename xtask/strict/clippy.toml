@@ -12,7 +12,6 @@ too-many-arguments-threshold = 4
 too-many-lines-threshold = 80
 type-complexity-threshold = 250
 max-fn-params-bools = 1
-enum-variant-name-threshold = 4
 enum-variant-size-threshold = 256
 trivial-copy-size-limit = 16
 pass-by-value-size-limit = 128
