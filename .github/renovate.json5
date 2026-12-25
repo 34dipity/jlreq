@@ -4,7 +4,7 @@
 
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>P4suta/renovate-config"],
+  "extends": ["github>34dipity/renovate-config"],
   "packageRules": [
     {
       "matchManagers": ["mise"],
