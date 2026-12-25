@@ -101,3 +101,25 @@ fn a_cluster_reports_its_clearance_on_a_line_with_a_tab() {
         ]),
     );
 }
+
+/// The reading keeps clear of the quarter em before `A`, so the clearance and the reduced quarter em both stand there.
+#[test]
+fn a_line_with_a_tab_keeps_its_reduction_beside_a_reading() {
+    let line = Line {
+        stop: Some(2_000),
+        text: "漢A字字字",
+        reading: 750,
+        measure: 7_000,
+    };
+    assert_eq!(
+        line.placements(),
+        Ok(vec![
+            (0, 2_000),
+            (2_000, 1_500),
+            (3_375, 750),
+            (4_000, 1_000),
+            (5_000, 1_000),
+            (6_000, 1_000)
+        ]),
+    );
+}

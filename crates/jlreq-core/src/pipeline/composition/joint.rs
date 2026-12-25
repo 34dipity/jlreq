@@ -70,6 +70,23 @@ struct JointPass {
     tabs: ResolvedTabs,
     ruby: PlannedRubyAttachments,
     events: Vec<Event>,
+    /// The clearance that earlier repairs set after each unit, held by the unit's first member.
+    clearances: Vec<WideExtent<Inline>>,
+}
+
+impl JointPass {
+    fn clearance_after(
+        &self,
+        input: &LinePreparation<'_>,
+        member: usize,
+    ) -> Result<WideExtent<Inline>, ComposeError> {
+        member_owner(input, member)?
+            .start
+            .checked_sub(input.context.start)
+            .and_then(|head| self.clearances.get(head))
+            .copied()
+            .ok_or_else(invalid)
+    }
 }
 
 struct CheckedJointPass {
@@ -314,6 +331,7 @@ fn render(
         tabs,
         ruby,
         events: recording.take_events(),
+        clearances: state.pressure.clone(),
     })
 }
 
@@ -470,7 +488,7 @@ fn phonetic_repairs(
             .filter(|span| span.id.construct().get() == ordinal)
             .collect();
         let runs = actual_phonetic_runs(input, ruby, &spans)?;
-        let limits = actual_phonetic_limits(input, &pass.body, &spans, (&runs, alignment))?;
+        let limits = actual_phonetic_limits(input, pass, &spans, (&runs, alignment))?;
         match place_phonetic_readings(&PhoneticPlacementInput {
             runs: &runs,
             limits: &limits,
@@ -510,7 +528,7 @@ fn materialized_phonetic_repairs(
             .filter(|span| span.id.construct().get() == ordinal)
             .collect();
         let runs = actual_phonetic_runs(input, ruby, &spans)?;
-        let limits = actual_phonetic_limits(input, &pass.body, &spans, (&runs, alignment))?;
+        let limits = actual_phonetic_limits(input, pass, &spans, (&runs, alignment))?;
         let mut previous_end: Option<WideOffset<Inline>> = None;
         for (span, limit) in spans.iter().zip(limits) {
             let Some(reading) = span.reading_hull else {
@@ -567,7 +585,7 @@ fn actual_phonetic_runs(
 
 fn actual_phonetic_limits(
     input: &LinePreparation<'_>,
-    body: &RenderedLineBody,
+    pass: &JointPass,
     spans: &[RubySpanGeometry<'_>],
     geometry: (&[PhoneticActualRun], i64),
 ) -> Result<Vec<PhoneticReadingLimits>, ComposeError> {
@@ -581,7 +599,7 @@ fn actual_phonetic_limits(
             None => {
                 leading_bound(
                     input,
-                    body,
+                    pass,
                     &SpanBoundary {
                         owner: &owner,
                         base: run.body,
@@ -597,7 +615,7 @@ fn actual_phonetic_limits(
             None => {
                 trailing_bound(
                     input,
-                    body,
+                    pass,
                     &SpanBoundary {
                         owner: &owner,
                         base: run.body,
@@ -676,8 +694,8 @@ fn ruby_repairs(
             em: span.ruby_em,
             alignment,
         };
-        let lower = leading_bound(input, &pass.body, &boundary)?.limit;
-        let upper = trailing_bound(input, &pass.body, &boundary)?.limit;
+        let lower = leading_bound(input, pass, &boundary)?.limit;
+        let upper = trailing_bound(input, pass, &boundary)?.limit;
         if let RubyEnclosure::Clearance { leading, trailing } = ruby_enclosure(
             reading,
             RubyBodyInterval {
@@ -739,8 +757,8 @@ fn trace_witnesses(
             em: span.ruby_em,
             alignment,
         };
-        let mut before = leading_bound(input, &pass.body, &boundary)?.allowance;
-        let mut after = trailing_bound(input, &pass.body, &boundary)?.allowance;
+        let mut before = leading_bound(input, pass, &boundary)?.allowance;
+        let mut after = trailing_bound(input, pass, &boundary)?.allowance;
         let construct = input
             .paragraph
             .constructs
@@ -987,7 +1005,7 @@ fn retained_space(nominal: i32, gap: WideExtent<Inline>) -> InlineExtent {
 
 fn leading_bound(
     input: &LinePreparation<'_>,
-    body: &RenderedLineBody,
+    pass: &JointPass,
     boundary: &SpanBoundary<'_>,
 ) -> Result<RubyEdgeBound, ComposeError> {
     let SpanBoundary {
@@ -1021,10 +1039,13 @@ fn leading_bound(
             allowance: WideExtent::from_wide(cap).narrow(),
         });
     };
-    let previous = unit_body(input, body, &member_owner(input, before)?)?;
+    let previous = unit_body(input, &pass.body, &member_owner(input, before)?)?;
     let space = retained_space(
         ordinary_boundary_space_after_with_style(input.paragraph, input.style, before),
-        previous.end.extent_to(base.start),
+        previous
+            .end
+            .extent_to(base.start)
+            .clamped_sub(pass.clearance_after(input, before)?),
     );
     let allowance = ruby_neighbor_overhang_with_space(
         input.paragraph,
@@ -1047,7 +1068,7 @@ fn leading_bound(
 
 fn trailing_bound(
     input: &LinePreparation<'_>,
-    body: &RenderedLineBody,
+    pass: &JointPass,
     boundary: &SpanBoundary<'_>,
 ) -> Result<RubyEdgeBound, ComposeError> {
     let SpanBoundary {
@@ -1059,16 +1080,18 @@ fn trailing_bound(
     if owner.end == input.context.end {
         return Ok(RubyEdgeBound {
             limit: WideOffset::from_wide(alignment).advanced_by(WideExtent::from_wide(
-                occupied_width(input, body, alignment),
+                occupied_width(input, &pass.body, alignment),
             )),
             allowance: InlineExtent::zero(),
         });
     }
-    let next = unit_body(input, body, &member_owner(input, owner.end)?)?;
+    let next = unit_body(input, &pass.body, &member_owner(input, owner.end)?)?;
     let before = owner.end.checked_sub(1).ok_or_else(invalid)?;
     let space = retained_space(
         ordinary_boundary_space_after_with_style(input.paragraph, input.style, before),
-        base.end.extent_to(next.start),
+        base.end
+            .extent_to(next.start)
+            .clamped_sub(pass.clearance_after(input, before)?),
     );
     let allowance = ruby_neighbor_overhang_with_space(
         input.paragraph,
