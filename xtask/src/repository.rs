@@ -1568,16 +1568,24 @@ mod tests {
         );
     }
 
+    const GITHUB: &str = "https://github.com/";
+
+    fn tracked_rust_sources(root: &Path) -> io::Result<Vec<PathBuf>> {
+        let mut files = tracked_files(root)?;
+        files.retain(|file| file.extension().is_some_and(|extension| extension == "rs"));
+        Ok(files)
+    }
+
     /// Every address under which the files link to a repository with the name of this one.
     fn own_addresses(files: &[PathBuf]) -> io::Result<BTreeSet<String>> {
         let mut addresses = BTreeSet::new();
         for file in files {
             let source = fs::read_to_string(file)?;
-            for link in source.split("https://github.com/").skip(1) {
+            for link in source.split(GITHUB).skip(1) {
                 if let Some((account, name)) = link.split_once('/')
                     && name.starts_with("jlreq")
                 {
-                    addresses.insert(format!("https://github.com/{account}/jlreq"));
+                    addresses.insert(format!("{GITHUB}{account}/jlreq"));
                 }
             }
         }
@@ -1587,7 +1595,7 @@ mod tests {
     #[test]
     fn code_links_to_this_repository_by_its_manifest_address() {
         let root = shared::workspace_root().expect("the workspace root is locatable");
-        let mut files = shared::rust_sources(&root.join("crates")).expect("the sources are listed");
+        let mut files = tracked_rust_sources(&root).expect("the index is readable");
         files.push(root.join("scripts").join("finalize-release.sh"));
         assert_eq!(
             own_addresses(&files).expect("the sources are readable"),
@@ -1595,21 +1603,43 @@ mod tests {
         );
     }
 
+    /// The lines with a link that opens the front page of this repository.
+    fn front_page_links(source: &str) -> Vec<usize> {
+        (1_usize..)
+            .zip(source.lines())
+            .filter(|(_, line)| {
+                line.split(env!("CARGO_PKG_REPOSITORY"))
+                    .skip(1)
+                    .any(|rest| {
+                        rest.strip_prefix('/')
+                            .is_none_or(|page| !page.starts_with(char::is_alphanumeric))
+                    })
+            })
+            .map(|(number, _)| number)
+            .collect()
+    }
+
+    #[test]
+    fn a_link_without_a_page_opens_the_front_page() {
+        let address = env!("CARGO_PKG_REPOSITORY");
+        let source = format!(
+            "[page]({address}/blob/main/README.md)\n[bare]({address})\n\
+             [slash]({address}/)\n[section]({address}#contact)\n"
+        );
+        assert_eq!(front_page_links(&source), [2, 3, 4]);
+    }
+
     #[test]
     fn source_links_open_a_page_below_the_front_page() {
         let root = shared::workspace_root().expect("the workspace root is locatable");
-        let sources = root.join("crates");
-        let mut front_page_links = Vec::new();
-        for file in shared::rust_sources(&sources).expect("the sources are listed") {
+        let mut links = Vec::new();
+        for file in tracked_rust_sources(&root).expect("the index is readable") {
             let source = fs::read_to_string(&file).expect("the source is readable");
-            for (number, line) in (1_usize..).zip(source.lines()) {
-                let mut targets = line.split(env!("CARGO_PKG_REPOSITORY")).skip(1);
-                if targets.any(|target| !target.starts_with('/')) {
-                    front_page_links.push((file.clone(), number));
-                }
+            for line in front_page_links(&source) {
+                links.push((file.clone(), line));
             }
         }
-        assert_eq!(front_page_links, []);
+        assert_eq!(links, []);
     }
 
     #[test]
