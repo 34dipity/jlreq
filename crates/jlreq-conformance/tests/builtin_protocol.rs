@@ -681,13 +681,21 @@ fn wire_reduction_keeps_a_reading_off_the_marks_beside_it() {
         ] {
             let mut request = reduced_ruby(source, readings, measure);
             request["writing_mode"] = json!(mode);
-            let response = wire_layout("reduced-ruby", &request).expect("a reduced line");
-            let line = &response["lines"][0];
-            assert_eq!(
-                line["clusters"][index]["inline"], inline,
-                "{source}: {line}"
-            );
-            assert_eq!(line["inline_extent"], extent, "{source}: {line}");
+            let kinds = if readings.len() > 1 {
+                &["jukugo"][..]
+            } else {
+                &["mono", "group"]
+            };
+            for kind in kinds {
+                request["constructs"][0]["ruby_kind"] = json!(kind);
+                let response = wire_layout("reduced-ruby", &request).expect("a reduced line");
+                let line = &response["lines"][0];
+                assert_eq!(
+                    line["clusters"][index]["inline"], inline,
+                    "{kind} {source}: {line}"
+                );
+                assert_eq!(line["inline_extent"], extent, "{kind} {source}: {line}");
+            }
         }
         for (measure, end) in [(5000, 15), (4950, 12)] {
             let mut request = reduced_ruby("始、漢続尾次", &[3], measure);
