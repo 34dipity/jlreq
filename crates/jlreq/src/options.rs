@@ -463,7 +463,7 @@ impl Default for ResourceLimits {
 /// The specification closes neither set: for headings at twelve points or more it says only that the ruby "is generally smaller than half the size of the base characters", with no ratio given.
 /// So this states a size rather than selecting from a list, and [`Self::try_new`] is that third case.
 ///
-/// Held in units of 1/720 of the base em, which is [ADR 0007](https://github.com/34dipity/jlreq)'s unit: the fractions the specification names are halves, thirds, quarters, fifths and eighths, whose lowest common multiple is 120, and 720 keeps a quantity at either named ruby scale exact when it is restated in base ems.
+/// Held in units of 1/720 of the base em, which is [ADR 0007](https://github.com/34dipity/jlreq/blob/main/docs/adr/0007-two-scalars-and-the-fixed-point-unit.md)'s unit: the fractions the specification names are halves, thirds, quarters, fifths and eighths, whose lowest common multiple is 120, and 720 keeps a quantity at either named ruby scale exact when it is restated in base ems.
 /// Applying that held fraction to the base em chooses the nearest whole 26.6 subpixel, the larger at a tie, and never zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RubyScale {
