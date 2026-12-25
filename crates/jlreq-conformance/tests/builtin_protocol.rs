@@ -708,6 +708,59 @@ fn wire_reduction_keeps_a_reading_off_the_marks_beside_it() {
     }
 }
 
+/// A line whose characters between the first and the last stand in two sublines, which part at the `/`.
+///
+/// `！` ends a sentence, and `？` stands inside one.
+fn two_sublines(kind: &str, sublines: &str) -> Value {
+    let split = sublines.find('/').unwrap_or_default();
+    let source = sublines.replace('/', "");
+    let starts = source.char_indices().map(|(start, _)| start);
+    let ends = starts.clone().skip(1).chain([source.len()]);
+    let ranges = starts.clone().zip(ends.clone());
+    let clusters: Vec<_> = ranges
+        .zip(source.chars())
+        .map(|(range, character)| match character {
+            '！' => json!({"range": range, "advance": 1000, "role": "sentence-terminator"}),
+            '？' => json!({"range": range, "advance": 1000, "role": "sentence-medial"}),
+            _ => json!({"range": range, "advance": 1000}),
+        })
+        .collect();
+    let inside = [ends.min(), starts.max()];
+    let construct = if kind == "furiwake" {
+        json!({"kind": kind, "range": inside, "columns": 2, "line_gap": 0})
+    } else {
+        json!({"kind": kind, "range": inside})
+    };
+    json!({
+        "source": source, "size": {"inline": 1000, "block": 1000}, "frame": "full-em",
+        "clusters": clusters, "line_extent": 9000, "alignment": "start",
+        "breaks": [{"offset": split, "kind": "allowed"}], "constructs": [construct]
+    })
+}
+
+#[test]
+fn wire_a_subline_spaces_its_characters_like_a_line() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (kind, sublines, (index, inline), extent) in [
+            ("warichu", "文ア！イ/ウエオ文", (3, 4000), 6000),
+            ("furiwake", "文ア！イ/ウエオ文", (3, 4000), 6000),
+            ("warichu", "文ア？イ/ウエオ文", (3, 3500), 5500),
+            ("warichu", "文アイ/ウ？文", (5, 3500), 4500),
+        ] {
+            let mut request = two_sublines(kind, sublines);
+            request["writing_mode"] = json!(mode);
+            request["style"] = json!({"spacing.sentence_medial_dividing_mark": "quarter-em"});
+            let response = wire_layout("sublines", &request).expect("two sublines");
+            let line = &response["lines"][0];
+            assert_eq!(
+                line["clusters"][index]["inline"], inline,
+                "{kind} {sublines}: {line}"
+            );
+            assert_eq!(line["inline_extent"], extent, "{kind} {sublines}: {line}");
+        }
+    }
+}
+
 #[test]
 fn wire_odd_mono_distinguishes_centering_from_distributed_clearance() {
     let stop = json!({"alignment": "start", "position": 5000});

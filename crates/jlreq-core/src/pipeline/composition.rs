@@ -130,6 +130,7 @@ impl PreparedParagraph {
 
 #[derive(Debug, Clone)]
 pub(super) struct WarichuSegment {
+    pub(super) style: Style,
     pub(super) range: Range<usize>,
     pub(super) leading_bracket: Option<usize>,
     pub(super) first_lane: Range<usize>,
