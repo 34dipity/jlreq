@@ -72,9 +72,9 @@ Each extracted-implementation negative control must fail within its named theore
 It also requires native rejections of changed constructor domains, payload patterns, unsupported expressions, and local operator shadowing.
 The cost-sharing check compares the desugared bodies of `lineCost` and `layoutValidated` with the [Core source before sharing](LineCostBefore.hs).
 The Rust gate pins the SHA-256 digest of the archived file.
-Before GHC parses the archive, [`pairContext`](Main.hs) applies the reviewed changes to pair handling, refusal guards, and [vertical script rotation](../../../docs/adr/rotate-vertical-script-complexes.md) in memory.
+Before GHC parses the archive, [`pairContext`](Main.hs) applies the reviewed changes to pair handling, refusal guards, [vertical script rotation](../../../docs/adr/rotate-vertical-script-complexes.md), and [the space that a reading holds](../../../docs/readings/ruby-overhang-permission.md) in memory.
 Each replacement must match exactly one archived line.
-The Rust test checks the entire measurement section after replacing the rotation guard once.
+The Rust test checks the entire measurement section after replacing the rotation guard and the list of gaps once.
 Only the normalization binding, the extra argument and the function signature may differ after alignment.
 The historical cost must bind a unique outer nonrecursive `allAtoms = Normalize.normalize req` for its actual request.
 Native capture-safe substitution promotes only that binder into the second parameter, retaining the entire remaining cost expression.
@@ -88,8 +88,8 @@ Two kernel theorems establish pointwise equality of the defined pure old let and
 Their source connection requires every preceding native check; a generic theorem without the complete body and caller comparison is insufficient.
 The gate admits a renamed cache parameter and rejects changed request ownership, an eager force, selected-list substitutions, a changed penalty, discarded cost, changed tie selection, and a modified unchanged helper.
 The gate rejects changes to the display formula range, presence check, and penalty classes.
-One control restores the earlier rotation guard and requires GHC to detect the change outside the cost calculation.
-The gate restores the source after each of 93 native checks and 21 mutations that must fail a proof.
+Two controls restore the earlier rotation guard and the earlier list of gaps, and each one requires GHC to detect the change outside the cost calculation.
+The gate restores the source after each of 94 native checks and 21 mutations that must fail a proof.
 These refactoring obligations do not establish the correctness of the owned cost algorithms, complete layout semantics, termination, exception behavior, or a performance bound.
 The source digest includes production modules, embedded specification inputs, compiler entrypoints, the frontend, the theorem template, the inventory, the audit, and the Rust gate.
 Source changes during a run fail the gate.
