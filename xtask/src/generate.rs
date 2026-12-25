@@ -21,8 +21,7 @@
 //!   That is wider than the units' own outputs and inputs: it covers the derived tables that `attest`, `api` and `conform` read, the vendored documents behind all of them, and the modules of this program that emit them.
 //!   A ledger that records part of a chain records nothing about the rest of it.
 //!
-//! The gate reports how much it examined rather than claiming to have proved something,
-//! because `UNITS` covers the tables written so far and not the ones still to arrive.
+//! The gate reports how much it examined.
 //! Adding a generated table is adding one entry to `UNITS`; nothing else in this module changes, and the generator itself lives in the module that owns the subject.
 //!
 //! Stage 1 is `derive`, which reads the vendored snapshot and writes the tab-separated files this gate reads.
@@ -128,16 +127,15 @@ pub(crate) struct Unit {
 /// Every generated file, in the order `docs/design/generation.md` lists them.
 ///
 /// A unit's generator lives in the module that owns the subject rather than here, so that adding a generated table touches this list and nothing else in this file.
-/// The units still to arrive are the appendix notes and the captured matrices.
 const UNITS: &[Unit] = &[
-    classes::UNIFIED_APPENDIX_A_TABLE,
-    classes::UNIFIED_IDEOGRAPH_TABLE,
+    classes::APPENDIX_A_TABLE,
+    classes::IDEOGRAPH_TABLE,
     Unit {
         output: "crates/jlreq/src/generated/ideograph.rs",
-        ..classes::UNIFIED_IDEOGRAPH_TABLE
+        ..classes::IDEOGRAPH_TABLE
     },
-    classes::UNIFIED_FOLDING_TABLE,
-    classes::UNIFIED_SCRIPT_TABLE,
+    classes::FOLDING_TABLE,
+    classes::SCRIPT_TABLE,
     rule_address::RULE_ADDRESSES,
     spacing::UNIFIED_TABLE1,
     spacing::UNIFIED_TABLE2,
@@ -150,11 +148,7 @@ const UNITS: &[Unit] = &[
 /// Superseded Rust outputs whose declarations remain compiled but are no longer rendered.
 /// The derivation code they share with the unified outputs remains part of `xtask`.
 const HISTORICAL_UNITS: &[Unit] = &[
-    classes::APPENDIX_A_TABLE,
     classes::CLASS_TABLE,
-    classes::IDEOGRAPH_TABLE,
-    classes::FOLDING_TABLE,
-    classes::SCRIPT_TABLE,
     inventory::RULE_INVENTORY,
     policy::POLICY_SPACE_UNIT,
     spacing::TABLE1,
@@ -1242,11 +1236,21 @@ mod tests {
     }
 
     #[test]
-    fn the_declared_units_are_well_formed() {
-        assert!(
-            check_declarations(UNITS).is_empty(),
-            "the units this repository declares must satisfy the gate that reads them"
-        );
+    fn the_gate_renders_every_output_this_program_declares() {
+        let rendered: BTreeSet<String> = UNITS.iter().map(|unit| unit.output.to_owned()).collect();
+        let mut declared = BTreeSet::new();
+        for path in shared::rust_sources(&root().join("xtask/src")).expect("the source tree") {
+            let source = std::fs::read_to_string(&path).expect("a source file");
+            declared.extend(source.lines().filter_map(|line| {
+                let output = line
+                    .trim()
+                    .strip_prefix("output: \"")?
+                    .strip_suffix("\",")?;
+                output.starts_with("crates/").then(|| output.to_owned())
+            }));
+        }
+        let superseded: Vec<&String> = declared.difference(&rendered).collect();
+        assert_eq!(superseded.len(), 9, "{superseded:?}");
     }
 
     #[test]

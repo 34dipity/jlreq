@@ -226,8 +226,8 @@ fn read_by_the_gate(path: &str) -> bool {
     path.starts_with(PACKAGE)
         || path == clauses::SNAPSHOT
         || path == wire::QUESTIONS
-        || path == crate::classes::UNIFIED_APPENDIX_A_TABLE.input
-        || path == crate::classes::UNIFIED_FOLDING_TABLE.input
+        || path == crate::classes::APPENDIX_A_TABLE.input
+        || path == crate::classes::FOLDING_TABLE.input
         || TOOLCHAINS.contains(&path)
         || FORMS
             .iter()
@@ -6172,7 +6172,7 @@ mod tests {
         let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
         super::wire::check(&tree, &list).expect("published math classes");
-        let unit = &crate::classes::UNIFIED_APPENDIX_A_TABLE;
+        let unit = &crate::classes::APPENDIX_A_TABLE;
         let source = tree.text(unit.input).expect("listings").to_owned();
         let generated = tree
             .text(unit.output)

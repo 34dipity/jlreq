@@ -1284,15 +1284,6 @@ fn unescape(text: &str) -> Result<String, SpecificationError> {
 pub(crate) const APPENDIX_A_TABLE: Unit = Unit {
     input: "spec/derived/appendix-a.tsv",
     generator: &["xtask/src/classes.rs"],
-    output: "crates/jlreq-class/src/generated/appendix_a.rs",
-    summary: "Appendix A: every enumerated key, the classes naming it, and the Remarks cell.",
-    emit: emit_appendix_a,
-};
-
-/// The same Appendix A data, migrated behind the sole public library's private boundary.
-pub(crate) const UNIFIED_APPENDIX_A_TABLE: Unit = Unit {
-    input: "spec/derived/appendix-a.tsv",
-    generator: &["xtask/src/classes.rs"],
     output: "crates/jlreq-core/src/generated/appendix_a.rs",
     summary: "Appendix A: every enumerated key, the classes naming it, and the Remarks cell.",
     emit: emit_appendix_a,
@@ -1312,15 +1303,6 @@ pub(crate) const CLASS_TABLE: Unit = Unit {
 pub(crate) const IDEOGRAPH_TABLE: Unit = Unit {
     input: "spec/derived/ideographs.tsv",
     generator: &["xtask/src/classes.rs"],
-    output: "crates/jlreq-class/src/generated/ideograph.rs",
-    summary: "The ideographs in cl-19 that the table in Appendix A.19 omits.",
-    emit: emit_ideograph,
-};
-
-/// The cl-19 ideograph predicate behind the sole public library's private boundary.
-pub(crate) const UNIFIED_IDEOGRAPH_TABLE: Unit = Unit {
-    input: "spec/derived/ideographs.tsv",
-    generator: &["xtask/src/classes.rs"],
     output: "crates/jlreq-core/src/generated/ideograph.rs",
     summary: "The ideographs in cl-19 that the table in Appendix A.19 omits.",
     emit: emit_ideograph,
@@ -1330,15 +1312,6 @@ pub(crate) const UNIFIED_IDEOGRAPH_TABLE: Unit = Unit {
 pub(crate) const FOLDING_TABLE: Unit = Unit {
     input: "spec/derived/folding.tsv",
     generator: &["xtask/src/classes.rs"],
-    output: "crates/jlreq-class/src/generated/folding.rs",
-    summary: "The Wide and Narrow decompositions: the only folding §A's preamble permits.",
-    emit: emit_folding,
-};
-
-/// The compatibility folding behind the sole public library's private boundary.
-pub(crate) const UNIFIED_FOLDING_TABLE: Unit = Unit {
-    input: "spec/derived/folding.tsv",
-    generator: &["xtask/src/classes.rs"],
     output: "crates/jlreq-core/src/generated/folding.rs",
     summary: "The Wide and Narrow decompositions: the only folding §A's preamble permits.",
     emit: emit_folding,
@@ -1346,15 +1319,6 @@ pub(crate) const UNIFIED_FOLDING_TABLE: Unit = Unit {
 
 /// The script property behind the small-kana fallback.
 pub(crate) const SCRIPT_TABLE: Unit = Unit {
-    input: "spec/derived/scripts.tsv",
-    generator: &["xtask/src/classes.rs"],
-    output: "crates/jlreq-class/src/generated/script.rs",
-    summary: "The two kana scripts §C.2 note 3's small-kana fallback reads.",
-    emit: emit_script,
-};
-
-/// The kana scripts behind the sole public library's private boundary.
-pub(crate) const UNIFIED_SCRIPT_TABLE: Unit = Unit {
     input: "spec/derived/scripts.tsv",
     generator: &["xtask/src/classes.rs"],
     output: "crates/jlreq-core/src/generated/script.rs",
