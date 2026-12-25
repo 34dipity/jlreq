@@ -9,7 +9,8 @@ mod text_support;
 use composition_support::FixtureError;
 use jlreq_core::{
     Alignment, Break, Cluster, Composer, Construct, Frame, InlineExtent, Layout, Paragraph, Ruby,
-    RubyKind, RubyRun, ShapedText, Size, Style, style::JukugoRubyLayout, style::RubyOverhangKana,
+    RubyKind, RubyRun, ShapedText, Size, Style, style::JukugoRubyLayout, style::ReductionTable,
+    style::RubyOverhangKana,
 };
 
 fn shaped(source: &str, em: i32) -> Result<ShapedText, FixtureError> {
@@ -148,6 +149,27 @@ fn a_compound_keeps_the_space_that_its_outer_readings_need() {
                 Ok((Some(offset), Some(end))),
                 "{source} at {measure}"
             );
+        }
+    }
+}
+
+/// The two spaces of a middle dot at the end of a line go together or not at all, so a reading that needs the first keeps both.
+#[test]
+fn a_final_middle_dot_keeps_both_spaces_when_a_reading_needs_one() {
+    let style = Style::builder().reduction_table(ReductionTable::Table3);
+    let style = style.build().expect("a valid style");
+    for (reading, natural, reduced) in [("かなか", 3_250, 2_750), ("かなかな", 3_500, 3_500)]
+    {
+        let line = Fixture {
+            source: "始漢・",
+            kind: RubyKind::Mono,
+            readings: &[('漢', reading)],
+            style,
+        };
+        for (measure, taken) in [(natural, natural), (natural - 100, reduced)] {
+            let layout = line.compose(measure, &[]);
+            let first = layout.map(|layout| layout.lines()[0].inline_extent().units());
+            assert_eq!(first, Ok(taken), "{reading} on {measure}");
         }
     }
 }

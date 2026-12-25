@@ -974,6 +974,8 @@ fn prepare_line_reductions_with_scratch(
 }
 
 /// Takes the room of each reading out of what the space beside it can give (JLReq §3.3.8, rule 2).
+///
+/// The two sides of a final middle dot are one choice (D.2 note 5), so a reading that needs a part of the first side keeps both.
 fn leave_readings_their_room(
     input: LineInput<'_>,
     sites: &mut Vec<ReductionSite>,
@@ -983,6 +985,7 @@ fn leave_readings_their_room(
         style,
         context,
     } = input;
+    let mut keeps_the_final_dot = false;
     for site in sites.iter_mut().filter(|site| site.stage != 1) {
         let Some(before) = (context.start..context.end).nth(site.boundary) else {
             continue;
@@ -991,10 +994,11 @@ fn leave_readings_their_room(
         if room > 0_i32 {
             let space = placed_boundary_space_after_with_style(paragraph, style, before);
             let free = clamped_metric_difference(space, room);
+            keeps_the_final_dot |= site.discrete && free < site.capacity;
             site.capacity = site.capacity.min(free);
         }
     }
-    sites.retain(|site| site.capacity > 0_i32);
+    sites.retain(|site| site.capacity > 0_i32 && !(keeps_the_final_dot && site.discrete));
     Ok(())
 }
 
