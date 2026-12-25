@@ -2823,7 +2823,7 @@ mod tests {
 
     /// The tree, held whole: the gate this module is.
     #[test]
-    fn every_fact_the_tree_restates_is_the_fact_it_derives() {
+    fn the_tree_restates_derived_facts_and_names_its_own_paths() {
         let violations = run(&[]).expect("the facts gate runs");
         assert_eq!(violations, Vec::<String>::new());
     }
