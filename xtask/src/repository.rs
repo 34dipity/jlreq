@@ -1585,13 +1585,25 @@ mod tests {
     }
 
     #[test]
-    fn rust_sources_link_to_this_repository_by_its_manifest_address() {
+    fn code_links_to_this_repository_by_its_manifest_address() {
         let root = shared::workspace_root().expect("the workspace root is locatable");
-        let files = shared::rust_sources(&root.join("crates")).expect("the sources are listed");
+        let mut files = shared::rust_sources(&root.join("crates")).expect("the sources are listed");
+        files.push(root.join("scripts").join("finalize-release.sh"));
         assert_eq!(
             own_addresses(&files).expect("the sources are readable"),
             BTreeSet::from([env!("CARGO_PKG_REPOSITORY").to_owned()])
         );
+    }
+
+    #[test]
+    fn the_mutation_tool_comes_from_its_current_repository() {
+        let root = shared::workspace_root().expect("the workspace root is locatable");
+        let script = fs::read_to_string(root.join("scripts").join("install-rust-mutants.sh"))
+            .expect("the script is readable");
+        let source = script
+            .split_once("--git ")
+            .and_then(|(_, rest)| rest.split_whitespace().next());
+        assert_eq!(source, Some("https://github.com/34dipity/njutest"));
     }
 
     #[test]
