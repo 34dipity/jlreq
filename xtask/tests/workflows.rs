@@ -542,7 +542,7 @@ fn release_packaging_waits_for_every_gate() {
     let after_acceptance = |name: &str| matches!(name, "acceptance" | "crates" | "binaries");
     let gates: BTreeSet<&str> = jobs
         .iter()
-        .map(|job| job.name())
+        .map(workflow::Job::name)
         .filter(|name| !after_acceptance(name))
         .collect();
     assert!(gates.contains("gates"));
