@@ -92,3 +92,101 @@ enum Direction {
 pub fn expand_style_answer_helpers(source: &str) -> [String; 2] {
     [Direction::Writes, Direction::Reads].map(|direction| answers::expand(source, direction))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Sources, contract, surface};
+    use crate::{process, write};
+    use std::{ffi::OsStr, fs};
+
+    /// Both libraries, one of which keeps a `src/lib.rs` that Cargo ignores, under a contract of one item.
+    const WORKSPACE: [(&str, &str); 7] = [
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers=['crates/jlreq','crates/jlreq-core']\nresolver='3'\n",
+        ),
+        (
+            "crates/jlreq/Cargo.toml",
+            "[package]\nname='jlreq'\nversion='0.1.0'\nedition='2024'\n[lib]\npath='src/actual.rs'\n[dependencies]\njlreq-core={path='../jlreq-core'}\n",
+        ),
+        ("crates/jlreq/src/lib.rs", "pub struct Unused;\n"),
+        ("crates/jlreq/src/actual.rs", "pub struct Existing;\n"),
+        (
+            "crates/jlreq-core/Cargo.toml",
+            "[package]\nname='jlreq-core'\nversion='0.1.0'\nedition='2024'\n",
+        ),
+        ("crates/jlreq-core/src/lib.rs", "pub struct Core;\n"),
+        (
+            contract::FILE,
+            "[[module]]\npath = \"jlreq\"\nitems = [\"Existing\"]\n",
+        ),
+    ];
+
+    struct Workspace(write::Scratch);
+
+    impl Workspace {
+        /// The workspace with these files in place of its own, which Cargo builds.
+        fn new(label: &str, files: &[(&str, &str)]) -> Self {
+            let workspace = Self(write::Scratch::new(label, &WORKSPACE).expect("a workspace"));
+            for (path, text) in files {
+                workspace.write(path, text);
+            }
+            let arguments = ["check", "--workspace", "--offline"].map(OsStr::new);
+            let built = process::cargo(workspace.0.path(), &arguments, &[]).expect("Cargo runs");
+            assert!(built.succeeded(), "{:?}", built.stderr_text());
+            workspace
+        }
+
+        fn write(&self, path: &str, text: &str) {
+            write::file(&self.0.path().join(path), text.as_bytes()).expect("a written file");
+        }
+
+        fn surface(&self) -> Vec<String> {
+            let root = self.0.path();
+            let contract = fs::read_to_string(root.join(contract::FILE)).expect("a contract");
+            let mut sources = Sources::read(root).expect("both libraries");
+            surface(root, &contract, &mut sources).expect("both surfaces")
+        }
+    }
+
+    #[test]
+    fn a_listed_name_does_not_hide_its_untested_members() {
+        let source = "pub enum Existing { Nearest, Both }\nimpl Existing {\n    pub fn units(&self) -> u8 { self.local() }\n    fn local(&self) -> u8 { 0 }\n}\n";
+        let workspace = Workspace::new("api-members", &[("crates/jlreq/src/actual.rs", source)]);
+        assert_eq!(
+            workspace.surface(),
+            ["Both", "Nearest", "units"]
+                .map(|member| format!("untested operation jlreq::Existing::{member}"))
+        );
+    }
+
+    #[test]
+    fn an_alias_and_a_core_export_carry_the_members_of_their_target() {
+        let workspace = Workspace::new(
+            "api-aliases",
+            &[
+                (
+                    "crates/jlreq-core/src/lib.rs",
+                    "pub enum Choice { Start, End }\n",
+                ),
+                (
+                    "crates/jlreq/src/actual.rs",
+                    "mod detail;\npub use jlreq_core::{Choice};\npub type Existing = detail::Value;\n",
+                ),
+                (
+                    "crates/jlreq/src/detail.rs",
+                    "pub struct Value;\nimpl Value { pub fn get(self) -> u8 { 1 } }\n",
+                ),
+                (
+                    contract::FILE,
+                    "[[module]]\npath = \"jlreq\"\nitems = [\"Existing\", \"Choice\"]\n",
+                ),
+            ],
+        );
+        assert_eq!(
+            workspace.surface(),
+            ["Choice::End", "Choice::Start", "Existing::get"]
+                .map(|member| format!("untested operation jlreq::{member}"))
+        );
+    }
+}
