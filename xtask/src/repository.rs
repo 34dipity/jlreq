@@ -1598,7 +1598,7 @@ mod tests {
     #[test]
     fn source_links_open_a_page_below_the_front_page() {
         let root = shared::workspace_root().expect("the workspace root is locatable");
-        let sources = root.join("crates").join("jlreq-core");
+        let sources = root.join("crates");
         let mut front_page_links = Vec::new();
         for file in shared::rust_sources(&sources).expect("the sources are listed") {
             let source = fs::read_to_string(&file).expect("the source is readable");

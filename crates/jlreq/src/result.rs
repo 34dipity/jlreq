@@ -462,7 +462,7 @@ impl GlyphPlacement {
     /// A renderer sets the face at [`Self::font_size`] and scales the inline axis by this over that;
     /// where they are equal that factor is one and there is nothing to do.
     ///
-    /// [`ADR 0007`]: https://github.com/34dipity/jlreq
+    /// [`ADR 0007`]: https://github.com/34dipity/jlreq/blob/main/docs/adr/0007-two-scalars-and-the-fixed-point-unit.md
     #[must_use]
     pub const fn inline_size_fixed(&self) -> jlreq_core::InlineExtent {
         self.inline_size
