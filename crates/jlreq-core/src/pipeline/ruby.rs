@@ -1931,10 +1931,33 @@ fn boundary_window(before: usize, length: usize) -> Result<(usize, usize), crate
     Ok((next, end))
 }
 
+/// What the readings at one boundary ask of it.
+#[derive(Default)]
+pub(super) struct RubyBoundary {
+    pub(super) separation: i32,
+    /// The part of the mark's own space that an overhang needs.
+    pub(super) room: i32,
+}
+
+impl RubyBoundary {
+    fn hang(&mut self, reach: i32, allowance: i32) {
+        let rest = clamped_metric_difference(reach, allowance);
+        self.separation = self.separation.max(rest);
+        self.room = self.room.max(reach.min(allowance));
+    }
+}
+
 pub(super) fn ruby_boundary_separation_after(
     input: LineInput<'_>,
     before: usize,
 ) -> Result<i32, crate::ComposeError> {
+    Ok(ruby_boundary_after(input, before)?.separation)
+}
+
+pub(super) fn ruby_boundary_after(
+    input: LineInput<'_>,
+    before: usize,
+) -> Result<RubyBoundary, crate::ComposeError> {
     let LineInput {
         paragraph,
         style,
@@ -1942,7 +1965,7 @@ pub(super) fn ruby_boundary_separation_after(
     } = input;
     let (line_start, line_end) = (context.start, context.end);
 
-    let mut required = 0_i32;
+    let mut boundary = RubyBoundary::default();
     let mut distributed = 0_i32;
     let (next, boundary_end) = boundary_window(before, paragraph.text.clusters().len())?;
     let boundary_start = parallel_unit_range(paragraph, before, &(line_start..line_end))?
@@ -1984,7 +2007,7 @@ pub(super) fn ruby_boundary_separation_after(
                     RubySide::Leading,
                     overhang.ruby_em,
                 );
-                required = required.max(clamped_metric_difference(overhang.leading, allowance));
+                boundary.hang(overhang.leading, allowance);
             }
             if overhang.base.end == next {
                 let allowance = if overhang.base.end < line_end {
@@ -1997,17 +2020,18 @@ pub(super) fn ruby_boundary_separation_after(
                 } else {
                     0_i32
                 };
-                required = required.max(clamped_metric_difference(overhang.trailing, allowance));
+                boundary.hang(overhang.trailing, allowance);
             }
             Ok(())
         },
     )?;
     visit_rubies_overlapping(paragraph, before, boundary_end, |ruby| {
         if let Some(plan) = phonetic_jukugo_plan(input, ruby) {
-            required = required.max(plan.gap_after(before));
+            boundary.separation = boundary.separation.max(plan.gap_after(before));
         }
     });
-    Ok(clamped_metric_sum(required, distributed))
+    boundary.separation = clamped_metric_sum(boundary.separation, distributed);
+    Ok(boundary)
 }
 
 pub(super) fn ruby_line_leading_separation(

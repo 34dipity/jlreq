@@ -67,17 +67,28 @@ impl Fixture<'_> {
     }
 }
 
-/// The reading takes a half em of its own size from the space after the comma, and the rest of the space stays free.
+/// The reading takes a half em of its own size from the space after the comma, and a reduction takes the rest of the space.
 #[test]
 fn a_reading_hangs_over_the_space_of_a_mark() {
-    let natural = Fixture {
+    let line = Fixture {
         source: "始、漢続尾",
         kind: RubyKind::Mono,
         readings: &[('漢', "かなか")],
         style: Style::jlreq_2020(),
     };
-    assert_eq!(
-        natural.offsets(5_250),
-        Ok((vec![0, 1_000, 2_000, 3_250, 4_250], Some(1_750)))
-    );
+    for (measure, base) in [
+        (5_250, 2_000),
+        (5_100, 1_850),
+        (5_000, 1_750),
+        (4_750, 1_750),
+    ] {
+        assert_eq!(
+            line.offsets(measure),
+            Ok((
+                vec![0, 1_000, base, base + 1_250, base + 2_250],
+                Some(base - 250)
+            )),
+            "a line of {measure}"
+        );
+    }
 }
