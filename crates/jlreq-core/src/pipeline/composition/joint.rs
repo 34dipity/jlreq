@@ -16,7 +16,7 @@ use super::{
     record_line_fit, record_resolved_tabs, render_line_body_with_pressure, trace_line_spacing,
 };
 use crate::axis::{Inline, InlineExtent, WideExtent, WideOffset};
-use crate::construct::ConstructKind;
+use crate::construct::{ConstructKind, RubyKind};
 use crate::layout::PlacementOrigin;
 use crate::limits::{ComposeError, InvariantId};
 use crate::pipeline::adjustment::{
@@ -273,7 +273,7 @@ pub(super) fn prepare(
     )?;
     let final_width = occupied_width(input, &accepted.body, fit.alignment_offset);
     Ok(PlannedLineBody {
-        rendered: accepted.body,
+        rendered: report_clearances(input, &state, &accepted.tabs, accepted.body)?,
         ruby: accepted.ruby,
         alignment_offset: fit.alignment_offset,
         fitting_width: candidate_fitting_width(
@@ -283,6 +283,54 @@ pub(super) fn prepare(
         ),
         jidori: Some(state.planned.runs),
     })
+}
+
+/// Adds the room after each cluster to the advance that the line reports for the cluster.
+///
+/// A mono base that stands alone between the tabs and the edges of its line reports its own advance instead.
+/// The tab before such a base reports no advance once the reading has moved the base past the stop.
+/// The end of a jidori that such a base starts doesn't report the room that the reading took from the tab.
+fn report_clearances(
+    input: &LinePreparation<'_>,
+    state: &JointState,
+    tabs: &ResolvedTabs,
+    mut body: RenderedLineBody,
+) -> Result<RenderedLineBody, ComposeError> {
+    let line = input.context.start..input.context.end;
+    let alone = |member| stands_alone(input.paragraph, &line, member);
+    for placement in &mut body.placed.clusters {
+        let PlacementOrigin::Cluster(member) = placement.origin else {
+            continue;
+        };
+        let local = member.checked_sub(line.start).ok_or_else(invalid)?;
+        let next = member.checked_add(1).ok_or_else(invalid)?;
+        let charge = *state.pressure.get(local).ok_or_else(invalid)?;
+        let gap = *tabs.gaps.get(local).ok_or_else(invalid)?;
+        let mut runs = state.planned.runs.iter();
+        let reported = if alone(member)
+            || (alone(next) && charge > gap)
+            || parallel_unit_containing(input.paragraph, member, &line)?.is_some()
+        {
+            WideExtent::zero()
+        } else if alone(line.start) && runs.any(|run| run.range == (line.start..next)) {
+            charge.min(gap)
+        } else {
+            charge
+        };
+        let own = WideExtent::from_extent(placement.advance);
+        placement.advance = own.clamped_add(reported).narrow();
+    }
+    Ok(body)
+}
+
+fn stands_alone(paragraph: &crate::Paragraph, line: &Range<usize>, member: usize) -> bool {
+    let edge = |other| !line.contains(&other) || is_line_tab_sign(paragraph, other);
+    let mut mono = false;
+    paragraph.visit_constructs_containing(member, |_, construct| {
+        mono |= matches!(construct.structure(), ConstructKind::Ruby(ruby)
+            if ruby.kind() == RubyKind::Mono);
+    });
+    mono && member.checked_sub(1).is_none_or(edge) && member.checked_add(1).is_none_or(edge)
 }
 
 fn initial_state(input: &LinePreparation<'_>) -> Result<JointState, ComposeError> {

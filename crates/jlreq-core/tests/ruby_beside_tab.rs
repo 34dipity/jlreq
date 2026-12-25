@@ -12,7 +12,7 @@ use jlreq_core::{
     Ruby, RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop,
 };
 
-/// Em-square ideographs and half-em letters with a reading over `漢`.
+/// Em-square ideographs and half-em letters with a reading over each `漢`.
 #[derive(Clone, Copy)]
 struct Text<'a> {
     source: &'a str,
@@ -36,15 +36,14 @@ fn shaped(source: &str, em: i32, advance: i32) -> Result<ShapedText, FixtureErro
 
 impl Text<'_> {
     fn paragraph(self, cells: Option<u16>) -> Result<Paragraph, FixtureError> {
-        let base = text_support::characters(self.source)
-            .find_map(|(range, character)| (character == '漢').then_some(range))
-            .ok_or_else(|| FixtureError::from("a line without 漢".to_owned()))?;
-        let reading = Ruby::new(
-            RubyKind::Mono,
-            base.clone(),
-            shaped("かな", 500, self.reading)?,
-            [RubyRun::new(base, 0..6)],
-        )?;
+        let readings = text_support::characters(self.source)
+            .filter(|(_, character)| *character == '漢')
+            .map(|(base, _)| {
+                let run = RubyRun::new(base.clone(), 0..6);
+                let reading = shaped("かな", 500, self.reading)?;
+                Ruby::new(RubyKind::Mono, base, reading, [run]).map_err(FixtureError::from)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let jidori = cells.map(|cells| Construct::jidori(0..self.source.len(), cells));
         let stops = self
             .stops
@@ -55,7 +54,7 @@ impl Text<'_> {
         Ok(
             Paragraph::builder(text, InlineExtent::from_units(self.measure))
                 .alignment(Alignment::Start)
-                .constructs(std::iter::once(Construct::ruby(reading)).chain(jidori))
+                .constructs(readings.into_iter().map(Construct::ruby).chain(jidori))
                 .tab_stops(stops)
                 .build()?,
         )
@@ -96,6 +95,38 @@ fn a_cluster_reports_its_clearance_on_a_line_with_a_tab() {
             (5_250, 1_250),
             (6_500, 1_000)
         ]),
+    );
+}
+
+/// Each reading needs 1,000 units on both sides of a base that stands alone between the tabs and the edges of its line.
+#[test]
+fn a_base_alone_in_its_field_reports_its_own_advance() {
+    let alone = |source: &str, stops: &[i32], cells| {
+        Text {
+            source,
+            reading: 1_500,
+            stops,
+            measure: 20_000,
+        }
+        .placements_in(cells)
+    };
+    assert_eq!(
+        alone("始\t漢", &[1_500], None),
+        Ok(vec![(0, 1_000), (1_000, 0), (2_000, 1_000)])
+    );
+    for (stop, distance) in [(4_000, 1_000), (9_000, 6_000)] {
+        assert_eq!(
+            alone("漢\t漢", &[1_500, stop], None),
+            Ok(vec![(1_000, 1_000), (3_000, distance), (stop, 1_000)])
+        );
+    }
+    assert_eq!(
+        alone("漢\t終", &[5_000], Some(9)),
+        Ok(vec![(1_000, 1_000), (3_000, 2_000), (5_000, 4_000)])
+    );
+    assert_eq!(
+        alone("漢\t", &[5_000], Some(2)),
+        Ok(vec![(1_000, 1_000), (3_000, 2_000)])
     );
 }
 

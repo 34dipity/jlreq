@@ -179,6 +179,8 @@ pub(super) fn is_line_tab_sign(paragraph: &Paragraph, ordinal: usize) -> bool {
 pub(super) struct ResolvedTabs {
     pub(super) advances: Vec<InlineExtent>,
     pub(super) stops: Vec<Option<usize>>,
+    /// The distance from each tab to the place where its stop puts the text.
+    pub(super) gaps: Vec<WideExtent<Inline>>,
     pub(super) complete: bool,
     pub(super) expansion: super::adjustment::ExpansionPlan,
 }
@@ -203,6 +205,7 @@ impl LineTabInputs<'_> {
         let result = ResolvedTabs {
             advances: self.advances.to_vec(),
             stops: vec![None; self.advances.len()],
+            gaps: vec![WideExtent::zero(); self.advances.len()],
             complete: true,
             expansion: super::adjustment::ExpansionPlan::linear(ExpansionWindow::WholeLine),
         };
@@ -350,9 +353,7 @@ pub(super) fn resolve_line_tabs_with_pressure(
             let stop = select_tab_stop(&paragraph.tab_stops, next_stop, cursor);
             if let Some((index, stop)) = stop {
                 next_stop = index.checked_add(1).ok_or_else(refuse)?;
-                if let Some(selected) = result.stops.get_mut(local) {
-                    *selected = Some(index);
-                }
+                *result.stops.get_mut(local).ok_or_else(refuse)? = Some(index);
                 let field = resolve_field_anchor(
                     paragraph,
                     line,
@@ -369,6 +370,8 @@ pub(super) fn resolve_line_tabs_with_pressure(
                     inputs.ordinary.tail_adjustment(next_local),
                 );
                 let anchor = ResolvedAnchor::new(*stop, field, floor, own_reservation);
+                *result.gaps.get_mut(local).ok_or_else(refuse)? =
+                    cursor.extent_to(anchor.target).max(WideExtent::zero());
                 *advance = resolved_tab_advance_with_pressure(
                     cursor,
                     anchor.target,
