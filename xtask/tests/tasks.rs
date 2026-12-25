@@ -312,6 +312,23 @@ fn coverage_measures_the_reader_proofs_together_with_the_regular_tests() -> Resu
 }
 
 #[test]
+fn only_coverage_runs_the_reader_proofs() {
+    let justfile = read("Justfile").expect("the Justfile is readable");
+    let repeated: Vec<String> = recipes(&justfile)
+        .into_iter()
+        .filter(|(name, recipe)| {
+            !["coverage", "haskell-reader-proof", "ocaml-reader-proof"].contains(&name.as_str())
+                && READER_MODULES
+                    .map(|module| format!("{module}::tests::"))
+                    .iter()
+                    .any(|proofs| recipe.body.iter().any(|line| line.contains(proofs)))
+        })
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(repeated, Vec::<String>::new());
+}
+
+#[test]
 fn release_acceptance_runs_the_full_local_checks() -> Result<(), TestError> {
     let recipes = recipes(&read("Justfile")?);
     let full = recipes
