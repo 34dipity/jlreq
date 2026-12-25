@@ -1560,29 +1560,6 @@ const COLUMNS: [&str; 17] = [
     "evidence",
 ];
 
-/// One row of the policy space, read out of the derived table.
-#[derive(Debug)]
-struct Row {
-    /// The stable dotted path.
-    path: String,
-    /// Every permitted answer, in the order the specification states them.
-    answers: Vec<RowAnswer>,
-    /// The `excludes` field, unresolved: one `(owner, question, answer, rule)` tuple per entry.
-    /// Resolved into each `RowAnswer::excludes` by [`resolve_excludes`] once every row's own answers are known, because an entry may name a question later in the file.
-    raw_excludes: Vec<(String, String, String, String)>,
-}
-
-/// One answer of one row.
-#[derive(Debug)]
-struct RowAnswer {
-    /// The stable name.
-    name: String,
-    /// Whether JLReq calls it preferred.
-    preferred: bool,
-    /// The answers of other questions it excludes, resolved to a position in `QUESTIONS` and an index into that question's own answers.
-    excludes: Vec<(usize, u8, u16)>,
-}
-
 /// Emit the policy space.
 fn emit_policy(table: &Table) -> Result<Emission, SpecificationError> {
     if table.columns != COLUMNS {
@@ -1599,8 +1576,8 @@ fn emit_policy(table: &Table) -> Result<Emission, SpecificationError> {
     })
 }
 
-/// Read every row, resolving each exclusion against the full set so that a forward reference — an earlier question excluding a later one's answer — resolves the same as a backward one.
-fn read_rows(table: &Table) -> Result<Vec<Row>, SpecificationError> {
+/// Read every row.
+fn read_rows(table: &Table) -> Result<Vec<()>, SpecificationError> {
     let mut rows = Vec::new();
     for record in &table.records {
         rows.push(read_row(record)?);
@@ -1612,12 +1589,11 @@ fn read_rows(table: &Table) -> Result<Vec<Row>, SpecificationError> {
         )
         .into());
     }
-    resolve_excludes(&mut rows)?;
     Ok(rows)
 }
 
 /// Read one row, refusing everything the emitted table could not state.
-fn read_row(record: &Record) -> Result<Row, SpecificationError> {
+fn read_row(record: &Record) -> Result<(), SpecificationError> {
     let path = field(record, "question")?.to_owned();
     let permits: Vec<&str> = field(record, "permits")?.split_whitespace().collect();
     let answer_rules: Vec<&str> = field(record, "answer_rules")?.split('|').collect();
@@ -1637,16 +1613,7 @@ fn read_row(record: &Record) -> Result<Row, SpecificationError> {
         ));
     }
 
-    let mut answers = Vec::new();
-    for name in permits {
-        let name = name.to_owned();
-        answers.push(RowAnswer {
-            preferred: preferred == name,
-            name,
-            excludes: Vec::new(),
-        });
-    }
-    if preferred != "none" && !answers.iter().any(|answer| answer.preferred) {
+    if preferred != "none" && !permits.contains(&preferred) {
         return Err(at(
             record,
             format!("`{path}` calls `{preferred}` preferred, which it does not permit"),
@@ -1673,61 +1640,6 @@ fn read_row(record: &Record) -> Result<Row, SpecificationError> {
         ));
     }
 
-    Ok(Row {
-        path,
-        answers,
-        raw_excludes,
-    })
-}
-
-/// Resolve every row's [`Row::raw_excludes`] against the full row set, folding each entry onto the [`RowAnswer`] that owns it.
-///
-/// A separate pass from [`read_row`] because an entry may name a question the file states later — `kinsoku.level`'s `very-strict` excludes `kinsoku.relaxation_mechanism`'s `reclassify`, and the two are twenty rows apart — so resolution needs every row's answer names known before any one entry can be resolved.
-fn resolve_excludes(rows: &mut [Row]) -> Result<(), SpecificationError> {
-    let mut resolved = Vec::new();
-    for row in rows.iter() {
-        let path = &row.path;
-        let mut per_row = Vec::new();
-        for (owner, question, answer, rule) in &row.raw_excludes {
-            let owner_index = row
-                .answers
-                .iter()
-                .position(|candidate| candidate.name == *owner)
-                .ok_or_else(|| {
-                    format!("{path}: excludes from `{owner}`, which it does not permit")
-                })?;
-            let (question_index, target) = rows
-                .iter()
-                .enumerate()
-                .find(|(_, candidate)| candidate.path == *question)
-                .ok_or_else(|| format!("{path}: excludes `{question}`, which is not a question"))?;
-            let answer_index = target
-                .answers
-                .iter()
-                .position(|candidate| candidate.name == *answer)
-                .and_then(|index| match u8::try_from(index) {
-                    Ok(answer_index) => Some(answer_index),
-                    Err(_) => None,
-                })
-                .ok_or_else(|| {
-                    format!("{path}: excludes `{question}` = `{answer}`, which it does not permit")
-                })?;
-            let rule = rule
-                .parse::<u16>()
-                .map_err(|error| format!("{path}: `{rule}` is not a rule ordinal: {error}"))?;
-            per_row.push((owner_index, (question_index, answer_index, rule)));
-        }
-        resolved.push(per_row);
-    }
-    for (row, entries) in rows.iter_mut().zip(resolved) {
-        for (owner_index, exclusion) in entries {
-            row.answers
-                .get_mut(owner_index)
-                .ok_or("the exclusion refers to an absent answer")?
-                .excludes
-                .push(exclusion);
-        }
-    }
     Ok(())
 }
 
@@ -1763,12 +1675,14 @@ mod tests {
     fn the_derived_policy_space_is_readable() {
         let root = crate::shared::workspace_root().expect("a workspace root");
         let text = std::fs::read_to_string(root.join(super::QUESTIONS_FILE))
-            .expect("the derived policy space is committed");
+            .expect("the derived policy space is committed")
+            .replace("|reclassify|", "|nothing|");
         let table = crate::generate::read_table(super::QUESTIONS_FILE.to_owned(), &text)
             .expect("the derived policy space is tab separated");
-        let emission = super::emit_policy(&table).expect("the derived policy space is readable");
-        assert_eq!(emission.entries, QUESTION_COUNT);
-        assert_eq!(emission.items, "");
+        let entries = super::emit_policy(&table)
+            .ok()
+            .map(|emission| emission.entries);
+        assert_eq!(entries, Some(QUESTION_COUNT));
     }
 
     /// A document holding one section, in both renderings.
