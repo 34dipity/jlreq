@@ -139,9 +139,9 @@ const UNITS: &[Unit] = &[
     rule_address::RULE_ADDRESSES,
     spacing::TABLE1,
     spacing::TABLE2,
-    spacing::UNIFIED_TABLE3,
-    spacing::UNIFIED_TABLE4,
-    spacing::UNIFIED_TABLE5,
+    spacing::TABLE3,
+    spacing::TABLE4,
+    spacing::TABLE5,
     spacing::UNIFIED_TABLE6,
 ];
 
@@ -150,9 +150,6 @@ const UNITS: &[Unit] = &[
 const HISTORICAL_UNITS: &[Unit] = &[
     inventory::RULE_INVENTORY,
     policy::POLICY_SPACE_UNIT,
-    spacing::TABLE3,
-    spacing::TABLE4,
-    spacing::TABLE5,
     spacing::TABLE6,
 ];
 
@@ -1247,7 +1244,7 @@ mod tests {
             }));
         }
         let superseded: Vec<&String> = declared.difference(&rendered).collect();
-        assert_eq!(superseded.len(), 6, "{superseded:?}");
+        assert_eq!(superseded.len(), 3, "{superseded:?}");
     }
 
     #[test]

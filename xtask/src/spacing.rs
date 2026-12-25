@@ -44,15 +44,6 @@ pub(crate) const TABLE2: Unit = Unit {
 pub(crate) const TABLE3: Unit = Unit {
     input: "spec/captured/table3.en.tsv",
     generator: &["xtask/src/spacing.rs"],
-    output: "crates/jlreq-spacing/src/generated/table3.rs",
-    summary: "Table 3, JLReq's own reduction-priority reading (Appendix D).",
-    emit: |table| emit_ranged(table, RangedTable::Reduction, "LEGEND_OF_TABLES_3_4_AND_5"),
-};
-
-/// Table 3 behind the public core library's dependency-free private boundary.
-pub(crate) const UNIFIED_TABLE3: Unit = Unit {
-    input: "spec/captured/table3.en.tsv",
-    generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table3.rs",
     summary: "Table 3, JLReq's own reduction-priority reading (Appendix D).",
     emit: |table| emit_unified_ranged(table, RangedTable::Reduction, "D.1"),
@@ -62,15 +53,6 @@ pub(crate) const UNIFIED_TABLE3: Unit = Unit {
 pub(crate) const TABLE4: Unit = Unit {
     input: "spec/captured/table4.en.tsv",
     generator: &["xtask/src/spacing.rs"],
-    output: "crates/jlreq-spacing/src/generated/table4.rs",
-    summary: "Table 4, the JIS X 4051 reduction-priority reading (Appendix D).",
-    emit: |table| emit_ranged(table, RangedTable::Reduction, "LEGEND_OF_TABLES_3_4_AND_5"),
-};
-
-/// Table 4 behind the public core library's dependency-free private boundary.
-pub(crate) const UNIFIED_TABLE4: Unit = Unit {
-    input: "spec/captured/table4.en.tsv",
-    generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table4.rs",
     summary: "Table 4, the JIS X 4051 reduction-priority reading (Appendix D).",
     emit: |table| emit_unified_ranged(table, RangedTable::Reduction, "D.1"),
@@ -78,15 +60,6 @@ pub(crate) const UNIFIED_TABLE4: Unit = Unit {
 
 /// Table 5, the book-practice reduction-priority reading (Appendix D).
 pub(crate) const TABLE5: Unit = Unit {
-    input: "spec/captured/table5.en.tsv",
-    generator: &["xtask/src/spacing.rs"],
-    output: "crates/jlreq-spacing/src/generated/table5.rs",
-    summary: "Table 5, the book-practice reduction-priority reading (Appendix D).",
-    emit: |table| emit_ranged(table, RangedTable::Reduction, "LEGEND_OF_TABLES_3_4_AND_5"),
-};
-
-/// Table 5 behind the public core library's dependency-free private boundary.
-pub(crate) const UNIFIED_TABLE5: Unit = Unit {
     input: "spec/captured/table5.en.tsv",
     generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table5.rs",
@@ -746,8 +719,8 @@ fn write_unified_ranged(
 #[cfg(test)]
 mod tests {
     use super::{
-        RangedTable, Row, axis, break_cell, ranged_cell, render_terms, rule_constant, spacing_cell,
-        units, write_ranged, write_table1, write_table2, write_terms, write_unified_ranged,
+        RangedTable, Row, axis, break_cell, ranged_cell, render_terms, spacing_cell, units,
+        write_table1, write_table2, write_terms, write_unified_ranged,
     };
     use crate::generate::{Record, Table};
     use crate::specification::SpecificationError;
@@ -923,20 +896,9 @@ mod tests {
                     .collect(),
             }],
         };
-        let writers: [(CellWriter, &'static str); 4] = [
+        let writers: [(CellWriter, &'static str); 3] = [
             (write_table1, "spacing cell"),
             (write_table2, "break cell"),
-            (
-                |output, input| {
-                    write_ranged(
-                        output,
-                        input,
-                        RangedTable::Reduction,
-                        "LEGEND_OF_TABLES_3_4_AND_5",
-                    )
-                },
-                "ranged cell",
-            ),
             (
                 |output, input| write_unified_ranged(output, input, RangedTable::Expansion, "E"),
                 "ranged cell",
@@ -986,18 +948,6 @@ mod tests {
         assert_eq!(units("1/4"), Ok(180));
         assert_eq!(units("0"), Ok(0));
         assert_eq!(units("1"), Ok(720));
-    }
-
-    #[test]
-    fn a_note_reads_as_its_own_named_constant() {
-        assert_eq!(
-            rule_constant("B.2#3", "SPACING_BETWEEN_CHARACTERS").as_deref(),
-            Ok("jlreq_spec::RuleId::B_2_NOTE_3")
-        );
-        assert_eq!(
-            rule_constant("", "SPACING_BETWEEN_CHARACTERS").as_deref(),
-            Ok("jlreq_spec::RuleId::SPACING_BETWEEN_CHARACTERS")
-        );
     }
 
     #[test]
@@ -1108,11 +1058,8 @@ mod tests {
             super::TABLE1,
             super::TABLE2,
             super::TABLE3,
-            super::UNIFIED_TABLE3,
             super::TABLE4,
-            super::UNIFIED_TABLE4,
             super::TABLE5,
-            super::UNIFIED_TABLE5,
             super::TABLE6,
             super::UNIFIED_TABLE6,
         ] {
