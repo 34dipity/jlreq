@@ -71,6 +71,9 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     violations.extend(example_target_violations(&tracked, |path| {
         fs::read_to_string(root.join(path))
     })?);
+    violations.extend(unused_recipe_violations(&tracked, |path| {
+        fs::read_to_string(root.join(path))
+    })?);
     violations.extend(unread);
     violations.extend(milestone_partition_violations(
         &tracked,
@@ -930,6 +933,52 @@ fn locale_violations(
         );
     }
     Ok(violations)
+}
+
+/// Name every recipe that no other recipe, workflow, hook, manifest, script, or guide names.
+///
+/// `read` reads one tracked file: the checkout's in the gate, a fixture's in a test.
+fn unused_recipe_violations(
+    tracked: &[String],
+    mut read: impl FnMut(&str) -> io::Result<String>,
+) -> io::Result<Vec<String>> {
+    let justfile = read("Justfile")?;
+    let mut unused = justfile_recipes(&justfile);
+    let mut drop_named = |source: &str| {
+        for word in source.split(|character: char| {
+            !character.is_ascii_alphanumeric() && !"-_".contains(character)
+        }) {
+            unused.remove(word);
+        }
+    };
+    for line in justfile.lines().filter(|line| !line.starts_with('#')) {
+        drop_named(match line.split_once(':') {
+            Some((_, dependencies)) if !line.starts_with(' ') => dependencies,
+            _ => line,
+        });
+    }
+    for path in tracked.iter().filter(|path| runs_recipes(path)) {
+        drop_named(&read(path)?);
+    }
+    Ok(unused
+        .into_iter()
+        .map(|recipe| {
+            format!(
+                "Justfile: no recipe, workflow, hook, manifest, script, or guide names `{recipe}`"
+            )
+        })
+        .collect())
+}
+
+/// Whether a tracked file runs recipes or tells a reader to, which neither a history nor a decision record does.
+fn runs_recipes(path: &str) -> bool {
+    [".md", ".ml", ".rs", ".sh", ".toml", ".yml"]
+        .iter()
+        .any(|suffix| path.ends_with(suffix))
+        && !["CHANGELOG.md", "DEVELOPMENT-HISTORY.md"].contains(&path)
+        && !["docs/adr/", "spec/"]
+            .iter()
+            .any(|directory| path.starts_with(directory))
 }
 
 /// Every recipe a `Justfile` defines, by name.
@@ -1838,6 +1887,35 @@ mod tests {
         assert_eq!(
             recipes,
             ["_engine-milestone", "census", "default", "mutants", "quiet"]
+        );
+    }
+
+    #[test]
+    fn a_recipe_that_nothing_names_is_a_violation() {
+        let files = BTreeMap::from([
+            (".github/workflows/ci.yml", "      - run: just ci\n"),
+            ("CHANGELOG.md", "Added `just stale`.\n"),
+            ("CONTRIBUTING.md", "Run `just by-hand`.\n"),
+            (
+                "Justfile",
+                "# just stale\nci: check\ncheck:\n    just _each one\n_each name:\n    \
+                 echo {{ name }}\nby-hand:\n    just check\nstale:\n    just check\n",
+            ),
+            ("docs/adr/stale.md", "The decision removed `just stale`.\n"),
+        ]);
+        let tracked: Vec<String> = files.keys().map(|path| (*path).to_owned()).collect();
+        let found = super::unused_recipe_violations(&tracked, |path| {
+            files
+                .get(path)
+                .map(|source| (*source).to_owned())
+                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+        });
+        assert_eq!(
+            found.map_err(|error| error.to_string()),
+            Ok(vec![
+                "Justfile: no recipe, workflow, hook, manifest, script, or guide names `stale`"
+                    .to_owned()
+            ])
         );
     }
 
