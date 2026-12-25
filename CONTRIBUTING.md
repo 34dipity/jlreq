@@ -257,7 +257,7 @@ Debt in that ledger and in the comment ledger below moves between files only by 
 
 Source code carries its SPDX header, its documentation and the directives a tool reads, and no other comment, in every language the repository writes code in: Rust, OCaml, Racket, Haskell, Lean and shell.
 What a comment would say belongs in a name, in the documentation of what it is about, in the message of an assertion, or in [docs/decisions/](docs/decisions/README.md); commented-out code and notes of work to do are deleted.
-[docs/design/comments.md](docs/design/comments.md) gives what each language keeps — `///` and `//!` in Rust, `(** *)` in OCaml, a `;;;` block right before a top-level form in Racket, Haddock in Haskell, `/--` and `/-!` in Lean — and the one form of the SPDX header each syntax writes.
+[docs/design/comments.md](docs/design/comments.md) gives what each language keeps — `///` and `//!` in Rust, `(** *)` in OCaml, a `;;;` block right before a top-level form in Racket, Haddock in Haskell, `/--` and `/-!` in Lean — and how each syntax writes the SPDX header.
 
 `just comments` holds the policy, and it is a ratchet, because the tree does not keep it yet.
 The comments already there are counted file by file in `docs/comment-debt.toml`, whose total is `xtask/ceilings/comment-debt.txt`.

@@ -68,7 +68,8 @@ They are the one place in the tree that holds a refused comment on purpose, so e
 
 ## The SPDX header
 
-Every source opens with the same three lines — the copyright holder, an empty comment, and the license expression — each written as a comment of its own.
+Every source opens with the copyright holder and the license expression, each written as a comment of its own.
+An empty comment may stand between the two, as the examples show, and a new file can leave it out.
 A shell script puts its `#!` line before them and a Racket module its `#lang` line, and nothing else may come first.
 
 <!-- REUSE-IgnoreStart -->
@@ -108,7 +109,7 @@ A shell script puts its `#!` line before them and a Racket module its `#lang` li
 <!-- REUSE-IgnoreEnd -->
 
 The fourth is Haskell's and Lean's alike.
-A configuration file writes the same three lines in its own comment syntax, and a Markdown file writes them inside one HTML comment with a blank line between them, as this file does.
+A configuration file writes the same header in its own comment syntax, and a Markdown file writes the two lines inside one HTML comment with a blank line between them, as this file does.
 A header in any other form is not a header to the gate: its lines count as the comments they then are.
 
 ## The ratchet
