@@ -61,17 +61,17 @@ const SNAPSHOT: &str = "spec/snapshot/index.html";
 /// The path this derivation writes, for the findings that name it.
 const QUESTIONS_FILE: &str = "spec/derived/questions.tsv";
 
-/// The policy space, which the generated `Question` constants and `QUESTIONS` come from.
+/// The policy space, which the `api` gate and the three reference engines read.
 pub(crate) const QUESTIONS: Derivation = Derivation {
     sources: &[SNAPSHOT],
     reader: &["xtask/src/inventory.rs", "xtask/src/policy.rs"],
     output: QUESTIONS_FILE,
     caption: concat!(
-        "One row per place JLReq permits more than one answer: the `Question` constant ",
-        "docs/design/api-spine.md publishes, the address that permits the alternative, every ",
-        "answer with the sentence it rests on and the rule stating it, whether JLReq calls it ",
-        "preferred, the answer each of the five presets selects, and the exclusions ",
-        "`Policy::with` reads."
+        "One row per place JLReq permits more than one answer: its path, its upper-case ",
+        "identifier, the address that permits the alternative, every answer with the sentence ",
+        "it rests on and the rule stating it, whether JLReq calls it preferred, the answer ",
+        "each of the five profiles of `Style` selects, and the exclusions that ",
+        "`StyleBuilder::build` enforces."
     ),
     read: read_questions,
 };
@@ -155,7 +155,7 @@ struct Answer {
     /// JLReq: §B.2#2, #7, #8 among these twenty-three questions; the wider set §B.2 states it at is #1, #2, #4, #6, #7, #8,
     /// #17.
     preferred: bool,
-    /// The answers of other questions this one excludes, read from both ends by `jlreq_spec::Policy::with`.
+    /// The answers of other questions this one excludes, which `StyleBuilder::build` never combines with it.
     /// Empty for every answer but `kinsoku.level`'s `very-strict`, which is the one place among these twenty-three questions the specification states an exclusion: "no alternate rule explained in §C.2 Notes is applied" at Very strict.
     excludes: &'static [Exclusion],
 }
@@ -174,7 +174,7 @@ struct Exclusion {
 /// One place JLReq permits more than one answer.
 #[derive(Debug)]
 struct Question {
-    /// The `jlreq_spec::Question` constant `docs/design/api-spine.md` publishes, which the `api` gate holds this table equal to.
+    /// The upper-case identifier that each finding names this question by.
     constant: &'static str,
     /// The stable dotted path a conformance case file names this question by.
     path: &'static str,
@@ -188,15 +188,15 @@ struct Question {
     evidence: &'static str,
     /// The permitted answers, in the order the specification states them.
     answers: &'static [Answer],
-    /// The answer `Policy::JLREQ` selects, which is one of `answers`.
+    /// The answer `Style::jlreq_2020` selects, which is one of `answers`.
     jlreq: &'static str,
-    /// The answer `Policy::JIS_READING` selects: the JIS X 4051 reading wherever the document records one, `jlreq`'s own answer everywhere else.
+    /// The answer `Style::jis_reading_2020` selects: the JIS X 4051 reading wherever the document records one, `jlreq`'s own answer everywhere else.
     jis_reading: &'static str,
-    /// The answer `Policy::BOOK` selects.
+    /// The answer `Style::book_2020` selects.
     book: &'static str,
-    /// The answer `Policy::MAGAZINE` selects.
+    /// The answer `Style::magazine_2020` selects.
     magazine: &'static str,
-    /// The answer `Policy::NEWSPAPER` selects.
+    /// The answer `Style::newspaper_2020` selects.
     newspaper: &'static str,
 }
 
@@ -206,14 +206,14 @@ struct Question {
 /// It is the same arrangement `crate::classes` uses for its per-class census: a count the reader derives from its own input proves only that the reader is self-consistent, and a count written down is a claim someone made.
 ///
 /// The figure is not the whole control.
-/// `docs/design/api-spine.md` publishes one `Question` constant per row, and the `api` gate holds that list and the emitted file equal in both directions — so a row without a constant, or a constant without a row, fails the build whichever side it was added on.
+/// `docs/public-api.toml` names one public enum per row, and the `api` gate holds that list and the emitted file equal in both directions — so a row without an enum, or an enum without a row, fails the build whichever side it was added on.
 const QUESTION_COUNT: usize = 23;
 
 /// The fewest answers a question permits.
 /// One answer is not a question.
 const LEAST_ANSWERS: usize = 2;
 
-/// Every place JLReq permits more than one answer, in the order `docs/design/api-spine.md` publishes the constants.
+/// Every place JLReq permits more than one answer, in the order of the emitted rows.
 ///
 /// Each answer is a claim about the published document: that `statement` is verbatim in the `en` rendering of `address`.
 /// `read_questions` refuses to emit unless every one of them holds, so the reading below cannot drift from the specification in silence.
@@ -1084,10 +1084,10 @@ fn read_questions(sources: &[String]) -> Result<String, SpecificationError> {
         "the same order; `statements` gives each one's sentence the same way. `preferred`",
         "names the one answer of `permits` JLReq calls preferred, or `none`.",
         "",
-        "`jlreq` is the answer Policy::JLREQ selects: JLReq's own preference where it states",
-        "one, this project's published reading where JLReq states nothing, and failing both",
-        "the reading the specification states first. `jis_reading`, `book`, `magazine` and",
-        "`newspaper` are the further four presets; each is `jlreq`'s own answer wherever",
+        "`jlreq` is the answer `Style::jlreq_2020` selects: JLReq's own preference where it",
+        "states one, this project's published reading where JLReq states nothing, and failing",
+        "both the reading the specification states first. `jis_reading`, `book`, `magazine`",
+        "and `newspaper` are the other four profiles; each is `jlreq`'s own answer wherever",
         "this project found no divergence to record for that practice.",
         "",
         "`excludes` lists, for the answers that exclude another question's answer, entries",
@@ -1223,7 +1223,7 @@ fn row(fields: &[String]) -> Result<String, SpecificationError> {
 /// Everything about the reading that is decidable without the document.
 ///
 /// The count, the two identifier vocabularies, and the shape of an answer set.
-/// A question permitting one answer is not a question, and a preset naming an answer the question does not permit is a preset the generated table could not compile against (`Policy::get` is total exactly because every preset names an answer that exists).
+/// A question permitting one answer is not a question, and a profile naming an answer the question does not permit answers nothing.
 fn check_table(violations: &mut Vec<String>) {
     let mut paths: BTreeSet<&str> = BTreeSet::new();
     let mut constants: BTreeSet<&str> = BTreeSet::new();
@@ -1238,7 +1238,7 @@ fn check_table(violations: &mut Vec<String>) {
         }
         if !is_constant(question.constant) {
             violations.push(format!(
-                "`{at}` is not the name of a `Question` constant; a constant is upper-case \
+                "`{at}` is not the identifier of a question; an identifier is upper-case \
                  ASCII letters, digits and underscores"
             ));
         }
@@ -1306,9 +1306,8 @@ fn check_answers(question: &Question, violations: &mut Vec<String>) {
     ] {
         if !named.contains(name) {
             violations.push(format!(
-                "{at}: Policy::{preset} selects `{name}`, which this question does not \
-                 permit",
-                preset = preset.to_uppercase()
+                "{at}: `Style::{preset}_2020` selects `{name}`, which this question does \
+                 not permit"
             ));
         }
     }
@@ -1501,7 +1500,7 @@ pub(crate) fn classes_named(text: &str) -> BTreeSet<&str> {
     found
 }
 
-/// Whether a string is a stable dotted policy path, as `Question::path` renders one.
+/// Whether a string is a stable dotted policy path.
 fn is_path(text: &str) -> bool {
     text.contains('.')
         && text.split('.').all(|segment| {
@@ -1512,7 +1511,7 @@ fn is_path(text: &str) -> bool {
         })
 }
 
-/// Whether a string is the name of a `Question` constant.
+/// Whether a string is the identifier of a question.
 fn is_constant(text: &str) -> bool {
     !text.is_empty()
         && text.chars().all(|character| {
@@ -1520,7 +1519,7 @@ fn is_constant(text: &str) -> bool {
         })
 }
 
-/// Whether a string is the name of one permitted answer, as `Choice::name` renders one.
+/// Whether a string is the name of one permitted answer.
 fn is_answer(text: &str) -> bool {
     !text.is_empty()
         && text.chars().all(|character| {
@@ -1611,6 +1610,15 @@ mod tests {
             "the sentences are extracted by the inventory's scanner, so its digest decides \
              these bytes too"
         );
+    }
+
+    #[test]
+    fn the_derived_policy_space_names_the_public_style() {
+        let root = crate::shared::workspace_root().expect("a workspace root");
+        let html = std::fs::read_to_string(root.join(super::SNAPSHOT)).expect("the snapshot");
+        let written = (QUESTIONS.read)(&[html]).expect("the policy space");
+        assert!(written.contains("`Style::jlreq_2020`"));
+        assert!(QUESTIONS.caption.contains("`StyleBuilder::build`"));
     }
 
     #[test]
