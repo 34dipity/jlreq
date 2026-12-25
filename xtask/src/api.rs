@@ -62,6 +62,8 @@ mod contract;
 #[cfg(test)]
 mod exports;
 mod operations;
+#[cfg(test)]
+mod policy;
 mod source;
 
 /// The `api` gate, as the dispatcher sees it.

@@ -17,6 +17,9 @@ pub(super) const FILE: &str = "docs/public-api.toml";
 /// The names that each public module exports.
 pub(super) type Modules = BTreeMap<String, BTreeSet<String>>;
 
+/// The public enum that answers each question of the specification, and its number of answers.
+pub(super) type Choices = BTreeMap<String, (String, usize)>;
+
 /// The source text of each value in one table.
 type Values<'a> = BTreeMap<&'a str, String>;
 
@@ -80,9 +83,9 @@ pub(super) fn sealed(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The public enum that answers each question of the specification, and its number of answers.
-pub(super) fn choices(text: &str) -> io::Result<BTreeMap<String, (String, usize)>> {
-    let mut choices = BTreeMap::new();
+/// The answers of a contract, each question listed once.
+pub(super) fn choices(text: &str) -> io::Result<Choices> {
+    let mut choices = Choices::new();
     for values in tables(text, "style_choice") {
         let (questions, types) = (strings(&values, "question"), strings(&values, "type"));
         let count = values.get("count").map(|count| count.trim().parse());
