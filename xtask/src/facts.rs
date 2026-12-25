@@ -2537,7 +2537,10 @@ mod tests {
             ],
             "git is asked about the unresolved paths and no others"
         );
-        assert_eq!(report.documents, 2, "the superseded ADR is not held");
+        assert_eq!(
+            report.documents, 3,
+            "the Justfile, the ADR in force, and the design document"
+        );
         assert_eq!(
             report.named, 5,
             "three paths in the ADR and two in the design document"
@@ -2653,11 +2656,13 @@ mod tests {
 
     fn checkout_sources() -> CheckoutSources {
         let tables: Vec<(String, String)> = (1..=6)
-            .map(|table| {
-                (
-                    format!("crates/jlreq-core/src/generated/table{table}.rs"),
-                    format!("//! - Source: `spec/captured/table{table}.en.tsv`\n"),
-                )
+            .flat_map(|table| {
+                let captured = format!("spec/captured/table{table}.en.tsv");
+                let generated = format!("crates/jlreq-core/src/generated/table{table}.rs");
+                [
+                    (generated, format!("//! - Source: `{captured}`\n")),
+                    (captured, String::new()),
+                ]
             })
             .collect();
         let dune = (1..=6)
@@ -2806,7 +2811,7 @@ mod tests {
                 inspection.data,
                 inspection.sources
             ),
-            (12, 4, 12, 9),
+            (12, 4, 18, 9),
             "nine counts and three locales; the archival log, this file, the upstream snapshot and the unreadable file are not read"
         );
         assert_eq!(
@@ -2816,8 +2821,8 @@ mod tests {
                 inspection.paths.documents,
                 inspection.paths.named
             ),
-            (3, 1, 1, 2),
-            "the generated file's milestone table is not read for a restatement, and is not a census table either"
+            (3, 1, 10, 8),
+            "the generated file's milestone table is not read for a restatement, and is not a census table either; the ADR names two paths and each generated table names its source"
         );
     }
 
