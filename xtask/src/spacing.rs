@@ -178,7 +178,7 @@ fn rows(table: &Table) -> Result<Vec<Row<'_>>, SpecificationError> {
     Ok(out)
 }
 
-/// Read a `cl-NN`, `line-head` or `line-end` axis label into the `u8` sentinel form `crates/jlreq-spacing/src/raw.rs` uses: `0` for the line edge, `1..=30` for a class.
+/// Read a `cl-NN`, `line-head` or `line-end` axis label: `0` for the line edge, `1..=30` for a class.
 fn axis(label: &str) -> Result<u8, SpecificationError> {
     if label == "line-head" || label == "line-end" {
         return Ok(0);

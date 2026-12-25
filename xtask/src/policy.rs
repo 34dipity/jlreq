@@ -2,16 +2,13 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The policy space: one derivation of the `derive` gate, and one unit of the `generate` gate built directly on it.
+//! The policy space, as one derivation of the `derive` gate.
 //!
 //! `crate::derive` is stage 1 of the specification data pipeline and this module is one entry in its registry, reading the ReSpec-rendered snapshot vendored at `spec/snapshot/index.html`:
 //!
-//! - `spec/derived/questions.tsv` — every place JLReq permits more than one answer, with the address that permits it, every answer with the sentence it rests on and the section stating it, the answer `Policy::JLREQ` selects and the four further presets, and the exclusions `Policy::with` reads.
+//! - `spec/derived/questions.tsv` — every place JLReq permits more than one answer, with the address that permits it, every answer with the sentence it rests on and the section stating it, the answer of each of the five profiles of `Style`, and the exclusions `StyleBuilder::build` enforces.
 //!
-//! `crate::generate` is stage 2, and the unit at the bottom of this file turns that file into `crates/jlreq-spec/src/generated/policy.rs`: `QUESTIONS`, and one named `Question` constant per row.
-//!
-//! Everything else about a derived or a generated file — that neither is edited by hand,
-//! which sources they were read from and their digests, byte identity on a second run — is the frame's, so this module is the reading, the resolving and nothing else.
+//! Everything else about a derived file — that nobody edits it by hand, which sources it was read from and their digests, byte identity on a second run — is the frame's, so this module is the reading, the resolving and nothing else.
 //!
 //! # Why the membership is written here and not scanned
 //!
@@ -36,17 +33,15 @@
 //! | `contradictory` | the document states one rule twice, in ways that are not equivalent |
 //! | `silent` | the document decides nothing here, and the answers are this project's |
 //!
-//! Those map onto `jlreq_spec::Standing`: `stated` is an `Alternative`, `divergent` and `contradictory` are `Adjudicated`, and `silent` is `Unstated`.
 //! Only `stated` is a permission the specification grants; the other three are permissions this project reads *out of* the specification, and the column is what stops the three being laundered into the first.
 //!
 //! Where a question is `silent`, an answer's `statement` is not a sentence stating that answer — there is none — but the sentence whose *silence* permits the question, quoted once for each answer it has, because nothing in the document distinguishes them further.
-//! `Choice::statement`'s doc names both readings.
 //!
-//! `jlreq` is the answer `Policy::JLREQ` selects, under one rule applied to every row:
+//! `jlreq` is the answer `Style::jlreq_2020` selects, under one rule applied to every row:
 //! JLReq's own preference where it states one — §C.3's "Default, general publications",
 //! §D's "the method adopted by this document", §B.2's "preferred" — then this project's published reading where JLReq states nothing, and failing both the reading the specification states first.
-//! `jis_reading`, `book`, `magazine` and `newspaper` are `jlreq`'s own answer everywhere the document records no divergence for that practice, and diverge from it only where `Policy`'s own published doc comments already promise a divergence — reduction Table 5, pattern 3 and hanging punctuation for `book`; Loose kinsoku for `magazine`; Very loose kinsoku for `newspaper`; the JIS X 4051 reading wherever the document names one for `jis_reading`.
-//! A preset is overrides layered on JLReq's own answer, not a second universe of answers, and recording it that way is what keeps the four from silently diverging from what `crates/jlreq-spec/src/policy.rs` already tells a caller they mean.
+//! `jis_reading`, `book`, `magazine` and `newspaper` are `jlreq`'s own answer everywhere the document records no divergence for that practice, and diverge from it only where the documentation of `Style`'s profiles promises a divergence — reduction Table 5, pattern 3 and hanging punctuation for `book`; Loose kinsoku for `magazine`; Very loose kinsoku for `newspaper`; the JIS X 4051 reading wherever the document names one for `jis_reading`.
+//! A profile is overrides layered on JLReq's own answer, not a second universe of answers, as `crates/jlreq-core/src/style.rs` writes it.
 //!
 //! # Hand-rolled, on purpose
 //!
@@ -1202,8 +1197,7 @@ fn fields(question: &Question, ordinals: &BTreeMap<String, u16>) -> [String; 17]
 
 /// The ordinal an address resolves to, or `u16::MAX` when it does not.
 ///
-/// `u16::MAX` never names a real rule: `crates/jlreq-spec/src/rule.rs` asserts the inventory holds no more than `u16::MAX` rows, which bounds every real ordinal below it.
-/// Reached only after `check_answers_against_document` has already refused to emit over a miss, so this is a total reading of the map rather than a second place a miss could surface.
+/// `check_answers_against_document` has already refused to emit over a miss, so this is a total reading of the map rather than a second place a miss could surface.
 fn resolve(address: &str, ordinals: &BTreeMap<String, u16>) -> u16 {
     ordinals.get(address).copied().unwrap_or(u16::MAX)
 }

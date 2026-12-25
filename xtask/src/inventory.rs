@@ -479,9 +479,8 @@ pub(crate) fn prose(html: &str) -> Result<BTreeMap<String, [String; 2]>, Specifi
 
 /// The position of every inventoried rule's address in the rule inventory's own reading order.
 ///
-/// Read by `crate::policy`, which cites a rule by the address JLReq states rather than by a number invented beside it — a policy answer's `RuleId` has to be the same ordinal `crates/jlreq-spec/src/generated/inventory.rs` assigns the address once stage 2 emits it.
-/// This function computes that ordinal from the same reading `build_rules` produces, because `read_rules` writes `spec/derived/rules.tsv` one row per `document.rules` entry with nothing interspersed between them, and `xtask/src/inventory.rs`'s own stage-2 unit numbers `RuleId` by position in that same file re-read row by row (`generate.rs::read_table` skips only the comment block above the header, never a row).
-/// The three walks agree because they walk the same sequence.
+/// Read by `crate::policy`, which cites a rule by the address JLReq states rather than by a number invented beside it.
+/// The ordinal is the row of `spec/derived/rules.tsv`, because `read_rules` writes one row per `document.rules` entry in the same order.
 ///
 /// `Err` on the same findings `read_rules` would raise, so a policy question that cites a malformed document fails exactly where the rule inventory itself would.
 pub(crate) fn rule_ordinals(html: &str) -> Result<BTreeMap<String, u16>, SpecificationError> {
