@@ -166,7 +166,7 @@ pub enum Fault {
     /// the room was reserved after the body and the annotation was drawn before it, so a line's ruby landed on the line above ([ADR 0031]).
     /// Every fixture had annotations of equal extent on every line, which is the one arrangement in which the mistake cancels.
     ///
-    /// [ADR 0031]: https://github.com/P4suta/jlreq/blob/main/docs/adr/0031-a-line-reserves-annotation-space-on-the-wrong-side.md
+    /// [ADR 0031]: https://github.com/34dipity/jlreq/blob/main/docs/adr/0031-a-line-reserves-annotation-space-on-the-wrong-side.md
     AttachmentEscapesItsLine {
         /// The line ordinal.
         line: usize,
@@ -189,8 +189,8 @@ pub enum Fault {
     },
     /// A line reports taking a conditional space out of a cluster it does not carry.
     ///
-    /// A trim is the one place this library subtracts from a number its caller supplied, so it is also the one place a subtraction could be hidden behind a cluster nobody would look at ([ADR 0002](https://github.com/P4suta/jlreq/blob/main/docs/adr/0002-caller-supplied-metrics.md),
-    /// [ADR 0017](https://github.com/P4suta/jlreq/blob/main/docs/adr/0017-normalized-line-geometry.md)).
+    /// A trim is the one place this library subtracts from a number its caller supplied, so it is also the one place a subtraction could be hidden behind a cluster nobody would look at ([ADR 0002](https://github.com/34dipity/jlreq/blob/main/docs/adr/0002-caller-supplied-metrics.md),
+    /// [ADR 0017](https://github.com/34dipity/jlreq/blob/main/docs/adr/0017-normalized-line-geometry.md)).
     TrimNamesNoClusterOnTheLine {
         /// The line ordinal.
         line: usize,
@@ -228,7 +228,7 @@ impl Fault {
     /// The stable name of this kind of fault.
     ///
     /// There is no wildcard arm: a new [`Fault`] does not compile until it is named.
-    /// That is [ADR 0012](https://github.com/jlreq/jlreq)'s frozen-projection requirement met by the compiler rather than by review, the same way [`crate::trace::Fact`] meets it.
+    /// That is [ADR 0012](https://github.com/34dipity/jlreq)'s frozen-projection requirement met by the compiler rather than by review, the same way [`crate::trace::Fact`] meets it.
     #[must_use]
     pub const fn kind(&self) -> &'static str {
         match *self {
@@ -281,7 +281,7 @@ impl Fault {
 
 /// One way a block-axis flow failed to be self-consistent.
 ///
-/// The inline axis is held to the specification by three engines answering the same requests ([ADR 0024](https://github.com/P4suta/jlreq/blob/main/docs/adr/0024-independent-reference-engines.md)).
+/// The inline axis is held to the specification by three engines answering the same requests ([ADR 0024](https://github.com/34dipity/jlreq/blob/main/docs/adr/0024-independent-reference-engines.md)).
 /// The block axis cannot be: [`flow`](crate::flow) answers no sentence of JLReq — §2 and §4 are out of this library's scope and `xtask/src/inventory.rs` says why — so a second implementation of it would be a second transcription of this project's own cost function, and three of those agreeing would prove nothing at all.
 /// What holds it instead is this: every structural claim a caller may make about a `Flow`, checked on every flow a test or a fuzz target produces, beside an exhaustive oracle that re-derives the optimum for small runs.
 #[derive(Debug, Clone, PartialEq, Eq)]

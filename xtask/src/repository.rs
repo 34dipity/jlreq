@@ -1283,10 +1283,10 @@ mod tests {
     use crate::engines::{self, Locale, Manifest};
     use crate::shared;
     use crate::workflow::Workflow;
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::fs;
     use std::io;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     fn engine(name: &str, reads: Locale, cross_checks: Vec<Locale>) -> Manifest {
         Manifest {
@@ -1565,6 +1565,33 @@ mod tests {
         assert!(
             violations.is_empty(),
             "a document states a census figure the census did not produce: {violations:?}"
+        );
+    }
+
+    /// Every address under which the files link to a repository with the name of this one.
+    fn own_addresses(files: &[PathBuf]) -> io::Result<BTreeSet<String>> {
+        let mut addresses = BTreeSet::new();
+        for file in files {
+            let source = fs::read_to_string(file)?;
+            for link in source.split("https://github.com/").skip(1) {
+                if let Some((account, name)) = link.split_once('/')
+                    && name.starts_with("jlreq")
+                {
+                    addresses.insert(format!("https://github.com/{account}/jlreq"));
+                }
+            }
+        }
+        Ok(addresses)
+    }
+
+    #[test]
+    fn rust_sources_link_to_this_repository_by_its_manifest_address() {
+        let root = shared::workspace_root().expect("the workspace root is locatable");
+        let core = root.join("crates").join("jlreq-core").join("src");
+        let files = ["layout.rs", "trace.rs", "verify.rs"].map(|name| core.join(name));
+        assert_eq!(
+            own_addresses(&files).expect("the sources are readable"),
+            BTreeSet::from([env!("CARGO_PKG_REPOSITORY").to_owned()])
         );
     }
 

@@ -206,11 +206,11 @@ pub enum TrimSide {
 
 /// One conditional space the composer found inside a caller's advance and took out of it.
 ///
-/// [ADR 0017](https://github.com/P4suta/jlreq/blob/main/docs/adr/0017-normalized-line-geometry.md) decides that composition works in one geometry — the specification's, in which the five punctuation classes §3.1.2 names occupy half an em and every conditional space is explicit at a boundary.
+/// [ADR 0017](https://github.com/34dipity/jlreq/blob/main/docs/adr/0017-normalized-line-geometry.md) decides that composition works in one geometry — the specification's, in which the five punctuation classes §3.1.2 names occupy half an em and every conditional space is explicit at a boundary.
 /// A caller who declares `Frame::FullEm` has supplied an advance with that space already inside it, and the composer subtracts it rather than adding a second one.
 ///
 /// Nothing is taken silently.
-/// Every unit removed from an advance the caller measured is reported here with the item it came from, the side it stood on, and the sentence that states it ([ADR 0002](https://github.com/P4suta/jlreq/blob/main/docs/adr/0002-caller-supplied-metrics.md)).
+/// Every unit removed from an advance the caller measured is reported here with the item it came from, the side it stood on, and the sentence that states it ([ADR 0002](https://github.com/34dipity/jlreq/blob/main/docs/adr/0002-caller-supplied-metrics.md)).
 ///
 /// A trim is not a negative conditional space.
 /// Appendix D gives a conditional space a reduction priority, and that priority belongs to the space whichever side of an advance boundary it currently sits on; a trim states where a space already lives and asserts no second one.
@@ -319,7 +319,7 @@ pub enum Severity {
 /// Every diagnostic this crate reports, each stated once with the one rule it cites.
 ///
 /// A code and its address are declared together here and nowhere else, so no site that raises a diagnostic can cite a rule of its own choosing, and `tests/trace_addresses.rs` holds every address to the section of JLReq whose own heading names what the code reports.
-/// Before this, each site wrote its code and its address side by side, and `layout.widow` cited §3.1.9, which states the space after a closing bracket, a full stop or a comma at the line end, while the trace cited §3.5.4 for the very decision the diagnostic reports ([widow-threshold](https://github.com/P4suta/jlreq/blob/main/docs/decisions/widow-threshold.md), question 5).
+/// Before this, each site wrote its code and its address side by side, and `layout.widow` cited §3.1.9, which states the space after a closing bracket, a full stop or a comma at the line end, while the trace cited §3.5.4 for the very decision the diagnostic reports ([widow-threshold](https://github.com/34dipity/jlreq/blob/main/docs/decisions/widow-threshold.md), question 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum DiagnosticCode {
     /// `layout.overfull`: a line is still wider than its measure after every adjustment the style permits.
@@ -351,7 +351,7 @@ impl DiagnosticCode {
     /// JLReq: §3.8.1 states the necessity of setting every line's end at its aligned position, which an overfull line misses.
     /// JLReq: §3.5.4 states the widow adjustment of paragraphs, whose given number of characters a widow minimum is.
     /// JLReq: §3.1.2 states the conditional space inside the ideographic frame of a punctuation mark, which the advance contradicts.
-    /// The two block-axis codes cite nothing: [ADR 0034](https://github.com/P4suta/jlreq/blob/main/docs/adr/0034-the-block-axis-is-a-search-with-no-specification.md) records that cutting lines into regions answers no sentence of JLReq, so a report of what a flow could not do has no rule to cite.
+    /// The two block-axis codes cite nothing: [ADR 0034](https://github.com/34dipity/jlreq/blob/main/docs/adr/0034-the-block-axis-is-a-search-with-no-specification.md) records that cutting lines into regions answers no sentence of JLReq, so a report of what a flow could not do has no rule to cite.
     const fn jlreq(self) -> Option<RuleAddress> {
         match self {
             Self::Overfull => Some(rule_address::SECTION_3_8_1),
