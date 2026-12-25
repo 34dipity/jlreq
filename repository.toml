@@ -6,7 +6,7 @@ name = "jlreq"
 summary = "An unreleased Rust library for Japanese text layout from UTF-8 text and font data"
 install = '''
 # 0.1.0 is unreleased; work from the source checkout.
-git clone https://github.com/P4suta/jlreq.git
+git clone https://github.com/34dipity/jlreq.git
 cd jlreq
 mise install
 '''
@@ -39,4 +39,4 @@ apache_sha256 = "074E6E32C86A4C0EF8B3ED25B721CA23ACA83DF277CD88106EF7177C354615F
 
 [[consent]]
 contributor = "Yasunobu"
-evidence = "https://github.com/P4suta/jlreq/commit/4c0c6f173bfdad9cfd5ee6fc5a521550f1b5b9cb"
+evidence = "https://github.com/34dipity/jlreq/commit/4c0c6f173bfdad9cfd5ee6fc5a521550f1b5b9cb"

@@ -416,7 +416,7 @@ fn map_trims(
 /// The order the line's cells are walked in, with an inline construct kept whole.
 ///
 /// A line is walked in visual order with a cumulative cursor, and a warichu or furiwake lane restarts *behind* its predecessor: the cursor can only take that step back while the two cells are still next to each other in the walk.
-/// Reordering the cells one by one is free to separate them, and then the lanes are laid end to end and the second one leaves the measure — which is the half of [ADR 0031](https://github.com/P4suta/jlreq/blob/main/docs/adr/0031-a-line-reserves-annotation-space-on-the-wrong-side.md) that a bidi-reordered line still had.
+/// Reordering the cells one by one is free to separate them, and then the lanes are laid end to end and the second one leaves the measure — which is the half of [ADR 0031](https://github.com/34dipity/jlreq/blob/main/docs/adr/0031-a-line-reserves-annotation-space-on-the-wrong-side.md) that a bidi-reordered line still had.
 ///
 /// A maximal run with one structural span owner is one visual unit and takes its first cell's line-reset level.
 /// Its cells stay in logical order, so nested attribution cannot separate a lane restart from its predecessor.

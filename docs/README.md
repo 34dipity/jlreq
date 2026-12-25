@@ -17,7 +17,7 @@ The [Japanese guide](guide.ja.md) covers usage and editing.
 The [coordinate contract](design/geometry.md) explains layout cells and drawing baselines.
 Fonts, rasterization, and drawing remain the caller's responsibility.
 
-Known layout defects remain under investigation, including the [captured geometry counterexample](https://github.com/P4suta/jlreq/issues/45).
+Known layout defects remain under investigation, including the [captured geometry counterexample](https://github.com/34dipity/jlreq/issues/45).
 The project doesn't claim complete conformance to [Japanese Industrial Standards (JIS)](https://www.jisc.go.jp/qa/a3-1.html) X 4051.
 Read the [conformance design](design/conformance.md) and [API inventory](public-api.toml) for the declared scope.
 

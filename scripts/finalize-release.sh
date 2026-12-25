@@ -87,8 +87,8 @@ skip_blank {
     skip_blank = 0
 }
 $0 ~ /^\[Unreleased\]:/ {
-    print "[Unreleased]: https://github.com/P4suta/jlreq/compare/v" version "...HEAD"
-    print "[" version "]: https://github.com/P4suta/jlreq/releases/tag/v" version
+    print "[Unreleased]: https://github.com/34dipity/jlreq/compare/v" version "...HEAD"
+    print "[" version "]: https://github.com/34dipity/jlreq/releases/tag/v" version
     next
 }
 {

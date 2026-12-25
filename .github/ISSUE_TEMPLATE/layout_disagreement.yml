@@ -15,7 +15,7 @@ body:
         one becomes a protocol-v1 black-box case whether or not this library turns out to be
         the one at fault — including cases where the disagreement is with a browser or with
         LaTeX's `jlreq` class and we are the ones who are right. See
-        [ADR 0006](https://github.com/P4suta/jlreq/blob/main/docs/adr/0006-conformance-suite-as-artifact.md).
+        [ADR 0006](https://github.com/34dipity/jlreq/blob/main/docs/adr/0006-conformance-suite-as-artifact.md).
 
   - type: textarea
     id: bundle

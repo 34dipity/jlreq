@@ -1283,10 +1283,10 @@ mod tests {
     use crate::engines::{self, Locale, Manifest};
     use crate::shared;
     use crate::workflow::Workflow;
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::fs;
     use std::io;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     fn engine(name: &str, reads: Locale, cross_checks: Vec<Locale>) -> Manifest {
         Manifest {
@@ -1566,6 +1566,102 @@ mod tests {
             violations.is_empty(),
             "a document states a census figure the census did not produce: {violations:?}"
         );
+    }
+
+    const GITHUB: &str = "https://github.com/";
+
+    fn tracked_rust_sources(root: &Path) -> io::Result<Vec<PathBuf>> {
+        let mut files = tracked_files(root)?;
+        files.retain(|file| file.extension().is_some_and(|extension| extension == "rs"));
+        Ok(files)
+    }
+
+    /// Every address under which a source links to this repository.
+    /// The W3C keeps the specification in a repository with the same name.
+    fn own_addresses(source: &str) -> BTreeSet<String> {
+        source
+            .split(GITHUB)
+            .skip(1)
+            .filter_map(|link| link.split_once('/'))
+            .filter(|(account, name)| *account != "w3c" && name.starts_with("jlreq"))
+            .map(|(account, _)| format!("{GITHUB}{account}/jlreq"))
+            .collect()
+    }
+
+    #[test]
+    fn a_link_to_the_specification_names_another_repository() {
+        let source =
+            format!("[issue]({GITHUB}w3c/jlreq/issues/15) [record]({GITHUB}former/jlreq/blob)");
+        assert_eq!(
+            own_addresses(&source),
+            BTreeSet::from([format!("{GITHUB}former/jlreq")])
+        );
+    }
+
+    #[test]
+    fn code_links_to_this_repository_by_its_manifest_address() {
+        let root = shared::workspace_root().expect("the workspace root is locatable");
+        let mut files = tracked_rust_sources(&root).expect("the index is readable");
+        files.push(root.join("scripts").join("finalize-release.sh"));
+        let mut addresses = BTreeSet::new();
+        for file in files {
+            let source = fs::read_to_string(&file).expect("the source is readable");
+            addresses.extend(own_addresses(&source));
+        }
+        assert_eq!(
+            addresses,
+            BTreeSet::from([env!("CARGO_PKG_REPOSITORY").to_owned()])
+        );
+    }
+
+    /// The lines with a link that opens the front page of this repository.
+    fn front_page_links(source: &str) -> Vec<usize> {
+        (1_usize..)
+            .zip(source.lines())
+            .filter(|(_, line)| {
+                line.split(env!("CARGO_PKG_REPOSITORY"))
+                    .skip(1)
+                    .any(|rest| {
+                        rest.strip_prefix('/')
+                            .is_none_or(|page| !page.starts_with(char::is_alphanumeric))
+                    })
+            })
+            .map(|(number, _)| number)
+            .collect()
+    }
+
+    #[test]
+    fn a_link_without_a_page_opens_the_front_page() {
+        let address = env!("CARGO_PKG_REPOSITORY");
+        let source = format!(
+            "[page]({address}/blob/main/README.md)\n[bare]({address})\n\
+             [slash]({address}/)\n[section]({address}#contact)\n"
+        );
+        assert_eq!(front_page_links(&source), [2, 3, 4]);
+    }
+
+    #[test]
+    fn source_links_open_a_page_below_the_front_page() {
+        let root = shared::workspace_root().expect("the workspace root is locatable");
+        let mut links = Vec::new();
+        for file in tracked_rust_sources(&root).expect("the index is readable") {
+            let source = fs::read_to_string(&file).expect("the source is readable");
+            for line in front_page_links(&source) {
+                links.push((file.clone(), line));
+            }
+        }
+        assert_eq!(links, []);
+    }
+
+    #[test]
+    fn the_mutation_tool_comes_from_its_current_repository() {
+        let root = shared::workspace_root().expect("the workspace root is locatable");
+        let script = fs::read_to_string(root.join("scripts").join("install-rust-mutants.sh"))
+            .expect("the script is readable");
+        let source = script
+            .split_once("--git ")
+            .and_then(|(_, rest)| rest.split_whitespace().next());
+        assert_eq!(source, Some("https://github.com/34dipity/njutest"));
     }
 
     #[test]

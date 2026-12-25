@@ -11,7 +11,7 @@ body:
       value: >-
         For output you believe is composed incorrectly, use **Layout disagreement** instead.
         For a panic or hang on untrusted input, see the
-        [security policy](https://github.com/P4suta/jlreq/security/policy) first — that is
+        [security policy](https://github.com/34dipity/jlreq/security/policy) first — that is
         a private security report, not an issue.
 
   - type: textarea

@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 - Applies to: jidori and tab placement in the Rust, OCaml, Racket, and Haskell engines.
 - Standing: `Unstated`.
 - JLReq: §3.6.3 and §3.7.3.
-- Observed by: the regressions for [#50](https://github.com/P4suta/jlreq/issues/50) and the independent Haskell engine in [#47](https://github.com/P4suta/jlreq/issues/47).
+- Observed by: the regressions for [#50](https://github.com/34dipity/jlreq/issues/50) and the independent Haskell engine in [#47](https://github.com/34dipity/jlreq/issues/47).
 
 ## The silence
 

@@ -10,7 +10,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 - Standing: `Unstated`
 - JLReq: §3.6.1, §3.6.2, §3.6.3, §3.1 (silence), ADR-0018
 - Observed by: `just census tabs` (31,211 requests), by stops absent from the built-in suite, and by the third engine's convergence on the same census.
-  The two coordinates this file once excluded — a sign that opens a tate-chu-yoko run ([#12](https://github.com/P4suta/jlreq/issues/12)) and a sign inside a warichu or a furiwake ([#13](https://github.com/P4suta/jlreq/issues/13)) — are settled below and implemented by all three engines, the third of them from [#19](https://github.com/P4suta/jlreq/issues/19); the census covers both
+  The two coordinates this file once excluded — a sign that opens a tate-chu-yoko run ([#12](https://github.com/34dipity/jlreq/issues/12)) and a sign inside a warichu or a furiwake ([#13](https://github.com/34dipity/jlreq/issues/13)) — are settled below and implemented by all three engines, the third of them from [#19](https://github.com/34dipity/jlreq/issues/19); the census covers both
 
 ## The silence
 
@@ -101,7 +101,7 @@ A sign that is the first character of such a structure is either in it or beside
 What decides between them is the same fact the paragraph above turns on: a stop measured to a coordinate the line does not have makes the width a line is *measured* at and the width it is *set* at two different numbers, and a line measured wider than it is set is a line reduced when it did not need to be.
 Reading the sign as a member of the structure is the only one of the two under which those are one number.
 
-Both coordinates were filed as [#12](https://github.com/P4suta/jlreq/issues/12) and [#13](https://github.com/P4suta/jlreq/issues/13) rather than settled by copying an engine's answer, and both are settled here from §3.6.3 and from the geometry §3.2.5, §3.4.2 and §3.7.2 give those structures.
+Both coordinates were filed as [#12](https://github.com/34dipity/jlreq/issues/12) and [#13](https://github.com/34dipity/jlreq/issues/13) rather than settled by copying an engine's answer, and both are settled here from §3.6.3 and from the geometry §3.2.5, §3.4.2 and §3.7.2 give those structures.
 The reference engines agreeing with the result is not the argument for it.
 
 **One em is the only width §3.6 leaves available.** The line-head sign is the one case the fourth sentence cannot reach, so the sign has to take *some* width, and §3.6 names none.
@@ -129,6 +129,5 @@ A sentence saying that a structure's first character is a character of the line 
 
 **What the census covers.** The `tabs` census covers a sign beside a construct and inside an emphasis run, a superscript, a jidori and a tate-chu-yoko run; a sign that *opens* a tate-chu-yoko run; a sign inside a warichu and inside a furiwake; a sign that opens either of those; and a sign of the line standing *after* such a structure, whose own stop has to be measured from a walk in which the whole block is one step.
 Every one of them at both a stop the line has gone past and one it has not, and all three reference engines answer all of them alike at every class pair (31,211 requests, no difference).
-The last four shapes went in when the Racket engine reached the reading published here ([#19](https://github.com/P4suta/jlreq/issues/19)); until then they were deliberately left out, because a census is a gate and a gate that is red is not one.
-`engines/ocaml/test/test_pipeline.ml`,
-[`crates/jlreq-core/tests/public_api.rs`](../../crates/jlreq-core/tests/public_api.rs) and `engines/racket/tests/test-compose.rkt` pin the individual shapes as well.
+The last four shapes went in when the Racket engine reached the reading published here ([#19](https://github.com/34dipity/jlreq/issues/19)); until then they were deliberately left out, because a census is a gate and a gate that is red is not one.
+`engines/ocaml/test/test_pipeline.ml`, [`crates/jlreq-core/tests/public_api.rs`](../../crates/jlreq-core/tests/public_api.rs) and `engines/racket/tests/test-compose.rkt` pin the individual shapes as well.

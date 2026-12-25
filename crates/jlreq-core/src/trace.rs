@@ -400,7 +400,7 @@ pub enum Fact {
     },
     /// How one cluster's character class was decided.
     ///
-    /// A class is a function of an *occurrence* ([ADR 0008](https://github.com/P4suta/jlreq/blob/main/docs/adr/0008-classification-is-a-function-of-an-occurrence.md)),
+    /// A class is a function of an *occurrence* ([ADR 0008](https://github.com/34dipity/jlreq/blob/main/docs/adr/0008-classification-is-a-function-of-an-occurrence.md)),
     /// so the same code point can be two classes in one paragraph: the frame the caller declared narrows five of them, and a cluster inside a construct is reclassified to that construct's own class whatever it would otherwise be.
     /// Every published reading about classification — the ambiguous context, the unlisted code point, the compatibility ideograph, the qualified grouped numeral — is answered here and nowhere else, and the answer was unreadable from outside until this event.
     ClusterClassified {

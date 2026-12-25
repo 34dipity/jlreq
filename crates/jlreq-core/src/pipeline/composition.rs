@@ -2245,7 +2245,7 @@ fn line_trims(paragraph: &Paragraph, start_cluster: usize, end_cluster: usize) -
 
 /// Say what class each cluster composes under, and what decided it.
 ///
-/// A class is a function of an occurrence ([ADR 0008](https://github.com/P4suta/jlreq/blob/main/docs/adr/0008-classification-is-a-function-of-an-occurrence.md)),
+/// A class is a function of an occurrence ([ADR 0008](https://github.com/34dipity/jlreq/blob/main/docs/adr/0008-classification-is-a-function-of-an-occurrence.md)),
 /// so the same code point can be two classes in one paragraph and every table lookup downstream turns on which.
 /// Five published readings answer questions nobody could see being answered — the ambiguous context, the unlisted code point, the compatibility ideograph, the qualified grouped numeral, the inexpressible advance — and this is where each of them becomes visible.
 ///

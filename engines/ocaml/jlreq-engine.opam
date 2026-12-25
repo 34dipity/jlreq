@@ -19,9 +19,9 @@ is never published.
 maintainer: "jlreq contributors"
 authors: "jlreq contributors"
 license: "MIT OR Apache-2.0"
-homepage: "https://github.com/P4suta/jlreq"
-bug-reports: "https://github.com/P4suta/jlreq/issues"
-dev-repo: "git+https://github.com/P4suta/jlreq.git"
+homepage: "https://github.com/34dipity/jlreq"
+bug-reports: "https://github.com/34dipity/jlreq/issues"
+dev-repo: "git+https://github.com/34dipity/jlreq.git"
 
 # The engine has no dependencies and is meant to keep none.
 # The core Rust crate is dependency-free and no_std; an independent reference implementation that pulled in a JSON library would be testing that library's agreement with serde_json rather than this project's agreement with JLReq.

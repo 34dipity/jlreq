@@ -79,4 +79,4 @@ Before first publication, reports against the prepared 0.1.0 tree and `main` fol
 | `0.1.x` | Supported |
 | earlier development snapshots | Unsupported |
 
-[advisories]: https://github.com/P4suta/jlreq/security/advisories/new
+[advisories]: https://github.com/34dipity/jlreq/security/advisories/new

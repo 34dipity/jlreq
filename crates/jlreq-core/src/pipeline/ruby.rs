@@ -2496,7 +2496,7 @@ pub(super) fn ordinary_boundary_space_after_with_style(
 /// > Many implementations use full-width ideographic space (cl-14) for the one em spacing
 /// > to be appended after dividing punctuation marks (cl-04).
 ///
-/// The Note says the character is used **for** the one em, so where it stands immediately after a sentence-final dividing punctuation mark it *is* that em rather than a second one beside it, and the one fact has one carrier ([ADR 0019](https://github.com/P4suta/jlreq/blob/main/docs/adr/0019-one-fact-one-carrier.md)).
+/// The Note says the character is used **for** the one em, so where it stands immediately after a sentence-final dividing punctuation mark it *is* that em rather than a second one beside it, and the one fact has one carrier ([ADR 0019](https://github.com/34dipity/jlreq/blob/main/docs/adr/0019-one-fact-one-carrier.md)).
 /// `ordinary_boundary_space_after_with_style` consequently adds nothing at that boundary,
 /// and `effective_cluster_advance_on_line_without_ruby` withdraws the character itself at a line head, which is what §3.1.6's own line-end rule states about the em it carries (`docs/decisions/sentence-final-one-em-realization.md`).
 pub(super) fn is_sentence_final_one_em(

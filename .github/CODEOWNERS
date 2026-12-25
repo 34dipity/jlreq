@@ -1,21 +1,21 @@
 # Default owner for everything.
-* @P4suta
+* @34dipity
 
 # Architecture-affecting files require extra scrutiny.
-/Cargo.toml @P4suta
-/Cargo.lock @P4suta
-/rust-toolchain.toml @P4suta
-/.github/ @P4suta
+/Cargo.toml @34dipity
+/Cargo.lock @34dipity
+/rust-toolchain.toml @34dipity
+/.github/ @34dipity
 
 # The frozen decisions.
 # A change here changes what the library is allowed to be.
-/docs/adr/ @P4suta
-/ARCHITECTURE.md @P4suta
+/docs/adr/ @34dipity
+/ARCHITECTURE.md @34dipity
 
 # The gate that keeps the layout core free of std, I/O, font, and float dependencies.
-/xtask/ @P4suta
+/xtask/ @34dipity
 
 # The release controls the gates read.
 # Relaxing one is a review, never an edit in passing.
-/docs/public-api.toml @P4suta
-/docs/conformance-deferrals.toml @P4suta
+/docs/public-api.toml @34dipity
+/docs/conformance-deferrals.toml @34dipity

@@ -6,6 +6,6 @@
 set -eu
 
 exec cargo install --locked --force \
-  --git https://github.com/P4suta/njutest \
+  --git https://github.com/34dipity/njutest \
   --rev f0084f1254dcfb1d0f6357a3a181a365609c7415 \
   rust-mutants-cli

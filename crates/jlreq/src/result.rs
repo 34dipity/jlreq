@@ -462,7 +462,7 @@ impl GlyphPlacement {
     /// A renderer sets the face at [`Self::font_size`] and scales the inline axis by this over that;
     /// where they are equal that factor is one and there is nothing to do.
     ///
-    /// [`ADR 0007`]: https://github.com/P4suta/jlreq
+    /// [`ADR 0007`]: https://github.com/34dipity/jlreq/blob/main/docs/adr/0007-two-scalars-and-the-fixed-point-unit.md
     #[must_use]
     pub const fn inline_size_fixed(&self) -> jlreq_core::InlineExtent {
         self.inline_size
@@ -622,7 +622,7 @@ pub struct TextLine {
 ///
 /// §3.1.2 makes commas (cl-07), full stops (cl-06), opening brackets (cl-01), closing brackets (cl-02) and middle dots (cl-05) half-width and states the amount added beside each "which makes them appear as if they were intrinsically full-width (one em)".
 /// A font that reports one em for such a character has put that amount inside the advance already,
-/// so composition subtracts it rather than spending a second one ([ADR 0017](https://github.com/P4suta/jlreq/blob/main/docs/adr/0017-normalized-line-geometry.md)).
+/// so composition subtracts it rather than spending a second one ([ADR 0017](https://github.com/34dipity/jlreq/blob/main/docs/adr/0017-normalized-line-geometry.md)).
 ///
 /// The subtraction is never silent, and this is where a caller sees it.
 /// A renderer that wants the cell the *caller* declared — for a selection highlight, an underline, a background fill — adds these amounts back to the glyph cell on the side each one names;

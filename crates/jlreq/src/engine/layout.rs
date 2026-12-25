@@ -209,7 +209,7 @@ struct RubyStyleRequest<'a> {
 /// A construct's annotation is exactly the text that carries its own diagnostic range: its offsets are into a string the document does not contain, so both a diagnostic and a trace site have to name the construct instead.
 /// The two travel on one carrier rather than as two flags that could disagree, which is [ADR 0019]'s rule applied here.
 ///
-/// [ADR 0019]: https://github.com/jlreq/jlreq/blob/main/docs/adr/0019-one-fact-one-carrier.md
+/// [ADR 0019]: https://github.com/34dipity/jlreq/blob/main/docs/adr/0019-one-fact-one-carrier.md
 #[derive(Debug, Clone)]
 struct TraceFrame {
     paragraph: usize,

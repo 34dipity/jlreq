@@ -20,7 +20,7 @@ edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 authors = ["Yasunobu Sakashita"]
-repository = "https://github.com/P4suta/jlreq"
+repository = "https://github.com/34dipity/jlreq"
 
 # Inter-crate dependencies are declared as each crate's code starts needing them, so `cargo shear` stays meaningful.
 # The intended graph is in ARCHITECTURE.md.

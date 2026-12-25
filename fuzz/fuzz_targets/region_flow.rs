@@ -4,7 +4,7 @@
 
 //! The block axis has no second implementation, on purpose.
 //!
-//! [ADR 0034](https://github.com/P4suta/jlreq/blob/main/docs/adr/0034-the-block-axis-is-a-search-with-no-specification.md) says why: `flow` answers no sentence of JLReq, so a second engine could only be handed this project's own cost function, and three transcriptions of one invention agreeing is not evidence.
+//! [ADR 0034](https://github.com/34dipity/jlreq/blob/main/docs/adr/0034-the-block-axis-is-a-search-with-no-specification.md) says why: `flow` answers no sentence of JLReq, so a second engine could only be handed this project's own cost function, and three transcriptions of one invention agreeing is not evidence.
 //! What stands in its place is `inspect_flow` — every structural claim a caller may make about a `Flow` — run here over runs and plans nobody wrote a test for.
 
 #![no_main]
