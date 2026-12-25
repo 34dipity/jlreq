@@ -930,7 +930,7 @@ fn unused_recipe_violations(
     let justfile = read("Justfile")?;
     let mut unused = justfile_recipes(&justfile);
     let mut open = "";
-    for line in justfile.lines().filter(|line| !line.starts_with('#')) {
+    for line in justfile.lines().map(uncommented) {
         let runs = match line.split_once(':') {
             Some((header, dependencies)) if !line.starts_with(' ') => {
                 open = words(header).find(|word| !word.is_empty()).unwrap_or("");
@@ -943,7 +943,7 @@ fn unused_recipe_violations(
         }
     }
     for path in tracked.iter().filter(|path| runs_recipes(path)) {
-        for word in words(&read(path)?) {
+        for word in words(shipped(path, &read(path)?)) {
             unused.remove(word);
         }
     }
@@ -962,11 +962,42 @@ fn words(source: &str) -> impl Iterator<Item = &str> {
     source.split(|character: char| !character.is_ascii_alphanumeric() && !"-_".contains(character))
 }
 
-/// Whether a tracked file runs recipes or tells a reader to, which neither a history nor a decision record does.
+/// `line` up to its comment, which a `#` opens at the start of a word outside quotes.
+fn uncommented(line: &str) -> &str {
+    let mut quote = None;
+    let mut before = ' ';
+    for (index, character) in line.char_indices() {
+        if let Some(open) = quote {
+            quote = (open != character).then_some(open);
+        } else if character == '#' && before.is_whitespace() {
+            return line.get(..index).unwrap_or(line);
+        } else {
+            quote = "'\"".contains(character).then_some(character);
+        }
+        before = character;
+    }
+    line
+}
+
+/// `source` up to its first test when `path` is a Rust file, because a fixture runs no recipe.
+fn shipped<'a>(path: &str, source: &'a str) -> &'a str {
+    if Path::new(path)
+        .extension()
+        .is_none_or(|extension| extension != "rs")
+    {
+        return source;
+    }
+    source
+        .split_once("\n#[cfg(test)]\n")
+        .map_or(source, |(shipped, _)| shipped)
+}
+
+/// Whether a tracked file runs recipes or tells a reader to, which a test, a history, and a decision record don't.
 fn runs_recipes(path: &str) -> bool {
     [".md", ".ml", ".rs", ".sh", ".toml", ".yml"]
         .iter()
         .any(|suffix| path.ends_with(suffix))
+        && !path.split('/').any(|part| part == "tests")
         && !["CHANGELOG.md", "DEVELOPMENT-HISTORY.md"].contains(&path)
         && !["docs/adr/", "spec/"]
             .iter()
@@ -1906,10 +1937,32 @@ mod tests {
             ("CONTRIBUTING.md", "Run `just by-hand`.\n"),
             (
                 "Justfile",
-                "# just stale\nci: check\ncheck:\n    just _each one\n_each name:\n    \
-                 echo {{ name }}\nby-hand:\n    just check\nstale:\n    just check || echo stale\n",
+                concat!(
+                    "# just stale\n",
+                    "ci: check # not stale\n",
+                    "check:\n",
+                    "    # just stale\n",
+                    "    sed 's/ #.*//' notes && just _each one\n",
+                    "_each name:\n",
+                    "    echo {{ name }}\n",
+                    "by-hand:\n",
+                    "    just check\n",
+                    "by-program:\n",
+                    "    just check\n",
+                    "stale:\n",
+                    "    just check || echo stale\n",
+                ),
             ),
             ("docs/adr/stale.md", "The decision removed `just stale`.\n"),
+            (
+                "xtask/src/exhaustive.rs",
+                concat!(
+                    "fn run() { recipe(\"by-program\"); }\n",
+                    "#[cfg(test)]\n",
+                    "mod tests { const NAME: &str = \"stale\"; }\n",
+                ),
+            ),
+            ("xtask/tests/tasks.rs", "const NAME: &str = \"stale\";\n"),
         ]);
         let tracked: Vec<String> = files.keys().map(|path| (*path).to_owned()).collect();
         let found = super::unused_recipe_violations(&tracked, |path| {
