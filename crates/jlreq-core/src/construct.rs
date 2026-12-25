@@ -358,7 +358,7 @@ impl Construct {
     /// A `Construct` could be built and never asked anything but its [`range`](Self::range): the representation is private, deliberately, so a paragraph handed back to its caller — or to a debugger, a serializer,
     /// or a renderer deciding what to draw differently — could say where a construct is and not what it is.
     ///
-    /// A name rather than the enum, for the reason [ADR 0012](https://github.com/jlreq/jlreq) gives and [`crate::verify::Fault::kind`] and [`crate::trace::Fact::kind`] already follow: a projection that is frozen is one callers can match on without the representation becoming the contract.
+    /// A name rather than the enum, for the reason [ADR 0012](https://github.com/34dipity/jlreq) gives and [`crate::verify::Fault::kind`] and [`crate::trace::Fact::kind`] already follow: a projection that is frozen is one callers can match on without the representation becoming the contract.
     /// There is no wildcard arm, so a tenth structure does not compile until it is named here.
     #[must_use]
     pub const fn kind(&self) -> &'static str {

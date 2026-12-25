@@ -1587,15 +1587,7 @@ mod tests {
     #[test]
     fn rust_sources_link_to_this_repository_by_its_manifest_address() {
         let root = shared::workspace_root().expect("the workspace root is locatable");
-        let files = [
-            "jlreq-core/src/layout.rs",
-            "jlreq-core/src/trace.rs",
-            "jlreq-core/src/verify.rs",
-            "jlreq/src/options.rs",
-            "jlreq/src/result.rs",
-            "jlreq/src/verify.rs",
-        ]
-        .map(|name| root.join("crates").join(name));
+        let files = shared::rust_sources(&root.join("crates")).expect("the sources are listed");
         assert_eq!(
             own_addresses(&files).expect("the sources are readable"),
             BTreeSet::from([env!("CARGO_PKG_REPOSITORY").to_owned()])
