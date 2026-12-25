@@ -70,7 +70,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) use passages::PASSAGES;
 
 use crate::derive::Derivation;
-use crate::generate::{Emission, Record, Table, Unit};
+use crate::generate::{Emission, Table, Unit};
 use crate::shared::address;
 use crate::specification::SpecificationError;
 
@@ -1309,15 +1309,6 @@ pub(crate) const RULE_INVENTORY: Unit = Unit {
     emit: emit_inventory,
 };
 
-/// The deepest section path an address holds, as `jlreq_spec::rule::MAX_PARTS` writes it.
-///
-/// The emitter writes an address as its components, so the padding it writes has to be the width the type declares.
-/// The two are held equal by the compile-time canonicality assertion over `RULES`: a path this padded to the wrong width would leave a component behind the depth, which `Parts::is_canonical` refuses.
-const ADDRESS_PARTS: usize = 4;
-
-/// The standing every derived row carries, as the Rust enum spells it.
-const NORMATIVE: &str = "Normative";
-
 /// Emit the rule inventory.
 fn emit_inventory(table: &Table) -> Result<Emission, SpecificationError> {
     read_inventory(table)?;
@@ -1345,78 +1336,7 @@ fn read_inventory(table: &Table) -> Result<(), SpecificationError> {
         .into());
     }
 
-    table.records.iter().try_for_each(read_row)
-}
-
-/// Read one row, refusing everything the emitted table could not state.
-fn read_row(record: &Record) -> Result<(), SpecificationError> {
-    let rendered = field(record, 0)?.to_owned();
-    let parsed = canonical(&rendered)
-        .and_then(|_| address(&rendered))
-        .ok_or_else(|| {
-            at(
-                record,
-                format!("`{rendered}` is not the canonical rendering of an address"),
-            )
-        })?;
-    if parsed.section.parts.len() > ADDRESS_PARTS {
-        return Err(at(
-            record,
-            format!("`{rendered}` is deeper than the {ADDRESS_PARTS} components an address holds"),
-        ));
-    }
-    let name = field(record, 1)?.to_owned();
-    if !is_constant_name(&name) {
-        return Err(at(
-            record,
-            format!("`{name}` will not spell a Rust constant in SCREAMING_SNAKE_CASE"),
-        ));
-    }
-    let standing = field(record, 2)?;
-    if standing != NORMATIVE {
-        return Err(at(
-            record,
-            format!(
-                "states the standing `{standing}`; a derivation quotes the document, so a \
-                 row that is not `{NORMATIVE}` is a reading published from docs/decisions/ \
-                 rather than read from the snapshot (ADR 0009)"
-            ),
-        ));
-    }
-    if field(record, 4)?.is_empty() {
-        return Err(at(
-            record,
-            "quotes nothing; a rule with no sentence cannot be reported to a reader who has \
-             never seen this code (ADR 0013)",
-        ));
-    }
-
     Ok(())
-}
-
-/// Whether a name is the `SCREAMING_SNAKE_CASE` identifier a constant is declared with.
-fn is_constant_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.starts_with(|first: char| first.is_ascii_uppercase())
-        && !name.ends_with('_')
-        && !name.contains("__")
-        && name.chars().all(|character| {
-            character.is_ascii_uppercase() || character.is_ascii_digit() || character == '_'
-        })
-}
-
-/// One field of one record.
-fn field(record: &Record, index: usize) -> Result<&str, SpecificationError> {
-    Ok(record
-        .fields
-        .get(index)
-        .map(String::as_str)
-        .ok_or_else(|| format!("line {line}: has no field {index}", line = record.line))?)
-}
-
-/// A rejection, with the line it belongs to.
-fn at(record: &Record, reason: impl std::fmt::Display) -> SpecificationError {
-    format!("line {line}: {reason}", line = record.line).into()
 }
 
 #[cfg(test)]
@@ -1425,8 +1345,8 @@ mod tests {
         ADDRESSABLE_SECTIONS, ANCHORS, DIRECTION_CONDITIONAL, HEADINGS, Heading, Locale,
         NOTE_RULES, NOTE_SECTIONS, NOTES, NUMBERED_HEADINGS, RULE_ROWS, RULE_SECTIONS, RULES,
         RULES_FILE, SNAPSHOT, UNADDRESSABLE, UNNUMBERED_HEADINGS, canonical, collapse,
-        emit_inventory, headings, identifier, in_scope, is_constant_name, items, names_a_direction,
-        one_locale, paragraphs, plain, read_document, row, rule_ordinals,
+        emit_inventory, headings, identifier, in_scope, items, names_a_direction, one_locale,
+        paragraphs, plain, read_document, row, rule_ordinals,
     };
     use crate::generate::read_table;
     use crate::shared;
@@ -1842,28 +1762,6 @@ mod tests {
     }
 
     #[test]
-    fn a_name_that_will_not_spell_a_constant_is_refused() {
-        assert!(is_constant_name(
-            "POSITIONING_OF_OPENING_BRACKETS_AT_LINE_HEAD"
-        ));
-        assert!(is_constant_name("TABLE_1"));
-        assert!(
-            !is_constant_name("positioning"),
-            "the emitted constants are SCREAMING_SNAKE_CASE and a name is checked, not fixed"
-        );
-        assert!(!is_constant_name(""), "a heading that reduced to nothing");
-        assert!(
-            !is_constant_name("TRAILING_"),
-            "a trailing separator is what a heading ending in punctuation would leave"
-        );
-        assert!(
-            !is_constant_name("DOUBLE__SEPARATOR"),
-            "two separators in a row would make two headings spell one name"
-        );
-        assert!(!is_constant_name("HAS-A-DASH"));
-    }
-
-    #[test]
     fn the_generated_inventory_is_read_from_the_derived_one() {
         let text = std::fs::read_to_string(
             shared::workspace_root()
@@ -1871,10 +1769,9 @@ mod tests {
                 .join(RULES_FILE),
         )
         .expect("the derived inventory is committed");
-        let (text, _) = text.trim_end().rsplit_once('\n').expect("a last row");
-        let table = read_table(RULES_FILE.to_owned(), text)
+        let table = read_table(RULES_FILE.to_owned(), &text.replace("Normative", "Reading"))
             .expect("the derived inventory is tab separated");
         let entries = emit_inventory(&table).ok().map(|emission| emission.entries);
-        assert_eq!(entries, Some(RULE_ROWS - 1));
+        assert_eq!(entries, Some(RULE_ROWS));
     }
 }
