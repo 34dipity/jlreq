@@ -691,7 +691,7 @@ fn extract(root: &Path) -> io::Result<process::Finished> {
     )
 }
 
-const REJECTIONS: [(&str, &str, &str, &str); 93] = [
+const REJECTIONS: [(&str, &str, &str, &str); 94] = [
     (
         CONSTRUCTS,
         "tateChuYokoRightMargin (max 0 (baseHeight-sum",
@@ -1002,6 +1002,12 @@ const REJECTIONS: [(&str, &str, &str, &str); 93] = [
         "engines/haskell/src/Core.hs",
         SCRIPT_ROTATION,
         ARCHIVED_ROTATION,
+        "Core source outside the authenticated cost and layout functions changed",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "gaps = holdReadings req atoms pieces (zipWith gap pieces (map Just (drop 1 pieces) ++ [Nothing]))",
+        "gaps = zipWith gap pieces (map Just (drop 1 pieces) ++ [Nothing])",
         "Core source outside the authenticated cost and layout functions changed",
     ),
     (
@@ -2091,16 +2097,28 @@ mod tests {
         let root = shared::workspace_root().expect("workspace root");
         let before = fs::read_to_string(root.join(super::COST_BASELINE)).expect("cost baseline");
         let current = fs::read_to_string(root.join(super::module_path("Core"))).expect("Core");
-        let archived = super::ARCHIVED_ROTATION;
-        let rotated = super::SCRIPT_ROTATION;
-        assert_eq!(before.matches(archived).count(), 1);
-        assert_eq!(current.matches(rotated).count(), 1);
+        let gaps = "zipWith gap pieces (map Just (drop 1 pieces) ++ [Nothing])";
+        let mut aligned = before.clone();
+        for (archived, reviewed) in [
+            (super::ARCHIVED_ROTATION, super::SCRIPT_ROTATION),
+            (
+                &format!("gaps = {gaps}"),
+                &format!("gaps = holdReadings req atoms pieces ({gaps})"),
+            ),
+        ] {
+            assert_eq!(before.matches(archived).count(), 1, "{archived}");
+            assert_eq!(current.matches(reviewed).count(), 1, "{reviewed}");
+            aligned = aligned.replacen(archived, reviewed, 1);
+            let controls = super::REJECTIONS.iter();
+            let restoring = controls.filter(|case| case.1 == reviewed && case.2 == archived);
+            assert_eq!(restoring.count(), 1, "no control restores {archived}");
+        }
         let measurement = |source: &str| {
             let (_, body) = source.split_once("\nmeasure ::").expect("measurement");
             super::sha256(body.as_bytes())
         };
         assert_eq!(
-            measurement(&before.replacen(archived, rotated, 1)),
+            measurement(&aligned),
             measurement(&current),
             "measurement differs outside the shared line cost"
         );

@@ -6693,7 +6693,7 @@ extractClassification modelGroup summaries = do
   liftIO (putStrLn "tcyConsumers\tchecked")
   liftIO (putStrLn "classConsumers\tchecked")
 
--- | Align pair handling, refusal guards and script rotation before comparing line costs.
+-- | Align pair handling, refusal guards, script rotation and the space that readings hold before comparing line costs.
 pairContext :: SourceBytes.ByteString -> Either String SourceBytes.ByteString
 pairContext archived = do
   let original = lines (SourceBytes.unpack archived)
@@ -6720,6 +6720,7 @@ pairContext archived = do
         , ("    candidates = choices req atoms",["    candidates = choices req atoms","    work = paragraphSearchWork req atoms (map candidateOffset candidates)","      (\\s e -> measuredWidth (measure req atoms (slice atoms s e) s e False))","    exhausted = Right (Refusal \"compose.transition-limit\" (Range 0 end))"])
         , ("shapedPairSplit :: ShapedText -> Bool",["pairedEdges :: ShapedText -> [Bool]"])
         , ("shapedPairSplit shape = any splits (zip texts (drop 1 texts))",["pairedEdges shape = map splits (zip texts (drop 1 texts))"])
+        , ("    gaps = zipWith gap pieces (map Just (drop 1 pieces) ++ [Nothing])",["    gaps = holdReadings req atoms pieces (zipWith gap pieces (map Just (drop 1 pieces) ++ [Nothing]))"])
         , ("                   | requestWritingMode req == VerticalRl && placementFrame q == Proportional = RotateClockwise",["                   | requestWritingMode req == VerticalRl &&","                     (placementFrame q == Proportional || or [contains r (placementRange q) | Script r _ _ <- requestConstructs req]) = RotateClockwise"])
         ]
       uniqueLine (line,_) = length (filter (== line) original) == 1
