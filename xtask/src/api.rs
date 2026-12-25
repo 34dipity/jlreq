@@ -59,6 +59,8 @@ mod answers;
 mod checks;
 #[cfg(test)]
 mod contract;
+#[cfg(test)]
+mod exports;
 mod operations;
 mod source;
 

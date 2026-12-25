@@ -21,7 +21,7 @@ pub(super) const WHOLE_ITEM: &str = "-";
 
 type Members = BTreeMap<String, BTreeSet<String>>;
 
-const fn public(vis: &syn::Visibility) -> bool {
+pub(super) const fn public(vis: &syn::Visibility) -> bool {
     matches!(vis, syn::Visibility::Public(_))
 }
 

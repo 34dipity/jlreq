@@ -11,6 +11,9 @@ use std::{
 use super::source::invalid;
 use crate::shared::{array_header, before_comment, quoted_values};
 
+/// The contract, as its messages name it.
+pub(super) const FILE: &str = "docs/public-api.toml";
+
 /// The names that each public module exports.
 pub(super) type Modules = BTreeMap<String, BTreeSet<String>>;
 
