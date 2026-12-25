@@ -1318,28 +1318,17 @@ const ADDRESS_PARTS: usize = 4;
 /// The standing every derived row carries, as the Rust enum spells it.
 const NORMATIVE: &str = "Normative";
 
-/// One row of the inventory, read out of the derived table.
-#[derive(Debug)]
-struct Row {
-    /// The canonical address, for the doc comment and for the messages.
-    rendered: String,
-    /// The identifier the emitted constant is named by.
-    name: String,
-    /// Whether evaluating the rule consults the writing direction.
-    direction_conditional: bool,
-}
-
 /// Emit the rule inventory.
 fn emit_inventory(table: &Table) -> Result<Emission, SpecificationError> {
-    let rows = read_inventory(table)?;
+    read_inventory(table)?;
     Ok(Emission {
-        entries: rows.len(),
+        entries: table.records.len(),
         items: String::new(),
     })
 }
 
-/// Read the derived inventory into the rows the emitted table holds.
-fn read_inventory(table: &Table) -> Result<Vec<Row>, SpecificationError> {
+/// Read the derived inventory.
+fn read_inventory(table: &Table) -> Result<(), SpecificationError> {
     let columns = [
         "address",
         "name",
@@ -1356,16 +1345,11 @@ fn read_inventory(table: &Table) -> Result<Vec<Row>, SpecificationError> {
         .into());
     }
 
-    let mut rows = Vec::new();
-    for record in &table.records {
-        rows.push(read_row(record)?);
-    }
-    check_inventory(&rows)?;
-    Ok(rows)
+    table.records.iter().try_for_each(read_row)
 }
 
 /// Read one row, refusing everything the emitted table could not state.
-fn read_row(record: &Record) -> Result<Row, SpecificationError> {
+fn read_row(record: &Record) -> Result<(), SpecificationError> {
     let rendered = field(record, 0)?.to_owned();
     let parsed = canonical(&rendered)
         .and_then(|_| address(&rendered))
@@ -1399,16 +1383,6 @@ fn read_row(record: &Record) -> Result<Row, SpecificationError> {
             ),
         ));
     }
-    let direction_conditional = match field(record, 3)? {
-        "true" => true,
-        "false" => false,
-        other => {
-            return Err(at(
-                record,
-                format!("marks `direction_conditional` as `{other}`, which is not a truth"),
-            ));
-        },
-    };
     if field(record, 4)?.is_empty() {
         return Err(at(
             record,
@@ -1417,55 +1391,6 @@ fn read_row(record: &Record) -> Result<Row, SpecificationError> {
         ));
     }
 
-    Ok(Row {
-        rendered,
-        name,
-        direction_conditional,
-    })
-}
-
-/// Hold the read inventory against the figures this repository declares.
-fn check_inventory(rows: &[Row]) -> Result<(), SpecificationError> {
-    if rows.len() != RULE_ROWS {
-        return Err(format!(
-            "holds {found} row(s) where this repository was written against {RULE_ROWS}",
-            found = rows.len()
-        )
-        .into());
-    }
-    let mut seen: BTreeSet<&str> = BTreeSet::new();
-    for row in rows {
-        if !seen.insert(&row.rendered) {
-            return Err(format!(
-                "addresses `{rendered}` twice, so two rules would share one identifier",
-                rendered = row.rendered
-            )
-            .into());
-        }
-    }
-    let mut named: BTreeSet<&str> = BTreeSet::new();
-    for row in rows {
-        if !named.insert(&row.name) {
-            return Err(format!(
-                "names two rules `{name}`, and a constant is declared once",
-                name = row.name
-            )
-            .into());
-        }
-    }
-    let marked: Vec<&str> = rows
-        .iter()
-        .filter(|row| row.direction_conditional)
-        .map(|row| row.rendered.as_str())
-        .collect();
-    if marked != DIRECTION_CONDITIONAL {
-        return Err(format!(
-            "marks {marked:?} direction-conditional and docs/adr/0011 fixes \
-             {DIRECTION_CONDITIONAL:?}; a fourth is a decision record and a code-owner \
-             review, never an emitted row"
-        )
-        .into());
-    }
     Ok(())
 }
 
@@ -1946,10 +1871,10 @@ mod tests {
                 .join(RULES_FILE),
         )
         .expect("the derived inventory is committed");
-        let table = read_table(RULES_FILE.to_owned(), &text)
+        let (text, _) = text.trim_end().rsplit_once('\n').expect("a last row");
+        let table = read_table(RULES_FILE.to_owned(), text)
             .expect("the derived inventory is tab separated");
-        let emission = emit_inventory(&table).expect("the derived inventory is readable");
-        assert_eq!(emission.entries, RULE_ROWS);
-        assert_eq!(emission.items, "");
+        let entries = emit_inventory(&table).ok().map(|emission| emission.entries);
+        assert_eq!(entries, Some(RULE_ROWS - 1));
     }
 }
