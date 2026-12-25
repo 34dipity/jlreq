@@ -69,6 +69,38 @@ pub(super) fn modules(text: &str) -> io::Result<Modules> {
     Ok(modules)
 }
 
+/// The traits that no adopter can implement.
+pub(super) fn sealed(text: &str) -> Vec<String> {
+    tables(text, "")
+        .iter()
+        .flat_map(|values| strings(values, "sealed"))
+        .collect()
+}
+
+/// The public enum that answers each question of the specification, and its number of answers.
+pub(super) fn choices(text: &str) -> io::Result<BTreeMap<String, (String, usize)>> {
+    let mut choices = BTreeMap::new();
+    for values in tables(text, "style_choice") {
+        let (questions, types) = (strings(&values, "question"), strings(&values, "type"));
+        let count = values.get("count").map(|count| count.trim().parse());
+        let ([question], [answers], Some(Ok(count))) = (&*questions, &*types, count) else {
+            return Err(invalid(
+                "a `[[style_choice]]` entry needs a `question`, a `type`, and a `count`",
+            ));
+        };
+        if choices
+            .insert(question.clone(), (answers.clone(), count))
+            .is_some()
+        {
+            return Err(invalid(format!("the question `{question}` has two types")));
+        }
+    }
+    if choices.is_empty() {
+        return Err(invalid("the contract lists no `[[style_choice]]`"));
+    }
+    Ok(choices)
+}
+
 #[cfg(test)]
 mod tests {
     use super::modules;
@@ -91,6 +123,25 @@ mod tests {
             &module.repeat(2),
         ] {
             modules(broken).expect_err(broken);
+        }
+    }
+
+    #[test]
+    fn a_question_maps_to_one_counted_type() {
+        let choice =
+            "[[style_choice]]\nquestion = \"kinsoku.level\"\ntype = \"Level\"\ncount = 4\n";
+        let text = format!("sealed = [\"jlreq_core::axis::Axis\"]\n{choice}");
+        assert_eq!(super::sealed(&text), ["jlreq_core::axis::Axis"]);
+        let read = super::choices(&text).expect("a contract");
+        let recorded = ("Level".to_owned(), 4);
+        assert_eq!(read.get("kinsoku.level"), Some(&recorded));
+        for broken in [
+            "",
+            &choice.replace("count = 4\n", ""),
+            &choice.replace('4', "\"four\""),
+            &choice.repeat(2),
+        ] {
+            super::choices(broken).expect_err(broken);
         }
     }
 }
