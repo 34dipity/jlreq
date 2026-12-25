@@ -6,8 +6,9 @@
 
 min_version: 2.1.9
 assert_lefthook_installed: true
-no_tty: false
-colors: true
+output:
+  - failure
+  - summary
 
 commit-msg:
   commands:
