@@ -123,3 +123,24 @@ fn a_line_with_a_tab_keeps_its_reduction_beside_a_reading() {
         ]),
     );
 }
+
+/// Each reading reaches one unit past the head of a line that begins with the tab.
+#[test]
+fn a_reading_moves_its_base_past_a_tab_stop_in_one_repair() {
+    for (stop, base) in [(999, 1_000), (4_999, 5_000), (499_999, 500_000)] {
+        let line = Line {
+            stop: Some(stop),
+            text: "漢終",
+            reading: base + 500,
+            measure: 4_000_000,
+        };
+        assert_eq!(
+            line.placements(),
+            Ok(vec![
+                (0, base),
+                (base, base + 1_000),
+                (base + base + 1_000, 1_000)
+            ]),
+        );
+    }
+}

@@ -72,6 +72,8 @@ struct JointPass {
     events: Vec<Event>,
     /// The clearance that earlier repairs set after each unit, held by the unit's first member.
     clearances: Vec<WideExtent<Inline>>,
+    /// The blank of each tab, which shrinks as the clearance after the tab grows.
+    tab_blanks: Vec<WideExtent<Inline>>,
 }
 
 impl JointPass {
@@ -87,6 +89,40 @@ impl JointPass {
             .copied()
             .ok_or_else(invalid)
     }
+
+    /// The repair that moves the text after `site` by `distance`.
+    fn repair(
+        &self,
+        site: PressureSite,
+        distance: WideExtent<Inline>,
+    ) -> Result<Repair, ComposeError> {
+        let blank = match site {
+            PressureSite::Leading => WideExtent::zero(),
+            PressureSite::After { head, .. } => *self.tab_blanks.get(head).ok_or_else(invalid)?,
+        };
+        Ok(Repair {
+            site,
+            amount: checked_pressure(blank, distance)?,
+        })
+    }
+}
+
+fn tab_blanks(tabs: &ResolvedTabs, reservations: &[InlineExtent]) -> Vec<WideExtent<Inline>> {
+    tabs.advances
+        .iter()
+        .zip(&tabs.stops)
+        .enumerate()
+        .map(|(local, (advance, stop))| {
+            if stop.is_none() {
+                return WideExtent::zero();
+            }
+            let reserved = reservations
+                .get(local)
+                .copied()
+                .unwrap_or_else(InlineExtent::zero);
+            WideExtent::from_extent(*advance).clamped_sub(WideExtent::from_extent(reserved))
+        })
+        .collect()
 }
 
 struct CheckedJointPass {
@@ -327,6 +363,7 @@ fn render(
     )?;
     let ruby = ruby_plan(input, &body, &state.overrides, pass.trace)?;
     Ok(JointPass {
+        tab_blanks: tab_blanks(&tabs, &state.planned.reservations),
         body,
         tabs,
         ruby,
@@ -502,7 +539,8 @@ fn phonetic_repairs(
                 }
             },
             PhoneticPlacement::NeedsSpace(space) => {
-                repairs.push(phonetic_repair(input, &runs, &space)?);
+                let (site, distance) = phonetic_repair(input, &runs, &space)?;
+                repairs.push(pass.repair(site, distance)?);
             },
         }
     }
@@ -544,17 +582,11 @@ fn materialized_phonetic_repairs(
                 },
             ) {
                 if leading > WideExtent::zero() {
-                    repairs.push(Repair {
-                        site: before_owner(input, &owner)?,
-                        amount: leading,
-                    });
+                    repairs.push(pass.repair(before_owner(input, &owner)?, leading)?);
                 }
                 if trailing > WideExtent::zero() {
                     let last = owner.end.checked_sub(1).ok_or_else(invalid)?;
-                    repairs.push(Repair {
-                        site: after_member(input, last)?,
-                        amount: trailing,
-                    });
+                    repairs.push(pass.repair(after_member(input, last)?, trailing)?);
                 }
             }
             previous_end = Some(reading.end);
@@ -638,7 +670,7 @@ fn phonetic_repair(
     input: &LinePreparation<'_>,
     runs: &[PhoneticActualRun],
     space: &PhoneticSpace,
-) -> Result<Repair, ComposeError> {
+) -> Result<(PressureSite, WideExtent<Inline>), ComposeError> {
     let failed = runs.get(space.failed_run).ok_or_else(invalid)?;
     let first = runs.get(space.lower_run).ok_or_else(invalid)?;
     let last = runs.get(space.upper_run).ok_or_else(invalid)?;
@@ -660,10 +692,8 @@ fn phonetic_repair(
     {
         return Err(invalid());
     }
-    Ok(Repair {
-        site: after_member(input, first.source.end.checked_sub(1).ok_or_else(invalid)?)?,
-        amount: space.deficit,
-    })
+    let member = first.source.end.checked_sub(1).ok_or_else(invalid)?;
+    Ok((after_member(input, member)?, space.deficit))
 }
 
 fn ruby_repairs(
@@ -704,17 +734,11 @@ fn ruby_repairs(
             },
         ) {
             if leading > WideExtent::zero() {
-                repairs.push(Repair {
-                    site: before_owner(input, &owner)?,
-                    amount: leading,
-                });
+                repairs.push(pass.repair(before_owner(input, &owner)?, leading)?);
             }
             if trailing > WideExtent::zero() {
                 let last = owner.end.checked_sub(1).ok_or_else(invalid)?;
-                repairs.push(Repair {
-                    site: after_member(input, last)?,
-                    amount: trailing,
-                });
+                repairs.push(pass.repair(after_member(input, last)?, trailing)?);
             }
         }
     }
@@ -821,10 +845,8 @@ fn jidori_repairs(
             .max(WideExtent::from_wide(run.natural));
         let extent = actual_jidori_extent(input, pass, state, &run.range)?;
         if extent < floor {
-            repairs.push(Repair {
-                site: after_member(input, run.range.end.checked_sub(1).ok_or_else(invalid)?)?,
-                amount: floor.clamped_sub(extent),
-            });
+            let last = run.range.end.checked_sub(1).ok_or_else(invalid)?;
+            repairs.push(pass.repair(after_member(input, last)?, floor.clamped_sub(extent))?);
         }
     }
     Ok(repairs)
