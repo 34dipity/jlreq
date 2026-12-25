@@ -56,12 +56,6 @@ const UPSTREAM: [&str; 2] = ["spec/snapshot/", "LICENSES/"];
 /// The directories whose Markdown files name paths this gate holds to the tree.
 const PATH_HOLDING: [&str; 2] = ["docs/adr/", "docs/design/"];
 
-/// The header bullets that mark a path as deliberately absent from the tree.
-///
-/// `Not built` is a path a decision describes and nobody has written yet.
-/// `Retired` is a path the decision was argued against, which a later one removed; renaming it would make the citation false.
-const ABSENCE_MARKERS: [&str; 2] = ["- Not built:", "- Retired:"];
-
 /// The `facts` gate, as the dispatcher sees it.
 pub(crate) const GATE: Gate = Gate {
     name: "facts",
@@ -69,8 +63,8 @@ pub(crate) const GATE: Gate = Gate {
         "every derived figure or locale restated in prose matches its machine-readable carrier, ",
         "no document but docs/generated/engines.md holds ",
         "a milestone table or a table of spec/derived/, every census table is the census ",
-        "summary, and every path an accepted ADR or design document names exists, is listed ",
-        "under its header's Not built or Retired bullet, or is one git ignores"
+        "summary, and every path that a design document or an ADR still in force names exists or ",
+        "is one git ignores"
     ),
     reference: "CONTRIBUTING.md",
     run,
@@ -1752,45 +1746,18 @@ fn component_glob(pattern: &str, part: &str) -> bool {
 struct PathDocument {
     /// Whether its status says it is superseded.
     superseded: bool,
-    /// The paths its header lists as deliberately not in the tree, with the line each is on.
-    absent: Vec<(usize, String)>,
     /// Every backticked repository path outside a fenced block, with the line it is on.
     named: Vec<(usize, String)>,
 }
 
-/// Read a document's header bullets and the paths its prose names.
-///
-/// The header is everything before the first `## ` heading: the ADR's title and its bullets.
-/// A bullet runs on over the indented lines after it.
+/// Read a document's status and the paths its prose names.
 fn path_document(source: &str, tree: &Tree) -> PathDocument {
     let mut document = PathDocument {
-        superseded: false,
-        absent: Vec::new(),
+        superseded: front_matter_value(source, "status") == Some("superseded"),
         named: Vec::new(),
     };
-    let mut in_header = true;
-    let mut bullet = "";
     let mut fenced = false;
     for (number, line) in (1_usize..).zip(source.lines()) {
-        if line.starts_with("## ") {
-            in_header = false;
-        }
-        if in_header {
-            if line.starts_with("- ") {
-                bullet = line;
-            } else if !line.starts_with("  ") {
-                bullet = "";
-            }
-            if line.starts_with("- Status:")
-                && line
-                    .trim_start_matches("- Status:")
-                    .trim()
-                    .to_lowercase()
-                    .starts_with("superseded")
-            {
-                document.superseded = true;
-            }
-        }
         let trimmed = line.trim_start();
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             fenced = !fenced;
@@ -1799,21 +1766,22 @@ fn path_document(source: &str, tree: &Tree) -> PathDocument {
         if fenced {
             continue;
         }
-        let marked = in_header
-            && ABSENCE_MARKERS
-                .iter()
-                .any(|marker| bullet.starts_with(marker));
         for span in backticked_spans(line) {
             if let Some(path) = tree.path_in(span) {
-                if marked {
-                    document.absent.push((number, path));
-                } else {
-                    document.named.push((number, path));
-                }
+                document.named.push((number, path));
             }
         }
     }
     document
+}
+
+/// The value of one key in the YAML front matter that opens a document.
+fn front_matter_value<'s>(source: &'s str, key: &str) -> Option<&'s str> {
+    let (front_matter, _) = source.strip_prefix("---\n")?.split_once("\n---\n")?;
+    front_matter
+        .lines()
+        .find_map(|line| line.strip_prefix(key)?.strip_prefix(':'))
+        .map(str::trim)
 }
 
 /// Every single-backtick code span on one line.
@@ -1830,10 +1798,9 @@ fn backticked_spans(line: &str) -> Vec<&str> {
     spans
 }
 
-/// Require every path an accepted ADR or a design document names to exist, or to be marked as absent.
+/// Require every path that a design document or an ADR still in force names to exist.
 ///
 /// `read` reads one tracked file, and `ignored` answers which of the paths it is given git ignores; both are the checkout's in the gate and a fixture's in a test.
-/// A marked path that exists is a violation too: the header claims the tree lacks it, and the moment that stops being true the marker is a stale sentence of its own.
 /// A path git ignores — `spec/upstream/`, where a developer drops the PDFs — names something that is outside the tree by design, and is passed over.
 fn held_path_violations(
     tracked: &[String],
@@ -1853,7 +1820,7 @@ fn held_path_violations(
         }
         let source = read(relative)?;
         let document = path_document(&source, &tree);
-        if document.superseded {
+        if document.superseded && relative.starts_with("docs/adr/") {
             continue;
         }
         report.documents = report
@@ -1864,21 +1831,8 @@ fn held_path_violations(
             .named
             .checked_add(document.named.len())
             .ok_or_else(|| io::Error::other("count exceeds the host range"))?;
-        let absent: BTreeSet<&str> = document
-            .absent
-            .iter()
-            .map(|(_, path)| path.as_str())
-            .collect();
-        for (line, path) in &document.absent {
-            if tree.holds(path) {
-                report.violations.push(format!(
-                    "{relative}:{line}: lists `{path}` as not in the tree, and the tree holds \
-                     it; remove it from the header's marker"
-                ));
-            }
-        }
         for (line, path) in document.named {
-            if !absent.contains(path.as_str()) && !tree.holds(&path) {
+            if !tree.holds(&path) {
                 unresolved.push((relative.clone(), line, path));
             }
         }
@@ -1894,9 +1848,8 @@ fn held_path_violations(
             continue;
         }
         report.violations.push(format!(
-            "{relative}:{line}: names `{path}`, which is not in the tree; correct the path, or \
-             list it in a `- Not built:` or `- Retired:` bullet of the header if the document \
-             describes something that does not exist"
+            "{relative}:{line}: names `{path}`, which is not in the tree; name a tracked path or \
+             remove the citation"
         ));
     }
     Ok(report)
@@ -2473,7 +2426,7 @@ mod tests {
 
     /// A fixture tree, and the paths an ADR names in it.
     #[test]
-    fn a_named_path_exists_or_is_marked_absent() {
+    fn every_backticked_path_outside_a_fence_is_named() {
         let tree = Tree::new(&[
             "Justfile".to_owned(),
             "docs/adr/0013-rules.md".to_owned(),
@@ -2511,37 +2464,34 @@ mod tests {
         assert!(!tree.holds("docs/adr/0014"));
         assert!(!tree.holds("docs/api-frozen.toml"));
 
-        let adr = "# ADR-0011: axes\n\n- Status: accepted\n- Not built: `docs/api-frozen.toml` and\n  `docs/scalar-sites.toml`, which ADR 0036 restates.\n- Date: 2026-08-05\n\n## Decision\n\n`docs/api-frozen.toml` names them, `docs/public-api.toml` lists them and `docs/direction-sites.toml` holds them.\n\n```text\n`docs/in-a-fence.toml`\n```\n";
-        let document = path_document(adr, &tree);
-        assert!(!document.superseded);
+        let adr = "# Axes\n\n- Not built: `docs/api-frozen.toml`\n\n`docs/public-api.toml` lists them.\n\n```text\n`docs/in-a-fence.toml`\n```\n";
         assert_eq!(
-            document.absent,
-            vec![
-                (4, "docs/api-frozen.toml".to_owned()),
-                (5, "docs/scalar-sites.toml".to_owned())
+            path_document(adr, &tree).named,
+            [
+                (3, "docs/api-frozen.toml".to_owned()),
+                (5, "docs/public-api.toml".to_owned()),
             ]
         );
-        assert_eq!(
-            document.named,
-            vec![
-                (10, "docs/api-frozen.toml".to_owned()),
-                (10, "docs/public-api.toml".to_owned()),
-                (10, "docs/direction-sites.toml".to_owned()),
-            ]
-        );
-        let superseded = path_document(
-            "# ADR\n\n- Status: superseded by ADR 0022;\n  kept\n\n`docs/gone.toml`\n",
-            &tree,
-        );
-        assert!(superseded.superseded);
+        for (source, superseded) in [
+            ("---\nstatus: superseded\n---\n\n# Old\n", true),
+            ("---\nstatus: accepted\n---\n\nstatus: superseded\n", false),
+            ("# Note\n\nstatus: superseded\n", false),
+            ("---\nstatus: superseded\n", false),
+        ] {
+            assert_eq!(
+                path_document(source, &tree).superseded,
+                superseded,
+                "{source}"
+            );
+        }
     }
 
     /// The path check's decision, against a fixture checkout and a fixture of what git ignores.
     #[test]
     fn a_named_path_is_held_to_the_tree() {
-        let accepted = "# ADR-0011: axes\n\n- Status: accepted\n- Not built: `docs/api-frozen.toml` and\n  `docs/public-api.toml`, which ADR 0036 restates.\n\n## Decision\n\n`docs/api-frozen.toml` is planned, `Justfile` runs it, `docs/scalar-sites.toml` is not there,\nand `spec/upstream/jlreq.pdf` is where a developer drops the PDF.\n";
-        let superseded = "# ADR-0003: old\n\n- Status: superseded by ADR 0011\n\n## Decision\n\n`docs/gone.toml` held it.\n";
-        let design = "# Pipeline\n\nSee `docs/design/missing.md` and `docs/adr/0011`.\n";
+        let accepted = "---\ndate: 2026-08-05\nstatus: accepted\n---\n\n# Axes\n\n`Justfile` runs it, `docs/scalar-sites.toml` is not there,\nand `spec/upstream/jlreq.pdf` is where a developer drops the PDF.\n";
+        let superseded = "---\ndate: 2026-08-05\nstatus: superseded\n---\n\n# Old\n\n## Decision\n\n`docs/gone.toml` held it.\n";
+        let design = "---\nstatus: superseded\n---\n\n# Pipeline\n\nSee `docs/design/missing.md` and `docs/adr/0011`.\n";
         let (mut tracked, read) = fixture_checkout(&[
             ("Justfile", ""),
             ("docs/adr/0003-old.md", superseded),
@@ -2566,20 +2516,14 @@ mod tests {
         assert_eq!(
             report.violations,
             vec![
-                "docs/adr/0011-axes.md:5: lists `docs/public-api.toml` as not in the tree, and \
-                 the tree holds it; remove it from the header's marker"
+                "docs/adr/0011-axes.md:8: names `docs/scalar-sites.toml`, which is not in the \
+                 tree; name a tracked path or remove the citation"
                     .to_owned(),
-                "docs/adr/0011-axes.md:9: names `docs/scalar-sites.toml`, which is not in the \
-                 tree; correct the path, or list it in a `- Not built:` or `- Retired:` bullet of \
-                 the header if the document describes something that does not exist"
-                    .to_owned(),
-                "docs/design/pipeline.md:3: names `docs/design/missing.md`, which is not in the \
-                 tree; correct the path, or list it in a `- Not built:` or `- Retired:` bullet of \
-                 the header if the document describes something that does not exist"
+                "docs/design/pipeline.md:7: names `docs/design/missing.md`, which is not in the \
+                 tree; name a tracked path or remove the citation"
                     .to_owned(),
             ],
-            "an existing marked path and two missing unmarked ones, and nothing from the \
-             superseded ADR, the ignored PDF, or the planned path"
+            "nothing from the superseded ADR or the ignored PDF, and a design document has no status to exempt it"
         );
         assert_eq!(
             asked,
@@ -2592,8 +2536,8 @@ mod tests {
         );
         assert_eq!(report.documents, 2, "the superseded ADR is not held");
         assert_eq!(
-            report.named, 6,
-            "four paths in the ADR's decision and two in the design document"
+            report.named, 5,
+            "three paths in the ADR and two in the design document"
         );
     }
 
@@ -2828,7 +2772,7 @@ mod tests {
             "xtask/src/a.rs:1: says `4` where `among the {questions} questions` states policy questions; spec/derived/questions.tsv states three",
             "engines/ocaml/README.md:3: restates a milestone table; docs/generated/engines.md is written from each engine's .ids files and held to them, so link it instead",
             "engines/ocaml/README.md: a census table has no row for `policy`, which docs/generated/conformance-summary.md tabulates",
-            "docs/adr/0001-a.md:7: names `docs/gone.toml`, which is not in the tree; correct the path, or list it in a `- Not built:` or `- Retired:` bullet of the header if the document describes something that does not exist",
+            "docs/adr/0001-a.md:7: names `docs/gone.toml`, which is not in the tree; name a tracked path or remove the citation",
         ];
         assert_eq!(found, expected, "{found:#?}");
         assert_eq!(
