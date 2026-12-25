@@ -171,7 +171,7 @@ mod tests {
     #[test]
     fn each_side_names_a_method_of_the_style_module() {
         let style = include_str!("../../../crates/jlreq-core/src/style.rs");
-        for direction in [super::Direction::Writes, super::Direction::Reads] {
+        for direction in super::Direction::BOTH {
             let (_, signature) = direction.method();
             assert_eq!(style.matches(signature).count(), 1, "{signature}");
         }
