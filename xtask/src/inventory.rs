@@ -70,7 +70,6 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) use passages::PASSAGES;
 
 use crate::derive::Derivation;
-use crate::generate::{Emission, Table, Unit};
 use crate::shared::address;
 use crate::specification::SpecificationError;
 
@@ -1300,53 +1299,14 @@ fn check_headings(headings: &[Heading], violations: &mut Vec<String>) {
     }
 }
 
-/// The rule inventory, as `jlreq-spec` indexes it.
-pub(crate) const RULE_INVENTORY: Unit = Unit {
-    input: RULES_FILE,
-    generator: &["xtask/src/inventory.rs"],
-    output: "crates/jlreq-spec/src/generated/inventory.rs",
-    summary: "The rule inventory: one row and one named identifier per statement of JLReq.",
-    emit: emit_inventory,
-};
-
-/// Emit the rule inventory.
-fn emit_inventory(table: &Table) -> Result<Emission, SpecificationError> {
-    read_inventory(table)?;
-    Ok(Emission {
-        entries: table.records.len(),
-        items: String::new(),
-    })
-}
-
-/// Read the derived inventory.
-fn read_inventory(table: &Table) -> Result<(), SpecificationError> {
-    let columns = [
-        "address",
-        "name",
-        "standing",
-        "direction_conditional",
-        "statement_en",
-        "statement_ja",
-    ];
-    if table.columns != columns {
-        return Err(format!(
-            "names the columns {found:?} where this generator reads {columns:?}",
-            found = table.columns
-        )
-        .into());
-    }
-
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
         ADDRESSABLE_SECTIONS, ANCHORS, DIRECTION_CONDITIONAL, HEADINGS, Heading, Locale,
         NOTE_RULES, NOTE_SECTIONS, NOTES, NUMBERED_HEADINGS, RULE_ROWS, RULE_SECTIONS, RULES,
-        RULES_FILE, SNAPSHOT, UNADDRESSABLE, UNNUMBERED_HEADINGS, canonical, collapse,
-        emit_inventory, headings, identifier, in_scope, items, names_a_direction, one_locale,
-        paragraphs, plain, read_document, row, rule_ordinals,
+        RULES_FILE, SNAPSHOT, UNADDRESSABLE, UNNUMBERED_HEADINGS, canonical, collapse, headings,
+        identifier, in_scope, items, names_a_direction, one_locale, paragraphs, plain,
+        read_document, row, rule_ordinals,
     };
     use crate::generate::read_table;
     use crate::shared;
@@ -1759,19 +1719,5 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn the_generated_inventory_is_read_from_the_derived_one() {
-        let text = std::fs::read_to_string(
-            shared::workspace_root()
-                .expect("a workspace root")
-                .join(RULES_FILE),
-        )
-        .expect("the derived inventory is committed");
-        let table = read_table(RULES_FILE.to_owned(), &text.replace("Normative", "Reading"))
-            .expect("the derived inventory is tab separated");
-        let entries = emit_inventory(&table).ok().map(|emission| emission.entries);
-        assert_eq!(entries, Some(RULE_ROWS));
     }
 }

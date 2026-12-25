@@ -42,7 +42,6 @@ use std::path::Path;
 
 use crate::classes;
 use crate::derive;
-use crate::inventory;
 use crate::policy;
 use crate::rule_address;
 use crate::shared::{self, Gate};
@@ -147,7 +146,7 @@ const UNITS: &[Unit] = &[
 
 /// Superseded Rust outputs whose declarations remain compiled but are no longer rendered.
 /// The derivation code they share with the unified outputs remains part of `xtask`.
-const HISTORICAL_UNITS: &[Unit] = &[inventory::RULE_INVENTORY, policy::POLICY_SPACE_UNIT];
+const HISTORICAL_UNITS: &[Unit] = &[policy::POLICY_SPACE_UNIT];
 
 /// A tab-separated input, as a generator sees it.
 #[derive(Debug)]
@@ -1240,7 +1239,7 @@ mod tests {
             }));
         }
         let superseded: Vec<&String> = declared.difference(&rendered).collect();
-        assert_eq!(superseded.len(), 2, "{superseded:?}");
+        assert_eq!(superseded.len(), 1, "{superseded:?}");
     }
 
     #[test]
