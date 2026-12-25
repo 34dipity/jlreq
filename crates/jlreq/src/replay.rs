@@ -27,7 +27,7 @@
 //!
 //! The resulting `TextLayout` is not carried either.
 //! It is a function of everything above,
-//! and a file that stated it twice would be two carriers for one fact ([ADR 0019](https://github.com/P4suta/jlreq/blob/main/docs/adr/0019-one-fact-one-carrier.md)).
+//! and a file that stated it twice would be two carriers for one fact ([ADR 0019](https://github.com/34dipity/jlreq/blob/main/docs/adr/0019-one-fact-one-carrier.md)).
 //! [`Bundle::replay`] produces it.
 //!
 //! # The format

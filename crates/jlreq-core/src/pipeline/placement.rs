@@ -1141,7 +1141,7 @@ fn class_pair_allows_break(
 ///
 /// §C.3 names four that are common to every level: a break after an opening bracket (cl-01), and a break before a closing bracket (cl-02), a full stop (cl-06) or a comma (cl-07).
 /// A warichu's own brackets are held the same way, a break after cl-28 and a break before cl-29, because §3.1.8 and §3.1.7 state those in the sentences that state cl-01's and cl-02's, and no level lists either.
-/// The classes are the ones the characters have, before any reclassification, and the question is asked before any level's list, so no relaxation reaches these boundaries from the other side ([line-break-relaxation-reach](https://github.com/P4suta/jlreq/blob/main/docs/decisions/line-break-relaxation-reach.md)).
+/// The classes are the ones the characters have, before any reclassification, and the question is asked before any level's list, so no relaxation reaches these boundaries from the other side ([line-break-relaxation-reach](https://github.com/34dipity/jlreq/blob/main/docs/decisions/line-break-relaxation-reach.md)).
 pub(super) const fn common_prohibition(before: u8, after: u8) -> bool {
     matches!(
         before,
@@ -1168,7 +1168,7 @@ pub(super) const fn kinsoku_level_bit(level: KinsokuLevel) -> u8 {
 ///
 /// U+3005 that is an iteration mark (cl-09) on the line is an ideograph (cl-19) wherever `kinsoku.iteration_mark_at_line_head` lets it begin a line, at every level but very strict.
 /// Under `kinsoku.relaxation_mechanism = reclassify` that is the whole of what the loose and strict lists' entry for the mark does, as the reclassification of a prolonged sound mark (cl-10) to katakana (cl-16) and of a small kana (cl-11) to its own script's kana is the whole of what their entries do; under `matrix` the lists relax both boundaries beside the mark and the class is never asked there.
-/// Each note reaches the character only in the class it names, so a 々 a construct has given the class of a reference mark or of an ornamented or ruby character complex keeps that class ([line-break-relaxation-reach](https://github.com/P4suta/jlreq/blob/main/docs/decisions/line-break-relaxation-reach.md)).
+/// Each note reaches the character only in the class it names, so a 々 a construct has given the class of a reference mark or of an ornamented or ruby character complex keeps that class ([line-break-relaxation-reach](https://github.com/34dipity/jlreq/blob/main/docs/decisions/line-break-relaxation-reach.md)).
 pub(super) fn reclassified_break_class(style: &Style, class: u8, character: Option<char>) -> u8 {
     if class == 9
         && character == Some('々')
@@ -1202,7 +1202,7 @@ pub(super) fn reclassified_break_class(style: &Style, class: u8, character: Opti
 /// At `very-loose`, U+3005 belongs to the listed iteration marks under either mechanism.
 /// The same-kind exception requires two cl-08 members.
 /// C.2 note 12 keeps consecutive Western characters together even when their text repeats.
-/// The prohibitions [`common_prohibition`] states are asked before this and are never relaxed ([line-break-relaxation-reach](https://github.com/P4suta/jlreq/blob/main/docs/decisions/line-break-relaxation-reach.md)).
+/// The prohibitions [`common_prohibition`] states are asked before this and are never relaxed ([line-break-relaxation-reach](https://github.com/34dipity/jlreq/blob/main/docs/decisions/line-break-relaxation-reach.md)).
 pub(super) fn c_3_relaxes_boundary(
     style: &Style,
     pair: crate::spec::ClassPair,
@@ -1274,7 +1274,7 @@ const fn inseparable_member_pair(before: Option<char>, after: Option<char>) -> b
 /// `InseparableKind` is what a caller answers with, and it is asked here rather than at each of the two sites so that the word means one thing in both: a library that read 種類 one way for the expansion and another for the relaxation would be answering a question nobody asked.
 ///
 /// An identical character is its own kind under either answer; the two part at exactly the six ordered pairs drawn from the vertical kana repeat marks where the code points differ.
-/// [inseparable-character-kind](https://github.com/P4suta/jlreq/blob/main/docs/decisions/inseparable-character-kind.md) argues the default.
+/// [inseparable-character-kind](https://github.com/34dipity/jlreq/blob/main/docs/decisions/inseparable-character-kind.md) argues the default.
 pub(super) fn cl_08_same_kind(style: &Style, before: Option<char>, after: Option<char>) -> bool {
     match (before, after) {
         (Some(before), Some(after)) if before == after => true,
@@ -2236,7 +2236,7 @@ fn annotation_run_advance(annotation: &crate::ShapedText) -> InlineExtent {
 /// The line reserves `attachment_extent` on the annotation side and `mirrored_extent` on the other, and both are part of `block_extent`.
 /// Placement runs before either is known — a construct reached later on the same line can still raise them — so the body is placed against the line's own origin and the annotation is placed against it, and this is the one pass that can put them where the finished box says they are.
 ///
-/// Afterwards the line's box holds everything the line draws, which is what [ADR 0031](https://github.com/P4suta/jlreq/blob/main/docs/adr/0031-a-line-reserves-annotation-space-on-the-wrong-side.md) decides and what `jlreq_core::verify`'s `attachment-escapes-its-line` states:
+/// Afterwards the line's box holds everything the line draws, which is what [ADR 0031](https://github.com/34dipity/jlreq/blob/main/docs/adr/0031-a-line-reserves-annotation-space-on-the-wrong-side.md) decides and what `jlreq_core::verify`'s `attachment-escapes-its-line` states:
 ///
 /// ```text
 /// block_origin                    annotation      attachment_extent
