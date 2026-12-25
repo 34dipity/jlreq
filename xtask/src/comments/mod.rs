@@ -11,7 +11,7 @@
 //! The tree does not hold that yet, so the gate is a ratchet.
 //! `docs/comment-debt.toml` counts, file by file, the lines that hold a refused comment, and `xtask/ceilings/comment-debt.txt` holds their total.
 //! A file whose count rises fails, and so does a file with no row that gains one, a row whose file holds no refused comment any more or is no longer a source the gate reads, a ceiling that is not the ledger's total, a row under `engines/haskell/` or `proofs/`, which carry no debt at all, and a source the gate cannot lex.
-//! The SPDX header is kept only in its one form for the file's syntax, at the top of the file; a header in any other form is counted as the comments it then is, so a new file written with one fails as a file with no row that gains some.
+//! The SPDX header is kept only as the file's syntax writes it, at the top of the file; a header in any other form is counted as the comments it then is, so a new file written with one fails as a file with no row that gains some.
 //! A count that falls and stays above zero passes without a word.
 //! `cargo run -p xtask -- comments --bless` only lowers: it writes the lower figures, drops the rows that budget nothing, and lowers the ceiling to their total, and it refuses a file whose count rose above its row, a file with no row that holds a refused comment, and a total above the ceiling.
 //!
@@ -338,7 +338,7 @@ fn check(
         let budget = recorded.get(path).copied().unwrap_or(0);
         if *count > budget {
             let header = if census.headless.contains(path) {
-                " Its SPDX header is not the three lines docs/design/comments.md gives, and its lines count among these until it is."
+                " Its SPDX header isn't the one docs/design/comments.md gives, and its lines count among these until it is."
             } else {
                 ""
             };
@@ -723,7 +723,7 @@ mod tests {
         assert!(found[0].starts_with("a.rs: 4 line(s)") && found[0].contains("allows 3"));
         assert!(!found[0].contains("SPDX"));
         assert!(found[1].starts_with("c.sh: 1 line(s)") && found[1].contains("allows 0"));
-        assert!(found[1].contains("SPDX header is not the three lines"));
+        assert!(found[1].contains("SPDX header isn't the one docs/design/comments.md gives"));
         assert!(
             found[2].starts_with("engines/haskell/A.hs") && found[2].contains("no comment debt")
         );
