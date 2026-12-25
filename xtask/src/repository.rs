@@ -994,7 +994,7 @@ fn shipped<'a>(path: &str, source: &'a str) -> &'a str {
 
 /// Whether a tracked file runs recipes or tells a reader to, which a test, a history, and a decision record don't.
 fn runs_recipes(path: &str) -> bool {
-    [".md", ".ml", ".rs", ".sh", ".toml", ".yml"]
+    [".md", ".ml", ".rs", ".sh", ".toml", ".yaml", ".yml"]
         .iter()
         .any(|suffix| path.ends_with(suffix))
         && !path.split('/').any(|part| part == "tests")
@@ -1933,6 +1933,10 @@ mod tests {
     fn a_recipe_that_nothing_names_is_a_violation() {
         let files = BTreeMap::from([
             (".github/workflows/ci.yml", "      - run: just ci\n"),
+            (
+                ".github/workflows/manual.yaml",
+                "      - run: just by-dispatch\n",
+            ),
             ("CHANGELOG.md", "Added `just stale`.\n"),
             ("CONTRIBUTING.md", "Run `just by-hand`.\n"),
             (
@@ -1945,6 +1949,8 @@ mod tests {
                     "    sed 's/ #.*//' notes && just _each one\n",
                     "_each name:\n",
                     "    echo {{ name }}\n",
+                    "by-dispatch:\n",
+                    "    just check\n",
                     "by-hand:\n",
                     "    just check\n",
                     "by-program:\n",
