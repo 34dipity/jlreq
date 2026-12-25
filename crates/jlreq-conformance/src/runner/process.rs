@@ -1105,17 +1105,19 @@ mod tests {
         Ok((child, held, writer))
     }
 
-    fn end_the_lease_of_a_live_writer(mut writer: &std::net::TcpStream) -> io::Result<()> {
+    fn end_the_lease_of_a_live_writer(mut writer: &std::net::TcpStream) {
         use std::io::Read as _;
-        writer.set_nonblocking(true)?;
+        writer.set_nonblocking(true).expect("the lease is polled");
         let held = writer
             .read(&mut [0])
             .expect_err("the writer outlives the failed run");
         assert_eq!(held.kind(), io::ErrorKind::WouldBlock);
-        writer.set_nonblocking(false)?;
-        writer.shutdown(std::net::Shutdown::Write)?;
-        assert_eq!(writer.read(&mut [0])?, 0, "the writer ends with its lease");
-        Ok(())
+        writer.set_nonblocking(false).expect("the lease is awaited");
+        writer
+            .shutdown(std::net::Shutdown::Write)
+            .expect("the lease ends");
+        let ended = writer.read(&mut [0]).expect("the writer lets go");
+        assert_eq!(ended, 0, "the writer ends with its lease");
     }
 
     #[test]
@@ -1139,7 +1141,7 @@ mod tests {
             .expect_err("the test harness prints no protocol response")
             .to_string();
         assert!(failure.contains("engine line 2: invalid JSON"), "{failure}");
-        end_the_lease_of_a_live_writer(&writer).expect("the lease ends");
+        end_the_lease_of_a_live_writer(&writer);
     }
 
     #[test]
@@ -1182,6 +1184,6 @@ mod tests {
             .expect_err("the engine makes no progress")
             .to_string();
         assert!(failure.contains("no stdin/stdout progress"), "{failure}");
-        end_the_lease_of_a_live_writer(&writer).expect("the lease ends");
+        end_the_lease_of_a_live_writer(&writer);
     }
 }
