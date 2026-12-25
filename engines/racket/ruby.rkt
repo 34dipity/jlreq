@@ -25,6 +25,7 @@
          plan-ruby
          plan-parallel
          character-hang
+         space-under
          (struct-out base-plan)
          (struct-out reading-plan)
          (struct-out plan))
@@ -96,8 +97,12 @@
 (struct base ([index : Natural] [start : Natural] [advance : Integer]
               [leading-class : Integer] [trailing-class : Integer]) #:transparent)
 
+;;; How far a reading stands past one side of its base once the base has moved, and the em of the ruby character there.
+(struct reach ([em : Positive-Integer] [amount : Integer]) #:transparent)
+
 (struct plan ([separations : (HashTable Natural Integer)]
               [tails : (HashTable Natural Integer)]
+              [reaches : (HashTable Side reach)]
               [attachments : (Listof attachment)])
   #:transparent)
 
@@ -162,6 +167,15 @@
     [(and (equal? neighbor-script "Katakana") (not (string=? chosen "jis"))) over-character]
     [else 0]))
 
+;;; How much of the space beside a base its reading stands over (§3.3.8, rules 2 and 4).
+;;; A reading that may stand over the neighbor itself needs none of the space.
+(: space-under (-> Integer Side reach Integer))
+(define (space-under neighbor-class side one)
+  (cond
+    [(= neighbor-class 5) (max 0 (chk- (reach-amount one) (em-amount 360 (reach-em one))))]
+    [(memv neighbor-class (if (eq? side 'before) '(2 6 7) '(1))) (reach-amount one)]
+    [else 0]))
+
 
 (: plan-ruby
    (-> ruby (Vectorof base) (-> Positive-Integer Integer) (-> Positive-Integer Integer) Style WritingMode plan))
@@ -210,6 +224,7 @@
      (if (positive? excess)
          (plan (ann (make-hash) (HashTable Natural Integer))
                (ann (make-hash) (HashTable Natural Integer))
+               (ann (make-hasheq) (HashTable Side reach))
                (place-annotations (ruby-index one) (base-index (vector-ref bases 0))
                                   (- (quotient excess 2)) (run-annotations piece)))
          ordinary)]
@@ -241,6 +256,7 @@
   (define katatsuki? (and (eq? mode 'vertical-rl) (answer-is? style "ruby.alignment" "katatsuki")))
   (define separations : (HashTable Natural Integer) (make-hash))
   (define tails : (HashTable Natural Integer) (make-hash))
+  (define reaches : (HashTable Side reach) (make-hasheq))
   (define attachments : (Listof (Listof attachment))
     (for/list : (Listof (Listof attachment))
       ([piece : run (in-list (ruby-runs one))] [rank : Natural (in-naturals)])
@@ -263,6 +279,8 @@
          (define unit (run-unit piece))
          (define before (max 0 (chk- (first split) (if first? (lead unit) 0))))
          (define after (max 0 (chk- (second split) (if last? (trail unit) 0))))
+         (when first? (hash-set! reaches 'before (reach unit (chk- (first split) before))))
+         (when last? (hash-set! reaches 'after (reach unit (chk- (second split) after))))
          (when (positive? before)
            (hash-update! separations anchor
                          (lambda ([found : Integer]) (max found before))
@@ -273,7 +291,7 @@
                          (lambda ([found : Integer]) (max found after))
                          (lambda () 0)))
          (place-annotations (ruby-index one) anchor offset (run-annotations piece))])))
-  (plan separations tails (append* attachments)))
+  (plan separations tails reaches (append* attachments)))
 
 
 (: plan-distributed
@@ -306,6 +324,7 @@
                      (annotation-advance found) (annotation-size found) (annotation-orientation found) #f)))
      (reading-plan (ann (make-hash) (HashTable Natural Integer))
                    (ann (make-hash) (HashTable Natural Integer))
+                   (ann (make-hasheq) (HashTable Side reach))
                    (position 0) position)]
     [else
      (define-values (offsets gaps)
@@ -328,8 +347,14 @@
      (define final (max 0 (chk- (last gaps) (if solid? (trail unit) 0))))
      (when (positive? final)
        (hash-set! tails (base-index (vector-ref bases (sub1 (vector-length bases)))) final))
+     (define reaches : (HashTable Side reach) (make-hasheq))
+     (when solid?
+       (hash-set! reaches 'before (reach unit (min (car gaps) (lead unit))))
+       (hash-set! reaches 'after (reach unit (min (last gaps) (trail unit)))))
      (define marks (place-annotations (ruby-index one) anchor (- (car gaps)) readings))
-     (if solid? (plan separations tails marks) (base-plan separations tails marks))]))
+     (if solid?
+         (plan separations tails reaches marks)
+         (base-plan separations tails reaches marks))]))
 
 
 
@@ -521,7 +546,14 @@
   (when (positive? final)
     (hash-set! tails (base-index (vector-ref bases (sub1 (vector-length bases)))) final))
   (define anchor (base-index (vector-ref bases 0)))
-  (plan separations tails
+  (define reaches : (HashTable Side reach) (make-hasheq))
+  (hash-set! reaches 'before
+             (reach (first units) (max 0 (chk- (- (car gaps)) (first places)))))
+  (hash-set! reaches 'after
+             (reach (last units)
+                    (max 0 (chk- (chk+ (last places) (last readings))
+                                 (chk+ (cdr (last extents)) (last gaps))))))
+  (plan separations tails reaches
         (append*
          (for/list : (Listof (Listof attachment))
            ([piece : run (in-list runs)] [at : Integer (in-list places)])

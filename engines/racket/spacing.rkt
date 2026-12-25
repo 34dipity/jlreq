@@ -41,6 +41,7 @@
   #:transparent)
 (define-type ItemStructure (U warichu-context formula-context))
 
+;;; `held-before` and `held-after` state how much of the space on each side the item's reading stands over, which a reduction leaves.
 (struct item ([index : Natural]
               [start : Natural]
               [end : Natural]
@@ -55,6 +56,8 @@
               [complex : (Option group)]
               [separation : Integer]
               [tail : Integer]
+              [held-before : Integer]
+              [held-after : Integer]
               [attachments : (Listof attachment)]
               [structure : (Option ItemStructure)]
               [trailing : (Option item)])
