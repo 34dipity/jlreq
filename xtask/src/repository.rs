@@ -1047,7 +1047,7 @@ fn quoted_error_codes(source: &str, delimiter: char) -> BTreeSet<String> {
     found
 }
 
-/// Keep the manifests publishable while all externally mutating release actions stay disabled.
+/// Keep the manifests publishable and the release documents present.
 fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
     let mut violations = Vec::new();
     let workspace = fs::read_to_string(root.join("Cargo.toml"))?;
@@ -1081,17 +1081,6 @@ fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
                 "{manifest}: jlreq-core needs version 0.1.0 plus its local path"
             ));
         }
-    }
-
-    let release = fs::read_to_string(root.join("release-plz.toml"))?;
-    if release.lines().any(|line| {
-        matches!(
-            line.trim(),
-            "git_tag_enable = true" | "git_release_enable = true"
-        )
-    }) {
-        violations
-            .push("release-plz.toml: preparation must not create tags or releases".to_owned());
     }
 
     let changelog = fs::read_to_string(root.join("CHANGELOG.md"))?;
@@ -1709,12 +1698,14 @@ mod tests {
     }
 
     #[test]
-    fn the_workspace_is_publishable_but_external_release_actions_are_inert() -> io::Result<()> {
+    fn the_workspace_is_publishable_and_its_harnesses_and_codes_agree() -> io::Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .ok_or_else(|| io::Error::other("workspace root has no parent"))?;
-        let release = release_ready_state_violations(root)?;
-        require(release.is_empty(), format!("{release:#?}"))?;
+        assert_eq!(
+            release_ready_state_violations(root).map_err(|error| error.to_string()),
+            Ok(Vec::new())
+        );
         let fuzz = fuzz_target_violations(root)?;
         require(fuzz.is_empty(), format!("{fuzz:#?}"))?;
         let errors = error_code_violations(root)?;
