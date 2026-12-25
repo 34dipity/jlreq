@@ -1560,11 +1560,6 @@ const COLUMNS: [&str; 17] = [
     "evidence",
 ];
 
-/// Which preset column a practice occupies, as `jlreq_spec::policy::Preset::column` fixes it.
-///
-/// This order is the contract between this crate and the generator: emitting the five presets in any other order would compile and answer the wrong practice for every named constant beside `Policy::JLREQ`.
-const PRESET_COLUMNS: [&str; 5] = ["jlreq", "jis_reading", "book", "magazine", "newspaper"];
-
 /// One row of the policy space, read out of the derived table.
 #[derive(Debug)]
 struct Row {
@@ -1574,8 +1569,6 @@ struct Row {
     answers: Vec<RowAnswer>,
     /// This question's own citing rule.
     rule: u16,
-    /// Which answer each of the five presets selects, indexed by [`PRESET_COLUMNS`]'s order.
-    presets: [u8; 5],
     /// The `excludes` field, unresolved: one `(owner, question, answer, rule)` tuple per entry.
     /// Resolved into each `RowAnswer::excludes` by [`resolve_excludes`] once every row's own answers are known, because an entry may name a question later in the file.
     raw_excludes: Vec<(String, String, String, String)>,
@@ -1593,18 +1586,7 @@ struct RowAnswer {
     /// Whether JLReq calls it preferred.
     preferred: bool,
     /// The answers of other questions it excludes, resolved to a position in `QUESTIONS` and an index into that question's own answers.
-    excludes: Vec<RowExclusion>,
-}
-
-/// One resolved exclusion.
-#[derive(Debug)]
-struct RowExclusion {
-    /// The excluded question's position in `QUESTIONS`.
-    question: usize,
-    /// The excluded answer's index into that question's `choices`.
-    answer: u8,
-    /// The rule stating the exclusion.
-    rule: u16,
+    excludes: Vec<(usize, u8, u16)>,
 }
 
 /// Emit the policy space.
@@ -1687,11 +1669,6 @@ fn read_row(record: &Record) -> Result<Row, SpecificationError> {
         ));
     }
 
-    let mut presets = [0u8; PRESET_COLUMNS.len()];
-    for (preset, name) in presets.iter_mut().zip(PRESET_COLUMNS) {
-        *preset = preset_index(record, &path, &answers, field(record, name)?)?;
-    }
-
     let mut raw_excludes = Vec::new();
     for entry in field(record, "excludes")?
         .split(';')
@@ -1716,31 +1693,8 @@ fn read_row(record: &Record) -> Result<Row, SpecificationError> {
         path,
         answers,
         rule,
-        presets,
         raw_excludes,
     })
-}
-
-/// The index of the answer named `name` permits, or a rejection naming the answer set.
-fn preset_index(
-    record: &Record,
-    path: &str,
-    answers: &[RowAnswer],
-    name: &str,
-) -> Result<u8, SpecificationError> {
-    answers
-        .iter()
-        .position(|answer| answer.name == name)
-        .and_then(|index| match u8::try_from(index) {
-            Ok(answer_index) => Some(answer_index),
-            Err(_) => None,
-        })
-        .ok_or_else(|| {
-            at(
-                record,
-                format!("`{path}` selects `{name}`, which it does not permit as a preset"),
-            )
-        })
 }
 
 /// Parse one `|`-joined ordinal field.
@@ -1753,7 +1707,7 @@ fn ordinal(record: &Record, text: &str) -> Result<u16, SpecificationError> {
 ///
 /// A separate pass from [`read_row`] because an entry may name a question the file states later — `kinsoku.level`'s `very-strict` excludes `kinsoku.relaxation_mechanism`'s `reclassify`, and the two are twenty rows apart — so resolution needs every row's answer names known before any one entry can be resolved.
 fn resolve_excludes(rows: &mut [Row]) -> Result<(), SpecificationError> {
-    let mut resolved: Vec<Vec<(usize, RowExclusion)>> = Vec::new();
+    let mut resolved = Vec::new();
     for row in rows.iter() {
         let path = &row.path;
         let mut per_row = Vec::new();
@@ -1784,14 +1738,7 @@ fn resolve_excludes(rows: &mut [Row]) -> Result<(), SpecificationError> {
             let rule = rule
                 .parse::<u16>()
                 .map_err(|error| format!("{path}: `{rule}` is not a rule ordinal: {error}"))?;
-            per_row.push((
-                owner_index,
-                RowExclusion {
-                    question: question_index,
-                    answer: answer_index,
-                    rule,
-                },
-            ));
+            per_row.push((owner_index, (question_index, answer_index, rule)));
         }
         resolved.push(per_row);
     }
@@ -1840,12 +1787,10 @@ fn policy_rows(rows: &[Row]) -> Result<String, SpecificationError> {
                  \x20       path: {path},\n\
                  \x20       rule: RuleId({rule}),\n\
                  \x20       choices: &[\n{choices}\x20       ],\n\
-                 \x20       presets: {presets:?},\n\
                  \x20   }},\n",
                 path = literal(&row.path),
                 rule = row.rule,
                 choices = choices.concat(),
-                presets = row.presets,
             ))
         })
         .collect::<Result<_, SpecificationError>>()?;
@@ -1856,58 +1801,15 @@ fn policy_rows(rows: &[Row]) -> Result<String, SpecificationError> {
 const CHOICE_INDENT: usize = 12;
 /// One level deeper: a `ChoiceRecord`'s own fields.
 const CHOICE_FIELD_INDENT: usize = CHOICE_INDENT + 4;
-/// One level deeper again: an `Exclusion` inside a non-empty `excludes` array.
-const EXCLUSION_INDENT: usize = CHOICE_FIELD_INDENT + 4;
-/// The deepest level this function reaches: an `Exclusion`'s own fields.
-const EXCLUSION_FIELD_INDENT: usize = EXCLUSION_INDENT + 4;
 
 /// One `ChoiceRecord`, indented to sit inside a `QuestionRecord`'s `choices`.
-///
-/// Built by concatenation and a computed indent rather than a single `\`-continued string literal: that continuation strips every leading space of the line that follows, so the fixed indent of a nested struct literal cannot be written as raw spaces in the template the way the surrounding rows are — the count above is the deliberate replacement, checked against `rustfmt`'s own opinion by `generate --check` on every run.
-fn write_exclusions(
-    output: &mut impl std::fmt::Write,
-    answer: &RowAnswer,
-) -> Result<(), SpecificationError> {
-    let context = "policy choice exclusions";
-    if answer.excludes.is_empty() {
-        output
-            .write_str("&[]")
-            .map_err(|error| SpecificationError::formatting(context, error))
-    } else {
-        output
-            .write_str("&[\n")
-            .map_err(|error| SpecificationError::formatting(context, error))?;
-        for exclusion in &answer.excludes {
-            write!(
-                output,
-                "{at}Exclusion {{\n\
-                 {field}question: Question({question}),\n\
-                 {field}choice: {choice},\n\
-                 {field}rule: RuleId({rule}),\n\
-                 {at}}},\n",
-                at = " ".repeat(EXCLUSION_INDENT),
-                field = " ".repeat(EXCLUSION_FIELD_INDENT),
-                question = exclusion.question,
-                choice = exclusion.answer,
-                rule = exclusion.rule,
-            )
-            .map_err(|error| SpecificationError::formatting(context, error))?;
-        }
-        write!(output, "{close}]", close = " ".repeat(CHOICE_FIELD_INDENT))
-            .map_err(|error| SpecificationError::formatting(context, error))
-    }
-}
-
 fn choice_of(answer: &RowAnswer) -> Result<String, SpecificationError> {
-    let mut excludes = String::new();
-    write_exclusions(&mut excludes, answer)?;
     Ok(format!(
         "{at}ChoiceRecord {{\n\
          {field}name: {name},\n\
          {field}statement: {statement},\n\
          {field}rule: RuleId({rule}),\n\
          {field}preferred: {preferred},\n\
-         {field}excludes: {excludes},\n\
          {at}}},\n",
         at = " ".repeat(CHOICE_INDENT),
         field = " ".repeat(CHOICE_FIELD_INDENT),
@@ -1964,6 +1866,8 @@ mod tests {
         assert_eq!(emission.entries, QUESTION_COUNT);
         let records = emission.items.matches("QuestionRecord {").count();
         assert_eq!(records, QUESTION_COUNT);
+        assert!(!emission.items.contains("excludes"));
+        assert!(!emission.items.contains("presets"));
     }
 
     /// A document holding one section, in both renderings.
