@@ -27,7 +27,7 @@ Preparation doesn't publish crates, create the `v0.1.0` tag, or create a GitHub 
 Until publication, work from the source checkout:
 
 ```sh
-git clone https://github.com/P4suta/jlreq.git
+git clone https://github.com/34dipity/jlreq.git
 cd jlreq
 mise install
 ```
@@ -310,7 +310,7 @@ Both protocols use the specification identifier `jlreq-2020-08-11+unicode-17.0.0
 The [protocol design](design/conformance.md) describes the requests and responses.
 The [census summary](generated/conformance-summary.md) compares Rust, Haskell, OCaml, and Racket across all six pairs.
 The project doesn't claim complete conformance to [Japanese Industrial Standards (JIS)](https://www.jisc.go.jp/qa/a3-1.html) X 4051.
-Known layout defects remain under investigation, including the [captured geometry counterexample](https://github.com/P4suta/jlreq/issues/45).
+Known layout defects remain under investigation, including the [captured geometry counterexample](https://github.com/34dipity/jlreq/issues/45).
 
 ```sh
 just check          # formatting, lint, architecture, provenance, and repository hygiene
