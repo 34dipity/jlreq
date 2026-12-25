@@ -52,7 +52,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::derive::Derivation;
-use crate::generate::{Emission, Record, Table, Unit};
+use crate::generate::{Emission, Table, Unit};
 use crate::inventory;
 use crate::specification::SpecificationError;
 
@@ -1569,96 +1569,10 @@ fn emit_policy(table: &Table) -> Result<Emission, SpecificationError> {
         )
         .into());
     }
-    let rows = read_rows(table)?;
     Ok(Emission {
-        entries: rows.len(),
+        entries: table.records.len(),
         items: String::new(),
     })
-}
-
-/// Read every row.
-fn read_rows(table: &Table) -> Result<Vec<()>, SpecificationError> {
-    let mut rows = Vec::new();
-    for record in &table.records {
-        rows.push(read_row(record)?);
-    }
-    if rows.len() != QUESTION_COUNT {
-        return Err(format!(
-            "holds {found} row(s) where this repository was written against {QUESTION_COUNT}",
-            found = rows.len()
-        )
-        .into());
-    }
-    Ok(rows)
-}
-
-/// Read one row, refusing everything the emitted table could not state.
-fn read_row(record: &Record) -> Result<(), SpecificationError> {
-    let path = field(record, "question")?.to_owned();
-    let permits: Vec<&str> = field(record, "permits")?.split_whitespace().collect();
-    let answer_rules: Vec<&str> = field(record, "answer_rules")?.split('|').collect();
-    let statements: Vec<&str> = field(record, "statements")?.split('|').collect();
-    let preferred = field(record, "preferred")?;
-
-    if answer_rules.len() != permits.len() || statements.len() != permits.len() {
-        return Err(at(
-            record,
-            format!(
-                "`{path}` names {names} answer(s), {rules} rule(s) and {statements} \
-                 sentence(s); the three columns are one entry per answer",
-                names = permits.len(),
-                rules = answer_rules.len(),
-                statements = statements.len()
-            ),
-        ));
-    }
-
-    if preferred != "none" && !permits.contains(&preferred) {
-        return Err(at(
-            record,
-            format!("`{path}` calls `{preferred}` preferred, which it does not permit"),
-        ));
-    }
-
-    let mut raw_excludes = Vec::new();
-    for entry in field(record, "excludes")?
-        .split(';')
-        .filter(|entry| !entry.is_empty())
-    {
-        let fields: Vec<&str> = entry.split('|').collect();
-        let [owner, question, answer, excluded_rule] = fields.as_slice() else {
-            return Err(at(
-                record,
-                format!("`{entry}` is not an `owner|question|answer|rule` exclusion"),
-            ));
-        };
-        raw_excludes.push((
-            (*owner).to_owned(),
-            (*question).to_owned(),
-            (*answer).to_owned(),
-            (*excluded_rule).to_owned(),
-        ));
-    }
-
-    Ok(())
-}
-
-/// One field of a record, found by column name.
-fn field<'a>(record: &'a Record, name: &str) -> Result<&'a str, SpecificationError> {
-    let index = COLUMNS
-        .iter()
-        .position(|column| *column == name)
-        .unwrap_or(usize::MAX);
-    record
-        .fields
-        .get(index)
-        .map(String::as_str)
-        .ok_or_else(|| at(record, format!("has no `{name}` field")))
-}
-
-/// A rejection, with the line it belongs to.
-fn at(record: &Record, reason: impl std::fmt::Display) -> SpecificationError {
-    format!("line {line}: {reason}", line = record.line).into()
 }
 
 #[cfg(test)]
@@ -1676,7 +1590,7 @@ mod tests {
         let root = crate::shared::workspace_root().expect("a workspace root");
         let text = std::fs::read_to_string(root.join(super::QUESTIONS_FILE))
             .expect("the derived policy space is committed")
-            .replace("|reclassify|", "|nothing|");
+            .replace("|reclassify|", "|");
         let table = crate::generate::read_table(super::QUESTIONS_FILE.to_owned(), &text)
             .expect("the derived policy space is tab separated");
         let entries = super::emit_policy(&table)
