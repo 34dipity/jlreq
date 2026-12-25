@@ -18,7 +18,7 @@ struct Text<'a> {
     source: &'a str,
     /// The advance of each of the two characters of the reading.
     reading: i32,
-    stop: Option<i32>,
+    stops: &'a [i32],
     measure: i32,
 }
 
@@ -35,7 +35,7 @@ fn shaped(source: &str, em: i32, advance: i32) -> Result<ShapedText, FixtureErro
 }
 
 impl Text<'_> {
-    fn paragraph(self) -> Result<Paragraph, FixtureError> {
+    fn paragraph(self, cells: Option<u16>) -> Result<Paragraph, FixtureError> {
         let base = text_support::characters(self.source)
             .find_map(|(range, character)| (character == '漢').then_some(range))
             .ok_or_else(|| FixtureError::from("a line without 漢".to_owned()))?;
@@ -45,25 +45,32 @@ impl Text<'_> {
             shaped("かな", 500, self.reading)?,
             [RubyRun::new(base, 0..6)],
         )?;
-        let stop = self
-            .stop
-            .map(|stop| TabStop::new(InlineExtent::from_units(stop), TabAlignment::Start))
-            .transpose()?;
+        let jidori = cells.map(|cells| Construct::jidori(0..self.source.len(), cells));
+        let stops = self
+            .stops
+            .iter()
+            .map(|stop| TabStop::new(InlineExtent::from_units(*stop), TabAlignment::Start))
+            .collect::<Result<Vec<_>, _>>()?;
         let text = shaped(self.source, 1_000, 1_000)?;
         Ok(
             Paragraph::builder(text, InlineExtent::from_units(self.measure))
                 .alignment(Alignment::Start)
-                .constructs([Construct::ruby(reading)])
-                .tab_stops(stop)
+                .constructs(std::iter::once(Construct::ruby(reading)).chain(jidori))
+                .tab_stops(stops)
                 .build()?,
         )
     }
 
     /// The inline offset and the advance of each cluster, in the order of the text.
     fn placements(self) -> Result<Vec<(i32, i32)>, FixtureError> {
+        self.placements_in(None)
+    }
+
+    /// The placements of the text inside a jidori of `cells`.
+    fn placements_in(self, cells: Option<u16>) -> Result<Vec<(i32, i32)>, FixtureError> {
         let limits = CompositionLimits::DEFAULT.with_max_search_transitions(100);
         let layout =
-            Composer::with_limits(limits).compose(&self.paragraph()?, &Style::jlreq_2020())?;
+            Composer::with_limits(limits).compose(&self.paragraph(cells)?, &Style::jlreq_2020())?;
         Ok(layout
             .lines()
             .iter()
@@ -78,7 +85,7 @@ fn a_cluster_reports_its_clearance_on_a_line_with_a_tab() {
     let tabbed = Text {
         source: "\t始漢終",
         reading: 750,
-        stop: Some(4_000),
+        stops: &[4_000],
         measure: 20_000,
     };
     assert_eq!(
@@ -98,7 +105,7 @@ fn a_line_with_a_tab_keeps_its_reduction_beside_a_reading() {
     let tabbed = Text {
         source: "\t漢A字字字",
         reading: 750,
-        stop: Some(2_000),
+        stops: &[2_000],
         measure: 7_000,
     };
     assert_eq!(
@@ -121,7 +128,7 @@ fn a_reading_moves_its_base_past_a_tab_stop_in_one_repair() {
         let tabbed = Text {
             source: "\t漢終",
             reading: base + 500,
-            stop: Some(stop),
+            stops: &[stop],
             measure: 4_000_000,
         };
         assert_eq!(
@@ -141,7 +148,7 @@ fn a_tab_starts_a_line_when_the_natural_spacing_has_passed_its_stop() {
     let tabbed = Text {
         source: "漢A\t字A字、字",
         reading: 900,
-        stop: Some(2_500),
+        stops: &[2_500],
         measure: 7_800,
     };
     assert_eq!(
@@ -171,12 +178,12 @@ fn a_tab_at_the_head_of_a_line_only_moves_the_rest_of_the_line() {
                 let plain = Text {
                     source: &source,
                     reading,
-                    stop: None,
+                    stops: &[],
                     measure,
                 };
                 let tabbed = Text {
                     source: &behind_a_tab,
-                    stop: Some(STOP),
+                    stops: &[STOP],
                     measure: measure + STOP,
                     ..plain
                 };
