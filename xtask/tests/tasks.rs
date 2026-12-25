@@ -317,7 +317,7 @@ fn only_coverage_runs_the_reader_proofs() {
     let repeated: Vec<String> = recipes(&justfile)
         .into_iter()
         .filter(|(name, recipe)| {
-            !["coverage", "haskell-reader-proof", "ocaml-reader-proof"].contains(&name.as_str())
+            name != "coverage"
                 && READER_MODULES
                     .map(|module| format!("{module}::tests::"))
                     .iter()
