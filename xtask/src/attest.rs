@@ -63,7 +63,7 @@
 //! An en dash is accepted wherever a hyphen is.
 //! A token outside this vocabulary is a violation rather than an ignored string, so extending the vocabulary is a deliberate edit to one function.
 //!
-//! Any other capture is a pair on the same terms — `spec/captured/figures.<locale>.tsv` holds the arrangements JLReq states only in a figure (§3.4.3, §3.7.2).
+//! Any other capture is a pair on the same terms.
 //! Its columns belong to the workflow that transcribes it, so the gate checks what is true of every capture and says plainly that it has not read the payload.
 //!
 //! `spec/captured/invariants.tsv` publishes the catalogue — `id`, `citation`, `sentence` —
@@ -1041,7 +1041,7 @@ fn read_capture(
 
 /// One published conformance case's own declared matrix coordinates.
 ///
-/// Read directly from `crates/jlreq-conform/cases/*.json` with `crate::conform`'s own JSON reader, `xtask` having no JSON parser to reach for instead, rather than through `crate::conform::Suite`, whose rule inventory, deferral ledger and policy question space this checker needs none of: it reads one field (`cells`) and one entry (`permitted` at `policy: {}`) of each case, and nothing else a case states is this invariant's business.
+/// Read directly from the case files with `crate::conform`'s own JSON reader, `xtask` having no JSON parser to reach for instead, rather than through `crate::conform::Suite`, whose rule inventory, deferral ledger and policy question space this checker needs none of: it reads one field (`cells`) and one entry (`permitted` at `policy: {}`) of each case, and nothing else a case states is this invariant's business.
 #[derive(Debug)]
 struct CaseCells {
     /// The file it was read from, relative to the workspace root, named in a finding.
@@ -1245,7 +1245,6 @@ fn read_matrix_pair(
 
 /// Check a capture that is not one of the six matrices.
 ///
-/// `spec/captured/figures.<locale>.tsv` holds the arrangements JLReq states only in a figure (§3.4.3, §3.7.2).
 /// Its columns belong to the workflow that transcribes it, so this checks what is true of every capture — a capture block, two different authors, a provenance in the first column of every row, and the same keys on both sides — and says plainly that it has not read the payload.
 fn read_other_pair(directory: &Path, stem: &str, findings: &mut Findings) -> io::Result<()> {
     let mut keys: Vec<BTreeSet<String>> = Vec::new();
@@ -2160,9 +2159,8 @@ fn at_most_one_space_per_referent(evidence: &Evidence<'_>, findings: &mut Findin
     }
 }
 
-/// ADR 0014, amended by ADR 0021: Table 6's own opportunity is safe to read independent of Table 1's own terms — `jlreq_spacing::Boundary::expansion`, not attached to any one `jlreq_spacing::ConditionalSpace` — only because no coordinate ever needs both a two-referent Table 1 cell *and* an independent Table 6 opportunity at once.
-/// A coordinate that violated this would leave `crates/jlreq-line/src/ladder.rs`'s own `Site` asked to carry more expansion room than its one-slot shape (ADR-0014's own at-most-two-spaces bound) has anywhere to put, or force `crate::compose::boundary_spaces` to choose which of two term-carrying sites the boundary's own `expansion` belongs to — a choice §3.8.4 (c) gives no basis for.
-/// Checked here rather than trusted, the same discipline ADR 0009 gives `at-most-one-space-per-referent` immediately above.
+/// ADR 0014, amended by ADR 0021: no coordinate holds both a two-term Table 1 cell and a Table 6 opportunity.
+/// At such a coordinate, §3.8.4 (c) wouldn't say which of the two terms the expansion belongs to.
 fn expansion_needs_no_referent(evidence: &Evidence<'_>, findings: &mut Findings) {
     let (Some(spacing), Some(expansion)) = (
         evidence.capture.tables.get(&1),
