@@ -63,8 +63,8 @@ pub(crate) const GATE: Gate = Gate {
         "every derived figure or locale restated in prose matches its machine-readable carrier, ",
         "no document but docs/generated/engines.md holds ",
         "a milestone table or a table of spec/derived/, every census table is the census ",
-        "summary, and every path that a design document or an ADR still in force names exists or ",
-        "is one git ignores"
+        "summary, and every path that a source comment, a design document, or an ADR still in ",
+        "force names exists or is one git ignores"
     ),
     reference: "CONTRIBUTING.md",
     run,
@@ -91,8 +91,8 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
         "facts: derived {facts} fact(s), and checked {templates} phrasing(s) in {markdown} \
          Markdown file(s), {data} data file(s) and the comments of {sources} source file(s); \
          read {tables} table(s) for a restated milestone or spec/derived/ table, and held \
-         {census_tables} census table(s); resolved {named} backticked path(s) in {held} ADR and \
-         design document(s)",
+         {census_tables} census table(s); resolved {named} backticked path(s) in {held} source \
+         file(s), ADR(s), and design document(s)",
         facts = inspection.facts,
         templates = inspection.templates,
         markdown = inspection.markdown,
@@ -1798,7 +1798,7 @@ fn backticked_spans(line: &str) -> Vec<&str> {
     spans
 }
 
-/// Require every path that a design document or an ADR still in force names to exist.
+/// Require every path that a source comment, a design document, or an ADR still in force names to exist.
 ///
 /// `read` reads one tracked file, and `ignored` answers which of the paths it is given git ignores; both are the checkout's in the gate and a fixture's in a test.
 /// A path git ignores — `spec/upstream/`, where a developer drops the PDFs — names something that is outside the tree by design, and is passed over.
@@ -1811,15 +1811,18 @@ fn held_path_violations(
     let mut report = PathReport::default();
     let mut unresolved: Vec<(String, usize, String)> = Vec::new();
     for relative in tracked {
-        let held = PATH_HOLDING
-            .iter()
-            .any(|directory| relative.starts_with(directory))
-            && is_markdown(relative);
+        let held = match prose(relative, "").0 {
+            Kind::Markdown => PATH_HOLDING
+                .iter()
+                .any(|directory| relative.starts_with(directory)),
+            Kind::Source => relative != THIS_FILE,
+            Kind::Data => false,
+        };
         if !held {
             continue;
         }
-        let source = read(relative)?;
-        let document = path_document(&source, &tree);
+        let (_, text) = prose(relative, &read(relative)?);
+        let document = path_document(&text, &tree);
         if document.superseded {
             continue;
         }
@@ -2538,6 +2541,27 @@ mod tests {
         assert_eq!(
             report.named, 5,
             "three paths in the ADR and two in the design document"
+        );
+    }
+
+    #[test]
+    fn a_path_in_a_source_comment_is_held_to_the_tree() {
+        let comment = "//! `docs/public-api.toml` replaced `docs/gone.toml`.\n";
+        let literal = "const FILE: &str = \"`docs/literal.toml`\";\n";
+        let (tracked, read) = fixture_checkout(&[
+            ("docs/public-api.toml", ""),
+            ("docs/notes.tsv", "`docs/gone.toml`\n"),
+            (THIS_FILE, comment),
+            ("xtask/src/api.rs", &format!("{comment}{literal}")),
+        ]);
+        let report = held_path_violations(&tracked, read, |_| Ok(BTreeSet::new()))
+            .expect("the fixture is text");
+        assert_eq!(
+            report.violations,
+            [
+                "xtask/src/api.rs:1: names `docs/gone.toml`, which is not in the tree; name a \
+                 tracked path or remove the citation"
+            ]
         );
     }
 
