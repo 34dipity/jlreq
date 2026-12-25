@@ -95,9 +95,9 @@ pub fn expand_style_answer_helpers(source: &str) -> [String; 2] {
 
 #[cfg(test)]
 mod tests {
-    use super::{Sources, contract, surface};
+    use super::{Sources, contract, decisions, policy, surface};
     use crate::{process, write};
-    use std::{ffi::OsStr, fs};
+    use std::{ffi::OsStr, fs, io, path::Path};
 
     /// Both libraries, one of which keeps a `src/lib.rs` that Cargo ignores, under a contract of one item.
     const WORKSPACE: [(&str, &str); 7] = [
@@ -122,6 +122,8 @@ mod tests {
         ),
     ];
 
+    type Check = fn(&Path, &str, &mut Sources) -> io::Result<Vec<String>>;
+
     struct Workspace(write::Scratch);
 
     impl Workspace {
@@ -141,12 +143,104 @@ mod tests {
             write::file(&self.0.path().join(path), text.as_bytes()).expect("a written file");
         }
 
-        fn surface(&self) -> Vec<String> {
+        fn report(&self, check: Check) -> Vec<String> {
             let root = self.0.path();
             let contract = fs::read_to_string(root.join(contract::FILE)).expect("a contract");
             let mut sources = Sources::read(root).expect("both libraries");
-            surface(root, &contract, &mut sources).expect("both surfaces")
+            check(root, &contract, &mut sources).expect("a report")
         }
+    }
+
+    #[test]
+    fn the_gate_takes_no_arguments() {
+        super::run(&["--bless".to_owned()]).unwrap_err();
+    }
+
+    #[test]
+    fn a_row_links_each_item_to_a_test_that_observes_it() {
+        let table = "docs/design/public-operations.tsv";
+        let grid = "#[test] fn grid() { assert_eq!(jlreq::width(), jlreq::EM); }\n";
+        let workspace = Workspace::new(
+            "api-items",
+            &[
+                (
+                    "crates/jlreq/src/actual.rs",
+                    "pub struct Existing;\npub const EM: u8 = 8;\npub fn width() -> u8 { EM }\n",
+                ),
+                (
+                    contract::FILE,
+                    "[[module]]\npath = \"jlreq\"\nitems = [\"Existing\", \"EM\", \"width\"]\n",
+                ),
+                ("crates/jlreq/tests/contract.rs", grid),
+                (
+                    table,
+                    "jlreq::EM jlreq::Unlisted\t-\tjlreq/contract#grid\njlreq::width\t-\tjlreq/contract#gird\njlreq::Existing\t-\n",
+                ),
+            ],
+        );
+        assert_eq!(
+            workspace.report(surface),
+            [
+                "unknown or repeated operation jlreq::Unlisted",
+                "no active check for jlreq::Unlisted in jlreq/contract#grid",
+                "no active check for jlreq::width in jlreq/contract#gird",
+                "invalid operation group: jlreq::Existing\t-",
+                "untested operation jlreq::Existing",
+            ]
+        );
+        workspace.write(table, "jlreq::EM jlreq::width\t-\tjlreq/contract#grid\n");
+        workspace.write(
+            contract::FILE,
+            "[[module]]\npath = \"jlreq\"\nitems = [\"EM\", \"width\"]\n",
+        );
+        assert_eq!(
+            workspace.report(surface),
+            ["`jlreq::Existing` is public, but docs/public-api.toml doesn't list it"]
+        );
+    }
+
+    #[test]
+    fn decisions_come_from_the_files_that_cargo_builds() {
+        let style = "pub enum Level { Loose, Strict }\npub struct Style(Level);\nimpl Style {\n    pub const fn answers(&self) -> [(&'static str, &'static str); 1] {\n        [(\"kinsoku.level\", match self.0 {\n            Level::Loose => \"loose\",\n            Level::Strict => \"strict\",\n        })]\n    }\n    pub fn answer(mut self, question: &str, answer: &str) -> Option<Self> {\n        match question {\n            \"kinsoku.level\" => self.0 = match answer {\n                \"loose\" => Level::Loose,\n                \"strict\" => Level::Strict,\n                _ => return None,\n            },\n            _ => return None,\n        }\n        Some(self)\n    }\n}\n";
+        let sealed = "sealed = [\"jlreq_core::axis::Axis\"]\n";
+        let choices = "[[module]]\npath = \"jlreq_core::style\"\nitems = [\"Level\", \"Style\"]\n[[style_choice]]\nquestion = \"kinsoku.level\"\ntype = \"Level\"\ncount = 2\n";
+        let core = "crates/jlreq-core/src/lib.rs";
+        let workspace = Workspace::new(
+            "api-decisions",
+            &[
+                (
+                    core,
+                    "#[path = \"open.rs\"]\npub mod axis;\n#[path = \"renamed.rs\"]\npub mod style;\n",
+                ),
+                (
+                    "crates/jlreq-core/src/axis.rs",
+                    "mod private { pub trait Sealed {} }\npub trait Axis: private::Sealed {}\n",
+                ),
+                ("crates/jlreq-core/src/open.rs", "pub trait Axis {}\n"),
+                ("crates/jlreq-core/src/style.rs", style),
+                (
+                    "crates/jlreq-core/src/renamed.rs",
+                    &style.replace("strict", "stricter"),
+                ),
+                (contract::FILE, &format!("{sealed}{choices}")),
+                (
+                    policy::FILE,
+                    "question\tpermits\nkinsoku.level\tloose strict\n",
+                ),
+            ],
+        );
+        let found = workspace.report(decisions);
+        assert_eq!(found.len(), 3, "{found:#?}");
+        assert!(found[0].contains("`jlreq_core::axis::Axis`"), "{found:#?}");
+        assert!(found[1].contains("Style::answers") && found[1].contains("stricter"));
+        assert!(found[2].contains("StyleBuilder::answer") && found[2].contains("stricter"));
+        workspace.write(core, "pub mod axis;\npub mod style;\n");
+        assert_eq!(workspace.report(decisions), [""; 0]);
+        workspace.write(contract::FILE, choices);
+        assert_eq!(
+            workspace.report(decisions),
+            ["docs/public-api.toml seals no trait"]
+        );
     }
 
     #[test]
@@ -154,7 +248,7 @@ mod tests {
         let source = "pub enum Existing { Nearest, Both }\nimpl Existing {\n    pub fn units(&self) -> u8 { self.local() }\n    fn local(&self) -> u8 { 0 }\n}\n";
         let workspace = Workspace::new("api-members", &[("crates/jlreq/src/actual.rs", source)]);
         assert_eq!(
-            workspace.surface(),
+            workspace.report(surface),
             ["Both", "Nearest", "units"]
                 .map(|member| format!("untested operation jlreq::Existing::{member}"))
         );
@@ -184,7 +278,7 @@ mod tests {
             ],
         );
         assert_eq!(
-            workspace.surface(),
+            workspace.report(surface),
             ["Choice::End", "Choice::Start", "Existing::get"]
                 .map(|member| format!("untested operation jlreq::{member}"))
         );
