@@ -6,19 +6,40 @@ name: Release check
 
 on:
   workflow_dispatch:
+    inputs:
+      recipes:
+        description: Recipes to run alone, separated by spaces, without the packaging jobs
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-check-${{ github.ref }}
+  group: release-check-${{ github.ref }}-${{ inputs.recipes }}
   cancel-in-progress: false
 
 jobs:
-  acceptance:
-    name: complete non-publishing acceptance
+  gates:
+    name: ${{ matrix.recipes }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        recipes: >-
+          ${{ fromJSON(inputs.recipes != '' && format('["{0}"]', inputs.recipes) || '[
+          "ci feature-matrix verify doc examples package",
+          "no-std wasm wasm-run fuzz-clippy fuzz-check semver msrv",
+          "coverage",
+          "kani",
+          "smt smt-selftest miri-check",
+          "lean-gate lean-selftest-gate",
+          "haskell-proof reference-tab-proof",
+          "ocaml-gate racket-gate census-all conform-documents",
+          "conform-exhaustive"
+          ]') }}
     env:
       RACKET_VERSION: "9.3"
     steps:
@@ -112,12 +133,22 @@ jobs:
           ghc-version: "9.14.2"
           cabal-version: "3.18.2.0"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: just mutation-setup
-      - name: run every non-publishing release gate
-        run: opam exec -- just release-check
+      - name: run the gates and refuse a changed tree
+        env:
+          RECIPES: ${{ matrix.recipes }}
+        run: |-
+          for recipe in $RECIPES; do
+            opam exec -- just "$recipe"
+          done
+          git diff --exit-code
+
+  mutants:
+    if: inputs.recipes == ''
+    uses: ./.github/workflows/mutants.yml
 
   platform-tests:
     name: Rust tests (${{ matrix.os }})
+    if: inputs.recipes == ''
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -137,9 +168,32 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: just test-ci
 
+  acceptance:
+    name: release candidate
+    needs:
+      - gates
+      - mutants
+      - platform-tests
+    if: inputs.recipes == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just@1.50.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: |-
+          just package
+          just release-candidate
+
   crates:
     name: crate archives, checksums, SBOMs, and provenance
-    needs: acceptance
+    needs:
+      - acceptance
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -200,7 +254,8 @@ jobs:
 
   binaries:
     name: binaries (${{ matrix.target }})
-    needs: acceptance
+    needs:
+      - acceptance
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
