@@ -22,6 +22,10 @@ B.2-note-1/opening-bracket-allows-ruby-overhang
 3.3.8/ruby-overhangs-an-inseparable-character
 3.3.8/ruby-overhang-into-space-stops-at-one-ruby-em
 3.3.8/any-overhang-stops-at-the-trimmed-bracket
+3.3.8/reading-holds-the-quarter-em-that-remains
+3.3.8/two-readings-hold-the-spaces-of-three-marks
+3.3.8/another-space-gives-what-a-reading-holds
+3.3.8/reading-holds-both-spaces-of-a-final-middle-dot
 B.2-note-8/ideographic-space-allows-ruby-overhang
 B.2-note-8/paragraph-indent-permits-ruby-overhang
 B.2-note-8/paragraph-indent-can-prohibit-ruby-overhang
