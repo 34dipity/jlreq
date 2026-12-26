@@ -991,7 +991,7 @@ fn wire_a_formula_keeps_the_space_of_the_text_around_it() {
     let mut requests = Vec::new();
     for mode in ["horizontal-tb", "vertical-rl"] {
         for (characters, cluster, construct) in [
-            ("字あアぁー々「」〜？・。、…№℃\u{3000}", &full, &plain),
+            ("字あアぁー々「」〜？・。、…№℃%≠×\u{3000}", &full, &plain),
             ("！", &sentence, &plain),
             ("（）", &note, &plain),
             ("a ", &letter, &plain),
