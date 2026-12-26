@@ -14,7 +14,9 @@ The normal path is intentionally one call:
 # fn layout(font_bytes: Vec<u8>) -> Result<(), jlreq::LayoutError> {
 let mut fonts = jlreq::FontLibrary::new();
 fonts.register_font(font_bytes)?;
-let options = jlreq::LayoutOptions::try_new(240.0, 16.0)?;
+let line_extent = jlreq::LineExtent::try_new(240.0)?;
+let font_size = jlreq::FontSize::try_new(16.0)?;
+let options = jlreq::LayoutOptions::new(line_extent, font_size);
 let layout = jlreq::layout("日本語組版", &fonts, options)?;
 
 for glyph in layout.glyphs() {
@@ -35,7 +37,8 @@ for glyph in layout.glyphs() {
 # }
 ```
 
-`LayoutOptions::try_new(line_extent, font_size)` validates and quantizes its two required values.
+`LineExtent::try_new` and `FontSize::try_new` validate and quantize the two required lengths.
+`LayoutOptions::new` takes one of each, so a call that swaps them doesn't compile.
 Consuming `with_*` setters cover writing mode, alignment, core `Style`, language,
 base direction, line gap, tab width, explicit `TabStop`s, first-line indent, `Widow` policy, OpenType features and variations, and `ResourceLimits`; every field also has a same-named getter, and the collections have replacing `with_*s` forms whose empty iterator clears them.
 Value types follow one convention — `with_*` setters, bare-name getters — everywhere: `LayoutOptions`, `SpanStyle`, `ParagraphStyle`, and `ResourceLimits` alike.

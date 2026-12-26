@@ -70,7 +70,7 @@ which is small enough to look like hinting and wrong enough to misalign every un
 The baseline is one em-relative descent from the cell's block-end edge, and `FontMetrics::descent` is negative, which is exactly the correction:
 
 ```rust
-use jlreq::{FontLibrary, LayoutOptions};
+use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -78,7 +78,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("pass a font file, e.g. NotoSansJP-Regular.otf")?;
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
-    let layout = jlreq::layout("日本語組版", &fonts, LayoutOptions::try_new(240.0, 16.0)?)?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
+    let layout = jlreq::layout("日本語組版", &fonts, options)?;
 
     for glyph in layout.glyphs() {
         let cell = glyph.cell_bounds();
