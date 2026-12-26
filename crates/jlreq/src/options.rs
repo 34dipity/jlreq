@@ -4,13 +4,11 @@
 
 use core::marker::PhantomData;
 
-pub use jlreq_core::{Alignment, TabAlignment, Widow, WritingMode};
-
 use crate::units::{
     EM_720, Positive26_6, finite, fraction_720, held_fraction, non_negative, positive, quantize,
     to_f32,
 };
-use crate::{LayoutError, OptionKind};
+use crate::{Alignment, LayoutError, OptionKind, TabAlignment, Widow, WritingMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct EmFraction<A: jlreq_core::Axis> {

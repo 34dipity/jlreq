@@ -338,7 +338,7 @@ impl LayoutEngine {
         document: &Document,
         fonts: &FontLibrary,
         options: LayoutOptions,
-    ) -> Result<crate::DocumentLayout, LayoutError> {
+    ) -> Result<TextLayout, LayoutError> {
         self.layout_document_inner(
             document,
             LayoutContext::new(fonts, options),
@@ -358,7 +358,7 @@ impl LayoutEngine {
         document: &Document,
         context: LayoutContext<'_>,
         trace: &mut DocumentTrace,
-    ) -> Result<crate::DocumentLayout, LayoutError> {
+    ) -> Result<TextLayout, LayoutError> {
         self.layout_document_inner(document, context, trace)
     }
 
@@ -1599,7 +1599,7 @@ const fn incomplete_page() -> LayoutError {
 
 struct LayoutState<'a> {
     tables: Vec<crate::TableFragment>,
-    footnotes: Vec<crate::FootnoteFragment>,
+    footnotes: Vec<crate::NoteFragment>,
     sidenotes: Vec<crate::NoteFragment>,
     parallel_notes: Vec<crate::NoteFragment>,
     endnotes: Vec<crate::NoteFragment>,
