@@ -94,10 +94,7 @@ async fn run_process(
     let status = match outcome {
         Ok(status) => status,
         Err(error) => {
-            let mut message = error.to_string();
-            if let Err(cleanup) = stop_child(child).await {
-                message = format!("{message}; could not stop engine: {cleanup}");
-            }
+            let message = with_cleanup(error.to_string(), stop_child(child).await);
             return Err(with_stderr(message, Some(&captured)).into());
         },
     };
@@ -108,6 +105,13 @@ async fn run_process(
         return Err(with_stderr(missing, Some(&captured)).into());
     }
     Ok(responses.differences())
+}
+
+fn with_cleanup(failure: String, cleanup: io::Result<()>) -> String {
+    match cleanup {
+        Ok(()) => failure,
+        Err(error) => format!("{failure}; could not stop engine: {error}"),
+    }
 }
 
 struct Workers<W, R, E, C> {
@@ -1048,6 +1052,16 @@ mod tests {
                 Ok::<(), io::Error>(())
             })
             .expect("the owned fixture completes");
+    }
+
+    #[test]
+    fn a_failed_cleanup_follows_the_failure_that_it_cleans_up() {
+        let failure = || "engine line 2: invalid JSON".to_owned();
+        assert_eq!(super::with_cleanup(failure(), Ok(())), failure());
+        assert_eq!(
+            super::with_cleanup(failure(), Err(io::Error::other("access is denied"))),
+            "engine line 2: invalid JSON; could not stop engine: access is denied"
+        );
     }
 
     const WRITER_LEASE: &str = "JLREQ_RUNNER_WRITER_LEASE";
