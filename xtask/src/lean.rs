@@ -11261,6 +11261,57 @@ mod tests {
     }
 
     #[test]
+    fn page_settings_and_replay_retain_the_rejected_option() {
+        let page = "crates/jlreq/src/pages/parallel.rs";
+        let saved = "crates/jlreq/src/replay/parallel.rs";
+        let labels = "crates/jlreq/src/pages.rs";
+        let image = "crates/jlreq/src/document/illustrations.rs";
+        let replay = "crates/jlreq/src/replay.rs";
+        grid_rejects(&[
+            (page, "OptionKind::ParallelNoteGap", "OptionKind::LineGap"),
+            (
+                page,
+                "OptionKind::ParallelClearance",
+                "OptionKind::ColumnGap",
+            ),
+            (saved, "OptionKind::ParallelNoteGap", "OptionKind::LineGap"),
+            (
+                saved,
+                "OptionKind::ParallelClearance",
+                "OptionKind::ColumnGap",
+            ),
+            (labels, "OptionKind::LabelGap", "OptionKind::LineGap"),
+            (replay, "OptionKind::LabelGap", "OptionKind::LineGap"),
+            (
+                image,
+                "OptionKind::IllustrationInline",
+                "OptionKind::IllustrationBlock",
+            ),
+            (
+                image,
+                "OptionKind::IllustrationBlock",
+                "OptionKind::IllustrationInline",
+            ),
+            (image, "OptionKind::IllustrationGap", "OptionKind::TableGap"),
+            (
+                replay,
+                "OptionKind::IllustrationInline",
+                "OptionKind::IllustrationBlock",
+            ),
+            (
+                replay,
+                "OptionKind::IllustrationBlock",
+                "OptionKind::IllustrationInline",
+            ),
+            (
+                replay,
+                "OptionKind::IllustrationGap",
+                "OptionKind::TableGap",
+            ),
+        ]);
+    }
+
+    #[test]
     fn a_length_keeps_its_kind_in_options_notes_labels_and_replay() {
         let page = "crates/jlreq/src/pages/parallel.rs";
         let replay = "crates/jlreq/src/replay.rs";

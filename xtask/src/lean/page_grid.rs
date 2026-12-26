@@ -648,7 +648,7 @@ impl ParallelNoteArea {
     }
 
     pub fn with_note_gap(self, gap: f32) -> Result<Self, LayoutError> {
-        let units = non_negative(gap, OptionKind::LineGap)?;
+        let units = non_negative(gap, OptionKind::ParallelNoteGap)?;
         Ok(Self {
             core: self.core.with_note_gap(block_extent(units))?,
             ..self
@@ -673,7 +673,7 @@ impl ParallelNoteArea {
     }
 
     pub fn with_clearance(self, distance: f32) -> Result<Self, LayoutError> {
-        let units = non_negative(distance, OptionKind::ColumnGap)?;
+        let units = non_negative(distance, OptionKind::ParallelClearance)?;
         Ok(Self {
             core: self.core.with_clearance(inline_extent(units))?,
             ..self
@@ -777,20 +777,21 @@ pub(super) fn read(fields: &Fields<'_, Key>, grid: PageFormat) -> Result<PageFor
     let font_size = FontSize(cell);
     let count = number(need(Key::ParallelCharacters)?)?;
     let mut area = jlreq_core::ParallelNoteArea::new(edge, cell.raw(), count)?;
-    let spacing = |key| {
+    let spacing = |key, kind| {
         fields
             .get(key)
-            .map(|v| non_negative_units(v, OptionKind::LineGap).map(block_extent))
+            .map(|v| non_negative_units(v, kind).map(block_extent))
             .transpose()
     };
-    let line = spacing(Key::ParallelLineGap)?.unwrap_or_else(|| area.line_gap());
-    area = area
-        .with_line_gap(line)?
-        .with_note_gap(spacing(Key::ParallelNoteGap)?.unwrap_or(line))?;
+    let line =
+        spacing(Key::ParallelLineGap, OptionKind::LineGap)?.unwrap_or_else(|| area.line_gap());
+    area = area.with_line_gap(line)?.with_note_gap(
+        spacing(Key::ParallelNoteGap, OptionKind::ParallelNoteGap)?.unwrap_or(line),
+    )?;
     if let Some(gap) = fields.get(Key::ParallelClearance) {
         area = area.with_clearance(inline_extent(non_negative_units(
             gap,
-            OptionKind::ColumnGap,
+            OptionKind::ParallelClearance,
         )?))?;
     }
     let core = match fields.get(Key::ParallelAdjustment) {
@@ -3164,8 +3165,8 @@ pub struct Illustration {
 impl Illustration {
     pub fn try_new(inline: f32, block: f32) -> Result<Self, LayoutError> {
         Self::from_dimensions(
-            positive(inline, OptionKind::ConstructGeometry)?,
-            positive(block, OptionKind::ConstructGeometry)?,
+            positive(inline, OptionKind::IllustrationInline)?,
+            positive(block, OptionKind::IllustrationBlock)?,
         )
     }
 
@@ -3204,7 +3205,7 @@ impl Illustration {
         gap: f32,
         minimum_cells: i32,
     ) -> Result<Self, LayoutError> {
-        let gap = non_negative(gap, OptionKind::ConstructGeometry)?;
+        let gap = non_negative(gap, OptionKind::IllustrationGap)?;
         self.wrapped(
             side,
             Some((crate::units::inline_extent(gap), minimum_cells)),
@@ -3689,13 +3690,14 @@ fn read_image(rest: &str) -> Result<crate::document::Anchored<crate::Illustratio
             .ok_or_else(|| malformed("an illustration field is missing"))
     };
     let target = crate::Anchor::new(get(Key::Target)?, number(get(Key::Offset)?)?);
-    let dimension = |key| positive_units(get(key)?, OptionKind::ConstructGeometry);
-    let image =
-        crate::Illustration::from_dimensions(dimension(Key::Inline)?, dimension(Key::Block)?)?;
+    let image = crate::Illustration::from_dimensions(
+        positive_units(get(Key::Inline)?, OptionKind::IllustrationInline)?,
+        positive_units(get(Key::Block)?, OptionKind::IllustrationBlock)?,
+    )?;
     let clearance = match (fields.get(Key::Gap), fields.get(Key::Cells)) {
         (None, None) => None,
         (Some(gap), Some(count)) => Some((
-            crate::units::inline_extent(non_negative_units(gap, OptionKind::ConstructGeometry)?),
+            crate::units::inline_extent(non_negative_units(gap, OptionKind::IllustrationGap)?),
             number(count)?,
         )),
         _ => {
@@ -8451,7 +8453,7 @@ fn read_labels(rest: &str) -> Result<crate::PageLabels, LayoutError> {
     };
     labels.gap = fields
         .get(LabelField::Gap)
-        .map(|v| non_negative_units(v, OptionKind::LineGap).map(crate::units::block_extent))
+        .map(|v| non_negative_units(v, OptionKind::LabelGap).map(crate::units::block_extent))
         .transpose()?;
     Ok(labels)
 }
@@ -8637,7 +8639,7 @@ impl PageLabels {
     }
 
     pub fn with_gap(mut self, gap: f32) -> Result<Self, LayoutError> {
-        self.gap = Some(block_extent(non_negative(gap, OptionKind::LineGap)?));
+        self.gap = Some(block_extent(non_negative(gap, OptionKind::LabelGap)?));
         Ok(self)
     }
 
