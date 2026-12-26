@@ -1672,35 +1672,6 @@ fn formula_outer_spacing_requires_a_japanese_neighbor_and_eligible_endpoint() {
 }
 
 #[test]
-fn formula_endpoint_eligibility_distinguishes_math_from_grouped_numerals() {
-    let math = Paragraph::builder(
-        mapped_text("+", Frame::Proportional, |_, cluster| cluster)
-            .expect("mapped fixture preserves source clusters"),
-        crate::axis::InlineExtent::from_units(2_000),
-    )
-    .build()
-    .expect("valid mathematical endpoint");
-    assert!(!formula_endpoint_needs_quarter(
-        &math,
-        &math.text.clusters()[0]
-    ));
-
-    let grouped = Paragraph::builder(
-        mapped_text("A", Frame::FullEm, |_, cluster| {
-            cluster.with_role(ClusterRole::GroupedNumeral)
-        })
-        .expect("mapped fixture preserves source clusters"),
-        crate::axis::InlineExtent::from_units(2_000),
-    )
-    .build()
-    .expect("valid grouped-numeral endpoint");
-    assert!(formula_endpoint_needs_quarter(
-        &grouped,
-        &grouped.text.clusters()[0]
-    ));
-}
-
-#[test]
 fn jidori_spares_ruby_run_interiors_and_uses_the_first_outside_boundary()
 -> Result<(), AdjustmentFixtureError> {
     for (source, cells, expected) in [

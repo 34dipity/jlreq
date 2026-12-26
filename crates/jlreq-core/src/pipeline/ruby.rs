@@ -9,7 +9,9 @@ use crate::arith::{
     clamped_metric_difference, clamped_metric_sum, clamped_wide_difference, clamped_wide_sum,
 };
 use crate::axis::{BlockExtent, Inline, InlineExtent, WideExtent, WideOffset};
-use crate::construct::{ConstructKind, Ruby, RubyKind, is_math_symbol, is_math_token};
+use crate::construct::{
+    ConstructKind, Ruby, RubyKind, is_math_operator, is_math_symbol, is_math_token,
+};
 use crate::model::{ClusterRole, Frame, WritingMode};
 use crate::paragraph::Paragraph;
 use crate::style::{
@@ -2657,7 +2659,24 @@ fn class_of_cluster_impl(paragraph: &Paragraph, style: Option<&Style>, ordinal: 
             | ConstructKind::Formula(_) => 19,
         };
     }
-    listed_class_of_cluster(paragraph, style, ordinal).unwrap_or(crate::spec::IDEOGRAPH)
+    formula_sign_class(paragraph, ordinal)
+        .or_else(|| listed_class_of_cluster(paragraph, style, ordinal))
+        .unwrap_or(crate::spec::IDEOGRAPH)
+}
+
+/// The class of a math symbol or a math operator that stands in a formula.
+///
+/// Appendix A also lists some of the signs as letters, and a style chooses between the two classes.
+/// A formula decides before the style, because section 3.7.4 spaces the sign and breaks beside it as a sign.
+fn formula_sign_class(paragraph: &Paragraph, ordinal: usize) -> Option<u8> {
+    formula_cluster_range(paragraph, ordinal)?;
+    let cluster = paragraph.text.clusters().get(ordinal)?;
+    let character = single_cluster_character(paragraph, cluster)?;
+    if is_math_symbol(character) {
+        Some(crate::spec::MATH_SYMBOL)
+    } else {
+        is_math_operator(character).then_some(crate::spec::MATH_OPERATOR)
+    }
 }
 
 /// The class this cluster's own code point carries, before any construct overrides it.
