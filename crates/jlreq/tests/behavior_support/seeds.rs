@@ -511,3 +511,40 @@ fn replay_bundle(data: &[u8]) -> Result<Record, BehaviorError> {
     }
     Ok(record)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{BehaviorError, Composer, CompositionLimits, byte, composition_paragraph, style};
+
+    /// The composition harness timed out on this input in run 51833924634.
+    #[test]
+    fn captured_ruby_beside_a_tab_fits_the_seed_budget() -> Result<(), BehaviorError> {
+        let captured = [
+            0xe9, 0x9b, 0xb6, 0x1a, 0xe9, 0x9b, 0x51, 0x7a, 0x18, 0x68, 0x7a, 0x49, 0x18, 0x65,
+            0x84, 0xe5, 0xb9, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfb, 0xff, 0xe5,
+            0x85,
+        ];
+        let paragraph = composition_paragraph(&captured)??;
+        let profile = style(byte(&captured, 14));
+        if !crate::packaged() {
+            let path =
+                crate::manifest().join("../../fuzz/seeds/composition/ruby-on-a-line-with-a-tab");
+            let seed = std::fs::read(path)?;
+            if composition_paragraph(&seed)?? != paragraph || style(byte(&seed, 14)) != profile {
+                return Err("the seed changed the captured paragraph or style"
+                    .to_owned()
+                    .into());
+            }
+            if byte(&seed, 12) & 1 == 0 || byte(&seed, 13) != 100 {
+                return Err("the seed changed the search budget".to_owned().into());
+            }
+        }
+        let limits = CompositionLimits::default().with_max_search_transitions(100);
+        let layout = Composer::with_limits(limits).compose(&paragraph, &profile)?;
+        let report = jlreq_core::verify::inspect(&layout, &paragraph);
+        if !report.is_sound() {
+            return Err(format!("the captured paragraph has an unsound layout: {report}").into());
+        }
+        Ok(())
+    }
+}
