@@ -16,19 +16,18 @@
 mod boundary_support;
 mod condition_support;
 mod equality_support;
+mod options_support;
 
 use boundary_support::FixtureError;
 use condition_support::ensure;
 use equality_support::ensure_eq;
+use options_support::layout_options;
 
 use std::error::Error;
 use std::ops::Range;
 use std::sync::Arc;
 
-use jlreq::{
-    DocumentBuilder, FontLibrary, FontStyle, LayoutOptions, ParagraphStyle, SpanStyle, TextRole,
-    replay,
-};
+use jlreq::{DocumentBuilder, FontLibrary, FontStyle, ParagraphStyle, SpanStyle, TextRole, replay};
 
 /// Generous for these documents and small enough that a shrink which stopped converging says so in a moment rather than after ten thousand layouts.
 ///
@@ -58,7 +57,7 @@ fn build(
     let mut builder = DocumentBuilder::new(TEXT.to_owned());
     with(&mut builder)?;
     let document = builder.build()?;
-    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    let options = layout_options(240.0, 16.0)?;
     replay::read(&replay::write(&document, &options, fonts))
 }
 
@@ -88,7 +87,7 @@ fn ranges(bundle: &replay::Bundle) -> Vec<Range<usize>> {
 #[test]
 fn every_scalar_can_be_deleted_at_the_start_middle_or_end() -> Result<(), Box<dyn Error>> {
     let fonts = fonts()?;
-    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    let options = layout_options(240.0, 16.0)?;
     for scalar in ['日', 'a', 'é', '𠮷'] {
         for (left, right) in [("", "b"), ("b", "c"), ("b", "")] {
             let source = format!("{left}{scalar}{right}");

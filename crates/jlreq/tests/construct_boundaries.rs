@@ -7,13 +7,13 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use jlreq::{
-    DocumentBuilder, FontLibrary, LayoutError, LayoutOptions, ScriptPosition, WritingMode,
-};
+use jlreq::{DocumentBuilder, FontLibrary, LayoutError, ScriptPosition, WritingMode};
 
 mod boundary_support;
+mod options_support;
 
 use boundary_support::FixtureError;
+use options_support::layout_options;
 
 type Attach = fn(&mut DocumentBuilder, Range<usize>) -> Result<(), LayoutError>;
 
@@ -65,7 +65,7 @@ fn constructs_on_paragraph_separators_are_refused_instead_of_disappearing()
                 match jlreq::layout_document(
                     &document,
                     &fonts,
-                    LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
+                    layout_options(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
                 ) {
                     Err(error)
                         if error.code() == "document.construct-crosses-paragraph"
