@@ -27,14 +27,16 @@
 mod boundary_support;
 mod condition_support;
 mod equality_support;
+mod options_support;
 
 use boundary_support::FixtureError;
 use condition_support::ensure;
 use equality_support::ensure_eq;
+use options_support::layout_options;
 
 use std::sync::Arc;
 
-use jlreq::{DocumentBuilder, FontLibrary, FontStyle, LayoutOptions, WritingMode};
+use jlreq::{DocumentBuilder, FontLibrary, FontStyle, WritingMode};
 
 /// 16 pt in 26.6 fixed point: the em every cluster in these documents is set at, and the width a line of them takes.
 const EM: i32 = 1024;
@@ -69,7 +71,7 @@ fn a_warichu_is_half_size_and_fills_the_em_its_line_reserved()
         let layout = jlreq::layout_document(
             &document,
             &fonts,
-            LayoutOptions::try_new(160.0, 16.0)?.with_writing_mode(mode),
+            layout_options(160.0, 16.0)?.with_writing_mode(mode),
         )?;
 
         let line = &layout.lines()[0];
@@ -118,7 +120,7 @@ fn a_tate_chu_yoko_run_is_centered_in_its_line_at_every_member_count()
         let layout = jlreq::layout_document(
             &document,
             &fonts,
-            LayoutOptions::try_new(300.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
+            layout_options(300.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
         )?;
 
         let line = &layout.lines()[0];
@@ -166,8 +168,7 @@ fn a_furiwake_fills_the_columns_its_line_reserved() -> Result<(), Box<dyn std::e
         let mut builder = DocumentBuilder::new("前と一二三四後。");
         builder.furiwake(6..18, columns, 0.0)?;
         let document = builder.build()?;
-        let layout =
-            jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(300.0, 16.0)?)?;
+        let layout = jlreq::layout_document(&document, &fonts, layout_options(300.0, 16.0)?)?;
 
         let line = &layout.lines()[0];
         ensure_eq!(
@@ -237,8 +238,7 @@ fn a_long_warichu_straddles_two_lines_only_when_a_break_is_declared()
             builder.discretionary_break(offset)?;
         }
         let document = builder.build()?;
-        let layout =
-            jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(56.0, 16.0)?)?;
+        let layout = jlreq::layout_document(&document, &fonts, layout_options(56.0, 16.0)?)?;
 
         let lines = layout
             .lines()
@@ -289,7 +289,7 @@ fn a_furiwake_in_a_reordered_line_keeps_its_lanes_together()
     let layout = jlreq::layout_document(
         &document,
         &fonts,
-        LayoutOptions::try_new(2056.0, 16.0)?
+        layout_options(2056.0, 16.0)?
             .with_writing_mode(WritingMode::HorizontalTb)
             .with_base_direction(jlreq::BaseDirection::RightToLeft),
     )?;
@@ -344,7 +344,7 @@ fn a_three_part_ruby_is_condensed_across_the_inline_axis() -> Result<(), Box<dyn
             let layout = jlreq::layout_document(
                 &document,
                 &fonts,
-                LayoutOptions::try_new(400.0, 16.0)?
+                layout_options(400.0, 16.0)?
                     .with_writing_mode(mode)
                     .with_ruby_scale(scale),
             )?;
@@ -399,11 +399,7 @@ fn two_readings_in_one_document_can_be_set_at_two_sizes() -> Result<(), Box<dyn 
         "そはん",
         jlreq::RubyOptions::new(jlreq::RubyKind::Group).with_scale(jlreq::RubyScale::THIRD),
     )?;
-    let layout = jlreq::layout_document(
-        &builder.build()?,
-        &fonts,
-        LayoutOptions::try_new(4096.0, 16.0)?,
-    )?;
+    let layout = jlreq::layout_document(&builder.build()?, &fonts, layout_options(4096.0, 16.0)?)?;
 
     let sizes: Vec<(i32, i32)> = layout
         .glyphs()

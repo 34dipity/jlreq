@@ -23,11 +23,13 @@ mod condition_support;
 mod equality_support;
 mod golden_support;
 mod inequality_support;
+mod options_support;
 
 use boundary_support::FixtureError;
 use condition_support::ensure;
 use equality_support::ensure_eq;
 use inequality_support::ensure_ne;
+use options_support::layout_options;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -101,7 +103,7 @@ fn corpus_text_scenarios(
             intent: "one ordinary paragraph: segmentation, itemization, faces, and the \
                      core's own reasoning in one stream",
             document: DocumentBuilder::new("日本語の組版、その理由。").build()?,
-            options: LayoutOptions::try_new(120.0, 16.0)?,
+            options: layout_options(120.0, 16.0)?,
             categories: Categories::ALL,
             core_categories: default_core,
         },
@@ -110,8 +112,7 @@ fn corpus_text_scenarios(
             intent: "the same text set vertically: the run direction and the core's \
                      placement transforms both change",
             document: DocumentBuilder::new("日本語の組版、その理由。").build()?,
-            options: LayoutOptions::try_new(120.0, 16.0)?
-                .with_writing_mode(WritingMode::VerticalRl),
+            options: layout_options(120.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
             categories: Categories::ALL,
             core_categories: default_core,
         },
@@ -120,7 +121,7 @@ fn corpus_text_scenarios(
             intent: "three paragraphs, the middle one blank: each states its own resolved \
                      style, and a blank one never reaches the composer",
             document: DocumentBuilder::new("最初の段落。\n\n最後の段落。").build()?,
-            options: LayoutOptions::try_new(120.0, 16.0)?,
+            options: layout_options(120.0, 16.0)?,
             categories: Categories::ALL,
             core_categories: jlreq::core::trace::Categories::NONE,
         },
@@ -129,7 +130,7 @@ fn corpus_text_scenarios(
             intent: "why each glyph came from the face it did: Japanese, Latin, Arabic, \
                      and an emoji no primary face covers",
             document: DocumentBuilder::new("日本Aب🇪🇨").build()?,
-            options: LayoutOptions::try_new(200.0, 16.0)?,
+            options: layout_options(200.0, 16.0)?,
             categories: Categories::FACES
                 .with(Categories::RUNS)
                 .with(Categories::ITEMIZE),
@@ -140,8 +141,7 @@ fn corpus_text_scenarios(
             intent: "a declared right-to-left base direction: the itemization reports the \
                      resolved paragraph level and that the levels are mixed",
             document: DocumentBuilder::new("بالعربية and Latin").build()?,
-            options: LayoutOptions::try_new(200.0, 16.0)?
-                .with_base_direction(BaseDirection::RightToLeft),
+            options: layout_options(200.0, 16.0)?.with_base_direction(BaseDirection::RightToLeft),
             categories: Categories::ITEMIZE.with(Categories::RUNS),
             core_categories: jlreq::core::trace::Categories::NONE,
         },
@@ -157,7 +157,7 @@ fn corpus_construct_scenarios(
             intent: "an annotation is itemized and shaped in its own right, and its trace \
                      sites name the construct rather than a string the document lacks",
             document: ruby_document()?,
-            options: LayoutOptions::try_new(160.0, 16.0)?,
+            options: layout_options(160.0, 16.0)?,
             categories: Categories::ALL,
             core_categories: default_core,
         },
@@ -166,7 +166,7 @@ fn corpus_construct_scenarios(
             intent: "the opportunities that actually reached the search, counted from the \
                      list handed over rather than from the sources it merged",
             document: break_document()?,
-            options: LayoutOptions::try_new(120.0, 16.0)?,
+            options: layout_options(120.0, 16.0)?,
             categories: Categories::BREAKS.with(Categories::PARAGRAPHS),
             core_categories: jlreq::core::trace::Categories::SEARCH,
         },
@@ -175,7 +175,7 @@ fn corpus_construct_scenarios(
             intent: "a measure barely wider than two em: the adjustment ladder runs, and \
                      the facade's framing says which document bytes each rung belongs to",
             document: DocumentBuilder::new("日本語、その組版。").build()?,
-            options: LayoutOptions::try_new(40.0, 16.0)?,
+            options: layout_options(40.0, 16.0)?,
             categories: Categories::PARAGRAPHS.with(Categories::BREAKS),
             core_categories: default_core,
         },
@@ -188,8 +188,7 @@ fn corpus_construct_scenarios(
                      golden reached either until this one",
             document: shared_space_document()?,
 
-            options: LayoutOptions::try_new(165.0, 16.0)?
-                .with_writing_mode(WritingMode::VerticalRl),
+            options: layout_options(165.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
             categories: Categories::PLACEMENT.with(Categories::PARAGRAPHS),
             core_categories: default_core.with(jlreq::core::trace::Categories::PLACE_CLUSTERS),
         },
@@ -198,8 +197,7 @@ fn corpus_construct_scenarios(
             intent: "stacked structures and every placed cluster, so a document trace can \
                      answer where one glyph ended up and under which local transform",
             document: construct_document()?,
-            options: LayoutOptions::try_new(160.0, 16.0)?
-                .with_writing_mode(WritingMode::VerticalRl),
+            options: layout_options(160.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
             categories: Categories::PARAGRAPHS,
             core_categories: default_core.with(jlreq::core::trace::Categories::PLACE_CLUSTERS),
         },
@@ -435,7 +433,7 @@ fn outcome(
 fn a_narrowed_trace_records_only_what_it_names() -> Result<(), Box<dyn Error>> {
     let fonts = fixture_fonts()?;
     let document = DocumentBuilder::new("日本語の組版、その理由。").build()?;
-    let options = LayoutOptions::try_new(120.0, 16.0)?;
+    let options = layout_options(120.0, 16.0)?;
 
     let mut everything = DocumentTrace::new();
     {
@@ -476,7 +474,7 @@ fn a_narrowed_trace_records_only_what_it_names() -> Result<(), Box<dyn Error>> {
 fn the_ceiling_bounds_the_whole_document_rather_than_one_paragraph() -> Result<(), Box<dyn Error>> {
     let fonts = fixture_fonts()?;
     let document = DocumentBuilder::new("最初の段落。\n二つ目の段落。\n三つ目の段落。").build()?;
-    let options = LayoutOptions::try_new(120.0, 16.0)?;
+    let options = layout_options(120.0, 16.0)?;
     let mut engine = LayoutEngine::new();
     let mut trace = DocumentTrace::new();
     trace.set_max_events(5);
