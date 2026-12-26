@@ -2635,41 +2635,45 @@ pub(super) fn class_of_cluster_with_style(
 }
 
 fn class_of_cluster_impl(paragraph: &Paragraph, style: Option<&Style>, ordinal: usize) -> u8 {
-    if tate_chu_yoko_cluster_range(paragraph, ordinal).is_some() {
-        return 30;
+    if let Some((_, class)) = class_from_construct(paragraph, ordinal) {
+        return class;
     }
-    if let Some((_, construct)) = paragraph.find_construct_containing(ordinal, |construct| {
-        matches!(
-            construct.structure(),
-            ConstructKind::Ruby(_)
-                | ConstructKind::Emphasis { .. }
-                | ConstructKind::Script { .. }
-                | ConstructKind::ReferenceMark { .. }
-        )
-    }) {
-        return match construct.structure() {
-            ConstructKind::Ruby(ruby) if ruby.kind() == RubyKind::Jukugo => 23,
-            ConstructKind::Ruby(_) => 22,
-            ConstructKind::Emphasis { .. } | ConstructKind::Script { .. } => 21,
-            ConstructKind::ReferenceMark { .. } => 20,
-            ConstructKind::TateChuYoko(_)
-            | ConstructKind::Warichu(_)
-            | ConstructKind::Furiwake { .. }
-            | ConstructKind::Jidori { .. }
-            | ConstructKind::Formula(_) => 19,
-        };
-    }
-    formula_sign_class(paragraph, ordinal)
-        .or_else(|| listed_class_of_cluster(paragraph, style, ordinal))
-        .unwrap_or(crate::spec::IDEOGRAPH)
+    listed_class_of_cluster(paragraph, style, ordinal).unwrap_or(crate::spec::IDEOGRAPH)
 }
 
-/// The class of a math symbol or a math operator that stands in a formula.
+/// The construct that decides the class of a cluster, and that class.
+///
+/// A vertical tate-chu-yoko run decides before an annotation, and an annotation decides before a formula.
+/// Among annotations, the one that the caller declared first decides.
+pub(super) fn class_from_construct(paragraph: &Paragraph, ordinal: usize) -> Option<(usize, u8)> {
+    let mut decision: Option<(u8, usize, u8)> = None;
+    paragraph.visit_constructs_containing(ordinal, |declared, construct| {
+        let found = match construct.structure() {
+            ConstructKind::TateChuYoko(_) => {
+                tate_chu_yoko_cluster_range(paragraph, ordinal).map(|_| (0, 30))
+            },
+            ConstructKind::Ruby(ruby) if ruby.kind() == RubyKind::Jukugo => Some((1, 23)),
+            ConstructKind::Ruby(_) => Some((1, 22)),
+            ConstructKind::Emphasis { .. } | ConstructKind::Script { .. } => Some((1, 21)),
+            ConstructKind::ReferenceMark { .. } => Some((1, 20)),
+            ConstructKind::Formula(_) => sign_class(paragraph, ordinal).map(|class| (2, class)),
+            ConstructKind::Warichu(_)
+            | ConstructKind::Furiwake { .. }
+            | ConstructKind::Jidori { .. } => None,
+        };
+        if let Some((precedence, class)) = found {
+            let candidate = (precedence, declared, class);
+            decision = Some(decision.map_or(candidate, |earlier| earlier.min(candidate)));
+        }
+    });
+    decision.map(|(_, declared, class)| (declared, class))
+}
+
+/// The class of a math symbol or a math operator.
 ///
 /// Appendix A also lists some of the signs as letters, and a style chooses between the two classes.
 /// A formula decides before the style, because section 3.7.4 spaces the sign and breaks beside it as a sign.
-fn formula_sign_class(paragraph: &Paragraph, ordinal: usize) -> Option<u8> {
-    formula_cluster_range(paragraph, ordinal)?;
+fn sign_class(paragraph: &Paragraph, ordinal: usize) -> Option<u8> {
     let cluster = paragraph.text.clusters().get(ordinal)?;
     let character = single_cluster_character(paragraph, cluster)?;
     if is_math_symbol(character) {

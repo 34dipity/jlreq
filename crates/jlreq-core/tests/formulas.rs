@@ -7,7 +7,11 @@ mod text_support;
 
 use jlreq_core::{
     Alignment, Break, Cluster, Construct, Frame, InlineExtent, InputError, Line, Paragraph,
-    ParagraphBuilder, ShapedText, Size, Style, StyleError, compose, style::AmbiguousContext,
+    ParagraphBuilder, ShapedText, Size, Style, StyleError,
+    WritingMode::{HorizontalTb, VerticalRl},
+    compose, compose_traced,
+    style::AmbiguousContext,
+    trace::{Categories, Fact, Trace},
 };
 
 /// Lines of `extent` units that hold half-em letters and signs.
@@ -37,5 +41,35 @@ fn a_formula_breaks_beside_a_sign_that_a_style_reads_as_a_letter() {
             let lines: Vec<_> = layout.lines().iter().map(Line::range).collect();
             assert_eq!(lines, [0..offset, offset..3]);
         }
+    }
+}
+
+/// A vertical tate-chu-yoko run decides before an annotation, and an annotation decides before a formula.
+#[test]
+fn the_trace_names_the_construct_that_decides_a_class() {
+    let [run, sum] = [Construct::tate_chu_yoko, Construct::formula].map(|kind| kind(0..3));
+    let all = vec![
+        sum.clone(),
+        Construct::emphasis_dots(0..3, '・'),
+        run.clone(),
+    ];
+    for (mode, constructs, class, listed, construct) in [
+        (HorizontalTb, vec![run], 27, None, None),
+        (HorizontalTb, vec![sum], 17, Some(27), Some(0)),
+        (HorizontalTb, all.clone(), 21, Some(27), Some(1)),
+        (VerticalRl, all, 30, Some(27), Some(2)),
+    ] {
+        let paragraph = letters("x=y", 9_000).expect("three letters");
+        let paragraph = paragraph.writing_mode(mode).constructs(constructs).build();
+        let style = signs_as_letters().expect("a style");
+        let mut trace = Trace::with_categories(Categories::CLASSIFY);
+        compose_traced(&paragraph.expect("one line"), &style, &mut trace).expect("a layout");
+        let expected = Fact::ClusterClassified {
+            ordinal: 1,
+            class,
+            listed,
+            construct,
+        };
+        assert_eq!(trace.events()[1].fact(), &expected);
     }
 }
