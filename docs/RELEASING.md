@@ -26,6 +26,7 @@ It then packages, extracts, builds, tests, documents, and where applicable insta
 
 The manual **Release check** workflow runs every gate of `just release-check` in parallel Linux jobs and `just test-ci` on Windows and macOS.
 Leave its `recipes` input empty for a candidate, because a run of selected recipes builds no artifacts.
+Before downloading artifacts, **Release** checks that the run of `release-check.yml` has exactly one job named `release candidate` and that it passed.
 After every gate passes, the workflow adds one CycloneDX SBOM and provenance attestation per crate.
 Its six target jobs build archives for Linux x86_64 GNU/musl, Linux AArch64 GNU,
 Windows x86_64 MSVC, and macOS x86_64/AArch64.
