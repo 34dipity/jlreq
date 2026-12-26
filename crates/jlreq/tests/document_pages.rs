@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use jlreq::{
-    DocumentBuilder, DocumentLayout, FontLibrary, FontStyle, LayoutOptions, PageFormat, Point,
+    DocumentBuilder, FontLibrary, FontStyle, LayoutOptions, PageFormat, Point, TextLayout,
     WritingMode,
 };
 
@@ -420,7 +420,7 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
     ensure!(grid.with_gaps(1.0, -1.0).is_err());
     let continuous = LayoutOptions::try_new(152.0, 8.0)?;
     ensure_eq!(continuous.page_format(), None);
-    let result: DocumentLayout = jlreq::layout("あ", &fonts()?, continuous)?;
+    let result: TextLayout = jlreq::layout("あ", &fonts()?, continuous)?;
     ensure!(result.pages().is_empty());
     Ok(())
 }
@@ -462,7 +462,7 @@ fn endnote_fragments_link_the_rendered_lines_after_a_page_break() -> Result<(), 
     Ok(())
 }
 
-fn check_endnote_lines(layout: &DocumentLayout) -> Result<(), FixtureError> {
+fn check_endnote_lines(layout: &TextLayout) -> Result<(), FixtureError> {
     ensure!(layout.footnotes().is_empty());
     let [front, middle, last] = layout.endnotes() else {
         return Err(FixtureError::Mismatch("three endnote fragments".into()));
@@ -838,7 +838,7 @@ fn printed_labels_hide_folios_on_full_page_plates_in_either_direction() -> Resul
         .illustration("plate", Anchor::new("body", 0), plate)?
         .page_labels(PageLabels::try_new(8.0)?);
     let doc = book.build()?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let options =
             LayoutOptions::for_pages(PageFormat::try_new(16.0, 4, 4, 1)?).with_writing_mode(mode);
         let layout = jlreq::layout_document(&doc, &fonts, options)?;
@@ -925,7 +925,7 @@ fn spanning_headings_keep_source_order_when_page_columns_interleave() -> Result<
         )?
         .paragraph("after", 65..68)?;
     let document = builder.build()?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let options = LayoutOptions::for_pages(grid).with_writing_mode(mode);
         let save = jlreq::replay::write(&document, &options, &fonts);
         let data = save.replace("line-span=2", "line-span=2 column-span=3");
@@ -988,7 +988,7 @@ fn cut_in_heading_rows_and_body_rows_progress_independently() -> Result<(), Fixt
         .inline_heading("h", 0..21, jlreq::InlineHeading::cut_in())?
         .paragraph("p", 22..52)?;
     let book = builder.build()?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let options = LayoutOptions::for_pages(grid).with_writing_mode(mode);
         let layout = jlreq::layout_document(&book, &fonts, options)?;
         let [first, second, upper, middle, lower, full] = layout.lines() else {
@@ -1082,7 +1082,7 @@ fn inline_headings_share_the_body_grid_and_keep_independent_sources() -> Result<
     use jlreq::InlineHeading;
     let fonts = fonts()?;
     let page = PageFormat::try_new(16.0, 8, 4, 1)?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for (heading, start, cross, inline, tap) in [
             (InlineHeading::run_in(), 0, 0, 3072, 50.0),
             (InlineHeading::cut_in(), 512, 512, 4096, 66.0),
@@ -1135,7 +1135,7 @@ fn relative_illustrations_keep_pages_without_text() -> Result<(), FixtureError> 
     let fonts = fonts()?;
     let grid = PageFormat::try_new(16.0, 4, 4, 1)?;
     let plate = Illustration::try_new(32.0, 64.0)?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for (item, kind, page, index) in [
             (plate.relative(), IllustrationPosition::ColumnFoot, 1, 0),
             (
@@ -1547,7 +1547,7 @@ fn empty_paragraphs_have_no_widow_in_continuous_or_page_layout() -> Result<(), F
 fn blank_paragraphs_occupy_page_lines_and_keep_their_byte_offsets() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let doc = DocumentBuilder::new("\n前\r\n\r\n後\n").build()?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let format = PageFormat::try_new(16.0, 4, 2, 1)?;
         let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
         let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
@@ -1587,7 +1587,7 @@ fn page_replay_charges_short_paragraphs_on_both_sides_of_the_break() -> Result<(
     let library = fonts()?;
     let page = PageFormat::try_new(16.0, 1, 2, 1)?;
     let doc = DocumentBuilder::new("日\n月火").build()?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let options = LayoutOptions::for_pages(page).with_writing_mode(mode);
         let text = jlreq::replay::write(&doc, &options, &library);
         let first = jlreq::layout_document(&doc, &library, options)?;
@@ -1636,7 +1636,7 @@ fn table_only_pages_link_to_the_original_rows() -> Result<(), FixtureError> {
     Ok(())
 }
 
-fn check_table_pages(layout: &DocumentLayout) -> Result<(), FixtureError> {
+fn check_table_pages(layout: &TextLayout) -> Result<(), FixtureError> {
     let parts = layout.tables();
     ensure_eq!(layout.lines().len(), 1);
     ensure_eq!(layout.pages().len(), 4);
@@ -1853,7 +1853,7 @@ fn a_split_footnote_keeps_both_source_and_page_order() -> Result<(), FixtureErro
     Ok(())
 }
 
-fn check_fragments(layout: &DocumentLayout) -> Result<(), FixtureError> {
+fn check_fragments(layout: &TextLayout) -> Result<(), FixtureError> {
     let [first, last] = layout.footnotes() else {
         return Err(FixtureError::Mismatch("two note fragments".into()));
     };
@@ -1872,7 +1872,7 @@ fn check_fragments(layout: &DocumentLayout) -> Result<(), FixtureError> {
     Ok(())
 }
 
-fn check_note_order(layout: &DocumentLayout) -> Result<(), FixtureError> {
+fn check_note_order(layout: &TextLayout) -> Result<(), FixtureError> {
     let actual = layout
         .lines()
         .iter()
@@ -1971,7 +1971,7 @@ fn illustrated_body_keeps_the_reference_and_the_text_beside_it() -> Result<(), F
     use jlreq::{Anchor, Illustration, IllustrationSide};
     let fonts = fonts()?;
     let grid = PageFormat::try_new(16.0, 4, 4, 1)?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for side in [IllustrationSide::InlineStart, IllustrationSide::InlineEnd] {
             let item = Illustration::try_new(16.0, 32.0)?.wrap_with(side, 16.0, 2)?;
             let mut builder = DocumentBuilder::new("前\n日本語日本語日本");
@@ -2061,7 +2061,7 @@ fn named_headings_keep_their_reservation_and_blank_pages() -> Result<(), Fixture
     use jlreq::{BlockHeading, HeadingStart};
     let fonts = fonts()?;
     let page = PageFormat::try_new(16.0, 4, 4, 1)?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for (boundary, leaf) in [
             (HeadingStart::Auto, 2),
             (HeadingStart::Page, 2),
@@ -2319,7 +2319,7 @@ fn replay_restores_the_exact_page_grid_before_layout() -> Result<(), FixtureErro
     let format = PageFormat::try_new(16.125, 3, 2, 2)?.with_gaps(1.5, 7.25)?;
     let fonts = fonts()?;
     let doc = DocumentBuilder::new("読み返す\n見開きの各ページ").build()?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
         let text = jlreq::replay::write(&doc, &options, &fonts);
         ensure!(text.starts_with("jlreq.replay/2\n"));
@@ -2362,7 +2362,7 @@ fn replay_rejects_incomplete_and_ambiguous_page_grids() {
     );
 }
 
-fn check_sides(layout: &DocumentLayout, mode: WritingMode) -> Result<(), FixtureError> {
+fn check_sides(layout: &TextLayout, mode: WritingMode) -> Result<(), FixtureError> {
     let mut spreads = layout.spreads();
     let first = spreads
         .next()
@@ -2397,7 +2397,7 @@ fn a_selection_and_a_caret_can_address_either_side_of_a_page_break() -> Result<(
     use jlreq::Affinity::{Downstream, Upstream};
     let fonts = fonts()?;
     let format = PageFormat::try_new(16.0, 2, 2, 1)?.with_gaps(4.0, 0.0)?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
         let layout = jlreq::layout(&"字".repeat(10), &fonts, options)?;
         check_sides(&layout, mode)?;
@@ -2428,7 +2428,7 @@ fn caret_motion_keeps_the_column_relative_inline_offset() -> Result<(), FixtureE
     use jlreq::Affinity::Upstream;
     let fonts = fonts()?;
     let format = PageFormat::try_new(16.0, 2, 2, 2)?.with_gaps(4.0, 8.0)?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
         let layout = jlreq::layout(&"字".repeat(16), &fonts, options)?;
         for (before, after) in [(9, 15), (21, 27), (33, 39)] {
@@ -2449,7 +2449,7 @@ fn caret_motion_keeps_the_column_relative_inline_offset() -> Result<(), FixtureE
 fn geometry_inspection_respects_page_and_column_boundaries() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let format = PageFormat::try_new(16.0, 2, 3, 2)?.with_gaps(4.0, 8.0)?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
         let layout = jlreq::layout(&"字".repeat(24), &fonts, options)?;
         let report = jlreq::verify::inspect(&layout);
@@ -2478,7 +2478,7 @@ fn repeated_page_positions_preserve_source_bytes_and_column_order() -> Result<()
         ),
     ] {
         let options = LayoutOptions::for_pages(grid).with_writing_mode(mode);
-        let layout: DocumentLayout = jlreq::layout_document(&doc, &fonts, options)?;
+        let layout: TextLayout = jlreq::layout_document(&doc, &fonts, options)?;
         ensure_eq!(layout.source(), doc.text());
         ensure_eq!(layout.lines().len(), 9);
         ensure_eq!(layout.pages().len(), 3);
