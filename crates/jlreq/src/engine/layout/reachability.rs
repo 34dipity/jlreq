@@ -934,11 +934,11 @@ mod messages {
     use std::collections::BTreeSet;
     use std::error::Error;
 
-    use crate::LayoutError;
+    use crate::{Diagnostic, LayoutError};
     use jlreq_core::{
-        BlockExtent, Break, Cluster, ComposeError, Composer, CompositionLimits, Construct, Frame,
-        InlineExtent, InputError, InvariantId, PageError, Paragraph, RegionPlan, Ruby, RubyKind,
-        RubyRun, ShapedText, Size, Style, TabAlignment, TabStop,
+        BlockExtent, Break, Cluster, ComposeError, Composer, CompositionLimits, Construct,
+        FlowLine, Frame, InlineExtent, InputError, InvariantId, PageError, Paragraph, RegionPlan,
+        Ruby, RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop, Widow,
     };
 
     type Entry = (&'static str, Option<&'static str>);
@@ -1230,6 +1230,78 @@ mod messages {
     fn composition_and_page_errors_keep_their_explanations() {
         assert_eq!(explained_codes(&composition_errors()).unwrap().len(), 6);
         assert_eq!(explained_codes(&pages()).unwrap().len(), 6);
+    }
+
+    fn projection(original: &jlreq_core::Diagnostic) -> Entry {
+        let diagnostic = Diagnostic::from_core(original, original.range());
+        assert_eq!(diagnostic.code(), original.code());
+        assert_eq!(diagnostic.message(), original.message());
+        (diagnostic.code(), Some(diagnostic.message()))
+    }
+
+    fn diagnostics() -> Vec<Entry> {
+        let mut rows = Vec::new();
+        let comma = ShapedText::new(
+            "、",
+            Size::square(1_000).unwrap(),
+            Frame::FullEm,
+            [Cluster::new(0..3, inline(400))],
+        )
+        .unwrap();
+        for paragraph in [
+            Paragraph::builder(shape("日本"), inline(1_000)).build(),
+            Paragraph::builder(shape("日"), inline(4_000))
+                .widow(Widow::MinimumClusters(2))
+                .build(),
+            Paragraph::builder(comma, inline(4_000)).build(),
+        ] {
+            let layout = Composer::new()
+                .compose(&paragraph.unwrap(), &Style::default())
+                .unwrap();
+            rows.extend(layout.diagnostics().iter().map(projection));
+        }
+        let line = |range| FlowLine::new(range, BlockExtent::from_units(1_000), 0).unwrap();
+        let run = [line(0..3), line(3..6), line(6..9)];
+        for regions in [
+            RegionPlan::builder(BlockExtent::from_units(500)).build(),
+            RegionPlan::builder(BlockExtent::from_units(1_000))
+                .count(1)
+                .build(),
+        ] {
+            let flowed = jlreq_core::flow(&run, &regions.unwrap()).unwrap();
+            rows.extend(flowed.diagnostics().iter().map(projection));
+        }
+        rows
+    }
+
+    #[test]
+    fn every_published_core_code_has_a_facade_explanation() {
+        let mut rows = styles();
+        rows.extend(shaped_inputs());
+        rows.extend(construct_inputs());
+        rows.extend(paragraph_inputs());
+        rows.extend(ruby_inputs());
+        rows.extend(region_inputs());
+        rows.extend(composition_errors());
+        rows.extend(pages());
+        rows.extend(diagnostics());
+        let observed = explained_codes(&rows).expect("each failure has an explanation");
+        if !super::reference_is_present().unwrap() {
+            return;
+        }
+        let path = super::workspace_root().join("docs/error-codes.md");
+        let table = std::fs::read_to_string(path).unwrap();
+        let published = table
+            .lines()
+            .filter_map(|line| line.strip_prefix("| `")?.split_once('`'))
+            .map(|(code, _)| code)
+            .filter(|code| {
+                ["input.", "style.", "compose.", "layout."]
+                    .iter()
+                    .any(|prefix| code.starts_with(prefix))
+            })
+            .collect::<BTreeSet<_>>();
+        assert_eq!(observed, published);
     }
 }
 
