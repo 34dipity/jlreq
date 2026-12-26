@@ -18,7 +18,6 @@ use super::scan::{Cursor, Error, continues_identifier};
 
 const COMMENT_OPEN_BYTES: usize = "(*".len();
 const COMMENT_CLOSE_BYTES: usize = "*)".len();
-const DOCUMENTATION_OPEN_BYTES: usize = "(**".len();
 const MAX_ESCAPE_SUFFIX_BYTES: usize = 4;
 
 /// The range of every comment in `source` that is not documentation.
@@ -27,18 +26,30 @@ const MAX_ESCAPE_SUFFIX_BYTES: usize = 4;
 ///
 /// Where a comment, a string or a quoted string opens and is never closed.
 pub(super) fn refused(source: &str) -> Result<Vec<Range<usize>>, Error> {
+    let documentation = |comment: &Range<usize>| {
+        let text = source.get(comment.clone()).unwrap_or_default();
+        let after = text.strip_prefix("(**");
+        after.is_some_and(|after| !after.starts_with(['*', ')']))
+    };
+    let mut found = comments(source)?;
+    found.retain(|comment| !documentation(comment));
+    Ok(found)
+}
+
+/// The range of every comment in `source`, documentation included.
+///
+/// # Errors
+///
+/// Where a comment, a string or a quoted string opens and is never closed.
+pub(super) fn comments(source: &str) -> Result<Vec<Range<usize>>, Error> {
     let mut cursor = Cursor::new(source);
     let mut found = Vec::new();
     while !cursor.done() {
         let start = cursor.at();
         if cursor.looking_at("(*") {
-            let documentation = cursor.peek(COMMENT_OPEN_BYTES) == Some(b'*')
-                && !matches!(cursor.peek(DOCUMENTATION_OPEN_BYTES), Some(b'*' | b')'));
             cursor.skip(COMMENT_OPEN_BYTES);
             comment(&mut cursor, start)?;
-            if !documentation {
-                found.push(cursor.since(start));
-            }
+            found.push(cursor.since(start));
         } else if !literal(&mut cursor, true)? {
             cursor.bump();
         }
