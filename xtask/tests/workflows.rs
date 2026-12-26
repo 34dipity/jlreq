@@ -567,6 +567,31 @@ fn release_packaging_waits_for_every_gate() {
 }
 
 #[test]
+fn release_requires_a_successful_acceptance_job_before_downloading_artifacts() {
+    let check = read(".github/workflows/release-check.yml").expect("the workflow is readable");
+    assert!(
+        check.contains("  acceptance:\n    name: release candidate\n"),
+        "the acceptance job must carry the name checked at publication"
+    );
+    let release = read(".github/workflows/release.yml").expect("the workflow is readable");
+    let (before, _) = release
+        .split_once("uses: actions/download-artifact@")
+        .expect("missing release artifact download");
+    let mut lines = before.lines().map(str::trim);
+    for required in [
+        r#"test "$(jq -r .path <<<"$run")" = ".github/workflows/release-check.yml""#,
+        r#"jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_CHECK_RUN_ID/jobs?filter=latest&per_page=100")"#,
+        r#"jq -se '[.[].jobs[] | select(.name == "release candidate") | .conclusion] == ["success"]' <<<"$jobs" >/dev/null"#,
+    ] {
+        assert_eq!(
+            lines.find(|line| *line == required),
+            Some(required),
+            "missing release check before download"
+        );
+    }
+}
+
+#[test]
 fn release_acceptance_keeps_the_other_two_test_platforms() -> Result<(), TestError> {
     let source = read(".github/workflows/release-check.yml")?;
     let workflow = Workflow::parse(&source);
