@@ -1001,7 +1001,7 @@ impl EditingCell {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextLayout {
     pub(crate) tables: Vec<crate::TableFragment>,
-    pub(crate) footnotes: Vec<crate::FootnoteFragment>,
+    pub(crate) footnotes: Vec<crate::NoteFragment>,
     pub(crate) sidenotes: Vec<crate::NoteFragment>,
     pub(crate) parallel_notes: Vec<crate::NoteFragment>,
     pub(crate) endnotes: Vec<crate::NoteFragment>,
@@ -1046,7 +1046,7 @@ impl TextLayout {
 
     /// Footnote fragments in page and column order.
     #[must_use]
-    pub fn footnotes(&self) -> &[crate::FootnoteFragment] {
+    pub fn footnotes(&self) -> &[crate::NoteFragment] {
         &self.footnotes
     }
 

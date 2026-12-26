@@ -3915,6 +3915,22 @@ mod tests {
         ]);
     }
 
+    #[test]
+    fn page_grid_rejects_a_note_in_the_list_of_another_kind() {
+        grid_rejects(&[
+            (
+                "crates/jlreq/src/result.rs",
+                "&[crate::NoteFragment] {\n        &self.footnotes",
+                "&[crate::NoteFragment] {\n        &self.sidenotes",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/footnotes.rs",
+                "crate::NoteFragment::record(\n                        if note.side {",
+                "crate::NoteFragment::record(\n                        if !note.side {",
+            ),
+        ]);
+    }
+
     fn grid_rejects(changes: &[(&str, &str, &str)]) {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

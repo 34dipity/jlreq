@@ -3858,7 +3858,7 @@ impl Rows {
                 Source::Margin(id, rule) => {
                     let note = notes.get_mut(id).ok_or_else(incomplete_page)?;
                     let separator = rule.map(|point| note.separator(point, length));
-                    FootnoteFragment::record(
+                    crate::NoteFragment::record(
                         if note.side {
                             &mut state.sidenotes
                         } else {
@@ -3989,7 +3989,7 @@ impl TextLayout {
         &self.sidenotes
     }
     #[must_use]
-    pub fn footnotes(&self) -> &[crate::FootnoteFragment] {
+    pub fn footnotes(&self) -> &[crate::NoteFragment] {
         &self.footnotes
     }
     pub fn lines_in_source_order(&self) -> impl Iterator<Item = &TextLine> {

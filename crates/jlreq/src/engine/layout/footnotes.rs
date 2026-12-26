@@ -12,7 +12,7 @@ use super::{
 };
 use crate::pages::PageBody;
 use crate::units::{Positive26_6, raw_inline_extent};
-use crate::{Anchor, Document, FootnoteFragment, Rect};
+use crate::{Anchor, Document, Rect};
 use jlreq_core::{FootnotePlacement, PageGrid, PageLayout, PagePlan, PagePoint, PagePosition};
 use std::collections::BTreeMap;
 
@@ -228,7 +228,7 @@ impl Rows {
                 Source::Margin(id, rule) => {
                     let note = notes.get_mut(id).ok_or_else(incomplete_page)?;
                     let separator = rule.map(|point| note.separator(point, length));
-                    FootnoteFragment::record(
+                    crate::NoteFragment::record(
                         if note.side {
                             &mut state.sidenotes
                         } else {
