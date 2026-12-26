@@ -20,6 +20,8 @@ B.2-note-13/warichu-word-spaces-collapse-at-subline-edges
 3.7.2/furiwake-centered-within-a-deeper-line
 3.7.2/furiwake-odd-margin-at-the-right
 3.7.4/inline-formula-full-em-symbol-and-outer-quarter-ems
+3.7.4/formula-keeps-the-space-of-a-comma-and-a-bracket
+3.7.4/sentence-mark-keeps-its-em-before-a-formula
 3.7.4/display-formula-equality-quarter-em-operator-solid
 3.7.4/adjacent-math-symbol-and-operator-are-solid
 3.7.4/display-formula-prefers-break-before-equality
