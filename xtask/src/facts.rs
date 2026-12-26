@@ -13,6 +13,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use crate::comments::unmarked;
 use crate::engines::{self, Locale, Manifest};
 use crate::process;
 use crate::repository;
@@ -698,14 +699,7 @@ pub(crate) fn flattened(source: &str) -> Flattened {
     let mut text = String::new();
     let mut lines = Vec::new();
     for (number, line) in (1_usize..).zip(source.lines()) {
-        let mut rest = line.trim_start();
-        for marker in ["//!", "///", "//", ";;", "(**", "*)", "#"] {
-            if let Some(stripped) = rest.strip_prefix(marker) {
-                rest = stripped.trim_start();
-                break;
-            }
-        }
-        for character in rest.chars() {
+        for character in unmarked(line).chars() {
             if character == '*' || character == '_' {
                 continue;
             }
@@ -1758,8 +1752,8 @@ fn path_document(source: &str, tree: &Tree) -> PathDocument {
     };
     let mut fenced = false;
     for (number, line) in (1_usize..).zip(source.lines()) {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+        let text = unmarked(line);
+        if text.starts_with("```") || text.starts_with("~~~") {
             fenced = !fenced;
             continue;
         }
@@ -2550,12 +2544,13 @@ mod tests {
     #[test]
     fn a_path_in_a_source_comment_is_held_to_the_tree() {
         let comment = "//! `docs/public-api.toml` replaced `docs/gone.toml`.\n";
+        let example = "//!\n//! ```text\n//! `docs/example.toml`\n//! ```\n";
         let literal = "const FILE: &str = \"`docs/literal.toml`\";\n";
         let (tracked, read) = fixture_checkout(&[
             ("docs/public-api.toml", ""),
             ("docs/notes.tsv", "`docs/gone.toml`\n"),
             (THIS_FILE, comment),
-            ("xtask/src/api.rs", &format!("{comment}{literal}")),
+            ("xtask/src/api.rs", &format!("{comment}{example}{literal}")),
         ]);
         let report = held_path_violations(&tracked, read, |_| Ok(BTreeSet::new()))
             .expect("the fixture is text");

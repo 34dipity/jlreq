@@ -199,6 +199,19 @@ pub fn text(language: Language, source: &str) -> Result<String, Unreadable> {
     Ok(text.lines().flat_map(|line| [line.trim(), "\n"]).collect())
 }
 
+/// What opens, continues, or closes a line of a comment, and each marker stands before the ones that it starts with.
+const MARKERS: &[&str] = &[
+    "//!", "///", "//", "/**", "/*!", "/*", "*/", "/--", "/-!", "/-", "-/", "--", "{-", "-}",
+    ";;;", ";;", ";", "#|", "|#", "#", "(**", "(*", "*)", "*",
+];
+
+/// A line of a comment without the marker that opens it.
+pub(crate) fn unmarked(line: &str) -> &str {
+    let line = line.trim_start();
+    let text = MARKERS.iter().find_map(|marker| line.strip_prefix(marker));
+    text.unwrap_or(line).trim_start()
+}
+
 /// Say on which line of `source` a lexer stopped.
 fn unreadable(source: &str, error: &scan::Error) -> Unreadable {
     Unreadable {
@@ -662,7 +675,7 @@ mod tests {
     use super::{
         CEILING, Census, LEDGER, Language, bless, blessed, check, line_of, lines, read,
         read_ceiling, read_ledger, render_ceiling, render_ceiling_into, render_ledger,
-        render_ledger_into, text,
+        render_ledger_into, text, unmarked,
     };
     use crate::write::Scratch;
 
@@ -786,6 +799,19 @@ mod tests {
         ] {
             let read = text(language, source);
             assert_eq!(read.as_deref(), Ok(expected), "{language:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_of_a_comment_loses_the_marker_that_opens_it() {
+        for line in [
+            "//! a", "/// a", "// a", "/** a", "/*! a", "/* a", " * a", ";;; a", ";; a", "; a",
+            "#| a", "# a", "(** a", "(* a", "{- a", "-- a", "/-- a", "/-! a", "/- a", " a", "a",
+        ] {
+            assert_eq!(unmarked(line), "a", "{line}");
+        }
+        for line in ["*/", "|#", "*)", "-}", "-/", "///", ""] {
+            assert_eq!(unmarked(line), "", "{line}");
         }
     }
 
