@@ -1515,6 +1515,19 @@ impl DocumentBuilder {
         if readings.next().is_some() {
             return Err(wrong_count());
         }
+        if runs.len() > 1 {
+            let mut graphemes = grapheme_ranges(&annotation);
+            for run in runs.iter().skip(1) {
+                let start = run.annotation().start;
+                if !graphemes.any(|grapheme| grapheme.start == start) {
+                    return Err(LayoutError::invalid_document(
+                        "document.invalid-ruby-run",
+                        Some(run.base()),
+                        "each reading must start on a grapheme boundary in the joined annotation",
+                    ));
+                }
+            }
+        }
         self.ruby(base, annotation, RubyOptions::new(kind).with_runs(runs))
     }
 
@@ -1528,6 +1541,7 @@ impl DocumentBuilder {
     /// An invalid base range returns `document.invalid-construct-range`.
     /// An empty reading returns `document.empty-ruby-annotation`.
     /// A missing or extra reading returns `document.ruby-reading-count`.
+    /// A reading that starts inside the preceding grapheme returns `document.invalid-ruby-run`.
     pub fn mono_ruby<I, S>(
         &mut self,
         base: Range<usize>,
@@ -1549,6 +1563,7 @@ impl DocumentBuilder {
     /// An invalid base range returns `document.invalid-construct-range`.
     /// An empty reading returns `document.empty-ruby-annotation`.
     /// A missing or extra reading returns `document.ruby-reading-count`.
+    /// A reading that starts inside the preceding grapheme returns `document.invalid-ruby-run`.
     pub fn jukugo_ruby<I, S>(
         &mut self,
         base: Range<usize>,
