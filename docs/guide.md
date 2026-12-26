@@ -239,6 +239,8 @@ Furiwake balances its own sublines unless the caller supplies explicit splits.
 
 `mono_ruby` and `jukugo_ruby` take one reading per base grapheme.
 For `漢字`, pass `["かん", "じ"]` so the line can break between the two characters.
+The shaper keeps ligatures within a reading.
+A combining mark belongs in the same reading as its base character.
 Use `group_ruby` for a single reading that stays together, or `ruby` for explicit runs.
 
 The builder exposes `縦中横` through `tate_chu_yoko` and `圏点` through `emphasis_dots`.

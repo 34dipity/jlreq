@@ -110,6 +110,8 @@ The builder supports nine JLReq inline structures.
 The engine shapes ruby, emphasis marks, reference marks, and scripts.
 `mono_ruby` and `jukugo_ruby` take one reading per base grapheme.
 For `漢字`, pass `["かん", "じ"]` so the line can break between the two characters.
+The shaper keeps ligatures within a reading.
+A combining mark belongs in the same reading as its base character.
 Use `group_ruby` for a single reading that stays together, or `ruby` for explicit runs.
 Furiwake balances its sublines on its own — supply `mandatory_break` positions inside the range only when you want explicit splits.
 
