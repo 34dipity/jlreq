@@ -8,7 +8,7 @@ mod arguments;
 
 use std::error::Error;
 
-use jlreq::{FontLibrary, LayoutOptions, Style};
+use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent, Style};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let path = arguments::read()
@@ -25,12 +25,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("newspaper_2020", Style::newspaper_2020()),
         ("jis_reading_2020", Style::jis_reading_2020()),
     ];
+    let options = LayoutOptions::new(LineExtent::try_new(160.0)?, FontSize::try_new(16.0)?);
     for (name, style) in profiles {
-        let layout = jlreq::layout(
-            text,
-            &fonts,
-            LayoutOptions::try_new(160.0, 16.0)?.with_style(style),
-        )?;
+        let layout = jlreq::layout(text, &fonts, options.clone().with_style(style))?;
         let widest = layout
             .lines()
             .iter()

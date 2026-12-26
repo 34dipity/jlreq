@@ -9,7 +9,7 @@ mod arguments;
 use std::error::Error;
 use std::ops::Range;
 
-use jlreq::{DocumentBuilder, FontLibrary, LayoutOptions, ScriptPosition};
+use jlreq::{DocumentBuilder, FontLibrary, FontSize, LayoutOptions, LineExtent, ScriptPosition};
 
 const FURIWAKE_RANGE: Range<usize> = 23..32;
 const FURIWAKE_COLUMNS: u16 = 2;
@@ -41,7 +41,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(path)?)?;
-    let layout = jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(240.0, 16.0)?)?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
+    let layout = jlreq::layout_document(&document, &fonts, options)?;
 
     for (ordinal, construct) in document.constructs().enumerate() {
         let glyphs = layout
