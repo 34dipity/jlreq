@@ -458,7 +458,39 @@ mod tests {
             OptionKind::IllustrationBlock,
             OptionKind::IllustrationGap,
         ];
-        let codes = kinds.map(|kind| LayoutError::invalid_option(kind, "refused").code());
+        let codes = kinds.map(|kind| {
+            match kind {
+                OptionKind::LineExtent
+                | OptionKind::FontSize
+                | OptionKind::LineGap
+                | OptionKind::ColumnGap
+                | OptionKind::PageFormat
+                | OptionKind::Variation
+                | OptionKind::Language
+                | OptionKind::TabWidth
+                | OptionKind::Tag
+                | OptionKind::Point
+                | OptionKind::FirstLineIndent
+                | OptionKind::TabStop
+                | OptionKind::RubyScale
+                | OptionKind::GlyphScale
+                | OptionKind::SyntheticSkew
+                | OptionKind::RegionExtent
+                | OptionKind::LabelGap
+                | OptionKind::ParallelNoteGap
+                | OptionKind::ParallelClearance
+                | OptionKind::FuriwakeLineGap
+                | OptionKind::TableInline
+                | OptionKind::TableRows
+                | OptionKind::TableHeader
+                | OptionKind::TableCaption
+                | OptionKind::TableGap
+                | OptionKind::IllustrationInline
+                | OptionKind::IllustrationBlock
+                | OptionKind::IllustrationGap => {},
+            }
+            LayoutError::invalid_option(kind, "refused").code()
+        });
         assert_eq!(std::collections::BTreeSet::from(codes).len(), kinds.len());
     }
 
