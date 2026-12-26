@@ -845,6 +845,7 @@ impl LayoutEngine {
         let PrepareRequest {
             source,
             fonts,
+            inline_sizes,
             mandatory_breaks,
             global_offset,
             ..
@@ -860,6 +861,9 @@ impl LayoutEngine {
             !left.is_tab
                 && !right.is_tab
                 && right.same_run(left)
+                && inline_sizes
+                    .binary_search_by_key(&right.range.start, |metrics| metrics.source.start)
+                    .is_err()
                 && mandatory_breaks
                     .binary_search_by_key(&Some(right.range.start), |offset| {
                         offset.checked_sub(global_offset)
