@@ -173,8 +173,8 @@ pub fn read(language: Language, source: &str) -> Result<Reading, Unreadable> {
 pub fn text(language: Language, source: &str) -> Result<String, Unreadable> {
     let ranges = match language {
         Language::Rust => rust::comments(source),
-        Language::OCaml => ocaml::refused(source),
-        Language::Racket => racket::refused(source),
+        Language::OCaml => ocaml::comments(source),
+        Language::Racket => racket::comments(source),
         Language::Haskell => haskell::refused(source),
         Language::Lean => lean::comments(source),
         Language::Shell => shell::refused(source),
@@ -755,6 +755,16 @@ mod tests {
                 Language::Rust,
                 "/** a */\nconst B: &str = \"\n// b\n\"; /* c\n  d */ // e",
                 "/** a */\n\n\n/* c\nd */ // e\n",
+            ),
+            (
+                Language::OCaml,
+                "(** a *)\nlet b = \"\n(* b *)\n\" (* c *)\n",
+                "(** a *)\n\n\n(* c *)\n",
+            ),
+            (
+                Language::Racket,
+                "#lang racket/base\n;;; a\n(define b \"\n; b\n\") ; c\n",
+                "\n;;; a\n\n\n; c\n",
             ),
             (
                 Language::Lean,
