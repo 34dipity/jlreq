@@ -4,8 +4,11 @@
 
 //! Check the facade's published units, rejections and default limits.
 
-use std::any::Any;
 use std::num::NonZeroU16;
+
+mod options_support;
+
+use options_support::layout_options;
 
 use jlreq::{
     DocumentBuilder, FontLibrary, FontSize, FontVariation, LayoutError, LayoutOptions, LineExtent,
@@ -16,7 +19,9 @@ use jlreq::{
 
 #[test]
 fn page_dimensions_keep_both_column_minima_and_distinct_gaps() {
-    let base = PageFormat::try_new(12.0, 15, 8, 2).unwrap();
+    let size = FontSize::try_new(12.0).unwrap();
+    let base = PageFormat::try_new(size, 15, 8, 2).unwrap();
+    assert_eq!(base.font_size(), size);
     assert_eq!(base.line_minima(), (NonZeroU16::MIN, NonZeroU16::MIN));
     let orphan = NonZeroU16::new(2).unwrap();
     let widow = NonZeroU16::new(3).unwrap();
@@ -39,7 +44,7 @@ fn ruby_scale_and_budgets_start_at_the_published_defaults() {
         Style::default().ruby_alignment(),
         jlreq::style::RubyAlignment::Nakatsuki
     );
-    let options = LayoutOptions::try_new(64.0, 12.0).unwrap();
+    let options = layout_options(64.0, 12.0).unwrap();
     assert_eq!(options.ruby_scale(), RubyScale::HALF);
     let glyphs = jlreq::GlyphScale::try_new(0.75, 0.25).unwrap();
     assert_eq!(SpanStyle::plain().with_scale(glyphs).scale(), glyphs);
@@ -104,17 +109,17 @@ fn a_required_length_names_the_option_that_it_refuses() {
     }
 }
 
-/// Whether a getter returns the given value in the given type.
-fn returns<T: Any + PartialEq>(found: &dyn Any, expected: &T) -> bool {
-    found.downcast_ref::<T>() == Some(expected)
-}
-
 #[test]
-fn every_getter_returns_a_required_length_in_its_type() {
-    let size: Option<FontSize> = None;
-    assert!(returns(&SpanStyle::plain().font_size(), &size));
-    let extent: Option<LineExtent> = None;
-    assert!(returns(&ParagraphStyle::new().line_extent(), &extent));
+fn a_style_returns_the_length_that_it_was_given() {
+    let size = FontSize::try_new(20.0).unwrap();
+    let span = SpanStyle::plain();
+    assert_eq!(span.font_size(), None);
+    assert_eq!(span.with_font_size(size).font_size(), Some(size));
+    let extent = LineExtent::try_new(120.0).unwrap();
+    let paragraph = ParagraphStyle::new();
+    assert_eq!(paragraph.line_extent(), None);
+    let narrow = paragraph.with_line_extent(extent);
+    assert_eq!(narrow.line_extent(), Some(extent));
 }
 
 #[test]
@@ -125,18 +130,19 @@ fn layout_options_start_from_a_line_extent_and_a_font_size() {
     assert_eq!(extent.value().to_bits(), 100.125_f32.to_bits());
     assert_eq!(size.value().to_bits(), 16.25_f32.to_bits());
     let options = LayoutOptions::new(extent, size);
-    assert_eq!(Ok(options), LayoutOptions::try_new(100.125, 16.25));
+    assert_eq!((options.line_extent(), options.font_size()), (extent, size));
 }
 
 #[test]
 fn option_errors_identify_the_rejected_dimension() {
-    let options = LayoutOptions::try_new(64.0, 12.0).unwrap();
-    let page = PageFormat::try_new(12.0, 15, 8, 2).unwrap();
+    let options = layout_options(64.0, 12.0).unwrap();
+    let size = FontSize::try_new(12.0).unwrap();
+    let page = PageFormat::try_new(size, 15, 8, 2).unwrap();
     let tag = OpenTypeTag::try_new("wght").unwrap();
     let mut document = DocumentBuilder::new("ab");
     for (error, expected) in [
         (
-            PageFormat::try_new(1.0, 8_388_608, 1, 1).unwrap_err(),
+            PageFormat::try_new(FontSize::try_new(1.0).unwrap(), 8_388_608, 1, 1).unwrap_err(),
             OptionKind::PageFormat,
         ),
         (
@@ -312,18 +318,21 @@ fn document_blocks_return_only_their_own_headings_and_note_anchors() {
 #[test]
 fn page_label_diagnostics_and_column_indices_belong_to_the_rendered_page() {
     use jlreq::{PageLabels, ParallelNoteArea, ParallelNoteEdge, WritingMode};
-    let side = ParallelNoteArea::try_new(ParallelNoteEdge::Head, 6.5, 5).unwrap();
+    let note_size = FontSize::try_new(6.5).unwrap();
+    let side = ParallelNoteArea::try_new(ParallelNoteEdge::Head, note_size, 5).unwrap();
     assert_eq!(side.writing_mode(), WritingMode::VerticalRl);
-    assert_eq!(side.font_size().to_bits(), 6.5_f32.to_bits());
-    let labels = PageLabels::try_new(8.0).unwrap();
-    assert_eq!(labels.font_size().to_bits(), 8.0_f32.to_bits());
+    assert_eq!(side.font_size(), note_size);
+    let label_size = FontSize::try_new(8.0).unwrap();
+    let labels = PageLabels::new(label_size);
+    assert_eq!(labels.font_size(), label_size);
     let mut builder = DocumentBuilder::new("本");
     builder.page_labels(labels);
     let mut fonts = FontLibrary::new();
     fonts
         .register_font(font_test_data::NOTO_SANS_JP_CFF)
         .unwrap();
-    let options = LayoutOptions::for_pages(PageFormat::try_new(16.0, 8, 4, 2).unwrap());
+    let format = PageFormat::try_new(FontSize::try_new(16.0).unwrap(), 8, 4, 2).unwrap();
+    let options = LayoutOptions::for_pages(format);
     let layout = jlreq::layout_document(&builder.build().unwrap(), &fonts, options).unwrap();
     let page = layout.pages().first().unwrap();
     let label = page.page_number().unwrap();
@@ -343,8 +352,7 @@ fn region_limits_reach_the_flow_search() {
     fonts
         .register_font(font_test_data::NOTO_SANS_JP_CFF)
         .unwrap();
-    let layout =
-        jlreq::layout("日本", &fonts, LayoutOptions::try_new(12.0, 12.0).unwrap()).unwrap();
+    let layout = jlreq::layout("日本", &fonts, layout_options(12.0, 12.0).unwrap()).unwrap();
     let plan = jlreq::RegionPlan::try_new(12.0).unwrap();
     let limits = ResourceLimits::DEFAULT.with_max_core_operations(0);
     let bounded = plan.limits(limits).build().unwrap();

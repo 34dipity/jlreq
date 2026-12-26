@@ -170,7 +170,7 @@ fn fixture() -> Result<FontLibrary, LayoutError> {
 
 #[cfg(test)]
 fn options() -> Result<LayoutOptions, LayoutError> {
-    LayoutOptions::try_new(8_000.0, 32.0)
+    crate::lengths::layout_options(8_000.0, 32.0)
 }
 
 /// A range clippy will not read as a literal, because the point of these is that they are empty or reversed and a literal one is a lint rather than a fixture.
@@ -645,7 +645,7 @@ fn resource_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(
 fn reported() -> Result<Vec<Diagnostic>, LayoutError> {
     let fonts = fixture()?;
     let mut found = Vec::new();
-    let narrow = LayoutOptions::try_new(8.0, 32.0)?;
+    let narrow = crate::lengths::layout_options(8.0, 32.0)?;
     found.extend_from_slice(jlreq::layout("日本語", &fonts, narrow)?.diagnostics());
     found.extend_from_slice(jlreq::layout("\u{10FFFD}", &fonts, options()?)?.diagnostics());
     let mut named = DocumentBuilder::new("日本語");
@@ -653,7 +653,7 @@ fn reported() -> Result<Vec<Diagnostic>, LayoutError> {
     found.extend_from_slice(
         jlreq::layout_document(&named.build()?, &fonts, options()?)?.diagnostics(),
     );
-    let tall = LayoutOptions::try_new(16.0, 16.0)?;
+    let tall = crate::lengths::layout_options(16.0, 16.0)?;
     let layout = jlreq::layout("日本語一二三四五六", &fonts, tall)?;
     for plan in [
         jlreq::RegionPlan::try_new(1.0)?.build()?,
