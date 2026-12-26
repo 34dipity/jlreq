@@ -3906,6 +3906,22 @@ mod tests {
     }
 
     #[test]
+    fn page_grid_preserves_the_reason_for_each_failed_placement() {
+        grid_rejects(&[
+            (
+                "crates/jlreq/src/engine/preparation.rs",
+                "LayoutError::invalid_document(error.code(), None, error.message())",
+                "LayoutError::invalid_document(error.code(), None, error.code())",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "state.call.page_error(&error, options.limits)",
+                "state.call.page_error(&jlreq_core::PageError::NoPlacement, options.limits)",
+            ),
+        ]);
+    }
+
+    #[test]
     fn page_grid_rejects_a_lost_paragraph_setting() {
         let paragraph = "crates/jlreq/src/engine/layout.rs";
         let label = "crates/jlreq/src/engine/layout/labels.rs";

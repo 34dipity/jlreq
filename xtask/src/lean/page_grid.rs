@@ -2730,6 +2730,10 @@ fn label_axes(tree: &Tree) -> Result<(&'static str, &'static str), Error> {
 fn picture_method(tree: &Tree) -> Result<&'static str, Error> {
     tree.primitives(required(tree, FACADE)?, REGISTER)?;
     tree.primitives(
+        required(tree, "crates/jlreq/src/engine/preparation.rs")?,
+        PAGE_ERROR,
+    )?;
+    tree.primitives(
         required(tree, "crates/jlreq/src/replay.rs")?,
         SAVED_PICTURES,
     )?;
@@ -3344,7 +3348,23 @@ impl PlacedIllustration {
 }
 ";
 
-const REGISTER: &str = r#"
+const PAGE_ERROR: &str = r"
+impl CallState {
+    pub(super) fn page_error(
+        &self,
+        error: &jlreq_core::PageError,
+        limits: ResourceLimits,
+    ) -> LayoutError {
+        if let jlreq_core::PageError::Composition(cause) = error {
+            self.core_error(*cause, limits)
+        } else {
+            LayoutError::invalid_document(error.code(), None, error.message())
+        }
+    }
+}
+";
+
+const REGISTER: &str = r"
 impl LayoutEngine {
     fn layout_pages(
         &mut self,
@@ -3396,17 +3416,7 @@ impl LayoutEngine {
         let results = self
             .composer
             .compose_page_sequence(&inputs, &pages)
-            .map_err(|error| {
-                if let jlreq_core::PageError::Composition(cause) = error {
-                    state.call.core_error(cause, options.limits)
-                } else {
-                    LayoutError::invalid_document(
-                        error.code(),
-                        None,
-                        "no complete placement fits the page grid",
-                    )
-                }
-            })?;
+            .map_err(|error| state.call.page_error(&error, options.limits))?;
         state
             .call
             .charge_core_operations(self.composer.search_transitions(), options.limits)?;
@@ -3641,7 +3651,7 @@ fn add_objects(
     }
     Ok(pages)
 }
-"#;
+";
 
 const SAVED_PICTURES: &str = r#"
 fn write_images(out: &mut String, document: &Document) {
