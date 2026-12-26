@@ -170,11 +170,7 @@ mod tests {
 
     #[test]
     fn the_gate_holds_over_this_repository() {
-        let problems = super::run(&[]).unwrap();
-        let repeated = problems
-            .iter()
-            .filter(|problem| problem.contains("second name"));
-        assert_eq!(repeated.count(), 0);
+        assert_eq!(super::run(&[]).unwrap(), Vec::<String>::new());
     }
 
     #[test]

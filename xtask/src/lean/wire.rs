@@ -1431,7 +1431,6 @@ impl Endnote {
         Ok(self)
     }
 }
-pub type FootnoteFragment = NoteFragment;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteFragment {
     page: usize,

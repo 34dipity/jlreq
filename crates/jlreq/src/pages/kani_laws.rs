@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use super::{FootnoteFragment, Rect};
+use super::{NoteFragment, Rect};
 use jlreq_core::{PageGrid, WritingMode};
 
 #[kani::proof]
@@ -25,8 +25,8 @@ fn footnote_rows_merge_only_in_the_same_page_and_column() {
     } else {
         Rect::from_fixed(0, 1, 4, 1)
     });
-    FootnoteFragment::record(&mut links, &mut last, (place(0), separator), 1).expect("first row");
-    FootnoteFragment::record(&mut links, &mut last, (place(column), None), 2).expect("second row");
+    NoteFragment::record(&mut links, &mut last, (place(0), separator), 1).expect("first row");
+    NoteFragment::record(&mut links, &mut last, (place(column), None), 2).expect("second row");
     let split = column != 0;
     let first = links.first().expect("nonempty");
     let tail = links.last().expect("nonempty");
@@ -197,7 +197,7 @@ fn parallel_area_replay_preserves_cells_and_edges() {
         "jlreq-law-assertion:replay-area",
     );
     kani::assert(
-        restored.writing_mode().core() == restored.core.writing_mode()
+        (restored.writing_mode() == WritingMode::VerticalRl) == vertical
             && grid.measure == base.measure,
         "jlreq-law-assertion:mode-and-measure",
     );

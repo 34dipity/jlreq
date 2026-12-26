@@ -335,12 +335,6 @@ impl WritingMode {
         }
         [Self::HorizontalTb, Self::VerticalRl]
     };
-
-    /// This mode, for a caller that converts it.
-    #[must_use]
-    pub const fn core(self) -> Self {
-        self
-    }
 }
 
 /// One indivisible shaped cluster supplied by the caller.
