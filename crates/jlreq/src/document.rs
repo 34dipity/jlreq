@@ -13,10 +13,10 @@ pub use tables::{Table, TableFragment};
 
 use std::ops::Range;
 
-use crate::units::{Positive26_6, non_negative, positive};
+use crate::units::{Positive26_6, non_negative};
 use crate::{
-    Alignment, FontStyle, FontVariation, GlyphScale, LayoutError, OpenTypeFeature, OptionKind,
-    RubyKind, RubyRun, RubyScale, ScriptPosition, TabStop, Widow,
+    Alignment, FontSize, FontStyle, FontVariation, GlyphScale, LayoutError, LineExtent,
+    OpenTypeFeature, OptionKind, RubyKind, RubyRun, RubyScale, ScriptPosition, TabStop, Widow,
 };
 
 const SPAN_RANGE_MESSAGE: &str =
@@ -170,7 +170,7 @@ impl SpanStyle {
     ///
     /// [`LayoutError::InvalidOption`] when `value` is not a positive 26.6 fixed-point value.
     pub fn with_font_size(mut self, value: f32) -> Result<Self, LayoutError> {
-        self.font_size = Some(positive(value, OptionKind::SpanFontSize)?);
+        self.font_size = Some(FontSize::try_new(value)?.0);
         Ok(self)
     }
 
@@ -337,7 +337,7 @@ impl ParagraphStyle {
     ///
     /// [`LayoutError::InvalidOption`] when `value` is not a positive 26.6 fixed-point value.
     pub fn with_line_extent(mut self, value: f32) -> Result<Self, LayoutError> {
-        self.line_extent = Some(positive(value, OptionKind::LineExtent)?);
+        self.line_extent = Some(LineExtent::try_new(value)?.0);
         Ok(self)
     }
 

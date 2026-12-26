@@ -50,6 +50,7 @@ mod font;
 mod generated {
     pub(crate) mod ideograph;
 }
+mod lengths;
 mod options;
 mod pages;
 pub mod replay;
@@ -70,6 +71,7 @@ pub use font::{
     FontFaceOptions, FontId, FontLibrary, FontMetrics, FontResource, FontSlant, FontStyle,
     FontSynthesis,
 };
+pub use lengths::{FontSize, LineExtent};
 pub use options::{
     BaseDirection, FontVariation, GlyphScale, LayoutOptions, OpenTypeFeature, OpenTypeTag,
     ResourceLimits, RubyScale, TabStop,

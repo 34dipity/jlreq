@@ -82,6 +82,15 @@ fn tab_stops_return_the_quantized_position_and_requested_alignment() {
     }
 }
 
+/// The option that an error names, if the error refuses an option.
+const fn refused_option(error: &LayoutError) -> Option<OptionKind> {
+    if let LayoutError::InvalidOption { option, .. } = error {
+        Some(*option)
+    } else {
+        None
+    }
+}
+
 #[test]
 fn option_errors_identify_the_rejected_dimension() {
     let options = LayoutOptions::try_new(64.0, 12.0).unwrap();
@@ -124,7 +133,7 @@ fn option_errors_identify_the_rejected_dimension() {
         (options.with_tab_width(0).unwrap_err(), OptionKind::TabWidth),
         (
             SpanStyle::plain().with_font_size(0.0).unwrap_err(),
-            OptionKind::SpanFontSize,
+            OptionKind::FontSize,
         ),
         (
             document.furiwake(0..2, 2, -1.0).unwrap_err(),
@@ -135,10 +144,7 @@ fn option_errors_identify_the_rejected_dimension() {
             OptionKind::Variation,
         ),
     ] {
-        assert!(
-            matches!(error, LayoutError::InvalidOption { option, .. } if option == expected),
-            "{expected:?}: {error:?}"
-        );
+        assert_eq!(refused_option(&error), Some(expected), "{error}");
         assert_eq!(error.code(), "layout.invalid-option");
         assert!(error.message().is_some());
         assert_eq!(error.range(), None);
