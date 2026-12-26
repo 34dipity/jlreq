@@ -84,6 +84,7 @@ Clippy, `just purity` and `just reuse` run once, at the push, inside `just ci`.
 
 [Task tests](xtask/tests/tasks.rs) check the required recipes and reject empty checks.
 [Workflow tests](xtask/tests/workflows.rs) check triggers, job dependencies, tool versions, and action pins.
+They refuse two pins of one action, so an update of an action changes every workflow that uses it.
 The `ci-required` and `required` jobs each require one successful dependency.
 The repository gate requires the `shellcheck` recipe to name every repository `.sh` file exactly once in path order, including a new nonignored script before it is committed.
 
