@@ -232,6 +232,7 @@ fn witnesses() -> Result<Vec<Attempt>, WitnessError> {
     block_witnesses(&mut found)?;
     page_witnesses(&mut found, &fonts)?;
     font_witnesses(&mut found)?;
+    option_witnesses(&mut found, &fonts)?;
     resource_witnesses(&mut found, &fonts)?;
     Ok(found)
 }
@@ -878,6 +879,18 @@ fn a_style_error_keeps_its_code_and_message_through_the_facade() -> Result<(), W
 }
 
 #[test]
+fn packaged_witnesses_exercise_each_option_once() {
+    let mut names = BTreeSet::new();
+    for (name, produced) in witnesses().expect("the witness inputs are complete") {
+        if name.starts_with("option.") {
+            assert!(names.insert(name));
+            assert_eq!(produced.as_deref(), Some(name));
+        }
+    }
+    assert!(names.contains("option.line-extent"));
+}
+
+#[test]
 fn every_published_code_is_produced_by_some_input() -> Result<(), WitnessError> {
     if !reference_is_present()? {
         return Ok(());
@@ -888,8 +901,7 @@ fn every_published_code_is_produced_by_some_input() -> Result<(), WitnessError> 
         .filter(|code| code.starts_with("option."))
         .cloned()
         .collect::<BTreeSet<_>>();
-    let mut witnesses = witnesses()?;
-    option_witnesses(&mut witnesses, &fixture()?)?;
+    let witnesses = witnesses()?;
     let mut wrong = Vec::new();
     let mut reached = BTreeSet::new();
     for (code, produced) in &witnesses {
