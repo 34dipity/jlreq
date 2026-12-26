@@ -325,35 +325,33 @@ fn readings() -> impl Iterator<Item = Reading> {
 }
 
 fn pairs() -> impl Iterator<Item = Pair> {
-    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
-        .into_iter()
-        .flat_map(move |mode| {
-            [RubyKind::Mono, RubyKind::Jukugo]
-                .into_iter()
-                .flat_map(move |kind| {
-                    Offer::ALL.into_iter().flat_map(move |offer| {
-                        (8..=12).flat_map(move |em| {
-                            readings().flat_map(move |first| {
-                                readings().map(move |last| Pair {
-                                    kind,
-                                    mode,
-                                    offer,
-                                    em,
-                                    first,
-                                    last,
-                                })
+    WritingMode::ALL.into_iter().flat_map(move |mode| {
+        [RubyKind::Mono, RubyKind::Jukugo]
+            .into_iter()
+            .flat_map(move |kind| {
+                Offer::ALL.into_iter().flat_map(move |offer| {
+                    (8..=12).flat_map(move |em| {
+                        readings().flat_map(move |first| {
+                            readings().map(move |last| Pair {
+                                kind,
+                                mode,
+                                offer,
+                                em,
+                                first,
+                                last,
                             })
                         })
                     })
                 })
-        })
+            })
+    })
 }
 
 #[test]
 fn mixed_readings_follow_their_bases_across_a_wrap() {
     for policy in policies() {
         let style = policy.style().expect("valid policy");
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             for offer in Offer::ALL {
                 let pair = Pair {
                     mode,

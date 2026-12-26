@@ -255,17 +255,15 @@ fn runs(
 }
 
 fn groups() -> impl Iterator<Item = Group> {
-    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
-        .into_iter()
-        .flat_map(|mode| {
-            runs(2..=4, 4..=10).flat_map(move |base| {
-                runs(1..=8, 1..=6).map(move |reading| Group {
-                    mode,
-                    base,
-                    reading,
-                })
+    WritingMode::ALL.into_iter().flat_map(|mode| {
+        runs(2..=4, 4..=10).flat_map(move |base| {
+            runs(1..=8, 1..=6).map(move |reading| Group {
+                mode,
+                base,
+                reading,
             })
         })
+    })
 }
 
 #[test]

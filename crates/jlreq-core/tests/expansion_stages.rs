@@ -79,7 +79,6 @@ impl Row {
         let mode = match self.mode {
             WritingMode::HorizontalTb => 0,
             WritingMode::VerticalRl => 1,
-            _ => return None,
         };
         [
             (3, limit),
@@ -286,27 +285,25 @@ fn policies() -> impl Iterator<Item = Policy> {
 
 fn rows(policy: Policy) -> impl Iterator<Item = Row> {
     const PAIR: [char; 3] = ['あ', 'ア', '日'];
-    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
-        .into_iter()
-        .flat_map(move |mode| {
-            [false, true].into_iter().flat_map(move |reverse| {
-                PAIR.into_iter().flat_map(move |adjacent| {
-                    PAIR.into_iter().flat_map(move |other| {
-                        (1..=12).flat_map(move |em| {
-                            (0..=7).map(move |space| Row {
-                                policy,
-                                mode,
-                                reverse,
-                                adjacent,
-                                other,
-                                em,
-                                space,
-                            })
+    WritingMode::ALL.into_iter().flat_map(move |mode| {
+        [false, true].into_iter().flat_map(move |reverse| {
+            PAIR.into_iter().flat_map(move |adjacent| {
+                PAIR.into_iter().flat_map(move |other| {
+                    (1..=12).flat_map(move |em| {
+                        (0..=7).map(move |space| Row {
+                            policy,
+                            mode,
+                            reverse,
+                            adjacent,
+                            other,
+                            em,
+                            space,
                         })
                     })
                 })
             })
         })
+    })
 }
 
 #[test]
