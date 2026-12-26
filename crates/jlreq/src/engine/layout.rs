@@ -1928,10 +1928,10 @@ fn build_core_paragraph(
         .automatic_breaks(breaks.automatic)
         .constructs(constructs)
         .tab_stops(tabs)
-        .alignment(alignment.core())
-        .writing_mode(options.writing_mode.core())
+        .alignment(alignment)
+        .writing_mode(options.writing_mode)
         .first_line_indent(first_line_indent)
-        .widow(widow.core())
+        .widow(widow)
         .build()?;
 
     Ok(paragraph)

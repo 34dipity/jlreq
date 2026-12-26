@@ -5,11 +5,16 @@
 
 use std::any::TypeId;
 
+use jlreq::core;
+
+fn same<Facade: 'static, Core: 'static>() -> bool {
+    TypeId::of::<Facade>() == TypeId::of::<Core>()
+}
+
 #[test]
 fn the_facade_shares_the_vocabulary_of_the_core() {
-    assert_eq!(
-        TypeId::of::<jlreq::WritingMode>(),
-        TypeId::of::<jlreq::core::WritingMode>(),
-        "WritingMode"
-    );
+    assert!(same::<jlreq::Alignment, core::Alignment>());
+    assert!(same::<jlreq::TabAlignment, core::TabAlignment>());
+    assert!(same::<jlreq::Widow, core::Widow>());
+    assert!(same::<jlreq::WritingMode, core::WritingMode>());
 }
