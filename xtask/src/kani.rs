@@ -2225,6 +2225,27 @@ fn helper() -> bool { true }
     }
 
     #[test]
+    fn the_quotient_proof_states_a_remainder_and_no_second_division() {
+        let root = workspace_root().expect("workspace");
+        let mut findings = Vec::new();
+        let packages = collect(&root, &mut findings).expect("proof sources");
+        let name = "units::kani_laws::the_block_em_gives_an_exact_truncated_quotient";
+        let stated = packages
+            .iter()
+            .flat_map(|package| &package.harnesses)
+            .find(|harness| harness.id == name)
+            .map(|harness| harness.assertions.as_slice())
+            .unwrap_or_default();
+        assert_eq!(
+            stated,
+            [
+                "jlreq-law-assertion:the-rest-is-smaller-than-the-block-em",
+                "jlreq-law-assertion:the-rest-keeps-the-sign-of-the-product",
+            ]
+        );
+    }
+
+    #[test]
     fn an_assertion_label_cannot_stand_in_for_a_check() {
         for replacement in [
             "true",
