@@ -70,7 +70,7 @@ jobs:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
       - run: rustup toolchain install 1.100.1 --profile minimal
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just@1.50.0
       - name: verify candidate identity and finalized notes
@@ -82,8 +82,11 @@ jobs:
           grep -Eq "^## \[$VERSION\] - 20[0-9]{2}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_CHECK_RUN_ID")
           test "$(jq -r .name <<<"$run")" = "Release check"
+          test "$(jq -r .path <<<"$run")" = ".github/workflows/release-check.yml"
           test "$(jq -r .conclusion <<<"$run")" = "success"
           test "$(jq -r .head_sha <<<"$run")" = "$CANDIDATE_COMMIT"
+          jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_CHECK_RUN_ID/jobs?filter=latest&per_page=100")
+          jq -se '[.[].jobs[] | select(.name == "release candidate") | .conclusion] == ["success"]' <<<"$jobs" >/dev/null
           test -z "$(git ls-remote --tags origin "refs/tags/v$VERSION")"
       - name: download attested release-check artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

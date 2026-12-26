@@ -8,14 +8,15 @@
 //! Only `cargo kani` sets `cfg(kani)`, so a harness reaches no build, no test run and no mutant.
 //!
 //! The runnable harness list is read from the source with `syn`.
-//! Kani is run once for each crate that has a harness, on exactly those harnesses, and its JSON export is held to the source:
+//! Kani is run once for each crate that has a harness, on exactly those harnesses or on one part of them, and its JSON export is held to the source:
 //!
 //! - each harness ran once and ended `Success`;
 //! - every assertion a harness labels `jlreq-law-assertion:<name>` is in the report and passed, so none went unreached;
 //! - every cover a harness states is satisfied, down to the `kani::cover!(true, "jlreq-law-reached")` that ends it, so its assumptions left an input to prove the law about;
 //! - no unwinding assertion failed.
 //!
-//! A proof is a statement about one checker, so `cargo kani` is held to Kani 0.68.0 and CBMC 6.11.0, the versions `mise.toml` and the acceptance job in `.github/workflows/release-check.yml` install.
+//! A proof is a statement about one checker, so `cargo kani` is held to Kani 0.68.0 and CBMC 6.11.0, the versions `mise.toml` and the `kani` job in `.github/workflows/release-check.yml` install.
+//! A harness names no solver of its own, because a solver chosen for the code of one day can be far slower on the code of the next.
 //! `RUSTFLAGS` is removed from what Kani inherits, because it is meant for the stable compiler that builds this workspace and not for the nightly one Kani brings.
 
 use std::collections::BTreeSet;
@@ -341,17 +342,10 @@ struct Location {
     parents: Vec<String>,
 }
 
-/// Prove every harness the source states and audit what Kani reports.
-/// Takes no arguments.
+/// Prove every harness the source states, or one part of them, and audit what Kani reports.
 ///
 /// Kani is not started over a harness set with a finding in it, or by a checker of another version, because what it would then report is not a statement about the harnesses this gate names.
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
-    if let Some(first) = arguments.first() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("kani takes no arguments, observed `{first}`"),
-        ));
-    }
     let root = shared::workspace_root()?;
     let mut findings = Vec::new();
     let packages = collect(&root, &mut findings)?;
@@ -359,6 +353,17 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     println!("kani: {}", census(&packages));
     if !findings.is_empty() {
         return Ok(findings);
+    }
+    let words = arguments.join(" ");
+    let Some(packages) = selected(arguments, packages) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("kani proves every harness, or one part such as `2/8`, observed `{words}`"),
+        ));
+    };
+    if !arguments.is_empty() {
+        let count: usize = packages.iter().map(|each| each.harnesses.len()).sum();
+        println!("kani: part {words} holds {count} of them");
     }
     let reported = process::cargo(&root, &[OsStr::new("kani"), OsStr::new("--version")], &[])?;
     if !reported.succeeded() {
@@ -376,6 +381,28 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
         prove(&root, package, &mut findings)?;
     }
     Ok(findings)
+}
+
+/// Keep the harnesses that the arguments name: all of them, or one part such as `2/8`.
+///
+/// The parts take turns through the inventory, so the costly harnesses of one file don't meet in one part.
+/// A package without a harness in the part is dropped, because Kani proves a whole package when no harness is named.
+fn selected(arguments: &[String], mut packages: Vec<Package>) -> Option<Vec<Package>> {
+    if let Some((text, rest)) = arguments.split_first() {
+        let (part, parts) = text.split_once('/')?;
+        let (Ok(part), Ok(parts)) = (part.parse::<usize>(), parts.parse()) else {
+            return None;
+        };
+        if !rest.is_empty() || !(1..=parts).contains(&part) {
+            return None;
+        }
+        let mut turns = (1..=parts).cycle();
+        for package in &mut packages {
+            package.harnesses.retain(|_| turns.next() == Some(part));
+        }
+        packages.retain(|package| !package.harnesses.is_empty());
+    }
+    (!packages.is_empty()).then_some(packages)
 }
 
 /// What the source states, in one line: how many harnesses, in how many crates, holding how many labels.
@@ -659,6 +686,17 @@ fn harness_findings(harness: &Harness, function: &ItemFn) -> Vec<String> {
                 .to_owned(),
         );
     }
+    if function
+        .attrs
+        .iter()
+        .any(|attribute| path_is(attribute.path(), &["kani", "solver"]))
+    {
+        findings.push(
+            "names its own solver; the gate proves every harness with the default solver of the \
+             pinned Kani"
+                .to_owned(),
+        );
+    }
     if harness.assertions.is_empty() {
         findings.push(format!(
             "asserts nothing; state the law as `kani::assert(condition, \"{ASSERTION}<name>\")`"
@@ -896,6 +934,31 @@ pub(crate) fn version_findings(report: &str) -> Vec<String> {
     findings
 }
 
+/// The words after `cargo` that prove the harnesses of a package one after another.
+///
+/// Kani gives up a proof after an hour, so the report names the harness that takes too long.
+fn proof_arguments<'a>(
+    package: &'a Package,
+    target: &'a ProofTarget,
+    export: &'a Path,
+) -> Vec<&'a OsStr> {
+    let mut arguments = vec!["kani", "-p", &package.name, "--exact"];
+    match target {
+        ProofTarget::Library => arguments.push("--lib"),
+        ProofTarget::Binary(name) => arguments.extend(["--bin", name]),
+    }
+    for harness in &package.harnesses {
+        arguments.extend(["--harness", &harness.id]);
+    }
+    arguments.extend(["-Z", "unstable-options", "--harness-timeout", "1h"]);
+    arguments.extend(["--output-format", "terse", "--export-json"]);
+    arguments
+        .into_iter()
+        .map(OsStr::new)
+        .chain([export.as_os_str()])
+        .collect()
+}
+
 /// Run Kani over one package's harnesses and audit what it exports.
 fn prove(root: &Path, package: &Package, findings: &mut Vec<String>) -> io::Result<()> {
     let metadata = process::cargo(
@@ -916,46 +979,21 @@ fn prove(root: &Path, package: &Package, findings: &mut Vec<String>) -> io::Resu
     }
     let export = root.join(EXPORTS).join(format!("{}.json", package.name));
     write::file(&export, b"")?;
-    let mut arguments: Vec<&OsStr> = ["kani", "-p", package.name.as_str(), "--exact"]
-        .map(OsStr::new)
-        .to_vec();
-    match &target {
-        ProofTarget::Library => arguments.push(OsStr::new("--lib")),
-        ProofTarget::Binary(name) => {
-            arguments.extend([OsStr::new("--bin"), OsStr::new(name)]);
-        },
-    }
-    for harness in &package.harnesses {
-        arguments.push(OsStr::new("--harness"));
-        arguments.push(OsStr::new(&harness.id));
-    }
-    arguments.extend(["-Z", "unstable-options", "--export-json"].map(OsStr::new));
-    arguments.push(export.as_os_str());
-    for harness in &package.harnesses {
-        println!(
-            "kani: proving {name} {id}",
-            name = package.name,
-            id = harness.id
-        );
-    }
-    let finished = process::cargo_without(root, &arguments, &["RUSTFLAGS"])?;
+    let arguments = proof_arguments(package, &target, &export);
+    let code = process::cargo_shown_without(root, &arguments, &["RUSTFLAGS"])?;
     let before = findings.len();
     match Json::parse(&without_fractions(&fs::read_to_string(&export)?)) {
         Ok(report) => audit(&package.name, &report, &package.harnesses, findings),
         Err(error) => findings.push(format!(
             "{name}: Kani left no export this gate can read ({error:?}); `cargo kani` exited with \
-             {code:?}:\n{tail}",
-            name = package.name,
-            code = finished.code,
-            tail = tail(finished.stderr_text()?)
+             {code:?}",
+            name = package.name
         )),
     }
-    if !finished.succeeded() && findings.len() == before {
+    if code != Some(0) && findings.len() == before {
         findings.push(format!(
-            "{name}: `cargo kani` exited with {code:?} and its export reports nothing wrong:\n{tail}",
-            name = package.name,
-            code = finished.code,
-            tail = tail(finished.stdout_text()?)
+            "{name}: `cargo kani` exited with {code:?} and its export reports nothing wrong",
+            name = package.name
         ));
     }
     Ok(())
@@ -1067,14 +1105,6 @@ fn target_kind(target: &Json, kind: &str) -> bool {
         .get("kind")
         .and_then(Json::as_array)
         .is_some_and(|kinds| kinds.iter().any(|held| held.as_text() == Some(kind)))
-}
-
-/// The last lines of a process's output, which is where Cargo and Kani say what went wrong.
-fn tail(output: &str) -> String {
-    const DIAGNOSTIC_TAIL_LINES: usize = 20;
-    let mut lines: Vec<_> = output.lines().rev().take(DIAGNOSTIC_TAIL_LINES).collect();
-    lines.reverse();
-    lines.join("\n")
 }
 
 /// The export with every number that has a fraction or an exponent replaced by `null`.
@@ -1375,8 +1405,8 @@ mod tests {
 
     use super::{
         Harness, KANI_VERSION, Location, Package, audit, census, collect, declaration_finding,
-        harnesses_in, locate, names_kani_path, package_name, run, stray_paths, tail,
-        version_findings, without_fractions,
+        harnesses_in, locate, names_kani_path, package_name, proof_arguments, run, selected,
+        stray_paths, version_findings, without_fractions,
     };
     use crate::conform::Json;
     use crate::shared::workspace_root;
@@ -1754,6 +1784,15 @@ fn helper() -> bool { true }
     }
 
     #[test]
+    fn a_harness_that_names_its_own_solver_is_a_finding() {
+        let named =
+            WELL_FORMED.replace("#[kani::proof]", "#[kani::proof]\n#[kani::solver(minisat)]");
+        let (_, findings) = read(&named);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(mentions(&findings, "names its own solver"), "{findings:?}");
+    }
+
+    #[test]
     fn a_harness_module_is_declared_under_cfg_kani_and_no_other_way() {
         let declared = "use x;\n\n/// The proofs.\n#[cfg(kani)]\nmod kani_laws;\n";
         assert_eq!(declaration_finding("a.rs", declared), None);
@@ -2016,22 +2055,68 @@ fn helper() -> bool { true }
     }
 
     #[test]
-    fn a_tail_is_the_last_twenty_lines() {
-        let output = (1..=25)
-            .map(|line| line.to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(tail(&output).starts_with("6\n7\n"));
-        assert!(tail(&output).ends_with("\n25"));
-        assert_eq!(tail("one"), "one");
+    fn one_run_names_every_harness_and_gives_up_a_proof_after_an_hour() {
+        let package = Package {
+            name: "a".to_owned(),
+            harnesses: stated(),
+        };
+        let binary = super::ProofTarget::Binary("b".to_owned());
+        for (target, words) in [
+            (super::ProofTarget::Library, &["--lib"][..]),
+            (binary, &["--bin", "b"]),
+        ] {
+            let expected = [
+                &["kani", "-p", "a", "--exact"][..],
+                words,
+                &["--harness", "a::kani_laws::law"],
+                &["-Z", "unstable-options", "--harness-timeout", "1h"],
+                &["--output-format", "terse", "--export-json", "a.json"],
+            ]
+            .concat();
+            let export = std::path::Path::new("a.json");
+            assert_eq!(proof_arguments(&package, &target, export), expected);
+        }
     }
 
     #[test]
-    fn an_argument_is_refused_before_anything_runs() {
-        let refused = run(&["--list".to_owned()]).expect_err("the gate takes no arguments");
-        assert!(
-            refused.to_string().contains("observed `--list`"),
-            "{refused}"
+    fn the_parts_of_the_gate_hold_every_harness_once() {
+        let package = |name: &str, laws: &[&str]| Package {
+            name: name.to_owned(),
+            harnesses: laws
+                .iter()
+                .map(|law| Harness {
+                    id: format!("{name}::{law}"),
+                    assertions: Vec::new(),
+                    covers: Vec::new(),
+                })
+                .collect(),
+        };
+        let whole = [
+            package("a", &["x", "y", "z"]),
+            package("b", &["x", "y", "z"]),
+        ];
+        let part = |arguments: &[&str]| {
+            let arguments: Vec<_> = arguments.iter().copied().map(str::to_owned).collect();
+            selected(&arguments, whole.to_vec())
+        };
+        let first = vec![package("a", &["x"]), package("b", &["y"])];
+        let second = vec![package("a", &["y"]), package("b", &["z"])];
+        assert_eq!(part(&[]), Some(whole.to_vec()));
+        assert_eq!(part(&["1/4"]), Some(first));
+        assert_eq!(part(&["2/4"]), Some(second));
+        assert_eq!(part(&["3/4"]), Some(vec![package("a", &["z"])]));
+        assert_eq!(part(&["4/4"]), Some(vec![package("b", &["x"])]));
+        for none in [&["0/4"][..], &["5/4"], &["7/7"], &["4"], &["1/4", "2/4"]] {
+            assert_eq!(part(none), None, "{none:?}");
+        }
+    }
+
+    #[test]
+    fn an_argument_that_names_no_part_is_refused_before_a_proof() {
+        let refused = run(&["--list".to_owned()]).expect_err("the gate has no list");
+        assert_eq!(
+            refused.to_string(),
+            "kani proves every harness, or one part such as `2/8`, observed `--list`"
         );
     }
 
@@ -2137,6 +2222,27 @@ fn helper() -> bool { true }
                 "accepted the loss of {missing} with {errors:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_quotient_proof_states_a_remainder_and_no_second_division() {
+        let root = workspace_root().expect("workspace");
+        let mut findings = Vec::new();
+        let packages = collect(&root, &mut findings).expect("proof sources");
+        let name = "units::kani_laws::the_block_em_gives_an_exact_truncated_quotient";
+        let stated = packages
+            .iter()
+            .flat_map(|package| &package.harnesses)
+            .find(|harness| harness.id == name)
+            .map(|harness| harness.assertions.as_slice())
+            .unwrap_or_default();
+        assert_eq!(
+            stated,
+            [
+                "jlreq-law-assertion:the-rest-is-smaller-than-the-block-em",
+                "jlreq-law-assertion:the-rest-keeps-the-sign-of-the-product",
+            ]
+        );
     }
 
     #[test]
@@ -2274,14 +2380,14 @@ fn helper() -> bool { true }
             .expect("the release check workflow reads");
         assert!(
             has_line(&workflow, &format!("tool: kani-verifier@{KANI_VERSION}")),
-            "the acceptance job installs kani-verifier {KANI_VERSION}"
+            "the `gates` job installs kani-verifier {KANI_VERSION}"
         );
         assert!(
             has_line(
                 &workflow,
                 &format!("key: kani-{KANI_VERSION}-${{{{ runner.os }}}}-${{{{ runner.arch }}}}")
             ),
-            "the acceptance job caches the bundle of kani-verifier {KANI_VERSION} under its own key"
+            "the `gates` job caches the bundle of kani-verifier {KANI_VERSION} under its own key"
         );
         let justfile = std::fs::read_to_string(root.join("Justfile")).expect("the Justfile reads");
         assert!(

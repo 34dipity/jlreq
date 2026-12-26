@@ -17,7 +17,7 @@ Keep required checks protected from bypass.
 Run CodeQL and the Release check workflow manually before approving a release candidate.
 The Release check workflow also runs the Windows and macOS tests and checks the independent OCaml and Racket engines.
 Release acceptance includes dependency policy, license checks through `just reuse`, API compatibility, coverage, package verification, all nine fuzz targets, and full mutation testing for all three products.
-The manual Mutants workflow retains the three-product, four-shard campaign.
+The Mutants workflow splits each product into four shards, and the Release check workflow calls it.
 Don't require manual campaigns as ordinary pull-request status checks.
 Confirm Mend-hosted Renovate has no open update pull requests and code and dependency scanning have no high or critical alerts before approving a release candidate.
 

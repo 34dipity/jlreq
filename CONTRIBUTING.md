@@ -37,7 +37,14 @@ Use `just verify` to run the workspace [invariants](docs/design/invariants.md) a
 
 Run `just local-check` on Linux or macOS with all reference toolchains available.
 The recipe includes `ci`, the OCaml and Racket gates, proofs, fuzzing, Miri, coverage, the full census, and mutation tests.
-The manual **Release check** workflow runs `just release-check` on a clean candidate and runs `just test-ci` on Windows and macOS.
+The manual **Release check** workflow runs the same gates in parallel jobs and runs `just test-ci` on Windows and macOS.
+It builds the release artifacts after every gate passes.
+The `recipes` input runs the named recipes alone and builds nothing, so a branch can check one heavy gate:
+
+```sh
+gh workflow run release-check.yml --ref BRANCH -f recipes="smt miri-check"
+```
+
 Release verification requires identical layout results on Linux, Windows, and macOS.
 Investigate any difference in the integer coordinates.
 See the [verification stages](docs/adr/verify-reference-engines-by-stage.md).
@@ -77,6 +84,7 @@ Clippy, `just purity` and `just reuse` run once, at the push, inside `just ci`.
 
 [Task tests](xtask/tests/tasks.rs) check the required recipes and reject empty checks.
 [Workflow tests](xtask/tests/workflows.rs) check triggers, job dependencies, tool versions, and action pins.
+They refuse two pins of one action, so an update of an action changes every workflow that uses it.
 The `ci-required` and `required` jobs each require one successful dependency.
 The repository gate requires the `shellcheck` recipe to name every repository `.sh` file exactly once in path order, including a new nonignored script before it is committed.
 
@@ -105,6 +113,10 @@ A property that generated inputs cannot settle — one that has to hold for ever
 
 `just kani` proves every harness: a `#[kani::proof]` function in a `kani_laws.rs` module its parent declares under `#[cfg(kani)]`, with the runnable inventory read from source.
 It fails on a harness that did not succeed, a labeled assertion never reached, a cover no input satisfies, and a loop past its unwinding bound ([`xtask/src/kani.rs`](xtask/src/kani.rs)).
+A harness names no solver, so every proof runs with the default solver of the pinned Kani.
+Kani gives up a harness after an hour, and the output names the time of every harness.
+`just kani 2/4` proves the second of four parts.
+The **Release check** workflow proves each part in its own job.
 Run `just kani-setup` on Linux or macOS to install the pinned Kani bundle and its nightly compiler.
 Only `cargo kani` compiles a harness module, so no test build reaches one, and mutation testing excludes every harness file.
 `just kani-runner` proves and audits the conformance runner's byte bounds and completion decisions without running the complete proof inventory.

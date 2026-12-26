@@ -69,6 +69,9 @@ const CI: &str = ".github/workflows/ci.yml";
 /// The project aggregate whose success the required status bridge preserves.
 const AGGREGATOR: &str = "ci-required";
 
+/// The condition that leaves a job out of a release check of selected recipes.
+const COMPLETE_RUN: &str = "inputs.recipes == ''";
+
 /// The one toolchain a workflow may install besides the pinned release.
 ///
 /// cargo-fuzz needs it for its sanitizer flags, and every job that installs it runs it by name as `cargo +nightly`, which rustup ranks above `rust-toolchain.toml`.
@@ -187,10 +190,10 @@ fn only_ci_runs_automatically_for_pull_requests_and_merge_groups() -> Result<(),
             .filter_map(|line| line.strip_prefix("  "))
             .filter(|field| !field.starts_with([' ', '#']))
             .collect();
-        let expected: &[&str] = if Path::new(CI).ends_with(&file) {
-            &["pull_request:", "merge_group:", "workflow_dispatch:"]
-        } else {
-            &["workflow_dispatch:"]
+        let expected: &[&str] = match file.as_str() {
+            "ci.yml" => &["pull_request:", "merge_group:", "workflow_dispatch:"],
+            "mutants.yml" => &["workflow_dispatch:", "workflow_call:"],
+            _ => &["workflow_dispatch:"],
         };
         ensure_eq!(events, expected, "unexpected triggers in {file}");
     }
@@ -227,7 +230,9 @@ fn every_checkout_discards_its_credentials() -> Result<(), TestError> {
     for (file, source) in workflows()? {
         let workflow = Workflow::parse(&source);
         for job in workflow.jobs() {
-            let expected = usize::from(!matches!(job.name(), AGGREGATOR | "required"));
+            let checks_out =
+                !job.steps().is_empty() && !matches!(job.name(), AGGREGATOR | "required");
+            let expected = usize::from(checks_out);
             ensure_eq!(
                 job.using("actions/checkout@").count(),
                 expected,
@@ -337,9 +342,11 @@ fn every_stable_toolchain_is_the_release_rust_toolchain_toml_pins() -> Result<()
                 }
             }
             let expected = match (file.as_str(), job.name()) {
-                ("ci.yml", AGGREGATOR | "required") | ("codeql.yml", "analyze") => BTreeSet::new(),
+                ("ci.yml", AGGREGATOR | "required")
+                | ("codeql.yml", "analyze")
+                | ("release-check.yml", "mutants") => BTreeSet::new(),
                 ("fuzz-scheduled.yml", "fuzz") => BTreeSet::from([NIGHTLY.to_owned()]),
-                ("release-check.yml", "acceptance") => BTreeSet::from([
+                ("release-check.yml", "gates") => BTreeSet::from([
                     channel.clone(),
                     NIGHTLY.to_owned(),
                     xtask::MIRI_TOOLCHAIN.to_owned(),
@@ -528,6 +535,63 @@ fn every_engine_toolchain_is_one_version_in_every_workflow() -> Result<(), TestE
 }
 
 #[test]
+fn release_packaging_waits_for_every_gate() {
+    let source = read(".github/workflows/release-check.yml").expect("the workflow is readable");
+    let workflow = Workflow::parse(&source);
+    let jobs = workflow.jobs();
+    let after_acceptance = |name: &str| matches!(name, "acceptance" | "crates" | "binaries");
+    let gates: BTreeSet<&str> = jobs
+        .iter()
+        .map(workflow::Job::name)
+        .filter(|name| !after_acceptance(name))
+        .collect();
+    for gate in ["gates", "kani", "mutants"] {
+        assert!(gates.contains(gate), "{gate}");
+    }
+    for job in jobs {
+        let waits: BTreeSet<&str> = job.needs().iter().copied().collect();
+        let condition = job.condition();
+        let (dependencies, selected) = match job.name() {
+            "gates" => (BTreeSet::new(), Some("inputs.recipes != 'kani'")),
+            "kani" => (
+                BTreeSet::new(),
+                Some("inputs.recipes == '' || contains(format(' {0} ', inputs.recipes), ' kani ')"),
+            ),
+            "acceptance" => (gates.clone(), Some(COMPLETE_RUN)),
+            "crates" | "binaries" => (BTreeSet::from(["acceptance"]), None),
+            _ => (BTreeSet::new(), Some(COMPLETE_RUN)),
+        };
+        assert_eq!(waits, dependencies, "{}", job.name());
+        assert_eq!(condition.as_deref(), selected, "{}", job.name());
+    }
+}
+
+#[test]
+fn release_requires_a_successful_acceptance_job_before_downloading_artifacts() {
+    let check = read(".github/workflows/release-check.yml").expect("the workflow is readable");
+    assert!(
+        check.contains("  acceptance:\n    name: release candidate\n"),
+        "the acceptance job must carry the name checked at publication"
+    );
+    let release = read(".github/workflows/release.yml").expect("the workflow is readable");
+    let (before, _) = release
+        .split_once("uses: actions/download-artifact@")
+        .expect("missing release artifact download");
+    let mut lines = before.lines().map(str::trim);
+    for required in [
+        r#"test "$(jq -r .path <<<"$run")" = ".github/workflows/release-check.yml""#,
+        r#"jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_CHECK_RUN_ID/jobs?filter=latest&per_page=100")"#,
+        r#"jq -se '[.[].jobs[] | select(.name == "release candidate") | .conclusion] == ["success"]' <<<"$jobs" >/dev/null"#,
+    ] {
+        assert_eq!(
+            lines.find(|line| *line == required),
+            Some(required),
+            "missing release check before download"
+        );
+    }
+}
+
+#[test]
 fn release_acceptance_keeps_the_other_two_test_platforms() -> Result<(), TestError> {
     let source = read(".github/workflows/release-check.yml")?;
     let workflow = Workflow::parse(&source);
@@ -543,7 +607,7 @@ fn release_acceptance_keeps_the_other_two_test_platforms() -> Result<(), TestErr
         "the indexing budget test needs Clippy on both release platforms"
     );
     ensure!(
-        platforms.condition().is_none()
+        platforms.condition().as_deref() == Some(COMPLETE_RUN)
             && source.contains("os: [windows-latest, macos-latest]")
             && platforms.steps().iter().any(|step| {
                 step.value("run").as_deref() == Some("just test-ci")
