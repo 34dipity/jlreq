@@ -291,6 +291,8 @@ Production code should derive ranges from the actual input.
 The builder returns a `LayoutError` for invalid ranges.
 For `LayoutError::InvalidOption`, call `LayoutError::code()` to identify the rejected setting.
 For `LayoutError::InvalidStyle`, `std::error::Error::source` returns the original `StyleError`.
+For `LayoutError::CoreComposition`, call `message()` for the explanation and `std::error::Error::source` for the original `ComposeError`.
+Use `Diagnostic::message()` to explain a warning, including a mismatch between the declared frame and the cluster advance.
 A successful `layout_document` call returns the complete `TextLayout`.
 
 ## Compose pages
