@@ -182,6 +182,17 @@ pub(crate) fn cargo_without(
         .map(Finished::from)
 }
 
+/// Run Cargo as [`cargo_without`] does, show its output as it arrives, and return its exit code.
+pub(crate) fn cargo_shown_without(
+    directory: &Path,
+    arguments: &[&OsStr],
+    removed: &[&str],
+) -> io::Result<Option<i32>> {
+    cargo_command_without(directory, arguments, removed)
+        .status()
+        .map(|status| status.code())
+}
+
 /// Run rustup in `directory`, removing inherited variables that could weaken a verifier.
 pub(crate) fn rustup_without(
     directory: &Path,

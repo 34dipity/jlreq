@@ -474,13 +474,9 @@ engines:
 engines-check:
     cargo run --quiet -p xtask -- engines --check
 
-# A harness is a `#[kani::proof]` function in a `kani_laws.rs` module declared under `#[cfg(kani)]`, and the runnable list is read from the source.
-# The gate runs `cargo kani` once per crate that has one, audits the JSON export it asks for, and fails on a harness that did not succeed, an assertion never reached, a cover no input satisfies, or a loop past its unwinding bound (xtask/src/kani.rs).
-# Full verification requires Linux or macOS for Kani.
-#
-# Prove every Kani harness the source states, and hold what Kani reports to it.
-kani:
-    cargo run --quiet -p xtask -- kani
+[doc("Prove every Kani harness that the source states, or one part of them such as `2/8`.")]
+kani part="":
+    cargo run --quiet -p xtask -- kani {{ part }}
 
 # Audit one selected core or tooling proof within fixed cached-container resource limits.
 kani-container image harness:
