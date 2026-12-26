@@ -19,7 +19,7 @@ Codes are compatibility keys; messages may change.
 | `font.system-family-not-found` | Opt-in system discovery found no face for the requested family. |
 | `layout.invalid-option` | A numeric, tag, language, tab, feature, or variation option, or the synthetic skew a system font match asks for, violates its invariant. |
 | `bidi.invalid-state` | Native bidi data or a completed line does not cover the requested UTF-8 source range. |
-| `shaping.buffer-reservation` | The shaper ran out of room for a run, either before or while it shaped the text; this is independent of configured resource maxima. |
+| `shaping.buffer-reservation` | The shaper rejected the run or ran out of room before or during shaping, regardless of the configured resource limits. |
 | `shaping.emphasis-size` | The reserved base-relative emphasis size has no matching native outline shape. |
 
 ## High-level document errors
