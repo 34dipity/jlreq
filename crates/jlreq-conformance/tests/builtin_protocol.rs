@@ -71,6 +71,7 @@ fn wire_engine() -> Command {
     }
 }
 
+/// Mono and group ruby center the reading, while phonetic jukugo can use space on one side.
 #[test]
 fn wire_skips_only_json_whitespace() {
     let blank = output_with_stdin(wire_engine(), "blank", b"\n \t\r\n\t \r")
@@ -680,6 +681,43 @@ fn reduced_ruby(source: &str, readings: &[usize], measure: u32) -> Value {
             }
         }]
     })
+}
+
+#[test]
+fn wire_one_base_preserves_ruby_space_at_each_reducible_mark() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (source, base, centered, phonetic) in [
+            ("始、漢続尾", 2, (1750, 1500, 5000), (2000, 1500, 5000)),
+            ("始。漢続尾", 2, (2000, 1750, 5250), (2000, 1500, 5000)),
+            ("始」漢続尾", 2, (1750, 1500, 5000), (2000, 1500, 5000)),
+            ("始漢「続尾", 1, (1250, 1000, 5000), (1000, 1000, 5000)),
+            ("始・漢続尾", 2, (1500, 1250, 4750), (1750, 1250, 4750)),
+            ("始漢・続尾", 1, (1250, 1000, 4750), (1000, 1000, 4750)),
+        ] {
+            let mut request = reduced_ruby(source, &[3], 4750);
+            request["writing_mode"] = json!(mode);
+            for (kind, (offset, reading, extent)) in [
+                ("mono", centered),
+                ("group", centered),
+                ("jukugo", phonetic),
+            ] {
+                request["constructs"][0]["ruby_kind"] = json!(kind);
+                let result =
+                    wire_layout("reduced-ruby", &request).expect("one base with a reading");
+                let line = &result["lines"][0];
+                assert_eq!(line["range"], json!([0, source.len()]));
+                assert_eq!(
+                    line["clusters"][base]["inline"], offset,
+                    "{kind} {mode} {source}"
+                );
+                assert_eq!(
+                    line["attachments"][0]["inline"], reading,
+                    "{kind} {mode} {source}"
+                );
+                assert_eq!(line["inline_extent"], extent, "{kind} {mode} {source}");
+            }
+        }
+    }
 }
 
 #[test]
