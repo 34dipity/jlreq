@@ -21,3 +21,34 @@ fn the_facade_shares_the_vocabulary_of_the_core() {
     assert!(same::<jlreq::Widow, core::Widow>());
     assert!(same::<jlreq::WritingMode, core::WritingMode>());
 }
+
+/// A new value of a closed enum stops this file from compiling until a name covers it.
+#[test]
+fn a_closed_enum_lists_every_value() {
+    let modes = jlreq::WritingMode::ALL.map(|mode| match mode {
+        jlreq::WritingMode::HorizontalTb => "horizontal",
+        jlreq::WritingMode::VerticalRl => "vertical",
+    });
+    assert_eq!(modes, ["horizontal", "vertical"]);
+
+    let alignments = jlreq::Alignment::ALL.map(|alignment| match alignment {
+        jlreq::Alignment::Start => "start",
+        jlreq::Alignment::Center => "center",
+        jlreq::Alignment::End => "end",
+        jlreq::Alignment::Justify => "justify",
+    });
+    assert_eq!(alignments, ["start", "center", "end", "justify"]);
+
+    let kinds = jlreq::RubyKind::ALL.map(|kind| match kind {
+        jlreq::RubyKind::Mono => "mono",
+        jlreq::RubyKind::Group => "group",
+        jlreq::RubyKind::Jukugo => "jukugo",
+    });
+    assert_eq!(kinds, ["mono", "group", "jukugo"]);
+
+    let sides = jlreq::ScriptPosition::ALL.map(|side| match side {
+        jlreq::ScriptPosition::Superscript => "superscript",
+        jlreq::ScriptPosition::Subscript => "subscript",
+    });
+    assert_eq!(sides, ["superscript", "subscript"]);
+}
