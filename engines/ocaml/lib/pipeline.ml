@@ -871,29 +871,37 @@ let furiwake_sublines (paragraph : Paragraph.t) ~(first : int) ~(last : int) : (
   in
   Array.of_list (List.filter (fun (left, right) -> right > left) (pairs edges))
 
-(** Process outer ranges first so a nested note never overwrites the steps of its parent.
-    Validated ranges can meet or nest but may never cross. *)
-let outer_warichu (constructs : Construct.t array) : bool array =
+(** An outer warichu sets each character of a nested note or a single furiwake row.
+    Process the enclosing note first even when the caller lists its content first. *)
+let outer_rows (constructs : Construct.t array) : bool array =
   let selected = Array.make (Array.length constructs) false in
-  let notes = ref [] in
+  let rows = ref [] in
   Array.iteri
     (fun index (one : Construct.t) ->
-      if one.Construct.kind = Construct.Warichu then notes := (one.Construct.range, index) :: !notes)
+      match one.Construct.kind with
+      | Construct.Warichu | Construct.Furiwake { columns = 1; _ } ->
+        let note = one.Construct.kind = Construct.Warichu in
+        rows := (one.Construct.range, note, index) :: !rows
+      | Construct.Furiwake _ | Construct.Ruby _ | Construct.Tate_chu_yoko | Construct.Formula
+      | Construct.Emphasis_dots _ | Construct.Jidori _ | Construct.Reference_mark _
+      | Construct.Script _ -> ())
     constructs;
-  let order ((a, b), _) ((c, d), _) = if a = c then compare d b else compare a c in
+  let order ((a, b), note, _) ((c, d), other, _) =
+    if a <> c then compare a c else if b <> d then compare d b else compare other note
+  in
   let stop = ref 0 in
   List.iter
-    (fun ((first, last), index) ->
+    (fun ((first, last), note, index) ->
       if first >= !stop then begin
         selected.(index) <- true;
-        stop := last
+        if note then stop := last
       end)
-    (List.sort order !notes);
+    (List.sort order !rows);
   selected
 
 let line_stacks (paragraph : Paragraph.t) (style : Style.t) ~(permitted : int -> bool)
     ~(line_start : int) ~(line_end : int) : stack list =
-  let selected = outer_warichu paragraph.Paragraph.constructs in
+  let selected = outer_rows paragraph.Paragraph.constructs in
   let out = ref [] in
   Array.iteri
     (fun index (construct : Construct.t) ->
@@ -919,9 +927,10 @@ let line_stacks (paragraph : Paragraph.t) (style : Style.t) ~(permitted : int ->
         if selected.(index) then
           add ~trim_brackets:true ~sublines:(warichu_sublines paragraph style ~permitted)
             ~gap:0 ~in_extent:false
-      | Construct.Furiwake { line_gap; _ } ->
-        add ~trim_brackets:false ~sublines:(furiwake_sublines paragraph) ~gap:line_gap
-          ~in_extent:true
+      | Construct.Furiwake { columns; line_gap } ->
+        if columns <> 1 || selected.(index) then
+          add ~trim_brackets:false ~sublines:(furiwake_sublines paragraph) ~gap:line_gap
+            ~in_extent:true
       | Construct.Ruby _ | Construct.Tate_chu_yoko | Construct.Formula
       | Construct.Emphasis_dots _ | Construct.Jidori _ | Construct.Reference_mark _
       | Construct.Script _ -> ())

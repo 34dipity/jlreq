@@ -809,12 +809,18 @@ fn wire_a_subline_spaces_its_characters_like_a_line() {
 #[test]
 fn wire_a_warichu_counts_the_space_in_a_furiwake_once() {
     for mode in ["horizontal-tb", "vertical-rl"] {
-        for (role, extent) in [("sentence-terminator", 5000), ("sentence-medial", 4500)] {
-            let mut request = two_sublines("warichu", "日ア？イ/ウエオ");
+        for (text, role, extent) in [
+            ("日ア？イ/ウエオ", "sentence-terminator", 5000),
+            ("日ア？イ/ウエオ", "sentence-medial", 4500),
+            ("日アキイ/ウエオ", "", 4000),
+        ] {
+            let mut request = two_sublines("warichu", text);
             let note = json!({"kind": "warichu", "range": [0, 21]});
             let row = json!({"kind": "furiwake", "range": [3, 12], "columns": 1, "line_gap": 0});
             request["writing_mode"] = json!(mode);
-            request["clusters"][2]["role"] = json!(role);
+            if !role.is_empty() {
+                request["clusters"][2]["role"] = json!(role);
+            }
             request["style"] = json!({"spacing.sentence_medial_dividing_mark": "quarter-em"});
             request["constructs"] = json!([note]);
             let plain = wire_layout("note", &request).expect("one warichu");
