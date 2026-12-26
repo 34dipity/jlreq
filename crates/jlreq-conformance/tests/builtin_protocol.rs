@@ -887,8 +887,14 @@ fn wire_a_formula_keeps_the_space_of_the_text_around_it() {
             ("5", &numeral, &plain),
             ("字", &full, &reference),
             ("字", &full, &dots),
+            ("a", &letter, &dots),
             ("字", &full, &mono),
             ("字", &full, &jukugo),
+            (
+                "5",
+                &numeral,
+                &json!({"kind": "tate-chu-yoko", "range": null}),
+            ),
         ] {
             for character in characters.chars().map(String::from) {
                 let beside = (character.as_str(), cluster, construct);
