@@ -2195,26 +2195,25 @@ fn read_table(rest: &str) -> Result<crate::document::Anchored<crate::Table>, Lay
             .ok_or_else(|| malformed("a table field is missing"))
     };
     let target = crate::Anchor::new(get(Key::Target)?, number(get(Key::Offset)?)?);
-    let size = |text: &str| positive_units(text, OptionKind::ConstructGeometry);
-    let rows = |text: &str| {
+    let rows = |text: &str, kind| {
         text.split(',')
-            .map(|v| size(v).map(Positive26_6::block_extent))
+            .map(|v| positive_units(v, kind).map(Positive26_6::block_extent))
             .collect::<Result<Vec<_>, _>>()
     };
     let mut item = crate::Table::from_dimensions(
-        size(get(Key::Inline)?)?.inline_extent(),
-        rows(get(Key::Rows)?)?,
+        positive_units(get(Key::Inline)?, OptionKind::TableInline)?.inline_extent(),
+        rows(get(Key::Rows)?, OptionKind::TableRows)?,
     )?;
     if let Some(v) = fields.get(Key::Header) {
-        item.header = rows(v)?;
+        item.header = rows(v, OptionKind::TableHeader)?;
     }
     if let Some(v) = fields.get(Key::Caption) {
-        item.caption = rows(v)?;
+        item.caption = rows(v, OptionKind::TableCaption)?;
     }
     if let Some(v) = fields.get(Key::Gap) {
         item.gap = Some(crate::units::block_extent(non_negative_units(
             v,
-            OptionKind::ConstructGeometry,
+            OptionKind::TableGap,
         )?));
     }
     item.repeat = match fields.get(Key::Repeat) {

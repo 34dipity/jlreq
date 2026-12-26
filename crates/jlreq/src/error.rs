@@ -49,6 +49,16 @@ pub enum OptionKind {
     GlyphScale,
     /// The synthetic skew angle a system font match requires, which a renderer can draw only strictly inside a right angle either way (`docs/decisions/synthetic-skew.md`).
     SyntheticSkew,
+    /// The inline extent of a table.
+    TableInline,
+    /// The data rows of a table.
+    TableRows,
+    /// The depths of the caption lines.
+    TableCaption,
+    /// The depths of the header rows.
+    TableHeader,
+    /// The gap after the anchor line of a table.
+    TableGap,
     /// The gap between parallel notes.
     ParallelNoteGap,
     /// The distance from parallel notes to the main text.
@@ -80,6 +90,11 @@ impl OptionKind {
             Self::RubyScale => "option.ruby-scale",
             Self::GlyphScale => "option.glyph-scale",
             Self::SyntheticSkew => "option.synthetic-skew",
+            Self::TableInline => "option.table-inline",
+            Self::TableRows => "option.table-rows",
+            Self::TableCaption => "option.table-caption",
+            Self::TableHeader => "option.table-header",
+            Self::TableGap => "option.table-gap",
             Self::ParallelNoteGap => "option.parallel-note-gap",
             Self::ParallelClearance => "option.parallel-clearance",
             Self::FuriwakeLineGap => "option.furiwake-line-gap",

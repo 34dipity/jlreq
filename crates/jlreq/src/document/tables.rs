@@ -24,11 +24,9 @@ pub struct Table {
     pub(crate) both: bool,
 }
 
-fn depths(rows: &[f32]) -> Result<Vec<BlockExtent>, LayoutError> {
+fn depths(rows: &[f32], kind: OptionKind) -> Result<Vec<BlockExtent>, LayoutError> {
     rows.iter()
-        .map(|&v| {
-            positive(v, OptionKind::ConstructGeometry).map(crate::units::Positive26_6::block_extent)
-        })
+        .map(|&v| positive(v, kind).map(crate::units::Positive26_6::block_extent))
         .collect()
 }
 
@@ -39,8 +37,8 @@ impl Table {
     ///
     /// All measurements must be positive and the table must have a data row.
     pub fn try_new(inline: f32, rows: &[f32]) -> Result<Self, LayoutError> {
-        let inline = positive(inline, OptionKind::ConstructGeometry)?.inline_extent();
-        Self::from_dimensions(inline, depths(rows)?)
+        let inline = positive(inline, OptionKind::TableInline)?.inline_extent();
+        Self::from_dimensions(inline, depths(rows, OptionKind::TableRows)?)
     }
 
     pub(crate) fn from_dimensions(
@@ -49,7 +47,7 @@ impl Table {
     ) -> Result<Self, LayoutError> {
         if rows.is_empty() {
             return Err(LayoutError::invalid_option(
-                OptionKind::ConstructGeometry,
+                OptionKind::TableRows,
                 "a table needs at least one data row",
             ));
         }
@@ -70,7 +68,7 @@ impl Table {
     ///
     /// Every caption line must have positive depth.
     pub fn with_caption(mut self, lines: &[f32]) -> Result<Self, LayoutError> {
-        self.caption = depths(lines)?;
+        self.caption = depths(lines, OptionKind::TableCaption)?;
         Ok(self)
     }
 
@@ -80,7 +78,7 @@ impl Table {
     ///
     /// Every header row must have positive depth.
     pub fn with_header(mut self, rows: &[f32]) -> Result<Self, LayoutError> {
-        self.header = depths(rows)?;
+        self.header = depths(rows, OptionKind::TableHeader)?;
         Ok(self)
     }
 
@@ -90,10 +88,7 @@ impl Table {
     ///
     /// The gap must be a finite nonnegative measurement.
     pub fn with_gap(mut self, gap: f32) -> Result<Self, LayoutError> {
-        self.gap = Some(block_extent(non_negative(
-            gap,
-            OptionKind::ConstructGeometry,
-        )?));
+        self.gap = Some(block_extent(non_negative(gap, OptionKind::TableGap)?));
         Ok(self)
     }
 

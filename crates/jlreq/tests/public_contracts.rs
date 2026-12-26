@@ -94,6 +94,50 @@ fn the_reader_and_the_builder_identify_each_parallel_distance() {
 }
 
 #[test]
+fn a_rejected_table_field_keeps_its_code_in_replay() {
+    let table = jlreq::Table::try_new(8.0, &[1.0]).unwrap();
+    let prefix = "jlreq.replay/2\ntext \"ab\"\noption font-size=512 line-extent=1024\ntable id=t target=p offset=0 ";
+    for (kind, code, error, field) in [
+        (
+            OptionKind::TableInline,
+            "option.table-inline",
+            jlreq::Table::try_new(0.0, &[1.0]).unwrap_err(),
+            "inline=0 rows=64",
+        ),
+        (
+            OptionKind::TableRows,
+            "option.table-rows",
+            jlreq::Table::try_new(8.0, &[0.0]).unwrap_err(),
+            "inline=512 rows=0",
+        ),
+        (
+            OptionKind::TableCaption,
+            "option.table-caption",
+            table.clone().with_caption(&[0.0]).unwrap_err(),
+            "inline=512 rows=64 caption=0",
+        ),
+        (
+            OptionKind::TableHeader,
+            "option.table-header",
+            table.clone().with_header(&[0.0]).unwrap_err(),
+            "inline=512 rows=64 header=0",
+        ),
+        (
+            OptionKind::TableGap,
+            "option.table-gap",
+            table.with_gap(-1.0).unwrap_err(),
+            "inline=512 rows=64 gap=-64",
+        ),
+    ] {
+        assert_eq!(error.code(), code);
+        assert_eq!(refused_option(&error), Some(kind));
+        let replay = jlreq::replay::read(&format!("{prefix}{field}\n")).unwrap_err();
+        assert_eq!(replay.code(), code);
+        assert_eq!(refused_option(&replay), refused_option(&error));
+    }
+}
+
+#[test]
 fn parallel_note_gaps_keep_the_other_distance() {
     let size = FontSize::try_new(8.0).unwrap();
     let base = jlreq::ParallelNoteArea::try_new(jlreq::ParallelNoteEdge::Head, size, 15).unwrap();
