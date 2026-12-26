@@ -60,8 +60,8 @@ pub(crate) const GATE: Gate = Gate {
         "every derived figure or locale restated in prose matches its machine-readable carrier, ",
         "no document but docs/generated/engines.md holds ",
         "a milestone table or a table of spec/derived/, every census table is the census ",
-        "summary, and every path that a source comment, a design document, or an ADR still in ",
-        "force names exists or is one git ignores"
+        "summary, and every path that a source comment, a build file, a design document, or an ",
+        "ADR still in force names exists or is one git ignores"
     ),
     reference: "CONTRIBUTING.md",
     run,
@@ -1250,19 +1250,10 @@ enum Kind {
 fn kind(relative: &str) -> Kind {
     if is_markdown(relative) {
         Kind::Markdown
-    } else if Language::of(relative).is_some() || line_syntax(relative).is_some() {
+    } else if Language::of(relative).is_some() {
         Kind::Source
     } else {
         Kind::Data
-    }
-}
-
-/// The mark that opens a comment, and the marks that enclose a string, in a source that no lexer of the `comments` gate reads.
-fn line_syntax(relative: &str) -> Option<(char, &'static str)> {
-    match relative.rsplit('/').next()? {
-        "dune" | "dune-project" => Some((';', "\"")),
-        "Justfile" => Some(('#', "\"'`")),
-        _ => None,
     }
 }
 
@@ -1273,47 +1264,11 @@ fn line_syntax(relative: &str) -> Option<(char, &'static str)> {
 /// A data file has no such literals: a ledger's `why` and a workflow's step name are what the file states, so the whole of it is read.
 /// Every line keeps its place, so a finding names the line the sentence is on.
 fn prose_of(relative: &str, source: &str) -> io::Result<String> {
-    match (Language::of(relative), line_syntax(relative)) {
-        (Some(language), _) => comments::text(language, source)
-            .map_err(|error| io::Error::other(format!("{relative}: {error}"))),
-        (None, Some((marker, quotes))) => Ok(line_comments(source, marker, quotes)),
-        (None, None) => Ok(source.to_owned()),
-    }
-}
-
-/// The comment on each line, from `marker` on, where the marker is outside a string literal.
-fn line_comments(source: &str, marker: char, quotes: &str) -> String {
-    let mut prose = String::new();
-    for line in source.lines() {
-        if let Some(at) = comment_start(line, marker, quotes) {
-            prose.push_str(line.get(at..).unwrap_or_default());
-        }
-        prose.push('\n');
-    }
-    prose
-}
-
-/// Where a line's comment opens, if it has one.
-///
-/// A string closes on the line that opens it.
-/// A backslash escapes the next character between double quotes and outside a string.
-fn comment_start(line: &str, marker: char, quotes: &str) -> Option<usize> {
-    let mut open = None;
-    let mut escaped = false;
-    for (index, character) in line.char_indices() {
-        if escaped {
-            escaped = false;
-        } else if character == '\\' && matches!(open, None | Some('"')) {
-            escaped = true;
-        } else if open.is_some() {
-            open = open.filter(|quote| *quote != character);
-        } else if character == marker {
-            return Some(index);
-        } else if quotes.contains(character) {
-            open = Some(character);
-        }
-    }
-    None
+    let Some(language) = Language::of(relative) else {
+        return Ok(source.to_owned());
+    };
+    comments::text(language, source)
+        .map_err(|error| io::Error::other(format!("{relative}: {error}")))
 }
 
 /// One Markdown table: its header cells, and each row with the line it is on.
@@ -1722,7 +1677,7 @@ fn backticked_spans(line: &str) -> Vec<&str> {
     spans
 }
 
-/// Require every path that a source comment, a design document, or an ADR still in force names to exist.
+/// Require every path that a source comment, a build file, a design document, or an ADR still in force names to exist.
 ///
 /// `read` reads one tracked file, and `ignored` answers which of the paths it is given git ignores; both are the checkout's in the gate and a fixture's in a test.
 /// A path git ignores — `spec/upstream/`, where a developer drops the PDFs — names something that is outside the tree by design, and is passed over.
@@ -1740,7 +1695,10 @@ fn held_path_violations(
                 .iter()
                 .any(|directory| relative.starts_with(directory)),
             Kind::Source => relative != THIS_FILE,
-            Kind::Data => false,
+            Kind::Data => matches!(
+                relative.rsplit('/').next(),
+                Some("Justfile" | "dune" | "dune-project")
+            ),
         };
         if !held {
             continue;
@@ -2228,17 +2186,15 @@ mod tests {
             (Kind::Source, "; yes\n;; also\n".to_owned())
         );
         assert_eq!(
-            read_prose("Justfile", "# yes\nrecipe:\n    echo \"# not\"\n"),
-            (Kind::Source, "# yes\n\n\n".to_owned())
-        );
-        assert_eq!(
             read_prose("scripts/a.sh", "# yes\nprintf '%s' \"# not\"\n"),
             (Kind::Source, "# yes\n\n".to_owned())
         );
-        assert_eq!(
-            read_prose("engines/ocaml/lib/dune", "; yes\n(rule)\n"),
-            (Kind::Source, "; yes\n\n".to_owned())
-        );
+        for (build, text) in [
+            ("Justfile", "# yes\nrecipe:\n    echo \"# also\"\n"),
+            ("engines/ocaml/lib/dune", "; yes\n(echo \"; also\")\n"),
+        ] {
+            assert_eq!(read_prose(build, text), (Kind::Data, text.to_owned()));
+        }
         let ledger = "# a header\n[[owned]]\nwhy = \"the twenty-two derived settings\"\n";
         assert_eq!(
             read_prose("docs/conformance-deferrals.toml", ledger),
@@ -2253,22 +2209,6 @@ mod tests {
             read_prose("engines/ocaml/lib/a.ml", ocaml),
             (Kind::Source, comments.to_owned())
         );
-    }
-
-    /// Every kind of string in a source that only this reader takes apart hides the mark of a comment.
-    #[test]
-    fn a_mark_inside_a_string_opens_no_comment() {
-        for (path, line, comment) in [
-            ("Justfile", "note := '# not' # yes", "# yes"),
-            ("Justfile", "note := \"it's # not\" # it's", "# it's"),
-            ("Justfile", "note := `echo '#'` # yes", "# yes"),
-            ("Justfile", "note := '\\' # yes", "# yes"),
-            ("Justfile", "note := \"\\\" # not\" # yes", "# yes"),
-            ("engines/ocaml/dune", "(echo \"; not\" '; yes)", "; yes)"),
-        ] {
-            let prose = format!("{comment}\n");
-            assert_eq!(read_prose(path, line), (Kind::Source, prose), "{line}");
-        }
     }
 
     /// A fixture checkout: the tracked paths, and a reader that reads only them and refuses anything else.
@@ -2515,6 +2455,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_path_in_a_build_file_is_held_to_the_tree() {
+        let (tracked, read) = fixture_checkout(&[
+            ("Justfile", "note := '\n# `docs/gone.toml`\n'\n"),
+            ("docs/public-api.toml", ""),
+            ("engines/ocaml/dune", "(echo foo\\; `docs/gone.toml`)\n"),
+        ]);
+        let report = held_path_violations(&tracked, read, |_| Ok(BTreeSet::new()))
+            .expect("the fixture is text");
+        let places: Vec<_> = report
+            .violations
+            .iter()
+            .map(|violation| violation.split(": names").next())
+            .collect();
+        assert_eq!(places, [Some("Justfile:2"), Some("engines/ocaml/dune:1")]);
+    }
+
     /// The checkout's own ignore rules, which are what put `spec/upstream/` outside the tree.
     #[test]
     fn a_path_git_ignores_is_outside_the_tree() {
@@ -2758,7 +2715,7 @@ mod tests {
                 inspection.data,
                 inspection.sources
             ),
-            (12, 4, 18, 9),
+            (12, 4, 19, 8),
             "nine counts and three locales; the archival log, this file, the upstream snapshot and the unreadable file are not read"
         );
         assert_eq!(
