@@ -4,6 +4,7 @@
 //! Compare each public module with its entry in the contract.
 
 use std::collections::BTreeSet;
+use std::iter;
 
 use proc_macro2::{TokenStream, TokenTree};
 use syn::{Attribute, Ident, Item, ItemMacro, TypeParamBound, UseTree, Visibility};
@@ -60,29 +61,46 @@ fn declared(item: &Item) -> Option<(&[Attribute], &Visibility, Vec<String>)> {
     Some((attributes, visibility, vec![name.to_string()]))
 }
 
-/// Whether tokens hold neither a visibility nor another invocation.
+/// Whether tokens hold neither a `pub` without a restriction nor another invocation.
 fn closed(tokens: &TokenStream) -> bool {
-    tokens.clone().into_iter().all(|token| match token {
+    let following = tokens.clone().into_iter().skip(1).map(Some).chain([None]);
+    let mut pairs = tokens.clone().into_iter().zip(following);
+    pairs.all(|(token, next)| match token {
         TokenTree::Group(group) => closed(&group.stream()),
-        TokenTree::Ident(name) => name != "pub",
+        TokenTree::Ident(name) if name == "pub" => {
+            let visibility = iter::once(name.into()).chain(next).collect();
+            matches!(syn::parse2(visibility), Ok(Visibility::Restricted(_)))
+        },
         TokenTree::Punct(mark) => mark.as_char() != '!',
-        TokenTree::Literal(_) => true,
+        TokenTree::Ident(_) | TokenTree::Literal(_) => true,
     })
 }
 
-/// Whether the module defines the macro of an invocation, and neither of them can export a name.
-fn silent(call: &ItemMacro, items: &[Item]) -> bool {
-    closed(&call.mac.tokens)
-        && items.iter().any(|item| {
-            matches!(item, Item::Macro(definition)
-                if definition.ident.is_some()
-                    && definition.ident.as_ref() == call.mac.path.get_ident()
-                    && closed(&definition.mac.tokens))
+/// Whether the module defines the macro before its invocation, and nothing in either can export a name.
+///
+/// A module that defines the macro under a condition can still invoke a macro from elsewhere.
+fn silent(call: &ItemMacro, earlier: &[Item]) -> bool {
+    let definitions: Vec<_> = earlier
+        .iter()
+        .filter_map(|item| {
+            let Item::Macro(definition) = item else {
+                return None;
+            };
+            let name = definition.ident.as_ref()?;
+            call.mac.path.is_ident(name).then_some(definition)
         })
+        .collect();
+    let conditional = |attribute: &Attribute| attribute.path().is_ident("cfg");
+    let mut bodies = definitions.iter().map(|definition| &definition.mac.tokens);
+    definitions
+        .iter()
+        .any(|definition| !definition.attrs.iter().any(conditional))
+        && bodies.all(closed)
+        && closed(&call.mac.tokens)
 }
 
 /// Name an item that can export a name which the source of its module doesn't show.
-fn hidden(item: &Item, items: &[Item]) -> Option<String> {
+fn hidden(item: &Item, earlier: &[Item]) -> Option<String> {
     let Item::Macro(call) = item else {
         let shown = declared(item).is_some() || matches!(item, Item::Impl(_));
         let kind = if matches!(item, Item::ForeignMod(_)) {
@@ -98,7 +116,7 @@ fn hidden(item: &Item, items: &[Item]) -> Option<String> {
     } else {
         let path = call.mac.path.segments.iter();
         let names: Vec<_> = path.map(|segment| segment.ident.to_string()).collect();
-        (names.join("::"), silent(call, items))
+        (names.join("::"), silent(call, earlier))
     };
     (!shown && !verification(&call.attrs)).then(|| format!("`{name}!`"))
 }
@@ -126,7 +144,8 @@ pub(super) fn compare(path: &str, items: &BTreeSet<String>, file: &syn::File) ->
     let hidden = file
         .items
         .iter()
-        .filter_map(|item| hidden(item, &file.items))
+        .enumerate()
+        .filter_map(|(at, item)| hidden(item, file.items.get(..at).unwrap_or_default()))
         .map(|item| format!("`{path}` holds {item}, whose names this gate doesn't read"));
     unlisted.chain(absent).chain(hidden).collect()
 }
@@ -198,8 +217,16 @@ mod tests {
             compare("jlreq", &BTreeSet::new(), &file)
         };
         let table = "macro_rules! table { ($name:ident) => { struct $name; } }";
-        let invoked = format!("{table} table!(Rule);");
-        for shown in ["impl Style {}", table, &invoked, "#[cfg(kani)] laws!();"] {
+        let inner = "macro_rules! table { () => { pub(crate) struct Rule; } }";
+        let open = "macro_rules! table { () => { pub struct Rule; } }";
+        for shown in [
+            "impl Style {}",
+            table,
+            &format!("{table} table!(Rule);"),
+            &format!("{table} table!(pub(in crate::detail));"),
+            &format!("{inner} table!(); {open}"),
+            "#[cfg(kani)] laws!();",
+        ] {
             assert_eq!(compare(shown), [""; 0], "{shown}");
         }
         let exported = format!("#[macro_export] {table}");
@@ -207,10 +234,13 @@ mod tests {
             ("laws!();", "`laws!`"),
             ("crate::laws!();", "`crate::laws!`"),
             (&format!("{table} table!(pub);"), "`table!`"),
+            (&format!("{open} table!(); {table}"), "`table!`"),
+            (&format!("table!(Rule); {table}"), "`table!`"),
             (
-                "macro_rules! open { () => { pub struct Rule; } } open!();",
-                "`open!`",
+                &format!("#[cfg(unix)] {open} #[cfg(windows)] {table} table!();"),
+                "`table!`",
             ),
+            (&format!("#[cfg(unix)] {table} table!(Rule);"), "`table!`"),
             (
                 "macro_rules! open { () => { laws!(); } } open!();",
                 "`open!`",
