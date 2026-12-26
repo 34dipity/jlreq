@@ -16,6 +16,7 @@
 //! - no unwinding assertion failed.
 //!
 //! A proof is a statement about one checker, so `cargo kani` is held to Kani 0.68.0 and CBMC 6.11.0, the versions `mise.toml` and the `kani` job in `.github/workflows/release-check.yml` install.
+//! A harness names no solver of its own, because a solver chosen for the code of one day can be far slower on the code of the next.
 //! `RUSTFLAGS` is removed from what Kani inherits, because it is meant for the stable compiler that builds this workspace and not for the nightly one Kani brings.
 
 use std::collections::BTreeSet;
@@ -682,6 +683,17 @@ fn harness_findings(harness: &Harness, function: &ItemFn) -> Vec<String> {
     {
         findings.push(
             "expects a failure; a harness here proves a law, and its report is held to success"
+                .to_owned(),
+        );
+    }
+    if function
+        .attrs
+        .iter()
+        .any(|attribute| path_is(attribute.path(), &["kani", "solver"]))
+    {
+        findings.push(
+            "names its own solver; the gate proves every harness with the default solver of the \
+             pinned Kani"
                 .to_owned(),
         );
     }
@@ -1769,6 +1781,15 @@ fn helper() -> bool { true }
             let (_, findings) = read("fn (");
             assert!(mentions(&findings, "does not parse"), "{findings:?}");
         }
+    }
+
+    #[test]
+    fn a_harness_that_names_its_own_solver_is_a_finding() {
+        let named =
+            WELL_FORMED.replace("#[kani::proof]", "#[kani::proof]\n#[kani::solver(minisat)]");
+        let (_, findings) = read(&named);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(mentions(&findings, "names its own solver"), "{findings:?}");
     }
 
     #[test]
