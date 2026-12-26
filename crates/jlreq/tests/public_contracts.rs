@@ -48,6 +48,28 @@ fn parallel_note_gaps_keep_the_other_distance() {
 }
 
 #[test]
+fn a_reading_cannot_start_inside_the_previous_grapheme() {
+    for mono in [true, false] {
+        let mut builder = DocumentBuilder::new("ab");
+        let before = builder.build().unwrap();
+        let readings = ["a", "\u{301}"];
+        let result = if mono {
+            builder.mono_ruby(0..2, readings)
+        } else {
+            builder.jukugo_ruby(0..2, readings)
+        };
+        assert_eq!(
+            result.as_ref().err().map(LayoutError::code),
+            Some("document.invalid-ruby-run")
+        );
+        assert_eq!(result.err().and_then(|e| e.range()), Some(1..2));
+        assert_eq!(builder.build().unwrap(), before);
+        builder.mono_ruby(0..2, ["a\u{301}", "b"]).unwrap();
+        builder.build().unwrap();
+    }
+}
+
+#[test]
 fn both_ruby_helpers_document_the_error_for_the_wrong_number_of_readings() {
     let source = include_str!("../src/document.rs");
     let mut builder = DocumentBuilder::new("漢字");
