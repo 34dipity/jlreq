@@ -10,10 +10,12 @@
 mod boundary_support;
 mod condition_support;
 mod equality_support;
+mod options_support;
 
 use boundary_support::FixtureError;
 use condition_support::ensure;
 use equality_support::ensure_eq;
+use options_support::layout_options;
 mod inequality_support;
 use inequality_support::ensure_ne;
 
@@ -21,10 +23,10 @@ use std::error::Error;
 use std::sync::Arc;
 
 use jlreq::{
-    Alignment, BaseDirection, DocumentBuilder, FontLibrary, FontSlant, FontStyle, FontVariation,
-    LayoutOptions, MetricsFrame, OpenTypeFeature, OpenTypeTag, ParagraphStyle, ResourceLimits,
-    RubyKind, RubyRun, RubyScale, ScriptPosition, SpanStyle, TabAlignment, TabStop, TextRole,
-    Widow, WritingMode, replay,
+    Alignment, BaseDirection, DocumentBuilder, FontLibrary, FontSize, FontSlant, FontStyle,
+    FontVariation, LayoutOptions, LineExtent, MetricsFrame, OpenTypeFeature, OpenTypeTag,
+    ParagraphStyle, ResourceLimits, RubyKind, RubyRun, RubyScale, ScriptPosition, SpanStyle,
+    TabAlignment, TabStop, TextRole, Widow, WritingMode, replay,
 };
 
 fn fonts() -> Result<FontLibrary, jlreq::LayoutError> {
@@ -51,7 +53,7 @@ fn ensure(condition: bool, context: impl Into<String>) -> std::io::Result<()> {
 
 /// Every option a bundle can carry, each set away from its default.
 fn options() -> Result<LayoutOptions, jlreq::LayoutError> {
-    Ok(LayoutOptions::try_new(240.0, 16.0)?
+    Ok(layout_options(240.0, 16.0)?
         .with_writing_mode(WritingMode::VerticalRl)
         .with_alignment(Alignment::Justify)
         .with_base_direction(BaseDirection::RightToLeft)
@@ -107,7 +109,7 @@ fn document() -> Result<jlreq::Document, jlreq::LayoutError> {
         SpanStyle::plain()
             .with_families(["Noto Sans JP", "Tinos"])
             .with_font_style(FontStyle::new(700, 75, FontSlant::Italic))
-            .with_font_size(18.0)?
+            .with_font_size(FontSize::try_new(18.0)?)
             .with_language("ja-JP")?
             .with_role(TextRole::Plain)
             .with_frame(MetricsFrame::FullEm)
@@ -131,7 +133,7 @@ fn document() -> Result<jlreq::Document, jlreq::LayoutError> {
     builder.paragraph_style(
         0..36,
         ParagraphStyle::new()
-            .with_line_extent(200.0)?
+            .with_line_extent(LineExtent::try_new(200.0)?)
             .with_alignment(Alignment::Center)
             .with_first_line_indent(8.0)?
             .with_widow(Widow::MinimumClusters(2))
@@ -257,7 +259,7 @@ const NOTO_SANS_JP_CFF_SHA256: [u8; 32] = [
 #[test]
 fn every_escape_the_format_defines_survives_the_round_trip() -> Result<(), Box<dyn Error>> {
     let fonts = fonts()?;
-    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    let options = layout_options(240.0, 16.0)?;
     let awkward = "a\"b\\c\nd\re\tf";
     let document = DocumentBuilder::new(awkward).build()?;
 
@@ -283,7 +285,7 @@ fn every_escape_the_format_defines_survives_the_round_trip() -> Result<(), Box<d
         0..2,
         SpanStyle::plain()
             .with_families([awkward, "Tinos"])
-            .with_font_size(18.0)?,
+            .with_font_size(FontSize::try_new(18.0)?),
     )?;
     let spanned = spanned.build()?;
     let read_back = replay::read(&replay::write(&spanned, &options, &fonts))?;
@@ -303,7 +305,7 @@ fn every_escape_the_format_defines_survives_the_round_trip() -> Result<(), Box<d
 #[test]
 fn a_bundle_says_which_faces_it_was_written_from() -> Result<(), Box<dyn Error>> {
     let fonts = fonts()?;
-    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    let options = layout_options(240.0, 16.0)?;
     let builder = DocumentBuilder::new("日本語");
     let document = builder.build()?;
     let bundle = replay::read(&replay::write(&document, &options, &fonts))?;
@@ -380,7 +382,7 @@ fn a_bundle_says_which_faces_it_was_written_from() -> Result<(), Box<dyn Error>>
 fn replay_identity_detects_a_changed_primary_without_preventing_replay()
 -> Result<(), Box<dyn Error>> {
     let mut fonts = fonts()?;
-    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    let options = layout_options(240.0, 16.0)?;
     let document = DocumentBuilder::new("\u{10ffff}").build()?;
     let original = jlreq::layout_document(&document, &fonts, options.clone())?;
     let bundle = replay::read(&replay::write(&document, &options, &fonts))?;
@@ -428,7 +430,7 @@ fn replay_identity_detects_changed_fallback_priority() -> Result<(), Box<dyn Err
         Arc::<[u8]>::from(font_test_data::TINOS_SUBSET),
         jlreq::FontFaceOptions::new("Alternate", FontStyle::NORMAL).with_index(0),
     )?;
-    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    let options = layout_options(240.0, 16.0)?;
     let document = DocumentBuilder::new("A").build()?;
     let bundle = replay::read(&replay::write(&document, &options, &fonts))?;
     fonts.set_fallback_order([&extra])?;
@@ -450,7 +452,7 @@ fn replay_identity_detects_changed_fallback_priority() -> Result<(), Box<dyn Err
 
 #[test]
 fn replay_identity_binds_registration_order_and_cardinality() -> Result<(), Box<dyn Error>> {
-    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    let options = layout_options(240.0, 16.0)?;
     let document = DocumentBuilder::new("A").build()?;
     let expected = fonts()?;
     let bundle = replay::read(&replay::write(&document, &options, &expected))?;
@@ -523,7 +525,7 @@ fn replay_identity_binds_registration_order_and_cardinality() -> Result<(), Box<
 #[test]
 fn legacy_face_records_mean_default_font_selection_and_rendering() -> Result<(), Box<dyn Error>> {
     let mut fonts = fonts()?;
-    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    let options = layout_options(240.0, 16.0)?;
     let document = DocumentBuilder::new("A").build()?;
     let written = replay::write(&document, &options, &fonts);
     let legacy = written
@@ -559,7 +561,7 @@ fn legacy_face_records_mean_default_font_selection_and_rendering() -> Result<(),
 #[test]
 fn replay_refuses_invalid_font_state_and_repeated_face_fields() -> Result<(), Box<dyn Error>> {
     let fonts = fonts()?;
-    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    let options = layout_options(240.0, 16.0)?;
     let document = DocumentBuilder::new("A").build()?;
     let written = replay::write(&document, &options, &fonts);
     let face = written
@@ -632,7 +634,7 @@ fn replay_refuses_the_minimum_signed_variation_without_panicking() {
 #[test]
 fn a_bundle_is_readable_and_its_comments_are_ignored() -> Result<(), Box<dyn Error>> {
     let fonts = fonts()?;
-    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    let options = layout_options(240.0, 16.0)?;
     let mut builder = DocumentBuilder::new("本当ですか？\nそうです。");
     builder.mandatory_break(18)?;
     let document = builder.build()?;
@@ -755,7 +757,7 @@ fn a_budget_stops_at_the_first_untried_reduction() -> Result<(), Box<dyn Error>>
     let fonts = fonts()?;
     let mut interrupted = std::collections::BTreeSet::new();
     let pair = DocumentBuilder::new("日b").build()?;
-    let plain = LayoutOptions::try_new(240.0, 16.0)?.with_alignment(Alignment::Start);
+    let plain = layout_options(240.0, 16.0)?.with_alignment(Alignment::Start);
     let original = replay::read(&replay::write(&pair, &plain, &fonts))?;
     let sequences = [
         (None, ["", "b", "日"].as_slice()),

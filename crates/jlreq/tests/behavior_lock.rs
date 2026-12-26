@@ -26,6 +26,7 @@ use std::io;
 use std::path::Path;
 
 mod behavior_support;
+mod options_support;
 
 use behavior_support::{bytes, facade, lock, scenarios, seeds};
 use lock::Record;
