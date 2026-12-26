@@ -58,7 +58,7 @@ fn constructs_on_paragraph_separators_are_refused_instead_of_disappearing()
     fonts.register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))?;
     for (source, range) in [("A\nB", 1_usize..2_usize), ("\r\n", 0_usize..2_usize)] {
         for (name, attach) in CONSTRUCTS {
-            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+            for mode in WritingMode::ALL {
                 let mut builder = DocumentBuilder::new(source);
                 attach(&mut builder, range.clone())?;
                 let document = builder.build()?;

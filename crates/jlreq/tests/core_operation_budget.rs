@@ -60,7 +60,7 @@ fn expect_core_limit(
 fn core_operation_budget_is_shared_by_all_paragraphs_in_one_call() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let mut engine = LayoutEngine::new();
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         engine.layout("f", &fonts, options(mode, ONE_TRANSITION)?)?;
         expect_core_limit(
             engine.layout("f\nf", &fonts, options(mode, ONE_TRANSITION)?),
@@ -76,7 +76,7 @@ fn traced_calls_share_the_budget_and_reusing_an_engine_starts_a_fresh_budget()
 -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let mut engine = LayoutEngine::new();
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let mut trace = jlreq::trace::DocumentTrace::new();
         trace.set_max_events(0);
         expect_core_limit(
@@ -104,7 +104,7 @@ fn traced_calls_share_the_budget_and_reusing_an_engine_starts_a_fresh_budget()
 fn blank_paragraphs_do_not_spend_core_operations() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let mut engine = LayoutEngine::new();
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for source in ["", "\n", "\n\n", "\r\n\r\n"] {
             engine.layout(source, &fonts, options(mode, 0)?)?;
         }
@@ -137,7 +137,7 @@ fn paragraph_overrides_do_not_restart_the_document_budget() -> Result<(), Fixtur
     )?;
     let document = document.build()?;
     let mut engine = LayoutEngine::new();
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         expect_core_limit(
             engine.layout_document(&document, &fonts, options(mode, ONE_TRANSITION)?),
             ONE_TRANSITION,
@@ -158,7 +158,7 @@ fn special_element_inspections_are_charged_with_prior_paragraph_work() -> Result
     document.formula(2..SOURCE.len())?;
     let document = document.build()?;
     let mut engine = LayoutEngine::new();
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         expect_core_limit(
             engine.layout_document(&document, &fonts, options(mode, INSUFFICIENT_WORK)?),
             INSUFFICIENT_WORK,
