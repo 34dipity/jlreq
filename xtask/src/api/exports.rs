@@ -217,6 +217,7 @@ mod tests {
             ),
             (&exported, "`table!`"),
             ("unsafe extern \"C\" { pub fn law(); }", "a foreign block"),
+            ("pub macro open() {}", "an item of an unknown kind"),
         ] {
             let violation = format!("`jlreq` holds {hidden}, whose names this gate doesn't read");
             assert_eq!(compare(source), [violation], "{source}");
