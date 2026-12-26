@@ -18,7 +18,7 @@ fn label_options(
     labels: &PageLabels,
     position: crate::LabelPosition,
 ) -> Result<LayoutOptions, LayoutError> {
-    let (width, height) = format.grid.dimensions(body.writing_mode.core());
+    let (width, height) = format.grid.dimensions(body.writing_mode);
     let vertical = position == crate::LabelPosition::ForeEdge;
     let measure =
         Positive26_6::from_raw(if vertical { height } else { width }).ok_or_else(label_error)?;
@@ -131,7 +131,7 @@ impl LayoutEngine {
             let adjacent: &[_] = objects.get(&number).map_or(&[], Vec::as_slice);
             let origins = format
                 .grid
-                .place_labels_around((state.options.writing_mode.core(), number), sizes, adjacent)
+                .place_labels_around((state.options.writing_mode, number), sizes, adjacent)
                 .map_err(|error| {
                     LayoutError::invalid_document(
                         error.code(),

@@ -93,12 +93,8 @@ impl ParallelNoteArea {
 
     /// Writing mode required by the chosen edge.
     #[must_use]
-    pub fn writing_mode(self) -> WritingMode {
-        if self.core.writing_mode() == WritingMode::VerticalRl.core() {
-            WritingMode::VerticalRl
-        } else {
-            WritingMode::HorizontalTb
-        }
+    pub const fn writing_mode(self) -> WritingMode {
+        self.core.writing_mode()
     }
 }
 

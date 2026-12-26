@@ -2608,8 +2608,8 @@ mod tests {
         ),
         (
             "crates/jlreq/src/engine/layout/labels.rs",
-            ".place_labels_around((state.options.writing_mode.core(), number), sizes, adjacent)",
-            ".place_labels_around((state.options.writing_mode.core(), 1), sizes, adjacent)",
+            ".place_labels_around((state.options.writing_mode, number), sizes, adjacent)",
+            ".place_labels_around((state.options.writing_mode, 1), sizes, adjacent)",
         ),
         (
             "crates/jlreq/src/engine/layout/labels.rs",
@@ -3894,6 +3894,29 @@ mod tests {
     #[test]
     fn page_grid_rejects_early_or_skipped_boundaries() {
         grid_rejects(BOUNDARY_REWRITES);
+    }
+
+    #[test]
+    fn page_grid_rejects_a_lost_paragraph_setting() {
+        let root = workspace_root().expect("workspace");
+        let tree = Tree::load(&root).expect("tracked sources");
+        let found = super::page_grid::check(&tree).map_err(|error| error.to_string());
+        assert_eq!(found, Ok(()));
+        let paragraph = "crates/jlreq/src/engine/layout.rs";
+        let label = "crates/jlreq/src/engine/layout/labels.rs";
+        let area = "crates/jlreq/src/pages/parallel.rs";
+        let horizontal = "WritingMode::HorizontalTb";
+        grid_rejects(&[
+            (paragraph, "(alignment)", "(options.alignment)"),
+            (
+                paragraph,
+                ".writing_mode(options.writing_mode)",
+                ".writing_mode(WritingMode::HorizontalTb)",
+            ),
+            (paragraph, "(widow)", "(options.widow)"),
+            (label, "body.writing_mode", horizontal),
+            (area, "self.core.writing_mode()", horizontal),
+        ]);
     }
 
     fn grid_rejects(changes: &[(&str, &str, &str)]) {
