@@ -345,6 +345,25 @@ fn page_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), W
     Ok(())
 }
 
+#[test]
+fn an_oversized_table_explains_why_the_column_cannot_hold_it() {
+    let options = LayoutOptions::for_pages(page_format(1, 1, 2).unwrap());
+    let mut tabbed = DocumentBuilder::new("日");
+    let cell = options.font_size;
+    let mut table =
+        jlreq::Table::from_dimensions(cell.inline_extent(), vec![cell.block_extent()]).unwrap();
+    table.caption.push(cell.block_extent());
+    tabbed
+        .paragraph("p", 0..FIRST_BASE_END)
+        .unwrap()
+        .table("table", jlreq::Anchor::new("p", 0), table)
+        .unwrap();
+    let document = tabbed.build().unwrap();
+    let error = jlreq::layout_document(&document, &fixture().unwrap(), options).unwrap_err();
+    assert_eq!(error.code(), "layout.table-does-not-fit");
+    assert_eq!(error.message(), Some("a table cannot fit its column"));
+}
+
 fn buffer_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {
     let mut buffer = super::Buffer::new();
     found.push((

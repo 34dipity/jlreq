@@ -536,17 +536,7 @@ impl LayoutEngine {
         let results = self
             .composer
             .compose_page_sequence(&inputs, &pages)
-            .map_err(|error| {
-                if let jlreq_core::PageError::Composition(cause) = error {
-                    state.call.core_error(cause, options.limits)
-                } else {
-                    LayoutError::invalid_document(
-                        error.code(),
-                        None,
-                        "no complete placement fits the page grid",
-                    )
-                }
-            })?;
+            .map_err(|error| state.call.page_error(&error, options.limits))?;
         state
             .call
             .charge_core_operations(self.composer.search_transitions(), options.limits)?;

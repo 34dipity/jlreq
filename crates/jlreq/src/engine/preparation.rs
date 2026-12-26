@@ -90,6 +90,18 @@ impl CallState {
         Ok(())
     }
 
+    pub(super) fn page_error(
+        &self,
+        error: &jlreq_core::PageError,
+        limits: ResourceLimits,
+    ) -> LayoutError {
+        if let jlreq_core::PageError::Composition(cause) = error {
+            self.core_error(*cause, limits)
+        } else {
+            LayoutError::invalid_document(error.code(), None, error.message())
+        }
+    }
+
     pub(super) fn core_error(
         &self,
         error: jlreq_core::ComposeError,
