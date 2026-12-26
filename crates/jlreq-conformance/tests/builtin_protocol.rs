@@ -822,6 +822,39 @@ fn wire_a_subline_spaces_its_characters_like_a_line() {
     }
 }
 
+/// A single row inside a warichu keeps the positions and the width that the row has on its own.
+#[test]
+fn wire_a_warichu_counts_the_space_in_a_furiwake_once() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (text, role, extent) in [
+            ("日ア？イ/ウエオ", "sentence-terminator", 5000),
+            ("日ア？イ/ウエオ", "sentence-medial", 4500),
+            ("日アキイ/ウエオ", "", 4000),
+        ] {
+            let mut request = two_sublines("warichu", text);
+            let note = json!({"kind": "warichu", "range": [0, 21]});
+            let row = json!({"kind": "furiwake", "range": [3, 12], "columns": 1, "line_gap": 0});
+            request["writing_mode"] = json!(mode);
+            if !role.is_empty() {
+                request["clusters"][2]["role"] = json!(role);
+            }
+            request["style"] = json!({"spacing.sentence_medial_dividing_mark": "quarter-em"});
+            request["constructs"] = json!([note]);
+            let plain = wire_layout("note", &request).expect("one warichu");
+            let line = &plain["lines"][0];
+            assert_eq!(line["inline_extent"], extent);
+            assert_eq!(line["clusters"][3]["inline"], extent - 1000);
+            for pair in [[&note, &row], [&row, &note]] {
+                request["constructs"] = json!(pair);
+                let nested = wire_layout("nested", &request).expect("one row inside a warichu");
+                let actual = &nested["lines"][0];
+                assert_eq!(actual["inline_extent"], extent, "{mode} {role}");
+                assert_eq!(actual["clusters"], line["clusters"], "{mode} {role}");
+            }
+        }
+    }
+}
+
 #[test]
 fn wire_a_sentence_mark_affects_only_its_own_line() {
     for mode in ["horizontal-tb", "vertical-rl"] {
