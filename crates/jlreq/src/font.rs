@@ -324,7 +324,7 @@ pub struct FontResource {
     pub(crate) default_variations: Vec<FontVariation>,
     pub(crate) synthesis: FontSynthesis,
     pub(crate) metrics: Option<FontMetrics>,
-    pub(crate) shaper_data: Arc<harfrust::ShaperData>,
+    pub(crate) face: harfrust::Font,
 }
 
 impl PartialEq for FontResource {
@@ -372,10 +372,10 @@ impl FontResource {
             default_variations,
             synthesis,
         } = rendering;
-        let Ok(font) = harfrust::FontRef::from_index(&bytes, face_index) else {
-            return Err(LayoutError::invalid_font(face_index));
-        };
-        let shaper_data = Arc::new(harfrust::ShaperData::new(&font));
+        let shared: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(Arc::clone(&bytes));
+        let face = harfrust::Font::new(shared, face_index)
+            .filter(|face| matches!(face.kind(), harfrust::font::Kind::Sfnt(..)))
+            .ok_or_else(|| LayoutError::invalid_font(face_index))?;
         let family = if family.is_empty() {
             derived_family(&bytes, face_index).unwrap_or(family)
         } else {
@@ -391,7 +391,7 @@ impl FontResource {
             default_variations,
             synthesis,
             metrics,
-            shaper_data,
+            face,
         })
     }
 

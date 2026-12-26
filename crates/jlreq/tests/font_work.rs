@@ -63,3 +63,21 @@ fn a_shaping_table_does_the_work_it_declares() {
     assert_eq!(glyph_count(state_machine(4).unwrap()), Ok(1));
     assert_eq!(glyph_count(multiplication(8).unwrap()), Ok(512));
 }
+
+#[test]
+fn the_size_of_a_font_file_bounds_its_state_machines() {
+    let classes = 0xf800_0000;
+    assert_eq!(glyph_count(state_machine(classes).unwrap()), Ok(1));
+}
+
+#[test]
+fn a_run_that_outgrows_the_shaper_is_refused() {
+    let refused = LayoutError::ShapingBufferReservation {
+        requested_codepoints: 1,
+    };
+    assert_eq!(
+        glyph_count(multiplication(64).unwrap()),
+        Err(refused),
+        "a shortened glyph sequence must not become a layout"
+    );
+}

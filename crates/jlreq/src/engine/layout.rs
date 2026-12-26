@@ -7,9 +7,7 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use harfrust::{
-    Direction, Feature, Language, ShapeOptions, ShaperInstance, UnicodeBuffer, Variation,
-};
+use harfrust::{Buffer, Direction, Feature, Language, ShapeOptions, ShaperFont};
 use icu_segmenter::GraphemeClusterSegmenter;
 use unicode_bidi::{Level, ParagraphBidiInfo};
 
@@ -47,9 +45,9 @@ mod labels;
 mod reachability;
 
 fn take_reserved_unicode_buffer(
-    loan: &mut Option<UnicodeBuffer>,
+    loan: &mut Option<Buffer>,
     codepoints: usize,
-) -> Result<UnicodeBuffer, LayoutError> {
+) -> Result<Buffer, LayoutError> {
     let mut buffer = loan.take().unwrap_or_default();
     buffer.clear();
     reservation_result(buffer.reserve(codepoints), codepoints)?;
@@ -100,13 +98,6 @@ impl HarfRustClusters {
 
     const fn error(self) -> LayoutError {
         LayoutError::resource(Resource::InputBytes, self.limit, self.observed)
-    }
-}
-
-fn font_ref(bytes: &[u8], face_index: u32) -> Result<harfrust::FontRef<'_>, LayoutError> {
-    match harfrust::FontRef::from_index(bytes, face_index) {
-        Ok(font) => Ok(font),
-        Err(_) => Err(LayoutError::invalid_font(face_index)),
     }
 }
 
@@ -267,9 +258,8 @@ impl<'a> LayoutContext<'a> {
 /// Returned layouts never borrow the engine, and an error leaves it immediately reusable.
 pub struct LayoutEngine {
     composer: jlreq_core::Composer,
-    unicode_buffer: Option<UnicodeBuffer>,
+    unicode_buffer: Option<Buffer>,
     shape_features: Vec<Feature>,
-    shape_variations: Vec<Variation>,
 }
 
 /// The shaper's buffer is absent after a call that the shaper refused.
@@ -279,7 +269,6 @@ impl fmt::Debug for LayoutEngine {
             .debug_struct("LayoutEngine")
             .field("shaper_buffer_held", &self.unicode_buffer.is_some())
             .field("feature_scratch", &self.shape_features.len())
-            .field("variation_scratch", &self.shape_variations.len())
             .finish_non_exhaustive()
     }
 }
@@ -296,9 +285,8 @@ impl LayoutEngine {
     pub fn new() -> Self {
         Self {
             composer: jlreq_core::Composer::new(),
-            unicode_buffer: Some(UnicodeBuffer::new()),
+            unicode_buffer: Some(Buffer::new()),
             shape_features: Vec::new(),
-            shape_variations: Vec::new(),
         }
     }
 
@@ -664,12 +652,6 @@ impl LayoutEngine {
             features,
             variations,
         } = request;
-        self.shape_variations.clear();
-        self.shape_variations
-            .extend(variations.iter().map(|variation| Variation {
-                tag: harfrust::Tag::new(&variation.tag().bytes()),
-                value: variation.value(),
-            }));
         self.shape_features.clear();
         self.shape_features.extend(features.iter().map(|feature| {
             Feature::new(
@@ -678,16 +660,19 @@ impl LayoutEngine {
                 ..,
             )
         }));
-        let font = font_ref(resource.bytes(), resource.face_index())?;
-        let instance = ShaperInstance::from_variations(&font, &self.shape_variations);
-        let shaper = resource
-            .shaper_data
-            .shaper(&font)
-            .instance(Some(&instance))
+        let location = variations.iter().map(|variation| {
+            let axis = harfrust::Tag::new(&variation.tag().bytes());
+            (axis, variation.value())
+        });
+        let font = resource
+            .face
+            .instance_builder()
+            .variations(location)
             .build();
+        let shaper = ShaperFont::new(&font).with_scale(crate::units::raw_block_extent(size));
         let piece = source_piece(source, &range)?;
-        let mut buffer =
-            take_reserved_unicode_buffer(&mut self.unicode_buffer, piece.chars().count())?;
+        let codepoints = piece.chars().count();
+        let mut buffer = take_reserved_unicode_buffer(&mut self.unicode_buffer, codepoints)?;
         let clusters = HarfRustClusters::new(source.len());
         for (relative, character) in piece.char_indices() {
             let cluster = clusters.encode(
@@ -696,23 +681,18 @@ impl LayoutEngine {
                     .checked_add(relative)
                     .ok_or_else(|| super::bidi::invalid_state(range.clone()))?,
             )?;
-            buffer.add(character, cluster);
+            buffer.push(u32::from(character), cluster);
         }
         buffer.set_direction(direction);
-        if let Some(language) = Language::new(language) {
-            buffer.set_language(language);
-        }
+        buffer.set_language(Language::new(language));
         buffer.guess_segment_properties();
-        let glyphs = shaper.shape(
-            buffer,
-            ShapeOptions::new()
-                .scale(Some(crate::units::raw_block_extent(size)))
-                .features(&self.shape_features),
-        );
-        let raw = glyphs
+        let options = ShapeOptions::new().features(&self.shape_features);
+        let accepted = harfrust::shape(&shaper, &mut buffer, options).is_ok();
+        reservation_result(accepted && buffer.allocation_successful(), codepoints)?;
+        let raw = buffer
             .glyph_infos()
             .iter()
-            .zip(glyphs.glyph_positions())
+            .zip(buffer.glyph_positions())
             .map(|(info, position)| {
                 let cluster = clusters.decode(info.cluster)?;
                 Ok(RawGlyph {
@@ -726,7 +706,7 @@ impl LayoutEngine {
                 })
             })
             .collect::<Result<Vec<_>, LayoutError>>()?;
-        self.unicode_buffer = Some(glyphs.clear());
+        self.unicode_buffer = Some(buffer);
         Ok(raw)
     }
 
