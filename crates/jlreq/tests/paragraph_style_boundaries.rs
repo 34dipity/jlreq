@@ -6,12 +6,12 @@
 
 use std::sync::Arc;
 
-use jlreq::{
-    Alignment, DocumentBuilder, FontLibrary, LayoutOptions, ParagraphStyle, TextLine, WritingMode,
-};
+use jlreq::{Alignment, DocumentBuilder, FontLibrary, ParagraphStyle, TextLine, WritingMode};
 
 mod boundary_support;
+mod options_support;
 use boundary_support::FixtureError;
+use options_support::layout_options;
 
 const LINE_EXTENT: f32 = 240.0;
 const LINE_EXTENT_UNITS: i32 = 15_360;
@@ -51,7 +51,7 @@ fn an_empty_paragraph_at_a_style_end_belongs_to_the_following_range() -> Result<
                 let layout = jlreq::layout_document(
                     &document.build()?,
                     &fonts,
-                    LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
+                    layout_options(LINE_EXTENT, FONT_SIZE)?
                         .with_writing_mode(mode)
                         .with_alignment(Alignment::Center),
                 )?;
@@ -101,7 +101,7 @@ fn whole_document_styles_keep_interior_and_final_empty_paragraphs() -> Result<()
             let layout = jlreq::layout_document(
                 &document.build()?,
                 &fonts,
-                LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
+                layout_options(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
             )?;
             for line in layout.lines().iter().filter(|line| line.range().is_empty()) {
                 let observed = inline_origin(line);
