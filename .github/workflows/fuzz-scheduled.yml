@@ -11,23 +11,46 @@ permissions:
   contents: read
 
 concurrency:
-  group: extended-fuzz
+  group: extended-fuzz-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   fuzz:
-    name: Extended fuzz tests
+    name: ${{ matrix.target }}
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - composition
+          - font_name_table
+          - high_level_layout
+          - input_validation
+          - protocol_parser
+          - region_flow
+          - replay_bundle
+          - rust_source
+          - workflow
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install nightly --profile minimal
+      - run: rustup toolchain install nightly-2026-10-01 --profile minimal
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just@1.50.0,cargo-fuzz@0.13.2
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: fuzz -> target
-      - run: just fuzz-scheduled
+      - name: Fuzz the target for 15 minutes
+        env:
+          TARGET: ${{ matrix.target }}
+        run: just _fuzz-target "$TARGET" 900
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: fuzz/artifacts/
+          if-no-files-found: ignore
+          retention-days: 30

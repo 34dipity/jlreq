@@ -6,19 +6,30 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Fuzzing
 
-The fuzz suite separates the three failure domains that matter at the public boundary:
+Each of the nine harnesses covers its own part of the project, so time spent on one harness isn't spent on another.
+The comment at the top of each file in [`fuzz_targets/`](fuzz_targets/) states how the harness reads its input and which properties it checks.
 
-- `input_validation` feeds malformed and valid caller-owned byte ranges, advances,
-  breaks, tabs, and all inline structures into the validated paragraph model.
-- `composition` exercises accepted paragraphs, every style and writing mode, arithmetic boundaries, resource limits, and all result views.
-- `protocol_parser` feeds arbitrary and malformed NDJSON through the conformance protocol parser and then validates any request that was successfully decoded.
+`input_validation` builds paragraphs from malformed ranges and advances, and `composition` composes accepted paragraphs and inspects every layout.
+Both call `jlreq-core`.
+`high_level_layout` lays out arbitrary text and documents through the `jlreq` façade, and `region_flow` divides layouts into regions.
+`font_name_table` and `replay_bundle` read files that other people wrote: fonts and bug reports.
+`protocol_parser` validates messages of the conformance protocol.
+`rust_source` and `workflow` read the source files that the repository gates inspect.
 
-Run all three bounded CI workloads with `just fuzz-check`, or continue one target locally with:
+## Run a harness
 
-```console
-cargo +nightly fuzz run composition --fuzz-dir fuzz
-```
+`just fuzz-check` runs every harness for 30 seconds on Linux or macOS.
+`just _fuzz-target composition 600` runs one harness for the given number of seconds.
+Both recipes use the nightly toolchain that the `Justfile` names.
 
-Reviewed, coverage-minimized inputs live in `fuzz/seeds/<target>/`.
-The recipes copy them to `target/fuzz-corpus/` before execution, so libFuzzer's evolving corpus never changes the working tree.
-Existing files under the legacy `fuzz/corpus/public_api/` are retained as source material only; minimize a useful input and move the result into the matching seed directory before committing it.
+The manual **Extended fuzz** workflow runs each harness for 15 minutes in a separate job.
+A failed job keeps its input as an artifact for 30 days.
+
+## Keep an input
+
+Reviewed inputs live in `seeds/<harness>/`, or in `corpus/<harness>/` for `rust_source` and `workflow`.
+The recipes copy them to `target/fuzz-corpus/` before a run, so a run never changes the source tree.
+
+`just fuzz-replay <harness> <input>` prints an input as the harness decodes it and then runs it.
+`just fuzz-tmin <harness> <input>` shrinks an input that makes the harness fail.
+Commit the shrunk input beside the reviewed ones, together with a named test of the behavior that it exposed.

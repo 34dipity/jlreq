@@ -97,6 +97,64 @@ fn the_scheduled_geometry_capture_preserves_sound_layout_and_engine_reuse() {
     }
 }
 
+/// The document of the second capture sets three furiwake lines over a tab in a centered, right-to-left column.
+#[test]
+fn the_captured_furiwake_over_a_tab_keeps_a_sound_layout() {
+    const LINE_EXTENT: f32 = 2056.0;
+    const FONT_SIZE: f32 = 67.75;
+    const FIRST_INDENT: f32 = 6.0;
+    const TAB_POSITION: f32 = 921.0;
+    const CONSTRUCT_END: usize = 12;
+    const BREAK_OUTSIDE_THE_TEXT: usize = 223;
+    let text = "1\ti#@r+M#r#r#.cr#r#.c9\n(";
+    let fonts = fixture().expect("the reviewed font fixture is valid");
+    let options = LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)
+        .expect("the captured paragraph metrics are valid")
+        .with_writing_mode(WritingMode::VerticalRl)
+        .with_base_direction(jlreq::BaseDirection::RightToLeft)
+        .with_first_line_indent(FIRST_INDENT)
+        .expect("the captured indent is valid")
+        .with_tab_stops([jlreq::TabStop::try_new(
+            TAB_POSITION,
+            jlreq::TabAlignment::Character('.'),
+        )
+        .expect("the captured tab stop is valid")]);
+    let mut builder = DocumentBuilder::new(text);
+    builder
+        .span(
+            0..CONSTRUCT_END,
+            jlreq::SpanStyle::plain().with_family("Fuzz"),
+        )
+        .expect("the captured span is valid")
+        .paragraph_style(
+            0..text.len(),
+            jlreq::ParagraphStyle::new().with_alignment(jlreq::Alignment::Center),
+        )
+        .expect("the captured paragraph style is valid")
+        .furiwake(0..CONSTRUCT_END, 3, 0.5)
+        .expect("the captured furiwake run is valid");
+    assert_eq!(
+        builder
+            .discretionary_break(BREAK_OUTSIDE_THE_TEXT)
+            .map(|_| ())
+            .map_err(|error| error.code()),
+        Err("document.invalid-break")
+    );
+    let document = builder.build().expect("the captured document is valid");
+    let mut engine = jlreq::LayoutEngine::new();
+    let plain = engine
+        .layout(text, &fonts, options.clone())
+        .expect("the captured text can be laid out");
+    let structured = engine
+        .layout_document(&document, &fonts, options)
+        .expect("the captured document can be laid out");
+    for layout in [plain, structured] {
+        assert_eq!(layout.source(), text);
+        let report = jlreq::verify::inspect(&layout);
+        assert!(report.is_sound(), "{report}");
+    }
+}
+
 /// Every layout this file composes, with a name to report it under.
 fn corpus(fonts: &FontLibrary) -> Result<Vec<(String, TextLayout)>, jlreq::LayoutError> {
     let mut corpus = Vec::new();

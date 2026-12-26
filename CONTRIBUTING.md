@@ -88,8 +88,9 @@ They refuse two pins of one action, so an update of an action changes every work
 The `ci-required` and `required` jobs each require one successful dependency.
 The repository gate requires the `shellcheck` recipe to name every repository `.sh` file exactly once in path order, including a new nonignored script before it is committed.
 
-`just fuzz-check` compiles the nine separate nightly harnesses on Windows and runs each for 30 seconds with libFuzzer and sanitizers on Unix.
-They isolate input validation, composition/arithmetic, protocol parsing, whole-facade layout, the handwritten `name` table readers, replay-bundle parsing, block-axis flow, the Rust source reader, and the fixed-shape workflow reader used by repository gates.
+On Linux and macOS, `just fuzz-check` runs each of the nine separate nightly harnesses for 30 seconds with libFuzzer and sanitizers.
+The manual **Extended fuzz** workflow runs each harness for 15 minutes in its own job and keeps a failing input as an artifact ([`fuzz/README.md`](fuzz/README.md)).
+The harnesses isolate input validation, composition/arithmetic, protocol parsing, whole-facade layout, the handwritten `name` table readers, replay-bundle parsing, block-axis flow, the Rust source reader, and the fixed-shape workflow reader used by repository gates.
 Replay-bundle parsing reads a file someone else wrote, so a panic there can deny a maintainer access to a bug report.
 The block-axis flow is the one layout mechanism here that no second engine checks ([ADR 0034](docs/adr/0034-the-block-axis-is-a-search-with-no-specification.md)).
 Most curated inputs live under `fuzz/seeds/`; reviewed Rust source and workflow corpora live under `fuzz/corpus/` and are replayed by the workspace test gate.
