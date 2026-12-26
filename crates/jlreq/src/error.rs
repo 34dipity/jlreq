@@ -296,6 +296,7 @@ impl fmt::Display for LayoutError {
 impl std::error::Error for LayoutError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::InvalidStyle(error) => Some(error),
             Self::CoreInput(error) => Some(error),
             Self::CoreComposition(error) => Some(error),
             Self::InvalidFont { .. }
@@ -305,8 +306,7 @@ impl std::error::Error for LayoutError {
             | Self::InvalidFontRequest { .. }
             | Self::ResourceLimit { .. }
             | Self::ShapingBufferReservation { .. }
-            | Self::InvalidReplay { .. }
-            | Self::InvalidStyle(_) => None,
+            | Self::InvalidReplay { .. } => None,
         }
     }
 }
@@ -367,6 +367,18 @@ mod tests {
         )
         .compose(&paragraph, &jlreq_core::Style::default())
         .expect_err("one cluster exceeds a zero cluster budget")
+    }
+
+    #[test]
+    fn an_invalid_style_retains_the_original_error() {
+        let cause = jlreq_core::Style::builder()
+            .answer("classification.no-such-question", "anything")
+            .unwrap_err();
+        let error = LayoutError::from(cause);
+        let source = error
+            .source()
+            .and_then(|source| source.downcast_ref::<jlreq_core::StyleError>());
+        assert_eq!(source, Some(&cause));
     }
 
     #[test]
