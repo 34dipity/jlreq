@@ -20,8 +20,8 @@ use std::error::Error;
 use std::fmt::{self, Write as _};
 
 use jlreq::{
-    DocumentBuilder, FontLibrary, FontMetrics, FontResource, GlyphPlacement, GlyphTransform,
-    LayoutOptions, Point, TextLayout, WritingMode,
+    DocumentBuilder, FontLibrary, FontMetrics, FontResource, FontSize, GlyphPlacement,
+    GlyphTransform, LayoutOptions, LineExtent, Point, TextLayout, WritingMode,
 };
 
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
@@ -80,7 +80,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     document.warichu(42..48)?;
     let document = document.build()?;
 
-    let options = LayoutOptions::try_new(180.0, 24.0)?.with_line_gap(8.0)?;
+    let options = LayoutOptions::new(LineExtent::try_new(180.0)?, FontSize::try_new(24.0)?)
+        .with_line_gap(8.0)?;
     let horizontal = jlreq::layout_document(&document, &fonts, options.clone())?;
     let vertical = jlreq::layout_document(
         &document,

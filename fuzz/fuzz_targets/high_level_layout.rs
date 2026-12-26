@@ -23,8 +23,9 @@ use std::hint::black_box;
 use std::sync::Arc;
 
 use jlreq::{
-    Affinity, BaseDirection, DocumentBuilder, FontLibrary, LayoutEngine, LayoutOptions,
-    ParagraphStyle, ResourceLimits, SpanStyle, TabAlignment, TabStop, Widow, WritingMode,
+    Affinity, BaseDirection, DocumentBuilder, FontLibrary, FontSize, LayoutEngine, LayoutOptions,
+    LineExtent, ParagraphStyle, ResourceLimits, SpanStyle, TabAlignment, TabStop, Widow,
+    WritingMode,
 };
 use support::{assert_ok, byte_text};
 
@@ -113,10 +114,13 @@ fn sample_options(controls: &[u8], text_length: usize) -> Option<LayoutOptions> 
         2 => 1.0,
         _ => f32::from(byte(3)).mul_add(0.25, 4.0),
     };
-    let Ok(options) = LayoutOptions::try_new(line_extent, font_size) else {
+    let (Ok(line_extent), Ok(font_size)) = (
+        LineExtent::try_new(line_extent),
+        FontSize::try_new(font_size),
+    ) else {
         return None;
     };
-    let options = options
+    let options = LayoutOptions::new(line_extent, font_size)
         .with_writing_mode(if byte(4) & 1 == 0 {
             WritingMode::HorizontalTb
         } else {
@@ -197,6 +201,17 @@ fn check_replay(
     assert!(bundle.mismatched_faces(valid_fonts).is_empty(), "{written}");
 }
 
+/// The fixed options under which a used engine and a fresh one must agree.
+fn recovery_options() -> Option<LayoutOptions> {
+    let size = FontSize::try_new(RECOVERY_FONT_SIZE);
+    let options = LineExtent::try_new(RECOVERY_LINE_EXTENT)
+        .and_then(|extent| Ok(LayoutOptions::new(extent, size?)));
+    assert_ok(
+        options,
+        "the recovery check uses a valid fixed measure and font size",
+    )
+}
+
 fn exercise(data: &[u8]) {
     let annotations = annotation_support::exercise(data);
     assert!(
@@ -242,13 +257,9 @@ fn exercise(data: &[u8]) {
             },
             Err(error) => assert_ne!(error.code(), ""),
         }
-        let Some(reference) = assert_ok(
-            LayoutOptions::try_new(RECOVERY_LINE_EXTENT, RECOVERY_FONT_SIZE),
-            "the recovery check uses a valid fixed measure and font size",
-        ) else {
+        let Some(reference) = recovery_options() else {
             return;
         };
-        let reference = reference.with_limits(ResourceLimits::default());
         assert_eq!(
             black_box(engine.layout("再利用", &valid_fonts, reference.clone())),
             LayoutEngine::new().layout("再利用", &valid_fonts, reference),

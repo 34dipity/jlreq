@@ -74,6 +74,13 @@ fn every_example_states_its_lengths_as_types() {
         ("editing", include_str!("../examples/editing.rs")),
         ("document", include_str!("../examples/document.rs")),
         ("svg", include_str!("../examples/render_svg.rs")),
+        (
+            "fuzz",
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../fuzz/fuzz_targets/high_level_layout.rs"
+            )),
+        ),
     ];
     let mut plain = Vec::new();
     for (name, source) in examples {
@@ -81,7 +88,7 @@ fn every_example_states_its_lengths_as_types() {
             plain.push(name);
         }
     }
-    let left = ["svg"];
+    let left: [&str; 0] = [];
     assert_eq!(plain, left);
 }
 
