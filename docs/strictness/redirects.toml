@@ -31,6 +31,10 @@ file = "crates/jlreq-conformance/tests/suite_soundness.rs"
 target = "crates/jlreq-conformance/src/sample_engine/protocol.rs"
 
 [[redirect]]
+file = "fuzz/fuzz_targets/font_name_table.rs"
+target = "crates/jlreq/tests/font_support/mod.rs"
+
+[[redirect]]
 file = "fuzz/fuzz_targets/high_level_layout.rs"
 target = "crates/jlreq/tests/annotation_support/mod.rs"
 
