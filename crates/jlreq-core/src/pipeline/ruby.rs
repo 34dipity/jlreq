@@ -32,8 +32,8 @@ use super::search::{
     tate_chu_yoko_cluster_range, warichu_cluster_range,
 };
 use super::special::{
-    ConstructPlacement, furiwake_segment, half_inline_size, is_closing_bracket, is_comma,
-    is_full_stop, is_middle_dot, is_opening_bracket, place_furiwake_segment,
+    ConstructPlacement, half_inline_size, is_closing_bracket, is_comma, is_full_stop,
+    is_middle_dot, is_opening_bracket, measure_furiwake, place_furiwake_segment,
     place_tate_chu_yoko_group, place_warichu_segment, quarter_inline_size,
     single_cluster_character, warichu_segment,
 };
@@ -1345,15 +1345,12 @@ fn parallel_ruby_body(
         ..
     } = unit
     {
-        let segment = furiwake_segment(
-            paragraph,
-            FuriwakeBodyInput {
-                source: members,
-                columns,
-                line_gap: gap,
-            },
-            line.end,
-        );
+        let furiwake = FuriwakeBodyInput {
+            source: members,
+            columns,
+            line_gap: gap,
+        };
+        let segment = measure_furiwake(ParagraphInput { paragraph, style }, furiwake, line.end);
         place_furiwake_segment(
             ConstructPlacement {
                 paragraph,

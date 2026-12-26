@@ -9,8 +9,9 @@ mod text_support;
 
 use composition_support::FixtureError;
 use jlreq_core::{
-    Alignment, BlockExtent, Break, Cluster, Construct, Frame, InlineExtent, Paragraph, ShapedText,
-    Size, Style, WritingMode, compose,
+    Alignment, BlockExtent, Break, Cluster, ClusterRole, Construct, Frame, InlineExtent, Layout,
+    Paragraph, Ruby, RubyKind, RubyRun, ShapedText, Size, Style, WritingMode, compose,
+    style::SentenceMedialDividingMark,
 };
 use std::ops::Range;
 
@@ -296,6 +297,80 @@ fn unequal_advances_choose_the_measured_middle_and_declared_rows_keep_their_edge
         rows(&[3, 1, 1], &divisions, |input| {
             input.check(3).expect("sublines");
         });
+    }
+}
+
+/// Full-width text in which `！` ends a sentence and `？` stands inside one.
+fn sentences(source: &str, em: i32) -> Result<ShapedText, FixtureError> {
+    let clusters = text_support::characters(source).map(|(range, character)| {
+        let cluster = Cluster::new(range, InlineExtent::from_units(em));
+        match character {
+            '！' => cluster.with_role(ClusterRole::SentenceTerminator),
+            '？' => cluster.with_role(ClusterRole::SentenceMedial),
+            _ => cluster,
+        }
+    });
+    let size = Size::square(em)?;
+    Ok(ShapedText::new(source, size, Frame::FullEm, clusters)?)
+}
+
+/// Compose a line whose second to seventh characters stand in two sublines, with a half-em reading over its `漢`.
+fn line_with_reading(
+    sublines: Construct,
+    source: &str,
+    reading: &str,
+) -> Result<Layout, FixtureError> {
+    let mut characters = text_support::characters(source);
+    let base = characters.find(|(_, character)| *character == '漢');
+    let base = base.map(|(range, _)| range).unwrap_or_default();
+    let run = RubyRun::new(base.clone(), 0..reading.len());
+    let ruby = Ruby::new(RubyKind::Mono, base, sentences(reading, 500)?, [run])?;
+    let line = Paragraph::builder(sentences(source, 1_000)?, InlineExtent::from_units(9_000))
+        .alignment(Alignment::Start)
+        .breaks([Break::allowed(12)])
+        .constructs([sublines, Construct::ruby(ruby)])
+        .build()?;
+    let style = Style::builder()
+        .sentence_medial_dividing_mark(SentenceMedialDividingMark::QuarterEm)
+        .build()
+        .map_err(|error| error.to_string())?;
+    Ok(compose(&line, &style)?)
+}
+
+/// The space after a sentence mark moves the next character of a subline together with its reading.
+#[test]
+fn a_reading_stands_over_the_character_after_a_sentence_mark() {
+    for sublines in [
+        Construct::warichu(3..21),
+        Construct::furiwake(3..21, 2, BlockExtent::zero()),
+    ] {
+        for (mark, base, reading) in [('！', 4_000, 4_250), ('？', 3_500, 3_750)] {
+            let source = format!("文ア{mark}漢ウエオ文");
+            let layout = line_with_reading(sublines.clone(), &source, "か").expect("one line");
+            let line = &layout.lines()[0];
+            let placed = (line.clusters()[3].inline(), line.attachments()[0].inline());
+            assert_eq!(
+                (placed.0.units(), placed.1.units()),
+                (base, reading),
+                "{source} in {sublines:?}"
+            );
+        }
+    }
+}
+
+/// A wide reading in the shorter subline needs no room after a construct that the longer subline widens.
+#[test]
+fn a_reading_adds_no_room_after_the_longer_subline() {
+    for sublines in [
+        Construct::warichu(3..21),
+        Construct::furiwake(3..21, 2, BlockExtent::zero()),
+    ] {
+        for (mark, extent) in [('！', 6_000), ('？', 5_500)] {
+            let source = format!("文ア{mark}イウエ漢文");
+            let layout = line_with_reading(sublines.clone(), &source, "かなかな").expect("a line");
+            let found = layout.lines()[0].inline_extent().units();
+            assert_eq!(found, extent, "{source} in {sublines:?}");
+        }
     }
 }
 

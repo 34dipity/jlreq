@@ -25,7 +25,7 @@ use crate::pipeline::placement::{
     proportional_shares, range_fits_line, reclassified_break_class, widow_penalty,
 };
 use crate::pipeline::special::{
-    ConstructPlacement, choose_warichu_split, formula_break_penalty, furiwake_segment,
+    ConstructPlacement, choose_warichu_split, formula_break_penalty, measure_furiwake,
     place_furiwake_segment, place_warichu_segment, warichu_break_penalty, warichu_segment,
 };
 use crate::style::{
@@ -41,7 +41,8 @@ fn measured_furiwake(
     furiwake: FuriwakeBodyInput,
     line_end: usize,
 ) -> FuriwakeSegment {
-    furiwake_segment(paragraph, furiwake, line_end)
+    let style = &Style::default();
+    measure_furiwake(ParagraphInput { paragraph, style }, furiwake, line_end)
 }
 
 /// A furiwake of one subline.

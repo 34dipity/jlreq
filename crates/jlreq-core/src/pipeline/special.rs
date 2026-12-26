@@ -85,15 +85,6 @@ pub(super) fn furiwake_block_extent(
     stacked_block_extent(&lane_block_extents(paragraph, &lanes), furiwake.line_gap)
 }
 
-pub(super) fn furiwake_segment(
-    paragraph: &Paragraph,
-    furiwake: FuriwakeBodyInput,
-    line_end: usize,
-) -> FuriwakeSegment {
-    let style = &Style::default();
-    measure_furiwake(ParagraphInput { paragraph, style }, furiwake, line_end)
-}
-
 pub(super) fn measure_furiwake(
     input: ParagraphInput<'_>,
     furiwake: FuriwakeBodyInput,
