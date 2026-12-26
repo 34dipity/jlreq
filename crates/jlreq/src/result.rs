@@ -1362,7 +1362,7 @@ impl TextLayout {
             .options
             .page_format?
             .grid
-            .line_origin(self.writing_mode.core(), col, 0)?
+            .line_origin(self.writing_mode, col, 0)?
             .coordinates();
         Some(match self.writing_mode {
             WritingMode::HorizontalTb => x,

@@ -3898,10 +3898,6 @@ mod tests {
 
     #[test]
     fn page_grid_rejects_a_lost_paragraph_setting() {
-        let root = workspace_root().expect("workspace");
-        let tree = Tree::load(&root).expect("tracked sources");
-        let found = super::page_grid::check(&tree).map_err(|error| error.to_string());
-        assert_eq!(found, Ok(()));
         let paragraph = "crates/jlreq/src/engine/layout.rs";
         let label = "crates/jlreq/src/engine/layout/labels.rs";
         let area = "crates/jlreq/src/pages/parallel.rs";
@@ -3922,7 +3918,8 @@ mod tests {
     fn grid_rejects(changes: &[(&str, &str, &str)]) {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
-        super::page_grid::check(&tree).expect("production starts");
+        let accepted = super::page_grid::check(&tree).map_err(|error| error.to_string());
+        assert_eq!(accepted, Ok(()), "production starts");
         for &(path, before, after) in changes {
             let original = tree.text(path).expect("module").to_owned();
             assert_eq!(original.matches(before).count(), 1, "{before}");
@@ -5420,7 +5417,8 @@ mod tests {
         let mut errors = Vec::new();
         let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
-        super::wire::check(&tree, &list).expect("production request");
+        let accepted = super::wire::check(&tree, &list).map_err(|error| error.to_string());
+        assert_eq!(accepted, Ok(()), "production request");
         for &(file, edits) in changes {
             let original = tree.text(file).expect("engine").to_owned();
             for &(before, after) in edits {
@@ -6809,6 +6807,10 @@ mod tests {
                 (
                     "diagnostic.range().map(|range| [range.start, range.end])",
                     "diagnostic.range().map(|range| [range.end, range.start])",
+                ),
+                (
+                    "WritingMode::VerticalRl => \"vertical-rl\"",
+                    "WritingMode::VerticalRl => \"horizontal-tb\"",
                 ),
                 (
                     "CoordinateTransform::RotateClockwise => \"rotate-clockwise\"",

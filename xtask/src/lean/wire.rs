@@ -9471,7 +9471,6 @@ const fn writing_mode_name(mode: WritingMode) -> &'static str {
     match mode {
         WritingMode::HorizontalTb => "horizontal-tb",
         WritingMode::VerticalRl => "vertical-rl",
-        _ => "unknown",
     }
 }
 
