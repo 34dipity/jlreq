@@ -57,6 +57,37 @@ fn page_labels_return_the_font_size_that_they_take() {
     assert_eq!(found.downcast_ref(), Some(&size));
 }
 
+/// The examples that pass plain numbers.
+#[test]
+fn every_example_states_its_lengths_as_types() {
+    let examples = [
+        ("measure", include_str!("../examples/benchmark.rs")),
+        ("explain", include_str!("../examples/explain.rs")),
+        ("diagnose", include_str!("../examples/diagnostics.rs")),
+        ("vertical", include_str!("../examples/vertical.rs")),
+        ("replay", include_str!("../examples/replay_bundle.rs")),
+        ("styles", include_str!("../examples/paragraph_styles.rs")),
+        ("quick", include_str!("../examples/quick_start.rs")),
+        ("system", include_str!("../examples/system_fonts.rs")),
+        ("fallback", include_str!("../examples/fallback.rs")),
+        ("policy", include_str!("../examples/policy.rs")),
+        ("editing", include_str!("../examples/editing.rs")),
+        ("document", include_str!("../examples/document.rs")),
+        ("svg", include_str!("../examples/render_svg.rs")),
+    ];
+    let mut plain = Vec::new();
+    for (name, source) in examples {
+        if source.contains("LayoutOptions::try_new(") {
+            plain.push(name);
+        }
+    }
+    let left = [
+        "vertical", "replay", "styles", "quick", "system", "fallback", "policy", "editing",
+        "document", "svg",
+    ];
+    assert_eq!(plain, left);
+}
+
 /// A new value of a closed enum stops this file from compiling until a name covers it.
 #[test]
 fn a_closed_enum_lists_every_value() {
