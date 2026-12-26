@@ -8,7 +8,7 @@ mod arguments;
 
 use std::error::Error;
 
-use jlreq::{DocumentBuilder, FontLibrary, LayoutOptions, SpanStyle};
+use jlreq::{DocumentBuilder, FontLibrary, FontSize, LayoutOptions, LineExtent, SpanStyle};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = arguments::read();
@@ -37,11 +37,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .ok_or("primary font metadata")?;
     let mut document = DocumentBuilder::new(text);
     document.span(0..9, SpanStyle::plain().with_family(&derived_family))?;
-    let layout = jlreq::layout_document(
-        &document.build()?,
-        &fonts,
-        LayoutOptions::try_new(320.0, 16.0)?,
-    )?;
+    let options = LayoutOptions::new(LineExtent::try_new(320.0)?, FontSize::try_new(16.0)?);
+    let layout = jlreq::layout_document(&document.build()?, &fonts, options)?;
 
     for glyph in layout.glyphs().take(6) {
         println!(

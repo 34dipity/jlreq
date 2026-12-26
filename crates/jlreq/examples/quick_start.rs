@@ -8,7 +8,7 @@ mod arguments;
 
 use std::error::Error;
 
-use jlreq::{FontLibrary, LayoutOptions};
+use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let path = arguments::read()
@@ -16,11 +16,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .ok_or("pass a TTF, OTF, or TTC path")?;
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(path)?)?;
-    let layout = jlreq::layout(
-        "日本語組版 — draw-ready glyphs",
-        &fonts,
-        LayoutOptions::try_new(240.0, 16.0)?,
-    )?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
+    let layout = jlreq::layout("日本語組版 — draw-ready glyphs", &fonts, options)?;
     println!(
         "{} line(s), {} glyph(s), {} diagnostic(s)",
         layout.lines().len(),

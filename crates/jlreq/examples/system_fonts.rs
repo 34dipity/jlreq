@@ -10,7 +10,7 @@ mod arguments;
 
 use std::error::Error;
 
-use jlreq::{FontLibrary, FontStyle, LayoutOptions};
+use jlreq::{FontLibrary, FontSize, FontStyle, LayoutOptions, LineExtent};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let family = arguments::read()
@@ -29,11 +29,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         resource.synthesis(),
     );
 
-    let layout = jlreq::layout(
-        "システムフォントの例",
-        &fonts,
-        LayoutOptions::try_new(240.0, 16.0)?,
-    )?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
+    let layout = jlreq::layout("システムフォントの例", &fonts, options)?;
     println!(
         "{} line(s), {} glyph(s)",
         layout.lines().len(),

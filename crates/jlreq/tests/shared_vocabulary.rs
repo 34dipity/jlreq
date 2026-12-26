@@ -81,9 +81,7 @@ fn every_example_states_its_lengths_as_types() {
             plain.push(name);
         }
     }
-    let left = [
-        "quick", "system", "fallback", "policy", "editing", "document", "svg",
-    ];
+    let left = ["policy", "editing", "document", "svg"];
     assert_eq!(plain, left);
 }
 
