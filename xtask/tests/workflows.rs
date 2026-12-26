@@ -555,7 +555,7 @@ fn release_packaging_waits_for_every_gate() {
             "gates" => (BTreeSet::new(), Some("inputs.recipes != 'kani'")),
             "kani" => (
                 BTreeSet::new(),
-                Some("inputs.recipes == '' || inputs.recipes == 'kani'"),
+                Some("inputs.recipes == '' || contains(format(' {0} ', inputs.recipes), ' kani ')"),
             ),
             "acceptance" => (gates.clone(), Some(COMPLETE_RUN)),
             "crates" | "binaries" => (BTreeSet::from(["acceptance"]), None),
