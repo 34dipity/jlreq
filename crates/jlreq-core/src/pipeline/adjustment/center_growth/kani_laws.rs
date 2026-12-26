@@ -19,7 +19,6 @@ const ODD_FIELD_PARITY: i64 = 1;
 const EXPECTED_PARTITION_MEMBERS: u8 = 1;
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn positive_finite_tab_frame_normalization_preserves_origin_for_every_signed_target() {
     let cursor_amount = kani::any::<i32>();
     let charge_amount = kani::any::<i32>();
@@ -84,7 +83,6 @@ fn positive_finite_tab_frame_normalization_preserves_origin_for_every_signed_tar
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn native_representative_center_end_matches_its_exact_integer_model() {
     let cursor_amount = kani::any::<i32>();
     let stop_amount = kani::any::<i32>();
@@ -161,7 +159,6 @@ fn native_representative_center_end_matches_its_exact_integer_model() {
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn native_positive_center_frame_floor_and_gap_match_the_exact_integer_model() {
     let cursor_amount = kani::any::<i32>();
     let charge_amount = kani::any::<i32>();
@@ -224,7 +221,6 @@ fn native_positive_center_frame_floor_and_gap_match_the_exact_integer_model() {
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn center_growth_has_exact_native_admission_parity_and_saturating_inverse() {
     let source_amount = kani::any::<i64>();
     let gap = kani::any::<i64>();
@@ -500,7 +496,6 @@ impl FiniteCenterInputs {
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn admitted_finite_center_frame_has_an_exact_checked_representative() {
     let input = FiniteCenterInputs::arbitrary();
     let facts = input.facts();
@@ -555,7 +550,6 @@ fn admitted_finite_center_frame_has_an_exact_checked_representative() {
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn admitted_center_target_after_every_fitting_amount_embeds_in_signed_native_range() {
     let input = FiniteCenterInputs::arbitrary();
     let facts = input.facts();
@@ -596,7 +590,6 @@ fn admitted_center_target_after_every_fitting_amount_embeds_in_signed_native_ran
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn checked_center_representative_preserves_source_origin_and_end_for_every_fitting_amount() {
     let input = FiniteCenterInputs::arbitrary();
     let facts = input.facts();
@@ -919,7 +912,6 @@ fn positive_native_center_field_has_exact_baseline_and_excluded_content() {
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn representative_center_source_spacing_and_every_smaller_amount_fit_the_native_measure() {
     let input = FiniteCenterInputs::arbitrary_representative();
     let facts = input.facts();
@@ -979,7 +971,6 @@ fn representative_center_source_spacing_and_every_smaller_amount_fit_the_native_
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn positive_native_center_pinned_even_spacing_reaches_the_exact_measure() {
     let input = FiniteCenterInputs::arbitrary_representative();
     let facts = input.facts();
@@ -1055,7 +1046,6 @@ fn positive_native_center_pinned_even_spacing_reaches_the_exact_measure() {
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn positive_native_center_pinned_odd_spacing_reaches_the_exact_measure() {
     let input = FiniteCenterInputs::arbitrary_representative();
     let facts = input.facts();
@@ -1131,7 +1121,6 @@ fn positive_native_center_pinned_odd_spacing_reaches_the_exact_measure() {
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn positive_native_center_floor_even_spacing_reaches_the_exact_measure() {
     let input = FiniteCenterInputs::arbitrary_representative();
     let facts = input.facts();
@@ -1204,7 +1193,6 @@ fn positive_native_center_floor_even_spacing_reaches_the_exact_measure() {
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn positive_native_center_floor_odd_spacing_reaches_the_exact_measure() {
     let input = FiniteCenterInputs::arbitrary_representative();
     let facts = input.facts();
@@ -1277,7 +1265,6 @@ fn positive_native_center_floor_odd_spacing_reaches_the_exact_measure() {
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn expanded_native_center_content_excludes_terminal_reservation_and_meaning() {
     let origin_amount = kani::any::<i32>();
     let source_amount = kani::any::<i32>();
@@ -1327,7 +1314,6 @@ fn expanded_native_center_content_excludes_terminal_reservation_and_meaning() {
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn positive_native_center_pinned_even_spacing_is_minimal_for_every_smaller_amount() {
     let input = FiniteCenterInputs::arbitrary_representative();
     let facts = input.facts();
@@ -1382,7 +1368,6 @@ fn positive_native_center_pinned_even_spacing_is_minimal_for_every_smaller_amoun
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn positive_native_center_pinned_odd_spacing_is_minimal_for_every_smaller_amount() {
     let input = FiniteCenterInputs::arbitrary_representative();
     let facts = input.facts();
@@ -1497,7 +1482,6 @@ impl FloorCoordinates {
 }
 
 #[kani::proof]
-#[kani::solver(cadical)]
 fn every_native_floor_center_has_exact_gap_and_gain_coordinates() {
     let input = FiniteCenterInputs::arbitrary_representative();
     let facts = input.facts();
@@ -1557,7 +1541,6 @@ fn every_native_floor_center_has_exact_gap_and_gain_coordinates() {
 }
 
 #[kani::proof]
-#[kani::solver(cadical)]
 fn positive_native_center_floor_even_spacing_is_minimal_for_every_smaller_amount() {
     let coordinates = FloorCoordinates::arbitrary();
     kani::assume(coordinates.admits(EVEN_FIELD_PARITY));
@@ -1611,7 +1594,6 @@ fn positive_native_center_floor_even_spacing_is_minimal_for_every_smaller_amount
 }
 
 #[kani::proof]
-#[kani::solver(cadical)]
 fn positive_native_center_floor_odd_spacing_is_minimal_for_every_smaller_amount() {
     let coordinates = FloorCoordinates::arbitrary();
     kani::assume(coordinates.admits(ODD_FIELD_PARITY));

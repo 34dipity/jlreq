@@ -28,21 +28,24 @@ const MAX_ESCAPE_SUFFIX_BYTES: usize = 8;
 ///
 /// Where a block comment, a pragma, an annotation or a string opens and is never closed.
 pub(super) fn refused(source: &str) -> Result<Vec<Range<usize>>, Error> {
-    let mut lexer = Lexer {
-        cursor: Cursor::new(source),
-        exports: Exports::Before,
-        lines: Vec::new(),
-        found: Vec::new(),
-    };
-    while !lexer.cursor.done() {
-        lexer.step()?;
-    }
     let Lexer {
         lines, mut found, ..
-    } = lexer;
+    } = Lexer::read(source)?;
     found.extend(undocumented(source, &lines));
     found.sort_by_key(|range| range.start);
     Ok(found)
+}
+
+/// The range of every comment in `source`, documentation included.
+///
+/// # Errors
+///
+/// Where a block comment, a pragma, an annotation or a string opens and is never closed.
+pub(super) fn comments(source: &str) -> Result<Vec<Range<usize>>, Error> {
+    let lexer = Lexer::read(source)?;
+    let lines = lexer.lines.into_iter().map(|line| line.range);
+    let blocks = lexer.documentation.into_iter().chain(lexer.found);
+    Ok(lines.chain(blocks).collect())
 }
 
 /// Where the lexer is relative to the module header's export list.
@@ -91,9 +94,26 @@ struct Lexer<'source> {
     lines: Vec<LineComment>,
     /// Every block comment that is not documentation.
     found: Vec<Range<usize>>,
+    /// Every block comment that Haddock reads.
+    documentation: Vec<Range<usize>>,
 }
 
-impl Lexer<'_> {
+impl<'source> Lexer<'source> {
+    /// Read the whole of `source`.
+    fn read(source: &'source str) -> Result<Self, Error> {
+        let mut lexer = Self {
+            cursor: Cursor::new(source),
+            exports: Exports::Before,
+            lines: Vec::new(),
+            found: Vec::new(),
+            documentation: Vec::new(),
+        };
+        while !lexer.cursor.done() {
+            lexer.step()?;
+        }
+        Ok(lexer)
+    }
+
     /// Read one lexeme, or one character of anything that is not a comment, a literal or a name.
     fn step(&mut self) -> Result<(), Error> {
         let start = self.cursor.at();
@@ -105,8 +125,11 @@ impl Lexer<'_> {
             let documentation = documentation_block(&self.cursor);
             self.cursor.skip(BLOCK_COMMENT_OPEN_BYTES);
             self.cursor.nested_until("{-", "-}", start)?;
-            if !code && !documentation {
-                self.found.push(self.cursor.since(start));
+            let block = self.cursor.since(start);
+            if documentation {
+                self.documentation.push(block);
+            } else if !code {
+                self.found.push(block);
             }
             return Ok(());
         }
