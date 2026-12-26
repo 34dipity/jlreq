@@ -90,6 +90,8 @@ fn every_example_states_its_lengths_as_types() {
     }
     let left: [&str; 0] = [];
     assert_eq!(plain, left);
+    let options = include_str!("../src/options.rs");
+    assert_eq!(options.matches("fn try_new(line_extent: f32").count(), 0);
 }
 
 /// A new value of a closed enum stops this file from compiling until a name covers it.

@@ -603,16 +603,6 @@ impl LayoutOptions {
         }
     }
 
-    /// Validate the two required lengths and start from them.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`LineExtent::try_new`] and [`FontSize::try_new`].
-    pub fn try_new(line_extent: f32, font_size: f32) -> Result<Self, LayoutError> {
-        let extent = LineExtent::try_new(line_extent)?;
-        Ok(Self::new(extent, FontSize::try_new(font_size)?))
-    }
-
     /// Compose pages with the character size, line measure, and gaps of the supplied grid.
     #[must_use]
     pub fn for_pages(format: crate::PageFormat) -> Self {
