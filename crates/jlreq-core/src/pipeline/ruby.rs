@@ -2736,6 +2736,10 @@ pub(super) fn contextual_punctuation_is_solid(
     }
 }
 
+/// The space that §3.7.4 sets between two characters of one formula.
+///
+/// A formula in a line is solid, and a formula that is the whole paragraph sets a quarter em between a math symbol and an operand.
+/// The widest formula around both characters decides, and the parent chain visits the innermost construct first.
 fn formula_boundary_space_after(
     paragraph: &Paragraph,
     style: &Style,
@@ -2743,44 +2747,45 @@ fn formula_boundary_space_after(
 ) -> Option<i32> {
     let clusters = paragraph.text.clusters();
     let following_ordinal = ordinal.checked_add(1)?;
-    let current_formula = formula_cluster_range(paragraph, ordinal);
-    let following_formula = formula_cluster_range(paragraph, following_ordinal);
-    if current_formula.is_none() && following_formula.is_none() {
-        return None;
-    }
     let current = clusters.get(ordinal)?;
     let following = clusters.get(following_ordinal)?;
-
-    match (current_formula, following_formula) {
-        (Some(current_range), Some(_)) => {
-            if current_range.start == 0 && current_range.end == clusters.len() {
-                let current_character = single_cluster_character(paragraph, current);
-                let following_character = single_cluster_character(paragraph, following);
-                let current_symbol = current_character.is_some_and(is_math_symbol);
-                let following_symbol = following_character.is_some_and(is_math_symbol);
-                let symbol_boundary = (current_symbol
-                    && is_formula_operand(paragraph, style, following_ordinal))
-                    || (following_symbol && is_formula_operand(paragraph, style, ordinal));
-                if symbol_boundary {
-                    let symbol = if current_symbol { current } else { following };
-                    return Some(quarter_inline_size(paragraph, symbol));
-                }
+    let boundary = current.range().end;
+    let mut widest = None;
+    paragraph.visit_constructs_containing(ordinal, |_, construct| {
+        if let ConstructKind::Formula(range) = construct.structure() {
+            if boundary < range.end {
+                widest = Some(range.clone());
             }
-            Some(0)
-        },
-        (None, Some(_)) => Some(formula_outer_boundary_space(paragraph, current, following)),
-        (Some(_), None) => Some(formula_outer_boundary_space(paragraph, following, current)),
-        _ => Some(0),
+        }
+    });
+    let Some(formula) = widest else {
+        return match (
+            formula_cluster_range(paragraph, ordinal),
+            formula_cluster_range(paragraph, following_ordinal),
+        ) {
+            (None, Some(_)) => Some(formula_outer_boundary_space(paragraph, current, following)),
+            (Some(_), None) => Some(formula_outer_boundary_space(paragraph, following, current)),
+            _ => None,
+        };
+    };
+    if formula.len() < paragraph.text.source().len() {
+        return Some(0);
     }
+    let symbol = [(ordinal, following_ordinal), (following_ordinal, ordinal)]
+        .into_iter()
+        .find(|&(symbol, operand)| {
+            sign_class(paragraph, symbol) == Some(crate::spec::MATH_SYMBOL)
+                && is_formula_operand(paragraph, style, operand)
+        })
+        .and_then(|(symbol, _)| clusters.get(symbol));
+    Some(symbol.map_or(0, |symbol| quarter_inline_size(paragraph, symbol)))
 }
 
 /// Whether a cluster is one of the three operand classes §3.7.4 places beside a math token.
 ///
 /// A math symbol or operator is never an operand at the same boundary, even where a caller-shaped cluster contains more than one scalar.
 fn is_formula_operand(paragraph: &Paragraph, style: &Style, ordinal: usize) -> bool {
-    let cluster = paragraph.text.clusters().get(ordinal);
-    let character = cluster.and_then(|cluster| single_cluster_character(paragraph, cluster));
-    !character.is_some_and(is_math_token)
+    sign_class(paragraph, ordinal).is_none()
         && matches!(
             class_of_cluster_with_style(paragraph, style, ordinal),
             crate::spec::ORNAMENTED_COMPLEX

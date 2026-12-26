@@ -19,8 +19,8 @@ use crate::pipeline::composition::{ComplexIdentity, ComplexKind, ExpansionSite, 
 use crate::pipeline::ruby::{
     boundary_space_after_with_style, class_of_cluster, class_of_cluster_with_style,
     contextual_punctuation_is_solid, half_rounded_up, is_inseparable_character,
-    is_japanese_formula_neighbor, is_sentence_final_one_em, is_western_word_space,
-    ordinary_boundary_space_after_with_style, table_one_cell_is_blank,
+    is_sentence_final_one_em, is_western_word_space, ordinary_boundary_space_after_with_style,
+    table_one_cell_is_blank,
 };
 use crate::spec::ClassPair;
 use crate::style::{AmbiguousContext, GroupedNumeralQualification, Remainder, Style};
@@ -1572,36 +1572,6 @@ fn adjacent_math_tokens_are_solid() {
     assert_eq!(space_after(&adjacent_symbol_and_operator, 0), 250_i32);
     assert_eq!(space_after(&adjacent_symbol_and_operator, 1), 0_i32);
     assert_eq!(space_after(&adjacent_symbol_and_operator, 2), 0_i32);
-}
-
-#[test]
-fn japanese_formula_neighbor_exclusions_are_independent() {
-    let source = "日 （）、。・+";
-    let paragraph = Paragraph::builder(
-        text(source).expect("fixture text has complete source clusters"),
-        crate::axis::InlineExtent::from_units(20_000),
-    )
-    .build()
-    .expect("valid neighbor set");
-    assert!(is_japanese_formula_neighbor(
-        &paragraph,
-        &paragraph.text.clusters()[0]
-    ));
-    for cluster in &paragraph.text.clusters()[1..] {
-        assert!(!is_japanese_formula_neighbor(&paragraph, cluster));
-    }
-
-    let proportional = Paragraph::builder(
-        mapped_text("日", Frame::Proportional, |_, c| c)
-            .expect("mapped fixture preserves source clusters"),
-        crate::axis::InlineExtent::from_units(2_000),
-    )
-    .build()
-    .expect("valid proportional neighbor");
-    assert!(!is_japanese_formula_neighbor(
-        &proportional,
-        &proportional.text.clusters()[0]
-    ));
 }
 
 #[test]

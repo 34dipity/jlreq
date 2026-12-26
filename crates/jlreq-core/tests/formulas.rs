@@ -96,3 +96,19 @@ fn a_kanji_beside_a_formula_leaves_a_quarter_em_at_a_letter() {
         }
     }
 }
+
+/// The widest formula around two characters spaces them, and text rules space two formulas that meet.
+#[test]
+fn a_space_belongs_to_the_widest_formula_that_holds_both_sides() {
+    for (source, formulas, extent) in [
+        ("x=y", [0..2, 0..3], 2_500),
+        ("x=y", [0..3, 0..2], 2_500),
+        ("x日yz", [0..4, 4..6], 2_750),
+    ] {
+        let paragraph = mixed_text(source, 9_000).expect("a line");
+        let paragraph = paragraph.constructs(formulas.map(Construct::formula));
+        let layout = compose(&paragraph.build().expect("two formulas"), &Style::default());
+        let reach = layout.expect("one line").lines()[0].inline_extent();
+        assert_eq!(reach, InlineExtent::from_units(extent));
+    }
+}
