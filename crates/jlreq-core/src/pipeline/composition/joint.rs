@@ -16,7 +16,7 @@ use super::{
     record_line_fit, record_resolved_tabs, render_line_body_with_pressure, trace_line_spacing,
 };
 use crate::axis::{Inline, InlineExtent, WideExtent, WideOffset};
-use crate::construct::ConstructKind;
+use crate::construct::{ConstructKind, RubyKind};
 use crate::layout::PlacementOrigin;
 use crate::limits::{ComposeError, InvariantId};
 use crate::pipeline::adjustment::{
@@ -70,6 +70,59 @@ struct JointPass {
     tabs: ResolvedTabs,
     ruby: PlannedRubyAttachments,
     events: Vec<Event>,
+    /// The clearance that earlier repairs set after each unit, held by the unit's first member.
+    clearances: Vec<WideExtent<Inline>>,
+    /// The blank of each tab, which shrinks as the clearance after the tab grows.
+    tab_blanks: Vec<WideExtent<Inline>>,
+}
+
+impl JointPass {
+    fn clearance_after(
+        &self,
+        input: &LinePreparation<'_>,
+        member: usize,
+    ) -> Result<WideExtent<Inline>, ComposeError> {
+        member_owner(input, member)?
+            .start
+            .checked_sub(input.context.start)
+            .and_then(|head| self.clearances.get(head))
+            .copied()
+            .ok_or_else(invalid)
+    }
+
+    /// The repair that moves the text after `site` by `distance`.
+    fn repair(
+        &self,
+        site: PressureSite,
+        distance: WideExtent<Inline>,
+    ) -> Result<Repair, ComposeError> {
+        let blank = match site {
+            PressureSite::Leading => WideExtent::zero(),
+            PressureSite::After { head, .. } => *self.tab_blanks.get(head).ok_or_else(invalid)?,
+        };
+        Ok(Repair {
+            site,
+            amount: checked_pressure(blank, distance)?,
+        })
+    }
+}
+
+fn tab_blanks(tabs: &ResolvedTabs, reservations: &[InlineExtent]) -> Vec<WideExtent<Inline>> {
+    tabs.advances
+        .iter()
+        .zip(&tabs.stops)
+        .enumerate()
+        .map(|(local, (advance, stop))| {
+            if stop.is_none() {
+                return WideExtent::zero();
+            }
+            let reserved = reservations
+                .get(local)
+                .copied()
+                .unwrap_or_else(InlineExtent::zero);
+            WideExtent::from_extent(*advance).clamped_sub(WideExtent::from_extent(reserved))
+        })
+        .collect()
 }
 
 struct CheckedJointPass {
@@ -220,12 +273,64 @@ pub(super) fn prepare(
     )?;
     let final_width = occupied_width(input, &accepted.body, fit.alignment_offset);
     Ok(PlannedLineBody {
-        rendered: accepted.body,
+        rendered: report_clearances(input, &state, &accepted.tabs, accepted.body)?,
         ruby: accepted.ruby,
         alignment_offset: fit.alignment_offset,
-        fitting_width: candidate_fitting_width(&fit, final_width, accepted.tabs.complete),
+        fitting_width: candidate_fitting_width(
+            &fit,
+            final_width,
+            natural.pass.tabs.complete && accepted.tabs.complete,
+        ),
         jidori: Some(state.planned.runs),
     })
+}
+
+/// Adds the room after each cluster to the advance that the line reports for the cluster.
+///
+/// A mono base that stands alone between the tabs and the edges of its line reports its own advance instead.
+/// The tab before such a base reports no advance once the reading has moved the base past the stop.
+/// The end of a jidori that such a base starts doesn't report the room that the reading took from the tab.
+fn report_clearances(
+    input: &LinePreparation<'_>,
+    state: &JointState,
+    tabs: &ResolvedTabs,
+    mut body: RenderedLineBody,
+) -> Result<RenderedLineBody, ComposeError> {
+    let line = input.context.start..input.context.end;
+    let alone = |member| stands_alone(input.paragraph, &line, member);
+    for placement in &mut body.placed.clusters {
+        let PlacementOrigin::Cluster(member) = placement.origin else {
+            continue;
+        };
+        let local = member.checked_sub(line.start).ok_or_else(invalid)?;
+        let next = member.checked_add(1).ok_or_else(invalid)?;
+        let charge = *state.pressure.get(local).ok_or_else(invalid)?;
+        let gap = *tabs.gaps.get(local).ok_or_else(invalid)?;
+        let mut runs = state.planned.runs.iter();
+        let reported = if alone(member)
+            || (alone(next) && charge > gap)
+            || parallel_unit_containing(input.paragraph, member, &line)?.is_some()
+        {
+            WideExtent::zero()
+        } else if alone(line.start) && runs.any(|run| run.range == (line.start..next)) {
+            charge.min(gap)
+        } else {
+            charge
+        };
+        let own = WideExtent::from_extent(placement.advance);
+        placement.advance = own.clamped_add(reported).narrow();
+    }
+    Ok(body)
+}
+
+fn stands_alone(paragraph: &crate::Paragraph, line: &Range<usize>, member: usize) -> bool {
+    let edge = |other| !line.contains(&other) || is_line_tab_sign(paragraph, other);
+    let mut mono = false;
+    paragraph.visit_constructs_containing(member, |_, construct| {
+        mono |= matches!(construct.structure(), ConstructKind::Ruby(ruby)
+            if ruby.kind() == RubyKind::Mono);
+    });
+    mono && member.checked_sub(1).is_none_or(edge) && member.checked_add(1).is_none_or(edge)
 }
 
 fn initial_state(input: &LinePreparation<'_>) -> Result<JointState, ComposeError> {
@@ -310,10 +415,12 @@ fn render(
     )?;
     let ruby = ruby_plan(input, &body, &state.overrides, pass.trace)?;
     Ok(JointPass {
+        tab_blanks: tab_blanks(&tabs, &state.planned.reservations),
         body,
         tabs,
         ruby,
         events: recording.take_events(),
+        clearances: state.pressure.clone(),
     })
 }
 
@@ -470,7 +577,7 @@ fn phonetic_repairs(
             .filter(|span| span.id.construct().get() == ordinal)
             .collect();
         let runs = actual_phonetic_runs(input, ruby, &spans)?;
-        let limits = actual_phonetic_limits(input, &pass.body, &spans, (&runs, alignment))?;
+        let limits = actual_phonetic_limits(input, pass, &spans, (&runs, alignment))?;
         match place_phonetic_readings(&PhoneticPlacementInput {
             runs: &runs,
             limits: &limits,
@@ -484,7 +591,8 @@ fn phonetic_repairs(
                 }
             },
             PhoneticPlacement::NeedsSpace(space) => {
-                repairs.push(phonetic_repair(input, &runs, &space)?);
+                let (site, distance) = phonetic_repair(input, &runs, &space)?;
+                repairs.push(pass.repair(site, distance)?);
             },
         }
     }
@@ -510,7 +618,7 @@ fn materialized_phonetic_repairs(
             .filter(|span| span.id.construct().get() == ordinal)
             .collect();
         let runs = actual_phonetic_runs(input, ruby, &spans)?;
-        let limits = actual_phonetic_limits(input, &pass.body, &spans, (&runs, alignment))?;
+        let limits = actual_phonetic_limits(input, pass, &spans, (&runs, alignment))?;
         let mut previous_end: Option<WideOffset<Inline>> = None;
         for (span, limit) in spans.iter().zip(limits) {
             let Some(reading) = span.reading_hull else {
@@ -526,17 +634,11 @@ fn materialized_phonetic_repairs(
                 },
             ) {
                 if leading > WideExtent::zero() {
-                    repairs.push(Repair {
-                        site: before_owner(input, &owner)?,
-                        amount: leading,
-                    });
+                    repairs.push(pass.repair(before_owner(input, &owner)?, leading)?);
                 }
                 if trailing > WideExtent::zero() {
                     let last = owner.end.checked_sub(1).ok_or_else(invalid)?;
-                    repairs.push(Repair {
-                        site: after_member(input, last)?,
-                        amount: trailing,
-                    });
+                    repairs.push(pass.repair(after_member(input, last)?, trailing)?);
                 }
             }
             previous_end = Some(reading.end);
@@ -567,7 +669,7 @@ fn actual_phonetic_runs(
 
 fn actual_phonetic_limits(
     input: &LinePreparation<'_>,
-    body: &RenderedLineBody,
+    pass: &JointPass,
     spans: &[RubySpanGeometry<'_>],
     geometry: (&[PhoneticActualRun], i64),
 ) -> Result<Vec<PhoneticReadingLimits>, ComposeError> {
@@ -581,7 +683,7 @@ fn actual_phonetic_limits(
             None => {
                 leading_bound(
                     input,
-                    body,
+                    pass,
                     &SpanBoundary {
                         owner: &owner,
                         base: run.body,
@@ -597,7 +699,7 @@ fn actual_phonetic_limits(
             None => {
                 trailing_bound(
                     input,
-                    body,
+                    pass,
                     &SpanBoundary {
                         owner: &owner,
                         base: run.body,
@@ -620,7 +722,7 @@ fn phonetic_repair(
     input: &LinePreparation<'_>,
     runs: &[PhoneticActualRun],
     space: &PhoneticSpace,
-) -> Result<Repair, ComposeError> {
+) -> Result<(PressureSite, WideExtent<Inline>), ComposeError> {
     let failed = runs.get(space.failed_run).ok_or_else(invalid)?;
     let first = runs.get(space.lower_run).ok_or_else(invalid)?;
     let last = runs.get(space.upper_run).ok_or_else(invalid)?;
@@ -642,10 +744,8 @@ fn phonetic_repair(
     {
         return Err(invalid());
     }
-    Ok(Repair {
-        site: after_member(input, first.source.end.checked_sub(1).ok_or_else(invalid)?)?,
-        amount: space.deficit,
-    })
+    let member = first.source.end.checked_sub(1).ok_or_else(invalid)?;
+    Ok((after_member(input, member)?, space.deficit))
 }
 
 fn ruby_repairs(
@@ -676,8 +776,8 @@ fn ruby_repairs(
             em: span.ruby_em,
             alignment,
         };
-        let lower = leading_bound(input, &pass.body, &boundary)?.limit;
-        let upper = trailing_bound(input, &pass.body, &boundary)?.limit;
+        let lower = leading_bound(input, pass, &boundary)?.limit;
+        let upper = trailing_bound(input, pass, &boundary)?.limit;
         if let RubyEnclosure::Clearance { leading, trailing } = ruby_enclosure(
             reading,
             RubyBodyInterval {
@@ -686,17 +786,11 @@ fn ruby_repairs(
             },
         ) {
             if leading > WideExtent::zero() {
-                repairs.push(Repair {
-                    site: before_owner(input, &owner)?,
-                    amount: leading,
-                });
+                repairs.push(pass.repair(before_owner(input, &owner)?, leading)?);
             }
             if trailing > WideExtent::zero() {
                 let last = owner.end.checked_sub(1).ok_or_else(invalid)?;
-                repairs.push(Repair {
-                    site: after_member(input, last)?,
-                    amount: trailing,
-                });
+                repairs.push(pass.repair(after_member(input, last)?, trailing)?);
             }
         }
     }
@@ -739,8 +833,8 @@ fn trace_witnesses(
             em: span.ruby_em,
             alignment,
         };
-        let mut before = leading_bound(input, &pass.body, &boundary)?.allowance;
-        let mut after = trailing_bound(input, &pass.body, &boundary)?.allowance;
+        let mut before = leading_bound(input, pass, &boundary)?.allowance;
+        let mut after = trailing_bound(input, pass, &boundary)?.allowance;
         let construct = input
             .paragraph
             .constructs
@@ -803,10 +897,8 @@ fn jidori_repairs(
             .max(WideExtent::from_wide(run.natural));
         let extent = actual_jidori_extent(input, pass, state, &run.range)?;
         if extent < floor {
-            repairs.push(Repair {
-                site: after_member(input, run.range.end.checked_sub(1).ok_or_else(invalid)?)?,
-                amount: floor.clamped_sub(extent),
-            });
+            let last = run.range.end.checked_sub(1).ok_or_else(invalid)?;
+            repairs.push(pass.repair(after_member(input, last)?, floor.clamped_sub(extent))?);
         }
     }
     Ok(repairs)
@@ -987,7 +1079,7 @@ fn retained_space(nominal: i32, gap: WideExtent<Inline>) -> InlineExtent {
 
 fn leading_bound(
     input: &LinePreparation<'_>,
-    body: &RenderedLineBody,
+    pass: &JointPass,
     boundary: &SpanBoundary<'_>,
 ) -> Result<RubyEdgeBound, ComposeError> {
     let SpanBoundary {
@@ -1021,10 +1113,13 @@ fn leading_bound(
             allowance: WideExtent::from_wide(cap).narrow(),
         });
     };
-    let previous = unit_body(input, body, &member_owner(input, before)?)?;
+    let previous = unit_body(input, &pass.body, &member_owner(input, before)?)?;
     let space = retained_space(
         ordinary_boundary_space_after_with_style(input.paragraph, input.style, before),
-        previous.end.extent_to(base.start),
+        previous
+            .end
+            .extent_to(base.start)
+            .clamped_sub(pass.clearance_after(input, before)?),
     );
     let allowance = ruby_neighbor_overhang_with_space(
         input.paragraph,
@@ -1047,7 +1142,7 @@ fn leading_bound(
 
 fn trailing_bound(
     input: &LinePreparation<'_>,
-    body: &RenderedLineBody,
+    pass: &JointPass,
     boundary: &SpanBoundary<'_>,
 ) -> Result<RubyEdgeBound, ComposeError> {
     let SpanBoundary {
@@ -1059,16 +1154,18 @@ fn trailing_bound(
     if owner.end == input.context.end {
         return Ok(RubyEdgeBound {
             limit: WideOffset::from_wide(alignment).advanced_by(WideExtent::from_wide(
-                occupied_width(input, body, alignment),
+                occupied_width(input, &pass.body, alignment),
             )),
             allowance: InlineExtent::zero(),
         });
     }
-    let next = unit_body(input, body, &member_owner(input, owner.end)?)?;
+    let next = unit_body(input, &pass.body, &member_owner(input, owner.end)?)?;
     let before = owner.end.checked_sub(1).ok_or_else(invalid)?;
     let space = retained_space(
         ordinary_boundary_space_after_with_style(input.paragraph, input.style, before),
-        base.end.extent_to(next.start),
+        base.end
+            .extent_to(next.start)
+            .clamped_sub(pass.clearance_after(input, before)?),
     );
     let allowance = ruby_neighbor_overhang_with_space(
         input.paragraph,

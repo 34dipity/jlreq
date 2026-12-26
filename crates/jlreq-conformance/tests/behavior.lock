@@ -84,8 +84,10 @@ suite/3.5.3/end-alignment-keeps-an-overfull-line-at-the-head d80758e5eb688eb27c5
 suite/3.5.3/end-alignment-shifts-origin-without-changing-extent 64e34d205f6f58c66302d3f9680ccf00e7f4e7a8ba052c1f59ff8503de5ef213
 suite/3.5.4/widow-is-never-bought-with-an-overrun 5c0ef618548d4ef95cd78a762b2254102e6503d1fb721acdb2cfd3b2b8244145
 suite/3.5.4/widow-keeps-two-clusters-on-last-line 1df35cd668cad4af22ec842b1363197f30e66fc030aa3aba8b80b73b1351bf00
+suite/3.6.2/reduction-beside-a-ruby-survives-a-tab 3166725147e92d315ef887fc1d62e6be58397c67e795f81701a81630bd70a043
 suite/3.6.2/specified-character-tab-is-direction-independent e5fff8f53b08cfcb315dc7074a00f7878d44f37a8322283901d10085c198575b
 suite/3.6.2/start-tab-follows-the-reduced-cursor 4952522792e22e56d6710bdf4ea45fee2fbee9da586be6f865819c11c843bf7e
+suite/3.6.2/tab-follows-the-clearance-of-a-ruby 3eccbec4643da141b7cbb10afd56082cf3b88b8997e20a3b420d5a3a40a86fe2
 suite/3.6.3/exhausted-stop-continues-at-next-line-first-stop 956b5e6894e4a94dff2383afe8f2952ca1733312454fe348edc48cbcb2fb4b95
 suite/3.6.3/exhausted-tab-splits-an-emphasis-run 5096272d897d91d51ae918d9068f5a1862c25dde47fce8cfeed27277bc0ea601
 suite/3.6.3/zero-advance-prefix-still-precedes-an-exhausted-tab 343db7d3838da566aaef8bc95fcd52c50b833b8e081f656cf76b2f9c42c0b0d9
