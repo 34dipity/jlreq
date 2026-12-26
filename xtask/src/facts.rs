@@ -22,10 +22,6 @@ use crate::shared::{self, Gate};
 const DECIMAL_RADIX: usize = 10;
 const HUNDRED: usize = 100;
 const MAX_SPELLED_COUNT: usize = 999;
-const MIN_ESCAPE_CLOSING_QUOTE_OFFSET: usize = 3;
-const MAX_ESCAPE_CLOSING_QUOTE_OFFSET: usize = 6;
-const SIMPLE_CHARACTER_CLOSING_QUOTE_OFFSET: usize = 2;
-const SIMPLE_CHARACTER_LITERAL_CHARACTERS: usize = 3;
 const ADR_NUMBER_DIGITS: usize = 4;
 
 /// The published suite, whose cases are the one record of how many there are, and which the reference engines' milestone files partition.
@@ -1278,7 +1274,6 @@ fn line_marker(relative: &str) -> Option<&'static str> {
 /// Every line keeps its place, so a finding names the line the sentence is on.
 fn prose_of(relative: &str, source: &str) -> io::Result<String> {
     match (Language::of(relative), line_marker(relative)) {
-        (Some(Language::OCaml), _) => Ok(ocaml_comments(source)),
         (Some(language), _) => comments::text(language, source)
             .map_err(|error| io::Error::other(format!("{relative}: {error}"))),
         (None, Some(marker)) => Ok(line_comments(source, marker)),
@@ -1321,81 +1316,6 @@ fn comment_start(line: &str, marker: &str) -> Option<usize> {
         }
     }
     None
-}
-
-/// The text of every OCaml comment, with everything else blanked and every line kept.
-///
-/// Comments nest, and a string literal outside one is skipped so that a `"(*"` inside it opens nothing.
-/// A character literal is skipped too, because `'"'` is how a JSON writer spells a quote and would otherwise open a string that never closes.
-fn ocaml_comments(source: &str) -> String {
-    let characters: Vec<char> = source.chars().collect();
-    let mut prose = String::with_capacity(source.len());
-    let mut comments = Vec::new();
-    let mut inside_string = false;
-    let mut remaining = characters.as_slice();
-    while let Some((&character, tail)) = remaining.split_first() {
-        let keep = |c| {
-            if !comments.is_empty() || c == '\n' {
-                c
-            } else {
-                ' '
-            }
-        };
-        if inside_string {
-            prose.push(keep(character));
-            remaining = tail;
-            if character == '\\' {
-                if let Some((&escaped, rest)) = tail.split_first() {
-                    prose.push(keep(escaped));
-                    remaining = rest;
-                }
-            } else if character == '"' {
-                inside_string = false;
-            }
-            continue;
-        }
-        if let Some(rest) = remaining.strip_prefix(&['(', '*']) {
-            comments.push(());
-            prose.push_str("  ");
-            remaining = rest;
-            continue;
-        }
-        if !comments.is_empty() {
-            if let Some(rest) = remaining.strip_prefix(&['*', ')']) {
-                comments.pop();
-                prose.push_str("  ");
-                remaining = rest;
-                continue;
-            }
-        } else if character == '"' {
-            inside_string = true;
-        } else if character == '\'' {
-            let length = character_literal(remaining);
-            if length > 0 {
-                prose.extend(std::iter::repeat_n(' ', length));
-                remaining = remaining.get(length..).unwrap_or_default();
-                continue;
-            }
-        }
-        prose.push(keep(character));
-        remaining = tail;
-    }
-    prose
-}
-
-/// How many characters an OCaml character literal opening at `index` spans, or zero when the quote opens none — a type variable such as `'a`.
-fn character_literal(characters: &[char]) -> usize {
-    let at = |offset: usize| characters.get(offset).copied();
-    if at(1) == Some('\\') {
-        return (MIN_ESCAPE_CLOSING_QUOTE_OFFSET..=MAX_ESCAPE_CLOSING_QUOTE_OFFSET)
-            .find(|offset| at(*offset) == Some('\''))
-            .and_then(|offset| offset.checked_add(1))
-            .unwrap_or_default();
-    }
-    if at(SIMPLE_CHARACTER_CLOSING_QUOTE_OFFSET) == Some('\'') {
-        return SIMPLE_CHARACTER_LITERAL_CHARACTERS;
-    }
-    0
 }
 
 /// One Markdown table: its header cells, and each row with the line it is on.
@@ -2329,12 +2249,12 @@ mod tests {
         );
         assert_eq!(kind(".github/workflows/ci.yml"), Kind::Data);
         assert_eq!(kind("spec/derived/rules.tsv"), Kind::Data);
-        let ocaml = "let q = '\"' (* one (* nested *) two *)\nlet s = \"(* not *)\" (** doc *)\nlet f 'a = 'a'\n";
-        let (kind, comments) = read_prose("engines/ocaml/lib/a.ml", ocaml);
-        assert_eq!(kind, Kind::Source);
-        assert_eq!(comments.lines().count(), 3, "{comments:?}");
-        let words: Vec<&str> = comments.split_whitespace().collect();
-        assert_eq!(words, ["one", "nested", "two", "*", "doc"], "{comments:?}");
+        let ocaml = "let q = '\"' (* one (* nested *) two *)\nlet s = \"(* not *)\" (** doc *)\nlet t = {|(* not *)|}\nlet f 'a = 'a'\n";
+        let comments = "(* one (* nested *) two *)\n(** doc *)\n\n\n";
+        assert_eq!(
+            read_prose("engines/ocaml/lib/a.ml", ocaml),
+            (Kind::Source, comments.to_owned())
+        );
     }
 
     /// A fixture checkout: the tracked paths, and a reader that reads only them and refuses anything else.
