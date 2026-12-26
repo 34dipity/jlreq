@@ -7,11 +7,13 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use jlreq::{FontLibrary, LayoutOptions, RegionPlan, TextLayout, WritingMode};
+use jlreq::{FontLibrary, RegionPlan, TextLayout, WritingMode};
 
 mod boundary_support;
+mod options_support;
 
 use boundary_support::FixtureError;
+use options_support::layout_options;
 
 const TEXT: &str = "あ\nい\nう";
 const FONT_SIZE: f32 = 16.0;
@@ -37,7 +39,7 @@ fn layout_text(text: &str, mode: WritingMode) -> Result<TextLayout, FixtureError
     let layout = jlreq::layout(
         text,
         &fonts,
-        LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
+        layout_options(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
     )?;
     Ok(layout)
 }
