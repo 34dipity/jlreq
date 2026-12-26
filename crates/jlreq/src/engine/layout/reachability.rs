@@ -4,7 +4,7 @@
 
 //! Every code this crate publishes is produced by some input.
 //!
-//! The facade half of the catalogue `crates/jlreq-core/tests/error_reachability.rs` states for the core: `document.`, `font.`, `limit.`, and `layout.invalid-option`, plus the two line diagnostics as the facade republishes them.
+//! The façade checks its errors and diagnostics alongside `crates/jlreq-core/tests/error_reachability.rs`.
 //!
 //! `just repository` holds `docs/error-codes.md` and the string literals to each other in both directions, which catches a code that is documented and absent or present and undocumented.
 //! It cannot catch a code that is both and that no input reaches — a promise to handle a case that cannot happen, and a guard that can be weakened into a no-op without a single gate noticing.
@@ -24,7 +24,9 @@ use jlreq::{
 };
 
 /// The namespaces this crate owns.
-const OWNED: [&str; 6] = ["document", "font", "limit", "layout", "shaping", "bidi"];
+const OWNED: [&str; 7] = [
+    "document", "font", "limit", "layout", "shaping", "bidi", "option",
+];
 
 #[derive(Debug)]
 enum WitnessError {
@@ -607,13 +609,85 @@ fn font_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {
         "font.unknown-id",
         code_of(borrowing.set_fallback_order([&stranger])),
     ));
-    found.push((
-        "layout.invalid-option",
-        code_of(
-            jlreq::LineExtent::try_new(crate::units::to_f32(INVALID_LINE_EXTENT_UNITS)).map(|_| ()),
-        ),
-    ));
 
+    Ok(())
+}
+
+fn option_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), WitnessError> {
+    use crate::{
+        FontVariation, GlyphScale, Illustration, LineExtent, PageFormat, Point, RegionPlan,
+        RubyScale, TabAlignment, TabStop, Table,
+    };
+    let unit = jlreq::FontSize::try_new(1.0)?;
+    let bad = crate::units::to_f32(INVALID_LINE_EXTENT_UNITS);
+    let page = page_format(2, 3, 1)?;
+    let wide = jlreq::GridCounts {
+        characters_per_line: 8_388_608,
+        lines_per_column: 1,
+        columns: 1,
+    };
+    let tag = jlreq::OpenTypeTag::try_new("wght")?;
+    let mut base = DocumentBuilder::new("ab");
+    let saved = jlreq::replay::write(&base.build()?, &options()?, fonts);
+    let skew = saved.replace("skew=0", "skew=5760");
+    let labels = jlreq::PageLabels::new(unit);
+    let notes = jlreq::ParallelNoteArea::try_new(jlreq::ParallelNoteEdge::Right, unit, 2)?;
+    let table = Table::try_new(1.0, &[1.0])?;
+    let image = Illustration::try_new(1.0, 1.0)?;
+    let side = jlreq::IllustrationSide::InlineStart;
+    let mut check = |code, actual| found.push((code, actual));
+    check("option.line-extent", code_of(LineExtent::try_new(bad)));
+    check("option.font-size", code_of(jlreq::FontSize::try_new(0.0)));
+    check("option.line-gap", code_of(options()?.with_line_gap(bad)));
+    check("option.column-gap", code_of(page.with_column_gap(bad)));
+    check(
+        "option.page-format",
+        code_of(PageFormat::try_new(unit, wide)),
+    );
+    check(
+        "option.variation",
+        code_of(FontVariation::try_new(tag, f32::NAN)),
+    );
+    check("option.language", code_of(options()?.with_language("")));
+    check("option.tab-width", code_of(options()?.with_tab_width(0)));
+    check("option.tag", code_of(jlreq::OpenTypeTag::try_new("bad")));
+    check("option.point", code_of(Point::try_new(f32::NAN, 1.0)));
+    let indent = options()?.with_first_line_indent(bad);
+    check("option.first-line-indent", code_of(indent));
+    check(
+        "option.tab-stop",
+        code_of(TabStop::try_new(0.0, TabAlignment::Start)),
+    );
+    check("option.ruby-scale", code_of(RubyScale::try_new(0.0, 1.0)));
+    check("option.glyph-scale", code_of(GlyphScale::try_new(1.0, 0.0)));
+    check("option.synthetic-skew", code_of(jlreq::replay::read(&skew)));
+    check("option.region-extent", code_of(RegionPlan::builder(0.0)));
+    check("option.label-gap", code_of(labels.with_gap(bad)));
+    check(
+        "option.parallel-note-gap",
+        code_of(notes.with_note_gap(bad)),
+    );
+    check(
+        "option.parallel-clearance",
+        code_of(notes.with_clearance(bad)),
+    );
+    check(
+        "option.furiwake-line-gap",
+        code_of(base.furiwake(0..2, 2, bad)),
+    );
+    check("option.table-inline", code_of(Table::try_new(0.0, &[1.0])));
+    check("option.table-rows", code_of(Table::try_new(1.0, &[])));
+    let header = table.clone().with_header(&[0.0]);
+    check("option.table-header", code_of(header));
+    let caption = table.clone().with_caption(&[0.0]);
+    check("option.table-caption", code_of(caption));
+    check("option.table-gap", code_of(table.with_gap(bad)));
+    let inline = Illustration::try_new(0.0, 1.0);
+    check("option.illustration-inline", code_of(inline));
+    let block = Illustration::try_new(1.0, 0.0);
+    check("option.illustration-block", code_of(block));
+    let wrap = image.wrap_with(side, bad, 1);
+    check("option.illustration-gap", code_of(wrap));
     Ok(())
 }
 
@@ -808,7 +882,14 @@ fn every_published_code_is_produced_by_some_input() -> Result<(), WitnessError> 
     if !reference_is_present()? {
         return Ok(());
     }
-    let witnesses = witnesses()?;
+    let documented = documented()?;
+    let published_options = documented
+        .iter()
+        .filter(|code| code.starts_with("option."))
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    let mut witnesses = witnesses()?;
+    option_witnesses(&mut witnesses, &fixture()?)?;
     let mut wrong = Vec::new();
     let mut reached = BTreeSet::new();
     for (code, produced) in &witnesses {
@@ -823,6 +904,16 @@ fn every_published_code_is_produced_by_some_input() -> Result<(), WitnessError> 
             None => wrong.push(format!("`{code}` produced no error at all")),
         }
     }
+    let rejected_options = reached
+        .iter()
+        .filter(|code| code.starts_with("option."))
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    if rejected_options != published_options {
+        wrong.push(format!(
+            "Rejected options {rejected_options:?} differ from published options {published_options:?}"
+        ));
+    }
     if !wrong.is_empty() {
         return Err(WitnessError::Violation(format!(
             "{count} witness(es) no longer reach their code:\n{report}",
@@ -832,7 +923,6 @@ fn every_published_code_is_produced_by_some_input() -> Result<(), WitnessError> 
     }
     reached.extend(diagnosed()?);
 
-    let documented = documented()?;
     let exempt: BTreeSet<String> = UNWITNESSED
         .iter()
         .map(|(code, _)| (*code).to_owned())
