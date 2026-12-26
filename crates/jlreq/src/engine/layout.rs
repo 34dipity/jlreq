@@ -2300,8 +2300,9 @@ mod tests {
     use super::{Buffer, LayoutEngine, PrepareRequest, reserved_buffer};
     use crate::engine::fixtures::fixture_fonts;
     use crate::engine::preparation::CallState;
+    use crate::lengths::layout_options;
     use crate::trace::DocumentTrace;
-    use crate::{FontLibrary, FontStyle, LayoutOptions};
+    use crate::{FontLibrary, FontStyle};
 
     #[test]
     fn a_refused_reservation_leaves_the_buffer_usable() {
@@ -2324,7 +2325,7 @@ mod tests {
         let held = Arc::downgrade(&bytes);
         let mut fonts = FontLibrary::new();
         let id = fonts.register_font(bytes).unwrap();
-        let options = LayoutOptions::try_new(200.0, 16.0).unwrap();
+        let options = layout_options(200.0, 16.0).unwrap();
         let mut engine = LayoutEngine::new();
         let layout = engine.layout("日本", &fonts, options).unwrap();
         assert!(layout.font(&id).is_some());
@@ -2337,7 +2338,7 @@ mod tests {
     #[test]
     fn preparation_groups_only_identical_non_tab_runs() {
         let (fonts, _, _) = fixture_fonts();
-        let options = LayoutOptions::try_new(200.0, 16.0).unwrap();
+        let options = layout_options(200.0, 16.0).unwrap();
         let mut engine = LayoutEngine::new();
         let mut call = CallState::new(&options);
         let prepared = engine
@@ -2398,7 +2399,7 @@ mod tests {
                 crate::FontFaceOptions::new("Emoji", FontStyle::NORMAL).with_index(0),
             )
             .unwrap();
-        let options = LayoutOptions::try_new(300.0, 16.0).unwrap();
+        let options = layout_options(300.0, 16.0).unwrap();
         let mut engine = LayoutEngine::new();
 
         for _ in 0_i32..2_i32 {

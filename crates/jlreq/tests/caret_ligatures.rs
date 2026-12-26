@@ -9,9 +9,11 @@ use std::sync::Arc;
 mod bidi_support;
 mod condition_support;
 mod equality_support;
+mod options_support;
 
 use bidi_support::{FixtureError, ensure, ensure_eq};
-use jlreq::{Affinity, FontLibrary, LayoutOptions, Rect, TextLayout, WritingMode};
+use jlreq::{Affinity, FontLibrary, Rect, TextLayout, WritingMode};
+use options_support::layout_options;
 
 const TEXT: &str = "fi";
 const INTERIOR: usize = 'f'.len_utf8();
@@ -30,7 +32,7 @@ fn ligature_layout(text: &str, mode: WritingMode, size: f32) -> Result<TextLayou
     let layout = jlreq::layout(
         text,
         &fonts,
-        LayoutOptions::try_new(LINE_EXTENT, size)?.with_writing_mode(mode),
+        layout_options(LINE_EXTENT, size)?.with_writing_mode(mode),
     )?;
     let glyphs: Vec<_> = layout.glyphs().collect();
     ensure_eq!(
@@ -276,7 +278,7 @@ fn combining_marks_and_emoji_sequences_have_no_interior_visual_stop() -> Result<
             let layout = jlreq::layout(
                 text,
                 &fonts,
-                LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
+                layout_options(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
             )?;
             ensure!(
                 layout.glyphs().all(|glyph| glyph.glyph_id() != 0_u32),

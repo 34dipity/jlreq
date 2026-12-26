@@ -1112,7 +1112,8 @@ mod tests {
     };
     use crate::engine::fixtures::{cluster, fixture_fonts, raw};
     use crate::engine::preparation::PreparedText;
-    use crate::{GlyphTransform, LayoutOptions, WritingMode};
+    use crate::lengths::layout_options;
+    use crate::{GlyphTransform, WritingMode};
 
     #[test]
     fn minimum_advance_matches_the_physical_cell_on_both_axes() {
@@ -1225,7 +1226,7 @@ mod tests {
 
     #[test]
     fn block_and_direction_helpers_distinguish_every_geometry_branch() {
-        let horizontal = LayoutOptions::try_new(100.0, 16.0)
+        let horizontal = layout_options(100.0, 16.0)
             .unwrap()
             .with_line_gap(2.0)
             .unwrap();

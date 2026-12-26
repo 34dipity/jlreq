@@ -9,12 +9,13 @@ use std::sync::Arc;
 mod bidi_support;
 mod condition_support;
 mod equality_support;
+mod options_support;
 
 use bidi_support::{FixtureError, ensure, ensure_eq};
+use options_support::layout_options;
 
 use jlreq::{
-    BaseDirection, DocumentBuilder, FontLibrary, LayoutOptions, RubyKind, RubyRun, ScriptPosition,
-    WritingMode,
+    BaseDirection, DocumentBuilder, FontLibrary, RubyKind, RubyRun, ScriptPosition, WritingMode,
 };
 
 const TEXT: &str = "\u{05d0}\u{05d1}\u{05d2}\u{05d3}X";
@@ -59,7 +60,7 @@ fn a_complete_annotation_reading_has_its_own_line_levels_and_visual_order()
         let layout = jlreq::layout_document(
             &builder.build()?,
             &fonts,
-            LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
+            layout_options(LINE_EXTENT, FONT_SIZE)?
                 .with_base_direction(BaseDirection::LeftToRight)
                 .with_writing_mode(mode),
         )?;
@@ -139,7 +140,7 @@ fn admitted_annotation_separators_keep_one_inline_inference_context() -> Result<
                 let layout = jlreq::layout_document(
                     &builder.build()?,
                     &fonts,
-                    LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
+                    layout_options(LINE_EXTENT, FONT_SIZE)?
                         .with_base_direction(BaseDirection::Auto)
                         .with_writing_mode(mode),
                 )?;
@@ -188,7 +189,7 @@ fn emphasis_alone_keeps_the_plain_text_l2_order() -> Result<(), FixtureError> {
             let layout = jlreq::layout_document(
                 &builder.build()?,
                 &fonts,
-                LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
+                layout_options(LINE_EXTENT, FONT_SIZE)?
                     .with_base_direction(BaseDirection::RightToLeft)
                     .with_writing_mode(mode),
             )?;
@@ -246,7 +247,7 @@ fn separate_ruby_runs_keep_each_reading_on_its_visual_base() -> Result<(), Fixtu
             let layout = jlreq::layout_document(
                 &document,
                 &fonts,
-                LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
+                layout_options(LINE_EXTENT, FONT_SIZE)?
                     .with_base_direction(BaseDirection::RightToLeft)
                     .with_writing_mode(mode),
             )?;
@@ -437,7 +438,7 @@ fn nested_attribution_preserves_each_indivisible_outer_base() -> Result<(), Fixt
             let layout = jlreq::layout_document(
                 &document,
                 &fonts,
-                LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
+                layout_options(LINE_EXTENT, FONT_SIZE)?
                     .with_base_direction(BaseDirection::RightToLeft)
                     .with_writing_mode(mode),
             )?;

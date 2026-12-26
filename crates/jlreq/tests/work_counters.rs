@@ -18,9 +18,11 @@
 
 mod boundary_support;
 mod condition_support;
+mod options_support;
 
 use boundary_support::FixtureError;
 use condition_support::ensure;
+use options_support::layout_options;
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -79,7 +81,7 @@ fn holds(name: &str, counts: &BTreeMap<String, usize>, expected: &[(&str, usize)
 
 #[test]
 fn the_work_one_paragraph_costs_is_what_it_was() -> Result<(), Box<dyn Error>> {
-    let options = LayoutOptions::try_new(640.0, 16.0)?;
+    let options = layout_options(640.0, 16.0)?;
 
     let prose = "日本語組版では、行長と約物の間隔を整える。".repeat(12);
     let counts = counted(&prose, &options)?;

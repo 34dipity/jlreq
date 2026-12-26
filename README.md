@@ -14,7 +14,7 @@ mise install
 ## Usage
 
 ```rust
-use jlreq::{FontLibrary, LayoutOptions};
+use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -24,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
 
-    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
     let layout = jlreq::layout("日本語組版 — draw-ready glyphs", &fonts, options)?;
 
     println!("{}", layout.glyphs().count());

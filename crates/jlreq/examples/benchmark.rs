@@ -23,9 +23,9 @@ use std::{
 };
 
 use jlreq::{
-    Affinity, BaseDirection, Document, DocumentBuilder, FontFaceOptions, FontLibrary, FontStyle,
-    FontVariation, LayoutEngine, LayoutError, LayoutOptions, OpenTypeTag, ScriptPosition,
-    SpanStyle, WritingMode,
+    Affinity, BaseDirection, Document, DocumentBuilder, FontFaceOptions, FontLibrary, FontSize,
+    FontStyle, FontVariation, LayoutEngine, LayoutError, LayoutOptions, LineExtent, OpenTypeTag,
+    ScriptPosition, SpanStyle, WritingMode,
     core::{
         Break, Cluster, ComposeError, Composer, CompositionLimits, Construct, Frame, InputError,
         Paragraph, ShapedText, Size, Style,
@@ -103,7 +103,7 @@ fn main() -> Result<(), BenchmarkError> {
 
     let fonts = fixture_fonts()?;
     let plain = "日本語組版では、行長と約物の間隔を整える。".repeat(64);
-    let plain_options = LayoutOptions::try_new(640.0, 16.0)?;
+    let plain_options = LayoutOptions::new(LineExtent::try_new(640.0)?, FontSize::try_new(16.0)?);
 
     measure("layout.one-shot.japanese", samples, || {
         let layout = jlreq::layout(black_box(&plain), &fonts, plain_options.clone())?;
@@ -117,8 +117,8 @@ fn main() -> Result<(), BenchmarkError> {
     })?;
 
     let bidi = "日本語 abc مرحبا 🇪🇨 ".repeat(48);
-    let bidi_options =
-        LayoutOptions::try_new(640.0, 18.0)?.with_base_direction(BaseDirection::Auto);
+    let bidi_options = LayoutOptions::new(LineExtent::try_new(640.0)?, FontSize::try_new(18.0)?)
+        .with_base_direction(BaseDirection::Auto);
     measure("layout.reused-engine.bidi-fallback", samples, || {
         let layout = engine.layout(black_box(&bidi), &fonts, bidi_options.clone())?;
         Ok(layout.glyphs().count())
@@ -167,9 +167,10 @@ fn measure_span_layouts(
     let variable_fonts = variable_fonts()?;
     let variable_text = "variable ".repeat(128);
     let variable_document = variable_span_document(&variable_text)?;
-    let variable_options = LayoutOptions::try_new(640.0, 18.0)?.with_variation(
-        FontVariation::try_new(OpenTypeTag::try_new("wght")?, 500.0)?,
-    );
+    let weight = FontVariation::try_new(OpenTypeTag::try_new("wght")?, 500.0)?;
+    let variable_options =
+        LayoutOptions::new(LineExtent::try_new(640.0)?, FontSize::try_new(18.0)?)
+            .with_variation(weight);
     measure("layout.reused-engine.variable-runs", samples, || {
         let layout = engine.layout_document(
             black_box(&variable_document),
@@ -187,7 +188,9 @@ fn measure_construct_layouts(
     fonts: &FontLibrary,
 ) -> Result<(), BenchmarkError> {
     let complex_document = complex_document(32)?;
-    let horizontal_options = LayoutOptions::try_new(320.0, 18.0)?.with_line_gap(3.0)?;
+    let size = FontSize::try_new(18.0)?;
+    let horizontal_options =
+        LayoutOptions::new(LineExtent::try_new(320.0)?, size).with_line_gap(3.0)?;
     measure(
         "layout.reused-engine.horizontal-multiparagraph",
         samples,
@@ -200,7 +203,7 @@ fn measure_construct_layouts(
             Ok(layout.lines().len())
         },
     )?;
-    let vertical_options = LayoutOptions::try_new(640.0, 18.0)?
+    let vertical_options = LayoutOptions::new(LineExtent::try_new(640.0)?, size)
         .with_writing_mode(WritingMode::VerticalRl)
         .with_tab_width(4)?;
     measure("layout.reused-engine.vertical-constructs", samples, || {
@@ -487,7 +490,8 @@ fn complex_document(repetitions: usize) -> Result<Document, BenchmarkError> {
         } else {
             22.0
         };
-        builder.span(base..at(11)?, SpanStyle::plain().with_font_size(size)?)?;
+        let span = SpanStyle::plain().with_font_size(FontSize::try_new(size)?);
+        builder.span(base..at(11)?, span)?;
         builder.group_ruby(base..at(3)?, "かん")?;
         builder.tate_chu_yoko(at(3)?..at(5)?)?;
         builder.emphasis_dots(at(5)?..at(8)?, '・')?;

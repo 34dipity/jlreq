@@ -6,13 +6,15 @@
 
 use std::{ops::Range, sync::Arc};
 
-use jlreq::{FontLibrary, LayoutOptions, TextLayout, WritingMode};
+use jlreq::{FontLibrary, TextLayout, WritingMode};
 
 mod boundary_support;
 mod equality_support;
+mod options_support;
 
 use boundary_support::FixtureError;
 use equality_support::ensure_eq;
+use options_support::layout_options;
 
 const LINE_EXTENT: f32 = 240.0;
 const FONT_SIZE: f32 = 16.0;
@@ -31,7 +33,7 @@ fn layout(
     Ok(jlreq::layout(
         source,
         fonts,
-        LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
+        layout_options(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
     )?)
 }
 

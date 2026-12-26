@@ -33,7 +33,7 @@ OSフォント探索を使う場合だけ `cargo add jlreq --features system-fon
 ## 最短の利用手順
 
 ```rust
-use jlreq::{FontLibrary, LayoutOptions};
+use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -42,7 +42,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
-    let layout = jlreq::layout("日本語組版", &fonts, LayoutOptions::try_new(240.0, 16.0)?)?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
+    let layout = jlreq::layout("日本語組版", &fonts, options)?;
 
     for glyph in layout.glyphs() {
         if let Some(font) = layout.font(glyph.font_id()) {
@@ -93,7 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 <!-- jlreq-example: baseline -->
 ```rust
-use jlreq::{FontLibrary, FontMetrics, FontResource, LayoutOptions};
+use jlreq::{FontLibrary, FontMetrics, FontResource, FontSize, LayoutOptions, LineExtent};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -102,7 +103,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
-    let layout = jlreq::layout("日本語組版", &fonts, LayoutOptions::try_new(240.0, 16.0)?)?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
+    let layout = jlreq::layout("日本語組版", &fonts, options)?;
 
     for glyph in layout.glyphs() {
         let cell = glyph.cell_bounds();
@@ -161,7 +163,7 @@ JLReq 2020 が選択肢として示すすべての項目 — 禁則の厳しさ�
 `StyleBuilder` で個別の選択だけを上書きできます。
 
 ```rust no_run
-use jlreq::{FontLibrary, LayoutOptions, Style};
+use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent, Style};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -170,11 +172,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
 
-    let book = jlreq::layout(
-        "行末の約物処理はプロファイルで変わります。",
-        &fonts,
-        LayoutOptions::try_new(200.0, 16.0)?.with_style(Style::book_2020()),
-    )?;
+    let options = LayoutOptions::new(LineExtent::try_new(200.0)?, FontSize::try_new(16.0)?)
+        .with_style(Style::book_2020());
+    let book = jlreq::layout("行末の約物処理はプロファイルで変わります。", &fonts, options)?;
     let _ = book.lines().len();
     Ok(())
 }
@@ -200,7 +200,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | 数式 | `formula` |
 
 ```rust no_run
-use jlreq::{DocumentBuilder, FontLibrary, LayoutOptions, SpanStyle, WritingMode};
+use jlreq::{
+    DocumentBuilder, FontLibrary, FontSize, LayoutOptions, LineExtent, SpanStyle, WritingMode,
+};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -208,19 +210,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("フォントファイルを指定してください")?;
 
     let mut document = DocumentBuilder::new("漢字12\n次段落");
-    document.span(0..6, SpanStyle::plain().with_font_size(24.0)?)?;
+    document.span(0..6, SpanStyle::plain().with_font_size(FontSize::try_new(24.0)?))?;
     document.group_ruby(0..6, "かんじ")?;
     document.tate_chu_yoko(6..8)?;
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
-    let _layout = jlreq::layout_document(
-        &document.build()?,
-        &fonts,
-        LayoutOptions::try_new(240.0, 16.0)?
-            .with_writing_mode(WritingMode::VerticalRl)
-            .with_line_gap(2.0)?,
-    )?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?)
+        .with_writing_mode(WritingMode::VerticalRl)
+        .with_line_gap(2.0)?;
+    let _layout = jlreq::layout_document(&document.build()?, &fonts, options)?;
     Ok(())
 }
 ```
@@ -236,7 +235,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 文書全体の既定値は `LayoutOptions` 側の `with_first_line_indent` / `with_widow` / `with_tab_stops` です。
 
 ```rust no_run
-use jlreq::{Alignment, DocumentBuilder, FontLibrary, LayoutOptions, ParagraphStyle, Widow};
+use jlreq::{
+    Alignment, DocumentBuilder, FontLibrary, FontSize, LayoutOptions, LineExtent, ParagraphStyle,
+    Widow,
+};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -259,15 +261,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .with_first_line_indent(16.0)?
             .with_widow(Widow::MinimumClusters(2)),
     )?;
-    document.paragraph_style(quote, ParagraphStyle::new().with_line_extent(240.0)?)?;
+    document.paragraph_style(
+        quote,
+        ParagraphStyle::new().with_line_extent(LineExtent::try_new(240.0)?),
+    )?;
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
-    let layout = jlreq::layout_document(
-        &document.build()?,
-        &fonts,
-        LayoutOptions::try_new(320.0, 16.0)?,
-    )?;
+    let options = LayoutOptions::new(LineExtent::try_new(320.0)?, FontSize::try_new(16.0)?);
+    let layout = jlreq::layout_document(&document.build()?, &fonts, options)?;
     for line in layout.lines() {
         let _ = (line.paragraph_index(), line.is_first_in_paragraph());
     }
@@ -281,7 +283,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 単位は他の長さと同じ量子化済み `f32` です。
 
 ```rust no_run
-use jlreq::{FontLibrary, LayoutOptions, TabAlignment, TabStop};
+use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent, TabAlignment, TabStop};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -294,11 +296,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         TabStop::try_new(96.0, TabAlignment::Start)?,
         TabStop::try_new(200.0, TabAlignment::Character('.'))?,
     ];
-    let layout = jlreq::layout(
-        "A\t3.14",
-        &fonts,
-        LayoutOptions::try_new(320.0, 16.0)?.with_tab_stops(stops),
-    )?;
+    let options = LayoutOptions::new(LineExtent::try_new(320.0)?, FontSize::try_new(16.0)?)
+        .with_tab_stops(stops);
+    let layout = jlreq::layout("A\t3.14", &fonts, options)?;
     let _ = layout.glyphs().count();
     Ok(())
 }
@@ -329,7 +329,7 @@ caretを戻すときは両方を `caret_rect` に渡してください。
 - `selection_rects` は視覚順で連続する選択runごとの矩形（bidiの未選択領域を覆わない厳密形）、`selection_rects_filled` は行末まで塗るエディタ向けの形です
 
 ```rust no_run
-use jlreq::{FontLibrary, LayoutOptions};
+use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -337,11 +337,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("フォントファイルを指定してください")?;
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
-    let layout = jlreq::layout(
-        "これは日本語の文章です。",
-        &fonts,
-        LayoutOptions::try_new(160.0, 16.0)?,
-    )?;
+    let options = LayoutOptions::new(LineExtent::try_new(160.0)?, FontSize::try_new(16.0)?);
+    let layout = jlreq::layout("これは日本語の文章です。", &fonts, options)?;
 
     let hit = layout.hit_test_xy(20.0, 8.0)?;
     let caret = layout.caret_rect(hit.byte_offset(), hit.affinity());
@@ -368,12 +365,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```rust,no_run
 # use std::error::Error;
-use jlreq::{FontLibrary, LayoutOptions, RegionPlan};
+use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent, RegionPlan};
 
 # fn main() -> Result<(), Box<dyn Error>> {
 # let mut fonts = FontLibrary::new();
 # fonts.register_font(std::fs::read("font.ttf")?)?;
-let layout = jlreq::layout("本文…", &fonts, LayoutOptions::try_new(240.0, 16.0)?)?;
+let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
+let layout = jlreq::layout("本文…", &fonts, options)?;
 
 let plan = RegionPlan::try_new(480.0)?   // 1区画の block 方向の大きさ
     .line_gap(4.0)?                       // 1区画の行と行の間（先頭行の前には付かない）
@@ -412,14 +410,14 @@ for region in layout.flow(&plan)?.regions() {
 
 ```rust,no_run
 # use std::error::Error;
-use jlreq::{DocumentBuilder, FontLibrary, LayoutOptions, replay};
+use jlreq::{DocumentBuilder, FontLibrary, FontSize, LayoutOptions, LineExtent, replay};
 
 # fn main() -> Result<(), Box<dyn Error>> {
 # let mut fonts = FontLibrary::new();
 # fonts.register_font(std::fs::read("font.ttf")?)?;
 let builder = DocumentBuilder::new("本当ですか？そうです。");
 let document = builder.build()?;
-let options = LayoutOptions::try_new(160.0, 16.0)?;
+let options = LayoutOptions::new(LineExtent::try_new(160.0)?, FontSize::try_new(16.0)?);
 
 // 1ファイルに書き出す（そのままIssueに貼れます）
 let bundle = replay::write(&document, &options, &fonts);
@@ -491,7 +489,7 @@ A different library may still be replayed deliberately, but its output is not cl
 ```rust no_run
 use jlreq::core::trace::Categories as CoreCategories;
 use jlreq::trace::{Categories, DocumentTrace, Fact};
-use jlreq::{FontLibrary, LayoutContext, LayoutEngine, LayoutOptions};
+use jlreq::{FontLibrary, FontSize, LayoutContext, LayoutEngine, LayoutOptions, LineExtent};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -501,21 +499,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fonts.register_font(std::fs::read(font_path)?)?;
     let mut engine = LayoutEngine::new();
     let text = "日本語の組版、その理由。";
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
 
     // すべて記録して、1判断1行で読む。
     let mut trace = DocumentTrace::new();
-    let layout = engine.layout_traced(
-        text,
-        LayoutContext::new(&fonts, LayoutOptions::try_new(240.0, 16.0)?),
-        &mut trace,
-    )?;
+    let context = LayoutContext::new(&fonts, options.clone());
+    let layout = engine.layout_traced(text, context, &mut trace)?;
     let _ = layout.lines().len();
     print!("{trace}");
 
     // 1つの問いに絞ることもできます。
     // これは書体の選定だけを記録します。
     let mut faces = DocumentTrace::with_categories(Categories::FACES, CoreCategories::NONE);
-    engine.layout_traced(text, LayoutContext::new(&fonts, LayoutOptions::try_new(240.0, 16.0)?), &mut faces)?;
+    engine.layout_traced(text, LayoutContext::new(&fonts, options), &mut faces)?;
     for event in faces.events() {
         if let Fact::FaceChosen { family, position, .. } = event.fact() {
             println!("{:?} は {family:?}（候補 {position} 番目）", &text[event.site().bytes()]);

@@ -4,9 +4,11 @@
 //! Shaping tables that ask for more work than the bytes that hold them.
 
 mod font_support;
+mod options_support;
 
 use font_support::{font_of, layouts, wrapped};
-use jlreq::{FontLibrary, LayoutEngine, LayoutError, LayoutOptions};
+use jlreq::{FontLibrary, LayoutEngine, LayoutError};
+use options_support::layout_options;
 
 fn words(values: &[u16]) -> Vec<u8> {
     values.iter().copied().flat_map(u16::to_be_bytes).collect()
@@ -41,7 +43,7 @@ fn multiplication(copies: u16) -> Vec<u8> {
 fn glyph_count(engine: &mut LayoutEngine, font: Vec<u8>) -> Result<usize, LayoutError> {
     let mut fonts = FontLibrary::new();
     fonts.register_font(font)?;
-    let options = LayoutOptions::try_new(200.0, 16.0)?;
+    let options = layout_options(200.0, 16.0)?;
     Ok(engine.layout("A", &fonts, options)?.glyphs().count())
 }
 

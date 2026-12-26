@@ -9,10 +9,12 @@ use std::sync::Arc;
 mod bidi_support;
 mod condition_support;
 mod equality_support;
+mod options_support;
 
 use bidi_support::{FixtureError, ensure, ensure_eq};
+use options_support::layout_options;
 
-use jlreq::{Affinity, BaseDirection, DocumentBuilder, FontLibrary, LayoutOptions, WritingMode};
+use jlreq::{Affinity, BaseDirection, DocumentBuilder, FontLibrary, WritingMode};
 use unicode_bidi::{Level, ParagraphBidiInfo};
 
 #[test]
@@ -25,8 +27,8 @@ fn wrapped_whitespace_uses_the_line_reset_level() -> Result<(), FixtureError> {
     let bidi = ParagraphBidiInfo::new(TEXT, Some(Level::ltr()));
     let mut witnessed_reset = false;
     for extent in LINE_EXTENTS {
-        let options = LayoutOptions::try_new(*extent, FONT_SIZE)?
-            .with_base_direction(BaseDirection::LeftToRight);
+        let options =
+            layout_options(*extent, FONT_SIZE)?.with_base_direction(BaseDirection::LeftToRight);
         let layout = jlreq::layout(TEXT, &fonts, options)?;
         for line in layout.lines() {
             let reset = bidi.reordered_levels(line.range());
@@ -64,7 +66,7 @@ fn reset_levels_drive_visual_order_and_caret_edges() -> Result<(), FixtureError>
             let mut builder = DocumentBuilder::new(text);
             builder.mandatory_break(break_at)?;
             let document = builder.build()?;
-            let options = LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
+            let options = layout_options(LINE_EXTENT, FONT_SIZE)?
                 .with_base_direction(direction)
                 .with_writing_mode(mode);
             let layout = jlreq::layout_document(&document, &fonts, options)?;
@@ -144,7 +146,7 @@ fn separators_and_isolate_tails_use_native_line_levels() -> Result<(), FixtureEr
                 if let Some(at) = break_at {
                     builder.mandatory_break(at)?;
                 }
-                let options = LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
+                let options = layout_options(LINE_EXTENT, FONT_SIZE)?
                     .with_base_direction(direction)
                     .with_writing_mode(mode);
                 let layout = jlreq::layout_document(&builder.build()?, &fonts, options)?;
@@ -178,7 +180,7 @@ fn nested_furiwake_keeps_its_outer_lanes_whole() -> Result<(), FixtureError> {
         let mut builder = DocumentBuilder::new(TEXT);
         builder.furiwake(0..OUTER_END, 2, 0.0)?;
         builder.emphasis_dots(INNER_START..INNER_END, '・')?;
-        let options = LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
+        let options = layout_options(LINE_EXTENT, FONT_SIZE)?
             .with_base_direction(BaseDirection::RightToLeft)
             .with_writing_mode(mode);
         let layout = jlreq::layout_document(&builder.build()?, &fonts, options)?;
@@ -240,7 +242,7 @@ fn nested_warichu_keeps_its_outer_lanes_whole() -> Result<(), FixtureError> {
                 builder.warichu(0..OUTER_END)?;
                 builder.emphasis_dots(INNER_START..INNER_END, '・')?;
             }
-            let options = LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
+            let options = layout_options(LINE_EXTENT, FONT_SIZE)?
                 .with_base_direction(BaseDirection::RightToLeft)
                 .with_writing_mode(mode);
             let document = builder.build()?;

@@ -7,10 +7,10 @@
 use std::{num::NonZeroU16, ops::Range};
 
 use crate::units::{
-    Positive26_6, block_extent, inline_extent, non_negative, positive, raw_block_extent,
-    raw_inline_extent, to_f32,
+    Positive26_6, block_extent, inline_extent, non_negative, raw_block_extent, raw_inline_extent,
+    to_f32,
 };
-use crate::{LayoutError, OptionKind, Rect, WritingMode};
+use crate::{FontSize, LayoutError, OptionKind, Rect, WritingMode};
 
 mod parallel;
 
@@ -33,27 +33,14 @@ impl PageFormat {
     ///
     /// # Errors
     ///
-    /// All four inputs must be positive and the resulting page must fit the coordinate range.
+    /// All three counts must be positive and the resulting page must fit the coordinate range.
     pub fn try_new(
-        em: f32,
+        font_size: FontSize,
         characters: i32,
         lines: i32,
         columns: i32,
     ) -> Result<Self, LayoutError> {
-        Self::from_cell(
-            positive(em, OptionKind::FontSize)?,
-            characters,
-            lines,
-            columns,
-        )
-    }
-
-    pub(crate) fn from_cell(
-        em: Positive26_6,
-        characters: i32,
-        lines: i32,
-        columns: i32,
-    ) -> Result<Self, LayoutError> {
+        let em = font_size.0;
         let grid = jlreq_core::PageGrid::new(em.raw(), characters, lines, columns)?;
         let measure = Positive26_6::from_raw(raw_inline_extent(grid.line_extent()))
             .ok_or_else(invalid_page)?;
@@ -64,6 +51,12 @@ impl PageFormat {
             minima: (NonZeroU16::MIN, NonZeroU16::MIN),
         }
         .checked()
+    }
+
+    /// Size of the character that fills one cell.
+    #[must_use]
+    pub const fn font_size(self) -> FontSize {
+        FontSize(self.em)
     }
 
     /// Prefer at least the given number of paragraph lines before and after each column or page break.
@@ -478,17 +471,10 @@ pub struct PageLabels {
 
 impl PageLabels {
     /// Print consecutive numbers beginning at one.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the character size cannot be represented as a positive length.
-    pub fn try_new(font_size: f32) -> Result<Self, LayoutError> {
-        Ok(Self::from_size(positive(font_size, OptionKind::FontSize)?))
-    }
-
-    pub(crate) const fn from_size(size: Positive26_6) -> Self {
+    #[must_use]
+    pub const fn new(font_size: FontSize) -> Self {
         Self {
-            size,
+            size: font_size.0,
             odd: None,
             even: None,
             positions: (
@@ -681,10 +667,10 @@ impl PageLabels {
         }
     }
 
-    /// Character size in layout units.
+    /// Character size of both labels.
     #[must_use]
-    pub fn font_size(&self) -> f32 {
-        to_f32(self.size.raw())
+    pub const fn font_size(&self) -> FontSize {
+        FontSize(self.size)
     }
 }
 

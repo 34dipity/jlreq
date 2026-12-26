@@ -8,7 +8,9 @@ use crate::units::{
     EM_720, Positive26_6, finite, fraction_720, held_fraction, non_negative, positive, quantize,
     to_f32,
 };
-use crate::{Alignment, LayoutError, OptionKind, TabAlignment, Widow, WritingMode};
+use crate::{
+    Alignment, FontSize, LayoutError, LineExtent, OptionKind, TabAlignment, Widow, WritingMode,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct EmFraction<A: jlreq_core::Axis> {
@@ -558,26 +560,32 @@ pub struct LayoutOptions {
 impl LayoutOptions {
     const DEFAULT_TAB_WIDTH: u16 = 4;
 
-    /// Validate the two required floating-point inputs and quantize them to 26.6.
+    /// Fill lines of the given extent with characters of the given size.
     ///
-    /// The line extent and font size are constructor invariants; every other control has a `with_*` setter and a same-named getter.
+    /// Every other control starts at its default and has a `with_*` setter and a same-named getter.
     ///
-    /// # Errors
+    /// ```
+    /// use jlreq::{FontSize, LayoutOptions, LineExtent};
     ///
-    /// [`LayoutError::InvalidOption`] when either input is not a positive 26.6 fixed-point value.
-    pub fn try_new(line_extent: f32, font_size: f32) -> Result<Self, LayoutError> {
-        Ok(Self::from_dimensions(
-            positive(line_extent, OptionKind::LineExtent)?,
-            positive(font_size, OptionKind::FontSize)?,
-        ))
-    }
-
-    /// Keep the original 26.6 values when reading a replay or setting a page format.
-    pub(crate) fn from_dimensions(line_extent: Positive26_6, font_size: Positive26_6) -> Self {
+    /// let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
+    /// assert_eq!(options.alignment(), jlreq::Alignment::Justify);
+    /// # Ok::<(), jlreq::LayoutError>(())
+    /// ```
+    ///
+    /// The two types keep the lengths apart, so a call that swaps them does not compile.
+    ///
+    /// ```compile_fail,E0308
+    /// use jlreq::{FontSize, LayoutOptions, LineExtent};
+    ///
+    /// let options = LayoutOptions::new(FontSize::try_new(16.0)?, LineExtent::try_new(240.0)?);
+    /// # Ok::<(), jlreq::LayoutError>(())
+    /// ```
+    #[must_use]
+    pub fn new(line_extent: LineExtent, font_size: FontSize) -> Self {
         Self {
             page_format: None,
-            line_extent,
-            font_size,
+            line_extent: line_extent.0,
+            font_size: font_size.0,
             writing_mode: WritingMode::HorizontalTb,
             alignment: Alignment::Justify,
             style: jlreq_core::Style::default(),
@@ -598,7 +606,7 @@ impl LayoutOptions {
     /// Compose pages with the character size, line measure, and gaps of the supplied grid.
     #[must_use]
     pub fn for_pages(format: crate::PageFormat) -> Self {
-        let mut options = Self::from_dimensions(format.measure, format.em);
+        let mut options = Self::new(LineExtent(format.measure), FontSize(format.em));
         options.line_gap = crate::units::raw_block_extent(format.grid.line_gap());
         if let Some(area) = format.parallel_area() {
             options.writing_mode = area.writing_mode();
@@ -795,16 +803,16 @@ impl LayoutOptions {
         self
     }
 
-    /// Available inline length after 26.6 quantization.
+    /// Available inline length.
     #[must_use]
-    pub fn line_extent(&self) -> f32 {
-        self.line_extent.to_f32()
+    pub const fn line_extent(&self) -> LineExtent {
+        LineExtent(self.line_extent)
     }
 
-    /// Main text size after 26.6 quantization.
+    /// Main text size.
     #[must_use]
-    pub fn font_size(&self) -> f32 {
-        self.font_size.to_f32()
+    pub const fn font_size(&self) -> FontSize {
+        FontSize(self.font_size)
     }
 
     /// Current writing mode.
@@ -894,7 +902,8 @@ impl LayoutOptions {
 
 #[cfg(test)]
 mod tests {
-    use super::{FontVariation, LayoutOptions, OpenTypeTag, ResourceLimits};
+    use super::{FontVariation, OpenTypeTag, ResourceLimits};
+    use crate::lengths::layout_options;
 
     struct Digest(u64);
 
@@ -925,18 +934,10 @@ mod tests {
 
     #[test]
     fn layout_language_accepts_exactly_the_documented_length_boundary() {
-        LayoutOptions::try_new(100.0, 16.0)
-            .unwrap()
-            .with_language("a".repeat(63))
-            .unwrap();
-        LayoutOptions::try_new(100.0, 16.0)
-            .unwrap()
-            .with_language("a".repeat(64))
-            .unwrap_err();
-        LayoutOptions::try_new(100.0, 16.0)
-            .unwrap()
-            .with_language("a".repeat(65))
-            .unwrap_err();
+        let options = layout_options(100.0, 16.0).unwrap();
+        options.clone().with_language("a".repeat(63)).unwrap();
+        options.clone().with_language("a".repeat(64)).unwrap_err();
+        options.with_language("a".repeat(65)).unwrap_err();
     }
 
     #[test]

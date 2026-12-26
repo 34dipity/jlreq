@@ -13,10 +13,10 @@ pub use tables::{Table, TableFragment};
 
 use std::ops::Range;
 
-use crate::units::{Positive26_6, non_negative, positive};
+use crate::units::{Positive26_6, non_negative};
 use crate::{
-    Alignment, FontStyle, FontVariation, GlyphScale, LayoutError, OpenTypeFeature, OptionKind,
-    RubyKind, RubyRun, RubyScale, ScriptPosition, TabStop, Widow,
+    Alignment, FontSize, FontStyle, FontVariation, GlyphScale, LayoutError, LineExtent,
+    OpenTypeFeature, OptionKind, RubyKind, RubyRun, RubyScale, ScriptPosition, TabStop, Widow,
 };
 
 const SPAN_RANGE_MESSAGE: &str =
@@ -165,13 +165,10 @@ impl SpanStyle {
     }
 
     /// Override the main font size for this span.
-    ///
-    /// # Errors
-    ///
-    /// [`LayoutError::InvalidOption`] when `value` is not a positive 26.6 fixed-point value.
-    pub fn with_font_size(mut self, value: f32) -> Result<Self, LayoutError> {
-        self.font_size = Some(positive(value, OptionKind::SpanFontSize)?);
-        Ok(self)
+    #[must_use]
+    pub const fn with_font_size(mut self, value: FontSize) -> Self {
+        self.font_size = Some(value.0);
+        self
     }
 
     /// Override shaping language for this span.
@@ -269,10 +266,10 @@ impl SpanStyle {
         self.font_style
     }
 
-    /// Span font-size override after 26.6 quantization, when one is set.
+    /// Span font-size override, when one is set.
     #[must_use]
-    pub fn font_size(&self) -> Option<f32> {
-        self.font_size.map(Positive26_6::to_f32)
+    pub fn font_size(&self) -> Option<FontSize> {
+        self.font_size.map(FontSize)
     }
 
     /// Span shaping-language override, when one is set.
@@ -332,13 +329,10 @@ impl ParagraphStyle {
     }
 
     /// Override the available inline length for these paragraphs.
-    ///
-    /// # Errors
-    ///
-    /// [`LayoutError::InvalidOption`] when `value` is not a positive 26.6 fixed-point value.
-    pub fn with_line_extent(mut self, value: f32) -> Result<Self, LayoutError> {
-        self.line_extent = Some(positive(value, OptionKind::LineExtent)?);
-        Ok(self)
+    #[must_use]
+    pub const fn with_line_extent(mut self, value: LineExtent) -> Self {
+        self.line_extent = Some(value.0);
+        self
     }
 
     /// Override line alignment for these paragraphs.
@@ -384,10 +378,10 @@ impl ParagraphStyle {
         self
     }
 
-    /// Overridden inline length after 26.6 quantization, when set.
+    /// Overridden inline length, when set.
     #[must_use]
-    pub fn line_extent(&self) -> Option<f32> {
-        self.line_extent.map(Positive26_6::to_f32)
+    pub fn line_extent(&self) -> Option<LineExtent> {
+        self.line_extent.map(LineExtent)
     }
 
     /// Overridden line alignment, when set.
@@ -1909,10 +1903,9 @@ mod tests {
     use std::ops::Range;
 
     use super::{
-        DocumentBuilder, FontStyle, FontVariation, InlineConstruct, OpenTypeFeature,
-        ParagraphStyle, Positive26_6, RubyKind, RubyRun, RubyRunInput, ScriptPosition, SpanStyle,
-        TextRole, paragraph_style_insertion_point, ranges_overlap, span_insertion_point,
-        validate_ruby_runs,
+        DocumentBuilder, FontSize, FontStyle, FontVariation, InlineConstruct, OpenTypeFeature,
+        ParagraphStyle, RubyKind, RubyRun, RubyRunInput, ScriptPosition, SpanStyle, TextRole,
+        paragraph_style_insertion_point, ranges_overlap, span_insertion_point, validate_ruby_runs,
     };
     use crate::{FontSlant, OpenTypeTag};
 
@@ -1957,12 +1950,12 @@ mod tests {
         let variation =
             FontVariation::try_new(OpenTypeTag::try_new("wght").unwrap(), 525.0).unwrap();
         let font_style = FontStyle::new(525, 90, FontSlant::Italic);
+        let size = FontSize::try_new(17.25).unwrap();
         let style = SpanStyle::plain()
             .with_family("first")
             .with_family("second")
             .with_font_style(font_style)
-            .with_font_size(17.25)
-            .unwrap()
+            .with_font_size(size)
             .with_language("ja-Latn-JP")
             .unwrap()
             .with_feature(feature)
@@ -1970,12 +1963,8 @@ mod tests {
             .with_role(TextRole::Formula);
 
         assert_eq!(style.families(), ["first", "second"]);
-        assert_eq!(
-            style.font_size.map(Positive26_6::raw),
-            Some(17_i32 * 64_i32 + 16_i32)
-        );
         assert_eq!(style.font_style(), font_style);
-        assert_eq!(style.font_size(), Some(17.25));
+        assert_eq!(style.font_size(), Some(size));
         assert_eq!(style.language(), Some("ja-Latn-JP"));
         assert_eq!(style.features(), [feature]);
         assert_eq!(style.variations(), [variation]);

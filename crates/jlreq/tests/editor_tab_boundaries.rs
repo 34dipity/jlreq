@@ -9,12 +9,14 @@ use std::sync::Arc;
 mod bidi_support;
 mod condition_support;
 mod equality_support;
+mod options_support;
 
 use bidi_support::{FixtureError, ensure, ensure_eq};
 use jlreq::{
-    Affinity, BaseDirection, DocumentBuilder, FontLibrary, LayoutOptions, Rect, RegionPlan,
+    Affinity, BaseDirection, DocumentBuilder, FontLibrary, FontSize, Rect, RegionPlan, SpanStyle,
     TabAlignment, TabStop, TextLayout, WritingMode,
 };
+use options_support::layout_options;
 
 const LINE_EXTENT: f32 = 256.0;
 const FONT_SIZE: f32 = 16.0;
@@ -40,7 +42,7 @@ fn layout_directed(
     Ok(jlreq::layout(
         text,
         &fonts,
-        LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
+        layout_options(LINE_EXTENT, FONT_SIZE)?
             .with_writing_mode(mode)
             .with_base_direction(direction)
             .with_tab_stops([
@@ -63,11 +65,13 @@ fn styled_text_preserves_each_tab_stop_and_selection_edge() -> Result<(), Fixtur
     let mut fonts = FontLibrary::new();
     fonts.register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))?;
     let mut builder = DocumentBuilder::new("日\t\t本\t文");
-    builder.span(0..3, jlreq::SpanStyle::plain().with_font_size(8.0)?)?;
-    builder.span(5..8, jlreq::SpanStyle::plain().with_font_size(24.0)?)?;
+    for (range, size) in [(0..3, 8.0), (5..8, 24.0)] {
+        let size = FontSize::try_new(size)?;
+        builder.span(range, SpanStyle::plain().with_font_size(size))?;
+    }
     let document = builder.build()?;
     for mode in WritingMode::ALL {
-        let options = LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
+        let options = layout_options(LINE_EXTENT, FONT_SIZE)?
             .with_writing_mode(mode)
             .with_tab_width(2)?;
         let layout = jlreq::layout_document(&document, &fonts, options)?;
@@ -328,7 +332,7 @@ fn a_tab_inside_jidori_uses_its_member_advance() -> Result<(), FixtureError> {
         let layout = jlreq::layout_document(
             &document,
             &fonts,
-            LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
+            layout_options(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
         )?;
         let selected = layout.selection_rects(BETWEEN_TABS..AFTER_TABS);
         ensure_eq!(selected.len(), 1_usize, "{mode:?}: jidori tab selection");

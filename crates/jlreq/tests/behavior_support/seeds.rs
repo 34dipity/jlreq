@@ -26,6 +26,7 @@ use jlreq_core::{
 use crate::bytes::byte_text;
 use crate::facade;
 use crate::lock::{self, Record};
+use crate::options_support::layout_options;
 use crate::{BehaviorError, Corpus};
 
 /// A seed's reading: its bytes in, its record out.
@@ -279,7 +280,7 @@ fn high_level_options(controls: &[u8], text: &str) -> Result<LayoutOptions, jlre
         2 => 1.0,
         _ => f32::from(byte(3)).mul_add(0.25, 4.0),
     };
-    let options = LayoutOptions::try_new(line_extent, font_size)?
+    let options = layout_options(line_extent, font_size)?
         .with_writing_mode(if byte(4) & 1 == 0 {
             WritingMode::HorizontalTb
         } else {
@@ -310,7 +311,7 @@ fn high_level_options(controls: &[u8], text: &str) -> Result<LayoutOptions, jlre
         .with_first_line_indent(f32::from(byte(7) % 32))
     {
         Ok(options) => options,
-        Err(_) => LayoutOptions::try_new(64.0, 8.0)?,
+        Err(_) => layout_options(64.0, 8.0)?,
     };
     Ok(
         match TabStop::try_new(

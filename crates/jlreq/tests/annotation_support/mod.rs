@@ -11,9 +11,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use jlreq::{
-    BaseDirection, Document, DocumentBuilder, FontLibrary, InlineConstruct, LayoutEngine,
-    LayoutError, LayoutOptions, Resource, ResourceLimits, ScriptPosition, SpanStyle, TextLayout,
-    WritingMode,
+    BaseDirection, Document, DocumentBuilder, FontLibrary, FontSize, InlineConstruct, LayoutEngine,
+    LayoutError, LayoutOptions, LineExtent, Resource, ResourceLimits, ScriptPosition, SpanStyle,
+    TextLayout, WritingMode,
 };
 
 const TEXT: &str = "\u{05d0}\u{05d1}\u{05d2}\u{05d3}X";
@@ -95,20 +95,23 @@ impl From<LayoutError> for ExerciseError {
 }
 
 fn options(mode: WritingMode) -> Result<LayoutOptions, LayoutError> {
-    Ok(LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
-        .with_base_direction(BaseDirection::RightToLeft)
-        .with_writing_mode(mode)
-        .with_limits(
-            ResourceLimits::default()
-                .with_max_input_bytes(MAX_INPUT_BYTES)
-                .with_max_fonts(MAX_FONTS)
-                .with_max_font_bytes(MAX_FONT_BYTES)
-                .with_max_paragraphs(MAX_PARAGRAPHS)
-                .with_max_runs(MAX_RUNS)
-                .with_max_glyphs(MAX_GLYPHS)
-                .with_max_constructs(MAX_CONSTRUCTS)
-                .with_max_core_operations(MAX_CORE_OPERATIONS),
-        ))
+    let line_extent = LineExtent::try_new(LINE_EXTENT)?;
+    Ok(
+        LayoutOptions::new(line_extent, FontSize::try_new(FONT_SIZE)?)
+            .with_base_direction(BaseDirection::RightToLeft)
+            .with_writing_mode(mode)
+            .with_limits(
+                ResourceLimits::default()
+                    .with_max_input_bytes(MAX_INPUT_BYTES)
+                    .with_max_fonts(MAX_FONTS)
+                    .with_max_font_bytes(MAX_FONT_BYTES)
+                    .with_max_paragraphs(MAX_PARAGRAPHS)
+                    .with_max_runs(MAX_RUNS)
+                    .with_max_glyphs(MAX_GLYPHS)
+                    .with_max_constructs(MAX_CONSTRUCTS)
+                    .with_max_core_operations(MAX_CORE_OPERATIONS),
+            ),
+    )
 }
 
 fn document(kind: Kind, reading: &str) -> Result<Document, ExerciseError> {
@@ -117,7 +120,7 @@ fn document(kind: Kind, reading: &str) -> Result<Document, ExerciseError> {
     let mut builder = DocumentBuilder::new(TEXT);
     builder.span(
         inner.clone(),
-        SpanStyle::plain().with_font_size(INNER_FONT_SIZE)?,
+        SpanStyle::plain().with_font_size(FontSize::try_new(INNER_FONT_SIZE)?),
     )?;
     match kind {
         Kind::Ruby => {

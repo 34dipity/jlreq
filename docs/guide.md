@@ -49,7 +49,7 @@ The repository's example gate compares both copies and runs the guide's copy wit
 
 <!-- jlreq-example: quickstart -->
 ```rust
-use jlreq::{FontLibrary, LayoutOptions};
+use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -59,7 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
 
-    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
     let layout = jlreq::layout("日本語組版 — draw-ready glyphs", &fonts, options)?;
 
     for glyph in layout.glyphs() {
@@ -109,7 +109,7 @@ An outline placed at the cell's block-end sits one descent too far along the blo
 
 <!-- jlreq-example: baseline -->
 ```rust
-use jlreq::{FontLibrary, FontMetrics, FontResource, LayoutOptions};
+use jlreq::{FontLibrary, FontMetrics, FontResource, FontSize, LayoutOptions, LineExtent};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -118,7 +118,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
-    let layout = jlreq::layout("日本語組版", &fonts, LayoutOptions::try_new(240.0, 16.0)?)?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
+    let layout = jlreq::layout("日本語組版", &fonts, options)?;
 
     for glyph in layout.glyphs() {
         let cell = glyph.cell_bounds();
@@ -174,7 +175,7 @@ It reports `font.missing-glyph` for the missing coverage.
 A request for an undeclared span family reports `font.unknown-family`.
 
 ```rust no_run
-use jlreq::{BaseDirection, FontLibrary, LayoutOptions, WritingMode};
+use jlreq::{BaseDirection, FontLibrary, FontSize, LayoutOptions, LineExtent, WritingMode};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let japanese = std::env::args()
@@ -188,7 +189,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fonts.set_primary(&jp)?;
     fonts.set_fallback_order([&jp, &latin])?;
 
-    let options = LayoutOptions::try_new(320.0, 16.0)?
+    let options = LayoutOptions::new(LineExtent::try_new(320.0)?, FontSize::try_new(16.0)?)
         .with_writing_mode(WritingMode::VerticalRl)
         .with_base_direction(BaseDirection::Auto);
     let layout = jlreq::layout("日本語 Latin \u{0627}\u{0644}\u{0639}\u{0631}\u{0628}\u{064A}\u{0629}", &fonts, options)?;
@@ -234,7 +235,9 @@ The `script` method represents `添え字`, and `formula` represents `数式`.
 
 <!-- jlreq-example: document -->
 ```rust
-use jlreq::{DocumentBuilder, FontLibrary, LayoutOptions, ScriptPosition, WritingMode};
+use jlreq::{
+    DocumentBuilder, FontLibrary, FontSize, LayoutOptions, LineExtent, ScriptPosition, WritingMode,
+};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -255,11 +258,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
-    let layout = jlreq::layout_document(
-        &document.build()?,
-        &fonts,
-        LayoutOptions::try_new(240.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
-    )?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?)
+        .with_writing_mode(WritingMode::VerticalRl);
+    let layout = jlreq::layout_document(&document.build()?, &fonts, options)?;
     assert!(
         layout
             .lines()
@@ -278,11 +279,11 @@ A successful `layout_document` call returns the complete `TextLayout`.
 ## Compose pages
 
 Pass `LayoutOptions::for_pages(format)` to `layout_document` to choose line and column breaks together.
-For example, `PageFormat::try_new(8.0, 19, 40, 2)?.with_gaps(4.0, 16.0)?` gives a horizontal grid 320 units wide and 476 units high.
-Use `LayoutOptions::try_new(152.0, 8.0)?` for continuous text at the same line length.
+For example, `PageFormat::try_new(FontSize::try_new(8.0)?, 19, 40, 2)?.with_gaps(4.0, 16.0)?` gives a horizontal grid 320 units wide and 476 units high.
+Use `LineExtent::try_new(152.0)?` with the same font size for continuous text at the same line length.
 
 Call `DocumentBuilder::page_labels` before `build` to print titles and page numbers.
-For example, `PageLabels::try_new(8.0)?.with_running_heads("節", Some("章"))?.omit_running_heads_on(&[1])?` puts a different title on each side and omits the title from the first page.
+For example, `PageLabels::new(FontSize::try_new(8.0)?).with_running_heads("節", Some("章"))?.omit_running_heads_on(&[1])?` puts a different title on each side and omits the title from the first page.
 
 Both modes return a `TextLayout`.
 In page mode, iterate over `pages()` or `spreads()` to draw the result.

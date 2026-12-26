@@ -9,9 +9,11 @@ use std::sync::Arc;
 mod bidi_support;
 mod condition_support;
 mod equality_support;
+mod options_support;
 
 use bidi_support::{FixtureError, ensure, ensure_eq};
-use jlreq::{Affinity, FontLibrary, LayoutOptions, TextLayout, WritingMode};
+use jlreq::{Affinity, FontLibrary, TextLayout, WritingMode};
+use options_support::layout_options;
 
 const LINE_EXTENT: f32 = 256.0;
 const FONT_SIZE: f32 = 16.0;
@@ -22,7 +24,7 @@ fn layout(text: &str, mode: WritingMode) -> Result<TextLayout, FixtureError> {
     Ok(jlreq::layout(
         text,
         &fonts,
-        LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
+        layout_options(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
     )?)
 }
 

@@ -21,8 +21,8 @@ use core::ops::Range;
 use super::{Bundle, Face};
 use crate::document::{DocumentConstruct, TextRole};
 use crate::{
-    Alignment, BaseDirection, DocumentBuilder, FontStyle, GlyphScale, LayoutOptions, MetricsFrame,
-    ParagraphStyle, ResourceLimits, RubyScale, SpanStyle, Widow, WritingMode,
+    Alignment, BaseDirection, DocumentBuilder, FontSize, FontStyle, GlyphScale, LayoutOptions,
+    MetricsFrame, ParagraphStyle, ResourceLimits, RubyScale, SpanStyle, Widow, WritingMode,
 };
 
 /// How many candidates a default [`shrink`] will try before it stops.
@@ -526,13 +526,12 @@ fn option_simplifications(bundle: &Bundle, found: &mut Vec<Bundle>) {
     }
 }
 
-/// Check whether the replay size survives a round trip through the public span setter.
+/// Replace the size that a replay read with the nearest one that a caller can state.
 fn size_via_public_units(style: &SpanStyle) -> Option<SpanStyle> {
-    let size = style.font_size()?;
-    let Ok(converted) = style.clone().with_font_size(size) else {
+    let Ok(stated) = FontSize::try_new(style.font_size()?.value()) else {
         return None;
     };
-    Some(converted)
+    Some(style.clone().with_font_size(stated))
 }
 
 /// Every span control sent back to what [`SpanStyle::plain`] states.

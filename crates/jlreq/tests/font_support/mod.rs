@@ -3,7 +3,10 @@
 
 //! Font files around chosen table bytes, shared with the `font_name_table` fuzz harness.
 
-use jlreq::{FontLibrary, LayoutEngine, LayoutError, LayoutOptions, TextLayout, WritingMode};
+use jlreq::{
+    FontLibrary, FontSize, LayoutEngine, LayoutError, LayoutOptions, LineExtent, TextLayout,
+    WritingMode,
+};
 
 /// The tables that registration reads, and then tables that shape text.
 const TABLE_TAGS: [[u8; 4]; 19] = [
@@ -47,7 +50,7 @@ pub(crate) fn wrapped(data: &[u8]) -> Option<Vec<u8>> {
 pub(crate) fn layouts(fonts: &FontLibrary) -> [Result<TextLayout, LayoutError>; 2] {
     let mut engine = LayoutEngine::new();
     WritingMode::ALL.map(|mode| {
-        let options = LayoutOptions::try_new(200.0, 16.0)?.with_writing_mode(mode);
-        engine.layout("A日", fonts, options)
+        let options = LayoutOptions::new(LineExtent::try_new(200.0)?, FontSize::try_new(16.0)?);
+        engine.layout("A日", fonts, options.with_writing_mode(mode))
     })
 }

@@ -5,7 +5,7 @@
 //! Draw each B.2 note 14 case with a font that distinguishes the prior character from the mark.
 
 use crate::style::IterationMarkAtLineHead::{Permitted, Prohibited, Replaced};
-use crate::{DocumentBuilder, FontLibrary, LayoutOptions, Style};
+use crate::{DocumentBuilder, FontLibrary, Style};
 
 const VECTORS: &str = include_str!("../../../../../proofs/lean/vectors/iteration_source.tsv");
 
@@ -58,7 +58,7 @@ fn repeat_line_heads_changes_only_the_drawn_character() {
             "replaced" => Replaced,
             _ => panic!("unknown iteration policy in {row}"),
         };
-        let options = LayoutOptions::try_new(100.0, 16.0)
+        let options = crate::lengths::layout_options(100.0, 16.0)
             .expect("options")
             .with_style(
                 Style::builder()

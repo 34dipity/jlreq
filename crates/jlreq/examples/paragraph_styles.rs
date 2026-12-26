@@ -8,7 +8,10 @@ mod arguments;
 
 use std::error::Error;
 
-use jlreq::{Alignment, DocumentBuilder, FontLibrary, LayoutOptions, ParagraphStyle, Widow};
+use jlreq::{
+    Alignment, DocumentBuilder, FontLibrary, FontSize, LayoutOptions, LineExtent, ParagraphStyle,
+    Widow,
+};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let path = arguments::read()
@@ -39,15 +42,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             .with_first_line_indent(16.0)?
             .with_widow(Widow::MinimumClusters(2)),
     )?;
-    document.paragraph_style(quote_range, ParagraphStyle::new().with_line_extent(200.0)?)?;
+    document.paragraph_style(
+        quote_range,
+        ParagraphStyle::new().with_line_extent(LineExtent::try_new(200.0)?),
+    )?;
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(path)?)?;
-    let layout = jlreq::layout_document(
-        &document.build()?,
-        &fonts,
-        LayoutOptions::try_new(320.0, 16.0)?,
-    )?;
+    let options = LayoutOptions::new(LineExtent::try_new(320.0)?, FontSize::try_new(16.0)?);
+    let layout = jlreq::layout_document(&document.build()?, &fonts, options)?;
 
     for line in layout.lines() {
         let marker = if line.is_first_in_paragraph() {

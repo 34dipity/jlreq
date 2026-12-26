@@ -19,7 +19,7 @@ pub(crate) const fn page_overflow() -> LayoutError {
 pub enum OptionKind {
     /// Available inline length.
     LineExtent,
-    /// Main text size.
+    /// Size of a character.
     FontSize,
     /// Extra distance between lines.
     LineGap,
@@ -35,8 +35,6 @@ pub enum OptionKind {
     Language,
     /// Tab interval.
     TabWidth,
-    /// A span-specific size.
-    SpanFontSize,
     /// A construct-specific geometric value.
     ConstructGeometry,
     /// A four-byte OpenType tag.

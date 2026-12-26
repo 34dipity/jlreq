@@ -1102,14 +1102,14 @@ mod tests {
 
     #[test]
     fn replay_identity_preserves_default_axes_and_synthetic_rendering() {
-        use crate::{DocumentBuilder, LayoutOptions, replay};
+        use crate::{DocumentBuilder, replay};
 
         let mut fonts = FontLibrary::new();
         fonts
             .register_font(Arc::<[u8]>::from(font_test_data::TINOS_SUBSET))
             .unwrap();
         let document = DocumentBuilder::new("A").build().unwrap();
-        let options = LayoutOptions::try_new(240.0, 16.0).unwrap();
+        let options = crate::lengths::layout_options(240.0, 16.0).unwrap();
         let original = replay::read(&replay::write(&document, &options, &fonts)).unwrap();
         for tag in ["wght", "abc ", "a,:="] {
             let changed = fonts.fonts.first_mut().unwrap();

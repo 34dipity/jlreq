@@ -43,13 +43,15 @@
 
 mod boundary_support;
 mod equality_support;
+mod options_support;
 
 use boundary_support::FixtureError;
 use equality_support::ensure_eq;
+use options_support::layout_options;
 
 use std::sync::Arc;
 
-use jlreq::{DocumentBuilder, FontLibrary, FontStyle, LayoutOptions, ScriptPosition, WritingMode};
+use jlreq::{DocumentBuilder, FontLibrary, FontStyle, ScriptPosition, WritingMode};
 
 /// Attach one construct to the `clusters` kanji that sit at bytes 6..
 /// in the fixture text.
@@ -181,7 +183,7 @@ fn every_construct_holds_its_geometry_at_every_length() -> Result<(), Box<dyn st
                         jlreq::layout_document(
                             &document,
                             &fonts,
-                            LayoutOptions::try_new(extent, 16.0)?.with_writing_mode(mode),
+                            layout_options(extent, 16.0)?.with_writing_mode(mode),
                         )
                     });
                     let Ok(layout) = laid_out else {

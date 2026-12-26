@@ -62,10 +62,11 @@ use crate::document::{DocumentConstruct, TextRole};
 use crate::options::EmFraction;
 use crate::units::{MAX_UNITS_26_6, Positive26_6, to_f32};
 use crate::{
-    Alignment, BaseDirection, Document, DocumentBuilder, FontLibrary, FontSlant, FontStyle,
-    FontSynthesis, FontVariation, LayoutError, LayoutOptions, MetricsFrame, OpenTypeFeature,
-    OpenTypeTag, OptionKind, ParagraphStyle, ResourceLimits, RubyKind, RubyRun, RubyScale,
-    ScriptPosition, SpanStyle, TabAlignment, TabStop, TextLayout, Widow, WritingMode,
+    Alignment, BaseDirection, Document, DocumentBuilder, FontLibrary, FontSize, FontSlant,
+    FontStyle, FontSynthesis, FontVariation, LayoutError, LayoutOptions, LineExtent, MetricsFrame,
+    OpenTypeFeature, OpenTypeTag, OptionKind, PageFormat, ParagraphStyle, ResourceLimits, RubyKind,
+    RubyRun, RubyScale, ScriptPosition, SpanStyle, TabAlignment, TabStop, TextLayout, Widow,
+    WritingMode,
 };
 
 /// Version line for a legacy continuous bundle.
@@ -278,7 +279,7 @@ fn write_text(out: &mut String, text: &str) {
     out.push('\n');
 }
 
-fn write_line_minima(out: &mut String, format: crate::PageFormat) {
+fn write_line_minima(out: &mut String, format: PageFormat) {
     let (orphan, widow) = format.line_minima();
     for (key, count) in [
         (OptionField::OrphanLines, orphan),
@@ -1681,7 +1682,7 @@ impl Reader {
         let size = fields
             .get(OptionField::FontSize)
             .ok_or_else(|| malformed("an option record needs a font size"))?;
-        let em = positive_units(size, OptionKind::FontSize)?;
+        let em = FontSize(positive_units(size, OptionKind::FontSize)?);
         let line_gap = fields
             .get(OptionField::LineGap)
             .map(|value| non_negative_units(value, OptionKind::LineGap))
@@ -1691,8 +1692,8 @@ impl Reader {
             if has_page {
                 return Err(malformed("a page grid already determines the line extent"));
             }
-            let mut options =
-                LayoutOptions::from_dimensions(positive_units(extent, OptionKind::LineExtent)?, em);
+            let extent = LineExtent(positive_units(extent, OptionKind::LineExtent)?);
+            let mut options = LayoutOptions::new(extent, em);
             options.line_gap = line_gap;
             return Ok(options);
         }
@@ -1701,12 +1702,11 @@ impl Reader {
                 "an option record needs a line extent or a complete page grid",
             ));
         };
-        let grid =
-            crate::PageFormat::from_cell(em, number(chars)?, number(lines)?, number(columns)?)?
-                .gaps(
-                    crate::units::block_extent(line_gap),
-                    crate::units::inline_extent(non_negative_units(gap, OptionKind::ColumnGap)?),
-                )?;
+        let grid = PageFormat::try_new(em, number(chars)?, number(lines)?, number(columns)?)?
+            .gaps(
+                crate::units::block_extent(line_gap),
+                crate::units::inline_extent(non_negative_units(gap, OptionKind::ColumnGap)?),
+            )?;
         let grid = parallel::read(fields, grid)?;
         let minimum = |key| {
             fields
@@ -2129,7 +2129,7 @@ fn read_labels(rest: &str) -> Result<crate::PageLabels, LayoutError> {
     let size = fields
         .get(LabelField::Size)
         .ok_or_else(|| malformed("page labels need a font size"))?;
-    let labels = crate::PageLabels::from_size(positive_units(size, OptionKind::FontSize)?);
+    let labels = crate::PageLabels::new(FontSize(positive_units(size, OptionKind::FontSize)?));
     let mut labels = match (fields.get(LabelField::Odd), fields.get(LabelField::Even)) {
         (Some(odd), other) => labels.with_running_heads(odd, other)?,
         (None, None) => labels,
@@ -2945,10 +2945,11 @@ mod tests {
         write, write_records, writing_mode_name, writing_mode_of,
     };
     use crate::document::TextRole;
+    use crate::lengths::layout_options;
     use crate::{
         Alignment, BaseDirection, DocumentBuilder, FontLibrary, FontSlant, FontStyle,
-        FontSynthesis, LayoutOptions, MetricsFrame, OptionKind, ParagraphStyle, RubyKind,
-        ScriptPosition, TabAlignment, Widow, WritingMode,
+        FontSynthesis, MetricsFrame, OptionKind, ParagraphStyle, RubyKind, ScriptPosition,
+        TabAlignment, Widow, WritingMode,
     };
 
     fn accepted<T, E: core::fmt::Debug>(result: Result<T, E>, context: &str) -> T {
@@ -3423,7 +3424,7 @@ mod tests {
     fn a_bundle_without_faces_states_no_face_identity() {
         let builder = DocumentBuilder::new("あ");
         let document = builder.build().expect("one cluster is a document");
-        let options = LayoutOptions::try_new(64.0, 16.0).expect("valid options");
+        let options = layout_options(64.0, 16.0).expect("valid options");
         let fonts = FontLibrary::new();
         let written = write(&document, &options, &fonts);
         assert!(written.starts_with(FORMAT));

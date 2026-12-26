@@ -9,7 +9,9 @@ mod arguments;
 use std::error::Error;
 
 use jlreq::trace::{Categories, DocumentTrace, Fact};
-use jlreq::{FontLibrary, LayoutContext, LayoutEngine, LayoutOptions, ResourceLimits};
+use jlreq::{
+    FontLibrary, FontSize, LayoutContext, LayoutEngine, LayoutOptions, LineExtent, ResourceLimits,
+};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let path = arguments::read()
@@ -19,13 +21,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     fonts.register_font(std::fs::read(path)?)?;
     let mut engine = LayoutEngine::new();
     let text = "日本語の組版、その理由。\n二つ目の段落。";
+    let size = FontSize::try_new(16.0)?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, size);
 
     let mut trace = DocumentTrace::new();
-    let layout = engine.layout_traced(
-        text,
-        LayoutContext::new(&fonts, LayoutOptions::try_new(240.0, 16.0)?),
-        &mut trace,
-    )?;
+    let context = LayoutContext::new(&fonts, options.clone());
+    let layout = engine.layout_traced(text, context, &mut trace)?;
     println!(
         "{} line(s), {} event(s)",
         layout.lines().len(),
@@ -37,7 +38,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         DocumentTrace::with_categories(Categories::FACES, jlreq::core::trace::Categories::NONE);
     let face_layout = engine.layout_traced(
         text,
-        LayoutContext::new(&fonts, LayoutOptions::try_new(240.0, 16.0)?),
+        LayoutContext::new(&fonts, options.clone()),
         &mut faces,
     )?;
     if face_layout != layout {
@@ -73,7 +74,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     let mut overfull = DocumentTrace::new();
-    let narrow = LayoutOptions::try_new(4.0, 16.0)?;
+    let narrow = LayoutOptions::new(LineExtent::try_new(4.0)?, size);
     let tight = engine.layout_traced("組版", LayoutContext::new(&fonts, narrow), &mut overfull)?;
     for diagnostic in tight.diagnostics() {
         println!("{}: {}", diagnostic.code(), diagnostic.message());
@@ -85,8 +86,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     let mut refused = DocumentTrace::new();
-    let starved = LayoutOptions::try_new(240.0, 16.0)?
-        .with_limits(ResourceLimits::default().with_max_glyphs(1));
+    let starved = options.with_limits(ResourceLimits::default().with_max_glyphs(1));
     match engine.layout_traced("組版", LayoutContext::new(&fonts, starved), &mut refused) {
         Ok(_) => println!("unexpectedly fit within one glyph"),
         Err(error) => println!(

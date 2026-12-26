@@ -18,15 +18,17 @@
 mod boundary_support;
 mod condition_support;
 mod equality_support;
+mod options_support;
 
 use boundary_support::FixtureError;
 use condition_support::ensure;
 use equality_support::ensure_eq;
+use options_support::layout_options;
 
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use jlreq::{DocumentBuilder, FontLibrary, FontStyle, LayoutOptions, TextLayout, WritingMode};
+use jlreq::{DocumentBuilder, FontLibrary, FontStyle, TextLayout, WritingMode};
 
 const HISTORICAL_GEOMETRY_CAPTURE_TEXT: &str = "\u{fffd}\u{fffd}\0\u{15}\0\u{1}\0\0\0\0\0\0\t日\u{1}\0M\u{fffd}\u{fffd}\0\u{15}\0GDEF\u{1}\0\0";
 const LOSSLESS_GEOMETRY_CAPTURE_TEXT: &str =
@@ -60,7 +62,7 @@ fn the_scheduled_geometry_capture_preserves_sound_layout_and_engine_reuse() {
         LOSSLESS_GEOMETRY_CAPTURE_TEXT,
     ];
     let fonts = fixture().expect("the reviewed font fixture is valid");
-    let options = LayoutOptions::try_new(CAPTURED_LINE_EXTENT, CAPTURED_FONT_SIZE)
+    let options = layout_options(CAPTURED_LINE_EXTENT, CAPTURED_FONT_SIZE)
         .expect("the captured paragraph metrics are valid")
         .with_writing_mode(WritingMode::VerticalRl)
         .with_base_direction(jlreq::BaseDirection::LeftToRight)
@@ -85,7 +87,7 @@ fn the_scheduled_geometry_capture_preserves_sound_layout_and_engine_reuse() {
             jlreq::layout(text, &fonts, options.clone())
                 .expect("a fresh engine accepts the capture")
         );
-        let recovery = LayoutOptions::try_new(RECOVERY_LINE_EXTENT, RECOVERY_FONT_SIZE)
+        let recovery = layout_options(RECOVERY_LINE_EXTENT, RECOVERY_FONT_SIZE)
             .expect("the recovery metrics are valid");
         assert_eq!(
             engine
@@ -108,7 +110,7 @@ fn the_captured_furiwake_over_a_tab_keeps_a_sound_layout() {
     const BREAK_OUTSIDE_THE_TEXT: usize = 223;
     let text = "1\ti#@r+M#r#r#.cr#r#.c9\n(";
     let fonts = fixture().expect("the reviewed font fixture is valid");
-    let options = LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)
+    let options = layout_options(LINE_EXTENT, FONT_SIZE)
         .expect("the captured paragraph metrics are valid")
         .with_writing_mode(WritingMode::VerticalRl)
         .with_base_direction(jlreq::BaseDirection::RightToLeft)
@@ -168,7 +170,7 @@ fn corpus(fonts: &FontLibrary) -> Result<Vec<(String, TextLayout)>, jlreq::Layou
             ("hanging", "日本語Aと縦中横の例。"),
         ] {
             for extent in [64.0_f32, 180.0] {
-                let options = LayoutOptions::try_new(extent, 16.0)?.with_writing_mode(mode);
+                let options = layout_options(extent, 16.0)?.with_writing_mode(mode);
                 corpus.push((
                     format!("{mode:?}/{name}/extent {extent}"),
                     jlreq::layout(text, fonts, options)?,
@@ -188,7 +190,7 @@ fn corpus(fonts: &FontLibrary) -> Result<Vec<(String, TextLayout)>, jlreq::Layou
             jlreq::layout_document(
                 &document,
                 fonts,
-                LayoutOptions::try_new(180.0, 16.0)?.with_writing_mode(mode),
+                layout_options(180.0, 16.0)?.with_writing_mode(mode),
             )?,
         ));
     }
@@ -216,7 +218,7 @@ fn every_layout_agrees_with_the_coordinate_system() -> Result<(), Box<dyn std::e
 fn a_plain_horizontal_line_has_exactly_these_coordinates() -> Result<(), Box<dyn std::error::Error>>
 {
     let fonts = fixture()?;
-    let layout = jlreq::layout("日本語組版", &fonts, LayoutOptions::try_new(64.0, 16.0)?)?;
+    let layout = jlreq::layout("日本語組版", &fonts, layout_options(64.0, 16.0)?)?;
 
     let line = &layout.lines()[0];
     ensure_eq!((line.origin().x_26_6(), line.origin().y_26_6()), (0, 0));
@@ -249,11 +251,7 @@ fn a_plain_horizontal_line_has_exactly_these_coordinates() -> Result<(), Box<dyn
 #[test]
 fn a_class_boundary_spends_its_conditional_space_once() -> Result<(), Box<dyn std::error::Error>> {
     let fonts = fixture()?;
-    let layout = jlreq::layout(
-        "漢字とLatinの混在",
-        &fonts,
-        LayoutOptions::try_new(180.0, 16.0)?,
-    )?;
+    let layout = jlreq::layout("漢字とLatinの混在", &fonts, layout_options(180.0, 16.0)?)?;
 
     let line = &layout.lines()[0];
     let content = line
@@ -287,7 +285,7 @@ fn a_tate_chu_yoko_run_occupies_one_inline_position() -> Result<(), Box<dyn std:
     let layout = jlreq::layout_document(
         &document,
         &fonts,
-        LayoutOptions::try_new(180.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
+        layout_options(180.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
     )?;
 
     let cells: Vec<(i32, i32, i32, i32)> = layout
@@ -342,7 +340,7 @@ fn a_warichu_reads_the_way_its_writing_mode_does() -> Result<(), Box<dyn std::er
         let layout = jlreq::layout_document(
             &document,
             &fonts,
-            LayoutOptions::try_new(200.0, 16.0)?.with_writing_mode(mode),
+            layout_options(200.0, 16.0)?.with_writing_mode(mode),
         )?;
         let cell = |range: std::ops::Range<usize>| -> Result<Cell, FixtureError> {
             let glyph = layout
@@ -403,7 +401,7 @@ fn a_warichu_reads_the_way_its_writing_mode_does() -> Result<(), Box<dyn std::er
 #[test]
 fn an_offset_no_glyph_is_drawn_for_still_has_a_caret() -> Result<(), Box<dyn std::error::Error>> {
     let fonts = fixture()?;
-    let layout = jlreq::layout("\t日本", &fonts, LayoutOptions::try_new(180.0, 16.0)?)?;
+    let layout = jlreq::layout("\t日本", &fonts, layout_options(180.0, 16.0)?)?;
 
     ensure!(
         layout
@@ -448,7 +446,7 @@ fn a_line_may_hang_its_whole_tail_past_the_measure() -> Result<(), Box<dyn std::
         " ]@\u{fffd}, ",
         " \u{fffd}\u{fffd}A\u{fffd}\u{19}\t\u{fffd}r\u{f}A",
     ] {
-        let layout = jlreq::layout(text, &fonts, LayoutOptions::try_new(16.0, 1.0)?)?;
+        let layout = jlreq::layout(text, &fonts, layout_options(16.0, 1.0)?)?;
         let line = &layout.lines()[0];
         let content = line
             .glyphs()
@@ -467,7 +465,7 @@ fn a_line_may_hang_its_whole_tail_past_the_measure() -> Result<(), Box<dyn std::
         ensure!(report.is_sound(), "{text:?}: {report}");
     }
 
-    let layout = jlreq::layout("日本語組版", &fonts, LayoutOptions::try_new(180.0, 16.0)?)?;
+    let layout = jlreq::layout("日本語組版", &fonts, layout_options(180.0, 16.0)?)?;
     ensure!(jlreq::verify::inspect(&layout).is_sound());
     Ok(())
 }
@@ -480,7 +478,7 @@ fn a_forced_break_leaves_a_line_that_accounts_for_itself() -> Result<(), Box<dyn
 {
     let fonts = fixture()?;
     let text = "\u{fffd}\u{fffd}Zc !\u{fffd}";
-    let options = LayoutOptions::try_new(16.0, 8.0)?.with_writing_mode(WritingMode::HorizontalTb);
+    let options = layout_options(16.0, 8.0)?.with_writing_mode(WritingMode::HorizontalTb);
 
     let mut builder = DocumentBuilder::new(text);
     builder.discretionary_break(8)?;
@@ -489,7 +487,7 @@ fn a_forced_break_leaves_a_line_that_accounts_for_itself() -> Result<(), Box<dyn
         let broken = jlreq::layout_document(
             &document,
             &fonts,
-            LayoutOptions::try_new(width, 8.0)?.with_writing_mode(WritingMode::HorizontalTb),
+            layout_options(width, 8.0)?.with_writing_mode(WritingMode::HorizontalTb),
         )?;
 
         for line in broken.lines() {

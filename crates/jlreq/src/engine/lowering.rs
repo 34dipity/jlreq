@@ -342,7 +342,8 @@ mod tests {
     };
     use crate::engine::fixtures::{cluster, fixture_fonts};
     use crate::engine::preparation::PreparedText;
-    use crate::{Alignment, DocumentBuilder, LayoutOptions};
+    use crate::lengths::layout_options;
+    use crate::{Alignment, DocumentBuilder};
 
     #[test]
     fn paragraph_separators_keep_original_utf8_ranges() {
@@ -472,7 +473,7 @@ mod tests {
 
     #[test]
     fn tab_stops_and_annotation_options_honor_exact_boundaries() {
-        let exact = LayoutOptions::try_new(64.0, 16.0)
+        let exact = layout_options(64.0, 16.0)
             .unwrap()
             .with_tab_width(2)
             .unwrap();
@@ -484,7 +485,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [2048_i32]
         );
-        let bounded = LayoutOptions::try_new(100.0, 16.0)
+        let bounded = layout_options(100.0, 16.0)
             .unwrap()
             .with_tab_width(2)
             .unwrap()
@@ -528,7 +529,7 @@ mod tests {
             []
         );
 
-        let source = LayoutOptions::try_new(101.0, 17.0)
+        let source = layout_options(101.0, 17.0)
             .unwrap()
             .with_alignment(Alignment::End);
         let annotation = annotation_options(&source);

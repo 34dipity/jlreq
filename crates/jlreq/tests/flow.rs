@@ -10,15 +10,17 @@
 
 use std::sync::Arc;
 
-use jlreq::{DocumentBuilder, FontLibrary, FontStyle, LayoutOptions, RegionPlan};
+use jlreq::{DocumentBuilder, FontLibrary, FontStyle, RegionPlan};
 
 mod boundary_support;
 mod condition_support;
 mod equality_support;
+mod options_support;
 
 use boundary_support::FixtureError;
 use condition_support::ensure;
 use equality_support::ensure_eq;
+use options_support::layout_options;
 
 fn fonts() -> Result<FontLibrary, FixtureError> {
     let mut fonts = FontLibrary::new();
@@ -38,11 +40,7 @@ fn paragraph(lines: usize, per_line: usize) -> String {
 fn a_layout_is_cut_into_pages_that_hold_whole_lines() -> Result<(), FixtureError> {
     let fonts = fonts()?;
 
-    let layout = jlreq::layout(
-        &paragraph(12, 6),
-        &fonts,
-        LayoutOptions::try_new(96.0, 16.0)?,
-    )?;
+    let layout = jlreq::layout(&paragraph(12, 6), &fonts, layout_options(96.0, 16.0)?)?;
     ensure_eq!(layout.lines().len(), 12);
 
     let plan = RegionPlan::try_new(80.0)?.build()?;
@@ -75,11 +73,7 @@ fn a_layout_is_cut_into_pages_that_hold_whole_lines() -> Result<(), FixtureError
 #[test]
 fn a_widow_is_bought_at_the_page_before_it() -> Result<(), FixtureError> {
     let fonts = fonts()?;
-    let layout = jlreq::layout(
-        &paragraph(4, 6),
-        &fonts,
-        LayoutOptions::try_new(96.0, 16.0)?,
-    )?;
+    let layout = jlreq::layout(&paragraph(4, 6), &fonts, layout_options(96.0, 16.0)?)?;
     ensure_eq!(layout.lines().len(), 4);
 
     let natural = layout.flow(&RegionPlan::try_new(48.0)?.build()?)?;
@@ -109,7 +103,7 @@ fn a_widow_is_bought_at_the_page_before_it() -> Result<(), FixtureError> {
 fn a_paragraph_moves_whole_rather_than_leaving_its_head_behind() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let text = format!("{}\n{}", paragraph(3, 6), paragraph(3, 6));
-    let layout = jlreq::layout(&text, &fonts, LayoutOptions::try_new(96.0, 16.0)?)?;
+    let layout = jlreq::layout(&text, &fonts, layout_options(96.0, 16.0)?)?;
     ensure_eq!(layout.lines().len(), 6);
     let fourth = layout
         .lines()
@@ -143,7 +137,7 @@ fn a_paragraph_moves_whole_rather_than_leaving_its_head_behind() -> Result<(), F
 #[test]
 fn a_line_gap_is_charged_between_lines_and_never_before_the_first() -> Result<(), FixtureError> {
     let fonts = fonts()?;
-    let options = LayoutOptions::try_new(96.0, 16.0)?.with_line_gap(4.0)?;
+    let options = layout_options(96.0, 16.0)?.with_line_gap(4.0)?;
     let layout = jlreq::layout(&paragraph(4, 6), &fonts, options)?;
 
     let flowed = layout.flow(&RegionPlan::try_new(56.0)?.line_gap(4.0)?.build()?)?;
@@ -174,7 +168,7 @@ fn a_caller_states_where_a_region_must_begin() -> Result<(), FixtureError> {
     let mut builder = DocumentBuilder::new(text);
     builder.mandatory_break(first.len())?;
     let document = builder.build()?;
-    let layout = jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(96.0, 16.0)?)?;
+    let layout = jlreq::layout_document(&document, &fonts, layout_options(96.0, 16.0)?)?;
     ensure_eq!(layout.lines().len(), 6);
 
     let plan = RegionPlan::try_new(96.0)?.build()?;
@@ -199,11 +193,7 @@ fn a_caller_states_where_a_region_must_begin() -> Result<(), FixtureError> {
 #[test]
 fn what_a_plan_cannot_do_is_reported_rather_than_dropped() -> Result<(), FixtureError> {
     let fonts = fonts()?;
-    let layout = jlreq::layout(
-        &paragraph(6, 6),
-        &fonts,
-        LayoutOptions::try_new(96.0, 16.0)?,
-    )?;
+    let layout = jlreq::layout(&paragraph(6, 6), &fonts, layout_options(96.0, 16.0)?)?;
 
     let capped = layout.flow(&RegionPlan::try_new(32.0)?.count(2).build()?)?;
     ensure_eq!(capped.regions().len(), 2);
@@ -254,11 +244,7 @@ fn what_a_plan_cannot_do_is_reported_rather_than_dropped() -> Result<(), Fixture
 #[test]
 fn a_leading_region_may_differ_and_a_plan_reads_back() -> Result<(), FixtureError> {
     let fonts = fonts()?;
-    let layout = jlreq::layout(
-        &paragraph(6, 6),
-        &fonts,
-        LayoutOptions::try_new(96.0, 16.0)?,
-    )?;
+    let layout = jlreq::layout(&paragraph(6, 6), &fonts, layout_options(96.0, 16.0)?)?;
 
     let stated = RegionPlan::try_new(48.0)?
         .extents([16.0, 32.0])?

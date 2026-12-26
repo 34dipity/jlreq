@@ -29,7 +29,7 @@ Optional OS font discovery is behind a feature: `cargo add jlreq --features syst
 
 <!-- jlreq-example: quickstart -->
 ```rust no_run
-use jlreq::{FontLibrary, LayoutOptions};
+use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -39,7 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
 
-    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
     let layout = jlreq::layout("日本語組版 — draw-ready glyphs", &fonts, options)?;
 
     for glyph in layout.glyphs() {
@@ -82,10 +82,11 @@ adjustment order, and the rest — is one typed `Style` value, applied through `
 `Style::jlreq_2020()` is the default reading of the specification; `book_2020()`, `magazine_2020()`, `newspaper_2020()`, and `jis_reading_2020()` are the other published profiles, and `StyleBuilder` overrides any single choice.
 
 ```rust no_run
-use jlreq::{LayoutOptions, Style};
+use jlreq::{FontSize, LayoutOptions, LineExtent, Style};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let options = LayoutOptions::try_new(240.0, 16.0)?.with_style(Style::book_2020());
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?)
+        .with_style(Style::book_2020());
     let _ = options.style();
     Ok(())
 }
@@ -99,7 +100,9 @@ Furiwake balances its sublines on its own — supply `mandatory_break` positions
 
 <!-- jlreq-example: document -->
 ```rust no_run
-use jlreq::{DocumentBuilder, FontLibrary, LayoutOptions, ScriptPosition, WritingMode};
+use jlreq::{
+    DocumentBuilder, FontLibrary, FontSize, LayoutOptions, LineExtent, ScriptPosition, WritingMode,
+};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -120,11 +123,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
-    let layout = jlreq::layout_document(
-        &document.build()?,
-        &fonts,
-        LayoutOptions::try_new(240.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
-    )?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?)
+        .with_writing_mode(WritingMode::VerticalRl);
+    let layout = jlreq::layout_document(&document.build()?, &fonts, options)?;
     assert!(
         layout
             .lines()
@@ -140,7 +141,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 `ParagraphStyle` overrides the measure, alignment, JLReq policy, first-line indent, widow policy, or tab stops for every paragraph a range contains — indented body text, a narrower quotation, a centered heading — while `LayoutOptions` carries the document-wide defaults (`with_first_line_indent`, `with_widow`, `with_tab_stops`).
 
 ```rust no_run
-use jlreq::{Alignment, DocumentBuilder, FontLibrary, LayoutOptions, ParagraphStyle};
+use jlreq::{
+    Alignment, DocumentBuilder, FontLibrary, FontSize, LayoutOptions, LineExtent, ParagraphStyle,
+};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -160,11 +163,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
-    let layout = jlreq::layout_document(
-        &document.build()?,
-        &fonts,
-        LayoutOptions::try_new(320.0, 16.0)?,
-    )?;
+    let options = LayoutOptions::new(LineExtent::try_new(320.0)?, FontSize::try_new(16.0)?);
+    let layout = jlreq::layout_document(&document.build()?, &fonts, options)?;
     assert!(layout.lines().first().is_some_and(|line| {
         line.is_first_in_paragraph()
     }));
@@ -179,7 +179,7 @@ This preserves the selected visual edge at wraps, paragraph breaks, and bidi bou
 The layout also carries the rest of an editor's needs: visual caret motion (`next_visual_caret`), line-to-line motion (`caret_next_line`), grapheme/word/sentence segmentation with dictionary-backed Japanese word boundaries (`word_range_at`), per-glyph construct attribution (`GlyphPlacement::construct`), and filled per-line selection highlighting (`selection_rects_filled`).
 
 ```rust no_run
-use jlreq::{FontLibrary, LayoutOptions, Point};
+use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent, Point};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -188,10 +188,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
+    let options = LayoutOptions::new(LineExtent::try_new(160.0)?, FontSize::try_new(16.0)?);
     let layout = jlreq::layout(
         "日本語 abc العربية",
         &fonts,
-        LayoutOptions::try_new(160.0, 16.0)?,
+        options,
     )?;
 
     let hit = layout.hit_test(Point::try_new(24.0, 12.0)?);
@@ -211,7 +212,7 @@ Recoverable conditions accompany a complete layout; invalid input and exhausted 
 `font.missing-glyph` reports a grapheme no registered face covers, and `font.unknown-family` reports a span family no registered face declares.
 
 ```rust no_run
-use jlreq::{FontLibrary, LayoutOptions};
+use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_path = std::env::args()
@@ -220,11 +221,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
-    let layout = jlreq::layout(
-        "missing: \u{10ffff}",
-        &fonts,
-        LayoutOptions::try_new(240.0, 16.0)?,
-    )?;
+    let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
+    let layout = jlreq::layout("missing: \u{10ffff}", &fonts, options)?;
     for diagnostic in layout.diagnostics() {
         eprintln!(
             "{} {:?} {:?}: {}",

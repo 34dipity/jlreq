@@ -8,7 +8,7 @@ mod arguments;
 
 use std::error::Error;
 
-use jlreq::{DocumentBuilder, FontLibrary, LayoutOptions};
+use jlreq::{DocumentBuilder, FontLibrary, FontSize, LayoutOptions, LineExtent};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let path = arguments::read()
@@ -28,7 +28,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         "かんじ",
     )?;
     let document = document.build()?;
-    let layout = jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(160.0, 16.0)?)?;
+    let options = LayoutOptions::new(LineExtent::try_new(160.0)?, FontSize::try_new(16.0)?);
+    let layout = jlreq::layout_document(&document, &fonts, options)?;
 
     let hit = layout.hit_test_xy(40.0, 8.0)?;
     println!(

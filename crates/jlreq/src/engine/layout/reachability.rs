@@ -170,7 +170,7 @@ fn fixture() -> Result<FontLibrary, LayoutError> {
 
 #[cfg(test)]
 fn options() -> Result<LayoutOptions, LayoutError> {
-    LayoutOptions::try_new(8_000.0, 32.0)
+    crate::lengths::layout_options(8_000.0, 32.0)
 }
 
 /// A range clippy will not read as a literal, because the point of these is that they are empty or reversed and a literal one is a lint rather than a fixture.
@@ -202,7 +202,6 @@ const UNPREPARED_EMPHASIS_UNITS: i32 = 1;
 const CROSS_PARAGRAPH_END: usize = "日本\n語".len();
 const GRAPHEME_BASE_END: usize = "か".len();
 const INVALID_LINE_EXTENT_UNITS: i32 = -64;
-const REFUSAL_FONT_SIZE_UNITS: i32 = 2_048;
 
 #[cfg(test)]
 fn witnesses() -> Result<Vec<Attempt>, WitnessError> {
@@ -222,8 +221,8 @@ fn witnesses() -> Result<Vec<Attempt>, WitnessError> {
 }
 
 fn anchor_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), WitnessError> {
-    let em = options()?.font_size;
-    let item = jlreq::Illustration::from_dimensions(em, em)?;
+    let em = options()?.font_size();
+    let item = jlreq::Illustration::from_dimensions(em.0, em.0)?;
     let mut picture = DocumentBuilder::new(BASE_SOURCE);
     picture.illustration("image", jlreq::Anchor::new("p", 0), item)?;
     found.push(("document.invalid-anchor", code_of(picture.clone().build())));
@@ -235,7 +234,7 @@ fn anchor_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(),
     let mut book = DocumentBuilder::new("日\n本");
     book.parallel_note("note", 0..FIRST_BASE_END, jlreq::Anchor::new("p", 0))?
         .paragraph("p", "日\n".len().."日\n本".len())?;
-    let page = jlreq::PageFormat::from_cell(em, 2, 2, 1)?;
+    let page = jlreq::PageFormat::try_new(em, 2, 2, 1)?;
     found.push((
         "document.missing-parallel-area",
         code_of(jlreq::layout_document(
@@ -268,7 +267,7 @@ fn page_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), W
     let mut line = layout.lines.pop().ok_or("missing source line")?;
     let glyph = line.glyphs.first_mut().ok_or("missing source character")?;
     glyph.x = i32::MAX;
-    let page = jlreq::PageFormat::from_cell(options()?.font_size, 1, 1, 2)?;
+    let page = jlreq::PageFormat::try_new(options()?.font_size(), 1, 1, 2)?;
     let position = page
         .grid
         .position(jlreq_core::WritingMode::HorizontalTb, 1, 0)
@@ -287,11 +286,11 @@ fn page_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), W
     let options = LayoutOptions::for_pages(page);
     found.push((
         "document.invalid-page-labels",
-        code_of(crate::PageLabels::from_size(options.font_size).omit_page_numbers_on(&[0])),
+        code_of(jlreq::PageLabels::new(options.font_size()).omit_page_numbers_on(&[0])),
     ));
     let mut labeled = DocumentBuilder::new("日");
     labeled.page_labels(
-        crate::PageLabels::from_size(options.font_size).with_running_heads("日本語組版", None)?,
+        jlreq::PageLabels::new(options.font_size()).with_running_heads("日本語組版", None)?,
     );
     found.push((
         "layout.label-does-not-fit",
@@ -592,11 +591,7 @@ fn font_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {
     found.push((
         "layout.invalid-option",
         code_of(
-            LayoutOptions::try_new(
-                crate::units::to_f32(INVALID_LINE_EXTENT_UNITS),
-                crate::units::to_f32(REFUSAL_FONT_SIZE_UNITS),
-            )
-            .map(|_| ()),
+            jlreq::LineExtent::try_new(crate::units::to_f32(INVALID_LINE_EXTENT_UNITS)).map(|_| ()),
         ),
     ));
 
@@ -650,7 +645,7 @@ fn resource_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(
 fn reported() -> Result<Vec<Diagnostic>, LayoutError> {
     let fonts = fixture()?;
     let mut found = Vec::new();
-    let narrow = LayoutOptions::try_new(8.0, 32.0)?;
+    let narrow = crate::lengths::layout_options(8.0, 32.0)?;
     found.extend_from_slice(jlreq::layout("日本語", &fonts, narrow)?.diagnostics());
     found.extend_from_slice(jlreq::layout("\u{10FFFD}", &fonts, options()?)?.diagnostics());
     let mut named = DocumentBuilder::new("日本語");
@@ -658,7 +653,7 @@ fn reported() -> Result<Vec<Diagnostic>, LayoutError> {
     found.extend_from_slice(
         jlreq::layout_document(&named.build()?, &fonts, options()?)?.diagnostics(),
     );
-    let tall = LayoutOptions::try_new(16.0, 16.0)?;
+    let tall = crate::lengths::layout_options(16.0, 16.0)?;
     let layout = jlreq::layout("日本語一二三四五六", &fonts, tall)?;
     for plan in [
         jlreq::RegionPlan::try_new(1.0)?.build()?,

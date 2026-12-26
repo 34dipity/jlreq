@@ -639,7 +639,7 @@ mod tests {
             positive(1e-45, OptionKind::FontSize).is_err(),
             "the smallest subnormal is positive and rounds to no subpixel"
         );
-        let refused = crate::LayoutOptions::try_new(200.0, 0.001)
+        let refused = crate::FontSize::try_new(0.001)
             .expect_err("a font size of a thousandth of a unit is below half a subpixel");
         assert!(
             matches!(

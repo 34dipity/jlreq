@@ -16,9 +16,10 @@ use std::sync::Arc;
 
 use jlreq::trace::{Categories, DocumentTrace};
 use jlreq::{
-    Alignment, BaseDirection, Document, DocumentBuilder, FontLibrary, FontStyle, FontVariation,
-    LayoutEngine, LayoutOptions, OpenTypeTag, ParagraphStyle, ResourceLimits, RubyKind,
-    ScriptPosition, SpanStyle, Style, TabAlignment, TabStop, Widow, WritingMode, replay,
+    Alignment, BaseDirection, Document, DocumentBuilder, FontLibrary, FontSize, FontStyle,
+    FontVariation, LayoutEngine, LayoutOptions, LineExtent, OpenTypeTag, ParagraphStyle,
+    ResourceLimits, RubyKind, ScriptPosition, SpanStyle, Style, TabAlignment, TabStop, Widow,
+    WritingMode, replay,
 };
 use jlreq_core::trace::{Categories as CoreCategories, Trace};
 use jlreq_core::{
@@ -28,6 +29,7 @@ use jlreq_core::{
 
 use crate::facade;
 use crate::lock::{self, Record};
+use crate::options_support::layout_options;
 use crate::{BehaviorError, Corpus};
 
 /// The four faces the facade's acceptance suite registers, in its order.
@@ -456,28 +458,28 @@ fn plain_facade_traces() -> Result<[FacadeTraceCase; 5], BehaviorError> {
         (
             "horizontal-plain",
             plain()?,
-            LayoutOptions::try_new(120.0, 16.0)?,
+            layout_options(120.0, 16.0)?,
             Categories::ALL,
             default,
         ),
         (
             "vertical-plain",
             plain()?,
-            LayoutOptions::try_new(120.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
+            layout_options(120.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
             Categories::ALL,
             default,
         ),
         (
             "paragraphs",
             DocumentBuilder::new("最初の段落。\n\n最後の段落。").build()?,
-            LayoutOptions::try_new(120.0, 16.0)?,
+            layout_options(120.0, 16.0)?,
             Categories::ALL,
             none,
         ),
         (
             "face-fallback",
             DocumentBuilder::new("日本A\u{628}🇪🇨").build()?,
-            LayoutOptions::try_new(200.0, 16.0)?,
+            layout_options(200.0, 16.0)?,
             Categories::FACES
                 .with(Categories::RUNS)
                 .with(Categories::ITEMIZE),
@@ -489,7 +491,7 @@ fn plain_facade_traces() -> Result<[FacadeTraceCase; 5], BehaviorError> {
                 "\u{628}\u{627}\u{644}\u{639}\u{631}\u{628}\u{64a}\u{629} and Latin",
             )
             .build()?,
-            LayoutOptions::try_new(200.0, 16.0)?.with_base_direction(BaseDirection::RightToLeft),
+            layout_options(200.0, 16.0)?.with_base_direction(BaseDirection::RightToLeft),
             Categories::ITEMIZE.with(Categories::RUNS),
             none,
         ),
@@ -512,35 +514,35 @@ fn constructed_facade_traces() -> Result<[FacadeTraceCase; 5], BehaviorError> {
         (
             "ruby",
             ruby.build()?,
-            LayoutOptions::try_new(160.0, 16.0)?,
+            layout_options(160.0, 16.0)?,
             Categories::ALL,
             default,
         ),
         (
             "breaks",
             breaks.build()?,
-            LayoutOptions::try_new(120.0, 16.0)?,
+            layout_options(120.0, 16.0)?,
             Categories::BREAKS.with(Categories::PARAGRAPHS),
             CoreCategories::SEARCH,
         ),
         (
             "tight-measure",
             DocumentBuilder::new("日本語、その組版。").build()?,
-            LayoutOptions::try_new(40.0, 16.0)?,
+            layout_options(40.0, 16.0)?,
             Categories::PARAGRAPHS.with(Categories::BREAKS),
             default,
         ),
         (
             "shared-space",
             shared_space.build()?,
-            LayoutOptions::try_new(165.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
+            layout_options(165.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
             Categories::PLACEMENT.with(Categories::PARAGRAPHS),
             default.with(CoreCategories::PLACE_CLUSTERS),
         ),
         (
             "constructs",
             constructs.build()?,
-            LayoutOptions::try_new(160.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
+            layout_options(160.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
             Categories::PARAGRAPHS,
             default.with(CoreCategories::PLACE_CLUSTERS),
         ),
@@ -586,30 +588,30 @@ fn workloads(corpus: &mut Corpus) -> Result<(), BehaviorError> {
             "prose.japanese",
             DocumentBuilder::new("日本語組版では、行長と約物の間隔を整える。".repeat(16))
                 .build()?,
-            LayoutOptions::try_new(320.0, 16.0)?.with_alignment(Alignment::Justify),
+            layout_options(320.0, 16.0)?.with_alignment(Alignment::Justify),
         ),
         (
             "prose.mixed-direction",
             DocumentBuilder::new("日本語 abc \u{645}\u{631}\u{62d}\u{628}\u{627} ".repeat(12))
                 .build()?,
-            LayoutOptions::try_new(320.0, 16.0)?.with_base_direction(BaseDirection::Auto),
+            layout_options(320.0, 16.0)?.with_base_direction(BaseDirection::Auto),
         ),
         (
             "constructs.vertical",
             constructs.build()?,
-            LayoutOptions::try_new(240.0, 16.0)?
+            layout_options(240.0, 16.0)?
                 .with_writing_mode(WritingMode::VerticalRl)
                 .with_tab_stops([TabStop::try_new(80.0, TabAlignment::Character('。'))?]),
         ),
         (
             "spans.one-per-character",
             spans.build()?,
-            LayoutOptions::try_new(320.0, 16.0)?,
+            layout_options(320.0, 16.0)?,
         ),
         (
             "prose.tight-measure",
             DocumentBuilder::new("日本語組版では、約物の間隔を整える。".repeat(12)).build()?,
-            LayoutOptions::try_new(84.0, 16.0)?.with_alignment(Alignment::Justify),
+            layout_options(84.0, 16.0)?.with_alignment(Alignment::Justify),
         ),
     ];
     for (name, document, options) in shapes {
@@ -716,7 +718,7 @@ fn facade_examples(corpus: &mut Corpus) -> Result<(), BehaviorError> {
         "example/facade/quick_start".to_owned(),
         text_item(
             "日本語組版 — draw-ready glyphs",
-            LayoutOptions::try_new(240.0, 16.0)?,
+            layout_options(240.0, 16.0)?,
         )?,
     )?;
 
@@ -732,7 +734,7 @@ fn facade_examples(corpus: &mut Corpus) -> Result<(), BehaviorError> {
     document.formula(49..52)?;
     corpus.item(
         "example/facade/document".to_owned(),
-        document_layout(&document.build()?, LayoutOptions::try_new(240.0, 16.0)?)?,
+        document_layout(&document.build()?, layout_options(240.0, 16.0)?)?,
     )?;
 
     for (name, mode) in [
@@ -743,7 +745,7 @@ fn facade_examples(corpus: &mut Corpus) -> Result<(), BehaviorError> {
             format!("example/facade/vertical/{name}"),
             text_item(
                 "縦書きとLatin混在の例",
-                LayoutOptions::try_new(200.0, 16.0)?.with_writing_mode(mode),
+                layout_options(200.0, 16.0)?.with_writing_mode(mode),
             )?,
         )?;
     }
@@ -764,16 +766,13 @@ fn diagnostic_example(corpus: &mut Corpus, fonts: &FontLibrary) -> Result<(), Be
         let mut record = Record::new();
         let mut missing = DocumentBuilder::new("covered \u{10ffff}");
         missing.span(0..7, SpanStyle::plain().with_family("No Such Family"))?;
-        let laid_out = engine.layout_document(
-            &missing.build()?,
-            fonts,
-            LayoutOptions::try_new(240.0, 16.0)?,
-        );
+        let laid_out =
+            engine.layout_document(&missing.build()?, fonts, layout_options(240.0, 16.0)?);
         facade::outcome(&mut record, &laid_out)?;
-        let starved = LayoutOptions::try_new(240.0, 16.0)?
-            .with_limits(ResourceLimits::default().with_max_glyphs(1));
+        let starved =
+            layout_options(240.0, 16.0)?.with_limits(ResourceLimits::default().with_max_glyphs(1));
         facade::outcome(&mut record, &engine.layout("組版", fonts, starved))?;
-        let recovered = engine.layout("組版", fonts, LayoutOptions::try_new(240.0, 16.0)?);
+        let recovered = engine.layout("組版", fonts, layout_options(240.0, 16.0)?);
         facade::outcome(&mut record, &recovered)?;
         corpus.item("example/facade/diagnostics".to_owned(), record)?;
     }
@@ -794,11 +793,8 @@ fn editing_example(corpus: &mut Corpus, fonts: &FontLibrary) -> Result<(), Behav
             "かんじ",
         )?;
         let mut record = Record::new();
-        let laid_out = jlreq::layout_document(
-            &editing.build()?,
-            fonts,
-            LayoutOptions::try_new(160.0, 16.0)?,
-        );
+        let laid_out =
+            jlreq::layout_document(&editing.build()?, fonts, layout_options(160.0, 16.0)?);
         facade::outcome(&mut record, &laid_out)?;
         match laid_out?.hit_test_xy(40.0, 8.0) {
             Ok(hit) => record.count(hit.byte_offset()),
@@ -837,7 +833,7 @@ fn explain_example(corpus: &mut Corpus, fonts: &FontLibrary) -> Result<(), Behav
             ),
         ];
         for (text, extent, mut trace, limits) in runs {
-            let options = LayoutOptions::try_new(extent, 16.0)?.with_limits(limits);
+            let options = layout_options(extent, 16.0)?.with_limits(limits);
             let laid_out =
                 engine.layout_traced(text, jlreq::LayoutContext::new(fonts, options), &mut trace);
             facade::outcome(&mut record, &laid_out)?;
@@ -872,7 +868,7 @@ fn fallback_example(corpus: &mut Corpus) -> Result<(), BehaviorError> {
             &jlreq::layout_document(
                 &fallback.build()?,
                 &fallback_fonts,
-                LayoutOptions::try_new(320.0, 16.0)?,
+                layout_options(320.0, 16.0)?,
             ),
         )?;
         corpus.item("example/facade/fallback".to_owned(), record)?;
@@ -903,10 +899,13 @@ fn paragraph_style_example(corpus: &mut Corpus) -> Result<(), BehaviorError> {
             .with_first_line_indent(16.0)?
             .with_widow(Widow::MinimumClusters(2)),
     )?;
-    paragraphs.paragraph_style(quote_range, ParagraphStyle::new().with_line_extent(200.0)?)?;
+    paragraphs.paragraph_style(
+        quote_range,
+        ParagraphStyle::new().with_line_extent(LineExtent::try_new(200.0)?),
+    )?;
     corpus.item(
         "example/facade/paragraph_styles".to_owned(),
-        document_layout(&paragraphs.build()?, LayoutOptions::try_new(320.0, 16.0)?)?,
+        document_layout(&paragraphs.build()?, layout_options(320.0, 16.0)?)?,
     )?;
 
     Ok(())
@@ -924,7 +923,7 @@ fn policy_examples(corpus: &mut Corpus) -> Result<(), BehaviorError> {
             format!("example/facade/policy/{name}"),
             text_item(
                 "「組版とは、」——文字を、行に、頁に、整えることです。！？",
-                LayoutOptions::try_new(160.0, 16.0)?.with_style(style),
+                layout_options(160.0, 16.0)?.with_style(style),
             )?,
         )?;
     }
@@ -938,7 +937,7 @@ fn rendering_examples(corpus: &mut Corpus) -> Result<(), BehaviorError> {
     svg.tate_chu_yoko(37..39)?;
     svg.warichu(42..48)?;
     let svg = svg.build()?;
-    let options = LayoutOptions::try_new(180.0, 24.0)?.with_line_gap(8.0)?;
+    let options = layout_options(180.0, 24.0)?.with_line_gap(8.0)?;
     for (name, case_options) in [
         ("horizontal", options.clone()),
         (
@@ -966,7 +965,7 @@ fn rendering_examples(corpus: &mut Corpus) -> Result<(), BehaviorError> {
         "rounding/em-scale-resolution".to_owned(),
         document_layout(
             &rounded_scale.build()?,
-            LayoutOptions::try_new(128.0, 16.015_625)?.with_ruby_scale(jlreq::RubyScale::THIRD),
+            layout_options(128.0, 16.015_625)?.with_ruby_scale(jlreq::RubyScale::THIRD),
         )?,
     )?;
     Ok(())
@@ -982,7 +981,7 @@ fn replay_example(corpus: &mut Corpus, fonts: &FontLibrary) -> Result<(), Behavi
         jlreq::RubyOptions::new(RubyKind::Group),
     )?;
     let document = builder.build()?;
-    let options = LayoutOptions::try_new(160.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl);
+    let options = layout_options(160.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl);
 
     let mut record = Record::new();
     let written = replay::write(&document, &options, fonts);
@@ -1023,27 +1022,27 @@ fn benchmark(corpus: &mut Corpus) -> Result<(), BehaviorError> {
         (
             "japanese",
             DocumentBuilder::new(plain).build()?,
-            LayoutOptions::try_new(640.0, 16.0)?,
+            layout_options(640.0, 16.0)?,
         ),
         (
             "bidi-fallback",
             DocumentBuilder::new(bidi).build()?,
-            LayoutOptions::try_new(640.0, 18.0)?.with_base_direction(BaseDirection::Auto),
+            layout_options(640.0, 18.0)?.with_base_direction(BaseDirection::Auto),
         ),
         (
             "many-spans",
             many_span_document(&span_text)?,
-            LayoutOptions::try_new(640.0, 16.0)?,
+            layout_options(640.0, 16.0)?,
         ),
         (
             "horizontal-multiparagraph",
             complex.clone(),
-            LayoutOptions::try_new(320.0, 18.0)?.with_line_gap(3.0)?,
+            layout_options(320.0, 18.0)?.with_line_gap(3.0)?,
         ),
         (
             "vertical-constructs",
             complex,
-            LayoutOptions::try_new(640.0, 18.0)?
+            layout_options(640.0, 18.0)?
                 .with_writing_mode(WritingMode::VerticalRl)
                 .with_tab_width(4)?,
         ),
@@ -1060,9 +1059,10 @@ fn benchmark(corpus: &mut Corpus) -> Result<(), BehaviorError> {
         Arc::<[u8]>::from(font_test_data::VAZIRMATN_VAR),
         jlreq::FontFaceOptions::new("Vazirmatn", FontStyle::NORMAL).with_index(0),
     )?;
-    let variable_options = LayoutOptions::try_new(640.0, 18.0)?.with_variation(
-        FontVariation::try_new(OpenTypeTag::try_new("wght")?, 500.0)?,
-    );
+    let variable_options = layout_options(640.0, 18.0)?.with_variation(FontVariation::try_new(
+        OpenTypeTag::try_new("wght")?,
+        500.0,
+    )?);
     corpus.item(
         "example/facade/benchmark/variable-runs".to_owned(),
         document_layout_with(
@@ -1164,12 +1164,12 @@ fn complex_document(repetitions: usize) -> Result<Document, BehaviorError> {
             base.checked_add(delta)
                 .ok_or("construct offset exceeds the address space")
         };
-        let size = if repetition.is_multiple_of(2) {
+        let size = FontSize::try_new(if repetition.is_multiple_of(2) {
             30.0
         } else {
             22.0
-        };
-        builder.span(base..at(11)?, SpanStyle::plain().with_font_size(size)?)?;
+        })?;
+        builder.span(base..at(11)?, SpanStyle::plain().with_font_size(size))?;
         builder.group_ruby(base..at(3)?, "かん")?;
         builder.tate_chu_yoko(at(3)?..at(5)?)?;
         builder.emphasis_dots(at(5)?..at(8)?, '・')?;

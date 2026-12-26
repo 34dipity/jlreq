@@ -13,16 +13,17 @@
 mod boundary_support;
 mod condition_support;
 mod equality_support;
+mod options_support;
 
 use boundary_support::FixtureError;
 use condition_support::ensure;
 use equality_support::ensure_eq;
+use options_support::layout_options;
 
 use std::sync::Arc;
 
 use jlreq::{
-    DocumentBuilder, FontLibrary, FontStyle, LayoutOptions, MetricsFrame, SpanStyle, TextLayout,
-    TrimSide,
+    DocumentBuilder, FontLibrary, FontStyle, MetricsFrame, SpanStyle, TextLayout, TrimSide,
 };
 
 fn fixture() -> Result<FontLibrary, jlreq::LayoutError> {
@@ -37,14 +38,11 @@ fn fixture() -> Result<FontLibrary, jlreq::LayoutError> {
 /// The size these layouts are composed at, and one em in the 26.6 units they report.
 const POINTS: f32 = 32.0;
 const EM: i32 = 32 * 64;
-
-fn options() -> Result<LayoutOptions, jlreq::LayoutError> {
-    LayoutOptions::try_new(POINTS * 10.0, POINTS)
-}
+const LINE_EXTENT: f32 = POINTS * 10.0;
 
 fn compose(text: &str) -> Result<TextLayout, jlreq::LayoutError> {
     let fonts = fixture()?;
-    jlreq::layout(text, &fonts, options()?)
+    jlreq::layout(text, &fonts, layout_options(LINE_EXTENT, POINTS)?)
 }
 
 #[test]
@@ -107,7 +105,8 @@ fn a_caller_that_declares_the_half_em_body_is_taken_at_its_word()
     let fonts = fixture()?;
     let mut document = DocumentBuilder::new("日、日");
     document.span(0..9, SpanStyle::plain().with_frame(MetricsFrame::HalfEm))?;
-    let layout = jlreq::layout_document(&document.build()?, &fonts, options()?)?;
+    let options = layout_options(LINE_EXTENT, POINTS)?;
+    let layout = jlreq::layout_document(&document.build()?, &fonts, options)?;
     let line = layout.lines().first().expect("one line");
     ensure!(
         line.trims().is_empty(),

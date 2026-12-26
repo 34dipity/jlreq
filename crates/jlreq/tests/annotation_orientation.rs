@@ -6,7 +6,10 @@
 
 use std::sync::Arc;
 
-use jlreq::{DocumentBuilder, FontLibrary, GlyphTransform, LayoutOptions, WritingMode};
+use jlreq::{DocumentBuilder, FontLibrary, GlyphTransform, WritingMode};
+
+mod options_support;
+use options_support::layout_options;
 
 const BASE: &str = "日";
 const REFERENCE: &str = "※";
@@ -30,7 +33,7 @@ fn reference_mark_orientation_reaches_the_native_facade() {
         let layout = jlreq::layout_document(
             &builder.build().expect("the reviewed document is valid"),
             &fonts,
-            LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)
+            layout_options(LINE_EXTENT, FONT_SIZE)
                 .expect("the paragraph metrics are valid")
                 .with_writing_mode(mode),
         )

@@ -6,11 +6,13 @@
 
 use std::sync::Arc;
 
-use jlreq::{DocumentBuilder, FontLibrary, LayoutOptions, WritingMode};
+use jlreq::{DocumentBuilder, FontLibrary, WritingMode};
 
 mod boundary_support;
+mod options_support;
 
 use boundary_support::FixtureError;
+use options_support::layout_options;
 
 const FONT_SIZE: f32 = 32.0;
 const LINE_EXTENT: f32 = 256.0;
@@ -29,7 +31,7 @@ fn a_mandatory_grapheme_break_is_not_lost_inside_a_ligature() -> Result<(), Fixt
     const BREAK: usize = 'f'.len_utf8();
     let fonts = fonts()?;
     for mode in WritingMode::ALL {
-        let options = LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode);
+        let options = layout_options(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode);
         let plain = jlreq::layout(SOURCE, &fonts, options.clone())?;
         if plain.glyphs().count() != 1_usize {
             return Err(FixtureError::Mismatch(
@@ -61,7 +63,7 @@ fn repeated_mandatory_breaks_split_every_requested_ligature_boundary() -> Result
         let layout = jlreq::layout_document(
             &builder.build()?,
             &fonts,
-            LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
+            layout_options(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
         )?;
         let ranges: Vec<_> = layout.lines().iter().map(jlreq::TextLine::range).collect();
         if ranges != [0_usize..1_usize, 1_usize..2_usize, 2_usize..SOURCE.len()] {
@@ -88,7 +90,7 @@ fn a_mandatory_break_inside_one_grapheme_is_refused_at_layout() -> Result<(), Fi
             match jlreq::layout_document(
                 &document,
                 &fonts,
-                LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
+                layout_options(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
             ) {
                 Err(error)
                     if error.code() == "document.invalid-break"
@@ -110,7 +112,7 @@ fn nonrequired_breaks_inside_a_latin_word_preserve_its_ligature() -> Result<(), 
     const OFFSET: usize = 'f'.len_utf8();
     let fonts = fonts()?;
     for mode in WritingMode::ALL {
-        let options = LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode);
+        let options = layout_options(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode);
         let plain = jlreq::layout(SOURCE, &fonts, options.clone())?;
         let mut prohibited = DocumentBuilder::new(SOURCE);
         prohibited.prohibit_break(OFFSET)?;
@@ -141,7 +143,7 @@ fn a_required_break_still_cannot_split_an_indivisible_construct() -> Result<(), 
         match jlreq::layout_document(
             &document,
             &fonts,
-            LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
+            layout_options(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
         ) {
             Err(error) if error.code() == "input.break-inside-construct" => {},
             actual => {
