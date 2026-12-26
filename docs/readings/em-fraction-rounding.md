@@ -64,7 +64,8 @@ That second truncation always chose the smaller length, so a 1,025-unit base at 
   From above zero to one there are sixteen such values, and each is held as the larger count: 1/32 is 22.5 units and is held as 23, 3/32 as 68, and so on in steps of 45 up to 31/32, which is 697.5 units and is held as 698.
 - **None is one.** A proportion below 1/1440, whose nearest count is 0, is held as 1, the smallest size the unit states.
   Nothing is clamped at the top, because a proportion of at most one is at most 720 units.
-- **What is refused is unchanged.** A proportion that is not finite, is zero or below, or exceeds one is refused before any of the above, as `layout.invalid-option` naming `ruby-scale` or `glyph-scale`.
+- Both constructors reject a nonfinite proportion or a value outside `(0, 1]` before rounding.
+  `RubyScale::try_new` reports `option.ruby-scale`, and `GlyphScale::try_new` reports `option.glyph-scale`.
 - **Every axis on its own.** The inline and the block proportion of `RubyScale::try_new` and of `GlyphScale::try_new` are each held by this one rule, independently of the other.
 - **Resolution is exact integer arithmetic.** `E × n` is formed before division, and its quotient is increased exactly when the remainder is at least 360.
   Public construction gives `1 <= n <= 720`, and the facade gives `1 <= E <= 536,870,848`, so the product is below 2^39 and the resolved value fits `i32` without saturation.
