@@ -2242,13 +2242,14 @@ fn read_image(rest: &str) -> Result<crate::document::Anchored<crate::Illustratio
             .ok_or_else(|| malformed("an illustration field is missing"))
     };
     let target = crate::Anchor::new(get(Key::Target)?, number(get(Key::Offset)?)?);
-    let dimension = |key| positive_units(get(key)?, OptionKind::ConstructGeometry);
-    let image =
-        crate::Illustration::from_dimensions(dimension(Key::Inline)?, dimension(Key::Block)?)?;
+    let image = crate::Illustration::from_dimensions(
+        positive_units(get(Key::Inline)?, OptionKind::IllustrationInline)?,
+        positive_units(get(Key::Block)?, OptionKind::IllustrationBlock)?,
+    )?;
     let clearance = match (fields.get(Key::Gap), fields.get(Key::Cells)) {
         (None, None) => None,
         (Some(gap), Some(count)) => Some((
-            crate::units::inline_extent(non_negative_units(gap, OptionKind::ConstructGeometry)?),
+            crate::units::inline_extent(non_negative_units(gap, OptionKind::IllustrationGap)?),
             number(count)?,
         )),
         _ => {

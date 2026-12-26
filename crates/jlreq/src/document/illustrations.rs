@@ -73,8 +73,8 @@ impl Illustration {
     /// Both dimensions must be positive and representable.
     pub fn try_new(inline: f32, block: f32) -> Result<Self, LayoutError> {
         Self::from_dimensions(
-            positive(inline, OptionKind::ConstructGeometry)?,
-            positive(block, OptionKind::ConstructGeometry)?,
+            positive(inline, OptionKind::IllustrationInline)?,
+            positive(block, OptionKind::IllustrationBlock)?,
         )
     }
 
@@ -124,7 +124,7 @@ impl Illustration {
         gap: f32,
         minimum_cells: i32,
     ) -> Result<Self, LayoutError> {
-        let gap = non_negative(gap, OptionKind::ConstructGeometry)?;
+        let gap = non_negative(gap, OptionKind::IllustrationGap)?;
         self.wrapped(
             side,
             Some((crate::units::inline_extent(gap), minimum_cells)),

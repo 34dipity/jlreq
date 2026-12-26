@@ -138,6 +138,40 @@ fn a_rejected_table_field_keeps_its_code_in_replay() {
 }
 
 #[test]
+fn a_rejected_picture_dimension_keeps_its_code_in_replay() {
+    let picture = jlreq::Illustration::try_new(8.0, 1.0).unwrap();
+    let prefix = "jlreq.replay/2\ntext \"ab\"\noption font-size=512 line-extent=1024\nillustration id=image target=p offset=0 ";
+    for (kind, code, error, field) in [
+        (
+            OptionKind::IllustrationInline,
+            "option.illustration-inline",
+            jlreq::Illustration::try_new(0.0, 1.0).unwrap_err(),
+            "inline=0 block=64",
+        ),
+        (
+            OptionKind::IllustrationBlock,
+            "option.illustration-block",
+            jlreq::Illustration::try_new(8.0, 0.0).unwrap_err(),
+            "inline=512 block=0",
+        ),
+        (
+            OptionKind::IllustrationGap,
+            "option.illustration-gap",
+            picture
+                .wrap_with(jlreq::IllustrationSide::InlineStart, -1.0, 1)
+                .unwrap_err(),
+            "inline=512 block=64 gap=-64 minimum-cells=1",
+        ),
+    ] {
+        assert_eq!(error.code(), code);
+        assert_eq!(refused_option(&error), Some(kind));
+        let replay = jlreq::replay::read(&format!("{prefix}{field}\n")).unwrap_err();
+        assert_eq!(replay.code(), code);
+        assert_eq!(refused_option(&replay), refused_option(&error));
+    }
+}
+
+#[test]
 fn parallel_note_gaps_keep_the_other_distance() {
     let size = FontSize::try_new(8.0).unwrap();
     let base = jlreq::ParallelNoteArea::try_new(jlreq::ParallelNoteEdge::Head, size, 15).unwrap();

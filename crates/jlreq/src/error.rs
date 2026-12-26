@@ -33,8 +33,6 @@ pub enum OptionKind {
     Language,
     /// Tab interval.
     TabWidth,
-    /// A construct-specific geometric value.
-    ConstructGeometry,
     /// A four-byte OpenType tag.
     Tag,
     /// A physical point coordinate.
@@ -49,6 +47,12 @@ pub enum OptionKind {
     GlyphScale,
     /// The synthetic skew angle a system font match requires, which a renderer can draw only strictly inside a right angle either way (`docs/decisions/synthetic-skew.md`).
     SyntheticSkew,
+    /// The inline extent of an illustration.
+    IllustrationInline,
+    /// The block extent of an illustration.
+    IllustrationBlock,
+    /// The gap between an illustration and the text that wraps around it.
+    IllustrationGap,
     /// The inline extent of a table.
     TableInline,
     /// The data rows of a table.
@@ -82,7 +86,6 @@ impl OptionKind {
             Self::Variation => "option.variation",
             Self::Language => "option.language",
             Self::TabWidth => "option.tab-width",
-            Self::ConstructGeometry => "option.construct-geometry",
             Self::Tag => "option.tag",
             Self::Point => "option.point",
             Self::FirstLineIndent => "option.first-line-indent",
@@ -90,6 +93,9 @@ impl OptionKind {
             Self::RubyScale => "option.ruby-scale",
             Self::GlyphScale => "option.glyph-scale",
             Self::SyntheticSkew => "option.synthetic-skew",
+            Self::IllustrationInline => "option.illustration-inline",
+            Self::IllustrationBlock => "option.illustration-block",
+            Self::IllustrationGap => "option.illustration-gap",
             Self::TableInline => "option.table-inline",
             Self::TableRows => "option.table-rows",
             Self::TableCaption => "option.table-caption",
@@ -431,7 +437,6 @@ mod tests {
             OptionKind::Variation,
             OptionKind::Language,
             OptionKind::TabWidth,
-            OptionKind::ConstructGeometry,
             OptionKind::Tag,
             OptionKind::Point,
             OptionKind::FirstLineIndent,
@@ -439,6 +444,19 @@ mod tests {
             OptionKind::RubyScale,
             OptionKind::GlyphScale,
             OptionKind::SyntheticSkew,
+            OptionKind::RegionExtent,
+            OptionKind::LabelGap,
+            OptionKind::ParallelNoteGap,
+            OptionKind::ParallelClearance,
+            OptionKind::FuriwakeLineGap,
+            OptionKind::TableInline,
+            OptionKind::TableRows,
+            OptionKind::TableHeader,
+            OptionKind::TableCaption,
+            OptionKind::TableGap,
+            OptionKind::IllustrationInline,
+            OptionKind::IllustrationBlock,
+            OptionKind::IllustrationGap,
         ];
         let codes = kinds.map(|kind| LayoutError::invalid_option(kind, "refused").code());
         assert_eq!(std::collections::BTreeSet::from(codes).len(), kinds.len());
