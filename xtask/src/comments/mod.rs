@@ -165,6 +165,46 @@ pub fn read(language: Language, source: &str) -> Result<Reading, Unreadable> {
     })
 }
 
+/// The text of every comment in `source`, documentation included, each on its own line of the source.
+///
+/// # Errors
+///
+/// Where `source` stops lexing as `language`.
+pub fn text(language: Language, source: &str) -> Result<String, Unreadable> {
+    let ranges = match language {
+        Language::Rust => rust::comments(source),
+        Language::OCaml => ocaml::refused(source),
+        Language::Racket => racket::refused(source),
+        Language::Haskell => haskell::refused(source),
+        Language::Lean => lean::comments(source),
+        Language::Shell => shell::refused(source),
+    }
+    .map_err(|error| unreadable(source, &error))?;
+    let mut kept = vec![false; source.len()];
+    for range in ranges {
+        if let Some(bytes) = kept.get_mut(range) {
+            bytes.fill(true);
+        }
+    }
+    let blank = |(at, character)| {
+        if character == '\n' || kept.get(at) == Some(&true) {
+            character
+        } else {
+            ' '
+        }
+    };
+    let text: String = source.char_indices().map(blank).collect();
+    Ok(text.lines().flat_map(|line| [line.trim(), "\n"]).collect())
+}
+
+/// Say on which line of `source` a lexer stopped.
+fn unreadable(source: &str, error: &scan::Error) -> Unreadable {
+    Unreadable {
+        line: line_of(source, error.at),
+        what: error.what,
+    }
+}
+
 pub(crate) use lean::Lexemes as LeanLexemes;
 
 /// Where `source`, read as Lean, holds its comments and its literals, for a gate that reads Lean code and nothing written beside it.
@@ -620,7 +660,7 @@ mod tests {
     use super::{
         CEILING, Census, LEDGER, Language, bless, blessed, check, line_of, lines, read,
         read_ceiling, read_ledger, render_ceiling, render_ceiling_into, render_ledger,
-        render_ledger_into,
+        render_ledger_into, text,
     };
     use crate::write::Scratch;
 
@@ -705,6 +745,25 @@ mod tests {
             let reading = read(language, source).expect("reads");
             assert_eq!(reading.refused, refused, "{language:?}");
             assert!(!reading.header, "{language:?}");
+        }
+    }
+
+    #[test]
+    fn the_text_of_a_comment_keeps_its_line() {
+        for (language, source, expected) in [
+            (
+                Language::Rust,
+                "/** a */\nconst B: &str = \"\n// b\n\"; /* c\n  d */ // e",
+                "/** a */\n\n\n/* c\nd */ // e\n",
+            ),
+            (
+                Language::Lean,
+                "/-- a -/\ndef b := \"\n-- b\n\" -- c\n",
+                "/-- a -/\n\n\n-- c\n",
+            ),
+        ] {
+            let read = text(language, source);
+            assert_eq!(read.as_deref(), Ok(expected), "{language:?}");
         }
     }
 

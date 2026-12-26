@@ -39,6 +39,15 @@ pub(super) fn refused(source: &str) -> Result<Vec<Range<usize>>, Error> {
     lexemes(source).map(|found| found.comments)
 }
 
+/// The range of every comment in `source`, documentation included.
+///
+/// # Errors
+///
+/// Where a block comment, a string or a quoted name opens and is never closed.
+pub(super) fn comments(source: &str) -> Result<Vec<Range<usize>>, Error> {
+    lexemes(source).map(|found| [found.documentation, found.comments].concat())
+}
+
 /// Every comment and literal in `source`, in source order within each kind.
 ///
 /// # Errors
