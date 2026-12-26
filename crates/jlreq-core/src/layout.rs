@@ -397,6 +397,28 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    /// Explain the layout or flow condition that produced the diagnostic.
+    #[must_use]
+    pub const fn message(&self) -> &'static str {
+        match self.code {
+            DiagnosticCode::Overfull => {
+                "the line could not be reduced to the measure; its extent exceeds the line extent"
+            },
+            DiagnosticCode::Widow => {
+                "the final line holds fewer base clusters than the widow policy asks for"
+            },
+            DiagnosticCode::FrameContradictsAdvance => {
+                "the cluster advance leaves no room for the space inside the declared frame"
+            },
+            DiagnosticCode::RegionOverfull => {
+                "a region carries a line taller than the block extent it was offered"
+            },
+            DiagnosticCode::RegionsExhausted => {
+                "the plan ran out of regions before the layout ran out of lines"
+            },
+        }
+    }
+
     /// A stable, language-independent code.
     #[must_use]
     pub const fn code(&self) -> &'static str {
@@ -799,6 +821,39 @@ mod tests {
             alloc::format!("{diagnostic}\n{diagnostic}")
         );
         errors_propagate(&layout);
+    }
+
+    #[test]
+    fn each_layout_and_flow_diagnostic_explains_its_cause() {
+        for (code, expected) in [
+            (
+                DiagnosticCode::Overfull,
+                "the line could not be reduced to the measure; its extent exceeds the line extent",
+            ),
+            (
+                DiagnosticCode::Widow,
+                "the final line holds fewer base clusters than the widow policy asks for",
+            ),
+            (
+                DiagnosticCode::FrameContradictsAdvance,
+                "the cluster advance leaves no room for the space inside the declared frame",
+            ),
+            (
+                DiagnosticCode::RegionOverfull,
+                "a region carries a line taller than the block extent it was offered",
+            ),
+            (
+                DiagnosticCode::RegionsExhausted,
+                "the plan ran out of regions before the layout ran out of lines",
+            ),
+        ] {
+            let diagnostic = Diagnostic {
+                code,
+                severity: Severity::Warning,
+                range: None,
+            };
+            assert_eq!(diagnostic.message(), expected);
+        }
     }
 
     #[test]
