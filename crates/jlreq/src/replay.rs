@@ -2945,10 +2945,11 @@ mod tests {
         write, write_records, writing_mode_name, writing_mode_of,
     };
     use crate::document::TextRole;
+    use crate::lengths::layout_options;
     use crate::{
         Alignment, BaseDirection, DocumentBuilder, FontLibrary, FontSlant, FontStyle,
-        FontSynthesis, LayoutOptions, MetricsFrame, OptionKind, ParagraphStyle, RubyKind,
-        ScriptPosition, TabAlignment, Widow, WritingMode,
+        FontSynthesis, MetricsFrame, OptionKind, ParagraphStyle, RubyKind, ScriptPosition,
+        TabAlignment, Widow, WritingMode,
     };
 
     fn accepted<T, E: core::fmt::Debug>(result: Result<T, E>, context: &str) -> T {
@@ -3423,7 +3424,7 @@ mod tests {
     fn a_bundle_without_faces_states_no_face_identity() {
         let builder = DocumentBuilder::new("あ");
         let document = builder.build().expect("one cluster is a document");
-        let options = LayoutOptions::try_new(64.0, 16.0).expect("valid options");
+        let options = layout_options(64.0, 16.0).expect("valid options");
         let fonts = FontLibrary::new();
         let written = write(&document, &options, &fonts);
         assert!(written.starts_with(FORMAT));

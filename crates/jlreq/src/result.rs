@@ -1962,7 +1962,7 @@ mod tests {
     }
 
     fn test_options() -> LayoutOptions {
-        LayoutOptions::try_new(100.0, 10.0).unwrap()
+        crate::lengths::layout_options(100.0, 10.0).unwrap()
     }
 
     fn assert_float(actual: f32, expected: f32) {
