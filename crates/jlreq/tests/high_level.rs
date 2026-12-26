@@ -140,7 +140,7 @@ fn a_sentence_final_mark_opens_one_em_without_the_author_saying_so() -> Result<(
         Ok(start - end)
     };
 
-    let inferred = jlreq::layout(text, &fonts, LayoutOptions::try_new(400.0, 16.0)?)?;
+    let inferred = jlreq::layout(text, &fonts, layout_options(400.0, 16.0)?)?;
     let opened = gap(&inferred)?;
     ensure!(
         (opened - 16.0).abs() < 0.5,
@@ -149,11 +149,7 @@ fn a_sentence_final_mark_opens_one_em_without_the_author_saying_so() -> Result<(
 
     let mut document = DocumentBuilder::new(text);
     document.span(0..text.len(), SpanStyle::plain().with_role(TextRole::Plain))?;
-    let plain = jlreq::layout_document(
-        &document.build()?,
-        &fonts,
-        LayoutOptions::try_new(400.0, 16.0)?,
-    )?;
+    let plain = jlreq::layout_document(&document.build()?, &fonts, layout_options(400.0, 16.0)?)?;
     let solid = gap(&plain)?;
     ensure!(
         solid.abs() < 0.5,
@@ -191,7 +187,7 @@ fn only_a_replaced_iteration_mark_draws_the_preceding_ideograph_at_line_head()
             let layout = jlreq::layout_document(
                 &document.build()?,
                 &fonts,
-                LayoutOptions::try_new(width, 16.0)?.with_writing_mode(mode),
+                layout_options(width, 16.0)?.with_writing_mode(mode),
             )?;
             ensure_eq!(layout.lines().len(), if at_head { 2 } else { 1 });
             let glyphs: Vec<_> = layout.glyphs().collect();
@@ -223,7 +219,7 @@ fn the_second_warichu_lane_is_a_line_head_for_an_iteration_mark() -> Result<(), 
         let layout = jlreq::layout_document(
             &document,
             &fonts,
-            LayoutOptions::try_new(128.0, 16.0)?
+            layout_options(128.0, 16.0)?
                 .with_style(style)
                 .with_writing_mode(mode),
         )?;
@@ -246,7 +242,7 @@ fn bidi_fallback_and_missing_glyphs_preserve_source_ranges() -> Result<(), Box<d
     let layout = jlreq::layout(
         text,
         &fonts,
-        LayoutOptions::try_new(640.0, 18.0)?.with_base_direction(BaseDirection::Auto),
+        layout_options(640.0, 18.0)?.with_base_direction(BaseDirection::Auto),
     )?;
     ensure!(layout.glyphs().any(|glyph| glyph.bidi_level() % 2 == 1));
     ensure!(layout.glyphs().any(|glyph| glyph.font_id() == &arabic));
@@ -258,7 +254,7 @@ fn bidi_fallback_and_missing_glyphs_preserve_source_ranges() -> Result<(), Box<d
     );
 
     let missing_text = "\u{10ffff}";
-    let missing = jlreq::layout(missing_text, &fonts, LayoutOptions::try_new(80.0, 16.0)?)?;
+    let missing = jlreq::layout(missing_text, &fonts, layout_options(80.0, 16.0)?)?;
     ensure!(
         missing
             .diagnostics()
@@ -272,7 +268,8 @@ fn bidi_fallback_and_missing_glyphs_preserve_source_ranges() -> Result<(), Box<d
 #[test]
 fn sparse_retained_font_ids_are_resolved_through_layout_lookup() -> Result<(), Box<dyn Error>> {
     let (fonts, arabic, emoji) = fixture_fonts()?;
-    let layout = jlreq::layout("مرحبا", &fonts, LayoutOptions::try_new(240.0, 18.0)?)?;
+    let greeting = "\u{645}\u{631}\u{62d}\u{628}\u{627}";
+    let layout = jlreq::layout(greeting, &fonts, layout_options(240.0, 18.0)?)?;
     ensure_eq!(layout.fonts().len(), 1);
     ensure_eq!(layout.fonts()[0].id(), &arabic);
     ensure!(layout.font(&emoji).is_none());
@@ -329,7 +326,7 @@ fn ttc_variations_and_features_reach_the_shaper() -> Result<(), Box<dyn Error>> 
     )?;
     let weight = FontVariation::try_new(OpenTypeTag::try_new("wght")?, 700.0)?;
     let liga = OpenTypeFeature::new(OpenTypeTag::try_new("liga")?, 1);
-    let options = LayoutOptions::try_new(320.0, 18.0)?
+    let options = layout_options(320.0, 18.0)?
         .with_variation(weight)
         .with_feature(liga);
     let layout = jlreq::layout("A", &variable, options)?;
@@ -458,7 +455,7 @@ fn all_typed_constructs_and_ruby_modes_are_automatically_shaped() -> Result<(), 
     let layout = jlreq::layout_document(
         &document,
         &fonts,
-        LayoutOptions::try_new(800.0, 20.0)?.with_writing_mode(WritingMode::VerticalRl),
+        layout_options(800.0, 20.0)?.with_writing_mode(WritingMode::VerticalRl),
     )?;
     ensure!(layout.glyphs().any(|glyph| glyph.annotation().is_some()));
     ensure!(
@@ -470,7 +467,7 @@ fn all_typed_constructs_and_ruby_modes_are_automatically_shaped() -> Result<(), 
     let mut mono = DocumentBuilder::new("漢");
     mono.mono_ruby(0..3, "字")?;
     let mono = mono.build()?;
-    let mono_layout = jlreq::layout_document(&mono, &fonts, LayoutOptions::try_new(120.0, 16.0)?)?;
+    let mono_layout = jlreq::layout_document(&mono, &fonts, layout_options(120.0, 16.0)?)?;
     ensure!(
         mono_layout
             .glyphs()
@@ -480,8 +477,7 @@ fn all_typed_constructs_and_ruby_modes_are_automatically_shaped() -> Result<(), 
     let mut jukugo = DocumentBuilder::new("漢");
     jukugo.jukugo_ruby(0..3, "字")?;
     let jukugo = jukugo.build()?;
-    let jukugo_layout =
-        jlreq::layout_document(&jukugo, &fonts, LayoutOptions::try_new(120.0, 16.0)?)?;
+    let jukugo_layout = jlreq::layout_document(&jukugo, &fonts, layout_options(120.0, 16.0)?)?;
     ensure!(
         jukugo_layout
             .glyphs()
@@ -511,7 +507,7 @@ fn automatic_breaks_preserve_ruby_run_and_emphasis_boundaries() {
             let layout = jlreq::layout_document(
                 &document.build().expect("valid document"),
                 &fonts,
-                LayoutOptions::try_new(16.0, 16.0)
+                layout_options(16.0, 16.0)
                     .expect("positive measure")
                     .with_writing_mode(mode),
             )
@@ -539,11 +535,11 @@ fn automatic_breaks_preserve_ruby_run_and_emphasis_boundaries() {
 #[test]
 fn limits_fail_atomically_and_engine_remains_reusable() -> Result<(), Box<dyn Error>> {
     expected_layout_error(FontLibrary::new().register_font([0_u8; 8]))?;
-    expected_layout_error(LayoutOptions::try_new(f32::NAN, 16.0))?;
-    expected_layout_error(LayoutOptions::try_new(100.0, f32::INFINITY))?;
+    expected_layout_error(layout_options(f32::NAN, 16.0))?;
+    expected_layout_error(layout_options(100.0, f32::INFINITY))?;
 
     let (fonts, _, _) = fixture_fonts()?;
-    let limited = LayoutOptions::try_new(200.0, 16.0)?.with_limits(
+    let limited = layout_options(200.0, 16.0)?.with_limits(
         ResourceLimits::default()
             .with_max_glyphs(1)
             .with_max_core_operations(64),
@@ -558,9 +554,9 @@ fn limits_fail_atomically_and_engine_remains_reusable() -> Result<(), Box<dyn Er
         })
     ));
 
-    let recovered = engine.layout("A", &fonts, LayoutOptions::try_new(200.0, 16.0)?)?;
+    let recovered = engine.layout("A", &fonts, layout_options(200.0, 16.0)?)?;
     ensure_ne!(recovered.lines(), []);
-    let one_shot = jlreq::layout("A", &fonts, LayoutOptions::try_new(200.0, 16.0)?)?;
+    let one_shot = jlreq::layout("A", &fonts, layout_options(200.0, 16.0)?)?;
     ensure_eq!(recovered, one_shot);
     Ok(())
 }
@@ -572,7 +568,7 @@ fn hit_caret_and_selection_round_trip_in_both_writing_modes() -> Result<(), Box<
         let layout = jlreq::layout(
             "A日本語مرحبا",
             &fonts,
-            LayoutOptions::try_new(420.0, 18.0)?.with_writing_mode(mode),
+            layout_options(420.0, 18.0)?.with_writing_mode(mode),
         )?;
         let first = layout
             .glyphs()
@@ -596,16 +592,8 @@ fn equal_layouts_keep_distinct_font_ids() -> Result<(), Box<dyn Error>> {
     let first_id = first_fonts.register_font(bytes(font_test_data::NOTO_SANS_JP_CFF))?;
     let mut second_fonts = FontLibrary::new();
     let second_id = second_fonts.register_font(bytes(font_test_data::NOTO_SANS_JP_CFF))?;
-    let first = jlreq::layout(
-        "同一フォント",
-        &first_fonts,
-        LayoutOptions::try_new(300.0, 16.0)?,
-    )?;
-    let second = jlreq::layout(
-        "同一フォント",
-        &second_fonts,
-        LayoutOptions::try_new(300.0, 16.0)?,
-    )?;
+    let first = jlreq::layout("同一フォント", &first_fonts, layout_options(300.0, 16.0)?)?;
+    let second = jlreq::layout("同一フォント", &second_fonts, layout_options(300.0, 16.0)?)?;
     ensure_ne!(first_id, second_id);
     ensure_eq!(first, second);
     ensure!(first.font(&first_id).is_some());
@@ -699,7 +687,7 @@ fn check_foreign_font_ids(fonts: &mut FontLibrary) -> Result<(), FixtureError> {
 fn corrupted_font_bytes_never_panic_and_never_yield_partial_results() -> Result<(), Box<dyn Error>>
 {
     let pristine = font_test_data::NOTO_SANS_JP_CFF;
-    let options = LayoutOptions::try_new(120.0, 12.0)?;
+    let options = layout_options(120.0, 12.0)?;
 
     for length in 0..=pristine.len() {
         let mut fonts = FontLibrary::new();
@@ -844,7 +832,7 @@ fn check_searchable_budgets(
 fn layouts_are_deterministic_and_partition_their_source() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
     let text = "AB CD EF\n\nMN PZ";
-    let options = LayoutOptions::try_new(60.0, 16.0)?
+    let options = layout_options(60.0, 16.0)?
         .with_first_line_indent(4.0)?
         .with_widow(jlreq::Widow::MinimumClusters(2));
 
@@ -891,7 +879,7 @@ fn lines_carry_indices_paragraph_membership_and_offset_lookup() -> Result<(), Bo
     let (fonts, _, _) = fixture_fonts()?;
 
     let text = "AB CD EF\n\nMN";
-    let layout = jlreq::layout(text, &fonts, LayoutOptions::try_new(60.0, 16.0)?)?;
+    let layout = jlreq::layout(text, &fonts, layout_options(60.0, 16.0)?)?;
     let lines = layout.lines();
     ensure_eq!(lines.len(), 4);
     for (expected_index, line) in lines.iter().enumerate() {
@@ -1032,7 +1020,7 @@ fn word_and_sentence_queries_preserve_source_ranges() -> Result<(), Box<dyn Erro
     ensure_eq!(layout.word_range_at(3), Some(3..5));
     ensure_eq!(layout.word_range_at(text.len()), None);
     let japanese = "これは日本語です。次の文。";
-    let japanese_layout = jlreq::layout(japanese, &fonts, LayoutOptions::try_new(640.0, 16.0)?)?;
+    let japanese_layout = jlreq::layout(japanese, &fonts, layout_options(640.0, 16.0)?)?;
     let kanji_offset = japanese.find("日本語").ok_or("substring")?;
     let word = japanese_layout
         .word_range_at(kanji_offset)
@@ -1052,7 +1040,7 @@ fn word_and_sentence_queries_preserve_source_ranges() -> Result<(), Box<dyn Erro
 fn visual_caret_motion_walks_lines_and_crosses_them() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
     let text = "AB CD EF";
-    let layout = jlreq::layout(text, &fonts, LayoutOptions::try_new(60.0, 16.0)?)?;
+    let layout = jlreq::layout(text, &fonts, layout_options(60.0, 16.0)?)?;
     ensure!(layout.lines().len() > 1);
     let caret_x = |offset: usize, affinity: Affinity| {
         layout
@@ -1136,7 +1124,7 @@ fn discretionary_breaks_roles_and_frames_are_authorable() -> Result<(), Box<dyn 
 
     {
         let text = "AB CD EF";
-        let narrow = LayoutOptions::try_new(60.0, 16.0)?;
+        let narrow = layout_options(60.0, 16.0)?;
         let natural = jlreq::layout(text, &fonts, narrow.clone())?;
         ensure!(natural.lines().len() > 1);
         let mut suggested = DocumentBuilder::new(text);
@@ -1250,7 +1238,7 @@ fn paragraph_styles_override_measure_alignment_and_indent() -> Result<(), Box<dy
 fn paragraph_styles_override_widow() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
     let widow_text = "ABCABCA";
-    let tight = LayoutOptions::try_new(48.0, 16.0)?;
+    let tight = layout_options(48.0, 16.0)?;
     let allow = jlreq::layout(widow_text, &fonts, tight.clone())?;
     let kept = jlreq::layout(
         widow_text,
@@ -1693,7 +1681,7 @@ fn layout_options_validate_quantize_and_reach_layout() -> Result<(), Box<dyn Err
         .with_max_glyphs(16)
         .with_max_constructs(17)
         .with_max_core_operations(18);
-    let options = LayoutOptions::try_new(100.125, 16.25)?
+    let options = layout_options(100.125, 16.25)?
         .with_writing_mode(WritingMode::HorizontalTb)
         .with_alignment(Alignment::Center)
         .with_style(jlreq::Style::book_2020())
@@ -1727,10 +1715,10 @@ fn layout_options_validate_quantize_and_reach_layout() -> Result<(), Box<dyn Err
     ensure_eq!(cleared.variations(), []);
     let options = options.with_limits(ResourceLimits::default());
     ensure_eq!(options.limits(), ResourceLimits::default());
-    expected_layout_error(LayoutOptions::try_new(100.0, 16.0)?.with_language(""))?;
-    expected_layout_error(LayoutOptions::try_new(100.0, 16.0)?.with_language("ja_JP"))?;
-    expected_layout_error(LayoutOptions::try_new(100.0, 16.0)?.with_line_gap(-1.0))?;
-    expected_layout_error(LayoutOptions::try_new(100.0, 16.0)?.with_tab_width(0))?;
+    expected_layout_error(layout_options(100.0, 16.0)?.with_language(""))?;
+    expected_layout_error(layout_options(100.0, 16.0)?.with_language("ja_JP"))?;
+    expected_layout_error(layout_options(100.0, 16.0)?.with_line_gap(-1.0))?;
+    expected_layout_error(layout_options(100.0, 16.0)?.with_tab_width(0))?;
 
     check_alignment_and_direction(&options)?;
     Ok(())
@@ -1791,7 +1779,7 @@ fn span_roles_and_document_validation_are_typed() -> Result<(), Box<dyn Error>> 
     builder.prohibit_break(3)?;
     let document = builder.build()?;
     ensure_eq!(document.text(), text);
-    let layout = jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(200.0, 16.0)?)?;
+    let layout = jlreq::layout_document(&document, &fonts, layout_options(200.0, 16.0)?)?;
     ensure_ne!(layout.lines(), []);
     expected_layout_error(FontSize::try_new(0.0))?;
     expected_layout_error(SpanStyle::plain().with_language("ja_JP"))?;
@@ -1908,7 +1896,7 @@ fn cross_paragraph_grapheme_and_mono_ruby_fail_atomically() -> Result<(), Box<dy
         expected_layout_error(jlreq::layout_document(
             &crossing,
             &fonts,
-            LayoutOptions::try_new(200.0, 16.0)?,
+            layout_options(200.0, 16.0)?,
         ))?
         .code(),
         "document.construct-crosses-paragraph"
@@ -1921,7 +1909,7 @@ fn cross_paragraph_grapheme_and_mono_ruby_fail_atomically() -> Result<(), Box<dy
     let nested_error = expected_layout_error(jlreq::layout_document(
         &nested_crossing,
         &fonts,
-        LayoutOptions::try_new(200.0, 16.0)?,
+        layout_options(200.0, 16.0)?,
     ))?;
     ensure_eq!(nested_error.code(), "document.construct-crosses-paragraph");
     ensure_eq!(nested_error.range(), Some(1..4));
@@ -1933,7 +1921,7 @@ fn cross_paragraph_grapheme_and_mono_ruby_fail_atomically() -> Result<(), Box<dy
         expected_layout_error(jlreq::layout_document(
             &split,
             &fonts,
-            LayoutOptions::try_new(200.0, 16.0)?,
+            layout_options(200.0, 16.0)?,
         ))?
         .code(),
         "document.span-splits-grapheme"
@@ -1946,7 +1934,7 @@ fn cross_paragraph_grapheme_and_mono_ruby_fail_atomically() -> Result<(), Box<dy
         expected_layout_error(jlreq::layout_document(
             &mono,
             &fonts,
-            LayoutOptions::try_new(200.0, 16.0)?,
+            layout_options(200.0, 16.0)?,
         ))?
         .code(),
         "document.mono-ruby-cluster-count"
@@ -1957,7 +1945,7 @@ fn cross_paragraph_grapheme_and_mono_ruby_fail_atomically() -> Result<(), Box<dy
 #[test]
 fn every_high_level_resource_limit_has_a_stable_error() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
-    let options = LayoutOptions::try_new(100.0, 16.0)?;
+    let options = layout_options(100.0, 16.0)?;
     let expected = jlreq::layout("A", &fonts, options.clone())?;
     let mut engine = LayoutEngine::new();
     let cases = [
@@ -2043,9 +2031,9 @@ fn error_codes_ranges_displays_and_sources_are_stable() -> Result<(), Box<dyn Er
     let no_fonts = expected_layout_error(jlreq::layout(
         "A",
         &FontLibrary::new(),
-        LayoutOptions::try_new(100.0, 16.0)?,
+        layout_options(100.0, 16.0)?,
     ))?;
-    let invalid_option = expected_layout_error(LayoutOptions::try_new(-1.0, 16.0))?;
+    let invalid_option = expected_layout_error(layout_options(-1.0, 16.0))?;
     let mut invalid_document = DocumentBuilder::new("A");
     let invalid_document = expected_layout_error(invalid_document.group_ruby(0..1, ""))?;
     let core_input =
@@ -2216,9 +2204,9 @@ fn editing_accessors_refuse_invalid_coordinates() -> Result<(), Box<dyn Error>> 
 #[test]
 fn empty_layouts_and_lines_have_total_editing_queries() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
-    let blank_line = jlreq::layout("\n", &fonts, LayoutOptions::try_new(100.0, 16.0)?)?;
+    let blank_line = jlreq::layout("\n", &fonts, layout_options(100.0, 16.0)?)?;
     ensure!(blank_line.caret_rect(0, Affinity::Downstream).is_some());
-    let empty = jlreq::layout("", &fonts, LayoutOptions::try_new(100.0, 16.0)?)?;
+    let empty = jlreq::layout("", &fonts, layout_options(100.0, 16.0)?)?;
     let empty_hit = empty.hit_test(Point::default());
     ensure_eq!(empty_hit.byte_offset(), 0);
     ensure_eq!(empty_hit.affinity(), Affinity::Downstream);
@@ -2234,7 +2222,7 @@ fn empty_layouts_and_lines_have_total_editing_queries() -> Result<(), Box<dyn Er
 #[test]
 fn a_span_can_be_narrowed_or_flattened() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
-    let options = LayoutOptions::try_new(4096.0, 16.0)?;
+    let options = layout_options(4096.0, 16.0)?;
 
     let plain = jlreq::layout("日本語組版", &fonts, options.clone())?;
     let widths: Vec<i32> = plain
