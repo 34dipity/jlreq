@@ -9,7 +9,9 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 - Applies to: the ruby overhang round in [`pipeline`](../../crates/jlreq-core/src/pipeline.rs), and the same round in [`engines/ocaml/lib/pipeline.ml`](../../engines/ocaml/lib/pipeline.ml)
 - Standing: `Unstated`
 - JLReq: §3.3.8, §3.3.3, §B.1, §B.2#7, §A.09, §A.10, §A.15, §A.16
-- Observed by: `just census ruby` (37,030 requests), by the second engine for the first two readings and by the third engine's convergence on the same census for the three below them; the cases that start with `3.3.8/reading-holds-the-quarter-em-that-remains` observe the sixth
+
+The command `just census ruby` compares 37,030 requests for the first five readings.
+Four cases in §3.3.8 of the conformance suite cover the space that a reading keeps when a line shrinks.
 
 ## The silence
 
@@ -166,4 +168,4 @@ For the fourth: a sentence naming whose characters the full-width size is measur
 For the fifth: a revision that folds §3.3.8's two middle-dot sentences into one, or that says which is asked first, settles it.
 Evidence that publishers set the "in principle" amount at a ruby size other than §3.3.3's half would be recorded as a `disagreements` entry rather than as a change here, because at §3.3.3's own size the two readings are the same number and there is nothing yet to disagree about.
 
-For the sixth: a sentence that lets a reading cover a mark on a reduced line settles it.
+Revisit the sixth reading if JLReq permits a reading to cover a punctuation mark after a reduction.
