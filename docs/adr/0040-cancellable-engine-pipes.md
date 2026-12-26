@@ -34,4 +34,5 @@ Operating system scheduling and child cleanup can still delay completion.
 ## Confirmation
 
 Exercise idle pipes, continuous diagnostics, malformed replies, and child exit in the [transport tests](../../crates/jlreq-conformance/tests/transport.rs).
+Keep a second process writing to the engine's pipes through a protocol failure and a watchdog failure in the [runner's process tests](../../crates/jlreq-conformance/src/runner/process.rs).
 Revisit cancellation if any stream can prevent the watchdog from running.

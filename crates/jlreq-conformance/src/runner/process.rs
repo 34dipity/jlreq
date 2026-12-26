@@ -94,10 +94,7 @@ async fn run_process(
     let status = match outcome {
         Ok(status) => status,
         Err(error) => {
-            let mut message = error.to_string();
-            if let Err(cleanup) = stop_child(child).await {
-                message = format!("{message}; could not stop engine: {cleanup}");
-            }
+            let message = with_cleanup(error.to_string(), stop_child(child).await);
             return Err(with_stderr(message, Some(&captured)).into());
         },
     };
@@ -108,6 +105,13 @@ async fn run_process(
         return Err(with_stderr(missing, Some(&captured)).into());
     }
     Ok(responses.differences())
+}
+
+fn with_cleanup(failure: String, cleanup: io::Result<()>) -> String {
+    match cleanup {
+        Ok(()) => failure,
+        Err(error) => format!("{failure}; could not stop engine: {error}"),
+    }
 }
 
 struct Workers<W, R, E, C> {
@@ -1048,5 +1052,154 @@ mod tests {
                 Ok::<(), io::Error>(())
             })
             .expect("the owned fixture completes");
+    }
+
+    #[test]
+    fn a_failed_cleanup_follows_the_failure_that_it_cleans_up() {
+        let failure = || "engine line 2: invalid JSON".to_owned();
+        assert_eq!(super::with_cleanup(failure(), Ok(())), failure());
+        assert_eq!(
+            super::with_cleanup(failure(), Err(io::Error::other("access is denied"))),
+            "engine line 2: invalid JSON; could not stop engine: access is denied"
+        );
+    }
+
+    const WRITER_LEASE: &str = "JLREQ_RUNNER_WRITER_LEASE";
+
+    #[test]
+    #[ignore = "helper subprocess that holds its inherited pipes until its lease ends"]
+    fn ignored_writer_outlives_the_engine() -> io::Result<()> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "The helper reads its lease from the test that started the engine."
+        )]
+        let address = std::env::var(WRITER_LEASE).map_err(io::Error::other)?;
+        let mut lease = std::net::TcpStream::connect(address)?;
+        lease.set_read_timeout(Some(Duration::from_secs(10)))?;
+        io::Write::write_all(&mut io::stderr().lock(), b"x")?;
+        io::copy(&mut lease, &mut io::sink())?;
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "helper subprocess that waits for the writer it started on its own pipes"]
+    fn ignored_engine_starts_a_writer() -> io::Result<()> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "The helper starts the writer that outlives it."
+        )]
+        let mut writer = std::process::Command::new(std::env::current_exe()?);
+        let status = writer
+            .args(["--ignored", "--exact"])
+            .arg("runner::process::tests::ignored_writer_outlives_the_engine")
+            .stdin(std::process::Stdio::null())
+            .status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(io::Error::other(status.to_string()))
+        }
+    }
+
+    /// Starts an engine that leaves a writer on its pipes.
+    ///
+    /// The writer reports on its pipe only after it has connected, so the returned lease has a connection to accept.
+    async fn engine_with_a_writer() -> io::Result<(
+        tokio::process::Child,
+        super::pipes::Pipes,
+        std::net::TcpListener,
+    )> {
+        let lease = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .args(["--ignored", "--exact"])
+            .arg("runner::process::tests::ignored_engine_starts_a_writer")
+            .env(WRITER_LEASE, lease.local_addr()?.to_string());
+        let (child, mut held) = super::spawn_owned(command).await?;
+        held.stderr.read_exact(&mut [0]).await?;
+        Ok((child, held, lease))
+    }
+
+    fn end_the_lease_of_a_live_writer(lease: &std::net::TcpListener) {
+        use std::io::Read as _;
+        let (mut writer, _) = lease.accept().expect("the writer has connected");
+        writer.set_nonblocking(true).expect("the lease is polled");
+        let held = writer
+            .read(&mut [0])
+            .expect_err("the writer outlives the failed run");
+        assert_eq!(held.kind(), io::ErrorKind::WouldBlock);
+        writer.set_nonblocking(false).expect("the lease is awaited");
+        writer
+            .shutdown(std::net::Shutdown::Write)
+            .expect("the lease ends");
+        let ended = writer.read(&mut [0]).expect("the writer lets go");
+        assert_eq!(ended, 0, "the writer ends with its lease");
+    }
+
+    #[test]
+    fn a_surviving_writer_cannot_delay_a_protocol_failure() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("the test runtime starts");
+        let cases = crate::runner::suite::parse_cases(crate::BUILTIN_SUITE)
+            .expect("the built-in suite is valid");
+        let (outcome, lease) = runtime
+            .block_on(async {
+                let (mut child, held, lease) = engine_with_a_writer().await?;
+                let options = Options::standard();
+                let outcome = super::run_process(&mut child, held, &cases, &options).await;
+                Ok::<_, io::Error>((outcome, lease))
+            })
+            .expect("the engine starts its writer");
+        drop(runtime);
+        let failure = outcome
+            .expect_err("the test harness prints no protocol response")
+            .to_string();
+        assert!(failure.contains("engine line 2: invalid JSON"), "{failure}");
+        end_the_lease_of_a_live_writer(&lease);
+    }
+
+    #[test]
+    fn a_surviving_writer_cannot_delay_the_watchdog() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("the test runtime starts");
+        let cases = crate::runner::suite::parse_cases(crate::BUILTIN_SUITE)
+            .expect("the built-in suite is valid");
+        let (outcome, lease) = runtime
+            .block_on(async {
+                let (mut child, mut held, lease) = engine_with_a_writer().await?;
+                let mut captured = StderrCapture {
+                    retained: Vec::new(),
+                    discarded: 0,
+                };
+                let activity = Mutex::new(clock());
+                let mut silence = tokio::io::sink();
+                let outcome = drive_io(
+                    Workers {
+                        writer: write_requests(held.stdin, &cases, &activity),
+                        reader: async {
+                            let copied = tokio::io::copy(&mut held.stdout, &mut silence).await;
+                            copied.map(drop).map_err(|error| error.to_string().into())
+                        },
+                        stderr: drain_stderr(held.stderr, &mut captured),
+                        child: child.wait(),
+                    },
+                    &activity,
+                    Duration::from_millis(20),
+                )
+                .await;
+                stop_child(&mut child).await?;
+                Ok::<_, io::Error>((outcome, lease))
+            })
+            .expect("the engine starts its writer");
+        drop(runtime);
+        let failure = outcome
+            .expect_err("the engine makes no progress")
+            .to_string();
+        assert!(failure.contains("no stdin/stdout progress"), "{failure}");
+        end_the_lease_of_a_live_writer(&lease);
     }
 }
