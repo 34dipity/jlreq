@@ -24,13 +24,10 @@ fn fonts() -> Result<FontLibrary, FixtureError> {
     Ok(fonts)
 }
 
-fn inline_origin(line: &TextLine) -> Result<i32, FixtureError> {
+const fn inline_origin(line: &TextLine) -> i32 {
     match line.writing_mode() {
-        WritingMode::HorizontalTb => Ok(line.origin().x_26_6()),
-        WritingMode::VerticalRl => Ok(line.origin().y_26_6()),
-        mode => Err(FixtureError::Mismatch(format!(
-            "unexpected writing mode {mode:?}"
-        ))),
+        WritingMode::HorizontalTb => line.origin().x_26_6(),
+        WritingMode::VerticalRl => line.origin().y_26_6(),
     }
 }
 
@@ -38,7 +35,7 @@ fn inline_origin(line: &TextLine) -> Result<i32, FixtureError> {
 fn an_empty_paragraph_at_a_style_end_belongs_to_the_following_range() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     for (source, blank_offset) in [("A\n\nB", 2_usize), ("A\r\n\r\nB", 3_usize)] {
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             for following_style in [true, false] {
                 let mut document = DocumentBuilder::new(source);
                 document.paragraph_style(
@@ -70,7 +67,7 @@ fn an_empty_paragraph_at_a_style_end_belongs_to_the_following_range() -> Result<
                 } else {
                     CENTER_ORIGIN_UNITS
                 };
-                let observed = inline_origin(blank)?;
+                let observed = inline_origin(blank);
                 if observed != expected {
                     return Err(FixtureError::Mismatch(format!(
                         "{source:?}/{mode:?}/following={following_style}: blank origin {observed}, expected {expected}"
@@ -95,7 +92,7 @@ fn whole_document_styles_keep_interior_and_final_empty_paragraphs() -> Result<()
         "A\r\n\r\n",
         "A\r\n\r\nB",
     ] {
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             let mut document = DocumentBuilder::new(source);
             document.paragraph_style(
                 0..source.len(),
@@ -107,7 +104,7 @@ fn whole_document_styles_keep_interior_and_final_empty_paragraphs() -> Result<()
                 LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode),
             )?;
             for line in layout.lines().iter().filter(|line| line.range().is_empty()) {
-                let observed = inline_origin(line)?;
+                let observed = inline_origin(line);
                 if observed != LINE_EXTENT_UNITS {
                     return Err(FixtureError::Mismatch(format!(
                         "{source:?}/{mode:?}/{:?}: blank origin {observed}, expected {LINE_EXTENT_UNITS}",
