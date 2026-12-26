@@ -12,7 +12,6 @@ too-many-arguments-threshold = 4
 too-many-lines-threshold = 80
 type-complexity-threshold = 250
 max-fn-params-bools = 1
-enum-variant-name-threshold = 4
 enum-variant-size-threshold = 256
 trivial-copy-size-limit = 16
 pass-by-value-size-limit = 128
@@ -99,5 +98,5 @@ disallowed-methods = [
   { path = "std::sync::PoisonError::into_inner", reason = "reads data a panicking thread left half-written; propagate the poison as an error" },
   { path = "std::sync::PoisonError::get_ref", reason = "reads data a panicking thread left half-written; propagate the poison as an error" },
   { path = "std::sync::PoisonError::get_mut", reason = "reads data a panicking thread left half-written; propagate the poison as an error" },
-  { path = "std::sync::atomic::Atomic::fetch_add", reason = "wraps on overflow without saying so; use fetch_update with checked_add" },
+  { path = "std::sync::atomic::Atomic::fetch_add", reason = "every atomic integer, such as AtomicUsize, is an Atomic<T> that wraps on overflow without saying so; use fetch_update with checked_add" },
 ]

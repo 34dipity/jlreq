@@ -50,8 +50,9 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
         .iter()
         .map(|file| shared::repository_path(file, &root))
         .collect::<io::Result<_>>()?;
-    let (manifests, unread) =
-        engines::discover(&tracked, |path| fs::read_to_string(root.join(path)))?;
+    let read = |path: &str| fs::read_to_string(root.join(path));
+    let justfile = read("Justfile")?;
+    let (manifests, unread) = engines::discover(&tracked, read)?;
     let mut utf8_files = 0_usize;
     let mut documents = 0_usize;
     let mut links = 0_usize;
@@ -64,24 +65,12 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     violations.extend(duplicated_source_violations(&root)?);
     violations.extend(ocaml_interface_violations(&root)?);
     violations.extend(racket_strictness_violations(&root)?);
-    violations.extend(shellcheck_violations(
-        &tracked,
-        &fs::read_to_string(root.join("Justfile"))?,
-    ));
-    violations.extend(example_target_violations(&tracked, |path| {
-        fs::read_to_string(root.join(path))
-    })?);
+    violations.extend(shellcheck_violations(&tracked, &justfile));
+    violations.extend(example_target_violations(&tracked, read)?);
+    violations.extend(unused_recipe_violations(&tracked, read)?);
     violations.extend(unread);
-    violations.extend(milestone_partition_violations(
-        &tracked,
-        &manifests,
-        |path| fs::read_to_string(root.join(path)),
-    )?);
-    violations.extend(manifest_violations(
-        &manifests,
-        &fs::read_to_string(root.join("Justfile"))?,
-        |path| fs::read_to_string(root.join(path)),
-    )?);
+    violations.extend(milestone_partition_violations(&tracked, &manifests, read)?);
+    violations.extend(manifest_violations(&manifests, &justfile, read)?);
     for file in &files {
         let bytes = fs::read(file)?;
         let Ok(source) = std::str::from_utf8(&bytes) else {
@@ -393,7 +382,7 @@ fn external_json_import(tokens: &[(usize, &str)]) -> Option<usize> {
 
 /// Require every fuzz harness to be one harness everywhere it is named.
 ///
-/// A target is named in five places: the file under `fuzz/fuzz_targets/`, the `[[bin]]` entry that builds it, a seed directory it starts from, the three `Justfile` recipes that run it, and the sentence in `CONTRIBUTING.md` that counts them.
+/// A target is named in five places: the file under `fuzz/fuzz_targets/`, the `[[bin]]` entry that builds it, a seed directory it starts from, the two `Justfile` recipes that run it, and the sentence in `CONTRIBUTING.md` that counts them.
 /// Nothing held those to each other, and the count in that sentence had been wrong before.
 /// A harness the `Justfile` forgets is a harness that never runs, which is the same as not having it.
 fn fuzz_harness_violations(root: &Path) -> io::Result<Vec<String>> {
@@ -431,19 +420,7 @@ fn fuzz_harness_violations(root: &Path) -> io::Result<Vec<String>> {
         if !path_is_directory(&root.join("fuzz").join(inputs).join(target))? {
             violations.push(format!("fuzz/{inputs}/{target}/ does not exist"));
         }
-        for (recipe, seconds) in [
-            ("fuzz-check", "30"),
-            ("fuzz-check-linux-ci", "30"),
-            ("fuzz-scheduled", "900"),
-        ] {
-            if !justfile.contains(&format!(
-                "_fuzz-target{suffix} {target} {seconds}",
-                suffix = if recipe == "fuzz-check" { "" } else { "-linux" }
-            )) && !justfile.contains(&format!("_fuzz-target-linux {target} {seconds}"))
-            {
-                violations.push(format!("Justfile: `{recipe}` does not run `{target}`"));
-            }
-        }
+        violations.extend(fuzz_campaign_violations(target, &justfile));
     }
     let stated = fs::read_to_string(root.join("CONTRIBUTING.md"))?;
     let counted = [
@@ -460,6 +437,17 @@ fn fuzz_harness_violations(root: &Path) -> io::Result<Vec<String>> {
         ));
     }
     Ok(violations)
+}
+
+/// Name each fuzz campaign of a `Justfile` that doesn't run `target` for its number of seconds.
+fn fuzz_campaign_violations(target: &str, justfile: &str) -> Vec<String> {
+    [("fuzz-check", "30"), ("fuzz-scheduled", "900")]
+        .into_iter()
+        .filter(|(_, seconds)| !justfile.contains(&format!("just _fuzz-target {target} {seconds}")))
+        .map(|(recipe, seconds)| {
+            format!("Justfile: `{recipe}` does not run `{target}` for {seconds} seconds")
+        })
+        .collect()
 }
 
 /// Pin the Linux target because a musl build of `cargo-fuzz` can select its own target.
@@ -932,6 +920,90 @@ fn locale_violations(
     Ok(violations)
 }
 
+/// Name every recipe that no other recipe, workflow, hook, manifest, script, or guide names.
+///
+/// `read` reads one tracked file: the checkout's in the gate, a fixture's in a test.
+fn unused_recipe_violations(
+    tracked: &[String],
+    mut read: impl FnMut(&str) -> io::Result<String>,
+) -> io::Result<Vec<String>> {
+    let justfile = read("Justfile")?;
+    let mut unused = justfile_recipes(&justfile);
+    let mut open = "";
+    for line in justfile.lines().map(uncommented) {
+        let runs = match line.split_once(':') {
+            Some((header, dependencies)) if !line.starts_with(' ') => {
+                open = words(header).find(|word| !word.is_empty()).unwrap_or("");
+                dependencies
+            },
+            _ => line,
+        };
+        for word in words(runs).filter(|word| *word != open) {
+            unused.remove(word);
+        }
+    }
+    for path in tracked.iter().filter(|path| runs_recipes(path)) {
+        for word in words(shipped(path, &read(path)?)) {
+            unused.remove(word);
+        }
+    }
+    Ok(unused
+        .into_iter()
+        .map(|recipe| {
+            format!(
+                "Justfile: no recipe, workflow, hook, manifest, script, or guide names `{recipe}`"
+            )
+        })
+        .collect())
+}
+
+/// The runs of characters in `source` that a recipe's name can hold.
+fn words(source: &str) -> impl Iterator<Item = &str> {
+    source.split(|character: char| !character.is_ascii_alphanumeric() && !"-_".contains(character))
+}
+
+/// `line` up to its comment, which a `#` opens at the start of a word outside quotes.
+fn uncommented(line: &str) -> &str {
+    let mut quote = None;
+    let mut before = ' ';
+    for (index, character) in line.char_indices() {
+        if let Some(open) = quote {
+            quote = (open != character).then_some(open);
+        } else if character == '#' && before.is_whitespace() {
+            return line.get(..index).unwrap_or(line);
+        } else {
+            quote = "'\"".contains(character).then_some(character);
+        }
+        before = character;
+    }
+    line
+}
+
+/// `source` up to its first test when `path` is a Rust file, because a fixture runs no recipe.
+fn shipped<'a>(path: &str, source: &'a str) -> &'a str {
+    if Path::new(path)
+        .extension()
+        .is_none_or(|extension| extension != "rs")
+    {
+        return source;
+    }
+    source
+        .split_once("\n#[cfg(test)]\n")
+        .map_or(source, |(shipped, _)| shipped)
+}
+
+/// Whether a tracked file runs recipes or tells a reader to, which a test, a history, and a decision record don't.
+fn runs_recipes(path: &str) -> bool {
+    [".md", ".ml", ".rs", ".sh", ".toml", ".yaml", ".yml"]
+        .iter()
+        .any(|suffix| path.ends_with(suffix))
+        && !path.split('/').any(|part| part == "tests")
+        && !["CHANGELOG.md", "DEVELOPMENT-HISTORY.md"].contains(&path)
+        && !["docs/adr/", "spec/"]
+            .iter()
+            .any(|directory| path.starts_with(directory))
+}
+
 /// Every recipe a `Justfile` defines, by name.
 ///
 /// A recipe opens at the first column with its name, its parameters and a colon.
@@ -1047,7 +1119,7 @@ fn quoted_error_codes(source: &str, delimiter: char) -> BTreeSet<String> {
     found
 }
 
-/// Keep the manifests publishable while all externally mutating release actions stay disabled.
+/// Keep the manifests publishable and the release documents present.
 fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
     let mut violations = Vec::new();
     let workspace = fs::read_to_string(root.join("Cargo.toml"))?;
@@ -1081,17 +1153,6 @@ fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
                 "{manifest}: jlreq-core needs version 0.1.0 plus its local path"
             ));
         }
-    }
-
-    let release = fs::read_to_string(root.join("release-plz.toml"))?;
-    if release.lines().any(|line| {
-        matches!(
-            line.trim(),
-            "git_tag_enable = true" | "git_release_enable = true"
-        )
-    }) {
-        violations
-            .push("release-plz.toml: preparation must not create tags or releases".to_owned());
     }
 
     let changelog = fs::read_to_string(root.join("CHANGELOG.md"))?;
@@ -1448,6 +1509,22 @@ mod tests {
     }
 
     #[test]
+    fn each_fuzz_campaign_runs_every_harness() {
+        let justfile = "    just _fuzz-target one 30\n    just _fuzz-target one 900\n";
+        assert_eq!(
+            super::fuzz_campaign_violations("one", justfile),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            super::fuzz_campaign_violations("two", justfile),
+            [
+                "Justfile: `fuzz-check` does not run `two` for 30 seconds",
+                "Justfile: `fuzz-scheduled` does not run `two` for 900 seconds",
+            ]
+        );
+    }
+
+    #[test]
     fn cargo_example_names_are_unique_across_packages() {
         let files = [
             "archive/examples/shared.rs",
@@ -1709,17 +1786,18 @@ mod tests {
     }
 
     #[test]
-    fn the_workspace_is_publishable_but_external_release_actions_are_inert() -> io::Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .ok_or_else(|| io::Error::other("workspace root has no parent"))?;
-        let release = release_ready_state_violations(root)?;
-        require(release.is_empty(), format!("{release:#?}"))?;
-        let fuzz = fuzz_target_violations(root)?;
-        require(fuzz.is_empty(), format!("{fuzz:#?}"))?;
-        let errors = error_code_violations(root)?;
-        require(errors.is_empty(), format!("{errors:#?}"))?;
-        Ok(())
+    fn the_workspace_is_publishable_and_its_harnesses_and_codes_agree() {
+        let root = shared::workspace_root().expect("the workspace root is locatable");
+        for violations in [
+            release_ready_state_violations,
+            fuzz_target_violations,
+            error_code_violations,
+        ] {
+            assert_eq!(
+                violations(&root).map_err(|error| error.to_string()),
+                Ok(Vec::new())
+            );
+        }
     }
 
     /// A job key, its `needs` list, and the lines that are neither.
@@ -1848,6 +1926,63 @@ mod tests {
         assert_eq!(
             recipes,
             ["_engine-milestone", "census", "default", "mutants", "quiet"]
+        );
+    }
+
+    #[test]
+    fn a_recipe_that_nothing_names_is_a_violation() {
+        let files = BTreeMap::from([
+            (".github/workflows/ci.yml", "      - run: just ci\n"),
+            (
+                ".github/workflows/manual.yaml",
+                "      - run: just by-dispatch\n",
+            ),
+            ("CHANGELOG.md", "Added `just stale`.\n"),
+            ("CONTRIBUTING.md", "Run `just by-hand`.\n"),
+            (
+                "Justfile",
+                concat!(
+                    "# just stale\n",
+                    "ci: check # not stale\n",
+                    "check:\n",
+                    "    # just stale\n",
+                    "    sed 's/ #.*//' notes && just _each one\n",
+                    "_each name:\n",
+                    "    echo {{ name }}\n",
+                    "by-dispatch:\n",
+                    "    just check\n",
+                    "by-hand:\n",
+                    "    just check\n",
+                    "by-program:\n",
+                    "    just check\n",
+                    "stale:\n",
+                    "    just check || echo stale\n",
+                ),
+            ),
+            ("docs/adr/stale.md", "The decision removed `just stale`.\n"),
+            (
+                "xtask/src/exhaustive.rs",
+                concat!(
+                    "fn run() { recipe(\"by-program\"); }\n",
+                    "#[cfg(test)]\n",
+                    "mod tests { const NAME: &str = \"stale\"; }\n",
+                ),
+            ),
+            ("xtask/tests/tasks.rs", "const NAME: &str = \"stale\";\n"),
+        ]);
+        let tracked: Vec<String> = files.keys().map(|path| (*path).to_owned()).collect();
+        let found = super::unused_recipe_violations(&tracked, |path| {
+            files
+                .get(path)
+                .map(|source| (*source).to_owned())
+                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+        });
+        assert_eq!(
+            found.map_err(|error| error.to_string()),
+            Ok(vec![
+                "Justfile: no recipe, workflow, hook, manifest, script, or guide names `stale`"
+                    .to_owned()
+            ])
         );
     }
 
