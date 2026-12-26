@@ -896,6 +896,29 @@ pub(crate) fn version_findings(report: &str) -> Vec<String> {
     findings
 }
 
+/// The words after `cargo` that prove every harness of a package, as many at a time as the machine has processors.
+fn proof_arguments<'a>(
+    package: &'a Package,
+    target: &'a ProofTarget,
+    export: &'a Path,
+) -> Vec<&'a OsStr> {
+    let mut arguments = vec!["kani", "-p", &package.name, "--exact"];
+    match target {
+        ProofTarget::Library => arguments.push("--lib"),
+        ProofTarget::Binary(name) => arguments.extend(["--bin", name]),
+    }
+    for harness in &package.harnesses {
+        arguments.extend(["--harness", &harness.id]);
+    }
+    arguments.extend(["-Z", "unstable-options", "--jobs"]);
+    arguments.extend(["--output-format", "terse", "--export-json"]);
+    arguments
+        .into_iter()
+        .map(OsStr::new)
+        .chain([export.as_os_str()])
+        .collect()
+}
+
 /// Run Kani over one package's harnesses and audit what it exports.
 fn prove(root: &Path, package: &Package, findings: &mut Vec<String>) -> io::Result<()> {
     let metadata = process::cargo(
@@ -916,46 +939,21 @@ fn prove(root: &Path, package: &Package, findings: &mut Vec<String>) -> io::Resu
     }
     let export = root.join(EXPORTS).join(format!("{}.json", package.name));
     write::file(&export, b"")?;
-    let mut arguments: Vec<&OsStr> = ["kani", "-p", package.name.as_str(), "--exact"]
-        .map(OsStr::new)
-        .to_vec();
-    match &target {
-        ProofTarget::Library => arguments.push(OsStr::new("--lib")),
-        ProofTarget::Binary(name) => {
-            arguments.extend([OsStr::new("--bin"), OsStr::new(name)]);
-        },
-    }
-    for harness in &package.harnesses {
-        arguments.push(OsStr::new("--harness"));
-        arguments.push(OsStr::new(&harness.id));
-    }
-    arguments.extend(["-Z", "unstable-options", "--export-json"].map(OsStr::new));
-    arguments.push(export.as_os_str());
-    for harness in &package.harnesses {
-        println!(
-            "kani: proving {name} {id}",
-            name = package.name,
-            id = harness.id
-        );
-    }
-    let finished = process::cargo_without(root, &arguments, &["RUSTFLAGS"])?;
+    let arguments = proof_arguments(package, &target, &export);
+    let code = process::cargo_shown_without(root, &arguments, &["RUSTFLAGS"])?;
     let before = findings.len();
     match Json::parse(&without_fractions(&fs::read_to_string(&export)?)) {
         Ok(report) => audit(&package.name, &report, &package.harnesses, findings),
         Err(error) => findings.push(format!(
             "{name}: Kani left no export this gate can read ({error:?}); `cargo kani` exited with \
-             {code:?}:\n{tail}",
-            name = package.name,
-            code = finished.code,
-            tail = tail(finished.stderr_text()?)
+             {code:?}",
+            name = package.name
         )),
     }
-    if !finished.succeeded() && findings.len() == before {
+    if code != Some(0) && findings.len() == before {
         findings.push(format!(
-            "{name}: `cargo kani` exited with {code:?} and its export reports nothing wrong:\n{tail}",
-            name = package.name,
-            code = finished.code,
-            tail = tail(finished.stdout_text()?)
+            "{name}: `cargo kani` exited with {code:?} and its export reports nothing wrong",
+            name = package.name
         ));
     }
     Ok(())
@@ -1067,14 +1065,6 @@ fn target_kind(target: &Json, kind: &str) -> bool {
         .get("kind")
         .and_then(Json::as_array)
         .is_some_and(|kinds| kinds.iter().any(|held| held.as_text() == Some(kind)))
-}
-
-/// The last lines of a process's output, which is where Cargo and Kani say what went wrong.
-fn tail(output: &str) -> String {
-    const DIAGNOSTIC_TAIL_LINES: usize = 20;
-    let mut lines: Vec<_> = output.lines().rev().take(DIAGNOSTIC_TAIL_LINES).collect();
-    lines.reverse();
-    lines.join("\n")
 }
 
 /// The export with every number that has a fraction or an exponent replaced by `null`.
@@ -1375,7 +1365,7 @@ mod tests {
 
     use super::{
         Harness, KANI_VERSION, Location, Package, audit, census, collect, declaration_finding,
-        harnesses_in, locate, names_kani_path, package_name, run, stray_paths, tail,
+        harnesses_in, locate, names_kani_path, package_name, proof_arguments, run, stray_paths,
         version_findings, without_fractions,
     };
     use crate::conform::Json;
@@ -2016,14 +2006,27 @@ fn helper() -> bool { true }
     }
 
     #[test]
-    fn a_tail_is_the_last_twenty_lines() {
-        let output = (1..=25)
-            .map(|line| line.to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(tail(&output).starts_with("6\n7\n"));
-        assert!(tail(&output).ends_with("\n25"));
-        assert_eq!(tail("one"), "one");
+    fn one_run_names_every_harness_and_proves_them_in_parallel() {
+        let package = Package {
+            name: "a".to_owned(),
+            harnesses: stated(),
+        };
+        let binary = super::ProofTarget::Binary("b".to_owned());
+        for (target, selected) in [
+            (super::ProofTarget::Library, &["--lib"][..]),
+            (binary, &["--bin", "b"]),
+        ] {
+            let expected = [
+                &["kani", "-p", "a", "--exact"][..],
+                selected,
+                &["--harness", "a::kani_laws::law"],
+                &["-Z", "unstable-options", "--jobs"],
+                &["--output-format", "terse", "--export-json", "a.json"],
+            ]
+            .concat();
+            let export = std::path::Path::new("a.json");
+            assert_eq!(proof_arguments(&package, &target, export), expected);
+        }
     }
 
     #[test]
