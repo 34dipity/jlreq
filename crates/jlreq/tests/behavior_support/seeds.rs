@@ -516,6 +516,26 @@ fn replay_bundle(data: &[u8]) -> Result<Record, BehaviorError> {
 mod tests {
     use super::{BehaviorError, Composer, CompositionLimits, byte, composition_paragraph, style};
 
+    #[test]
+    fn the_basic_layout_seed_rejects_only_the_line_extent() -> Result<(), BehaviorError> {
+        if crate::packaged() {
+            return Ok(());
+        }
+        let seed =
+            std::fs::read(crate::manifest().join("../../fuzz/seeds/high_level_layout/basic"))?;
+        let Err(error) = jlreq::LineExtent::try_new(f32::NAN) else {
+            return Err("the line extent accepts NaN".into());
+        };
+        let mut expected = crate::Record::new();
+        crate::facade::error(&mut expected, &error);
+        if error.code() != "option.line-extent"
+            || super::high_level_layout(&seed)?.digest() != expected.digest()
+        {
+            return Err("the seed must record only the line extent error".into());
+        }
+        Ok(())
+    }
+
     /// The composition harness timed out on this input in run 51833924634.
     #[test]
     fn captured_ruby_beside_a_tab_fits_the_seed_budget() -> Result<(), BehaviorError> {
