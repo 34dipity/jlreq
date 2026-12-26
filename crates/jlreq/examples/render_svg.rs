@@ -29,7 +29,6 @@ const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 #[derive(Debug)]
 enum SvgError {
     Format(fmt::Error),
-    UnsupportedWritingMode,
     InvalidCoordinate,
 }
 
@@ -46,9 +45,6 @@ impl fmt::Display for SvgError {
             Self::InvalidCoordinate => {
                 output.write_str("SVG line coordinate exceeds the fixed-point range")
             },
-            Self::UnsupportedWritingMode => {
-                output.write_str("unsupported writing mode for SVG condensation")
-            },
         }
     }
 }
@@ -57,7 +53,7 @@ impl Error for SvgError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Format(error) => Some(error),
-            Self::InvalidCoordinate | Self::UnsupportedWritingMode => None,
+            Self::InvalidCoordinate => None,
         }
     }
 }
@@ -243,13 +239,9 @@ fn draw_text(svg: &mut String, layout: &TextLayout) -> Result<(), SvgError> {
             }
 
             if let Some(factor) = condensation(glyph) {
-                let axis = match glyph.writing_mode() {
-                    WritingMode::VerticalRl => format!("1 {factor}"),
-                    WritingMode::HorizontalTb => format!("{factor} 1"),
-                    _ => return Err(SvgError::UnsupportedWritingMode),
-                };
+                let scale = narrowing(glyph.writing_mode(), factor);
                 operations.push(format!(
-                    "translate({x} {y}) scale({axis}) translate({} {})",
+                    "translate({x} {y}) scale({scale}) translate({} {})",
                     -x, -y
                 ));
             }
@@ -358,4 +350,18 @@ fn condensation(glyph: &GlyphPlacement) -> Option<f32> {
         return None;
     }
     Some(glyph.inline_size() / glyph.font_size())
+}
+
+/// The two factors of an SVG `scale` that narrows a glyph along its line.
+fn narrowing(mode: WritingMode, factor: f32) -> String {
+    match mode {
+        WritingMode::HorizontalTb => format!("{factor} 1"),
+        WritingMode::VerticalRl => format!("1 {factor}"),
+    }
+}
+
+#[test]
+fn a_condensed_glyph_narrows_along_its_line() {
+    let scales = WritingMode::ALL.map(|mode| narrowing(mode, 0.5));
+    assert_eq!(scales, ["0.5 1", "1 0.5"]);
 }
