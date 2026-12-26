@@ -1683,7 +1683,7 @@ pub(super) fn cluster_own_advance(paragraph: &Paragraph, ordinal: usize) -> i32 
 ///
 /// **Every measurement composition makes is made in the normalized geometry**, this one included, which is what ADR 0017's "composition works in one geometry, and it is the specification's" means for a ruby overhang budget: §3.3.8 names the adjacent *character* and "the half em spacing which is **added** after closing brackets (cl-02), full stops (cl-06) or commas (cl-07)" as two things a reading may hang over, and a geometry in which the space is inside the character has no second thing to name.
 ///
-/// The class is read without the style, which is `boundary_space_after`'s own choice beside this one: all five are literal Appendix A listings, so none of the three classification policies can move them, and the advance path stays one function of the paragraph.
+/// The class is read without the style: all five are literal Appendix A listings, so none of the three classification policies can move them, and the advance path stays one function of the paragraph.
 pub(super) fn frame_trim(paragraph: &Paragraph, ordinal: usize) -> FrameTrim {
     let Some(cluster) = paragraph.text.clusters().get(ordinal) else {
         return FrameTrim::NONE;
