@@ -111,6 +111,11 @@ fn a_required_length_names_the_option_that_it_refuses() {
         let size = FontSize::try_new(value).unwrap_err();
         assert_eq!(refused_option(&size), Some(OptionKind::FontSize));
     }
+    for (value, units) in [(1.0 / 64.0, 1), (BEYOND_THE_RANGE - 1.0, 536_870_848)] {
+        let extent = LineExtent::try_new(value).unwrap();
+        let size = FontSize::try_new(value).unwrap();
+        assert_eq!((extent.value_26_6(), size.value_26_6()), (units, units));
+    }
 }
 
 #[test]
