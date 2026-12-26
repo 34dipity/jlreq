@@ -1250,18 +1250,18 @@ enum Kind {
 fn kind(relative: &str) -> Kind {
     if is_markdown(relative) {
         Kind::Markdown
-    } else if Language::of(relative).is_some() || line_marker(relative).is_some() {
+    } else if Language::of(relative).is_some() || line_syntax(relative).is_some() {
         Kind::Source
     } else {
         Kind::Data
     }
 }
 
-/// What opens a comment in a source that no lexer of the `comments` gate reads.
-fn line_marker(relative: &str) -> Option<&'static str> {
+/// The mark that opens a comment, and the marks that enclose a string, in a source that no lexer of the `comments` gate reads.
+fn line_syntax(relative: &str) -> Option<(char, &'static str)> {
     match relative.rsplit('/').next()? {
-        "dune" | "dune-project" => Some(";"),
-        "Justfile" => Some("#"),
+        "dune" | "dune-project" => Some((';', "\"")),
+        "Justfile" => Some(('#', "\"'`")),
         _ => None,
     }
 }
@@ -1273,19 +1273,19 @@ fn line_marker(relative: &str) -> Option<&'static str> {
 /// A data file has no such literals: a ledger's `why` and a workflow's step name are what the file states, so the whole of it is read.
 /// Every line keeps its place, so a finding names the line the sentence is on.
 fn prose_of(relative: &str, source: &str) -> io::Result<String> {
-    match (Language::of(relative), line_marker(relative)) {
+    match (Language::of(relative), line_syntax(relative)) {
         (Some(language), _) => comments::text(language, source)
             .map_err(|error| io::Error::other(format!("{relative}: {error}"))),
-        (None, Some(marker)) => Ok(line_comments(source, marker)),
+        (None, Some((marker, quotes))) => Ok(line_comments(source, marker, quotes)),
         (None, None) => Ok(source.to_owned()),
     }
 }
 
 /// The comment on each line, from `marker` on, where the marker is outside a string literal.
-fn line_comments(source: &str, marker: &str) -> String {
+fn line_comments(source: &str, marker: char, quotes: &str) -> String {
     let mut prose = String::new();
     for line in source.lines() {
-        if let Some(at) = comment_start(line, marker) {
+        if let Some(at) = comment_start(line, marker, quotes) {
             prose.push_str(line.get(at..).unwrap_or_default());
         }
         prose.push('\n');
@@ -1294,25 +1294,23 @@ fn line_comments(source: &str, marker: &str) -> String {
 }
 
 /// Where a line's comment opens, if it has one.
-fn comment_start(line: &str, marker: &str) -> Option<usize> {
-    let mut inside = false;
+///
+/// A string closes on the line that opens it.
+/// A backslash escapes the next character between double quotes and outside a string.
+fn comment_start(line: &str, marker: char, quotes: &str) -> Option<usize> {
+    let mut open = None;
     let mut escaped = false;
     for (index, character) in line.char_indices() {
         if escaped {
             escaped = false;
-            continue;
-        }
-        match character {
-            '\\' => escaped = true,
-            '"' => inside = !inside,
-            _ if !inside
-                && line
-                    .get(index..)
-                    .is_some_and(|rest| rest.starts_with(marker)) =>
-            {
-                return Some(index);
-            },
-            _ => {},
+        } else if character == '\\' && matches!(open, None | Some('"')) {
+            escaped = true;
+        } else if open.is_some() {
+            open = open.filter(|quote| *quote != character);
+        } else if character == marker {
+            return Some(index);
+        } else if quotes.contains(character) {
+            open = Some(character);
         }
     }
     None
@@ -2255,6 +2253,22 @@ mod tests {
             read_prose("engines/ocaml/lib/a.ml", ocaml),
             (Kind::Source, comments.to_owned())
         );
+    }
+
+    /// Every kind of string in a source that only this reader takes apart hides the mark of a comment.
+    #[test]
+    fn a_mark_inside_a_string_opens_no_comment() {
+        for (path, line, comment) in [
+            ("Justfile", "note := '# not' # yes", "# yes"),
+            ("Justfile", "note := \"it's # not\" # it's", "# it's"),
+            ("Justfile", "note := `echo '#'` # yes", "# yes"),
+            ("Justfile", "note := '\\' # yes", "# yes"),
+            ("Justfile", "note := \"\\\" # not\" # yes", "# yes"),
+            ("engines/ocaml/dune", "(echo \"; not\" '; yes)", "; yes)"),
+        ] {
+            let prose = format!("{comment}\n");
+            assert_eq!(read_prose(path, line), (Kind::Source, prose), "{line}");
+        }
     }
 
     /// A fixture checkout: the tracked paths, and a reader that reads only them and refuses anything else.
