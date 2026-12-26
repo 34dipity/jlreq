@@ -5,7 +5,8 @@
 
 use std::collections::BTreeSet;
 
-use syn::{Attribute, Ident, Item, TypeParamBound, UseTree, Visibility};
+use proc_macro2::{TokenStream, TokenTree};
+use syn::{Attribute, Ident, Item, ItemMacro, TypeParamBound, UseTree, Visibility};
 
 use super::contract::FILE;
 use super::operations::public;
@@ -59,7 +60,50 @@ fn declared(item: &Item) -> Option<(&[Attribute], &Visibility, Vec<String>)> {
     Some((attributes, visibility, vec![name.to_string()]))
 }
 
-/// Report each name that only the module or only its entry holds.
+/// Whether tokens hold neither a visibility nor another invocation.
+fn closed(tokens: &TokenStream) -> bool {
+    tokens.clone().into_iter().all(|token| match token {
+        TokenTree::Group(group) => closed(&group.stream()),
+        TokenTree::Ident(name) => name != "pub",
+        TokenTree::Punct(mark) => mark.as_char() != '!',
+        TokenTree::Literal(_) => true,
+    })
+}
+
+/// Whether the module defines the macro of an invocation, and neither of them can export a name.
+fn silent(call: &ItemMacro, items: &[Item]) -> bool {
+    closed(&call.mac.tokens)
+        && items.iter().any(|item| {
+            matches!(item, Item::Macro(definition)
+                if definition.ident.is_some()
+                    && definition.ident.as_ref() == call.mac.path.get_ident()
+                    && closed(&definition.mac.tokens))
+        })
+}
+
+/// Name an item that can export a name which the source of its module doesn't show.
+fn hidden(item: &Item, items: &[Item]) -> Option<String> {
+    let Item::Macro(call) = item else {
+        let shown = declared(item).is_some() || matches!(item, Item::Impl(_));
+        let kind = if matches!(item, Item::ForeignMod(_)) {
+            "a foreign block"
+        } else {
+            "an item of an unknown kind"
+        };
+        return (!shown).then(|| kind.to_owned());
+    };
+    let exported = |attribute: &Attribute| attribute.path().is_ident("macro_export");
+    let (name, shown) = if let Some(name) = &call.ident {
+        (name.to_string(), !call.attrs.iter().any(exported))
+    } else {
+        let path = call.mac.path.segments.iter();
+        let names: Vec<_> = path.map(|segment| segment.ident.to_string()).collect();
+        (names.join("::"), silent(call, items))
+    };
+    (!shown && !verification(&call.attrs)).then(|| format!("`{name}!`"))
+}
+
+/// Report each name that only the module or only its entry holds, and each item that can hide a name.
 pub(super) fn compare(path: &str, items: &BTreeSet<String>, file: &syn::File) -> Vec<String> {
     let exported: BTreeSet<String> = file
         .items
@@ -79,7 +123,12 @@ pub(super) fn compare(path: &str, items: &BTreeSet<String>, file: &syn::File) ->
     let absent = items
         .difference(&exported)
         .map(|name| format!("{FILE} lists `{path}::{name}`, but the module doesn't export it"));
-    unlisted.chain(absent).collect()
+    let hidden = file
+        .items
+        .iter()
+        .filter_map(|item| hidden(item, &file.items))
+        .map(|item| format!("`{path}` holds {item}, whose names this gate doesn't read"));
+    unlisted.chain(absent).chain(hidden).collect()
 }
 
 /// Whether the module keeps the trait or module that starts a supertrait's path to itself.
@@ -108,6 +157,8 @@ pub(super) fn unsealed(path: &str, file: &syn::File) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::compare;
 
     #[test]
@@ -138,6 +189,38 @@ mod tests {
             compare(&format!("{exact} pub extern crate alloc as heap;")),
             ["`jlreq::heap` is public, but docs/public-api.toml doesn't list it"]
         );
+    }
+
+    #[test]
+    fn an_item_that_can_hide_an_export_is_refused() {
+        let compare = |source: &str| {
+            let file = syn::parse_str(source).expect("a module");
+            compare("jlreq", &BTreeSet::new(), &file)
+        };
+        let table = "macro_rules! table { ($name:ident) => { struct $name; } }";
+        let invoked = format!("{table} table!(Rule);");
+        for shown in ["impl Style {}", table, &invoked, "#[cfg(kani)] laws!();"] {
+            assert_eq!(compare(shown), [""; 0], "{shown}");
+        }
+        let exported = format!("#[macro_export] {table}");
+        for (source, hidden) in [
+            ("laws!();", "`laws!`"),
+            ("crate::laws!();", "`crate::laws!`"),
+            (&format!("{table} table!(pub);"), "`table!`"),
+            (
+                "macro_rules! open { () => { pub struct Rule; } } open!();",
+                "`open!`",
+            ),
+            (
+                "macro_rules! open { () => { laws!(); } } open!();",
+                "`open!`",
+            ),
+            (&exported, "`table!`"),
+            ("unsafe extern \"C\" { pub fn law(); }", "a foreign block"),
+        ] {
+            let violation = format!("`jlreq` holds {hidden}, whose names this gate doesn't read");
+            assert_eq!(compare(source), [violation], "{source}");
+        }
     }
 
     #[test]
