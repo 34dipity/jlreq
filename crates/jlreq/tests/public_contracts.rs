@@ -41,6 +41,30 @@ fn a_region_limit_and_a_label_gap_have_separate_codes() {
 }
 
 #[test]
+fn label_and_furiwake_gaps_keep_their_codes_in_replay() {
+    let labels = jlreq::PageLabels::new(FontSize::try_new(8.0).unwrap());
+    let mut document = DocumentBuilder::new("ab");
+    let prefix = "jlreq.replay/2\ntext \"ab\"\noption font-size=512 line-extent=1024\n";
+    for (code, error, field) in [
+        (
+            "option.label-gap",
+            labels.with_gap(-1.0).unwrap_err(),
+            "labels font-size=512 gap=-64",
+        ),
+        (
+            "option.furiwake-line-gap",
+            document.furiwake(0..2, 2, -1.0).unwrap_err(),
+            "construct furiwake range=0..2 columns=2 line-gap=-64",
+        ),
+    ] {
+        let replay = jlreq::replay::read(&format!("{prefix}{field}\n")).unwrap_err();
+        assert_eq!(replay.code(), code);
+        assert_eq!(error.code(), code);
+        assert_eq!(refused_option(&replay), refused_option(&error));
+    }
+}
+
+#[test]
 fn parallel_note_gaps_keep_the_other_distance() {
     let size = FontSize::try_new(8.0).unwrap();
     let base = jlreq::ParallelNoteArea::try_new(jlreq::ParallelNoteEdge::Head, size, 15).unwrap();
@@ -297,8 +321,8 @@ fn option_errors_identify_the_rejected_dimension() {
         ),
         (
             document.furiwake(0..2, 2, -1.0).unwrap_err(),
-            OptionKind::ConstructGeometry,
-            "option.construct-geometry",
+            OptionKind::FuriwakeLineGap,
+            "option.furiwake-line-gap",
         ),
         (
             FontVariation::try_new(tag, f32::NAN).unwrap_err(),

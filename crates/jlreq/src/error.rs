@@ -49,6 +49,8 @@ pub enum OptionKind {
     GlyphScale,
     /// The synthetic skew angle a system font match requires, which a renderer can draw only strictly inside a right angle either way (`docs/decisions/synthetic-skew.md`).
     SyntheticSkew,
+    /// The gap between lines in a furiwake.
+    FuriwakeLineGap,
     /// The block extent of a region.
     RegionExtent,
     /// The gap between a page label and the grid.
@@ -74,6 +76,7 @@ impl OptionKind {
             Self::RubyScale => "option.ruby-scale",
             Self::GlyphScale => "option.glyph-scale",
             Self::SyntheticSkew => "option.synthetic-skew",
+            Self::FuriwakeLineGap => "option.furiwake-line-gap",
             Self::RegionExtent => "option.region-extent",
             Self::LabelGap => "option.label-gap",
         }

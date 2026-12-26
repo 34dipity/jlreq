@@ -2181,7 +2181,7 @@ fn read_labels(rest: &str) -> Result<crate::PageLabels, LayoutError> {
     };
     labels.gap = fields
         .get(LabelField::Gap)
-        .map(|v| non_negative_units(v, OptionKind::LineGap).map(crate::units::block_extent))
+        .map(|v| non_negative_units(v, OptionKind::LabelGap).map(crate::units::block_extent))
         .transpose()?;
     Ok(labels)
 }
@@ -2453,7 +2453,7 @@ fn read_furiwake_construct(rest: &str) -> Result<DocumentConstruct, LayoutError>
             fields
                 .get(FuriwakeField::LineGap)
                 .ok_or_else(|| malformed("a furiwake construct states no line gap"))?,
-            OptionKind::LineGap,
+            OptionKind::FuriwakeLineGap,
         )?,
     })
 }
