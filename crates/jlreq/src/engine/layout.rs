@@ -8,8 +8,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use harfrust::{
-    Direction, Feature, Language, ShapeOptions, ShaperData, ShaperInstance, UnicodeBuffer,
-    Variation,
+    Direction, Feature, Language, ShapeOptions, ShaperInstance, UnicodeBuffer, Variation,
 };
 use icu_segmenter::GraphemeClusterSegmenter;
 use unicode_bidi::{Level, ParagraphBidiInfo};
@@ -31,7 +30,6 @@ use super::shaping::{
     ShapedRun, SpanText, aggregate_run, script_class, sentence_boundaries, shape_direction,
 };
 use crate::document::DocumentConstruct;
-use crate::font::FontSlot;
 use crate::trace::{DocumentTrace, Fact, RunDirection, Script, Site};
 use crate::{
     Alignment, BaseDirection, Diagnostic, DiagnosticSeverity, Document, DocumentBuilder, FontId,
@@ -47,12 +45,6 @@ mod labels;
 
 #[cfg(test)]
 mod reachability;
-
-struct FontCache {
-    bytes: Arc<[u8]>,
-    face_index: u32,
-    shaper_data: Arc<ShaperData>,
-}
 
 fn take_reserved_unicode_buffer(
     loan: &mut Option<UnicodeBuffer>,
@@ -271,33 +263,20 @@ impl<'a> LayoutContext<'a> {
 
 /// Reusable high-level layout engine.
 ///
-/// Font parsing and shaping caches are retained between calls.
+/// The engine reuses its working storage between calls and holds no font.
 /// Returned layouts never borrow the engine, and an error leaves it immediately reusable.
 pub struct LayoutEngine {
-    fonts: BTreeMap<FontSlot, FontCache>,
     composer: jlreq_core::Composer,
     unicode_buffer: Option<UnicodeBuffer>,
     shape_features: Vec<Feature>,
     shape_variations: Vec<Variation>,
 }
 
-/// Say what the engine is holding, not just how much of it.
-///
-/// This is the type a person reaches for when a glyph came from the wrong face, and a single count answers none of the questions they have.
-/// The cached faces are named by identifier and TTC face index — the pair `select_font` actually resolves against — and the shaper's reusable buffer is reported as held or in flight, because a `None` there means a previous `shape_font` call unwound between taking and returning it.
-///
-/// The parsed font data itself is deliberately not printed: it is megabytes of `Arc<[u8]>` and `Debug` output is read in a terminal.
+/// The shaper's buffer is absent after a call that the shaper refused.
 impl fmt::Debug for LayoutEngine {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let faces: Vec<_> = self
-            .fonts
-            .iter()
-            .map(|(slot, cached)| (slot.get(), cached.face_index, cached.bytes.len()))
-            .collect();
         formatter
             .debug_struct("LayoutEngine")
-            .field("cached_fonts", &self.fonts.len())
-            .field("faces_id_index_bytes", &faces)
             .field("shaper_buffer_held", &self.unicode_buffer.is_some())
             .field("feature_scratch", &self.shape_features.len())
             .field("variation_scratch", &self.shape_variations.len())
@@ -316,7 +295,6 @@ impl LayoutEngine {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            fonts: BTreeMap::new(),
             composer: jlreq_core::Composer::new(),
             unicode_buffer: Some(UnicodeBuffer::new()),
             shape_features: Vec::new(),
@@ -675,25 +653,6 @@ impl LayoutEngine {
         })
     }
 
-    fn ensure_cache(&mut self, resource: &FontResource) -> Result<(), LayoutError> {
-        let needs_replacement = self.fonts.get(&resource.id().slot()).is_none_or(|cached| {
-            cached.face_index != resource.face_index()
-                || !Arc::ptr_eq(&cached.bytes, &resource.bytes)
-        });
-        if needs_replacement {
-            font_ref(resource.bytes(), resource.face_index())?;
-            self.fonts.insert(
-                resource.id().slot(),
-                FontCache {
-                    bytes: Arc::clone(&resource.bytes),
-                    face_index: resource.face_index(),
-                    shaper_data: Arc::clone(&resource.shaper_data),
-                },
-            );
-        }
-        Ok(())
-    }
-
     fn shape_font(&mut self, request: ShapeRequest<'_>) -> Result<Vec<RawGlyph>, LayoutError> {
         let ShapeRequest {
             source,
@@ -705,7 +664,6 @@ impl LayoutEngine {
             features,
             variations,
         } = request;
-        self.ensure_cache(resource)?;
         self.shape_variations.clear();
         self.shape_variations
             .extend(variations.iter().map(|variation| Variation {
@@ -720,13 +678,9 @@ impl LayoutEngine {
                 ..,
             )
         }));
-        let cached = self
-            .fonts
-            .get(&resource.id().slot())
-            .ok_or_else(|| LayoutError::invalid_font(resource.face_index()))?;
-        let font = font_ref(&cached.bytes, cached.face_index)?;
+        let font = font_ref(resource.bytes(), resource.face_index())?;
         let instance = ShaperInstance::from_variations(&font, &self.shape_variations);
-        let shaper = cached
+        let shaper = resource
             .shaper_data
             .shaper(&font)
             .instance(Some(&instance))
@@ -2373,7 +2327,7 @@ mod tests {
     use crate::engine::fixtures::fixture_fonts;
     use crate::engine::preparation::CallState;
     use crate::trace::DocumentTrace;
-    use crate::{FontLibrary, FontResource, FontStyle, LayoutOptions};
+    use crate::{FontLibrary, FontStyle, LayoutOptions};
 
     #[test]
     fn native_buffer_refusal_is_reported_and_the_engine_recovers() {
@@ -2406,48 +2360,18 @@ mod tests {
     }
 
     #[test]
-    fn engine_debug_and_font_cache_observe_face_and_byte_identity() {
-        let (fonts, id, _) = fixture_fonts();
-        let resource = fonts.get(&id).unwrap().clone();
-        let mut engine = LayoutEngine::new();
-        assert!(format!("{engine:?}").contains("cached_fonts: 0"));
-        engine.ensure_cache(&resource).unwrap();
-        assert!(format!("{engine:?}").contains("cached_fonts: 1"));
-
-        let replacement = FontResource {
-            bytes: Arc::from(resource.bytes().to_vec()),
-            ..resource.clone()
-        };
-        assert!(!Arc::ptr_eq(&resource.bytes, &replacement.bytes));
-        engine.ensure_cache(&replacement).unwrap();
-        assert!(Arc::ptr_eq(
-            &engine.fonts[&id.slot()].bytes,
-            &replacement.bytes
-        ));
-
-        let invalid_face = FontResource {
-            face_index: u32::MAX,
-            ..replacement
-        };
-        assert!(engine.ensure_cache(&invalid_face).is_err());
-    }
-
-    /// The type a person reaches for when a glyph came from the wrong face must say what it is holding, not only how much of it.
-    #[test]
-    fn the_engine_debug_names_the_faces_it_cached() {
-        let (fonts, first, _) = fixture_fonts();
+    fn an_engine_keeps_no_font_of_a_dropped_library() {
+        let bytes = Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF);
+        let held = Arc::downgrade(&bytes);
+        let mut fonts = FontLibrary::new();
+        let id = fonts.register_font(bytes).unwrap();
         let options = LayoutOptions::try_new(200.0, 16.0).unwrap();
         let mut engine = LayoutEngine::new();
-        assert!(format!("{engine:?}").contains("cached_fonts: 0"));
-
-        let layout = engine.layout("A", &fonts, options).unwrap();
-        assert_eq!(layout.source(), "A");
+        let layout = engine.layout("日本", &fonts, options).unwrap();
+        assert!(layout.font(&id).is_some());
+        drop((layout, fonts));
+        assert_eq!(held.strong_count(), 0);
         let rendered = format!("{engine:?}");
-        assert!(rendered.contains("cached_fonts: 1"), "{rendered}");
-        assert!(
-            rendered.contains(&format!("({}, 0, ", first.get())),
-            "the cached face is named by id and TTC face index: {rendered}"
-        );
         assert!(rendered.contains("shaper_buffer_held: true"), "{rendered}");
     }
 
