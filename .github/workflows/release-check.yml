@@ -23,6 +23,7 @@ concurrency:
 jobs:
   gates:
     name: ${{ matrix.recipes }}
+    if: inputs.recipes != 'kani'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
@@ -33,10 +34,10 @@ jobs:
           "ci feature-matrix verify doc examples package",
           "no-std wasm wasm-run fuzz-clippy fuzz-check semver msrv",
           "coverage",
-          "kani",
           "smt smt-selftest miri-check",
           "lean-gate lean-selftest-gate",
-          "haskell-proof reference-tab-proof",
+          "haskell-proof",
+          "reference-tab-proof",
           "ocaml-gate racket-gate census-all conform-documents",
           "conform-exhaustive"
           ]') }}
@@ -50,7 +51,7 @@ jobs:
         run: |-
           rustup toolchain install 1.100.1 --profile minimal --component clippy,llvm-tools-preview,rustfmt
           rustup toolchain install nightly-2026-10-01 --profile minimal --component miri
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: >-
             just@1.50.0,nextest@0.9.140,cargo-hack@0.6.45,cargo-deny@0.20.2,
@@ -77,15 +78,6 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: 0.13.6
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
-        with:
-          tool: kani-verifier@0.68.0
-          fallback: cargo-install
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.kani
-          key: kani-0.68.0-${{ runner.os }}-${{ runner.arch }}
-      - run: just kani-setup
       - name: install checksum-verified Z3
         env:
           Z3_VERSION: 5.1.0
@@ -148,6 +140,42 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  kani:
+    name: kani ${{ matrix.part }}/${{ strategy.job-total }}
+    if: inputs.recipes == '' || inputs.recipes == 'kani'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: just@1.50.0
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: kani-verifier@0.68.0
+          fallback: cargo-install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.kani
+          key: kani-0.68.0-${{ runner.os }}-${{ runner.arch }}
+      - run: just kani-setup
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: prove one part of the harnesses within the memory of the runner
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
+        run: |-
+          ulimit -v 14680064
+          just kani "$PART/$PARTS"
+          git diff --exit-code
+
   mutants:
     if: inputs.recipes == ''
     uses: ./.github/workflows/mutants.yml
@@ -168,7 +196,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.100.1 --profile minimal --component clippy
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just@1.50.0,nextest@0.9.140
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -178,6 +206,7 @@ jobs:
     name: release candidate
     needs:
       - gates
+      - kani
       - mutants
       - platform-tests
     if: inputs.recipes == ''
@@ -188,7 +217,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.100.1 --profile minimal
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just@1.50.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -212,7 +241,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.100.1 --profile minimal
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just@1.50.0,cargo-cyclonedx@0.5.9
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -295,7 +324,7 @@ jobs:
       - name: Install Rust for the target
         shell: bash
         run: rustup toolchain install 1.100.1 --profile minimal --target "$TARGET"
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-cyclonedx@0.5.9
       - name: install Linux cross linker

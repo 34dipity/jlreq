@@ -94,10 +94,7 @@ async fn run_process(
     let status = match outcome {
         Ok(status) => status,
         Err(error) => {
-            let mut message = error.to_string();
-            if let Err(cleanup) = stop_child(child).await {
-                message = format!("{message}; could not stop engine: {cleanup}");
-            }
+            let message = with_cleanup(error.to_string(), stop_child(child).await);
             return Err(with_stderr(message, Some(&captured)).into());
         },
     };
@@ -108,6 +105,13 @@ async fn run_process(
         return Err(with_stderr(missing, Some(&captured)).into());
     }
     Ok(responses.differences())
+}
+
+fn with_cleanup(failure: String, cleanup: io::Result<()>) -> String {
+    match cleanup {
+        Ok(()) => failure,
+        Err(error) => format!("{failure}; could not stop engine: {error}"),
+    }
 }
 
 struct Workers<W, R, E, C> {
@@ -1050,6 +1054,16 @@ mod tests {
             .expect("the owned fixture completes");
     }
 
+    #[test]
+    fn a_failed_cleanup_follows_the_failure_that_it_cleans_up() {
+        let failure = || "engine line 2: invalid JSON".to_owned();
+        assert_eq!(super::with_cleanup(failure(), Ok(())), failure());
+        assert_eq!(
+            super::with_cleanup(failure(), Err(io::Error::other("access is denied"))),
+            "engine line 2: invalid JSON; could not stop engine: access is denied"
+        );
+    }
+
     const WRITER_LEASE: &str = "JLREQ_RUNNER_WRITER_LEASE";
 
     #[test]
@@ -1087,10 +1101,13 @@ mod tests {
         }
     }
 
+    /// Starts an engine that leaves a writer on its pipes.
+    ///
+    /// The writer reports on its pipe only after it has connected, so the returned lease has a connection to accept.
     async fn engine_with_a_writer() -> io::Result<(
         tokio::process::Child,
         super::pipes::Pipes,
-        std::net::TcpStream,
+        std::net::TcpListener,
     )> {
         let lease = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
         let mut command = Command::new(std::env::current_exe()?);
@@ -1100,13 +1117,12 @@ mod tests {
             .env(WRITER_LEASE, lease.local_addr()?.to_string());
         let (child, mut held) = super::spawn_owned(command).await?;
         held.stderr.read_exact(&mut [0]).await?;
-        lease.set_nonblocking(true)?;
-        let (writer, _) = lease.accept()?;
-        Ok((child, held, writer))
+        Ok((child, held, lease))
     }
 
-    fn end_the_lease_of_a_live_writer(mut writer: &std::net::TcpStream) {
+    fn end_the_lease_of_a_live_writer(lease: &std::net::TcpListener) {
         use std::io::Read as _;
+        let (mut writer, _) = lease.accept().expect("the writer has connected");
         writer.set_nonblocking(true).expect("the lease is polled");
         let held = writer
             .read(&mut [0])
@@ -1128,12 +1144,12 @@ mod tests {
             .expect("the test runtime starts");
         let cases = crate::runner::suite::parse_cases(crate::BUILTIN_SUITE)
             .expect("the built-in suite is valid");
-        let (outcome, writer) = runtime
+        let (outcome, lease) = runtime
             .block_on(async {
-                let (mut child, held, writer) = engine_with_a_writer().await?;
+                let (mut child, held, lease) = engine_with_a_writer().await?;
                 let options = Options::standard();
                 let outcome = super::run_process(&mut child, held, &cases, &options).await;
-                Ok::<_, io::Error>((outcome, writer))
+                Ok::<_, io::Error>((outcome, lease))
             })
             .expect("the engine starts its writer");
         drop(runtime);
@@ -1141,7 +1157,7 @@ mod tests {
             .expect_err("the test harness prints no protocol response")
             .to_string();
         assert!(failure.contains("engine line 2: invalid JSON"), "{failure}");
-        end_the_lease_of_a_live_writer(&writer);
+        end_the_lease_of_a_live_writer(&lease);
     }
 
     #[test]
@@ -1152,9 +1168,9 @@ mod tests {
             .expect("the test runtime starts");
         let cases = crate::runner::suite::parse_cases(crate::BUILTIN_SUITE)
             .expect("the built-in suite is valid");
-        let (outcome, writer) = runtime
+        let (outcome, lease) = runtime
             .block_on(async {
-                let (mut child, mut held, writer) = engine_with_a_writer().await?;
+                let (mut child, mut held, lease) = engine_with_a_writer().await?;
                 let mut captured = StderrCapture {
                     retained: Vec::new(),
                     discarded: 0,
@@ -1176,7 +1192,7 @@ mod tests {
                 )
                 .await;
                 stop_child(&mut child).await?;
-                Ok::<_, io::Error>((outcome, writer))
+                Ok::<_, io::Error>((outcome, lease))
             })
             .expect("the engine starts its writer");
         drop(runtime);
@@ -1184,6 +1200,6 @@ mod tests {
             .expect_err("the engine makes no progress")
             .to_string();
         assert!(failure.contains("no stdin/stdout progress"), "{failure}");
-        end_the_lease_of_a_live_writer(&writer);
+        end_the_lease_of_a_live_writer(&lease);
     }
 }

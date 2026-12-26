@@ -62,6 +62,7 @@ fn an_empty_column_checks_both_axes_and_the_full_separator_charge() {
 }
 
 #[kani::proof]
+#[kani::unwind(6)]
 fn three_carried_lines_leave_room_for_a_new_mark_only_after_the_pending_prefix() {
     let count: u8 = kani::any();
     kani::assume(count <= 3);

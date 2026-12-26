@@ -39,6 +39,15 @@ pub(super) fn refused(source: &str) -> Result<Vec<Range<usize>>, Error> {
     lexemes(source).map(|found| found.comments)
 }
 
+/// The range of every comment in `source`, documentation included.
+///
+/// # Errors
+///
+/// Where a block comment, a string or a quoted name opens and is never closed.
+pub(super) fn comments(source: &str) -> Result<Vec<Range<usize>>, Error> {
+    lexemes(source).map(|found| [found.documentation, found.comments].concat())
+}
+
 /// Every comment and literal in `source`, in source order within each kind.
 ///
 /// # Errors
@@ -48,37 +57,44 @@ pub(super) fn lexemes(source: &str) -> Result<Lexemes, Error> {
     let mut cursor = Cursor::new(source);
     let mut found = Lexemes::default();
     while !cursor.done() {
-        let start = cursor.at();
-        if cursor.looking_at("/-") {
-            let documentation = matches!(cursor.peek(COMMENT_OPEN_BYTES), Some(b'-' | b'!'));
-            cursor.skip(COMMENT_OPEN_BYTES);
-            cursor.nested_until("/-", "-/", start)?;
-            let kind = if documentation {
-                &mut found.documentation
-            } else {
-                &mut found.comments
-            };
-            kind.push(cursor.since(start));
-        } else if cursor.looking_at("--") {
-            cursor.skip_to_line_end();
-            found.comments.push(cursor.since(start));
-        } else {
-            code(&mut cursor, &mut found.literals)?;
-        }
+        lexeme(&mut cursor, &mut found)?;
     }
     Ok(found)
 }
 
-/// Read one lexeme that is not a comment, or one character, adding the range of every literal it holds to `literals`.
-fn code(cursor: &mut Cursor<'_>, literals: &mut Vec<Range<usize>>) -> Result<(), Error> {
+/// Read one comment, one lexeme of code, or one character, adding the range of every comment and literal it holds to `found`.
+fn lexeme(cursor: &mut Cursor<'_>, found: &mut Lexemes) -> Result<(), Error> {
+    let start = cursor.at();
+    if cursor.looking_at("/-") {
+        let documentation = matches!(cursor.peek(COMMENT_OPEN_BYTES), Some(b'-' | b'!'));
+        cursor.skip(COMMENT_OPEN_BYTES);
+        cursor.nested_until("/-", "-/", start)?;
+        let kind = if documentation {
+            &mut found.documentation
+        } else {
+            &mut found.comments
+        };
+        kind.push(cursor.since(start));
+        Ok(())
+    } else if cursor.looking_at("--") {
+        cursor.skip_to_line_end();
+        found.comments.push(cursor.since(start));
+        Ok(())
+    } else {
+        code(cursor, found)
+    }
+}
+
+/// Read one lexeme that is not a comment, or one character.
+fn code(cursor: &mut Cursor<'_>, found: &mut Lexemes) -> Result<(), Error> {
     let start = cursor.at();
     match cursor.char_at(0) {
-        Some('"') => string(cursor, start, literals),
+        Some('"') => string(cursor, start, found),
         Some('\'') => {
             let width = character(cursor);
             cursor.skip(width.max(1));
             if width > 0 {
-                literals.push(cursor.since(start));
+                found.literals.push(cursor.since(start));
             }
             Ok(())
         },
@@ -94,7 +110,7 @@ fn code(cursor: &mut Cursor<'_>, literals: &mut Vec<Range<usize>>) -> Result<(),
         },
         Some('r') if raw_string_opens(cursor) => {
             raw_string(cursor, start)?;
-            literals.push(cursor.since(start));
+            found.literals.push(cursor.since(start));
             Ok(())
         },
         Some(character) if continues_identifier(character) => {
@@ -110,14 +126,10 @@ fn code(cursor: &mut Cursor<'_>, literals: &mut Vec<Range<usize>>) -> Result<(),
     }
 }
 
-/// Read a string literal up to and past its closing quote; after a `!`, as in `s!"…"` and `m!"…"`, a braced expression inside it is code, strings and all.
+/// Read a string literal up to and past its closing quote; after a `!`, as in `s!"…"` and `m!"…"`, a braced expression inside it is code, strings, comments and all.
 ///
-/// Each run of the literal's own text, from a quote or a brace to the next, is added to `literals` as one range, braces and quotes included.
-fn string(
-    cursor: &mut Cursor<'_>,
-    start: usize,
-    literals: &mut Vec<Range<usize>>,
-) -> Result<(), Error> {
+/// Each run of the literal's own text, from a quote or a brace to the next, is added to `found` as one range, braces and quotes included.
+fn string(cursor: &mut Cursor<'_>, start: usize, found: &mut Lexemes) -> Result<(), Error> {
     let interpolated = cursor.previous() == Some('!');
     let mut text = start;
     cursor.skip(1);
@@ -126,7 +138,7 @@ fn string(
             None => return Err(Cursor::error(start, "an unterminated string")),
             Some(b'"') => {
                 cursor.skip(1);
-                literals.push(cursor.since(text));
+                found.literals.push(cursor.since(text));
                 return Ok(());
             },
             Some(b'\\') => {
@@ -135,8 +147,8 @@ fn string(
             },
             Some(b'{') if interpolated => {
                 cursor.skip(1);
-                literals.push(cursor.since(text));
-                interpolation(cursor, start, literals)?;
+                found.literals.push(cursor.since(text));
+                interpolation(cursor, start, found)?;
                 text = cursor.at();
                 cursor.skip(1);
             },
@@ -146,11 +158,7 @@ fn string(
 }
 
 /// Read a braced expression of an interpolated string whose `{` has been read, up to the `}` that closes it, which is left unread.
-fn interpolation(
-    cursor: &mut Cursor<'_>,
-    start: usize,
-    literals: &mut Vec<Range<usize>>,
-) -> Result<(), Error> {
+fn interpolation(cursor: &mut Cursor<'_>, start: usize, found: &mut Lexemes) -> Result<(), Error> {
     let mut delimiters = vec![()];
     loop {
         match cursor.peek(0) {
@@ -166,7 +174,7 @@ fn interpolation(
                 }
                 cursor.skip(1);
             },
-            Some(_) => code(cursor, literals)?,
+            Some(_) => lexeme(cursor, found)?,
         }
     }
 }
@@ -265,6 +273,17 @@ mod tests {
         );
         assert_eq!(texts(source, &found.documentation), ["/-- Doc. -/"]);
         assert_eq!(texts(source, &found.comments), ["-- note"]);
+    }
+
+    #[test]
+    fn a_comment_inside_an_interpolated_expression_is_reported() {
+        let source = "def s := s!\"x {1 /- } \" -/ + 2 -- }\n} /- z -/\"\n";
+        let found = lexemes(source).map_err(|error| error.what).map(|found| {
+            let comments = texts(source, &found.comments);
+            (texts(source, &found.literals), comments)
+        });
+        let literals = vec!["\"x {", "} /- z -/\""];
+        assert_eq!(found, Ok((literals, vec!["/- } \" -/", "-- }"])));
     }
 
     #[test]
