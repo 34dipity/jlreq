@@ -83,6 +83,28 @@ fn equal_styles_keep_ligatures_within_each_ruby_reading() {
 }
 
 #[test]
+fn a_ligature_cannot_hide_a_base_grapheme_with_its_own_reading() {
+    let (fonts, _, _) = styled_fonts().unwrap();
+    let options = layout_options(LINE_EXTENT, DEFAULT_SIZE).unwrap();
+    let mut builder = DocumentBuilder::new("ab\nfi");
+    builder.jukugo_ruby(3..5, ["a", "b"]).unwrap();
+    let doc = builder.build().unwrap();
+    let layout = jlreq::layout_document(&doc, &fonts, options);
+    let sources = layout
+        .as_ref()
+        .map(|layout| {
+            layout
+                .glyphs()
+                .filter(|glyph| glyph.annotation().is_none())
+                .map(|glyph| glyph.source_range())
+                .collect::<Vec<_>>()
+        })
+        .map_err(|error| error.code());
+    assert_eq!(sources, Ok(vec![0..1, 1..2, 3..4, 4..5]));
+    assert_eq!(layout.unwrap().lines().len(), 2);
+}
+
+#[test]
 fn associated_ruby_runs_inherit_their_own_base_font_and_features() -> Result<(), FixtureError> {
     let (fonts, alpha, beta) = styled_fonts()?;
     let liga = OpenTypeTag::try_new("liga")?;
