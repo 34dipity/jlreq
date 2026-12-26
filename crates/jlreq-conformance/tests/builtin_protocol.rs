@@ -822,6 +822,25 @@ fn wire_a_sentence_mark_affects_only_its_own_line() {
     }
 }
 
+#[test]
+fn wire_an_ideographic_space_after_a_subline_keeps_its_width() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for kind in ["warichu", "furiwake"] {
+            let mut request = two_sublines(kind, "文アイ/ウ！　続");
+            request["writing_mode"] = json!(mode);
+            request["constructs"][0]["range"] = json!([3, 15]);
+            request["breaks"] = json!([
+                {"offset": 9, "kind": "allowed"},
+                {"offset": 15, "kind": "mandatory"}
+            ]);
+            let response = wire_layout("space", &request).expect("a space at the line head");
+            let next = &response["lines"][1];
+            assert_eq!(next["clusters"][1]["inline"], 1000);
+            assert_eq!(next["inline_extent"], 2000);
+        }
+    }
+}
+
 /// The quarter em beside an equals sign separates it from a letter, not from an ideograph.
 #[test]
 fn wire_a_formula_spaces_an_unlisted_operand_by_the_style() {
