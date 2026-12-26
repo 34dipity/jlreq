@@ -237,10 +237,10 @@ names = 2
 
 [[site]]
 file = "crates/jlreq-core/src/model.rs"
-item = "WritingMode"
+item = "WritingMode::ALL"
 kind = "mapping"
 rule = "2.3.1"
-names = 2
+names = 5
 
 [[site]]
 file = "crates/jlreq-core/src/paragraph.rs"
