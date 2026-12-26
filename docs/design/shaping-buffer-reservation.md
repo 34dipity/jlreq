@@ -6,7 +6,8 @@ The engine empties its buffer again before the next run, so a refused run leaves
 
 A run ends in `LayoutError::ShapingBufferReservation` in three cases.
 The shaper refuses the reservation, rejects the request, or runs out of room while it shapes the text.
-The third case returns a shortened glyph sequence without an error, so the engine asks the buffer for its state before it reads a glyph.
+If the buffer fills up during shaping, HarfRust can return a partial result without an error.
+The engine checks `Buffer::allocation_successful` before it reads the result.
 The error keeps the requested codepoint count and has the stable code `shaping.buffer-reservation`.
 
 HarfRust bounds the glyphs and the operations of a run by the length of its text.
