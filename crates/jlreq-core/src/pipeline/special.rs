@@ -425,7 +425,7 @@ fn warichu_member_advance(
             && tate_chu_yoko_cluster_range(paragraph, ordinal)
                 .is_none_or(|group| group.end <= lane.end)
     );
-    if furiwake_cluster_range(paragraph, ordinal).is_some_and(|(_, columns, _)| columns > 1) {
+    if furiwake_cluster_range(paragraph, ordinal).is_some() {
         return effective_cluster_advance_on_line_without_ruby(paragraph, style, ordinal, lane);
     }
     let body = nested_cluster_body_advance(paragraph, ordinal);
