@@ -7,10 +7,12 @@
 mod boundary_support;
 mod condition_support;
 mod equality_support;
+mod options_support;
 
 use boundary_support::FixtureError;
 use condition_support::ensure;
 use equality_support::ensure_eq;
+use options_support::layout_options;
 mod inequality_support;
 use inequality_support::ensure_ne;
 
@@ -73,7 +75,7 @@ fn expected_layout_error<T>(result: Result<T, LayoutError>) -> Result<LayoutErro
 fn plain_horizontal_and_vertical_text_are_draw_ready() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
     let text = "日本語A12";
-    let horizontal = jlreq::layout(text, &fonts, LayoutOptions::try_new(240.0, 16.0)?)?;
+    let horizontal = jlreq::layout(text, &fonts, layout_options(240.0, 16.0)?)?;
     ensure_ne!(horizontal.lines(), []);
     ensure_ne!(horizontal.fonts(), []);
     ensure!(horizontal.glyphs().all(|glyph| {
@@ -84,7 +86,7 @@ fn plain_horizontal_and_vertical_text_are_draw_ready() -> Result<(), Box<dyn Err
     let vertical = jlreq::layout(
         text,
         &fonts,
-        LayoutOptions::try_new(240.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
+        layout_options(240.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
     )?;
     ensure!(
         vertical
@@ -289,7 +291,7 @@ fn sparse_retained_font_ids_are_resolved_through_layout_lookup() -> Result<(), B
 fn paragraph_breaks_tabs_and_empty_input_are_defined() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
     let text = "A\r\nB\u{2028}C\tD\n";
-    let layout = jlreq::layout(text, &fonts, LayoutOptions::try_new(160.0, 16.0)?)?;
+    let layout = jlreq::layout(text, &fonts, layout_options(160.0, 16.0)?)?;
     ensure!(layout.lines().len() >= 4);
     ensure!(layout.glyphs().all(|glyph| {
         text.get(glyph.source_range())
@@ -299,7 +301,7 @@ fn paragraph_breaks_tabs_and_empty_input_are_defined() -> Result<(), Box<dyn Err
     let empty = jlreq::layout(
         "",
         &fonts,
-        LayoutOptions::try_new(160.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
+        layout_options(160.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
     )?;
     ensure_eq!(empty.lines(), []);
     ensure_eq!(empty.glyphs().count(), 0);
@@ -354,7 +356,7 @@ fn resolved_size_variations_and_draw_cells_match_shaping_runs() -> Result<(), Bo
     let layout = jlreq::layout_document(
         &builder.build()?,
         &fonts,
-        LayoutOptions::try_new(240.0, 16.0)?.with_variation(global),
+        layout_options(240.0, 16.0)?.with_variation(global),
     )?;
     let glyphs = layout.glyphs().collect::<Vec<_>>();
     ensure!(glyphs.len() >= 2);
@@ -393,7 +395,7 @@ fn paragraph_progress_uses_actual_line_cells_and_applies_gap_once() -> Result<()
         let plain = jlreq::layout(
             "A\nB",
             &fonts,
-            LayoutOptions::try_new(240.0, 16.0)?
+            layout_options(240.0, 16.0)?
                 .with_writing_mode(mode)
                 .with_line_gap(3.0)?,
         )?;
@@ -418,7 +420,7 @@ fn paragraph_progress_uses_actual_line_cells_and_applies_gap_once() -> Result<()
         let layout = jlreq::layout_document(
             &builder.build()?,
             &fonts,
-            LayoutOptions::try_new(240.0, 16.0)?
+            layout_options(240.0, 16.0)?
                 .with_writing_mode(mode)
                 .with_line_gap(3.0)?,
         )?;
@@ -682,7 +684,7 @@ fn check_foreign_font_ids(fonts: &mut FontLibrary) -> Result<(), FixtureError> {
             "font.unknown-id"
         );
     }
-    let layout = jlreq::layout("A", fonts, LayoutOptions::try_new(160.0, 16.0)?)?;
+    let layout = jlreq::layout("A", fonts, layout_options(160.0, 16.0)?)?;
     ensure!(layout.font(&in_bounds).is_none());
     let retained = layout
         .fonts()
@@ -744,7 +746,7 @@ fn bytes_of(data: &[u8]) -> Arc<[u8]> {
 fn every_resource_limit_fails_exactly_below_its_observed_demand() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
     let text = "AB CD\nMN PZ";
-    let base = LayoutOptions::try_new(160.0, 16.0)?;
+    let base = layout_options(160.0, 16.0)?;
     let mut engine = LayoutEngine::new();
 
     let font_bytes: usize = fonts.fonts().iter().map(|font| font.bytes().len()).sum();
@@ -965,7 +967,7 @@ fn glyphs_report_their_construct() -> Result<(), Box<dyn Error>> {
     let mut builder = DocumentBuilder::new(text);
     builder.group_ruby(0..2, "NN")?;
     let document = builder.build()?;
-    let layout = jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(240.0, 16.0)?)?;
+    let layout = jlreq::layout_document(&document, &fonts, layout_options(240.0, 16.0)?)?;
 
     for glyph in layout.glyphs() {
         let expected = if glyph.source_range().start < 2 {
@@ -990,7 +992,7 @@ fn glyphs_report_their_construct() -> Result<(), Box<dyn Error>> {
 fn grapheme_queries_preserve_combining_family_clusters() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
     let family = "a👨\u{200d}👧b";
-    let family_layout = jlreq::layout(family, &fonts, LayoutOptions::try_new(240.0, 16.0)?)?;
+    let family_layout = jlreq::layout(family, &fonts, layout_options(240.0, 16.0)?)?;
     ensure_eq!(family_layout.next_grapheme_boundary(0), Some(1));
     ensure_eq!(
         family_layout.next_grapheme_boundary(1),
@@ -1022,7 +1024,7 @@ fn word_and_sentence_queries_preserve_source_ranges() -> Result<(), Box<dyn Erro
     let mut builder = DocumentBuilder::new(text);
     builder.group_ruby(0..2, "NN")?;
     let document = builder.build()?;
-    let layout = jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(240.0, 16.0)?)?;
+    let layout = jlreq::layout_document(&document, &fonts, layout_options(240.0, 16.0)?)?;
 
     ensure_eq!(layout.word_range_at(0), Some(0..2));
     ensure_eq!(layout.word_range_at(1), Some(0..2));
@@ -1172,8 +1174,7 @@ fn discretionary_breaks_roles_and_frames_are_authorable() -> Result<(), Box<dyn 
             jlreq::MetricsFrame::Auto,
             "unset frames stay on the heuristic"
         );
-        let layout =
-            jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(240.0, 16.0)?)?;
+        let layout = jlreq::layout_document(&document, &fonts, layout_options(240.0, 16.0)?)?;
         ensure!(layout.glyphs().count() > 0);
     }
     Ok(())
@@ -1182,7 +1183,7 @@ fn discretionary_breaks_roles_and_frames_are_authorable() -> Result<(), Box<dyn 
 #[test]
 fn paragraph_styles_override_measure_alignment_and_indent() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
-    let base = LayoutOptions::try_new(240.0, 16.0)?;
+    let base = layout_options(240.0, 16.0)?;
     let text = "ABC ABC\nABC ABC";
     let first_paragraph = 0..7;
     let second_paragraph = 8..15;
@@ -1280,7 +1281,7 @@ fn paragraph_styles_override_widow() -> Result<(), Box<dyn Error>> {
 #[test]
 fn paragraph_styles_override_tab_stops() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
-    let base = LayoutOptions::try_new(240.0, 16.0)?;
+    let base = layout_options(240.0, 16.0)?;
     let tab_text = "A\tB";
     let stop = jlreq::TabStop::try_new(32.0, jlreq::TabAlignment::Start)?;
     let tabbed = jlreq::layout(tab_text, &fonts, base.with_tab_stops([stop]))?;
@@ -1298,7 +1299,7 @@ fn paragraph_styles_override_tab_stops() -> Result<(), Box<dyn Error>> {
 #[test]
 fn paragraph_styles_reject_overlaps_and_splits() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
-    let base = LayoutOptions::try_new(240.0, 16.0)?;
+    let base = layout_options(240.0, 16.0)?;
     let text = "ABC ABC\nABC ABC";
     let mut overlapping = DocumentBuilder::new(text);
     overlapping.paragraph_style(0..7, jlreq::ParagraphStyle::new())?;
@@ -1331,7 +1332,7 @@ fn paragraph_styles_reject_overlaps_and_splits() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn paragraph_style_accessors_preserve_authored_values() -> Result<(), Box<dyn Error>> {
-    let base = LayoutOptions::try_new(240.0, 16.0)?;
+    let base = layout_options(240.0, 16.0)?;
     let text = "ABC ABC\nABC ABC";
     let first_paragraph = 0..7;
     let stop = jlreq::TabStop::try_new(32.0, jlreq::TabAlignment::Start)?;
@@ -1376,7 +1377,7 @@ fn paragraph_style_accessors_preserve_authored_values() -> Result<(), Box<dyn Er
 #[test]
 fn blank_paragraphs_keep_alignment_and_indent() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
-    let base = LayoutOptions::try_new(240.0, 16.0)?;
+    let base = layout_options(240.0, 16.0)?;
     let blank = "ああ\n\nいい";
     let plain_blank =
         jlreq::layout_document(&DocumentBuilder::new(blank).build()?, &fonts, base.clone())?;
@@ -1428,7 +1429,7 @@ fn script_positions_place_annotations_on_opposite_block_sides() -> Result<(), Bo
         jlreq::layout_document(
             &builder.build()?,
             &fonts,
-            LayoutOptions::try_new(240.0, 16.0)?.with_writing_mode(mode),
+            layout_options(240.0, 16.0)?.with_writing_mode(mode),
         )
     };
 
@@ -1492,7 +1493,7 @@ fn furiwake_splits_follow_each_construct_and_paragraph() -> Result<(), Box<dyn E
             builder.discretionary_break(7)?;
             let manual = builder.build()?;
             for mode in WritingMode::ALL {
-                let options = LayoutOptions::try_new(240.0, 16.0)?.with_writing_mode(mode);
+                let options = layout_options(240.0, 16.0)?.with_writing_mode(mode);
                 let reference = jlreq::layout_document(&manual, &fonts, options.clone())?;
                 ensure!(reference.glyphs().count() > 0);
                 for document in [&auto, &mixed] {
@@ -1508,7 +1509,7 @@ fn furiwake_splits_follow_each_construct_and_paragraph() -> Result<(), Box<dyn E
 #[test]
 fn furiwake_without_manual_breaks_balances_clusters_across_columns() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
-    let options = LayoutOptions::try_new(240.0, 16.0)?;
+    let options = layout_options(240.0, 16.0)?;
 
     let mut quickstart = DocumentBuilder::new("AB MN PZ");
     quickstart.furiwake(3..5, 2, 1.0)?;
@@ -1584,11 +1585,7 @@ fn derived_families_match_spans_and_unknown_families_are_diagnosed() -> Result<(
     let text = "ABC";
     let mut builder = DocumentBuilder::new(text);
     builder.span(0..3, SpanStyle::plain().with_family("noto sans cjk jp"))?;
-    let matched = jlreq::layout_document(
-        &builder.build()?,
-        &fonts,
-        LayoutOptions::try_new(240.0, 16.0)?,
-    )?;
+    let matched = jlreq::layout_document(&builder.build()?, &fonts, layout_options(240.0, 16.0)?)?;
     ensure!(matched.glyphs().count() > 0);
     ensure!(matched.glyphs().all(|glyph| glyph.font_id() == &noto));
     ensure!(
@@ -1610,7 +1607,7 @@ fn derived_families_match_spans_and_unknown_families_are_diagnosed() -> Result<(
     let diagnosed = jlreq::layout_document(
         &diagnosed_builder.build()?,
         &fonts,
-        LayoutOptions::try_new(240.0, 16.0)?,
+        layout_options(240.0, 16.0)?,
     )?;
     ensure!(diagnosed.glyphs().count() > 0);
     let unknown_family: Vec<_> = diagnosed
@@ -2116,7 +2113,7 @@ fn renderer_geometry_accessors_are_complete() -> Result<(), Box<dyn Error>> {
     let mut builder = DocumentBuilder::new("漢 \u{10ffff}");
     builder.group_ruby(0..3, "かん")?;
     let document = builder.build()?;
-    let layout = jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(160.0, 16.0)?)?;
+    let layout = jlreq::layout_document(&document, &fonts, layout_options(160.0, 16.0)?)?;
     ensure_eq!(layout.lines().len(), 1);
     let line = &layout.lines()[0];
     ensure_eq!(line.range(), 0..layout.source().len());
@@ -2172,7 +2169,7 @@ fn editing_accessors_refuse_invalid_coordinates() -> Result<(), Box<dyn Error>> 
     let mut builder = DocumentBuilder::new("漢 \u{10ffff}");
     builder.group_ruby(0..3, "かん")?;
     let document = builder.build()?;
-    let layout = jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(160.0, 16.0)?)?;
+    let layout = jlreq::layout_document(&document, &fonts, layout_options(160.0, 16.0)?)?;
     for test_point in [
         Point::try_new(-10_000.0, -10_000.0)?,
         Point::try_new(10_000.0, 10_000.0)?,

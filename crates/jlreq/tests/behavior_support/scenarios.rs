@@ -458,21 +458,21 @@ fn plain_facade_traces() -> Result<[FacadeTraceCase; 5], BehaviorError> {
         (
             "horizontal-plain",
             plain()?,
-            LayoutOptions::try_new(120.0, 16.0)?,
+            layout_options(120.0, 16.0)?,
             Categories::ALL,
             default,
         ),
         (
             "vertical-plain",
             plain()?,
-            LayoutOptions::try_new(120.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
+            layout_options(120.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
             Categories::ALL,
             default,
         ),
         (
             "paragraphs",
             DocumentBuilder::new("最初の段落。\n\n最後の段落。").build()?,
-            LayoutOptions::try_new(120.0, 16.0)?,
+            layout_options(120.0, 16.0)?,
             Categories::ALL,
             none,
         ),
@@ -521,7 +521,7 @@ fn constructed_facade_traces() -> Result<[FacadeTraceCase; 5], BehaviorError> {
         (
             "breaks",
             breaks.build()?,
-            LayoutOptions::try_new(120.0, 16.0)?,
+            layout_options(120.0, 16.0)?,
             Categories::BREAKS.with(Categories::PARAGRAPHS),
             CoreCategories::SEARCH,
         ),
@@ -599,7 +599,7 @@ fn workloads(corpus: &mut Corpus) -> Result<(), BehaviorError> {
         (
             "constructs.vertical",
             constructs.build()?,
-            LayoutOptions::try_new(240.0, 16.0)?
+            layout_options(240.0, 16.0)?
                 .with_writing_mode(WritingMode::VerticalRl)
                 .with_tab_stops([TabStop::try_new(80.0, TabAlignment::Character('。'))?]),
         ),
@@ -718,7 +718,7 @@ fn facade_examples(corpus: &mut Corpus) -> Result<(), BehaviorError> {
         "example/facade/quick_start".to_owned(),
         text_item(
             "日本語組版 — draw-ready glyphs",
-            LayoutOptions::try_new(240.0, 16.0)?,
+            layout_options(240.0, 16.0)?,
         )?,
     )?;
 
@@ -734,7 +734,7 @@ fn facade_examples(corpus: &mut Corpus) -> Result<(), BehaviorError> {
     document.formula(49..52)?;
     corpus.item(
         "example/facade/document".to_owned(),
-        document_layout(&document.build()?, LayoutOptions::try_new(240.0, 16.0)?)?,
+        document_layout(&document.build()?, layout_options(240.0, 16.0)?)?,
     )?;
 
     for (name, mode) in [
@@ -766,16 +766,13 @@ fn diagnostic_example(corpus: &mut Corpus, fonts: &FontLibrary) -> Result<(), Be
         let mut record = Record::new();
         let mut missing = DocumentBuilder::new("covered \u{10ffff}");
         missing.span(0..7, SpanStyle::plain().with_family("No Such Family"))?;
-        let laid_out = engine.layout_document(
-            &missing.build()?,
-            fonts,
-            LayoutOptions::try_new(240.0, 16.0)?,
-        );
+        let laid_out =
+            engine.layout_document(&missing.build()?, fonts, layout_options(240.0, 16.0)?);
         facade::outcome(&mut record, &laid_out)?;
-        let starved = LayoutOptions::try_new(240.0, 16.0)?
-            .with_limits(ResourceLimits::default().with_max_glyphs(1));
+        let starved =
+            layout_options(240.0, 16.0)?.with_limits(ResourceLimits::default().with_max_glyphs(1));
         facade::outcome(&mut record, &engine.layout("組版", fonts, starved))?;
-        let recovered = engine.layout("組版", fonts, LayoutOptions::try_new(240.0, 16.0)?);
+        let recovered = engine.layout("組版", fonts, layout_options(240.0, 16.0)?);
         facade::outcome(&mut record, &recovered)?;
         corpus.item("example/facade/diagnostics".to_owned(), record)?;
     }
