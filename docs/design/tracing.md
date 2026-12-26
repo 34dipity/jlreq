@@ -263,7 +263,8 @@ A golden that changes without a stated reason is the finding, not the noise.
 Two further tests keep the corpus honest: one asserts it still reaches every family it was assembled for, so a scenario cannot quietly stop exercising anything while its golden keeps passing, and one asserts recording does not change the layout of any recorded scenario.
 
 `crates/jlreq/tests/document_trace.rs` does the same for the facade, with the same `BLESS` variable and the same two honesty tests — plus one the core does not need.
-The facade has two ways to diverge that a single composition cannot reach: one call's `CallState` accumulates across every paragraph, and a `LayoutEngine` keeps font and shaper caches *between* calls.
+`CallState` tracks all paragraphs in one call.
+`LayoutEngine` reuses its working storage between calls.
 So `recording_changes_neither_the_layout_nor_the_engine` compares a whole traced document with an untraced one, and then lays the same document out again on the engine that was traced, to show it came back unchanged.
 
 ## Adding a fact

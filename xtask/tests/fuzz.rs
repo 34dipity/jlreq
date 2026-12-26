@@ -271,6 +271,24 @@ fn the_protocol_harness_preserves_the_conformance_crates_msrv() -> Result<(), Bo
     Ok(())
 }
 
+/// The compiler refuses an unused import, so these items show that the harness wraps its input and lays out text.
+#[test]
+fn the_font_harness_shapes_the_fonts_of_a_native_test() {
+    let harness = read("fuzz/fuzz_targets/font_name_table.rs").expect("the harness");
+    let harness = xtask::syntax::parse_file(&harness).expect("a Rust file");
+    let missing: Vec<_> = [
+        "#[path = \"../../crates/jlreq/tests/font_support/mod.rs\"] mod font_support;",
+        "use font_support::{layouts, wrapped};",
+    ]
+    .into_iter()
+    .filter(|shared| {
+        let item = syn::parse_str(shared).expect("an item");
+        !harness.items.contains(&item)
+    })
+    .collect();
+    assert_eq!(missing, [""; 0]);
+}
+
 /// An entry is found however TOML lets it be written, and its value is read as TOML reads it.
 #[test]
 fn an_entry_is_found_under_every_form_of_its_key() -> Result<(), Box<dyn Error>> {

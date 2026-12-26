@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use harfrust::GlyphBuffer;
+use harfrust::Buffer;
 use icu_segmenter::{LineSegmenter, options::LineBreakOptions};
 use jlreq_core::{Break, Cluster, Frame, Paragraph, ShapedText, Size, Style};
 
@@ -21,10 +21,7 @@ enum AdapterError {
     NegativeAdvance,
 }
 
-fn clusters_from_harfrust(
-    source: &str,
-    glyphs: &GlyphBuffer,
-) -> Result<Vec<Cluster>, AdapterError> {
+fn clusters_from_harfrust(source: &str, glyphs: &Buffer) -> Result<Vec<Cluster>, AdapterError> {
     if glyphs.glyph_infos().len() != glyphs.glyph_positions().len() {
         return Err(AdapterError::GlyphBufferLength);
     }
@@ -113,7 +110,6 @@ fn harfrust_infos_and_positions_aggregate_to_jlreq_clusters() {
     assert_eq!(clusters[1].range(), 3..6);
     assert_eq!(clusters[1].advance().units(), 1_000);
 
-    let adapter: fn(&str, &GlyphBuffer) -> Result<Vec<Cluster>, AdapterError> =
-        clusters_from_harfrust;
+    let adapter: fn(&str, &Buffer) -> Result<Vec<Cluster>, AdapterError> = clusters_from_harfrust;
     assert_eq!(size_of_val(&adapter), size_of::<usize>());
 }

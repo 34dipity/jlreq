@@ -47,7 +47,7 @@ Explicit stops replace the evenly spaced ladder derived from the tab width.
 `FontLibrary` registers owned memory fonts and TTC indices, family/style metadata, a primary face, and ordered fallback.
 When no family is supplied, one is derived from the font's own `name` table (typographic family preferred), so `register_font` plus a span family request works; a span family that matches nothing keeps the fallback result and reports a `font.unknown-family` diagnostic.
 `FontId` equality and hashing identify the exact registration, and lookups reject an equal-numbered ID from another registration.
-Its numeric slot orders internal caches and makes result equality deterministic across libraries without weakening ID equality.
+Its numeric slot makes result equality deterministic across libraries without weakening ID equality.
 Each `FontResource` also exposes em-relative design metrics (ascent, descent, line gap, x-height, cap height, underline geometry) for renderer-side decoration; composition never depends on them.
 The optional `system-fonts` feature is the only OS discovery surface.
 It matches weight, width, and slant and records selected default axes plus synthetic bold/skew in `FontResource`.

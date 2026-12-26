@@ -103,6 +103,9 @@ const PROBES: &[Probe] = &[
         package: "jlreq",
         target: ProbeTarget::Library,
         tests: &[
+            "sfnt::tests::a_collection_lists_the_directories_of_its_faces",
+            "sfnt::tests::a_later_collection_list_replaces_the_first",
+            "sfnt::tests::a_table_is_the_range_of_the_first_record_with_its_tag",
             "sfnt::tests::family_prefers_typographic_windows_english_and_falls_back_by_rank",
             "sfnt::tests::family_rejects_every_malformed_or_unusable_record",
             "sfnt::tests::metrics_prefer_os2_typo_values_and_require_head_and_hhea",

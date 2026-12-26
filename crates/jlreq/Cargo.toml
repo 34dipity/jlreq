@@ -39,7 +39,7 @@ name = "system_fonts"
 required-features = ["system-fonts"]
 
 [dependencies]
-harfrust = { version = "=0.13.3", default-features = true }
+harfrust = { version = "=0.16.2", default-features = true }
 icu_segmenter = { version = "=2.3.0", default-features = true }
 jlreq-core = { version = "0.1.0", path = "../jlreq-core" }
 sha2 = { version = "=0.11.3", default-features = false }

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use super::{
-    PLATFORM_MACINTOSH, PLATFORM_UNICODE, PLATFORM_WINDOWS, read_i16, read_u16, select_name,
+    PLATFORM_MACINTOSH, PLATFORM_UNICODE, PLATFORM_WINDOWS, read_i16, read_u16, select_name, table,
 };
 
 fn short_table() -> ([u8; 24], usize) {
@@ -38,6 +38,34 @@ fn two_byte_readers_accept_exactly_complete_words() {
 
     kani::cover!(fits, "jlreq-law-branch:a-complete-word-is-read");
     kani::cover!(!fits, "jlreq-law-branch:a-truncated-word-is-refused");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn a_table_of_a_short_file_lies_inside_it() {
+    const MAX_FILE_LENGTH: u8 = 60;
+    let bytes: [u8; 60] = kani::any();
+    let length: u8 = kani::any();
+    kani::assume(length <= MAX_FILE_LENGTH);
+    let file = bytes.get(..usize::from(length)).unwrap_or_default();
+    let found = table(file, kani::any(), kani::any());
+    let collection = file.starts_with(b"ttcf");
+
+    kani::assert(
+        found.is_none_or(|table| table.len() <= file.len()),
+        "jlreq-law-assertion:a-found-table-is-inside-the-file",
+    );
+
+    kani::cover!(
+        found.is_some() && collection,
+        "jlreq-law-branch:a-face-of-a-collection-holds-a-table"
+    );
+    kani::cover!(
+        found.is_some() && !collection,
+        "jlreq-law-branch:a-single-face-holds-a-table"
+    );
+    kani::cover!(found.is_none(), "jlreq-law-branch:a-table-is-absent");
     kani::cover!(true, "jlreq-law-reached");
 }
 
