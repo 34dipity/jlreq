@@ -126,10 +126,6 @@ const GOVERNED: &[(&str, &[&str])] = &[
         &["clippy::fn_params_excessive_bools"],
     ),
     (
-        "enum-variant-name-threshold",
-        &["clippy::enum_variant_names"],
-    ),
-    (
         "enum-variant-size-threshold",
         &["clippy::large_enum_variant"],
     ),
@@ -2731,6 +2727,18 @@ missing_docs_in_private_items = "deny"
         assert_eq!((&tables.ledger, tables.ceiling), (&None, None));
         assert_eq!(tables.real_regime, tables.final_regime);
         assert_eq!(tables.promotions(&Ledger::default()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_final_configuration_holds_every_governed_setting() {
+        let root = workspace_root().expect("the workspace root");
+        let tables = Tables::read(&root).expect("the tables are readable");
+        let absent: Vec<&str> = super::GOVERNED
+            .iter()
+            .map(|&(key, _)| key)
+            .filter(|key| !tables.final_configuration.contains_key(*key))
+            .collect();
+        assert_eq!(absent, Vec::<&str>::new());
     }
 
     #[test]

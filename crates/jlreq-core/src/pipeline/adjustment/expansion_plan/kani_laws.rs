@@ -294,7 +294,6 @@ fn prefix_projection(plan: ExpansionPlan, boundary: usize, site: ExpansionSite) 
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn prefix_constructor_and_site_capacity_match_the_full_native_integer_contract() {
     let first = kani::any::<usize>();
     let end = kani::any::<usize>();
@@ -359,7 +358,6 @@ fn prefix_constructor_and_site_capacity_match_the_full_native_integer_contract()
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn prefix_plan_intersection_preserves_hard_exclusions_and_disjoint_projection() {
     let first = kani::any::<usize>();
     let end = kani::any::<usize>();
@@ -428,7 +426,6 @@ fn prefix_plan_intersection_preserves_hard_exclusions_and_disjoint_projection() 
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 #[kani::unwind(5)]
 fn three_symbolic_sites_preserve_suffix_priority_prefix_quota_and_floor_budget() {
     let content_amount = kani::any::<i32>();
@@ -540,7 +537,6 @@ fn three_symbolic_sites_preserve_suffix_priority_prefix_quota_and_floor_budget()
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn native_prefix_quota_preserves_the_actual_strict_stop_selector() {
     let cursor = kani::any::<i32>();
     let stop = kani::any::<i32>();
@@ -585,7 +581,6 @@ fn native_prefix_quota_preserves_the_actual_strict_stop_selector() {
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 fn native_center_floor_spacing_matches_the_complete_saturating_integer_sum() {
     let content = WideExtent::<Inline>::from_wide(kani::any::<i64>());
     let gap = kani::any::<i64>();
