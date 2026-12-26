@@ -62,10 +62,10 @@ use crate::document::{DocumentConstruct, TextRole};
 use crate::options::EmFraction;
 use crate::units::{MAX_UNITS_26_6, Positive26_6, to_f32};
 use crate::{
-    Alignment, BaseDirection, Document, DocumentBuilder, FontLibrary, FontSlant, FontStyle,
-    FontSynthesis, FontVariation, LayoutError, LayoutOptions, MetricsFrame, OpenTypeFeature,
-    OpenTypeTag, OptionKind, ParagraphStyle, ResourceLimits, RubyKind, RubyRun, RubyScale,
-    ScriptPosition, SpanStyle, TabAlignment, TabStop, TextLayout, Widow, WritingMode,
+    Alignment, BaseDirection, Document, DocumentBuilder, FontLibrary, FontSize, FontSlant,
+    FontStyle, FontSynthesis, FontVariation, LayoutError, LayoutOptions, LineExtent, MetricsFrame,
+    OpenTypeFeature, OpenTypeTag, OptionKind, ParagraphStyle, ResourceLimits, RubyKind, RubyRun,
+    RubyScale, ScriptPosition, SpanStyle, TabAlignment, TabStop, TextLayout, Widow, WritingMode,
 };
 
 /// Version line for a legacy continuous bundle.
@@ -1681,7 +1681,7 @@ impl Reader {
         let size = fields
             .get(OptionField::FontSize)
             .ok_or_else(|| malformed("an option record needs a font size"))?;
-        let em = positive_units(size, OptionKind::FontSize)?;
+        let em = FontSize(positive_units(size, OptionKind::FontSize)?);
         let line_gap = fields
             .get(OptionField::LineGap)
             .map(|value| non_negative_units(value, OptionKind::LineGap))
@@ -1691,8 +1691,8 @@ impl Reader {
             if has_page {
                 return Err(malformed("a page grid already determines the line extent"));
             }
-            let mut options =
-                LayoutOptions::from_dimensions(positive_units(extent, OptionKind::LineExtent)?, em);
+            let extent = LineExtent(positive_units(extent, OptionKind::LineExtent)?);
+            let mut options = LayoutOptions::new(extent, em);
             options.line_gap = line_gap;
             return Ok(options);
         }
@@ -1702,11 +1702,11 @@ impl Reader {
             ));
         };
         let grid =
-            crate::PageFormat::from_cell(em, number(chars)?, number(lines)?, number(columns)?)?
+            crate::PageFormat::from_cell(em.0, number(chars)?, number(lines)?, number(columns)?)?
                 .gaps(
-                    crate::units::block_extent(line_gap),
-                    crate::units::inline_extent(non_negative_units(gap, OptionKind::ColumnGap)?),
-                )?;
+                crate::units::block_extent(line_gap),
+                crate::units::inline_extent(non_negative_units(gap, OptionKind::ColumnGap)?),
+            )?;
         let grid = parallel::read(fields, grid)?;
         let minimum = |key| {
             fields

@@ -10,7 +10,7 @@ use super::{
 };
 use crate::pages::label_error;
 use crate::units::{Positive26_6, block_offset, raw_block_extent};
-use crate::{LayoutError, PageFormat, PageLabel, PageLabels};
+use crate::{FontSize, LayoutError, LineExtent, PageFormat, PageLabel, PageLabels};
 
 fn label_options(
     body: &LayoutOptions,
@@ -22,7 +22,7 @@ fn label_options(
     let vertical = position == crate::LabelPosition::ForeEdge;
     let measure =
         Positive26_6::from_raw(if vertical { height } else { width }).ok_or_else(label_error)?;
-    let mut options = LayoutOptions::from_dimensions(measure, labels.size);
+    let mut options = LayoutOptions::new(LineExtent(measure), FontSize(labels.size));
     options.writing_mode = if vertical {
         WritingMode::VerticalRl
     } else {

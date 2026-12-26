@@ -7,8 +7,8 @@
 use std::num::NonZeroU16;
 
 use jlreq::{
-    DocumentBuilder, FontLibrary, FontVariation, LayoutError, LayoutOptions, OpenTypeTag,
-    OptionKind, PageFormat, ResourceLimits, RubyScale, SpanStyle, Style, TabAlignment,
+    DocumentBuilder, FontLibrary, FontSize, FontVariation, LayoutError, LayoutOptions, LineExtent,
+    OpenTypeTag, OptionKind, PageFormat, ResourceLimits, RubyScale, SpanStyle, Style, TabAlignment,
     core::{CompositionLimits, Size},
 };
 
@@ -89,6 +89,28 @@ const fn refused_option(error: &LayoutError) -> Option<OptionKind> {
     } else {
         None
     }
+}
+
+#[test]
+fn a_required_length_names_the_option_that_it_refuses() {
+    const BEYOND_THE_RANGE: f32 = 8_388_608.0;
+    for value in [0.0, -1.0, BEYOND_THE_RANGE, f32::INFINITY, f32::NAN] {
+        let extent = LineExtent::try_new(value).unwrap_err();
+        assert_eq!(refused_option(&extent), Some(OptionKind::LineExtent));
+        let size = FontSize::try_new(value).unwrap_err();
+        assert_eq!(refused_option(&size), Some(OptionKind::FontSize));
+    }
+}
+
+#[test]
+fn layout_options_start_from_a_line_extent_and_a_font_size() {
+    let extent = LineExtent::try_new(100.125).unwrap();
+    let size = FontSize::try_new(16.25).unwrap();
+    assert_eq!((extent.value_26_6(), size.value_26_6()), (6_408, 1_040));
+    assert_eq!(extent.value().to_bits(), 100.125_f32.to_bits());
+    assert_eq!(size.value().to_bits(), 16.25_f32.to_bits());
+    let options = LayoutOptions::new(extent, size);
+    assert_eq!(Ok(options), LayoutOptions::try_new(100.125, 16.25));
 }
 
 #[test]
