@@ -70,8 +70,9 @@ const RELEASE_CHECK: &str = ".github/workflows/release-check.yml";
 const CALL_MUTANTS: &str = "uses: ./.github/workflows/mutants.yml";
 
 /// The script that runs the recipes of one matrix row and refuses a changed tree.
-const RUN_GATES: &str =
-    "for recipe in $RECIPES; do\nopam exec -- just \"$recipe\"\ndone\ngit diff --exit-code";
+///
+/// It leaves `kani` to the jobs that install the verifier.
+const RUN_GATES: &str = "for recipe in $RECIPES; do\nif [ \"$recipe\" != kani ]; then\nopam exec -- just \"$recipe\"\nfi\ndone\ngit diff --exit-code";
 
 /// The script that proves one part of the Kani harnesses, with less memory than the runner has.
 const PROVE_PART: &str = "ulimit -v 14680064\njust kani \"$PART/$PARTS\"\ngit diff --exit-code";
