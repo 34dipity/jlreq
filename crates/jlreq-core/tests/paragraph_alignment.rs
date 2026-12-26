@@ -76,12 +76,7 @@ impl Setting {
                 warnings.push(("layout.overfull", Some(range.clone())));
             }
             let spare = coordinate(balance.max(0))?;
-            let origin = match self.alignment {
-                Alignment::Center => spare.checked_div(2)?,
-                Alignment::End => spare,
-                Alignment::Start | Alignment::Justify => 0,
-                _ => return None,
-            };
+            let origin = self.origin(spare)?;
             for (_, position, _) in &mut cells {
                 *position = position.checked_add(origin)?;
             }
@@ -101,6 +96,14 @@ impl Setting {
             });
         }
         Some(Outcome::Placed(rows, warnings))
+    }
+
+    const fn origin(self, spare: i32) -> Option<i32> {
+        match self.alignment {
+            Alignment::Center => spare.checked_div(2),
+            Alignment::End => Some(spare),
+            Alignment::Start | Alignment::Justify => Some(0),
+        }
     }
 
     fn observed(self, style: &Style) -> Result<Outcome, FixtureError> {
@@ -159,7 +162,6 @@ impl Setting {
             Alignment::Center => 1,
             Alignment::End => 2,
             Alignment::Justify => 3,
-            _ => return None,
         };
         for (radix, digit) in [
             (4, align),
@@ -199,34 +201,25 @@ fn pairs() -> impl Iterator<Item = (i32, i32)> {
 }
 
 fn settings() -> impl Iterator<Item = Setting> {
-    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
-        .into_iter()
-        .flat_map(|mode| {
-            [
-                Alignment::Start,
-                Alignment::Center,
-                Alignment::End,
-                Alignment::Justify,
-            ]
-            .into_iter()
-            .flat_map(move |alignment| {
-                [false, true].into_iter().flat_map(move |split| {
-                    boundaries(0, 17).flat_map(move |width| {
-                        boundaries(-1, 18).flat_map(move |indent| {
-                            pairs().map(move |(first, second)| Setting {
-                                mode,
-                                alignment,
-                                split,
-                                width,
-                                indent,
-                                first,
-                                second,
-                            })
+    WritingMode::ALL.into_iter().flat_map(|mode| {
+        Alignment::ALL.into_iter().flat_map(move |alignment| {
+            [false, true].into_iter().flat_map(move |split| {
+                boundaries(0, 17).flat_map(move |width| {
+                    boundaries(-1, 18).flat_map(move |indent| {
+                        pairs().map(move |(first, second)| Setting {
+                            mode,
+                            alignment,
+                            split,
+                            width,
+                            indent,
+                            first,
+                            second,
                         })
                     })
                 })
             })
         })
+    })
 }
 
 #[test]

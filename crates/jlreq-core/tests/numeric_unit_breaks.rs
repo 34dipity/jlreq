@@ -270,36 +270,34 @@ fn pairs() -> impl Iterator<Item = Pair> {
         Some(ClusterRole::GroupedNumeral),
         Some(ClusterRole::UnitSymbol),
     ];
-    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
-        .into_iter()
-        .flat_map(move |mode| {
-            [Alignment::Start, Alignment::Justify]
-                .into_iter()
-                .flat_map(move |alignment| {
-                    [Frame::HalfEm, Frame::Proportional]
-                        .into_iter()
-                        .flat_map(move |frame| {
-                            roles.into_iter().flat_map(move |role| {
-                                [false, true].into_iter().flat_map(move |unit_first| {
-                                    (0..=9).flat_map(move |digit| {
-                                        (8..=16).flat_map(move |left| {
-                                            (8..=16).map(move |right| Pair {
-                                                mode,
-                                                alignment,
-                                                frame,
-                                                role,
-                                                unit_first,
-                                                digit,
-                                                left,
-                                                right,
-                                            })
+    WritingMode::ALL.into_iter().flat_map(move |mode| {
+        [Alignment::Start, Alignment::Justify]
+            .into_iter()
+            .flat_map(move |alignment| {
+                [Frame::HalfEm, Frame::Proportional]
+                    .into_iter()
+                    .flat_map(move |frame| {
+                        roles.into_iter().flat_map(move |role| {
+                            [false, true].into_iter().flat_map(move |unit_first| {
+                                (0..=9).flat_map(move |digit| {
+                                    (8..=16).flat_map(move |left| {
+                                        (8..=16).map(move |right| Pair {
+                                            mode,
+                                            alignment,
+                                            frame,
+                                            role,
+                                            unit_first,
+                                            digit,
+                                            left,
+                                            right,
                                         })
                                     })
                                 })
                             })
                         })
-                })
-        })
+                    })
+            })
+    })
 }
 
 #[test]
