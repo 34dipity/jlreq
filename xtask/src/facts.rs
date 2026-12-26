@@ -13,7 +13,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use crate::comments::unmarked;
+use crate::comments::{self, Language, unmarked};
 use crate::engines::{self, Locale, Manifest};
 use crate::process;
 use crate::repository;
@@ -153,11 +153,10 @@ fn inspect(
         let Ok(source) = read(relative) else {
             continue;
         };
-        let (kind, text) = prose(relative, &source);
         documents.push(Document {
             relative: relative.clone(),
-            kind,
-            text,
+            kind: kind(relative),
+            text: prose_of(relative, &source)?,
         });
     }
     violations.extend(carrier_violations(&facts, &templates, &documents));
@@ -1251,26 +1250,39 @@ enum Kind {
     Data,
 }
 
+/// What the file at `relative` is, as far as reading its prose goes.
+fn kind(relative: &str) -> Kind {
+    if is_markdown(relative) {
+        Kind::Markdown
+    } else if Language::of(relative).is_some() || line_marker(relative).is_some() {
+        Kind::Source
+    } else {
+        Kind::Data
+    }
+}
+
+/// What opens a comment in a source that no lexer of the `comments` gate reads.
+fn line_marker(relative: &str) -> Option<&'static str> {
+    match relative.rsplit('/').next()? {
+        "dune" | "dune-project" => Some(";"),
+        "Justfile" => Some("#"),
+        _ => None,
+    }
+}
+
 /// The prose of a tracked file: all of a Markdown or data file, and the comments of a program's source.
 ///
 /// A string literal in a program is not prose.
 /// A test fixture writes a wrong figure on purpose, and an error message quotes whatever it was given; neither is a sentence the repository states.
 /// A data file has no such literals: a ledger's `why` and a workflow's step name are what the file states, so the whole of it is read.
 /// Every line keeps its place, so a finding names the line the sentence is on.
-fn prose(relative: &str, source: &str) -> (Kind, String) {
-    if is_markdown(relative) {
-        return (Kind::Markdown, source.to_owned());
-    }
-    let name = relative.rsplit('/').next().unwrap_or(relative);
-    let extension = name.rsplit_once('.').map(|(_, extension)| extension);
-    match (name, extension) {
-        (_, Some("rs")) => (Kind::Source, line_comments(source, "//")),
-        (_, Some("ml" | "mli")) => (Kind::Source, ocaml_comments(source)),
-        (_, Some("rkt")) | ("dune" | "dune-project", _) => {
-            (Kind::Source, line_comments(source, ";"))
-        },
-        (_, Some("sh")) | ("Justfile", _) => (Kind::Source, line_comments(source, "#")),
-        _ => (Kind::Data, source.to_owned()),
+fn prose_of(relative: &str, source: &str) -> io::Result<String> {
+    match (Language::of(relative), line_marker(relative)) {
+        (Some(Language::OCaml), _) => Ok(ocaml_comments(source)),
+        (Some(language), _) => comments::text(language, source)
+            .map_err(|error| io::Error::other(format!("{relative}: {error}"))),
+        (None, Some(marker)) => Ok(line_comments(source, marker)),
+        (None, None) => Ok(source.to_owned()),
     }
 }
 
@@ -1805,7 +1817,7 @@ fn held_path_violations(
     let mut report = PathReport::default();
     let mut unresolved: Vec<(String, usize, String)> = Vec::new();
     for relative in tracked {
-        let held = match prose(relative, "").0 {
+        let held = match kind(relative) {
             Kind::Markdown => PATH_HOLDING
                 .iter()
                 .any(|directory| relative.starts_with(directory)),
@@ -1815,7 +1827,7 @@ fn held_path_violations(
         if !held {
             continue;
         }
-        let (_, text) = prose(relative, &read(relative)?);
+        let text = prose_of(relative, &read(relative)?)?;
         let document = path_document(&text, &tree);
         if document.superseded && relative.starts_with("docs/adr/") {
             continue;
@@ -1900,8 +1912,8 @@ mod tests {
         CENSUS_SUMMARY, Document, Facts, Judgment, Kind, POLICY_QUESTIONS, PROTOCOL_SUITE, Piece,
         RULE_INVENTORY, RULE_LEDGER, THIS_FILE, Template, Tree, Value, carrier_violations,
         carriers, census_counts, census_table_violations, component_glob, derived_tables,
-        flattened, glob, held_path_violations, ignored_paths, inspect, ledger_tables,
-        path_document, pieces, placeholders, prose, restated_table_violations, run, spelled,
+        flattened, glob, held_path_violations, ignored_paths, inspect, kind, ledger_tables,
+        path_document, pieces, placeholders, prose_of, restated_table_violations, run, spelled,
         suite_questions, tsv_rows,
     };
 
@@ -1973,6 +1985,12 @@ mod tests {
         facts
     }
 
+    /// What the gate takes a file for, and the prose that it reads there.
+    fn read_prose(relative: &str, source: &str) -> (Kind, String) {
+        let text = prose_of(relative, source).expect("the source lexes");
+        (kind(relative), text)
+    }
+
     /// Every stale derived fact the fixed and generated phrasings report.
     fn findings(relative: &str, text: &str) -> Vec<String> {
         let facts = fixture_facts();
@@ -1982,7 +2000,7 @@ mod tests {
             &templates,
             &[Document {
                 relative: relative.to_owned(),
-                kind: prose(relative, "").0,
+                kind: kind(relative),
                 text: text.to_owned(),
             }],
         )
@@ -2137,7 +2155,7 @@ mod tests {
             let comment = "(* SPDX *)\n\n(** The twenty-two places JLReq permits more than one answer. *)\nlet x = \"the twenty-two places JLReq permits more than one answer\"\n";
             let found = findings(
                 "engines/ocaml/lib/style.ml",
-                &prose("engines/ocaml/lib/style.ml", comment).1,
+                &read_prose("engines/ocaml/lib/style.ml", comment).1,
             );
             assert_eq!(
                 found.len(),
@@ -2155,7 +2173,7 @@ mod tests {
         }
         {
             let gate = "// SPDX\n\n//! Holds the bidirectional mapping from all 22 specification questions to Style enums.\nconst X: &str = \"all 22 specification questions\";\n";
-            let found = findings("xtask/src/api.rs", &prose("xtask/src/api.rs", gate).1);
+            let found = findings("xtask/src/api.rs", &read_prose("xtask/src/api.rs", gate).1);
             assert_eq!(
                 found.len(),
                 1,
@@ -2274,51 +2292,45 @@ mod tests {
     #[test]
     fn prose_is_markdown_data_and_comments() {
         assert_eq!(
-            prose("docs/a.md", "all of it\n"),
+            read_prose("docs/a.md", "all of it\n"),
             (Kind::Markdown, "all of it\n".to_owned())
         );
         assert_eq!(
-            prose(
+            read_prose(
                 "xtask/src/a.rs",
                 "let a = \"// not\"; // yes\n/// doc\nlet b = 1;\n"
             ),
             (Kind::Source, "// yes\n/// doc\n\n".to_owned())
         );
         assert_eq!(
-            prose(
+            read_prose(
                 "engines/racket/a.rkt",
                 "(define s \"; not\") ; yes\n#\\; ;; also\n"
             ),
             (Kind::Source, "; yes\n;; also\n".to_owned())
         );
         assert_eq!(
-            prose("Justfile", "# yes\nrecipe:\n    echo \"# not\"\n"),
+            read_prose("Justfile", "# yes\nrecipe:\n    echo \"# not\"\n"),
             (Kind::Source, "# yes\n\n\n".to_owned())
         );
         assert_eq!(
-            prose("scripts/a.sh", "# yes\nprintf '%s' \"# not\"\n"),
+            read_prose("scripts/a.sh", "# yes\nprintf '%s' \"# not\"\n"),
             (Kind::Source, "# yes\n\n".to_owned())
         );
         assert_eq!(
-            prose("engines/ocaml/lib/dune", "; yes\n(rule)\n"),
+            read_prose("engines/ocaml/lib/dune", "; yes\n(rule)\n"),
             (Kind::Source, "; yes\n\n".to_owned())
         );
         let ledger = "# a header\n[[owned]]\nwhy = \"the twenty-two derived settings\"\n";
         assert_eq!(
-            prose("docs/conformance-deferrals.toml", ledger),
+            read_prose("docs/conformance-deferrals.toml", ledger),
             (Kind::Data, ledger.to_owned()),
             "a ledger's `why` is what the ledger states"
         );
-        assert_eq!(
-            prose(".github/workflows/ci.yml", "name: all 119 cases\n").0,
-            Kind::Data
-        );
-        assert_eq!(
-            prose("spec/derived/rules.tsv", "# a header\n").0,
-            Kind::Data
-        );
+        assert_eq!(kind(".github/workflows/ci.yml"), Kind::Data);
+        assert_eq!(kind("spec/derived/rules.tsv"), Kind::Data);
         let ocaml = "let q = '\"' (* one (* nested *) two *)\nlet s = \"(* not *)\" (** doc *)\nlet f 'a = 'a'\n";
-        let (kind, comments) = prose("engines/ocaml/lib/a.ml", ocaml);
+        let (kind, comments) = read_prose("engines/ocaml/lib/a.ml", ocaml);
         assert_eq!(kind, Kind::Source);
         assert_eq!(comments.lines().count(), 3, "{comments:?}");
         let words: Vec<&str> = comments.split_whitespace().collect();
@@ -2545,12 +2557,16 @@ mod tests {
     fn a_path_in_a_source_comment_is_held_to_the_tree() {
         let comment = "//! `docs/public-api.toml` replaced `docs/gone.toml`.\n";
         let example = "//!\n//! ```text\n//! `docs/example.toml`\n//! ```\n";
-        let literal = "const FILE: &str = \"`docs/literal.toml`\";\n";
+        let literal = "const FILE: &str = \"\n// `docs/literal.toml`\";\n";
+        let block = "/** Reads\n`docs/lost.toml`. */\nfn read() {}\n";
         let (tracked, read) = fixture_checkout(&[
             ("docs/public-api.toml", ""),
             ("docs/notes.tsv", "`docs/gone.toml`\n"),
             (THIS_FILE, comment),
-            ("xtask/src/api.rs", &format!("{comment}{example}{literal}")),
+            (
+                "xtask/src/api.rs",
+                &[comment, example, literal, block].concat(),
+            ),
         ]);
         let report = held_path_violations(&tracked, read, |_| Ok(BTreeSet::new()))
             .expect("the fixture is text");
@@ -2558,6 +2574,8 @@ mod tests {
             report.violations,
             [
                 "xtask/src/api.rs:1: names `docs/gone.toml`, which is not in the tree; name a \
+                 tracked path or remove the citation",
+                "xtask/src/api.rs:9: names `docs/lost.toml`, which is not in the tree; name a \
                  tracked path or remove the citation"
             ]
         );
