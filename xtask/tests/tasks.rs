@@ -73,6 +73,9 @@ const CALL_MUTANTS: &str = "uses: ./.github/workflows/mutants.yml";
 const RUN_GATES: &str =
     "for recipe in $RECIPES; do\nopam exec -- just \"$recipe\"\ndone\ngit diff --exit-code";
 
+/// The script that proves one part of the Kani harnesses, with less memory than the runner has.
+const PROVE_PART: &str = "ulimit -v 14680064\njust kani \"$PART/$PARTS\"\ngit diff --exit-code";
+
 /// The project aggregate whose `needs` list names the checks the required status bridge preserves.
 const AGGREGATOR: &str = "ci-required";
 
@@ -363,6 +366,9 @@ fn the_release_workflow_runs_every_local_gate() {
     if source.lines().any(|line| line.trim() == CALL_MUTANTS) {
         hosted.insert("mutants".to_owned());
     }
+    if workflow.jobs().iter().any(|job| job.name() == "kani") {
+        hosted.insert("kani".to_owned());
+    }
     let required: BTreeSet<String> = local.dependencies.iter().cloned().collect();
     assert_eq!(hosted, required, "each local gate needs a hosted job");
     assert!(source.contains("census-all conform-documents"));
@@ -377,13 +383,41 @@ fn the_release_workflow_runs_every_local_gate() {
         .iter()
         .find(|step| step.value("run").is_some_and(|run| run == RUN_GATES))
         .expect("the job runs the recipes of its row");
-    assert_eq!(gates.condition(), None, "a selected gate runs in this job");
+    let condition = gates.condition();
+    assert_eq!(condition.as_deref(), Some("inputs.recipes != 'kani'"));
     assert_eq!(run.value("if"), None);
     assert_eq!(run.value("continue-on-error"), None);
 
     let release = recipes.get("release-check").expect("release-check exists");
     let steps = ["_clean-tree", "local-check", "release-candidate"];
     assert_eq!(release.runs(), steps);
+}
+
+#[test]
+fn the_release_workflow_proves_every_part_of_the_kani_harnesses() {
+    let source = read(RELEASE_CHECK).expect("the release workflow is readable");
+    let workflow = Workflow::parse(&source);
+    let keys = ["PART", "PARTS", "if", "continue-on-error"];
+    let proofs: Vec<_> = workflow
+        .jobs()
+        .iter()
+        .filter(|job| job.name() == "kani")
+        .flat_map(Job::steps)
+        .filter(|step| step.value("run").is_some_and(|run| run == PROVE_PART))
+        .map(|step| keys.map(|key| step.value(key).unwrap_or_default()))
+        .collect();
+    let values = ["${{ matrix.part }}", "${{ strategy.job-total }}", "", ""];
+    assert_eq!(proofs, [values]);
+
+    let parts = source
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("part: [")?.strip_suffix(']'))
+        .expect("the job has a matrix of parts");
+    let counted: Vec<_> = (1_usize..)
+        .zip(parts.split(", "))
+        .map(|(part, _)| part.to_string())
+        .collect();
+    assert_eq!(parts, counted.join(", "), "the parts count from one");
 }
 
 #[test]

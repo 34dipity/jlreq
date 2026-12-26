@@ -545,13 +545,18 @@ fn release_packaging_waits_for_every_gate() {
         .map(workflow::Job::name)
         .filter(|name| !after_acceptance(name))
         .collect();
-    assert!(gates.contains("gates"));
-    assert!(gates.contains("mutants"));
+    for gate in ["gates", "kani", "mutants"] {
+        assert!(gates.contains(gate), "{gate}");
+    }
     for job in jobs {
         let waits: BTreeSet<&str> = job.needs().iter().copied().collect();
         let condition = job.condition();
         let (dependencies, selected) = match job.name() {
-            "gates" => (BTreeSet::new(), None),
+            "gates" => (BTreeSet::new(), Some("inputs.recipes != 'kani'")),
+            "kani" => (
+                BTreeSet::new(),
+                Some("inputs.recipes == '' || inputs.recipes == 'kani'"),
+            ),
             "acceptance" => (gates.clone(), Some(COMPLETE_RUN)),
             "crates" | "binaries" => (BTreeSet::from(["acceptance"]), None),
             _ => (BTreeSet::new(), Some(COMPLETE_RUN)),
