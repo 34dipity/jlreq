@@ -6932,6 +6932,23 @@ mod tests {
     }
 
     #[test]
+    fn a_candidate_line_is_reduced_within_its_own_context() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let found = super::search::check_line_search(&tree).map_err(|error| error.to_string());
+        assert_eq!(found, Ok(()));
+        let file = "crates/jlreq-core/src/pipeline/composition.rs";
+        let original = tree.text(file).expect("composer").to_owned();
+        let call = "reduced_line_width(\n                context.with_style(paragraph, style),";
+        assert_eq!(original.matches(call).count(), 1);
+        for context in ["LineContext { index: 0, ..context }", "pass.context"] {
+            let other = original.replace(call, &call.replace("context", context));
+            tree.texts.insert(file.to_owned(), other);
+            assert!(super::search::check_line_search(&tree).is_err());
+        }
+    }
+
+    #[test]
     fn page_positions_use_the_ordered_candidates_of_the_original_paragraph() {
         wire_rejects(&[
             (

@@ -263,6 +263,30 @@ fn zero_width_pathological_paragraph_stops_at_the_default_search_budget() {
     assert_eq!(composer.transitions, limit);
 }
 
+/// The reading lies over the whole half em after the comma, so the search counts nothing that the line can give.
+#[test]
+fn a_reduced_line_keeps_the_room_of_a_reading() {
+    use super::adjustment::{LineMeasure, width_after_available_reduction};
+
+    let run = RubyRun::new(6..9, 0..6);
+    let ruby = ruby(RubyKind::Mono, 6..9, "かな", vec![run]).expect("a valid ruby");
+    let text = text("始、漢続").expect("a valid text");
+    let paragraph = Paragraph::builder(text, InlineExtent::from_units(4_000))
+        .constructs([Construct::ruby(ruby)])
+        .build()
+        .expect("a valid paragraph");
+    let input = super::composition::ParagraphInput {
+        paragraph: &paragraph,
+        style: &Style::jlreq_2020(),
+    };
+    let measure = LineMeasure {
+        natural: 4_500,
+        available: 4_000,
+    };
+    let reduced = width_after_available_reduction(input, &(0..12), measure);
+    assert_eq!(reduced, 4_500);
+}
+
 /// The corpus the tracing-equivalence tests run over.
 ///
 /// It is deliberately shaped to reach every branch that changes the search's work:

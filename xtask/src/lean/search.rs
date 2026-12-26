@@ -396,15 +396,14 @@ impl Composer {
                 },
             )
         } else {
-            width_after_available_reduction_with_scratch(
-                input,
-                &(source_start..candidate.offset),
+            reduced_line_width(
+                context.with_style(paragraph, style),
                 LineMeasure {
                     natural: measured_width,
                     available,
                 },
                 &mut self.line_scratch.reduction_sites,
-            )
+            )?
         };
         Ok(CandidateMeasurement {
             natural_width: measured_width,

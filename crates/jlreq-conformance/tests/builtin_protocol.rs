@@ -71,6 +71,7 @@ fn wire_engine() -> Command {
     }
 }
 
+/// Mono and group ruby center the reading, while phonetic jukugo can use space on one side.
 #[test]
 fn wire_skips_only_json_whitespace() {
     let blank = output_with_stdin(wire_engine(), "blank", b"\n \t\r\n\t \r")
@@ -627,6 +628,120 @@ fn wire_initial_mono_moves_the_tab_without_changing_source_advances() {
                 assert_eq!(line["inline_extent"], extent);
                 assert_eq!(line["attachments"][0]["inline"], 0);
             }
+        }
+    }
+}
+
+/// A line of three-byte characters, whose `漢` and the characters after it carry readings of so many half-em characters.
+fn reduced_ruby(source: &str, readings: &[usize], measure: u32) -> Value {
+    let ends = (3..=source.len()).step_by(3);
+    let cells: Vec<_> = (0..source.len()).step_by(3).zip(ends).collect();
+    let first = source.find('漢').unwrap_or_default();
+    let bases = cells.iter().skip_while(|(start, _)| *start < first);
+    let mut reading = String::new();
+    let mut runs = Vec::new();
+    let mut last = first;
+    for ((start, end), count) in bases.zip(readings) {
+        let before = reading.len();
+        reading.extend(std::iter::repeat_n('r', *count));
+        runs.push(json!({"base": [start, end], "annotation": [before, reading.len()]}));
+        last = *end;
+    }
+    let cluster =
+        |advance: u32| move |(start, end)| json!({"range": [start, end], "advance": advance});
+    let marks: Vec<_> = (0..reading.len()).zip(1..).map(cluster(500)).collect();
+    let clusters: Vec<_> = cells.into_iter().map(cluster(1000)).collect();
+    json!({
+        "source": source, "size": {"inline": 1000, "block": 1000}, "frame": "full-em",
+        "clusters": clusters, "line_extent": measure, "alignment": "start",
+        "style": {"adjustment.reduction_table": "table-3", "ruby.jukugo_layout": "phonetic"},
+        "constructs": [{
+            "kind": "ruby", "ruby_kind": if readings.len() > 1 { "jukugo" } else { "mono" },
+            "range": [first, last], "runs": runs,
+            "annotation": {
+                "source": reading, "size": {"inline": 500, "block": 500},
+                "frame": "full-em", "clusters": marks
+            }
+        }]
+    })
+}
+
+#[test]
+fn wire_one_base_preserves_ruby_space_at_each_reducible_mark() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (source, base, centered, phonetic) in [
+            ("始、漢続尾", 2, (1750, 1500, 5000), (2000, 1500, 5000)),
+            ("始。漢続尾", 2, (2000, 1750, 5250), (2000, 1500, 5000)),
+            ("始」漢続尾", 2, (1750, 1500, 5000), (2000, 1500, 5000)),
+            ("始漢「続尾", 1, (1250, 1000, 5000), (1000, 1000, 5000)),
+            ("始・漢続尾", 2, (1500, 1250, 4750), (1750, 1250, 4750)),
+            ("始漢・続尾", 1, (1250, 1000, 4750), (1000, 1000, 4750)),
+        ] {
+            let mut request = reduced_ruby(source, &[3], 4750);
+            request["writing_mode"] = json!(mode);
+            for (kind, (offset, reading, extent)) in [
+                ("mono", centered),
+                ("group", centered),
+                ("jukugo", phonetic),
+            ] {
+                request["constructs"][0]["ruby_kind"] = json!(kind);
+                let result =
+                    wire_layout("reduced-ruby", &request).expect("one base with a reading");
+                let line = &result["lines"][0];
+                assert_eq!(line["range"], json!([0, source.len()]));
+                assert_eq!(
+                    line["clusters"][base]["inline"], offset,
+                    "{kind} {mode} {source}"
+                );
+                assert_eq!(
+                    line["attachments"][0]["inline"], reading,
+                    "{kind} {mode} {source}"
+                );
+                assert_eq!(line["inline_extent"], extent, "{kind} {mode} {source}");
+            }
+        }
+    }
+}
+
+#[test]
+fn wire_reduction_keeps_a_reading_off_the_marks_beside_it() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (source, readings, measure, (index, inline), extent) in [
+            ("始、漢続尾", &[3][..], 5000, (2, 1750), 5000),
+            ("始、漢続尾", &[3], 4750, (2, 1750), 5000),
+            ("始、漢続、尾", &[4], 6000, (2, 2000), 6000),
+            ("始漢「続尾", &[3], 4750, (2, 2500), 5000),
+            ("始・漢続尾", &[4], 5000, (2, 1750), 5250),
+            ("始漢・", &[3], 3150, (2, 2250), 2750),
+            ("始漢・", &[4], 3400, (2, 2750), 3500),
+            ("始、漢字続、尾", &[3, 2], 6750, (2, 2000), 6750),
+            ("始漢字「続、尾", &[1, 3], 6750, (3, 3500), 6750),
+        ] {
+            let mut request = reduced_ruby(source, readings, measure);
+            request["writing_mode"] = json!(mode);
+            let kinds = if readings.len() > 1 {
+                &["jukugo"][..]
+            } else {
+                &["mono", "group"]
+            };
+            for kind in kinds {
+                request["constructs"][0]["ruby_kind"] = json!(kind);
+                let response = wire_layout("reduced-ruby", &request).expect("a reduced line");
+                let line = &response["lines"][0];
+                assert_eq!(
+                    line["clusters"][index]["inline"], inline,
+                    "{kind} {source}: {line}"
+                );
+                assert_eq!(line["inline_extent"], extent, "{kind} {source}: {line}");
+            }
+        }
+        for (measure, end) in [(5000, 15), (4950, 12)] {
+            let mut request = reduced_ruby("始、漢続尾次", &[3], measure);
+            request["breaks"] =
+                Value::from([12, 15].map(|at| json!({"offset": at, "kind": "allowed"})));
+            request["writing_mode"] = json!(mode);
+            let response = wire_layout("reduced-ruby-break", &request).expect("two lines");
+            assert_eq!(response["lines"][0]["range"], json!([0, end]), "{response}");
         }
     }
 }
@@ -1343,7 +1458,7 @@ fn wire_document_migrates_every_legacy_paragraph_including_refusals() {
             &migrated_response(&case["expected"]),
         ));
     }
-    assert_eq!(expected.len(), 202);
+    assert_eq!(expected.len(), 206);
     let output =
         document_exchange("paragraph-migration", input.as_bytes()).expect("document cases");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
@@ -2916,7 +3031,7 @@ fn wire_document_checks_legacy_suite_metadata_without_copying_the_answer() {
         });
         replies.extend_from_slice(format!("{answer}\n").as_bytes());
     }
-    assert_eq!(suite.lines().count(), 202);
+    assert_eq!(suite.lines().count(), 206);
     let output = document_exchange("legacy-records", suite.as_bytes()).expect("complete suite");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
     assert_eq!(output.stderr, Vec::<u8>::new());

@@ -234,7 +234,7 @@ measure req allAtoms original start end expanding = Measured annotated occupiedW
     pads = Map.fromListWith (\(a,b) (c,d) -> (a+c,b+d)) [(i,(a,b)) | (i,a,b) <- rubySpacing req atoms]
     before p = maybe 0 fst (Map.lookup (atomIndex (pieceFirst p)) pads)
     after p = maybe 0 snd (Map.lookup (atomIndex (pieceLast p)) pads)
-    gaps = zipWith gap pieces (map Just (drop 1 pieces) ++ [Nothing])
+    gaps = holdReadings req atoms pieces (zipWith gap pieces (map Just (drop 1 pieces) ++ [Nothing]))
     padAfter p = after p + maybe 0 before (find (\q -> rangeStart (atomRange (pieceFirst q)) == rangeEnd (atomRange (pieceLast p))) pieces)
     gap :: Piece -> Maybe Piece -> Gap
     gap p Nothing

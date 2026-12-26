@@ -97,12 +97,49 @@ pub(super) struct PhoneticJukugoPlan {
     gaps_after: Vec<(usize, i32)>,
 }
 
+/// How far the first or the last reading of a compound reaches out of it, and the part that may lie over the neighbor itself.
+struct OuterReach {
+    reach: i32,
+    over_neighbor: i32,
+}
+
 impl PhoneticJukugoPlan {
     pub(super) fn gap_after(&self, ordinal: usize) -> i32 {
         self.gaps_after
             .iter()
             .find_map(|(boundary, gap)| (*boundary == ordinal).then_some(*gap))
             .unwrap_or(0)
+    }
+
+    /// The reach of a first reading after `before`, and the reach of a last reading before `next`.
+    fn outer_reaches(
+        &self,
+        paragraph: &Paragraph,
+        before: usize,
+        next: usize,
+    ) -> [Option<OuterReach>; 2] {
+        let first = self.runs.first().filter(|run| run.base.start == next);
+        let last = self.runs.last().filter(|run| run.base.end == next);
+        [
+            first.map(|run| OuterReach {
+                reach: clamp_i32(clamped_wide_difference(0, run.annotation_start)),
+                over_neighbor: ruby_overhang_over(
+                    paragraph,
+                    before,
+                    RubySide::Leading,
+                    run.ruby_em,
+                ),
+            }),
+            last.map(|run| {
+                let reading_end = clamped_wide_sum(run.annotation_start, run.annotation_width);
+                let base_end = clamped_wide_sum(run.base_end, i64::from(self.gap_after(before)));
+                let side = RubySide::Trailing;
+                OuterReach {
+                    reach: clamp_i32(clamped_wide_difference(reading_end, base_end)),
+                    over_neighbor: ruby_overhang_over(paragraph, next, side, run.ruby_em),
+                }
+            }),
+        ]
     }
 }
 
@@ -1931,10 +1968,35 @@ fn boundary_window(before: usize, length: usize) -> Result<(usize, usize), crate
     Ok((next, end))
 }
 
+/// What the readings at one boundary ask of it.
+#[derive(Default)]
+pub(super) struct RubyBoundary {
+    pub(super) separation: i32,
+    /// The part of the mark's own space that an overhang needs.
+    pub(super) room: i32,
+}
+
+impl RubyBoundary {
+    /// Of the `allowance`, `over_neighbor` lies over the neighbor itself, and the rest needs the space between them.
+    fn hang(&mut self, reach: i32, allowance: i32, over_neighbor: i32) {
+        let rest = clamped_metric_difference(reach, allowance);
+        let room = clamped_metric_difference(reach.min(allowance), over_neighbor);
+        self.separation = self.separation.max(rest);
+        self.room = self.room.max(room);
+    }
+}
+
 pub(super) fn ruby_boundary_separation_after(
     input: LineInput<'_>,
     before: usize,
 ) -> Result<i32, crate::ComposeError> {
+    Ok(ruby_boundary_after(input, before)?.separation)
+}
+
+pub(super) fn ruby_boundary_after(
+    input: LineInput<'_>,
+    before: usize,
+) -> Result<RubyBoundary, crate::ComposeError> {
     let LineInput {
         paragraph,
         style,
@@ -1942,7 +2004,7 @@ pub(super) fn ruby_boundary_separation_after(
     } = input;
     let (line_start, line_end) = (context.start, context.end);
 
-    let mut required = 0_i32;
+    let mut boundary = RubyBoundary::default();
     let mut distributed = 0_i32;
     let (next, boundary_end) = boundary_window(before, paragraph.text.clusters().len())?;
     let boundary_start = parallel_unit_range(paragraph, before, &(line_start..line_end))?
@@ -1984,7 +2046,9 @@ pub(super) fn ruby_boundary_separation_after(
                     RubySide::Leading,
                     overhang.ruby_em,
                 );
-                required = required.max(clamped_metric_difference(overhang.leading, allowance));
+                let over =
+                    ruby_overhang_over(paragraph, before, RubySide::Leading, overhang.ruby_em);
+                boundary.hang(overhang.leading, allowance, over);
             }
             if overhang.base.end == next {
                 let allowance = if overhang.base.end < line_end {
@@ -1997,17 +2061,23 @@ pub(super) fn ruby_boundary_separation_after(
                 } else {
                     0_i32
                 };
-                required = required.max(clamped_metric_difference(overhang.trailing, allowance));
+                let over =
+                    ruby_overhang_over(paragraph, next, RubySide::Trailing, overhang.ruby_em);
+                boundary.hang(overhang.trailing, allowance, over);
             }
             Ok(())
         },
     )?;
     visit_rubies_overlapping(paragraph, before, boundary_end, |ruby| {
         if let Some(plan) = phonetic_jukugo_plan(input, ruby) {
-            required = required.max(plan.gap_after(before));
+            boundary.separation = boundary.separation.max(plan.gap_after(before));
+            for outer in plan.outer_reaches(paragraph, before, next).iter().flatten() {
+                boundary.hang(outer.reach, outer.reach, outer.over_neighbor);
+            }
         }
     });
-    Ok(clamped_metric_sum(required, distributed))
+    boundary.separation = clamped_metric_sum(boundary.separation, distributed);
+    Ok(boundary)
 }
 
 pub(super) fn ruby_line_leading_separation(
@@ -2116,6 +2186,32 @@ enum RubyNeighborShape {
     Other,
 }
 
+impl RubyNeighborShape {
+    fn of(character: char) -> Self {
+        if is_opening_bracket(character) {
+            Self::Opening
+        } else if is_closing_bracket(character) || is_full_stop(character) || is_comma(character) {
+            Self::Closing
+        } else if is_middle_dot(character) {
+            Self::MiddleDot
+        } else {
+            Self::Other
+        }
+    }
+}
+
+/// How far a reading may lie over its neighbor itself, rather than over the space between them (JLReq §3.3.8, rules 2 and 4).
+fn ruby_overhang_over(paragraph: &Paragraph, neighbor: usize, side: RubySide, ruby_em: i32) -> i32 {
+    let cluster = paragraph.text.clusters().get(neighbor);
+    let character = cluster.and_then(|cluster| single_cluster_character(paragraph, cluster));
+    match (side, character.map(RubyNeighborShape::of)) {
+        (RubySide::Leading, Some(RubyNeighborShape::Closing))
+        | (RubySide::Trailing, Some(RubyNeighborShape::Opening)) => 0_i32,
+        (_, Some(RubyNeighborShape::MiddleDot)) => half_rounded_up(ruby_em),
+        _ => ruby_em,
+    }
+}
+
 struct RubyNeighborMetrics {
     body: InlineExtent,
     space: InlineExtent,
@@ -2152,15 +2248,6 @@ pub(super) fn ruby_neighbor_overhang_with_space(
         RubyOverhangKana::Any => true,
         RubyOverhangKana::None => false,
     };
-    let shape = if is_opening_bracket(character) {
-        RubyNeighborShape::Opening
-    } else if is_closing_bracket(character) || is_full_stop(character) || is_comma(character) {
-        RubyNeighborShape::Closing
-    } else if is_middle_dot(character) {
-        RubyNeighborShape::MiddleDot
-    } else {
-        RubyNeighborShape::Other
-    };
     ruby_neighbor_allowance_from_metrics(
         input.side,
         &RubyNeighborMetrics {
@@ -2169,7 +2256,7 @@ pub(super) fn ruby_neighbor_overhang_with_space(
                 .space
                 .unwrap_or_else(|| InlineExtent::from_units(nominal_space)),
             em: input.em,
-            shape,
+            shape: RubyNeighborShape::of(character),
             body_allowed: character == '\u{3000}' || is_inseparable_character(character) || kana,
         },
     )

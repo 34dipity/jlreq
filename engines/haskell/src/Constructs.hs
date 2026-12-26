@@ -3,7 +3,7 @@
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell #-}
-module Constructs (Piece (..), TabTarget (..), FieldPhase (..), offLineConstruct, offLineAt, lineTabAtom, tabBreakAllowed, tabGap, extentResidual, reservedEndGap, reservedCenterGap, centeredBlockOffset, tabAdvance, tabTargets, pieceAt, bindPieceField, plainPiece, structuralPieces, rubySolidBoundary, annotationTransform, rubySpacing, clearTabFields, annotationBands, annotate) where
+module Constructs (Piece (..), TabTarget (..), FieldPhase (..), offLineConstruct, offLineAt, lineTabAtom, tabBreakAllowed, tabGap, extentResidual, reservedEndGap, reservedCenterGap, centeredBlockOffset, tabAdvance, tabTargets, pieceAt, bindPieceField, plainPiece, structuralPieces, rubySolidBoundary, annotationTransform, rubySpacing, holdReadings, clearTabFields, annotationBands, annotate) where
 
 import Data.List (find, minimumBy, sortOn)
 import qualified Data.Map.Strict as Map
@@ -368,19 +368,20 @@ phoneticJukugo req kind shape runs =
                || length (annotationClusters shape (rubyAnnotation r)) > 2
 
 rubySpacing :: Request -> [Atom] -> [(Int,Unit,Unit)]
-rubySpacing req atoms = fst (rubyPlan req atoms)
+rubySpacing req atoms = rubyPads (rubyPlan req atoms)
 
-type RubyPlan key = ([(Int,Unit,Unit)],[(key,Unit)])
+-- | Every side is the space before and after the atom at an index.
+-- | A pad is space that the base gains, and a need is space already there that its reading stands over.
+data RubyPlan key = RubyPlan { rubyPads :: [(Int,Unit,Unit)], rubyNeeds :: [(Int,Unit,Unit)], rubyLeads :: [(key,Unit)] }
 
 rubyPlan :: Request -> [Atom] -> RubyPlan (Int,Range)
-rubyPlan req atoms = (concatMap fst others ++ mergedMono,concatMap snd others)
+rubyPlan req atoms = RubyPlan (concatMap rubyPads others ++ mergedMono) (concatMap rubyNeeds monos ++ concatMap rubyNeeds others) (concatMap rubyLeads others)
   where
     source = prepareSource (shapedSource (requestText req))
-    monoPads = [pad | k@(Ruby _ Mono _ _) <- requestConstructs req, (pads,_) <- lower k, pad <- pads]
-    others = [(pads,[((index,base),lead) | (base,lead) <- shares])
-             | (index,k@(Ruby _ kind _ _)) <- zip [0..] (requestConstructs req), kind /= Mono
-             , (pads,shares) <- lower k]
-    boundaries = Map.fromListWith max (concatMap boundary monoPads)
+    monos = concat [lower k | k@(Ruby _ Mono _ _) <- requestConstructs req]
+    others = [plan { rubyLeads = [((index,base),lead) | (base,lead) <- rubyLeads plan] }
+             | (index,k@(Ruby _ kind _ _)) <- zip [0..] (requestConstructs req), kind /= Mono, plan <- lower k]
+    boundaries = Map.fromListWith max (concatMap boundary (concatMap rubyPads monos))
     boundary :: (Int,Unit,Unit) -> [(Int,Unit)]
     boundary (index,before,after) = case find ((==index) . atomIndex) atoms of
       Just a -> [(rangeStart (atomRange a),before),(rangeEnd (atomRange a),after)]
@@ -388,23 +389,26 @@ rubyPlan req atoms = (concatMap fst others ++ mergedMono,concatMap snd others)
     mergedMono = [(atomIndex a,before,after) | (n,a) <- zip [0 :: Int ..] atoms, let before = if n == 0 then Map.findWithDefault 0 (rangeStart (atomRange a)) boundaries else 0, let after = Map.findWithDefault 0 (rangeEnd (atomRange a)) boundaries, before > 0 || after > 0]
     lower :: Construct -> [RubyPlan Range]
     lower (Ruby _ kind shape runs)
-      | phoneticJukugo req kind shape runs = [(phoneticSpacing req atoms shape (rubyRuns req atoms kind shape runs),[])]
+      | phoneticJukugo req kind shape runs =
+          let present = rubyRuns req atoms kind shape runs
+              pads = phoneticSpacing req atoms shape present
+          in [RubyPlan pads (phoneticNeeds req atoms shape present pads) []]
       | otherwise = map (lowerRun kind shape) (rubyRuns req atoms kind shape runs)
     lower _ = []
     lowerRun :: RubyKind -> ShapedText -> RubyRun -> RubyPlan Range
     lowerRun kind shape r = case bases of
-      [] -> ([],[])
+      [] -> RubyPlan [] [] []
       first:rest
-        | excess <= 0 -> ([],[])
-        | any (lineTabAtom req) atoms && all (parallelAtom req) bases -> ([],[])
-        | kind == Mono && (singleTabField req atoms (rubyBase r) || initialReserved first) -> ([],[])
+        | excess <= 0 -> RubyPlan [] [] []
+        | any (lineTabAtom req) atoms && all (parallelAtom req) bases -> RubyPlan [] [] []
+        | kind == Mono && (singleTabField req atoms (rubyBase r) || initialReserved first) -> RubyPlan [] [] []
         | kind == Mono, Just (base,lead,tailSpace,Nothing) <- initialMono req atoms
-        , base == atomRange first -> ([(atomIndex first,lead,tailSpace)],[])
+        , base == atomRange first -> RubyPlan [(atomIndex first,lead,tailSpace)] [] []
         | any (>0) internal && kind /= Mono ->
             let weights = if jis then 1:internal ++ [1] else 0:internal ++ [0]
                 shares = weighted req excess weights
                 padding = zipWith3 (\a before after -> (atomIndex a,before,after)) bases (take 1 shares ++ replicate (length rest) 0) (drop 1 shares)
-            in (padding,[(rubyBase r,valueAt 0 shares)])
+            in RubyPlan padding [] [(rubyBase r,valueAt 0 shares)]
         | otherwise ->
             let shares = weighted req excess [1,1]
                 before = valueAt 0 shares
@@ -412,7 +416,8 @@ rubyPlan req atoms = (concatMap fst others ++ mergedMono,concatMap snd others)
                 lastBase = foldl (\_ a -> a) first rest
                 leading = max 0 (before-overhang req atoms True first rubyEm)
                 trailing = max 0 (after-overhang req atoms False lastBase rubyEm)
-            in ([(atomIndex first,leading,0),(atomIndex lastBase,0,trailing)],[])
+                needs = [(atomIndex first,spaceUnder atoms True first rubyEm (before-leading),0),(atomIndex lastBase,0,spaceUnder atoms False lastBase rubyEm (after-trailing))]
+            in RubyPlan [(atomIndex first,leading,0),(atomIndex lastBase,0,trailing)] needs []
       where
         initialReserved first = case initialMono req atoms of
           Just (base,_,_,Just _) -> base == atomRange first
@@ -527,11 +532,10 @@ scriptRanges = foldr entry [] (rows $(embed "spec/derived/scripts.tsv"))
     hex t = case readHex (Text.unpack t) of [(n,"")] -> Just n; _ -> Nothing
 
 overhang :: Request -> [Atom] -> Bool -> Atom -> Unit -> Unit
-overhang req atoms before base rubyEm = min rubyEm $ case neighbor of
+overhang req atoms before base rubyEm = min rubyEm $ case neighborOf atoms before base of
   Nothing -> if before && rangeStart (atomRange base) == 0 && setting st "ruby.overhang_indent" == "permitted" then requestFirstLineIndent req else 0
   Just a
-    | before && atomClass a `elem` [2,6,7] || not before && atomClass a == 1
-    , space <- gap a, space > 0 -> space
+    | spacedTowards before a, space <- gap a, space > 0 -> space
     | atomClass a == 5 -> gap a + parts rubyEm 360
     | before && atomClass a == 1 || not before && atomClass a `elem` [2,6,7] -> atomOwn a
     | atomClass a `elem` [8,14] -> atomOwn a
@@ -541,10 +545,40 @@ overhang req atoms before base rubyEm = min rubyEm $ case neighbor of
   where
     st = requestStyle req
     overhangKana = setting st "ruby.overhang_kana"
-    neighbor = if before then find ((==rangeStart (atomRange base)) . rangeEnd . atomRange) atoms else find ((==rangeEnd (atomRange base)) . rangeStart . atomRange) atoms
     gap a = if before then naturalGap req a (Just base) else naturalGap req base (Just a)
     kana a = kanaScript a `elem` ["Hiragana","Katakana"]
     kanaScript a = case Text.uncons (atomText a) of Just (c,_) -> fromMaybe "" (lookup True [(fromEnum c >= lo && fromEnum c <= hi,s) | (lo,hi,s) <- scriptRanges]); _ -> ""
+
+neighborOf :: [Atom] -> Bool -> Atom -> Maybe Atom
+neighborOf atoms before base = if before then find ((==rangeStart (atomRange base)) . rangeEnd . atomRange) atoms else find ((==rangeEnd (atomRange base)) . rangeStart . atomRange) atoms
+
+-- | A comma, full stop or closing bracket before a base and an opening bracket after it hold their space on the side of the base.
+spacedTowards :: Bool -> Atom -> Bool
+spacedTowards before a = if before then atomClass a `elem` [2,6,7] else atomClass a == 1
+
+-- | A reading covers half a ruby character of a middle dot and none of the other marks, so the rest of its reach stands over their space.
+spaceUnder :: [Atom] -> Bool -> Atom -> Unit -> Unit -> Unit
+spaceUnder atoms before base rubyEm reach = case neighborOf atoms before base of
+  Just a | atomClass a == 5 -> max 0 (reach-parts rubyEm 360)
+         | spacedTowards before a -> reach
+  _ -> 0
+
+-- | Leave each reading the space that it stands over (§3.3.8, rules 2 and 4).
+-- | The two sides of a final middle dot are one choice (§D.2 note 5), so a reading that needs a part of the first side keeps both.
+holdReadings :: Request -> [Atom] -> [Piece] -> [Gap] -> [Gap]
+holdReadings req atoms pieces gaps = case (reverse gaps,reverse held) of
+  (end:before:_,_:narrowed:rest)
+    | [(3,quarter,True)] <- gapReductions end, paired quarter narrowed < paired quarter before ->
+        reverse (end { gapReductions = [] }:narrowed { gapReductions = [] }:rest)
+  _ -> held
+  where
+    needs = Map.fromListWith (\(a,b) (c,d) -> (max a c,max b d)) [(i,(a,b)) | (i,a,b) <- rubyNeeds (rubyPlan req atoms)]
+    held = zipWith3 hold pieces (map Just (drop 1 pieces) ++ [Nothing]) gaps
+    hold :: Piece -> Maybe Piece -> Gap -> Gap
+    hold p next g = g { gapReductions = [(stage,if stage == 1 then cap else min cap free,discrete) | (stage,cap,discrete) <- gapReductions g] }
+      where free = max 0 (gapNatural g-max (need snd (pieceLast p)) (maybe 0 (need fst . pieceFirst) next))
+    need side a = maybe 0 side (Map.lookup (atomIndex a) needs)
+    paired quarter g = min quarter (sum [cap | (4,cap,_) <- gapReductions g])
 
 isTrailing :: Request -> Attachment -> Bool
 isTrailing req = (\mark -> Map.member (attachmentConstruct mark) trailing)
@@ -559,7 +593,7 @@ annotationBands req marks = (depth False,depth True)
 annotate :: Request -> [Atom] -> [Placement] -> ([Placement],[Attachment],Unit)
 annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeight+room+after)
   where
-    leadingShares = snd (rubyPlan req atoms)
+    leadingShares = rubyLeads (rubyPlan req atoms)
     raw = concatMap annotation (zip [0..] (requestConstructs req))
     (room,after) = annotationBands req raw
     trailing = isTrailing req
@@ -661,7 +695,22 @@ phoneticAllocations req atoms shape runs amount = concat (zipWith allocation run
               in [(atomIndex a,before,0),(atomIndex z,0,n-before)]
 
 phoneticPositions :: Request -> [Atom] -> ShapedText -> [RubyRun] -> [(Int,Unit,Unit)] -> (Bool,[Unit])
-phoneticPositions req atoms shape runs additions = solvePhonetic bounds
+phoneticPositions req atoms shape runs additions = solvePhonetic (phoneticBounds req atoms shape runs additions)
+
+-- | The first reading of a compound can reach back from it, and the last one can reach on.
+phoneticNeeds :: Request -> [Atom] -> ShapedText -> [RubyRun] -> [(Int,Unit,Unit)] -> [(Int,Unit,Unit)]
+phoneticNeeds req atoms shape runs additions = take 1 (concatMap leading placed) ++ take 1 (concatMap trailing (reverse placed))
+  where
+    bounds = phoneticBounds req atoms shape runs additions
+    placed = zip3 runs bounds (snd (solvePhonetic bounds))
+    bases r = filter (contains (rubyBase r) . atomRange) atoms
+    rubyEm r = maximum (0:map (sizeInline . fromMaybe (shapedSize shape) . clusterSize) (annotationClusters shape (rubyAnnotation r)))
+    leading, trailing :: (RubyRun,(Unit,Unit,Unit,Unit),Unit) -> [(Int,Unit,Unit)]
+    leading (r,(lo,_,_,_),at) = [(atomIndex a,spaceUnder atoms True a (rubyEm r) (max 0 (lo+overhang req atoms True a (rubyEm r)-at)),0) | a <- take 1 (bases r)]
+    trailing (r,(_,hi,_,_),at) = [(atomIndex z,0,spaceUnder atoms False z (rubyEm r) (max 0 (at-hi+overhang req atoms False z (rubyEm r)))) | z <- take 1 (reverse (bases r))]
+
+phoneticBounds :: Request -> [Atom] -> ShapedText -> [RubyRun] -> [(Int,Unit,Unit)] -> [(Unit,Unit,Unit,Unit)]
+phoneticBounds req atoms shape runs additions = map boundsFor (zip [0..] runs)
   where
     positioned = snd (foldl place (0,[]) atoms)
     place :: (Unit,[(Atom,Unit)]) -> Atom -> (Unit,[(Atom,Unit)])
@@ -669,7 +718,6 @@ phoneticPositions req atoms shape runs additions = solvePhonetic bounds
       let before = sum [b | (i,b,_) <- additions,i == atomIndex a]
           after = sum [b | (i,_,b) <- additions,i == atomIndex a]
       in (x+before+atomOwn a+after,ps ++ [(a,x+before)])
-    bounds = map boundsFor (zip [0..] runs)
     boundsFor :: (Int,RubyRun) -> (Unit,Unit,Unit,Unit)
     boundsFor (index,r) = case filter (contains (rubyBase r) . atomRange . fst) positioned of
       [] -> (0,0,0,0)

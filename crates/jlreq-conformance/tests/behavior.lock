@@ -60,9 +60,13 @@ suite/3.3.6/group-ruby-single-character-flush-start-aligned 269a6b4a3ab5fecbcc48
 suite/3.3.6/long-group-ruby-flush-distributes-only-the-base-interior 02eb62efd6dd29febe85a77a6e51b30a689bbacc3badfde657be979a99dd1dbf
 suite/3.3.6/long-group-ruby-jis-distributes-the-base 5544a3f57564c3b0598e9a91372421cba0aeb377bf6dbe0ea0cf5fcd6e06ed86
 suite/3.3.7/short-phonetic-readings-center-in-horizontal-text a2996381989303375ffedaa45e5852bad0101bb49af864037176366d3b429fda
+suite/3.3.8/another-space-gives-what-a-reading-holds 204ffd652578ca350517f2758047e86f37992d70b1abe984e74691e9ff01468b
 suite/3.3.8/any-overhang-stops-at-the-trimmed-bracket d2de4ee0874f613a25cb9c9831e97deb974cc96e22a874d509cdf0960f466519
+suite/3.3.8/reading-holds-both-spaces-of-a-final-middle-dot 9ab7b49fb1cd08f6cbfae77024d498188a14d9d6f4ee3774b3adaf3b65000cb5
+suite/3.3.8/reading-holds-the-quarter-em-that-remains dcc3b28a60064719eb43c6a21f8b06dc84de87fe7e7f2aeb36583e24d64f9c89
 suite/3.3.8/ruby-overhang-into-space-stops-at-one-ruby-em b7a9c00725eaff41148798902b97d4de27988d437e82600a327f35c05aa515f3
 suite/3.3.8/ruby-overhangs-an-inseparable-character 207ddffd1fe0d48fcd9cf56b0b80f714e69801015b80e9441a893e30087d0f27
+suite/3.3.8/two-readings-hold-the-spaces-of-three-marks 9ada7351963be54ec399ef60daeeebac8c5ad34158a957041f4c2e0fa0e5ec3a
 suite/3.3.9/dot-centers-on-the-vertical-cell 73dbdf72c41237b2636807fcca28f140dd0ab9005ddaa63e6c151bb6fc1ea638
 suite/3.3.9/dot-half-sizes-round-up-on-both-axes 528df2607ef5e4b5ca28c437538a6990a332e51e10dc8983b30d5edfe0fac250
 suite/3.3.9/emphasis-horizontal-mixed-size e0ef35348dc2b2f5859f387e1fe639bca40b55ca296a03fe6b8e64cd7d684028

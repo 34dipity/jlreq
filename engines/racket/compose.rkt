@@ -306,6 +306,8 @@
         #f
         0
         0
+        0
+        0
         '()
         (cond
           [(warichu-containing para (cluster-start one))
@@ -363,7 +365,7 @@
         'tate-chu-yoko
         'tate-chu-yoko
         members
-        #f 0 0 '() #f #f))
+        #f 0 0 0 0 '() #f #f))
 
 (: indices-before (-> (Vectorof cluster) Natural Natural (Listof Natural)))
 (define (indices-before clusters first stop)
@@ -502,7 +504,7 @@
         'identity
         'furiwake
         members
-        #f 0 0 '() #f
+        #f 0 0 0 0 '() #f
         (vector-ref held (sub1 (vector-length held)))))
 
 
@@ -1277,6 +1279,29 @@
       (item-em (vector-ref items (+ first index)))
       (item-em (trailing-edge (vector-ref items (+ first (sub1 index)))))))
 
+;;; The sites once each reading keeps the part of the space beside it that it stands over (§3.3.8, rules 2 and 4).
+;;; The two sides of a final middle dot are one choice (§D.2 note 5), so a reading that needs a part of the first side keeps both.
+(: leave-readings-their-room (-> Items Natural Natural ContributionVector (Listof opening) (Listof opening)))
+(define (leave-readings-their-room items first count raw-gap-terms sites)
+  (define (free [one : opening]) : Integer
+    (define index (opening-index one))
+    (define held
+      (if (and (eq? (opening-where one) 'gap) (< 0 index count))
+          (max (item-held-after (vector-ref items (assert (+ first (sub1 index)) exact-nonnegative-integer?)))
+               (item-held-before (vector-ref items (+ first index))))
+          0))
+    (if (zero? held)
+        (opening-capacity one)
+        (min (opening-capacity one)
+             (max 0 (chk- (total-of (vector-ref raw-gap-terms index)) held)))))
+  (define keeps-the-dot?
+    (for/or : Boolean ([one : opening (in-list sites)])
+      (and (opening-two-valued? one) (< (free one) (opening-capacity one)))))
+  (for/list : (Listof opening)
+    ([one : opening (in-list sites)]
+     #:unless (and keeps-the-dot? (opening-two-valued? one)))
+    (struct-copy opening one [capacity (free one)])))
+
 (: reduce
    (-> paragraph Style Items Natural Natural IntVector IntVector IntVector ContributionVector Integer
        (Values IntVector IntVector Integer)))
@@ -1285,8 +1310,10 @@
   (define kept-gaps : IntVector (vector-copy gaps))
   (define sites : (Listof opening)
     (for/list : (Listof opening)
-      ([one : opening (in-list (reduction-sites para style items first last advances gaps
-                                                raw-advances raw-gap-terms))]
+      ([one : opening (in-list (leave-readings-their-room
+                                items first (vector-length advances) raw-gap-terms
+                                (reduction-sites para style items first last advances gaps
+                                                 raw-advances raw-gap-terms)))]
        #:when (> (opening-capacity one) 0))
       one))
   (define taken : IntVector (make-vector (length sites) 0))
@@ -1876,6 +1903,8 @@
      (define tails : (HashTable Natural Integer) (make-hasheqv))
      (define before-shares : (HashTable Natural Integer) (make-hasheqv))
      (define after-shares : (HashTable Natural Integer) (make-hasheqv))
+     (define held-before : (HashTable Natural Integer) (make-hasheqv))
+     (define held-after : (HashTable Natural Integer) (make-hasheqv))
      (define pending : (HashTable Natural (List Natural Natural plan)) (make-hasheqv))
      (define tabbed?
        (for/or : Boolean ([a : item (in-vector ornamented)]) (line-sign? para a)))
@@ -1935,7 +1964,15 @@
                          (lambda ([standing : Integer]) (combine standing amount)) (lambda () 0)))
          (for ([(index amount) (in-hash (plan-tails found))])
            (hash-update! (if (base-plan? found) after-shares tails) index
-                         (lambda ([standing : Integer]) (combine standing amount)) (lambda () 0)))))
+                         (lambda ([standing : Integer]) (combine standing amount)) (lambda () 0)))
+         (define (hold [held : (HashTable Natural Integer)] [index : Natural] [side : Side]
+                       [neighbor : Integer]) : Void
+           (define past (hash-ref (plan-reaches found) side #f))
+           (when (and past (< -1 neighbor count))
+             (define under (space-under (item-class (vector-ref ornamented neighbor)) side past))
+             (hash-set! held index (max under (hash-ref held index (lambda () 0))))))
+         (hold held-before first-index 'before (sub1 first-index))
+         (hold held-after last-index 'after (add1 last-index))))
      (for ([(index amount) (in-hash before-shares)])
        (hash-update! separations index (lambda ([n : Integer]) (chk+ n amount)) (lambda () 0)))
      (for ([(index amount) (in-hash after-shares)])
@@ -1963,6 +2000,8 @@
        (struct-copy item one
                     [separation (hash-ref separations index (lambda () 0))]
                     [tail (hash-ref tails index (lambda () 0))]
+                    [held-before (hash-ref held-before index (lambda () 0))]
+                    [held-after (hash-ref held-after index (lambda () 0))]
                     [attachments (reverse (hash-ref attachments index (lambda () '())))]))]))
 
 (: hang-before (-> paragraph Style Items Natural Positive-Integer Integer))

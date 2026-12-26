@@ -1140,6 +1140,22 @@ let append_line_end_reduction_site (paragraph : Paragraph.t) (style : Style.t) (
           ~stage:cell.Spec.ranged_stage ~discrete:cell.Spec.ranged_two_valued
       | _ -> ()))
 
+(** Leave each reading the part of the space beside it that it stands over (§3.3.8, rules 2 and 4), which [rooms] states for each boundary.
+    The two sides of a final middle dot are one choice (§D.2 note 5), so a reading that needs a part of the first side keeps both. *)
+let leave_readings_their_room (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int)
+    ~(rooms : int array) (sites : reduction_site list) : reduction_site list =
+  let narrowed site =
+    let room = rooms.(site.site_boundary + 1) in
+    if room = 0 || site.site_stage = 1 then site
+    else
+      let space = boundary_space_after paragraph style (line_start + site.site_boundary) in
+      { site with site_capacity = min site.site_capacity (max 0 (Num.i32_sub space room)) }
+  in
+  let holds site = site.site_discrete && (narrowed site).site_capacity < site.site_capacity in
+  let keeps_the_dot = List.exists holds sites in
+  List.map narrowed sites
+  |> List.filter (fun site -> site.site_capacity > 0 && not (keeps_the_dot && site.site_discrete))
+
 (** Every place this line may give space back at, in line order.
 
     §3.2.2: a Western word space is elastic down to a quarter em -- where the line sets one at all.
@@ -1152,7 +1168,7 @@ let append_line_end_reduction_site (paragraph : Paragraph.t) (style : Style.t) (
 
     The line end is not named in the loop because the loop stops one short of it. *)
 let reduction_sites (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int)
-    ~(line_end : int) : reduction_site list =
+    ~(line_end : int) ~(rooms : int array) : reduction_site list =
   let sites = ref [] in
   for ordinal = line_start to line_end - 2 do
     if
@@ -1172,7 +1188,7 @@ let reduction_sites (paragraph : Paragraph.t) (style : Style.t) ~(line_start : i
   done;
   if line_start < line_end then
     append_line_end_reduction_site paragraph style (line_end - 1) (line_end - 1 - line_start) sites;
-  List.rev !sites
+  leave_readings_their_room paragraph style ~line_start ~rooms (List.rev !sites)
 
 let apply_reduction (boundary : int) (amount : int64) (adjustments : int array) : unit =
   if boundary >= 0 && boundary < Array.length adjustments then
@@ -1280,8 +1296,8 @@ let distribute_reduction (amount : int64) (sites : reduction_site list) (remaind
   end
 
 let prepare_line_reductions (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int)
-    ~(line_end : int) (need : int64) (adjustments : int array) : unit =
-  let sites = reduction_sites paragraph style ~line_start ~line_end in
+    ~(line_end : int) ~(rooms : int array) (need : int64) (adjustments : int array) : unit =
+  let sites = reduction_sites paragraph style ~line_start ~line_end ~rooms in
   let remainder = Style.remainder style in
   let need = ref need in
   let stage = ref 1 in
@@ -1592,7 +1608,7 @@ let hanging_amount (paragraph : Paragraph.t) (style : Style.t) ~(line_end : int)
 (** How wide the line would be once every reduction the style permits is taken.
     The search asks this rather than the raw measure, so a line that only overruns because nothing has been reduced yet is not rejected for a fault the next step fixes. *)
 let width_after_available_reduction (paragraph : Paragraph.t) (style : Style.t) ~(start : int)
-    ~(finish : int) (width : int64) (available : int64) : int64 =
+    ~(finish : int) ~(rooms : int array) (width : int64) (available : int64) : int64 =
   let need = width -| available in
   if le need 0L then width
   else
@@ -1602,7 +1618,7 @@ let width_after_available_reduction (paragraph : Paragraph.t) (style : Style.t) 
       List.fold_left
         (fun sum site -> sum +| i64 site.site_capacity)
         0L
-        (reduction_sites paragraph style ~line_start ~line_end)
+        (reduction_sites paragraph style ~line_start ~line_end ~rooms)
     in
     let reduced = width -| min64 need capacity in
     reduced -| hanging_amount paragraph style ~line_end reduced available
@@ -1783,6 +1799,8 @@ type ruby_span = {
   span_gaps : (int * int) list;
       (** Cluster ordinal, and the space to insert {i before} it.
           An ordinal equal to the line's end names the space after the last cluster. *)
+  span_rooms : (int * int) list;
+      (** Cluster ordinal, and how much of the space before it the reading stands over. *)
   span_distributed : bool;
       (** Group shares are independent additions to the base. *)
   span_field_excess : int;
@@ -1883,6 +1901,13 @@ let ruby_kana_overhang (paragraph : Paragraph.t) (style : Style.t) (neighbor : i
 (** The four classes §3.3.8 rule 2 owns, whose Table 1 cells are that rule written down rather than a permission of their own. *)
 let kana_overhang_classes = [ 10; 11; 15; 16 ]
 
+(** How far a reading may reach past one side of its base, and how much of the neighbor's own body that takes in. *)
+type overhang = { limit : int; body : int }
+
+(** How much of the space beside its base a reading stands over when it reaches so far. *)
+let room_under (overhang : overhang) (reach : int) : int =
+  max 0 (Num.i32_sub (min reach overhang.limit) overhang.body)
+
 (** How far a reading may reach past its own base, over whatever is across one of the base's two boundaries.
     Three sources, and the style answers the first of them.
     §3.3.8 rule 2 is the kana neighbor, which {!ruby_kana_overhang} decides and which lets the reading over the whole of that character.
@@ -1900,28 +1925,25 @@ let kana_overhang_classes = [ 10; 11; 15; 16 ]
     The three sources are tried in that order and the first that answers wins, so a boundary whose own cell states a space is bounded by that space even where the style's answer would have let the reading over anything: the cell is the more specific statement about that coordinate. *)
 let ruby_overhang_limit (paragraph : Paragraph.t) (style : Style.t) ~(neighbor : int)
     ~(before : int) ~(after : int) ~(neighbor_class : int) ~(ruby_is_after : bool)
-    ~(space : int) ~(ruby_em : int) : int =
-  let room =
+    ~(space : int) ~(ruby_em : int) : overhang =
+  let space, body =
     match Spec.table_one_ruby_hang ~before ~after with
     | Spec.Hang_character when not (List.mem neighbor_class kana_overhang_classes) ->
-      Some (cluster_body_advance paragraph neighbor)
+      (0, cluster_body_advance paragraph neighbor)
     | Spec.Hang_space side when Stdlib.( = ) (side = Tables.Before) ruby_is_after ->
-      Some
-        (if neighbor_class = Spec.middle_dot then Num.i32_add space (Model.half_of ruby_em)
-         else space)
+      (space, if neighbor_class = Spec.middle_dot then Model.half_of ruby_em else 0)
     | Spec.No_hang | Spec.Hang_character | Spec.Hang_space _ ->
-      if ruby_kana_overhang paragraph style neighbor then
-        Some (cluster_body_advance paragraph neighbor)
-      else None
+      (0, if ruby_kana_overhang paragraph style neighbor then cluster_body_advance paragraph neighbor else 0)
   in
-  match room with None -> 0 | Some room -> min ruby_em (max 0 room)
+  { limit = min ruby_em (max 0 (Num.i32_add space body)); body }
 
 (** §3.3.8's line-head clause and §B.2 note 8's second sentence: a reading at the head of a line may reach back into the paragraph's own indent, up to a ruby character's em, unless the style withdraws it.
     Off the head of the line there is a neighbor and Table 1 answers instead. *)
 let ruby_overhang_before (paragraph : Paragraph.t) (style : Style.t) ~(base_first : int)
-    ~(line_start : int) ~(indent : int) ~(ruby_em : int) : int =
+    ~(line_start : int) ~(indent : int) ~(ruby_em : int) : overhang =
   if base_first <= line_start then
-    if Style.ruby_overhang_indent style = "permitted" then min ruby_em (max 0 indent) else 0
+    let indent = if Style.ruby_overhang_indent style = "permitted" then max 0 indent else 0 in
+    { limit = min ruby_em indent; body = indent }
   else
     let neighbor = base_first - 1 in
     ruby_overhang_limit paragraph style ~neighbor
@@ -1931,8 +1953,8 @@ let ruby_overhang_before (paragraph : Paragraph.t) (style : Style.t) ~(base_firs
       ~space:(boundary_space_after paragraph style neighbor)
       ~ruby_em
 let ruby_overhang_after (paragraph : Paragraph.t) (style : Style.t) ~(base_last : int)
-    ~(line_end : int) ~(ruby_em : int) : int =
-  if base_last >= line_end then 0
+    ~(line_end : int) ~(ruby_em : int) : overhang =
+  if base_last >= line_end then { limit = 0; body = 0 }
   else
     ruby_overhang_limit paragraph style ~neighbor:base_last
       ~before:(class_of_cluster paragraph style (base_last - 1))
@@ -2063,6 +2085,7 @@ let place_ruby_span ?inlines (paragraph : Paragraph.t) (style : Style.t) ~stacks
       span_delta = leading;
       span_marks = List.rev !marks;
       span_gaps = [];
+      span_rooms = [];
       span_distributed = false;
       span_field_excess = 0;
     }
@@ -2099,23 +2122,23 @@ let place_ruby_span ?inlines (paragraph : Paragraph.t) (style : Style.t) ~stacks
         let shares = ruby_shares surplus (weights protected 1) remainder in
         (0, Array.mapi (fun index share -> Ruby_rules.interior_weight protected.(index) share) shares, 0)
     in
-    let before_room =
-      if method_ <> Solid then 0
+    let before_hang =
+      if method_ <> Solid then { limit = 0; body = 0 }
       else
         ruby_overhang_before paragraph style ~base_first ~line_start ~indent
           ~ruby_em:(annotation_em text ann_first)
     in
-    let after_room =
-      if method_ <> Solid then 0
+    let after_hang =
+      if method_ <> Solid then { limit = 0; body = 0 }
       else
         ruby_overhang_after paragraph style ~base_last ~line_end
           ~ruby_em:(annotation_em text (ann_last - 1))
     in
     let gaps =
-      ((base_first, Num.i32_sub leading (min leading before_room))
+      ((base_first, Num.i32_sub leading (min leading before_hang.limit))
       :: List.init (Array.length interior) (fun index ->
              (base_first + index + 1, interior.(index))))
-      @ [ (base_last, Num.i32_sub trailing (min trailing after_room)) ]
+      @ [ (base_last, Num.i32_sub trailing (min trailing after_hang.limit)) ]
     in
     let centered = if method_ = Solid then surplus / 2 else leading in
     {
@@ -2127,6 +2150,8 @@ let place_ruby_span ?inlines (paragraph : Paragraph.t) (style : Style.t) ~stacks
       span_gaps =
         (if Option.is_some parallel || single_field then []
          else List.filter (fun (_, amount) -> amount > 0) gaps);
+      span_rooms =
+        [ (base_first, room_under before_hang leading); (base_last, room_under after_hang trailing) ];
       span_distributed = method_ <> Solid;
       span_field_excess = if single_field then surplus else 0;
     }
@@ -2159,11 +2184,11 @@ let place_jukugo_phonetic (paragraph : Paragraph.t) (style : Style.t) ~(construc
   let expandable = Array.map (fun run -> Num.usub run.rr_ann_last run.rr_ann_first > 2) entries in
   let leading_em index = annotation_em text entries.(index).rr_ann_first in
   let trailing_em index = annotation_em text (entries.(index).rr_ann_last - 1) in
-  let before_room =
+  let before_hang =
     ruby_overhang_before paragraph style ~base_first:entries.(0).rr_base_first ~line_start ~indent
       ~ruby_em:(leading_em 0)
   in
-  let after_room =
+  let after_hang =
     ruby_overhang_after paragraph style ~base_last:entries.(count - 1).rr_base_last ~line_end
       ~ruby_em:(trailing_em (count - 1))
   in
@@ -2195,7 +2220,7 @@ let place_jukugo_phonetic (paragraph : Paragraph.t) (style : Style.t) ~(construc
   let shortfall (total : int) : int =
     let _, _, start, finish = geometry total in
     let earliest = Array.make count 0 in
-    earliest.(0) <- -before_room;
+    earliest.(0) <- -before_hang.limit;
     for index = 1 to count - 1 do
       earliest.(index) <-
         max
@@ -2205,7 +2230,7 @@ let place_jukugo_phonetic (paragraph : Paragraph.t) (style : Style.t) ~(construc
     let worst = ref 0 in
     for index = 0 to count - 1 do
       let ceiling =
-        if index = count - 1 then Num.i32_add finish after_room
+        if index = count - 1 then Num.i32_add finish after_hang.limit
         else Num.i32_add start.(index + 1) (trailing_em index)
       in
       let over = Num.i32_sub (Num.i32_add earliest.(index) reading.(index)) ceiling in
@@ -2235,7 +2260,7 @@ let place_jukugo_phonetic (paragraph : Paragraph.t) (style : Style.t) ~(construc
   in
   let lead, trail, start, finish = geometry total in
   let latest = Array.make count 0 in
-  latest.(count - 1) <- Num.i32_sub (Num.i32_add finish after_room) reading.(count - 1);
+  latest.(count - 1) <- Num.i32_sub (Num.i32_add finish after_hang.limit) reading.(count - 1);
   for index = count - 2 downto 0 do
     latest.(index) <-
       Num.i32_sub
@@ -2267,6 +2292,7 @@ let place_jukugo_phonetic (paragraph : Paragraph.t) (style : Style.t) ~(construc
              ~last:entries.(index).rr_ann_last
              ~start:(Num.i32_sub placed.(index) placed.(0))))
   in
+  let last_end = Num.i32_add placed.(count - 1) reading.(count - 1) in
   {
     span_construct = construct;
     span_text = text;
@@ -2274,6 +2300,9 @@ let place_jukugo_phonetic (paragraph : Paragraph.t) (style : Style.t) ~(construc
     span_delta = Num.i32_sub placed.(0) start.(0);
     span_marks = marks;
     span_gaps = Hashtbl.fold (fun ordinal amount out -> (ordinal, amount) :: out) demands [];
+    span_rooms =
+      [ (entries.(0).rr_base_first, room_under before_hang (Num.i32_sub 0 placed.(0)));
+        (entries.(count - 1).rr_base_last, room_under after_hang (Num.i32_sub last_end finish)) ];
     span_distributed = false;
     span_field_excess = 0;
   }
@@ -2350,6 +2379,14 @@ let ruby_gaps ~(line_start : int) ~(line_end : int) (spans : ruby_span list) : i
         span.span_gaps)
     spans;
   Array.map2 Num.i32_add gaps shares
+
+(** How much of the space before each cluster of the line a reading stands over,
+    with the position past the last cluster as the extra index. *)
+let ruby_rooms ~(line_start : int) ~(line_end : int) (spans : ruby_span list) : int array =
+  let rooms = Array.make (Num.usub line_end line_start + 1) 0 in
+  let keep (ordinal, room) = rooms.(ordinal - line_start) <- max room rooms.(ordinal - line_start) in
+  List.iter (fun span -> List.iter keep span.span_rooms) spans;
+  rooms
 
 (** The extra space each boundary of the line takes so that every jidori construct on it occupies the number of cells the caller declared.
     §3.7.3 states three things and the engine answers a fourth.
@@ -2974,6 +3011,7 @@ let measure_line (paragraph : Paragraph.t) (style : Style.t) ~(start : int) ~(fi
     line_stacks paragraph style ~permitted:(break_is_legal paragraph style) ~line_start ~line_end
   in
   let spans = ruby_spans paragraph style ~stacks ~line_start ~line_end ~indent in
+  let rooms = ruby_rooms ~line_start ~line_end spans in
   let fixed_gaps = ruby_gaps ~line_start ~line_end spans in
   let advances, exhausted, pads, positions, stops, _ =
     line_advances paragraph style ~stacks ~line_start ~line_end ~line_index
@@ -2986,11 +3024,12 @@ let measure_line (paragraph : Paragraph.t) (style : Style.t) ~(start : int) ~(fi
   if exhausted then Num.i64_max
   else if le natural available then natural
   else if not (Array.exists Option.is_some stops) then
-    width_after_available_reduction paragraph style ~start ~finish natural available
+    width_after_available_reduction paragraph style ~start ~finish ~rooms natural available
   else
     let count = Array.length advances in
     let adjustments = Array.make count 0 in
-    prepare_line_reductions paragraph style ~line_start ~line_end (natural -| available) adjustments;
+    prepare_line_reductions paragraph style ~line_start ~line_end ~rooms (natural -| available)
+      adjustments;
     let positions, _, incomplete =
       resolve_line_tabs ~adjustments paragraph style ~stacks ~line_start ~line_end ~line_index
         ~pads ~fixed_gaps advances
@@ -3470,7 +3509,8 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
     else None
   in
   if count > 0 && lt remaining 0L then
-    prepare_line_reductions paragraph style ~line_start ~line_end (Num.sabs remaining) adjustments
+    prepare_line_reductions paragraph style ~line_start ~line_end
+      ~rooms:(ruby_rooms ~line_start ~line_end spans) (Num.sabs remaining) adjustments
   else if justify then begin
     let first = first_adjustable_boundary paragraph ~line_start positions stops in
     let sites = expansion_sites paragraph style ~line_start ~line_end

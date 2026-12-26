@@ -25,8 +25,8 @@ use super::adjustment::{
     LineAdjustmentContext, LineMeasure, LineRecorder, ParallelUnit, append_line_end_reduction_site,
     append_table_reduction_sites, append_word_space_reduction_site, boundary_site,
     cluster_own_advance, effective_cluster_advance, frame_trim, hanging_amount, jidori_plan,
-    line_site, parallel_unit_at, prepare_line_adjustments_with_scratch, trace_line_spacing,
-    trace_placed_clusters, width_after_available_reduction_with_scratch,
+    line_site, parallel_unit_at, prepare_line_adjustments_with_scratch, reduced_line_width,
+    trace_line_spacing, trace_placed_clusters,
 };
 use super::cost::{
     DISCRETIONARY_CHARGE, NOTHING, UNREACHED, component_sum, cost_sum, line_badness, line_overrun,
@@ -1209,15 +1209,14 @@ impl Composer {
                 },
             )
         } else {
-            width_after_available_reduction_with_scratch(
-                input,
-                &(source_start..candidate.offset),
+            reduced_line_width(
+                context.with_style(paragraph, style),
                 LineMeasure {
                     natural: measured_width,
                     available,
                 },
                 &mut self.line_scratch.reduction_sites,
-            )
+            )?
         };
         Ok(CandidateMeasurement {
             natural_width: measured_width,

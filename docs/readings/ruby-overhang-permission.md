@@ -9,7 +9,9 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 - Applies to: the ruby overhang round in [`pipeline`](../../crates/jlreq-core/src/pipeline.rs), and the same round in [`engines/ocaml/lib/pipeline.ml`](../../engines/ocaml/lib/pipeline.ml)
 - Standing: `Unstated`
 - JLReq: §3.3.8, §3.3.3, §B.1, §B.2#7, §A.09, §A.10, §A.15, §A.16
-- Observed by: `just census ruby` (37,030 requests), by the second engine for the first two readings and by the third engine's convergence on the same census for the three below them
+
+The command `just census ruby` compares 37,030 requests for the first five readings.
+Four cases in §3.3.8 of the conformance suite cover the space that a reading keeps when a line shrinks.
 
 ## The silence
 
@@ -67,6 +69,11 @@ The section is written as though there were one number.
 "In principle" and "but if there is any reduction" are two expressions for one allowance,
 and the section does not say what the second evaluates to where nothing was reduced, or which of the two an engine asks first.
 
+**A reduction and a reading can claim the same space**, and neither section says which claim gives way.
+§3.3.8 limits the room of a reading to the space that the reduction leaves.
+§3.8.3 lists the spaces that a line can reduce.
+It doesn't mention a reading that stands over one of them.
+
 ## The reading
 
 **§3.3.8 rule 2's kana neighbor is read by script and not by class.** The engine reads `spec/derived/scripts.tsv` rather than the four class rows.
@@ -102,6 +109,13 @@ A jukugo compound whose second run is set larger than its first therefore hangs 
 **A middle dot's allowance is the sum §3.3.8 states for a reduced dot, at every coordinate.** The amount is the spacing that actually stands beside the dot — after it where the dot stands before the object, before it where the dot stands after — plus half a ruby character.
 It is asked whether or not anything was reduced, and the "in principle" sentence is never evaluated separately.
 
+**A reduction leaves the part of a space that a reading stands over**, and the other spaces of the line give the rest.
+Beside a middle dot, the reading can cover half a ruby character of the dot itself.
+It holds only the part of the space that lies beyond that half.
+§D.2 note 5 takes the two spaces of a middle dot at the line end together.
+Both stay when the reading holds a part of the first one.
+A line that still exceeds the measure reports `layout.overfull`.
+
 ## Why
 
 **The rule's own list is two scripts and two classes, and only one of those readings has a name for what it is doing.** "Prolonged sound mark" and "small kana" are Appendix A class names; "hiragana" and "katakana" are the names of writing systems that Appendix A happens to have classes for.
@@ -132,6 +146,10 @@ The two statements are one expression, and the reduced case is the general form 
 Asking the "in principle" sentence first and the sum only after a reduction would need a rule for which sentence governs, which §3.3.8 does not state; taking the sum always needs none, and reproduces both sentences where both are stated.
 It also matches what the section does two rules earlier for the bracket case, where the room "is also compressed to the reduced spacing" rather than being answered from a second sentence.
 
+**The space under a reading isn't an amount that the line can give**, because taking it sets the reading over the mark.
+Moving the base away from the mark restores the length that the reduction removed.
+The line gains nothing in either case.
+
 ## What would change it
 
 For the first reading: a revision of §3.3.8 that names its kana neighbor by class alone —
@@ -149,3 +167,5 @@ For the fourth: a sentence naming whose characters the full-width size is measur
 
 For the fifth: a revision that folds §3.3.8's two middle-dot sentences into one, or that says which is asked first, settles it.
 Evidence that publishers set the "in principle" amount at a ruby size other than §3.3.3's half would be recorded as a `disagreements` entry rather than as a change here, because at §3.3.3's own size the two readings are the same number and there is nothing yet to disagree about.
+
+Revisit the sixth reading if JLReq permits a reading to cover a punctuation mark after a reduction.
