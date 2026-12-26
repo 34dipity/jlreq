@@ -586,7 +586,7 @@ def savedParallelArea (cell measure line gap : Nat) (clearance : Option Nat) :
 const AREA_OPTIONS: &str = r#"impl LayoutOptions {
     #[must_use]
     pub fn for_pages(format: crate::PageFormat) -> Self {
-        let mut options = Self::from_dimensions(format.measure, format.em);
+        let mut options = Self::new(LineExtent(format.measure), FontSize(format.em));
         options.line_gap = crate::units::raw_block_extent(format.grid.line_gap());
         if let Some(area) = format.parallel_area() {
             options.writing_mode = area.writing_mode();
@@ -611,26 +611,30 @@ const AREA_OPTIONS: &str = r#"impl LayoutOptions {
 }"#;
 
 const AREA_FORMAT: &str = r"use super::PageFormat;
-use crate::units::{
-    block_extent, inline_extent, non_negative, positive, raw_inline_extent, to_f32,
-};
-use crate::{LayoutError, OptionKind, ParallelNoteEdge, WritingMode};
+use crate::units::{Positive26_6, block_extent, inline_extent, non_negative, raw_inline_extent};
+use crate::{FontSize, LayoutError, OptionKind, ParallelNoteEdge, WritingMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ParallelNoteArea {
+    pub(crate) font_size: FontSize,
     pub(crate) core: jlreq_core::ParallelNoteArea,
 }
 
 impl ParallelNoteArea {
     pub fn try_new(
         edge: ParallelNoteEdge,
-        font_size: f32,
+        font_size: FontSize,
         characters: i32,
     ) -> Result<Self, LayoutError> {
-        let cell = positive(font_size, OptionKind::FontSize)?;
         Ok(Self {
-            core: jlreq_core::ParallelNoteArea::new(edge, cell.raw(), characters)?,
+            font_size,
+            core: jlreq_core::ParallelNoteArea::new(edge, font_size.0.raw(), characters)?,
         })
+    }
+
+    fn from_core(core: jlreq_core::ParallelNoteArea) -> Option<Self> {
+        let font_size = FontSize(Positive26_6::from_raw(core.cell())?);
+        Some(Self { font_size, core })
     }
 
     pub fn with_gaps(self, line: f32, between: Option<f32>) -> Result<Self, LayoutError> {
@@ -639,6 +643,7 @@ impl ParallelNoteArea {
             core: self
                 .core
                 .with_gaps(gap(line)?, between.map(gap).transpose()?)?,
+            ..self
         })
     }
 
@@ -646,12 +651,14 @@ impl ParallelNoteArea {
         let units = non_negative(distance, OptionKind::ColumnGap)?;
         Ok(Self {
             core: self.core.with_clearance(inline_extent(units))?,
+            ..self
         })
     }
 
     pub fn by_spread(self) -> Result<Self, LayoutError> {
         Ok(Self {
             core: self.core.by_spread()?,
+            ..self
         })
     }
 
@@ -661,8 +668,8 @@ impl ParallelNoteArea {
     }
 
     #[must_use]
-    pub fn font_size(self) -> f32 {
-        to_f32(self.core.cell())
+    pub const fn font_size(self) -> FontSize {
+        self.font_size
     }
 
     #[must_use]
@@ -686,7 +693,7 @@ impl PageFormat {
     pub fn parallel_area(self) -> Option<ParallelNoteArea> {
         self.grid
             .parallel_area()
-            .map(|core| ParallelNoteArea { core })
+            .and_then(ParallelNoteArea::from_core)
     }
 }";
 
@@ -695,7 +702,7 @@ const AREA_CODEC: &str = r#"use super::{
     positive_units, unknown_field,
 };
 use crate::units::{block_extent, inline_extent, raw_block_extent, raw_inline_extent};
-use crate::{LayoutError, OptionKind, PageFormat, ParallelNoteArea, ParallelNoteEdge};
+use crate::{FontSize, LayoutError, OptionKind, PageFormat, ParallelNoteArea, ParallelNoteEdge};
 
 pub(super) fn write(out: &mut String, area: ParallelNoteArea) {
     let core = area.core;
@@ -742,6 +749,7 @@ pub(super) fn read(fields: &Fields<'_, Key>, grid: PageFormat) -> Result<PageFor
         .find(|p| p.name() == name)
         .ok_or_else(unknown_field)?;
     let cell = positive_units(need(Key::ParallelCell)?, OptionKind::FontSize)?;
+    let font_size = FontSize(cell);
     let count = number(need(Key::ParallelCharacters)?)?;
     let mut area = jlreq_core::ParallelNoteArea::new(edge, cell.raw(), count)?;
     let spacing = |key| {
@@ -763,7 +771,7 @@ pub(super) fn read(fields: &Fields<'_, Key>, grid: PageFormat) -> Result<PageFor
         None | Some("page") => area,
         _ => return Err(unknown_field()),
     };
-    grid.with_parallel_area(ParallelNoteArea { core })
+    grid.with_parallel_area(ParallelNoteArea { font_size, core })
 }"#;
 
 const AREA_RECORD: &str = r#"named!(OptionField {
@@ -895,7 +903,7 @@ impl Reader {
         let size = fields
             .get(OptionField::FontSize)
             .ok_or_else(|| malformed("an option record needs a font size"))?;
-        let em = positive_units(size, OptionKind::FontSize)?;
+        let em = FontSize(positive_units(size, OptionKind::FontSize)?);
         let line_gap = fields
             .get(OptionField::LineGap)
             .map(|value| non_negative_units(value, OptionKind::LineGap))
@@ -905,8 +913,8 @@ impl Reader {
             if has_page {
                 return Err(malformed("a page grid already determines the line extent"));
             }
-            let mut options =
-                LayoutOptions::from_dimensions(positive_units(extent, OptionKind::LineExtent)?, em);
+            let extent = LineExtent(positive_units(extent, OptionKind::LineExtent)?);
+            let mut options = LayoutOptions::new(extent, em);
             options.line_gap = line_gap;
             return Ok(options);
         }
@@ -915,12 +923,11 @@ impl Reader {
                 "an option record needs a line extent or a complete page grid",
             ));
         };
-        let grid =
-            crate::PageFormat::from_cell(em, number(chars)?, number(lines)?, number(columns)?)?
-                .gaps(
-                    crate::units::block_extent(line_gap),
-                    crate::units::inline_extent(non_negative_units(gap, OptionKind::ColumnGap)?),
-                )?;
+        let grid = PageFormat::try_new(em, number(chars)?, number(lines)?, number(columns)?)?
+            .gaps(
+                crate::units::block_extent(line_gap),
+                crate::units::inline_extent(non_negative_units(gap, OptionKind::ColumnGap)?),
+            )?;
         let grid = parallel::read(fields, grid)?;
         let minimum = |key| {
             fields
@@ -8113,7 +8120,7 @@ fn label_options(
     let vertical = position == crate::LabelPosition::ForeEdge;
     let measure =
         Positive26_6::from_raw(if vertical { FORE_LENGTH } else { FLAT_LENGTH }).ok_or_else(label_error)?;
-    let mut options = LayoutOptions::from_dimensions(measure, labels.size);
+    let mut options = LayoutOptions::new(LineExtent(measure), FontSize(labels.size));
     options.writing_mode = if vertical {
         WritingMode::VerticalRl
     } else {
@@ -8351,7 +8358,7 @@ fn read_labels(rest: &str) -> Result<crate::PageLabels, LayoutError> {
     let size = fields
         .get(LabelField::Size)
         .ok_or_else(|| malformed("page labels need a font size"))?;
-    let labels = crate::PageLabels::from_size(positive_units(size, OptionKind::FontSize)?);
+    let labels = crate::PageLabels::new(FontSize(positive_units(size, OptionKind::FontSize)?));
     let mut labels = match (fields.get(LabelField::Odd), fields.get(LabelField::Even)) {
         (Some(odd), other) => labels.with_running_heads(odd, other)?,
         (None, None) => labels,
@@ -8492,13 +8499,10 @@ pub struct PageLabels {
 }
 
 impl PageLabels {
-    pub fn try_new(font_size: f32) -> Result<Self, LayoutError> {
-        Ok(Self::from_size(positive(font_size, OptionKind::FontSize)?))
-    }
-
-    pub(crate) const fn from_size(size: Positive26_6) -> Self {
+    #[must_use]
+    pub const fn new(font_size: FontSize) -> Self {
         Self {
-            size,
+            size: font_size.0,
             odd: None,
             even: None,
             positions: (
@@ -8651,8 +8655,8 @@ impl PageLabels {
     }
 
     #[must_use]
-    pub fn font_size(&self) -> f32 {
-        to_f32(self.size.raw())
+    pub const fn font_size(&self) -> FontSize {
+        FontSize(self.size)
     }
 }
 "#;

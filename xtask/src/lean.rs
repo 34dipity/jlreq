@@ -11174,6 +11174,45 @@ mod tests {
     }
 
     #[test]
+    fn a_length_keeps_its_kind_in_options_notes_labels_and_replay() {
+        let page = "crates/jlreq/src/pages/parallel.rs";
+        let replay = "crates/jlreq/src/replay.rs";
+        grid_rejects(&[
+            (
+                "crates/jlreq/src/options.rs",
+                "LineExtent(format.measure), FontSize(format.em)",
+                "LineExtent(format.em), FontSize(format.measure)",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/labels.rs",
+                "LineExtent(measure), FontSize(labels.size)",
+                "LineExtent(labels.size), FontSize(measure)",
+            ),
+            (page, "from_raw(core.cell())", "from_raw(1)"),
+            (
+                page,
+                "font_size.0.raw(), characters",
+                "characters, font_size.0.raw()",
+            ),
+            (
+                "crates/jlreq/src/replay/parallel.rs",
+                "FontSize(cell)",
+                "grid.font_size()",
+            ),
+            (
+                replay,
+                "LineExtent(positive_units(extent, OptionKind::LineExtent)?)",
+                "LineExtent(em.0)",
+            ),
+            (
+                replay,
+                "number(chars)?, number(lines)?",
+                "number(lines)?, number(chars)?",
+            ),
+        ]);
+    }
+
+    #[test]
     fn parallel_note_positions_share_the_block_extent_and_keep_the_reference_edge() {
         let band = "crates/jlreq-core/src/region/grid/parallel/area/placement.rs";
         grid_rejects(&[
