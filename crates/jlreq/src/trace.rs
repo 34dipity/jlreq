@@ -11,10 +11,10 @@
 //!
 //! ```no_run
 //! use jlreq::trace::DocumentTrace;
-//! use jlreq::LayoutOptions;
+//! use jlreq::{FontSize, LayoutOptions, LineExtent};
 //! # fn example(engine: &mut jlreq::LayoutEngine, fonts: &jlreq::FontLibrary)
 //! #     -> Result<(), jlreq::LayoutError> {
-//! let options = LayoutOptions::try_new(240.0, 16.0)?;
+//! let options = LayoutOptions::new(LineExtent::try_new(240.0)?, FontSize::try_new(16.0)?);
 //! let mut trace = DocumentTrace::new();
 //! let context = jlreq::LayoutContext::new(fonts, options);
 //! let layout = engine.layout_traced("一行目\n二行目", context, &mut trace)?;
