@@ -338,7 +338,7 @@ impl LayoutEngine {
         document: &Document,
         fonts: &FontLibrary,
         options: LayoutOptions,
-    ) -> Result<crate::DocumentLayout, LayoutError> {
+    ) -> Result<TextLayout, LayoutError> {
         self.layout_document_inner(
             document,
             LayoutContext::new(fonts, options),
@@ -358,7 +358,7 @@ impl LayoutEngine {
         document: &Document,
         context: LayoutContext<'_>,
         trace: &mut DocumentTrace,
-    ) -> Result<crate::DocumentLayout, LayoutError> {
+    ) -> Result<TextLayout, LayoutError> {
         self.layout_document_inner(document, context, trace)
     }
 
@@ -1287,7 +1287,7 @@ impl LayoutEngine {
             &annotation_prepared,
             annotation.len(),
         )?;
-        let ruby = jlreq_core::Ruby::new(kind.core(), location.local_range, shaped, core_runs)?;
+        let ruby = jlreq_core::Ruby::new(kind, location.local_range, shaped, core_runs)?;
         Ok((
             jlreq_core::Construct::ruby(ruby),
             Some(AttachmentShape {
@@ -1332,7 +1332,7 @@ impl LayoutEngine {
                 jlreq_core::Construct::reference_mark(location.local_range, shaped)
             },
             UniformAnnotation::Script(position) => {
-                jlreq_core::Construct::script_at(location.local_range, shaped, position.core())
+                jlreq_core::Construct::script_at(location.local_range, shaped, position)
             },
         };
         Ok((
@@ -1599,7 +1599,7 @@ const fn incomplete_page() -> LayoutError {
 
 struct LayoutState<'a> {
     tables: Vec<crate::TableFragment>,
-    footnotes: Vec<crate::FootnoteFragment>,
+    footnotes: Vec<crate::NoteFragment>,
     sidenotes: Vec<crate::NoteFragment>,
     parallel_notes: Vec<crate::NoteFragment>,
     endnotes: Vec<crate::NoteFragment>,
@@ -1928,10 +1928,10 @@ fn build_core_paragraph(
         .automatic_breaks(breaks.automatic)
         .constructs(constructs)
         .tab_stops(tabs)
-        .alignment(alignment.core())
-        .writing_mode(options.writing_mode.core())
+        .alignment(alignment)
+        .writing_mode(options.writing_mode)
         .first_line_indent(first_line_indent)
-        .widow(widow.core())
+        .widow(widow)
         .build()?;
 
     Ok(paragraph)

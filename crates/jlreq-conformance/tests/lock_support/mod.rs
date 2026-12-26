@@ -292,7 +292,6 @@ pub(crate) const fn writing_mode_name(mode: jlreq_core::WritingMode) -> &'static
     match mode {
         jlreq_core::WritingMode::HorizontalTb => "horizontal-tb",
         jlreq_core::WritingMode::VerticalRl => "vertical-rl",
-        _ => "unknown-writing-mode",
     }
 }
 

@@ -36,9 +36,10 @@ pub use jlreq_core as core;
 /// `jlreq::style::KinsokuLevel` is the same type as `jlreq_core::style::KinsokuLevel`.
 pub use jlreq_core::style;
 pub use jlreq_core::{
-    BlockExtent, BlockHeading, HeadingStart, IllustrationPosition, IllustrationSide, InlineExtent,
-    InlineHeading, LabelPosition, ParallelNoteEdge, SpanningHeading, Style, StyleBuilder,
-    StyleError, TrimSide,
+    Alignment, BlockExtent, BlockHeading, HeadingStart, IllustrationPosition, IllustrationSide,
+    InlineExtent, InlineHeading, LabelPosition, ParallelNoteEdge, RubyKind, RubyRun,
+    ScriptPosition, SpanningHeading, Style, StyleBuilder, StyleError, TabAlignment, TrimSide,
+    Widow, WritingMode,
 };
 
 mod document;
@@ -60,8 +61,7 @@ pub mod verify;
 
 pub use document::{
     Anchor, Document, DocumentBlock, DocumentBuilder, Illustration, InlineConstruct, MetricsFrame,
-    ParagraphStyle, PlacedIllustration, RubyKind, RubyOptions, RubyRun, ScriptPosition, SpanStyle,
-    Table, TableFragment, TextRole,
+    ParagraphStyle, PlacedIllustration, RubyOptions, SpanStyle, Table, TableFragment, TextRole,
 };
 pub use engine::{LayoutContext, LayoutEngine};
 pub use error::{LayoutError, OptionKind, Resource};
@@ -71,20 +71,17 @@ pub use font::{
     FontSynthesis,
 };
 pub use options::{
-    Alignment, BaseDirection, FontVariation, GlyphScale, LayoutOptions, OpenTypeFeature,
-    OpenTypeTag, ResourceLimits, RubyScale, TabAlignment, TabStop, Widow, WritingMode,
+    BaseDirection, FontVariation, GlyphScale, LayoutOptions, OpenTypeFeature, OpenTypeTag,
+    ResourceLimits, RubyScale, TabStop,
 };
 pub use pages::{
-    Endnote, FootnoteFragment, NoteFragment, Page, PageColumn, PageFormat, PageLabel, PageLabels,
-    ParallelNoteArea, Spread,
+    Endnote, NoteFragment, Page, PageColumn, PageFormat, PageLabel, PageLabels, ParallelNoteArea,
+    Spread,
 };
 pub use result::{
     Affinity, AnnotationSource, Diagnostic, DiagnosticSeverity, GlyphPlacement, GlyphTransform,
     HitTest, Point, Rect, TextLayout, TextLine, Trim,
 };
-
-/// A continuous or paginated layout with original document ranges.
-pub type DocumentLayout = TextLayout;
 
 /// Shape and lay out plain UTF-8 text with a fresh engine.
 ///
@@ -110,6 +107,6 @@ pub fn layout_document(
     document: &Document,
     fonts: &FontLibrary,
     options: LayoutOptions,
-) -> Result<DocumentLayout, LayoutError> {
+) -> Result<TextLayout, LayoutError> {
     LayoutEngine::new().layout_document(document, fonts, options)
 }

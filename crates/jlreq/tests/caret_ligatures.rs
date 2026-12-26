@@ -45,45 +45,43 @@ fn ligature_layout(text: &str, mode: WritingMode, size: f32) -> Result<TextLayou
     Ok(layout)
 }
 
-const fn extent(rect: Rect, mode: WritingMode) -> Result<i32, FixtureError> {
+const fn extent(rect: Rect, mode: WritingMode) -> i32 {
     match mode {
-        WritingMode::HorizontalTb => Ok(rect.as_26_6().2),
-        WritingMode::VerticalRl => Ok(rect.as_26_6().3),
-        _ => Err(FixtureError::UnsupportedMode),
+        WritingMode::HorizontalTb => rect.as_26_6().2,
+        WritingMode::VerticalRl => rect.as_26_6().3,
     }
 }
 
-const fn inline(rect: Rect, mode: WritingMode) -> Result<i32, FixtureError> {
+const fn inline(rect: Rect, mode: WritingMode) -> i32 {
     match mode {
-        WritingMode::HorizontalTb => Ok(rect.as_26_6().0),
-        WritingMode::VerticalRl => Ok(rect.as_26_6().1),
-        _ => Err(FixtureError::UnsupportedMode),
+        WritingMode::HorizontalTb => rect.as_26_6().0,
+        WritingMode::VerticalRl => rect.as_26_6().1,
     }
 }
 
 #[test]
 fn interior_ligature_caret_is_between_its_outer_edges() -> Result<(), FixtureError> {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout(mode)?;
         let start = inline(
             layout
                 .caret_rect(0, Affinity::Upstream)
                 .ok_or(FixtureError::Missing("start"))?,
             mode,
-        )?;
+        );
         let end = inline(
             layout
                 .caret_rect(TEXT.len(), Affinity::Downstream)
                 .ok_or(FixtureError::Missing("end"))?,
             mode,
-        )?;
+        );
         for affinity in [Affinity::Upstream, Affinity::Downstream] {
             let middle = inline(
                 layout
                     .caret_rect(INTERIOR, affinity)
                     .ok_or(FixtureError::Missing("interior"))?,
                 mode,
-            )?;
+            );
             let position = middle
                 .checked_sub(start.min(end))
                 .ok_or(FixtureError::Overflow("interior caret position"))?;
@@ -102,7 +100,7 @@ fn interior_ligature_caret_is_between_its_outer_edges() -> Result<(), FixtureErr
 
 #[test]
 fn visual_motion_visits_the_grapheme_inside_a_ligature() -> Result<(), FixtureError> {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout(mode)?;
         let next = layout
             .next_visual_caret(0, Affinity::Upstream)
@@ -123,7 +121,7 @@ fn visual_motion_visits_the_grapheme_inside_a_ligature() -> Result<(), FixtureEr
 #[test]
 fn hit_testing_can_select_the_grapheme_inside_a_ligature() -> Result<(), FixtureError> {
     const HALF: f32 = 0.5;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout(mode)?;
         let glyph = layout
             .glyphs()
@@ -140,7 +138,7 @@ fn hit_testing_can_select_the_grapheme_inside_a_ligature() -> Result<(), Fixture
 
 #[test]
 fn selecting_one_grapheme_uses_only_its_part_of_a_ligature() -> Result<(), FixtureError> {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout(mode)?;
         let whole = layout.selection_rects(0..TEXT.len());
         let first = layout.selection_rects(0..INTERIOR);
@@ -148,25 +146,18 @@ fn selecting_one_grapheme_uses_only_its_part_of_a_ligature() -> Result<(), Fixtu
         ensure_eq!(whole.len(), 1_usize);
         ensure_eq!(first.len(), 1_usize);
         ensure_eq!(second.len(), 1_usize);
-        let inline_extent = |rect: &Rect| match mode {
-            WritingMode::HorizontalTb => Ok(rect.as_26_6().2),
-            WritingMode::VerticalRl => Ok(rect.as_26_6().3),
-            _ => Err(FixtureError::UnsupportedMode),
-        };
-        let extent = inline_extent(
-            whole
-                .first()
-                .ok_or(FixtureError::Missing("whole selection"))?,
-        )?;
+        let bounds = *whole
+            .first()
+            .ok_or(FixtureError::Missing("whole selection"))?;
+        let whole_extent = extent(bounds, mode);
         for selected in [first, second] {
-            let partial = inline_extent(
-                selected
-                    .first()
-                    .ok_or(FixtureError::Missing("partial selection"))?,
-            )?;
+            let part = *selected
+                .first()
+                .ok_or(FixtureError::Missing("partial selection"))?;
+            let partial = extent(part, mode);
             ensure!(
-                0_i32 < partial && partial < extent,
-                "{mode:?}: selected {partial} of {extent}"
+                0_i32 < partial && partial < whole_extent,
+                "{mode:?}: selected {partial} of {whole_extent}"
             );
         }
     }
@@ -178,7 +169,7 @@ fn three_grapheme_ligature_cells_reconstruct_the_whole_selection() -> Result<(),
     const THREE: usize = 3;
     const SIZES: [f32; 2] = [32.0, 32.015_625];
     let mut witnessed_remainder = false;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for size in SIZES {
             let layout = ligature_layout("ffi", mode, size)?;
             let whole = layout.selection_rects(0..THREE);
@@ -186,8 +177,8 @@ fn three_grapheme_ligature_cells_reconstruct_the_whole_selection() -> Result<(),
             let bounds = *whole
                 .first()
                 .ok_or(FixtureError::Missing("whole selection"))?;
-            let whole_extent = extent(bounds, mode)?;
-            let mut cursor = inline(bounds, mode)?;
+            let whole_extent = extent(bounds, mode);
+            let mut cursor = inline(bounds, mode);
             let mut parts = Vec::new();
             for offset in 0_usize..THREE {
                 let end = offset
@@ -199,11 +190,11 @@ fn three_grapheme_ligature_cells_reconstruct_the_whole_selection() -> Result<(),
                     .first()
                     .ok_or(FixtureError::Missing("selected grapheme"))?;
                 ensure_eq!(
-                    inline(selected, mode)?,
+                    inline(selected, mode),
                     cursor,
                     "{mode:?}: no gap or overlap"
                 );
-                let partial = extent(selected, mode)?;
+                let partial = extent(selected, mode);
                 ensure!(partial > 0_i32, "{mode:?}: nonempty grapheme cell");
                 parts.push(partial);
                 cursor = cursor
@@ -243,7 +234,7 @@ fn three_grapheme_ligature_cells_reconstruct_the_whole_selection() -> Result<(),
 
 #[test]
 fn visual_motion_visits_every_position_of_a_three_grapheme_ligature() -> Result<(), FixtureError> {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = ligature_layout("ffi", mode, FONT_SIZE)?;
         let mut offset = 0_usize;
         let mut affinity = Affinity::Upstream;
@@ -279,7 +270,7 @@ fn combining_marks_and_emoji_sequences_have_no_interior_visual_stop() -> Result<
         ("\u{0644}\u{0651}", rwml_fonts::noto_sans_arabic_subset()),
         ("\u{1f1ea}\u{1f1e8}", font_test_data::NOTO_COLOR_EMOJI_FLAGS),
     ] {
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             let mut fonts = FontLibrary::new();
             fonts.register_font(Arc::<[u8]>::from(font))?;
             let layout = jlreq::layout(

@@ -335,7 +335,7 @@ pub(crate) fn exercise(data: &[u8]) -> Result<ExerciseReport, ExerciseError> {
             Kind::Ruby | Kind::Emphasis | Kind::Script | Kind::Reference => {},
         }
         let document = document(kind, &reading)?;
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             let options = options(mode)?;
             let reused = engine.layout_document(&document, &fonts, options.clone())?;
             check_layout(&reused, &document)?;

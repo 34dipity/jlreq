@@ -23,8 +23,7 @@ use jlreq::{
 use jlreq_core::trace::{Categories as CoreCategories, Trace};
 use jlreq_core::{
     Break, Cluster, Composer, CompositionLimits, Construct, Frame, InputError, Paragraph, Ruby,
-    RubyRun, ShapedText, Size, TabAlignment as CoreTabAlignment, TabStop as CoreTabStop,
-    Widow as CoreWidow, WritingMode as CoreWritingMode,
+    RubyRun, ShapedText, Size, TabStop as CoreTabStop,
 };
 
 use crate::facade;
@@ -145,7 +144,7 @@ fn every_boundary(source: &str) -> impl Iterator<Item = Break> + '_ {
 }
 
 /// A plain paragraph breakable everywhere.
-fn plain(source: &str, extent: i32, mode: CoreWritingMode) -> Result<Paragraph, InputError> {
+fn plain(source: &str, extent: i32, mode: WritingMode) -> Result<Paragraph, InputError> {
     Paragraph::builder(
         shaped(source, Frame::FullEm)?,
         jlreq_core::InlineExtent::from_units(extent),
@@ -168,7 +167,7 @@ fn ruby_trace_paragraph() -> Result<Paragraph, InputError> {
         jlreq_core::InlineExtent::from_units(2_000),
     )
     .constructs([Construct::ruby(Ruby::new(
-        jlreq_core::RubyKind::Mono,
+        RubyKind::Mono,
         0..3,
         shaped("にほ", Frame::FullEm)?,
         [RubyRun::new(0..3, 0..6)],
@@ -183,7 +182,7 @@ fn classification_trace_paragraph() -> Result<Paragraph, InputError> {
         jlreq_core::InlineExtent::from_units(12_000),
     )
     .constructs([Construct::ruby(Ruby::new(
-        jlreq_core::RubyKind::Mono,
+        RubyKind::Mono,
         12..18,
         shaped("るび", Frame::FullEm)?,
         [RubyRun::new(12..15, 0..3), RubyRun::new(15..18, 3..6)],
@@ -232,7 +231,7 @@ fn tcy_trace_paragraph() -> Result<Paragraph, InputError> {
         jlreq_core::InlineExtent::from_units(6_000),
     )
     .constructs([Construct::tate_chu_yoko(3..5)])
-    .writing_mode(CoreWritingMode::VerticalRl)
+    .writing_mode(WritingMode::VerticalRl)
     .breaks([Break::allowed(3), Break::allowed(5)])
     .build()
 }
@@ -246,11 +245,11 @@ fn tab_trace_paragraph() -> Result<Paragraph, InputError> {
     .tab_stops([
         CoreTabStop::new(
             jlreq_core::InlineExtent::from_units(3_000),
-            CoreTabAlignment::Start,
+            TabAlignment::Start,
         )?,
         CoreTabStop::new(
             jlreq_core::InlineExtent::from_units(7_000),
-            CoreTabAlignment::End,
+            TabAlignment::End,
         )?,
     ])
     .breaks(every_boundary(tab_source))
@@ -264,7 +263,7 @@ fn widow_trace_paragraph() -> Result<Paragraph, InputError> {
         jlreq_core::InlineExtent::from_units(4_000),
     )
     .breaks(every_boundary(widow_source))
-    .widow(CoreWidow::MinimumClusters(3))
+    .widow(Widow::MinimumClusters(3))
     .build()
 }
 
@@ -293,7 +292,7 @@ fn jidori_trace_paragraph() -> Result<Paragraph, InputError> {
 }
 
 fn plain_core_traces(corpus: &mut Corpus) -> Result<(), BehaviorError> {
-    let horizontal = CoreWritingMode::HorizontalTb;
+    let horizontal = WritingMode::HorizontalTb;
     let default = CoreCategories::DEFAULT;
     let scenarios = [
         (
@@ -304,7 +303,7 @@ fn plain_core_traces(corpus: &mut Corpus) -> Result<(), BehaviorError> {
         ),
         (
             "vertical-plain",
-            plain("日本語組版処理の要件", 3_000, CoreWritingMode::VerticalRl)?,
+            plain("日本語組版処理の要件", 3_000, WritingMode::VerticalRl)?,
             Style::default(),
             default,
         ),
@@ -632,7 +631,7 @@ fn example_paragraph(
     source: &str,
     extent: i32,
     breaks: bool,
-    mode: CoreWritingMode,
+    mode: WritingMode,
 ) -> Result<Paragraph, InputError> {
     let breaks: Vec<Break> = if breaks {
         every_boundary(source).collect()
@@ -650,7 +649,7 @@ fn example_paragraph(
 
 /// The inputs of `crates/jlreq-core/examples/`.
 fn core_examples(corpus: &mut Corpus) -> Result<(), BehaviorError> {
-    let horizontal = CoreWritingMode::HorizontalTb;
+    let horizontal = WritingMode::HorizontalTb;
     corpus.item(
         "example/core/minimal".to_owned(),
         core_item(
@@ -662,7 +661,7 @@ fn core_examples(corpus: &mut Corpus) -> Result<(), BehaviorError> {
     corpus.item(
         "example/core/vertical".to_owned(),
         core_item(
-            &example_paragraph("縦A", 4_000, false, CoreWritingMode::VerticalRl)?,
+            &example_paragraph("縦A", 4_000, false, WritingMode::VerticalRl)?,
             &Style::jlreq_2020(),
             CoreCategories::DEFAULT,
         ),

@@ -128,7 +128,7 @@ fn shaped(text: &str, em: i32) -> Result<ShapedText, jlreq_core::InputError> {
 
 #[test]
 fn every_ruby_producer_records_its_actual_run_or_group_base() -> Result<(), FixtureError> {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for (kind, reading, split, layout, grouped) in RUBY_CASES {
             let runs = if kind == RubyKind::Group {
                 vec![RubyRun::new(0..BASE.len(), 0..reading.len())]

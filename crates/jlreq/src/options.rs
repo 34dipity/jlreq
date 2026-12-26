@@ -8,7 +8,7 @@ use crate::units::{
     EM_720, Positive26_6, finite, fraction_720, held_fraction, non_negative, positive, quantize,
     to_f32,
 };
-use crate::{LayoutError, OptionKind};
+use crate::{Alignment, LayoutError, OptionKind, TabAlignment, Widow, WritingMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct EmFraction<A: jlreq_core::Axis> {
@@ -41,54 +41,6 @@ impl<A: jlreq_core::Axis> From<EmFraction<A>> for usize {
 
 type InlineFraction = EmFraction<jlreq_core::Inline>;
 type BlockFraction = EmFraction<jlreq_core::Block>;
-
-/// Physical writing mode requested from the high-level pipeline.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum WritingMode {
-    /// Inline progression is left-to-right and lines progress top-to-bottom.
-    HorizontalTb,
-    /// Inline progression is top-to-bottom and lines progress right-to-left.
-    VerticalRl,
-}
-
-impl WritingMode {
-    test_unit_variants!(pub(crate) const ALL = [HorizontalTb, VerticalRl]);
-
-    pub(crate) const fn core(self) -> jlreq_core::WritingMode {
-        match self {
-            Self::HorizontalTb => jlreq_core::WritingMode::HorizontalTb,
-            Self::VerticalRl => jlreq_core::WritingMode::VerticalRl,
-        }
-    }
-}
-
-/// Line alignment in the available inline extent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum Alignment {
-    /// Align at inline start.
-    Start,
-    /// Center the occupied line.
-    Center,
-    /// Align at inline end.
-    End,
-    /// Apply JLReq adjustment to non-final lines.
-    Justify,
-}
-
-impl Alignment {
-    test_unit_variants!(pub(crate) const ALL = [Start, Center, End, Justify]);
-
-    pub(crate) const fn core(self) -> jlreq_core::Alignment {
-        match self {
-            Self::Start => jlreq_core::Alignment::Start,
-            Self::Center => jlreq_core::Alignment::Center,
-            Self::End => jlreq_core::Alignment::End,
-            Self::Justify => jlreq_core::Alignment::Justify,
-        }
-    }
-}
 
 /// Paragraph base-direction policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -217,32 +169,6 @@ impl FontVariation {
     }
 }
 
-/// Direction-independent alignment at an explicit tab stop.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum TabAlignment {
-    /// Content starts at the stop.
-    Start,
-    /// Content is centered on the stop.
-    Center,
-    /// Content ends at the stop.
-    End,
-    /// Align the start of the first shaped cluster containing this character with the stop.
-    /// Align the field's inline end when the character is absent.
-    Character(char),
-}
-
-impl TabAlignment {
-    pub(crate) const fn core(self) -> jlreq_core::TabAlignment {
-        match self {
-            Self::Start => jlreq_core::TabAlignment::Start,
-            Self::Center => jlreq_core::TabAlignment::Center,
-            Self::End => jlreq_core::TabAlignment::End,
-            Self::Character(character) => jlreq_core::TabAlignment::Character(character),
-        }
-    }
-}
-
 /// One explicit tab stop, positioned in the same units as the line extent.
 ///
 /// Explicit stops replace the evenly spaced ladder derived from [`LayoutOptions::with_tab_width`] and unlock the center, end, and character (decimal-point) alignments.
@@ -280,27 +206,8 @@ impl TabStop {
     pub(crate) fn core(self) -> Result<jlreq_core::TabStop, LayoutError> {
         Ok(jlreq_core::TabStop::new(
             crate::units::inline_extent(self.position.raw()),
-            self.alignment.core(),
+            self.alignment,
         )?)
-    }
-}
-
-/// Final-line widow policy (JLReq 3.5.4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum Widow {
-    /// Do not impose a final-line cluster minimum.
-    Allow,
-    /// Prefer at least this many base clusters on the final line.
-    MinimumClusters(u16),
-}
-
-impl Widow {
-    pub(crate) const fn core(self) -> jlreq_core::Widow {
-        match self {
-            Self::Allow => jlreq_core::Widow::Allow,
-            Self::MinimumClusters(minimum) => jlreq_core::Widow::MinimumClusters(minimum),
-        }
     }
 }
 

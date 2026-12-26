@@ -152,7 +152,7 @@ fn all_nine_constructs_compose_in_both_writing_modes() {
         Construct::formula(0..3),
     ];
 
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for construct in &constructs {
             let text = shaped("日", Frame::FullEm, 1_000).expect("valid base");
             let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(2_000))
@@ -169,7 +169,7 @@ fn all_nine_constructs_compose_in_both_writing_modes() {
 
 #[test]
 fn jidori_fills_declared_cells_and_keeps_its_outer_boundary_separate() {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let text = shaped("日本語", Frame::FullEm, 1_000).expect("valid jidori fixture");
         let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(5_000))
             .constructs([Construct::jidori(0..6, 4)])
@@ -1026,7 +1026,7 @@ fn warichu_note_text(source: &str) -> Result<ShapedText, jlreq_core::InputError>
 
 #[test]
 fn nested_warichu_preserves_the_advance_of_every_member() {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for inner in [0..3, 1..3, 2..4, 0..4] {
             let outer = Construct::warichu(0..4);
             let nested = Construct::warichu(inner);
@@ -1055,7 +1055,7 @@ fn nested_warichu_preserves_the_advance_of_every_member() {
 
 #[test]
 fn warichu_builds_two_balanced_sublines() {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let paragraph = Paragraph::builder(
             warichu_note_text("(abcd)").expect("valid balanced warichu text"),
             jlreq_core::InlineExtent::from_units(3_000),
@@ -1256,7 +1256,7 @@ fn the_reduction_ladder_does_not_reach_the_seam_between_a_warichu_s_sublines() {
 
 #[test]
 fn furiwake_aligns_declared_sublines_and_never_becomes_an_outer_break() {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let text = shaped("甲乙丙", Frame::FullEm, 1_000).expect("valid furiwake fixture");
         let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(3_000))
             .breaks([Break::mandatory(3)])
@@ -1538,11 +1538,9 @@ fn ruby_is_on_block_start_and_reserves_the_largest_annotation_size() {
 
         let body = line.clusters().first().expect("one base cluster");
         let expected_body = match mode {
-            WritingMode::HorizontalTb => Some(EXPECTED_BODY_BLOCK_OFFSET),
-            WritingMode::VerticalRl => Some(-EXPECTED_BODY_BLOCK_OFFSET),
-            _ => None,
-        }
-        .unwrap_or(-EXPECTED_BODY_BLOCK_OFFSET);
+            WritingMode::HorizontalTb => EXPECTED_BODY_BLOCK_OFFSET,
+            WritingMode::VerticalRl => -EXPECTED_BODY_BLOCK_OFFSET,
+        };
         assert_eq!(body.block().units(), expected_body);
         let report = jlreq_core::verify::inspect(&layout, &paragraph);
         assert!(report.is_sound(), "{mode:?}: {report}");
@@ -1890,7 +1888,7 @@ fn phonetic_jukugo_follows_runs_before_expanding_eligible_base_gaps() {
 
 #[test]
 fn phonetic_jukugo_expands_only_eligible_base_gaps() {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let expanded = compose_phonetic(
             phonetic_base("前日本後末", 4_500, 12).map(|builder| builder.writing_mode(mode)),
             jukugo_fixture(
@@ -2657,7 +2655,7 @@ fn tab_alignments_are_direction_independent() {
         (TabAlignment::End, [2_000, 2_500]),
         (TabAlignment::Character('C'), [2_500, 3_000]),
     ];
-    for writing_mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for writing_mode in WritingMode::ALL {
         for (alignment, expected) in cases {
             let text = shaped("A\tBC", Frame::Proportional, 500).expect("valid tab fixture");
             let stop = TabStop::new(jlreq_core::InlineExtent::from_units(3_000), alignment)
@@ -2847,12 +2845,21 @@ fn jidori_resolves_multiple_tabs_and_reserves_absorbed_character_shares() {
 
 #[test]
 fn jidori_ending_at_a_tab_reserves_width_before_the_outside_target() {
-    for alignment in [
-        TabAlignment::Start,
-        TabAlignment::End,
-        TabAlignment::Center,
-        TabAlignment::Character('b'),
-    ] {
+    const TARGETS: [TabAlignment; 4] = {
+        match TabAlignment::Start {
+            TabAlignment::Start
+            | TabAlignment::End
+            | TabAlignment::Center
+            | TabAlignment::Character(_) => {},
+        }
+        [
+            TabAlignment::Start,
+            TabAlignment::End,
+            TabAlignment::Center,
+            TabAlignment::Character('b'),
+        ]
+    };
+    for alignment in TARGETS {
         let paragraph = jidori_tab_paragraph(
             "a\tb",
             &[1_000, 10, 1_000],
@@ -4161,7 +4168,7 @@ fn page_sequence_reserves_one_heading_span_for_every_candidate_in_the_group() {
     let heading = BlockHeading::new(3).expect("three lines");
     let style = Style::default();
     let mut composer = Composer::new();
-    for mode in [WritingMode::VerticalRl, WritingMode::HorizontalTb] {
+    for mode in WritingMode::ALL {
         let [one, title] = ["日", "一二三四"].map(|s| {
             Paragraph::builder(
                 shaped(s, Frame::FullEm, 1_000).expect("text"),
@@ -4539,7 +4546,7 @@ fn page_sequence_preserves_the_anchor_when_a_relative_picture_moves_text() {
     let cell = InlineExtent::from_units;
     let grid = PageGrid::new(1_000, 4, 10, 2).expect("grid");
     let style = Style::default();
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let line = Paragraph::builder(
             shaped("語", Frame::FullEm, 1_000).expect("text"),
             cell(4_000),
@@ -4718,7 +4725,7 @@ fn page_sequence_keeps_run_in_headings_with_text_at_the_column_foot() {
     let plan = PagePlan::new(grid)
         .with_inline_heading(1, default)
         .expect("heading");
-    for mode in [WritingMode::VerticalRl, WritingMode::HorizontalTb] {
+    for mode in WritingMode::ALL {
         let extent = InlineExtent::from_units;
         let [one, title, body, wide] = ["日", "題目", "一二三四五", "第一章"].map(|s| {
             Paragraph::builder(
@@ -4787,7 +4794,7 @@ fn page_sequence_centers_cut_in_rows_and_restores_the_full_measure() {
         .with_inline_heading(0, InlineHeading::cut_in())
         .expect("cut-in");
     let style = Style::default();
-    for mode in [WritingMode::VerticalRl, WritingMode::HorizontalTb] {
+    for mode in WritingMode::ALL {
         let paragraph = |count, em, title| {
             let s = "文".repeat(count);
             let clusters = text_support::characters(&s).map(|(r, _)| Cluster::new(r, cell(em)));
@@ -4944,7 +4951,7 @@ fn a_forced_heading_clears_the_whole_spanning_heading() {
     let grid = PageGrid::new(1_000, 4, 6, 4).expect("four columns");
     let style = Style::default();
     let heading = BlockHeading::new(2).expect("two slots");
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let title = spanning_sample(mode, 2, Break::allowed).expect("title");
         let body = spanning_sample(mode, 1, Break::allowed).expect("text");
         for (width, page, column) in [(2, 1, 2), (3, 1, 3), (4, 2, 0)] {
@@ -4988,7 +4995,7 @@ fn page_sequence_turns_text_before_a_spanning_heading_and_resumes_below_it() {
         .with_spanning_heading(1, title)
         .expect("spanning heading");
     let style = Style::default();
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let front = spanning_sample(mode, 7, Break::mandatory).expect("preceding text");
         let label = spanning_sample(mode, 12, Break::allowed).expect("title");
         let body = spanning_sample(mode, 10, Break::mandatory).expect("body");
@@ -5050,7 +5057,7 @@ fn page_sequence_balances_the_previous_page_when_a_full_span_would_end_at_the_fo
     use jlreq_core::{BlockHeading, HeadingStart, PageGrid, PagePlan, SpanningHeading};
     let grid = PageGrid::new(1_000, 4, 6, 3).expect("three columns");
     let style = Style::default();
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let front = spanning_sample(mode, 10, Break::mandatory).expect("body");
         let label = spanning_sample(mode, 2, Break::allowed).expect("label");
         let body = spanning_sample(mode, 1, Break::mandatory).expect("text");
@@ -5168,7 +5175,7 @@ fn page_sequence_aligns_reference_marks_with_the_end_of_their_base() {
     let grid = PageGrid::new(1_000, 5, 4, 1).expect("one column");
     let style = Style::default();
     let mut composer = Composer::new();
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for (base, cells, expected, centered) in [
             (0..6, 1, vec![1_600], 800),
             (3..6, 3, vec![800, 1_200, 1_600], 900),
@@ -5225,7 +5232,7 @@ fn page_sequence_keeps_interlinear_annotations_out_of_the_cell_advance() {
     let style = Style::default();
     let plan = PagePlan::new(grid);
     let mut composer = Composer::new();
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let mark = ShapedText::new(
             "※",
             Size::square(400).expect("size"),
@@ -5330,7 +5337,7 @@ fn page_sequence_sets_a_marked_heading_on_the_body_grid() {
     let grid = PageGrid::new(1_000, 6, 4, 1).expect("page");
     let style = Style::default();
     let mut composer = Composer::new();
-    for mode in [WritingMode::VerticalRl, WritingMode::HorizontalTb] {
+    for mode in WritingMode::ALL {
         let build = |text: &str| {
             Paragraph::builder(
                 shaped(text, Frame::FullEm, 1_000).expect("text"),
@@ -5391,7 +5398,7 @@ fn page_sequence_packs_endnote_lines_and_preserves_the_body_pitch() {
     use jlreq_core::{BlockExtent, Endnote, InlineExtent, PageGrid, PagePlan};
     let style = Style::default();
     let mut composer = Composer::new();
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let body = endnote_text(mode, 1, 9).expect("body");
         let note = endnote_text(mode, 2, 7).expect("note");
         let blocks = [(&body, &style), (&note, &style), (&body, &style)];

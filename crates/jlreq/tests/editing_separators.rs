@@ -17,10 +17,6 @@ const LINE_EXTENT: f32 = 256.0;
 const FONT_SIZE: f32 = 16.0;
 
 fn layout(text: &str, mode: WritingMode) -> Result<TextLayout, FixtureError> {
-    match mode {
-        WritingMode::HorizontalTb | WritingMode::VerticalRl => {},
-        _ => return Err(FixtureError::UnsupportedMode),
-    }
     let mut fonts = FontLibrary::new();
     fonts.register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))?;
     Ok(jlreq::layout(
@@ -32,7 +28,7 @@ fn layout(text: &str, mode: WritingMode) -> Result<TextLayout, FixtureError> {
 
 #[test]
 fn every_separator_byte_has_a_line_owner() -> Result<(), FixtureError> {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for text in ["A\r\nB", "\r\n\r\n", "A\u{2028}B\u{2029}", "\n", ""] {
             let layout = layout(text, mode)?;
             for offset in 0_usize..=text.len() {
@@ -58,7 +54,7 @@ fn every_separator_byte_has_a_line_owner() -> Result<(), FixtureError> {
 
 #[test]
 fn a_caret_between_cr_and_lf_uses_the_preceding_line_end() -> Result<(), FixtureError> {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for text in ["A\r\nB", "\r\n\r\n", "A\r\n"] {
             let layout = layout(text, mode)?;
             for (separator, _) in text.match_indices("\r\n") {

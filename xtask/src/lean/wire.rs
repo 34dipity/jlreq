@@ -1431,7 +1431,6 @@ impl Endnote {
         Ok(self)
     }
 }
-pub type FootnoteFragment = NoteFragment;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteFragment {
     page: usize,
@@ -9471,7 +9470,6 @@ const fn writing_mode_name(mode: WritingMode) -> &'static str {
     match mode {
         WritingMode::HorizontalTb => "horizontal-tb",
         WritingMode::VerticalRl => "vertical-rl",
-        _ => "unknown",
     }
 }
 

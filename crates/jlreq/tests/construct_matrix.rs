@@ -168,7 +168,7 @@ fn every_construct_holds_its_geometry_at_every_length() -> Result<(), Box<dyn st
 
     for (name, attach) in constructs() {
         for clusters in 1..=5usize {
-            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+            for mode in WritingMode::ALL {
                 let mut soundness = Vec::new();
 
                 for extent in [300.0_f32, 90.0] {
@@ -193,7 +193,6 @@ fn every_construct_holds_its_geometry_at_every_length() -> Result<(), Box<dyn st
                 let label = match mode {
                     WritingMode::VerticalRl => "VerticalRl",
                     WritingMode::HorizontalTb => "HorizontalTb",
-                    _ => return Err("unsupported fixture writing mode".into()),
                 };
                 if soundness.iter().any(|sound| !sound) {
                     broken.push((name, clusters, label));

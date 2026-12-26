@@ -172,7 +172,7 @@ fn corpus() -> Result<Vec<Paragraph>, TestError> {
     let mut corpus = Vec::new();
 
     for extent in (2_000..=12_000_i32).step_by(500) {
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             for source in [
                 "「引用」と（注記）、そして句読点。",
                 "本当？そうだ！ですか。ええ。",
@@ -204,7 +204,7 @@ fn corpus() -> Result<Vec<Paragraph>, TestError> {
                 .build()?,
             );
         }
-        for kind in [RubyKind::Mono, RubyKind::Group, RubyKind::Jukugo] {
+        for kind in RubyKind::ALL {
             corpus.push(ruby_paragraph(kind, extent)?);
         }
 

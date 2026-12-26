@@ -1188,7 +1188,7 @@ fn dividable_table_headers_follow_physical_page_parity() -> Result<(), FixtureEr
     for count in 1..=7 {
         for columns in 1..=4 {
             let mut measured = std::collections::BTreeSet::new();
-            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+            for mode in WritingMode::ALL {
                 for prefix in 0..=1 {
                     for repeat in [false, true] {
                         let first = one_row_columns((count, columns), mode, prefix, repeat)?;
@@ -1299,7 +1299,7 @@ fn a_table_never_breaks_between_caption_header_and_first_row() -> Result<(), Fix
         .with_header(&header)
         .with_caption(&caption)
         .with_gap(block(1));
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let mut cursor = PageCursor::new(grid, mode);
         ensure!(cursor.body_line().is_some());
         let placed = cursor

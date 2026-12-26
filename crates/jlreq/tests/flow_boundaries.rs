@@ -65,7 +65,7 @@ fn expect_regions(
 
 #[test]
 fn source_offsets_select_the_first_following_line() -> Result<(), FixtureError> {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout(mode)?;
         for offset in 0_usize..=TEXT.len() {
             let expected = if offset == 0_usize || offset > THIRD_START {
@@ -83,7 +83,7 @@ fn source_offsets_select_the_first_following_line() -> Result<(), FixtureError> 
 
 #[test]
 fn repeated_unsorted_offsets_create_each_region_boundary_once() -> Result<(), FixtureError> {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout(mode)?;
         expect_regions(
             &layout,
@@ -98,7 +98,7 @@ fn repeated_unsorted_offsets_create_each_region_boundary_once() -> Result<(), Fi
 fn crlf_and_blank_paragraphs_keep_source_offset_breaks() -> Result<(), FixtureError> {
     const SOURCE: &str = "\r\n\r\nあ\r\n";
     const FOUR_LINES: usize = 4;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout_text(SOURCE, mode)?;
         for (offset, expected) in [
             (0_usize, std::iter::once(0_usize..FOUR_LINES).collect()),
@@ -116,7 +116,7 @@ fn crlf_and_blank_paragraphs_keep_source_offset_breaks() -> Result<(), FixtureEr
 #[test]
 fn a_region_cap_reports_the_unplaced_line_after_source_offset_breaks() -> Result<(), FixtureError> {
     const TWO_REGIONS: usize = 2;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout(mode)?;
         let plan = RegionPlan::try_new(REGION_EXTENT)?
             .count(TWO_REGIONS)

@@ -14,7 +14,14 @@ compatible_series = "0.1"
 # The public structs and enums of jlreq and jlreq-core whose variants or fields are the whole promise, so that adding one is a breaking change.
 # Every other `pub` struct and enum of the two libraries is `#[non_exhaustive]`, unless its fields are all private, which keeps it open already.
 # Each entry is `"jlreq::Name"` or `"jlreq_core::Name"`, the name the type is declared with; `xtask lints` (`semver-openness` in docs/design/strictness.md) holds the list to the code in both directions.
-closed = []
+closed = [
+  "jlreq_core::Alignment",
+  "jlreq_core::RubyKind",
+  "jlreq_core::ScriptPosition",
+  "jlreq_core::TabAlignment",
+  "jlreq_core::Widow",
+  "jlreq_core::WritingMode",
+]
 sealed = ["jlreq_core::axis::Axis"]
 
 [[module]]
@@ -32,7 +39,6 @@ items = [
   "Document",
   "DocumentBlock",
   "DocumentBuilder",
-  "DocumentLayout",
   "Endnote",
   "FontFaceOptions",
   "FontId",
@@ -43,7 +49,6 @@ items = [
   "FontStyle",
   "FontSynthesis",
   "FontVariation",
-  "FootnoteFragment",
   "Flow",
   "GlyphPlacement",
   "GlyphScale",

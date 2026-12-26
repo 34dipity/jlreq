@@ -60,7 +60,7 @@ fn reset_levels_drive_visual_order_and_caret_edges() -> Result<(), FixtureError>
         ),
         ("AB CD", BaseDirection::RightToLeft, 3, vec![2, 0, 1], 1),
     ] {
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             let mut builder = DocumentBuilder::new(text);
             builder.mandatory_break(break_at)?;
             let document = builder.build()?;
@@ -96,7 +96,6 @@ fn reset_levels_drive_visual_order_and_caret_edges() -> Result<(), FixtureError>
             let (start, end, before, after) = match mode {
                 WritingMode::HorizontalTb => (x, x + width, before.0, after.0),
                 WritingMode::VerticalRl => (y, y + height, before.1, after.1),
-                _ => return Err(FixtureError::UnsupportedMode),
             };
             let expected = if expected_space_level % 2 == 0 {
                 (start, end)
@@ -140,7 +139,7 @@ fn separators_and_isolate_tails_use_native_line_levels() -> Result<(), FixtureEr
                 .find('\u{2069}')
                 .map(|at| at + '\u{2069}'.len_utf8())
                 .or_else(|| text.find('\u{202c}'));
-            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+            for mode in WritingMode::ALL {
                 let mut builder = DocumentBuilder::new(text);
                 if let Some(at) = break_at {
                     builder.mandatory_break(at)?;
@@ -175,7 +174,7 @@ fn nested_furiwake_keeps_its_outer_lanes_whole() -> Result<(), FixtureError> {
     const LINE_EXTENT: f32 = 32.0;
     let mut fonts = FontLibrary::new();
     fonts.register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let mut builder = DocumentBuilder::new(TEXT);
         builder.furiwake(0..OUTER_END, 2, 0.0)?;
         builder.emphasis_dots(INNER_START..INNER_END, '・')?;
@@ -202,11 +201,10 @@ fn nested_furiwake_keeps_its_outer_lanes_whole() -> Result<(), FixtureError> {
                         .iter()
                         .find(|glyph| glyph.source_range().start == offset)
                         .ok_or(FixtureError::Missing("lane glyph"))?;
-                    match mode {
-                        WritingMode::HorizontalTb => Ok(glyph.origin().x_26_6()),
-                        WritingMode::VerticalRl => Ok(glyph.origin().y_26_6()),
-                        _ => Err(FixtureError::UnsupportedMode),
-                    }
+                    Ok(match mode {
+                        WritingMode::HorizontalTb => glyph.origin().x_26_6(),
+                        WritingMode::VerticalRl => glyph.origin().y_26_6(),
+                    })
                 };
                 ensure_eq!(inline_at(0)?, inline_at(4)?);
                 ensure_eq!(inline_at(2)?, inline_at(6)?);
@@ -232,7 +230,7 @@ fn nested_warichu_keeps_its_outer_lanes_whole() -> Result<(), FixtureError> {
     const LINE_EXTENT: f32 = 32.0;
     let mut fonts = FontLibrary::new();
     fonts.register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for inner_first in [false, true] {
             let mut builder = DocumentBuilder::new(TEXT);
             if inner_first {
@@ -269,11 +267,10 @@ fn nested_warichu_keeps_its_outer_lanes_whole() -> Result<(), FixtureError> {
                     .iter()
                     .find(|glyph| glyph.source_range().start == offset)
                     .ok_or(FixtureError::Missing("lane glyph"))?;
-                match mode {
-                    WritingMode::HorizontalTb => Ok(glyph.origin().x_26_6()),
-                    WritingMode::VerticalRl => Ok(glyph.origin().y_26_6()),
-                    _ => Err(FixtureError::UnsupportedMode),
-                }
+                Ok(match mode {
+                    WritingMode::HorizontalTb => glyph.origin().x_26_6(),
+                    WritingMode::VerticalRl => glyph.origin().y_26_6(),
+                })
             };
             ensure_eq!(inline_at(0)?, inline_at(4)?);
             ensure_eq!(inline_at(2)?, inline_at(6)?);
@@ -302,7 +299,6 @@ fn assert_mark_tracks_base(
     let (base_inline, base_advance, mark_inline) = match mode {
         WritingMode::HorizontalTb => (geometry.0, geometry.2.abs(), mark.origin().x_26_6()),
         WritingMode::VerticalRl => (geometry.1, geometry.3.abs(), mark.origin().y_26_6()),
-        _ => return Err(FixtureError::UnsupportedMode),
     };
     let centered = base_advance
         .checked_sub(mark.inline_size_fixed().units())

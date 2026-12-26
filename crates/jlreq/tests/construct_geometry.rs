@@ -371,7 +371,6 @@ fn a_three_part_ruby_is_condensed_across_the_inline_axis() -> Result<(), Box<dyn
             let along = match mode {
                 WritingMode::VerticalRl => height,
                 WritingMode::HorizontalTb => width,
-                _ => return Err("unsupported fixture writing mode".into()),
             };
             ensure_eq!(along, inline_em, "{mode:?}: the cell follows the advance");
             ensure!(jlreq::verify::inspect(&layout).is_sound(), "{mode:?}");

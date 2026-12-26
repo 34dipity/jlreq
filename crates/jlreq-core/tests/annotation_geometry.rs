@@ -13,7 +13,6 @@ use jlreq_core::{
 };
 
 const FRAMES: [Frame; 3] = [Frame::FullEm, Frame::HalfEm, Frame::Proportional];
-const MODES: [WritingMode; 2] = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
 
 #[derive(Debug, Clone, Copy)]
 struct Metrics {
@@ -198,7 +197,6 @@ impl Example {
         let mode = match self.mode {
             WritingMode::HorizontalTb => 0,
             WritingMode::VerticalRl => 1,
-            _ => return None,
         };
         let group = match self.group {
             Group::Absent => 0,
@@ -369,7 +367,7 @@ fn marks() -> impl Iterator<Item = Mark> {
 }
 
 fn examples() -> impl Iterator<Item = Example> {
-    MODES.into_iter().flat_map(|mode| {
+    WritingMode::ALL.into_iter().flat_map(|mode| {
         GROUPS.into_iter().flat_map(move |group| {
             metrics(5, 6).flat_map(move |base| {
                 marks().map(move |mark| Example {
@@ -386,7 +384,7 @@ fn examples() -> impl Iterator<Item = Example> {
 #[test]
 fn the_cell_checks_visit_every_placement_side_and_declaration_order() {
     let style = Style::jlreq_2020();
-    for mode in MODES {
+    for mode in WritingMode::ALL {
         for group in GROUPS {
             let base = Metrics {
                 frame: Frame::Proportional,

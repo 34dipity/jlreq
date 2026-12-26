@@ -262,20 +262,18 @@ fn cases(text: &str) -> impl Iterator<Item = Run<'_>> {
     (4..=12).flat_map(move |em| {
         (0..=8).chain([65534, 65535]).flat_map(move |cells| {
             (-1..=1).flat_map(move |delta| {
-                [WritingMode::HorizontalTb, WritingMode::VerticalRl]
-                    .into_iter()
-                    .flat_map(move |mode| {
-                        [Remainder::Leading, Remainder::Trailing].into_iter().map(
-                            move |remainder| Run {
-                                text,
-                                em,
-                                cells,
-                                delta,
-                                mode,
-                                remainder,
-                            },
-                        )
-                    })
+                WritingMode::ALL.into_iter().flat_map(move |mode| {
+                    [Remainder::Leading, Remainder::Trailing]
+                        .into_iter()
+                        .map(move |remainder| Run {
+                            text,
+                            em,
+                            cells,
+                            delta,
+                            mode,
+                            remainder,
+                        })
+                })
             })
         })
     })

@@ -108,7 +108,7 @@ macro_rules! group {
 
 #[test]
 fn western_group_readings_keep_their_supplied_word_spacing() {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for distribution in [GroupRubyDistribution::Jis, GroupRubyDistribution::Flush] {
             for word in ["ab", "12", "cm", "éa", "café", "a'b", "a‐b"] {
                 let reading = shape!(word, Frame::Proportional, 500, 500);
@@ -139,7 +139,7 @@ fn western_group_readings_keep_their_supplied_word_spacing() {
 
 #[test]
 fn western_base_words_reserve_outer_room_without_opening_letters() {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for distribution in [GroupRubyDistribution::Jis, GroupRubyDistribution::Flush] {
             let layout = group!(
                 shape!("ab", Frame::Proportional, 500, 1_000),
@@ -295,7 +295,7 @@ fn phonetic_readings_rotate_while_emphasis_marks_stay_upright() {
 
 #[test]
 fn shaped_annotations_follow_their_frame_or_the_turn_of_the_script_complex() {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let annotation = ShapedText::new(
             "abc",
             Size::square(500).expect("positive fixture size"),

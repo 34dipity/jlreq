@@ -171,7 +171,7 @@ fn only_a_replaced_iteration_mark_draws_the_preceding_ideograph_at_line_head()
         .iteration_mark_at_line_head(Permitted)
         .build()?;
     let source = "桨々";
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for (paragraph, width, at_head, repeat) in [
             (replaced, 16.0, true, true),
             (permitted, 16.0, true, false),
@@ -214,7 +214,7 @@ fn the_second_warichu_lane_is_a_line_head_for_an_iteration_mark() -> Result<(), 
     let style = jlreq::Style::builder()
         .iteration_mark_at_line_head(Replaced)
         .build()?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = jlreq::layout_document(
             &document,
             &fonts,
@@ -386,7 +386,7 @@ fn resolved_size_variations_and_draw_cells_match_shaping_runs() -> Result<(), Bo
 fn paragraph_progress_uses_actual_line_cells_and_applies_gap_once() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
     let gap = 3 * 64;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let plain = jlreq::layout(
             "A\nB",
             &fonts,
@@ -487,7 +487,7 @@ fn all_typed_constructs_and_ruby_modes_are_automatically_shaped() -> Result<(), 
 #[test]
 fn automatic_breaks_preserve_ruby_run_and_emphasis_boundaries() {
     let (fonts, _, _) = fixture_fonts().expect("valid fixture fonts");
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for kind in [Some(RubyKind::Mono), Some(RubyKind::Jukugo), None] {
             let mut document = DocumentBuilder::new("漢字");
             if let Some(kind) = kind {
@@ -562,7 +562,7 @@ fn limits_fail_atomically_and_engine_remains_reusable() -> Result<(), Box<dyn Er
 #[test]
 fn hit_caret_and_selection_round_trip_in_both_writing_modes() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = jlreq::layout(
             "A日本語مرحبا",
             &fonts,
@@ -1487,7 +1487,7 @@ fn furiwake_splits_follow_each_construct_and_paragraph() -> Result<(), Box<dyn E
             let mixed = builder.clone().build()?;
             builder.discretionary_break(7)?;
             let manual = builder.build()?;
-            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+            for mode in WritingMode::ALL {
                 let options = LayoutOptions::try_new(240.0, 16.0)?.with_writing_mode(mode);
                 let reference = jlreq::layout_document(&manual, &fonts, options.clone())?;
                 ensure!(reference.glyphs().count() > 0);
@@ -1738,12 +1738,7 @@ fn layout_options_validate_quantize_and_reach_layout() -> Result<(), Box<dyn Err
 
 fn check_alignment_and_direction(options: &LayoutOptions) -> Result<(), FixtureError> {
     let (fonts, _, _) = fixture_fonts()?;
-    for alignment in [
-        Alignment::Start,
-        Alignment::Center,
-        Alignment::End,
-        Alignment::Justify,
-    ] {
+    for alignment in Alignment::ALL {
         let layout = jlreq::layout("ABC", &fonts, options.clone().with_alignment(alignment))?;
         ensure_ne!(layout.lines(), []);
     }

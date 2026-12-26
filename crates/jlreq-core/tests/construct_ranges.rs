@@ -140,22 +140,20 @@ impl Input {
 }
 
 fn metrics() -> impl Iterator<Item = Input> {
-    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
-        .into_iter()
-        .flat_map(|mode| {
-            [None, Some(ClusterRole::Formula)]
-                .into_iter()
-                .flat_map(move |role| {
-                    [7, 8, 9, 17].into_iter().flat_map(move |measured| {
-                        [None, Some(6), Some(10)].into_iter().map(move |em| Input {
-                            mode,
-                            role,
-                            measured,
-                            em,
-                        })
+    WritingMode::ALL.into_iter().flat_map(|mode| {
+        [None, Some(ClusterRole::Formula)]
+            .into_iter()
+            .flat_map(move |role| {
+                [7, 8, 9, 17].into_iter().flat_map(move |measured| {
+                    [None, Some(6), Some(10)].into_iter().map(move |em| Input {
+                        mode,
+                        role,
+                        measured,
+                        em,
                     })
                 })
-        })
+            })
+    })
 }
 
 #[test]

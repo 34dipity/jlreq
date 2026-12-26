@@ -2608,8 +2608,8 @@ mod tests {
         ),
         (
             "crates/jlreq/src/engine/layout/labels.rs",
-            ".place_labels_around((state.options.writing_mode.core(), number), sizes, adjacent)",
-            ".place_labels_around((state.options.writing_mode.core(), 1), sizes, adjacent)",
+            ".place_labels_around((state.options.writing_mode, number), sizes, adjacent)",
+            ".place_labels_around((state.options.writing_mode, 1), sizes, adjacent)",
         ),
         (
             "crates/jlreq/src/engine/layout/labels.rs",
@@ -3896,10 +3896,46 @@ mod tests {
         grid_rejects(BOUNDARY_REWRITES);
     }
 
+    #[test]
+    fn page_grid_rejects_a_lost_paragraph_setting() {
+        let paragraph = "crates/jlreq/src/engine/layout.rs";
+        let label = "crates/jlreq/src/engine/layout/labels.rs";
+        let area = "crates/jlreq/src/pages/parallel.rs";
+        let horizontal = "WritingMode::HorizontalTb";
+        grid_rejects(&[
+            (paragraph, "(alignment)", "(options.alignment)"),
+            (
+                paragraph,
+                ".writing_mode(options.writing_mode)",
+                ".writing_mode(WritingMode::HorizontalTb)",
+            ),
+            (paragraph, "(widow)", "(options.widow)"),
+            (label, "body.writing_mode", horizontal),
+            (area, "self.core.writing_mode()", horizontal),
+        ]);
+    }
+
+    #[test]
+    fn page_grid_rejects_a_note_in_the_list_of_another_kind() {
+        grid_rejects(&[
+            (
+                "crates/jlreq/src/result.rs",
+                "&[crate::NoteFragment] {\n        &self.footnotes",
+                "&[crate::NoteFragment] {\n        &self.sidenotes",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/footnotes.rs",
+                "crate::NoteFragment::record(\n                        if note.side {",
+                "crate::NoteFragment::record(\n                        if !note.side {",
+            ),
+        ]);
+    }
+
     fn grid_rejects(changes: &[(&str, &str, &str)]) {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
-        super::page_grid::check(&tree).expect("production starts");
+        let accepted = super::page_grid::check(&tree).map_err(|error| error.to_string());
+        assert_eq!(accepted, Ok(()), "production starts");
         for &(path, before, after) in changes {
             let original = tree.text(path).expect("module").to_owned();
             assert_eq!(original.matches(before).count(), 1, "{before}");
@@ -5397,7 +5433,8 @@ mod tests {
         let mut errors = Vec::new();
         let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
-        super::wire::check(&tree, &list).expect("production request");
+        let accepted = super::wire::check(&tree, &list).map_err(|error| error.to_string());
+        assert_eq!(accepted, Ok(()), "production request");
         for &(file, edits) in changes {
             let original = tree.text(file).expect("engine").to_owned();
             for &(before, after) in edits {
@@ -6786,6 +6823,10 @@ mod tests {
                 (
                     "diagnostic.range().map(|range| [range.start, range.end])",
                     "diagnostic.range().map(|range| [range.end, range.start])",
+                ),
+                (
+                    "WritingMode::VerticalRl => \"vertical-rl\"",
+                    "WritingMode::VerticalRl => \"horizontal-tb\"",
                 ),
                 (
                     "CoordinateTransform::RotateClockwise => \"rotate-clockwise\"",

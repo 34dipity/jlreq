@@ -21,6 +21,9 @@ pub(super) const WHOLE_ITEM: &str = "-";
 
 type Members = BTreeMap<String, BTreeSet<String>>;
 
+/// The path of each public item with each member that a test must observe.
+type Required = BTreeSet<(String, String)>;
+
 pub(super) const fn public(vis: &syn::Visibility) -> bool {
     matches!(vis, syn::Visibility::Public(_))
 }
@@ -75,38 +78,78 @@ fn inspect(item: &syn::Item, members: &mut Members) {
     }
 }
 
+/// Syn parses a const parameter name in a type argument list as a type path.
+fn forwards_parameter(parameter: &syn::GenericParam, argument: &syn::GenericArgument) -> bool {
+    let name = match parameter {
+        syn::GenericParam::Lifetime(param) => {
+            return matches!(argument, syn::GenericArgument::Lifetime(value) if value == &param.lifetime);
+        },
+        syn::GenericParam::Type(param) => &param.ident,
+        syn::GenericParam::Const(param) => &param.ident,
+    };
+    matches!(
+        argument,
+        syn::GenericArgument::Type(syn::Type::Path(value))
+            if value.qself.is_none() && value.path.is_ident(name)
+    )
+}
+
+fn repeats_target(alias: &syn::ItemType, segment: &syn::PathSegment) -> bool {
+    let params = &alias.generics.params;
+    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return params.is_empty() && segment.arguments.is_none();
+    };
+    params.len() == arguments.args.len()
+        && params
+            .iter()
+            .zip(&arguments.args)
+            .all(|(param, arg)| forwards_parameter(param, arg))
+}
+
 #[derive(Default)]
 struct Library {
     members: Members,
     targets: BTreeMap<String, String>,
+    /// The aliases that pass every parameter to the target unchanged.
+    renames: BTreeSet<String>,
 }
 
 impl Library {
     fn read(sources: &Sources, name: &str, core: Option<&Self>) -> io::Result<Self> {
         let mut library = Self::default();
-        sources.visit(name, &mut |item| {
-            inspect(item, &mut library.members);
-            if let syn::Item::Type(alias) = item {
-                if !public(&alias.vis) || verification(&alias.attrs) {
-                    return;
-                }
-                if let syn::Type::Path(target) = &*alias.ty
-                    && let Some(segment) = target.path.segments.last()
-                {
-                    library
-                        .targets
-                        .insert(alias.ident.to_string(), segment.ident.to_string());
-                }
-            } else if let (Some(core), syn::Item::Use(import)) = (core, item)
-                && let syn::UseTree::Path(path) = &import.tree
-                && public(&import.vis)
-                && path.ident == "jlreq_core"
-                && !verification(&import.attrs)
-            {
-                library.import(core, &path.tree);
-            }
-        })?;
+        sources.visit(name, &mut |item| library.add(item, core))?;
         Ok(library)
+    }
+
+    fn add(&mut self, item: &syn::Item, core: Option<&Self>) {
+        inspect(item, &mut self.members);
+        if let syn::Item::Type(alias) = item {
+            if !public(&alias.vis) || verification(&alias.attrs) {
+                return;
+            }
+            if let syn::Type::Path(target) = &*alias.ty
+                && let Some(segment) = target.path.segments.last()
+            {
+                let name = alias.ident.to_string();
+                if target.qself.is_none() && repeats_target(alias, segment) {
+                    self.renames.insert(name.clone());
+                }
+                self.targets.insert(name, segment.ident.to_string());
+            }
+        } else if let (Some(core), syn::Item::Use(import)) = (core, item)
+            && let syn::UseTree::Path(path) = &import.tree
+            && public(&import.vis)
+            && path.ident == "jlreq_core"
+            && !verification(&import.attrs)
+        {
+            self.import(core, &path.tree);
+        }
+    }
+
+    /// The public type that a public name only repeats.
+    fn original(&self, name: &str, exported: &BTreeSet<&str>) -> Option<&str> {
+        let target = self.targets.get(name)?.as_str();
+        (self.renames.contains(name) && exported.contains(target)).then_some(target)
     }
 
     fn import(&mut self, core: &Self, tree: &syn::UseTree) {
@@ -157,8 +200,10 @@ fn operations(
     sources: &Sources,
     modules: &Modules,
     checks: &mut Checks,
-) -> io::Result<BTreeSet<(String, String)>> {
-    let mut required = BTreeSet::new();
+) -> io::Result<(Required, Vec<String>)> {
+    let mut required = Required::new();
+    let mut problems = Vec::new();
+    let exported = modules.values().flatten().map(String::as_str).collect();
     let core = Library::read(sources, "jlreq_core", None)?;
     let facade = Library::read(sources, "jlreq", Some(&core))?;
     for (package, members) in [("jlreq", facade), ("jlreq_core", core)] {
@@ -169,6 +214,9 @@ fn operations(
             }
             for name in items {
                 let path = format!("{module}::{name}");
+                if let Some(original) = members.original(name, &exported) {
+                    problems.push(format!("`{path}` is a second name for `{original}`"));
+                }
                 if let Some(found) = members.get(name).filter(|found| !found.is_empty()) {
                     for operation in found {
                         required.insert((path.clone(), operation.clone()));
@@ -179,16 +227,15 @@ fn operations(
             }
         }
     }
-    Ok(required)
+    Ok((required, problems))
 }
 
 pub(super) fn check(root: &Path, sources: &Sources, modules: &Modules) -> io::Result<Vec<String>> {
     let mut checks = Checks::read(sources)?;
-    let mut required = operations(sources, modules, &mut checks)?;
+    let (mut required, mut problems) = operations(sources, modules, &mut checks)?;
     let count = required.len();
     let mut tests = BTreeSet::new();
 
-    let mut problems = Vec::new();
     let source = match fs::read_to_string(root.join(FILE)) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
@@ -232,5 +279,44 @@ fn label(path: &str, member: &str) -> String {
         path.to_owned()
     } else {
         format!("{path}::{member}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Library;
+
+    #[test]
+    fn an_alias_that_passes_on_every_parameter_is_a_second_name() {
+        let source = "pub struct Row<'a, T, const N: usize>(&'a [T; N]); \
+            pub type CopyRow<'a, T, const N: usize> = Row<'a, T, N>; \
+            pub type Pair<'a, T> = Row<'a, T, 2>; \
+            pub type Nested<'a, T, const N: usize> = Row<'a, Option<T>, N>;";
+        let module: syn::File = syn::parse_str(source).expect("a module");
+        let mut library = Library::default();
+        for item in &module.items {
+            library.add(item, None);
+        }
+        let exported = ["Row", "CopyRow", "Pair", "Nested"];
+        assert_eq!(
+            exported.map(|name| library.original(name, &exported.into())),
+            [None, Some("Row"), None, None]
+        );
+    }
+
+    #[test]
+    fn a_second_name_for_a_public_type_is_refused() {
+        let source = "struct Hidden; pub struct Note; pub struct Extent<A>(A); \
+            pub type Fragment = Note; pub type Layout = Hidden; pub type Width = Extent<u8>;";
+        let module: syn::File = syn::parse_str(source).expect("a module");
+        let mut library = Library::default();
+        for item in &module.items {
+            library.add(item, None);
+        }
+        let exported = ["Extent", "Fragment", "Layout", "Note", "Width"];
+        assert_eq!(
+            exported.map(|name| library.original(name, &exported.into())),
+            [None, Some("Note"), None, None, None]
+        );
     }
 }

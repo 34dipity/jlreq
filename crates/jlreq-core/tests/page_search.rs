@@ -151,7 +151,7 @@ fn every_short_page_prefers_the_minimal_score_then_the_earliest_cuts() {
                     .filter_map(|code| score(code, count, cells, forced))
                     .min()
                     .expect("a legal path");
-                for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+                for mode in WritingMode::ALL {
                     let breaks = (1..count).enumerate().map(|(bit, i)| {
                         let at = i.checked_mul(3).expect("short");
                         if forced & (1 << bit) != 0 {

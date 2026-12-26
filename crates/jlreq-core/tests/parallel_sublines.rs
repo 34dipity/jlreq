@@ -274,7 +274,7 @@ fn words(length: usize) -> Vec<Vec<u8>> {
 fn rows(advances: &[u8], divisions: &[u8], mut check: impl FnMut(Rows<'_>)) {
     let gaps = u8::from(divisions.iter().any(|&code| code > 0));
     for gap in 0..=gaps {
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             for em in 3..=5 {
                 for size in 1..=3 {
                     check(Rows {

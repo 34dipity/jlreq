@@ -23,51 +23,51 @@ sha256 = "9119b962f12d6bdcb17cb4092384c57e32b5680cde3932ddff27664201062b9a"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/appendix_a.rs"
-sha256 = "49d859922a1687087c7673ecd9623d8523408178bee2114c1d7f7892545e10a3"
+sha256 = "be07e72c085e51461e546f4f09a5340afc71f7f9b1947bc5e5d4d0563eb44134"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/folding.rs"
-sha256 = "494f7b73cd4d2eb7789483cf485bd4dc3b22c4737e799e3c98445eb3715f9eab"
+sha256 = "9545c39b2d5fb635953fac3e00c10f58ae6c2893d63aa791e1ea8a42751c7f9c"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/ideograph.rs"
-sha256 = "30d5cf7745d922843ae3846f7af99cbb3a77d2b1d70cd73dacb04b0bca75e338"
+sha256 = "067d7263cb0e7e8c2c139e736ce2c00a7324fc74d0a7b9f150b8df7f27c8a7ef"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/rule_address.rs"
-sha256 = "fe78756ffdde8f6f5dcb0a2710eda3952b8daa8f650a791b577d97d18e5ceda8"
+sha256 = "16da795031903dc99c50651ed0829b827cf507ff511e5503253faf83bde15bc2"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/script.rs"
-sha256 = "03de0548295898bffa591628220a58ab6ddd41d69b397f510c00898885cb7777"
+sha256 = "ebdd36976c21d695e53d8ab8f9942e93559bcca71a0deb72e5b9cb95f03c35c1"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/table1.rs"
-sha256 = "b3ac49d48459b238920050c4ac7c4be9d5a37ff7d098b8d129c093fe304839b3"
+sha256 = "9604c78ef53769ff61af544d66aab5f505181502bf9b635c49a48489a1596771"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/table2.rs"
-sha256 = "3c70534590ac112c154e22bdda653fad866e5b80d11666b4479f628060278a5e"
+sha256 = "86c77e4331fabbdff3c9ac848658b761365898024f69212bff93262aee46c4c0"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/table3.rs"
-sha256 = "62e06196ba3010db3bcca346f3b8e11fce9cf86c634f87cb815c5fe9909c5622"
+sha256 = "f3f10e8c9a5fdbe14cd9903a34dfe4c5eb01827e88b2d0abeb8271a22fea92d8"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/table4.rs"
-sha256 = "b9d99b01e8461faf1696a9e0771e32b469a7c22c002ca3568b5352dbdfa8f570"
+sha256 = "c59d99a1fc473dc1ece0edc97133759e67599004bd814988e7145eb38279b028"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/table5.rs"
-sha256 = "d0bd2e4155ee1eea9e4b72f254638cc2b5e98481968e3d4ac5d977613b332d7f"
+sha256 = "333df18e1a0b800d6b26e9209e18b61d00a808faa93d6524ab8203d5b4997861"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/table6.rs"
-sha256 = "47f9fb55020833934f0c5d5326204d18f484d9fe08ab673c9354385f19e8ddc0"
+sha256 = "0edd208516e960ad666c17146a6c9bc92293a233d390cb59970023749fb9b9e5"
 
 [[file]]
 path = "crates/jlreq/src/generated/ideograph.rs"
-sha256 = "30d5cf7745d922843ae3846f7af99cbb3a77d2b1d70cd73dacb04b0bca75e338"
+sha256 = "067d7263cb0e7e8c2c139e736ce2c00a7324fc74d0a7b9f150b8df7f27c8a7ef"
 
 [[file]]
 path = "docs/conformance-deferrals.toml"
@@ -75,7 +75,7 @@ sha256 = "99bf9a7b6b77756d11fa6b59ce71fea4d576dd7afe09a37ac7f58e63cc2d7f7e"
 
 [[file]]
 path = "docs/public-api.toml"
-sha256 = "fd562df979d1d48fb8861a49920071fb00c64b6c80bb933ac3e7073511e37a58"
+sha256 = "0fb06ec6e28b8413a9578e7d80039eb20db18b21e9f0fe447843cff48f7a4b71"
 
 [[file]]
 path = "spec/PROVENANCE.toml"
@@ -202,6 +202,10 @@ path = "xtask/src/api/contract.rs"
 sha256 = "68c8287a295f7658b581c28e23271aaef04f84c1bbde9aa096cd170b77e375d6"
 
 [[file]]
+path = "xtask/src/api/policy.rs"
+sha256 = "b605b887e1dcdb1f80d6c9e242aa11ad9735e7bbbb441e2aef42fcb4c2899a63"
+
+[[file]]
 path = "xtask/src/attest.rs"
 sha256 = "9cdf0fdc63803977b6d52e81da1e0803e13cb77cd5eaadf7d1b737f737bf83ec"
 
@@ -227,7 +231,7 @@ sha256 = "6aa30ec6791f9e72a76e1c4c93f21a00e2360a5e0517577b153813f53936a8e4"
 
 [[file]]
 path = "xtask/src/generate.rs"
-sha256 = "fda97892118f324dca5e93de54b3a2c580d3075f76e2474713691c8b419e415f"
+sha256 = "2724621b9669b93fd8765c52baba93f04106943fcb562ee1799a9c6c947df307"
 
 [[file]]
 path = "xtask/src/inventory.rs"

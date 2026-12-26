@@ -41,7 +41,11 @@ base direction, line gap, tab width, explicit `TabStop`s, first-line indent, `Wi
 Value types follow one convention — `with_*` setters, bare-name getters — everywhere: `LayoutOptions`, `SpanStyle`, `ParagraphStyle`, and `ResourceLimits` alike.
 `LayoutEngine` exposes the same plain-text and typed-document calls with reusable internals.
 
-Tab stops, alignment at stops (`TabAlignment`, including decimal-point `Character` alignment), and the widow policy are facade mirrors of the core types, taking the same quantized `f32` units as every other public length.
+`Alignment`, `RubyKind`, `RubyRun`, `ScriptPosition`, `TabAlignment`, `Widow`, and `WritingMode` are the types of `jlreq-core`, and [both crates share them](../adr/define-shared-types-in-the-core.md).
+Each of the six enums has a closed set of variants.
+Renderers can match every variant without a fallback arm.
+`TabStop` belongs to `jlreq`, because its position takes the same quantized `f32` units as every other public length.
+`TabAlignment::Character` aligns a character such as a decimal point at the stop.
 Explicit stops replace the evenly spaced ladder derived from the tab width.
 
 `FontLibrary` registers owned memory fonts and TTC indices, family/style metadata, a primary face, and ordered fallback.
@@ -113,7 +117,7 @@ Call `DocumentBuilder::parallel_note` with a name, a source range, and an anchor
 Notes follow their references in reading order and can span pages.
 In vertical text, a note can start on the facing page when you call `ParallelNoteArea::by_spread`.
 
-`DocumentLayout::endnotes`, `DocumentLayout::footnotes`, `DocumentLayout::parallel_notes`, and `DocumentLayout::sidenotes` return separate lists of fragments in reading order.
+`TextLayout::endnotes`, `TextLayout::footnotes`, `TextLayout::parallel_notes`, and `TextLayout::sidenotes` return separate lists of fragments in reading order.
 Each fragment gives its page, column, and range of lines.
 Follow `previous` and `next` within the same list when a note spans columns or pages.
 
@@ -121,7 +125,7 @@ Follow `previous` and `next` within the same list when a note spans columns or p
 Count pages from one, including blank pages, when calling `omit_running_heads_on`, `omit_page_numbers_on`, or `with_bottom_center_numbers_on`.
 Read the visible labels with `Page::running_head` and `Page::page_number`.
 
-`DocumentLayout` and `TextLayout` name the same Rust type.
+A layout with pages is a `TextLayout`, like continuous text.
 Iterate over `lines_in_source_order()` to visit text by source offset even when a footnote moves to another page.
 Use `caret_page` to locate a caret by byte offset and affinity.
 Pass the page number to `hit_test_on_page` or `selection_rects_on_page` to disambiguate coordinates that recur on different pages.
@@ -195,7 +199,8 @@ Equivalent quantized inputs are intentionally equivalent.
 
 ## Core: pre-shaped exact composition
 
-`jlreq-core` is reachable directly and as `jlreq::core`; the composition-policy types the facade takes as input — `Style`, `StyleBuilder`, and `StyleError` — are additionally re-exported at the `jlreq` root so the headline typesetting knob needs no module path.
+`jlreq-core` is reachable directly and as `jlreq::core`.
+The core types that the functions of `jlreq` take or return, such as `Style`, `WritingMode`, and `InlineExtent`, are also exported at its root, so they need no module path.
 The core accepts caller-shaped UTF-8 clusters, integer advances, break opportunities, paragraph policy, and typed constructs.
 Its `ShapedText`, `ParagraphBuilder`, `Style`, `CompositionLimits`, `Composer`,
 `Layout`, placements, diagnostics, and typed errors retain the existing public behavior under the new crate path.

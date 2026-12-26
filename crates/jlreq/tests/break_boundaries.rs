@@ -28,7 +28,7 @@ fn a_mandatory_grapheme_break_is_not_lost_inside_a_ligature() -> Result<(), Fixt
     const SOURCE: &str = "fi";
     const BREAK: usize = 'f'.len_utf8();
     let fonts = fonts()?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let options = LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode);
         let plain = jlreq::layout(SOURCE, &fonts, options.clone())?;
         if plain.glyphs().count() != 1_usize {
@@ -53,7 +53,7 @@ fn a_mandatory_grapheme_break_is_not_lost_inside_a_ligature() -> Result<(), Fixt
 fn repeated_mandatory_breaks_split_every_requested_ligature_boundary() -> Result<(), FixtureError> {
     const SOURCE: &str = "ffi";
     let fonts = fonts()?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let mut builder = DocumentBuilder::new(SOURCE);
         for offset in [2_usize, 1_usize, 1_usize] {
             builder.mandatory_break(offset)?;
@@ -81,7 +81,7 @@ fn a_mandatory_break_inside_one_grapheme_is_refused_at_layout() -> Result<(), Fi
         ("\r\n", 1_usize),
         ("\u{1f1ea}\u{1f1e8}", '\u{1f1ea}'.len_utf8()),
     ] {
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             let mut builder = DocumentBuilder::new(source);
             builder.mandatory_break(offset)?;
             let document = builder.build()?;
@@ -109,7 +109,7 @@ fn nonrequired_breaks_inside_a_latin_word_preserve_its_ligature() -> Result<(), 
     const SOURCE: &str = "fi";
     const OFFSET: usize = 'f'.len_utf8();
     let fonts = fonts()?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let options = LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(mode);
         let plain = jlreq::layout(SOURCE, &fonts, options.clone())?;
         let mut prohibited = DocumentBuilder::new(SOURCE);
@@ -133,7 +133,7 @@ fn a_required_break_still_cannot_split_an_indivisible_construct() -> Result<(), 
     const SOURCE: &str = "fi";
     const OFFSET: usize = 'f'.len_utf8();
     let fonts = fonts()?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let mut builder = DocumentBuilder::new(SOURCE);
         builder.group_ruby(0_usize..SOURCE.len(), SOURCE)?;
         builder.mandatory_break(OFFSET)?;

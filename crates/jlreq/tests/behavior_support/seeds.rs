@@ -20,8 +20,7 @@ use jlreq_core::trace::{Categories, Trace};
 use jlreq_core::{
     Alignment, Break, Cluster, Composer, CompositionLimits, Construct, FlowLine, Frame, InputError,
     Paragraph, RegionPlan, Ruby, RubyKind, RubyRun, ShapedText, Size, Style,
-    TabAlignment as CoreTabAlignment, TabStop as CoreTabStop, Widow as CoreWidow,
-    WritingMode as CoreWritingMode,
+    TabStop as CoreTabStop,
 };
 
 use crate::bytes::byte_text;
@@ -164,7 +163,7 @@ fn composition_paragraph(data: &[u8]) -> Result<Result<Paragraph, InputError>, I
     let tabs = if source.contains('\t') {
         vec![CoreTabStop::new(
             jlreq_core::InlineExtent::from_units(2_000),
-            CoreTabAlignment::Character('.'),
+            TabAlignment::Character('.'),
         )?]
     } else {
         Vec::new()
@@ -190,11 +189,11 @@ fn composition_paragraph(data: &[u8]) -> Result<Result<Paragraph, InputError>, I
         2 => Alignment::End,
         _ => Alignment::Justify,
     })
-    .widow(CoreWidow::MinimumClusters(u16::from(byte(data, 10))))
+    .widow(Widow::MinimumClusters(u16::from(byte(data, 10))))
     .writing_mode(if byte(data, 11) & 1 == 0 {
-        CoreWritingMode::HorizontalTb
+        WritingMode::HorizontalTb
     } else {
-        CoreWritingMode::VerticalRl
+        WritingMode::VerticalRl
     })
     .build())
 }
@@ -358,7 +357,7 @@ fn high_level_layout(data: &[u8]) -> Result<Record, BehaviorError> {
             builder
                 .paragraph_style(
                     0..text.len().max(1),
-                    ParagraphStyle::new().with_alignment(jlreq::Alignment::Center),
+                    ParagraphStyle::new().with_alignment(Alignment::Center),
                 )
                 .is_ok(),
             builder

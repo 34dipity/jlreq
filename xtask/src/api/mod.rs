@@ -169,6 +169,11 @@ mod tests {
     }
 
     #[test]
+    fn the_gate_holds_over_this_repository() {
+        assert_eq!(super::run(&[]).unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
     fn each_side_names_a_method_of_the_style_module() {
         let style = include_str!("../../../crates/jlreq-core/src/style.rs");
         for direction in super::Direction::BOTH {

@@ -165,7 +165,6 @@ impl Break {
 
 /// Inline alignment inside each line measure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum Alignment {
     /// Align at inline start.
     Start,
@@ -177,9 +176,18 @@ pub enum Alignment {
     Justify,
 }
 
-/// Widow control for the final line.
+impl Alignment {
+    /// Every alignment.
+    pub const ALL: [Self; 4] = {
+        match Self::Start {
+            Self::Start | Self::Center | Self::End | Self::Justify => {},
+        }
+        [Self::Start, Self::Center, Self::End, Self::Justify]
+    };
+}
+
+/// Widow control for the final line (JLReq 3.5.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum Widow {
     /// Do not impose a final-line cluster minimum.
     Allow,
@@ -189,7 +197,6 @@ pub enum Widow {
 
 /// Direction-independent alignment at a tab stop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum TabAlignment {
     /// Put the following segment's inline start at the stop.
     Start,

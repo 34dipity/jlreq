@@ -10,7 +10,6 @@ use crate::model::{InputError, InputErrorCode, ShapedText};
 
 /// The three ruby relationships JLReq lays out differently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum RubyKind {
     /// One reading run is associated with each base cluster.
     Mono,
@@ -18,6 +17,16 @@ pub enum RubyKind {
     Group,
     /// Runs form one kanji compound and may be placed individually or as a group.
     Jukugo,
+}
+
+impl RubyKind {
+    /// Every kind of ruby.
+    pub const ALL: [Self; 3] = {
+        match Self::Mono {
+            Self::Mono | Self::Group | Self::Jukugo => {},
+        }
+        [Self::Mono, Self::Group, Self::Jukugo]
+    };
 }
 
 /// One base-to-reading association inside a ruby construct.
@@ -34,7 +43,7 @@ impl RubyRun {
         Self { base, annotation }
     }
 
-    /// The base range in the paragraph source.
+    /// The base range in the text that carries the ruby.
     #[must_use]
     pub fn base(&self) -> Range<usize> {
         self.base.clone()
@@ -169,12 +178,21 @@ impl Ruby {
 
 /// Placement side for a script attachment relative to its base text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum ScriptPosition {
     /// The annotation side: above the line in horizontal writing, right of the line in vertical writing.
     Superscript,
     /// The mirrored side: below the line in horizontal writing, left of the line in vertical writing.
     Subscript,
+}
+
+impl ScriptPosition {
+    /// Both sides of the line.
+    pub const ALL: [Self; 2] = {
+        match Self::Superscript {
+            Self::Superscript | Self::Subscript => {},
+        }
+        [Self::Superscript, Self::Subscript]
+    };
 }
 
 /// One of the nine public inline structures.

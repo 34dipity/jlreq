@@ -114,7 +114,7 @@ impl PageFormat {
     /// Physical bounds of the type area with its top left corner at the origin.
     #[must_use]
     pub const fn bounds(self, mode: WritingMode) -> Rect {
-        let (width, height) = self.grid.dimensions(mode.core());
+        let (width, height) = self.grid.dimensions(mode);
         Rect::from_fixed(0, 0, width, height)
     }
 
@@ -197,9 +197,6 @@ impl Endnote {
         Ok(self)
     }
 }
-
-/// A part of a footnote in one column.
-pub type FootnoteFragment = NoteFragment;
 
 /// A contiguous part of a note in one column.
 ///

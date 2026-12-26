@@ -178,7 +178,7 @@ impl Sentence {
 
 #[test]
 fn an_authored_em_follows_the_same_boundary_as_an_inserted_em() {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for space in [false, true] {
             let sentence = Sentence {
                 mode,
@@ -210,30 +210,28 @@ fn sentences(spacing: SentenceMedialDividingMark) -> impl Iterator<Item = Senten
         Some(ClusterRole::SentenceMedial),
         Some(ClusterRole::SentenceTerminator),
     ];
-    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
-        .into_iter()
-        .flat_map(move |mode| {
-            roles.into_iter().flat_map(move |role| {
-                "!?‼⁇⁈⁉！？".chars().flat_map(move |mark| {
-                    [false, true].into_iter().flat_map(move |space| {
-                        [false, true].into_iter().flat_map(move |before| {
-                            Offer::ALL.into_iter().flat_map(move |after| {
-                                (4..=12).map(move |em| Sentence {
-                                    mode,
-                                    spacing,
-                                    role,
-                                    mark,
-                                    space,
-                                    before,
-                                    after,
-                                    em,
-                                })
+    WritingMode::ALL.into_iter().flat_map(move |mode| {
+        roles.into_iter().flat_map(move |role| {
+            "!?‼⁇⁈⁉！？".chars().flat_map(move |mark| {
+                [false, true].into_iter().flat_map(move |space| {
+                    [false, true].into_iter().flat_map(move |before| {
+                        Offer::ALL.into_iter().flat_map(move |after| {
+                            (4..=12).map(move |em| Sentence {
+                                mode,
+                                spacing,
+                                role,
+                                mark,
+                                space,
+                                before,
+                                after,
+                                em,
                             })
                         })
                     })
                 })
             })
         })
+    })
 }
 
 #[test]

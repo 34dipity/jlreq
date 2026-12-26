@@ -35,6 +35,10 @@ default = []
 system-fonts = ["dep:fontique"]
 
 [[example]]
+name = "render_svg"
+test = true
+
+[[example]]
 name = "system_fonts"
 required-features = ["system-fonts"]
 

@@ -626,6 +626,7 @@ fn ledger() -> BTreeSet<String> {
         "xtask/src/attest.rs",
         "docs/public-api.toml",
         "xtask/src/api/contract.rs",
+        "xtask/src/api/policy.rs",
         "crates/jlreq-conformance/suite.ndjson",
         "crates/jlreq-conformance/protocol.schema.json",
         "docs/conformance-deferrals.toml",
@@ -1332,7 +1333,7 @@ mod tests {
              this run recorded {count}",
             count = entries.len()
         );
-        for path in [
+        let mut unrecorded = vec![
             "spec/derived/anchors.tsv",
             "spec/derived/notes.tsv",
             "spec/snapshot/index.html",
@@ -1345,16 +1346,17 @@ mod tests {
             "xtask/src/classes.rs",
             "xtask/src/attest.rs",
             "xtask/src/api/contract.rs",
+            "xtask/src/api/policy.rs",
             "xtask/src/conform.rs",
             "xtask/src/derive.rs",
             "xtask/src/generate.rs",
             "xtask/src/inventory.rs",
-        ] {
-            assert!(
-                entries.contains_key(path),
-                "{path} is read or written by the pipeline and the manifest records it"
-            );
-        }
+        ];
+        unrecorded.retain(|path| !entries.contains_key(*path));
+        assert_eq!(
+            unrecorded, [""; 0],
+            "the pipeline reads or writes these files, so the manifest records them"
+        );
         assert_eq!(
             entries.get("spec/derived/appendix-a.tsv"),
             Some(&sha256(b"a\tb\n"))

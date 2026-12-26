@@ -8,7 +8,7 @@ use std::num::NonZeroU16;
 
 use jlreq::{
     DocumentBuilder, FontLibrary, FontVariation, LayoutError, LayoutOptions, OpenTypeTag,
-    OptionKind, PageFormat, ResourceLimits, RubyScale, SpanStyle, Style,
+    OptionKind, PageFormat, ResourceLimits, RubyScale, SpanStyle, Style, TabAlignment,
     core::{CompositionLimits, Size},
 };
 
@@ -54,12 +54,21 @@ fn ruby_scale_and_budgets_start_at_the_published_defaults() {
 fn tab_stops_return_the_quantized_position_and_requested_alignment() {
     const SUBPIXEL: f32 = 1.0 / 64.0;
     const MIDPOINT: f32 = 1.0 + SUBPIXEL / 2.0;
-    for alignment in [
-        jlreq::TabAlignment::Start,
-        jlreq::TabAlignment::Center,
-        jlreq::TabAlignment::End,
-        jlreq::TabAlignment::Character('。'),
-    ] {
+    const ALIGNMENTS: [TabAlignment; 4] = {
+        match TabAlignment::Start {
+            TabAlignment::Start
+            | TabAlignment::Center
+            | TabAlignment::End
+            | TabAlignment::Character(_) => {},
+        }
+        [
+            TabAlignment::Start,
+            TabAlignment::Center,
+            TabAlignment::End,
+            TabAlignment::Character('。'),
+        ]
+    };
+    for alignment in ALIGNMENTS {
         for (position, expected) in [
             (SUBPIXEL, SUBPIXEL),
             (MIDPOINT - SUBPIXEL / 4.0, 1.0),
@@ -93,7 +102,7 @@ fn option_errors_identify_the_rejected_dimension() {
             OptionKind::GlyphScale,
         ),
         (
-            jlreq::TabStop::try_new(0.0, jlreq::TabAlignment::Start).unwrap_err(),
+            jlreq::TabStop::try_new(0.0, TabAlignment::Start).unwrap_err(),
             OptionKind::TabStop,
         ),
         (

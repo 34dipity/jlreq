@@ -123,7 +123,7 @@ fn each_construct_refuses_or_answers_a_break_strictly_inside_it_as_its_row_says(
             Break::mandatory(3),
             Break::discretionary(3),
         ] {
-            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+            for mode in WritingMode::ALL {
                 let answer = Paragraph::builder(
                     full_width("日本").expect("the base"),
                     jlreq_core::InlineExtent::from_units(8_000),

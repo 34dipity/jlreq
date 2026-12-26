@@ -16,7 +16,7 @@ use std::ops::Range;
 use crate::units::{Positive26_6, non_negative, positive};
 use crate::{
     Alignment, FontStyle, FontVariation, GlyphScale, LayoutError, OpenTypeFeature, OptionKind,
-    RubyScale, TabStop, Widow,
+    RubyKind, RubyRun, RubyScale, ScriptPosition, TabStop, Widow,
 };
 
 const SPAN_RANGE_MESSAGE: &str =
@@ -421,30 +421,6 @@ impl ParagraphStyle {
     }
 }
 
-/// Relationship between ruby base and annotation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum RubyKind {
-    /// Each base cluster receives an associated reading run.
-    Mono,
-    /// One reading belongs to the full base.
-    Group,
-    /// Reading runs form a compound word.
-    Jukugo,
-}
-
-impl RubyKind {
-    test_unit_variants!(pub(crate) const ALL = [Mono, Group, Jukugo]);
-
-    pub(crate) const fn core(self) -> jlreq_core::RubyKind {
-        match self {
-            Self::Mono => jlreq_core::RubyKind::Mono,
-            Self::Group => jlreq_core::RubyKind::Group,
-            Self::Jukugo => jlreq_core::RubyKind::Jukugo,
-        }
-    }
-}
-
 /// Association and size controls for one ruby annotation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RubyOptions {
@@ -479,55 +455,6 @@ impl RubyOptions {
     pub const fn with_scale(mut self, scale: RubyScale) -> Self {
         self.scale = Some(scale);
         self
-    }
-}
-
-/// Explicit association inside mono or jukugo ruby.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RubyRun {
-    base: Range<usize>,
-    annotation: Range<usize>,
-}
-
-impl RubyRun {
-    /// Associate a document base range with a range in the annotation string.
-    #[must_use]
-    pub const fn new(base: Range<usize>, annotation: Range<usize>) -> Self {
-        Self { base, annotation }
-    }
-
-    /// Document base range.
-    #[must_use]
-    pub fn base(&self) -> Range<usize> {
-        self.base.clone()
-    }
-
-    /// Annotation-local range.
-    #[must_use]
-    pub fn annotation(&self) -> Range<usize> {
-        self.annotation.clone()
-    }
-}
-
-/// Placement side for an automatically shaped script annotation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum ScriptPosition {
-    /// Superscript-side placement: above the line in horizontal writing,
-    /// right of the line in vertical writing.
-    Superscript,
-    /// Subscript-side placement: below the line in horizontal writing, left of the line in vertical writing.
-    Subscript,
-}
-
-impl ScriptPosition {
-    test_unit_variants!(pub(crate) const ALL = [Superscript, Subscript]);
-
-    pub(crate) const fn core(self) -> jlreq_core::ScriptPosition {
-        match self {
-            Self::Superscript => jlreq_core::ScriptPosition::Superscript,
-            Self::Subscript => jlreq_core::ScriptPosition::Subscript,
-        }
     }
 }
 
@@ -1942,25 +1869,26 @@ fn validate_ruby_runs(
     let mut base_cursor = base.start;
     let mut annotation_cursor = 0;
     for run in runs {
-        if run.base.start != base_cursor
-            || run.base.end > base.end
-            || run.base.start >= run.base.end
-            || !text.is_char_boundary(run.base.start)
-            || !text.is_char_boundary(run.base.end)
-            || run.annotation.start != annotation_cursor
-            || run.annotation.end > annotation.len()
-            || run.annotation.start >= run.annotation.end
-            || !annotation.is_char_boundary(run.annotation.start)
-            || !annotation.is_char_boundary(run.annotation.end)
+        let (covered, reading) = (run.base(), run.annotation());
+        if covered.start != base_cursor
+            || covered.end > base.end
+            || covered.start >= covered.end
+            || !text.is_char_boundary(covered.start)
+            || !text.is_char_boundary(covered.end)
+            || reading.start != annotation_cursor
+            || reading.end > annotation.len()
+            || reading.start >= reading.end
+            || !annotation.is_char_boundary(reading.start)
+            || !annotation.is_char_boundary(reading.end)
         {
             return Err(LayoutError::invalid_document(
                 "document.invalid-ruby-run",
-                Some(run.base.clone()),
+                Some(covered),
                 "ruby runs must advance through the base and annotation on character boundaries",
             ));
         }
-        base_cursor = run.base.end;
-        annotation_cursor = run.annotation.end;
+        base_cursor = covered.end;
+        annotation_cursor = reading.end;
     }
     if base_cursor != base.end || annotation_cursor != annotation.len() {
         return Err(LayoutError::invalid_document(

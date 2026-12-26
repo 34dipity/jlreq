@@ -12,7 +12,6 @@ pub(crate) enum FixtureError {
     Layout(jlreq::LayoutError),
     Missing(&'static str),
     Overflow(&'static str),
-    UnsupportedMode,
     Mismatch(String),
 }
 
@@ -22,7 +21,6 @@ impl fmt::Display for FixtureError {
             Self::Layout(error) => error.fmt(output),
             Self::Missing(what) => write!(output, "missing fixture value: {what}"),
             Self::Overflow(what) => write!(output, "fixture coordinate overflow: {what}"),
-            Self::UnsupportedMode => output.write_str("unsupported fixture writing mode"),
             Self::Mismatch(what) => output.write_str(what),
         }
     }

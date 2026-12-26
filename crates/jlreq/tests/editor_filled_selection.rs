@@ -76,7 +76,7 @@ fn selected_lines(
 fn filled_selection_keeps_an_interior_empty_paragraph() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     for source in ["A\n\nB", "A\r\n\r\nB"] {
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             let layout = layout(source, &fonts, mode)?;
             let blank = line_start(&layout, 1_usize)?;
             let following = line_start(&layout, 2_usize)?;
@@ -96,7 +96,7 @@ fn filled_selection_keeps_an_interior_empty_paragraph() -> Result<(), FixtureErr
 fn filled_selection_keeps_leading_and_consecutive_empty_paragraphs() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     for source in ["\n\nA", "\r\n\r\nA"] {
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             let layout = layout(source, &fonts, mode)?;
             let second = line_start(&layout, 1_usize)?;
             let following = line_start(&layout, 2_usize)?;
@@ -120,14 +120,14 @@ fn filled_selection_excludes_the_document_end_and_invalid_ranges() -> Result<(),
         ("\n\n", &[0_usize, 1][..]),
         ("\r\n\r\n", &[0_usize, 1][..]),
     ] {
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             let layout = layout(source, &fonts, mode)?;
             selected_lines(&layout, 0_usize..source.len(), expected)?;
             selected_lines(&layout, source.len()..source.len(), &[])?;
             selected_lines(&layout, 0_usize..usize::MAX, &[])?;
         }
     }
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout("é\n\nB", &fonts, mode)?;
         selected_lines(&layout, 1_usize..layout.source().len(), &[])?;
     }

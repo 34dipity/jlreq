@@ -13,7 +13,7 @@ use jlreq::trace::DocumentTrace;
 use jlreq::{
     Affinity, Diagnostic, DiagnosticSeverity, DocumentBuilder, FontLibrary, FontResource,
     FontSlant, FontStyle, FontVariation, GlyphPlacement, GlyphTransform, HitTest, LayoutError,
-    Point, Rect, RegionPlan, TextLayout, TextLine, WritingMode,
+    Point, Rect, RegionPlan, TextLayout, TextLine,
 };
 
 use crate::BehaviorError;
@@ -90,15 +90,6 @@ const fn affinity_name(affinity: Affinity) -> &'static str {
         Affinity::Upstream => "upstream",
         Affinity::Downstream => "downstream",
         _ => "unknown-affinity",
-    }
-}
-
-/// A facade writing mode, by a name that does not move when the variant is renamed.
-const fn writing_mode_name(mode: WritingMode) -> &'static str {
-    match mode {
-        WritingMode::HorizontalTb => "horizontal-tb",
-        WritingMode::VerticalRl => "vertical-rl",
-        _ => "unknown-writing-mode",
     }
 }
 
@@ -244,7 +235,7 @@ fn glyph(record: &mut Record, value: &GlyphPlacement) {
         record.signed(i64::from(each));
     }
     record.text(glyph_transform_name(value.transform()));
-    record.text(writing_mode_name(value.writing_mode()));
+    record.text(lock::writing_mode_name(value.writing_mode()));
     record.unsigned(u64::from(value.bidi_level()));
     rect(record, value.cell_bounds());
     record.text(&value.to_string());
@@ -263,7 +254,7 @@ fn line(record: &mut Record, value: &TextLine) {
     float(record, value.block_extent());
     record.signed(i64::from(value.inline_extent_fixed().units()));
     record.signed(i64::from(value.block_extent_fixed().units()));
-    record.text(writing_mode_name(value.writing_mode()));
+    record.text(lock::writing_mode_name(value.writing_mode()));
     rect(record, value.bounds());
     record.count(value.glyphs().len());
     for each in value.glyphs() {
@@ -285,7 +276,7 @@ fn line(record: &mut Record, value: &TextLine) {
 pub(crate) fn layout(record: &mut Record, value: &TextLayout) -> Result<(), BehaviorError> {
     record.label("text-layout");
     record.text(value.source());
-    record.text(writing_mode_name(value.writing_mode()));
+    record.text(lock::writing_mode_name(value.writing_mode()));
     match DocumentBuilder::new(value.source()).build() {
         Ok(document) => record.text(&jlreq::replay::write(
             &document,
