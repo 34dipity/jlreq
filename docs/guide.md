@@ -273,7 +273,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 The example uses byte ranges for its literal string.
 Production code should derive ranges from the actual input.
 The builder returns a `LayoutError` for invalid ranges.
-A successful `layout_document` call returns the complete `DocumentLayout`.
+A successful `layout_document` call returns the complete `TextLayout`.
 
 ## Compose pages
 
@@ -284,7 +284,7 @@ Use `LayoutOptions::try_new(152.0, 8.0)?` for continuous text at the same line l
 Call `DocumentBuilder::page_labels` before `build` to print titles and page numbers.
 For example, `PageLabels::try_new(8.0)?.with_running_heads("節", Some("章"))?.omit_running_heads_on(&[1])?` puts a different title on each side and omits the title from the first page.
 
-Both modes return a `DocumentLayout`.
+Both modes return a `TextLayout`.
 In page mode, iterate over `pages()` or `spreads()` to draw the result.
 The [page layout examples](../crates/jlreq/tests/document_pages.rs) cover headings, footnotes, figures, tables, and editing.
 

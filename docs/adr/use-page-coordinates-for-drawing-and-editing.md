@@ -22,7 +22,7 @@ Two pages can contain a character at the same point.
 ## Decision
 
 Extend the layout with page and column ranges into one array of lines.
-Expose the common result as `DocumentLayout` and keep `TextLayout` for compatibility.
+Return pages and continuous text as one type, `TextLayout`.
 Keep continuous layout as the default.
 A page format selects [joint break selection](choose-line-and-column-breaks-together.md).
 
