@@ -136,8 +136,19 @@ fn paragraph_message(id: &str, field: &str, body: &Value) -> Value {
 }
 
 fn wire_layout(id: &str, request: &Value) -> io::Result<Value> {
-    let message = paragraph_message(id, "request", request);
-    let output = output_with_stdin(wire_engine(), id, format!("{message}\n").as_bytes())?;
+    let mut responses = wire_layouts(id, std::slice::from_ref(request))?;
+    responses
+        .pop()
+        .ok_or_else(|| io::Error::other("missing response"))
+}
+
+/// The responses of one engine process, in the order of the requests.
+fn wire_layouts(id: &str, requests: &[Value]) -> io::Result<Vec<Value>> {
+    let mut messages = Vec::new();
+    for request in requests {
+        writeln!(messages, "{}", paragraph_message(id, "request", request))?;
+    }
+    let output = output_with_stdin(wire_engine(), id, &messages)?;
     if !output.status.success() || !output.stderr.is_empty() {
         return Err(io::Error::other(format!(
             "{id}: {}: {}",
@@ -145,21 +156,27 @@ fn wire_layout(id: &str, request: &Value) -> io::Result<Value> {
             utf8(&output.stderr)
         )));
     }
-    let envelope = parse_json(&utf8(&output.stdout))?;
-    if output.stdout != format!("{envelope}\n").as_bytes() {
+    let mut canonical = Vec::new();
+    let mut responses = Vec::new();
+    for line in utf8(&output.stdout).lines() {
+        let envelope = parse_json(line)?;
+        writeln!(canonical, "{envelope}")?;
+        if envelope.get("id").and_then(Value::as_str) != Some(id) {
+            return Err(io::Error::other(format!(
+                "response for {id} has the wrong id"
+            )));
+        }
+        responses.extend(envelope.get("response").cloned());
+    }
+    if output.stdout != canonical {
         return Err(io::Error::other(format!(
             "{id} has noncanonical response bytes"
         )));
     }
-    if envelope.get("id").and_then(Value::as_str) != Some(id) {
-        return Err(io::Error::other(format!(
-            "response for {id} has the wrong id"
-        )));
+    if responses.len() != requests.len() {
+        return Err(io::Error::other(format!("{id} lacks a response")));
     }
-    envelope
-        .get("response")
-        .cloned()
-        .ok_or_else(|| io::Error::other("missing response"))
+    Ok(responses)
 }
 
 fn center_request(first: &str, mode: &str, measure: u32, terminal: u32) -> Value {
@@ -771,19 +788,22 @@ fn wire_a_subline_spaces_its_characters_like_a_line() {
 #[test]
 fn wire_a_formula_spaces_an_unlisted_operand_by_the_style() {
     let clusters = [[0, 4], [4, 5], [5, 9]].map(|range| json!({"range": range, "advance": 500}));
+    let request = |mode: &str, class: &str| {
+        json!({
+            "source": "𝑥=𝑦", "size": {"inline": 1000, "block": 1000},
+            "frame": "proportional", "clusters": clusters.clone(),
+            "line_extent": 9000, "alignment": "start", "writing_mode": mode,
+            "style": {"classification.unlisted_code_point": class},
+            "constructs": [{"kind": "formula", "range": [0, 9]}]
+        })
+    };
     for mode in ["horizontal-tb", "vertical-rl"] {
-        for (class, sign, extent) in [("by-frame", 750, 2500), ("ideographic", 500, 2000)] {
-            let request = json!({
-                "source": "𝑥=𝑦", "size": {"inline": 1000, "block": 1000},
-                "frame": "proportional", "clusters": clusters.clone(),
-                "line_extent": 9000, "alignment": "start", "writing_mode": mode,
-                "style": {"classification.unlisted_code_point": class},
-                "constructs": [{"kind": "formula", "range": [0, 9]}]
-            });
-            let response = wire_layout("unlisted-operand", &request).expect("one formula");
-            let line = &response["lines"][0];
-            assert_eq!(line["clusters"][1]["inline"], sign, "{class}: {line}");
-            assert_eq!(line["inline_extent"], extent, "{class}: {line}");
+        let requests = ["by-frame", "ideographic"].map(|class| request(mode, class));
+        let formulas = wire_layouts("unlisted-operand", &requests).expect("two formulas");
+        for (formula, (sign, extent)) in formulas.iter().zip([(750, 2500), (500, 2000)]) {
+            let line = &formula["lines"][0];
+            assert_eq!(line["clusters"][1]["inline"], sign, "{line}");
+            assert_eq!(line["inline_extent"], extent, "{line}");
         }
     }
 }
