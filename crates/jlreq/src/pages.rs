@@ -7,8 +7,8 @@
 use std::{num::NonZeroU16, ops::Range};
 
 use crate::units::{
-    Positive26_6, block_extent, inline_extent, non_negative, positive, raw_block_extent,
-    raw_inline_extent, to_f32,
+    Positive26_6, block_extent, inline_extent, non_negative, raw_block_extent, raw_inline_extent,
+    to_f32,
 };
 use crate::{FontSize, LayoutError, OptionKind, Rect, WritingMode};
 
@@ -471,17 +471,10 @@ pub struct PageLabels {
 
 impl PageLabels {
     /// Print consecutive numbers beginning at one.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the character size cannot be represented as a positive length.
-    pub fn try_new(font_size: f32) -> Result<Self, LayoutError> {
-        Ok(Self::from_size(positive(font_size, OptionKind::FontSize)?))
-    }
-
-    pub(crate) const fn from_size(size: Positive26_6) -> Self {
+    #[must_use]
+    pub const fn new(font_size: FontSize) -> Self {
         Self {
-            size,
+            size: font_size.0,
             odd: None,
             even: None,
             positions: (
@@ -674,10 +667,10 @@ impl PageLabels {
         }
     }
 
-    /// Character size in layout units.
+    /// Character size of both labels.
     #[must_use]
-    pub fn font_size(&self) -> f32 {
-        to_f32(self.size.raw())
+    pub const fn font_size(&self) -> FontSize {
+        FontSize(self.size)
     }
 }
 

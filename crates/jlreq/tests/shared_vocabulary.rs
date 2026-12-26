@@ -3,7 +3,7 @@
 
 //! A type that both crates expose has one definition.
 
-use std::any::TypeId;
+use std::any::{Any, TypeId};
 
 use jlreq::core;
 
@@ -46,6 +46,15 @@ fn a_note_area_takes_the_type_of_a_font_size() {
         second_of_three(jlreq::ParallelNoteArea::try_new),
         TypeId::of::<jlreq::FontSize>()
     );
+}
+
+#[test]
+fn page_labels_return_the_font_size_that_they_take() {
+    let size = jlreq::FontSize::try_new(8.0);
+    let labels = size.clone().map(jlreq::PageLabels::new);
+    let found = labels.map(|labels| labels.font_size());
+    let found: &dyn Any = &found;
+    assert_eq!(found.downcast_ref(), Some(&size));
 }
 
 /// A new value of a closed enum stops this file from compiling until a name covers it.

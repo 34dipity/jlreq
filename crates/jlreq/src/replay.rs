@@ -2129,7 +2129,7 @@ fn read_labels(rest: &str) -> Result<crate::PageLabels, LayoutError> {
     let size = fields
         .get(LabelField::Size)
         .ok_or_else(|| malformed("page labels need a font size"))?;
-    let labels = crate::PageLabels::from_size(positive_units(size, OptionKind::FontSize)?);
+    let labels = crate::PageLabels::new(FontSize(positive_units(size, OptionKind::FontSize)?));
     let mut labels = match (fields.get(LabelField::Odd), fields.get(LabelField::Even)) {
         (Some(odd), other) => labels.with_running_heads(odd, other)?,
         (None, None) => labels,

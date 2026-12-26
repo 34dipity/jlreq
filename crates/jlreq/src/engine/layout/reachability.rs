@@ -286,11 +286,11 @@ fn page_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), W
     let options = LayoutOptions::for_pages(page);
     found.push((
         "document.invalid-page-labels",
-        code_of(crate::PageLabels::from_size(options.font_size).omit_page_numbers_on(&[0])),
+        code_of(jlreq::PageLabels::new(options.font_size()).omit_page_numbers_on(&[0])),
     ));
     let mut labeled = DocumentBuilder::new("日");
     labeled.page_labels(
-        crate::PageLabels::from_size(options.font_size).with_running_heads("日本語組版", None)?,
+        jlreq::PageLabels::new(options.font_size()).with_running_heads("日本語組版", None)?,
     );
     found.push((
         "layout.label-does-not-fit",
