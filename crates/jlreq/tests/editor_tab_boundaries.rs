@@ -50,12 +50,11 @@ fn layout_directed(
     )?)
 }
 
-const fn inline(rect: Rect, mode: WritingMode) -> Result<(i32, i32), FixtureError> {
+const fn inline(rect: Rect, mode: WritingMode) -> (i32, i32) {
     let (x, y, width, height) = rect.as_26_6();
     match mode {
-        WritingMode::HorizontalTb => Ok((x, width)),
-        WritingMode::VerticalRl => Ok((y, height)),
-        _ => Err(FixtureError::UnsupportedMode),
+        WritingMode::HorizontalTb => (x, width),
+        WritingMode::VerticalRl => (y, height),
     }
 }
 
@@ -67,7 +66,7 @@ fn styled_text_preserves_each_tab_stop_and_selection_edge() -> Result<(), Fixtur
     builder.span(0..3, jlreq::SpanStyle::plain().with_font_size(8.0)?)?;
     builder.span(5..8, jlreq::SpanStyle::plain().with_font_size(24.0)?)?;
     let document = builder.build()?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let options = LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
             .with_writing_mode(mode)
             .with_tab_width(2)?;
@@ -84,7 +83,7 @@ fn styled_text_preserves_each_tab_stop_and_selection_edge() -> Result<(), Fixtur
             let [rect] = selected.as_slice() else {
                 return Err(FixtureError::Missing("styled selection"));
             };
-            ensure_eq!(inline(*rect, mode)?, (start, advance), "{mode:?} {range:?}");
+            ensure_eq!(inline(*rect, mode), (start, advance), "{mode:?} {range:?}");
             let end = start
                 .checked_add(advance)
                 .ok_or(FixtureError::Overflow("styled tab edge"))?;
@@ -95,7 +94,7 @@ fn styled_text_preserves_each_tab_stop_and_selection_edge() -> Result<(), Fixtur
                 let caret = layout
                     .caret_rect(offset, affinity)
                     .ok_or(FixtureError::Missing("styled caret"))?;
-                ensure_eq!(inline(caret, mode)?.0, edge, "{mode:?} {range:?}");
+                ensure_eq!(inline(caret, mode).0, edge, "{mode:?} {range:?}");
             }
         }
     }
@@ -104,7 +103,7 @@ fn styled_text_preserves_each_tab_stop_and_selection_edge() -> Result<(), Fixtur
 
 #[test]
 fn selecting_each_tab_paints_its_composed_advance() -> Result<(), FixtureError> {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout("\t\tB", mode)?;
         for (range, expected) in [
             (0_usize..BETWEEN_TABS, 0_i32..FIRST_STOP_UNITS),
@@ -118,7 +117,7 @@ fn selecting_each_tab_paints_its_composed_advance() -> Result<(), FixtureError> 
             let bounds = *rectangles
                 .first()
                 .ok_or(FixtureError::Missing("tab selection"))?;
-            let (start, extent) = inline(bounds, mode)?;
+            let (start, extent) = inline(bounds, mode);
             let end = start
                 .checked_add(extent)
                 .ok_or(FixtureError::Overflow("tab selection edge"))?;
@@ -130,14 +129,14 @@ fn selecting_each_tab_paints_its_composed_advance() -> Result<(), FixtureError> 
 
 #[test]
 fn consecutive_tabs_keep_their_distinct_caret_positions() -> Result<(), FixtureError> {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout("\t\tB", mode)?;
         for affinity in [Affinity::Upstream, Affinity::Downstream] {
             let caret = layout
                 .caret_rect(BETWEEN_TABS, affinity)
                 .ok_or(FixtureError::Missing("between-tab caret"))?;
             ensure_eq!(
-                inline(caret, mode)?.0,
+                inline(caret, mode).0,
                 FIRST_STOP_UNITS,
                 "{mode:?}: {affinity:?}"
             );
@@ -148,7 +147,7 @@ fn consecutive_tabs_keep_their_distinct_caret_positions() -> Result<(), FixtureE
 
 #[test]
 fn tab_only_line_end_caret_reaches_the_composed_line_end() -> Result<(), FixtureError> {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout("\t\t", mode)?;
         let line = layout
             .lines()
@@ -160,7 +159,7 @@ fn tab_only_line_end_caret_reaches_the_composed_line_end() -> Result<(), Fixture
                 .caret_rect(AFTER_TABS, affinity)
                 .ok_or(FixtureError::Missing("tab-only line-end caret"))?;
             ensure_eq!(
-                inline(caret, mode)?.0,
+                inline(caret, mode).0,
                 SECOND_STOP_UNITS,
                 "{mode:?}: {affinity:?}: tab-only line end"
             );
@@ -173,12 +172,11 @@ fn tab_only_line_end_caret_reaches_the_composed_line_end() -> Result<(), Fixture
 fn hit_testing_inside_a_tab_selects_a_tab_boundary() -> Result<(), FixtureError> {
     const INSIDE_SECOND_TAB: f32 = 40.0;
     const BLOCK_MIDPOINT: f32 = 8.0;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout("\t\tB", mode)?;
         let hit = match mode {
             WritingMode::HorizontalTb => layout.hit_test_xy(INSIDE_SECOND_TAB, BLOCK_MIDPOINT)?,
             WritingMode::VerticalRl => layout.hit_test_xy(-BLOCK_MIDPOINT, INSIDE_SECOND_TAB)?,
-            _ => return Err(FixtureError::UnsupportedMode),
         };
         ensure!(
             hit.is_inside(),
@@ -195,7 +193,7 @@ fn hit_testing_inside_a_tab_selects_a_tab_boundary() -> Result<(), FixtureError>
 
 #[test]
 fn visual_motion_visits_consecutive_and_terminal_tabs() -> Result<(), FixtureError> {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for text in ["\t\t", "A\t\t"] {
             let layout = layout(text, mode)?;
             let mut offset = 0_usize;
@@ -236,7 +234,7 @@ fn a_tab_between_rtl_runs_keeps_rtl_source_edges() -> Result<(), FixtureError> {
     let end = start
         .checked_add('\t'.len_utf8())
         .ok_or(FixtureError::Overflow("RTL tab range"))?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout_directed(TEXT, mode, BaseDirection::RightToLeft)?;
         ensure!(
             layout.glyphs().all(|glyph| glyph.glyph_id() != 0_u32),
@@ -247,7 +245,7 @@ fn a_tab_between_rtl_runs_keeps_rtl_source_edges() -> Result<(), FixtureError> {
         let bounds = *selected
             .first()
             .ok_or(FixtureError::Missing("RTL tab selection"))?;
-        let (lead, extent) = inline(bounds, mode)?;
+        let (lead, extent) = inline(bounds, mode);
         ensure!(extent > 0_i32, "{mode:?}: RTL tab occupies space");
         let trail = lead
             .checked_add(extent)
@@ -260,7 +258,7 @@ fn a_tab_between_rtl_runs_keeps_rtl_source_edges() -> Result<(), FixtureError> {
                 .caret_rect(offset, affinity)
                 .ok_or(FixtureError::Missing("RTL tab caret"))?;
             ensure_eq!(
-                inline(caret, mode)?.0,
+                inline(caret, mode).0,
                 expected,
                 "{mode:?}: RTL tab source edge"
             );
@@ -274,7 +272,6 @@ fn a_tab_between_rtl_runs_keeps_rtl_source_edges() -> Result<(), FixtureError> {
                 MIDPOINT.mul_add(bounds.width(), bounds.x()),
                 QUARTER.mul_add(bounds.height(), bounds.y()),
             ),
-            _ => return Err(FixtureError::UnsupportedMode),
         };
         let hit = layout.hit_test_xy(x, y)?;
         ensure!(hit.is_inside(), "{mode:?}: inside RTL tab");
@@ -290,7 +287,7 @@ fn a_tab_between_rtl_runs_keeps_rtl_source_edges() -> Result<(), FixtureError> {
 #[test]
 fn tab_cells_keep_their_paragraph_block_position_and_flow() -> Result<(), FixtureError> {
     const TEXT: &str = "\t\t\r\n\t\t";
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = layout(TEXT, mode)?;
         ensure_eq!(layout.lines().len(), 2_usize);
         ensure_eq!(
@@ -327,7 +324,7 @@ fn a_tab_inside_jidori_uses_its_member_advance() -> Result<(), FixtureError> {
     let mut document = DocumentBuilder::new(TEXT);
     document.jidori(0..TEXT.len(), CELLS)?;
     let document = document.build()?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = jlreq::layout_document(
             &document,
             &fonts,
@@ -338,7 +335,7 @@ fn a_tab_inside_jidori_uses_its_member_advance() -> Result<(), FixtureError> {
         let bounds = *selected
             .first()
             .ok_or(FixtureError::Missing("jidori tab cell"))?;
-        let (start, extent) = inline(bounds, mode)?;
+        let (start, extent) = inline(bounds, mode);
         let end = start
             .checked_add(extent)
             .ok_or(FixtureError::Overflow("jidori tab edge"))?;
@@ -348,7 +345,7 @@ fn a_tab_inside_jidori_uses_its_member_advance() -> Result<(), FixtureError> {
             .ok_or(FixtureError::Missing("glyph after jidori tab"))?;
         ensure!(extent > 0_i32, "{mode:?}: jidori tab occupies space");
         ensure!(
-            end <= inline(next.cell_bounds(), mode)?.0,
+            end <= inline(next.cell_bounds(), mode).0,
             "{mode:?}: a tab cannot borrow the next member's cell"
         );
         let line = layout

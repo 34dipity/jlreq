@@ -53,7 +53,7 @@ fn a_complete_annotation_reading_has_its_own_line_levels_and_visual_order()
     let mut fonts = FontLibrary::new();
     fonts.register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))?;
     let mut failures = Vec::new();
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let mut builder = DocumentBuilder::new(BASE);
         builder.group_ruby(0..BASE.len(), READING)?;
         let layout = jlreq::layout_document(
@@ -119,7 +119,7 @@ fn admitted_annotation_separators_keep_one_inline_inference_context() -> Result<
         );
         let single = unicode_bidi::ParagraphBidiInfo::new(reading, None);
         let levels = single.reordered_levels(0..reading.len());
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             for attachment in [Outer::GroupRuby, Outer::Reference, Outer::Script] {
                 let mut builder = DocumentBuilder::new(BASE);
                 match attachment {
@@ -179,7 +179,7 @@ fn emphasis_alone_keeps_the_plain_text_l2_order() -> Result<(), FixtureError> {
     const ORDER: [usize; 5] = [8, 6, 4, 2, 0];
     let mut fonts = FontLibrary::new();
     fonts.register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))?;
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for emphasized in [false, true] {
             let mut builder = DocumentBuilder::new(TEXT);
             if emphasized {
@@ -222,7 +222,7 @@ fn separate_ruby_runs_keep_each_reading_on_its_visual_base() -> Result<(), Fixtu
     let mut fonts = FontLibrary::new();
     fonts.register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))?;
     for kind in [RubyKind::Mono, RubyKind::Jukugo] {
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             let mut builder = DocumentBuilder::new(TEXT);
             let runs = if kind == RubyKind::Mono {
                 vec![]
@@ -330,12 +330,11 @@ fn assert_reading_center(
 ) -> Result<(), FixtureError> {
     const HALF: i32 = 2;
     let RubyAssociation { base, reading } = association;
-    let inline = |glyph: &jlreq::GlyphPlacement| -> Result<(i32, i32), FixtureError> {
+    let inline = |glyph: &jlreq::GlyphPlacement| {
         let raw = glyph.geometry_26_6();
         match mode {
-            WritingMode::HorizontalTb => Ok((raw.0, raw.2.abs())),
-            WritingMode::VerticalRl => Ok((raw.1, raw.3.abs())),
-            _ => Err(FixtureError::UnsupportedMode),
+            WritingMode::HorizontalTb => (raw.0, raw.2.abs()),
+            WritingMode::VerticalRl => (raw.1, raw.3.abs()),
         }
     };
     let body: Vec<_> = layout
@@ -346,7 +345,7 @@ fn assert_reading_center(
                 && glyph.source_range().end <= base.end
         })
         .map(inline)
-        .collect::<Result<_, _>>()?;
+        .collect();
     let marks: Vec<_> = layout
         .glyphs()
         .filter(|glyph| {
@@ -357,7 +356,7 @@ fn assert_reading_center(
             })
         })
         .map(inline)
-        .collect::<Result<_, _>>()?;
+        .collect();
     let start = body
         .iter()
         .map(|(origin, _)| *origin)
@@ -410,7 +409,7 @@ fn nested_attribution_preserves_each_indivisible_outer_base() -> Result<(), Fixt
         Outer::Formula,
         Outer::TateChuYoko,
     ] {
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             let mut builder = DocumentBuilder::new(TEXT);
             match outer {
                 Outer::GroupRuby => {
