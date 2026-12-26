@@ -46,7 +46,7 @@ pub(crate) fn wrapped(data: &[u8]) -> Option<Vec<u8>> {
 /// The layouts of one short text in both writing modes.
 pub(crate) fn layouts(fonts: &FontLibrary) -> [Result<TextLayout, LayoutError>; 2] {
     let mut engine = LayoutEngine::new();
-    [WritingMode::HorizontalTb, WritingMode::VerticalRl].map(|mode| {
+    WritingMode::ALL.map(|mode| {
         let options = LayoutOptions::try_new(200.0, 16.0)?.with_writing_mode(mode);
         engine.layout("A日", fonts, options)
     })

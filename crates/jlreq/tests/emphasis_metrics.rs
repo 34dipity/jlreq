@@ -22,7 +22,7 @@ fn emphasis_uses_each_span_size_and_axis_scale() {
     fonts
         .register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))
         .expect("the reviewed font fixture is valid");
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let mut builder = DocumentBuilder::new(TEXT);
         builder
             .span(
