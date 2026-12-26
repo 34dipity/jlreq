@@ -357,6 +357,44 @@ impl fmt::Debug for FontResource {
 }
 
 impl FontResource {
+    fn open(
+        id: FontId,
+        bytes: Arc<[u8]>,
+        options: FontFaceOptions,
+        rendering: FontRendering,
+    ) -> Result<Self, LayoutError> {
+        let FontFaceOptions {
+            index: face_index,
+            family,
+            style,
+        } = options;
+        let FontRendering {
+            default_variations,
+            synthesis,
+        } = rendering;
+        let Ok(font) = harfrust::FontRef::from_index(&bytes, face_index) else {
+            return Err(LayoutError::invalid_font(face_index));
+        };
+        let shaper_data = Arc::new(harfrust::ShaperData::new(&font));
+        let family = if family.is_empty() {
+            derived_family(&bytes, face_index).unwrap_or(family)
+        } else {
+            family
+        };
+        let metrics = derived_metrics(&bytes, face_index);
+        Ok(Self {
+            id,
+            bytes,
+            face_index,
+            family,
+            style,
+            default_variations,
+            synthesis,
+            metrics,
+            shaper_data,
+        })
+    }
+
     /// Library identifier referenced by glyph placements.
     #[must_use]
     pub const fn id(&self) -> &FontId {
@@ -515,38 +553,9 @@ impl FontLibrary {
         options: FontFaceOptions,
         rendering: FontRendering,
     ) -> Result<FontId, LayoutError> {
-        let FontFaceOptions {
-            index: face_index,
-            family,
-            style,
-        } = options;
-        let FontRendering {
-            default_variations,
-            synthesis,
-        } = rendering;
-        let Ok(font) = harfrust::FontRef::from_index(&bytes, face_index) else {
-            return Err(LayoutError::invalid_font(face_index));
-        };
-        let family = if family.is_empty() {
-            derived_family(&bytes, face_index).unwrap_or(family)
-        } else {
-            family
-        };
-        let metrics = derived_metrics(&bytes, face_index);
-        let shaper_data = Arc::new(harfrust::ShaperData::new(&font));
-        let ordinal = self.fonts.len();
-        let id = FontId::new(ordinal);
-        self.fonts.push(FontResource {
-            id: id.clone(),
-            bytes,
-            face_index,
-            family,
-            style,
-            default_variations,
-            synthesis,
-            metrics,
-            shaper_data,
-        });
+        let id = FontId::new(self.fonts.len());
+        self.fonts
+            .push(FontResource::open(id.clone(), bytes, options, rendering)?);
         self.fallback_order.push(id.clone());
         if self.primary.is_none() {
             self.primary = Some(id.clone());
@@ -751,11 +760,11 @@ mod tests {
     use crate::OpenTypeTag;
 
     use super::{
-        FontId, FontLibrary, FontResource, FontSlant, FontStyle, FontSynthesis, FontVariation,
-        em_relative_metrics,
+        FontId, FontLibrary, FontRendering, FontResource, FontSlant, FontStyle, FontSynthesis,
+        FontVariation, LayoutError, em_relative_metrics,
     };
     #[cfg(feature = "system-fonts")]
-    use super::{LayoutError, fontique_variation, system_attributes};
+    use super::{fontique_variation, system_attributes};
 
     struct Digest(u64);
 
@@ -777,19 +786,27 @@ mod tests {
 
     fn resource(id: FontId, face_index: u32, family: &str, style: FontStyle) -> FontResource {
         let bytes = Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF);
-        let font = harfrust::FontRef::from_index(&bytes, 0).unwrap();
-        let shaper_data = Arc::new(harfrust::ShaperData::new(&font));
-        FontResource {
-            id,
-            bytes,
-            face_index,
-            family: family.to_owned(),
-            style,
-            default_variations: Vec::new(),
-            synthesis: FontSynthesis::default(),
-            metrics: None,
-            shaper_data,
-        }
+        let options = crate::FontFaceOptions::new(family, style);
+        let rendering = FontRendering::default();
+        let mut resource = FontResource::open(id, bytes, options, rendering).unwrap();
+        resource.face_index = face_index;
+        resource
+    }
+
+    #[test]
+    fn a_resource_opens_only_a_face_of_an_sfnt_file() {
+        let open = |bytes: Arc<[u8]>, index| {
+            let options = crate::FontFaceOptions::new("", FontStyle::NORMAL).with_index(index);
+            FontResource::open(test_id(0), bytes, options, FontRendering::default())
+                .map(|resource| (resource.family, resource.face_index))
+        };
+        let refused = |index| Err(LayoutError::invalid_font(index));
+        let collection = Arc::<[u8]>::from(font_test_data::ttc::TTC);
+        let bare = crate::sfnt::table(font_test_data::NOTO_SANS_JP_CFF, 0, *b"CFF ").unwrap();
+        let opened = open(Arc::clone(&collection), 1);
+        assert_eq!(opened, Ok(("Test TTF".to_owned(), 1)));
+        assert_eq!(open(collection, 2), refused(2));
+        assert_eq!(open(bare.into(), 0), refused(0));
     }
 
     fn fixture_library() -> FontLibrary {
