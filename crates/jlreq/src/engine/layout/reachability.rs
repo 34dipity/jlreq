@@ -936,8 +936,9 @@ mod messages {
 
     use crate::LayoutError;
     use jlreq_core::{
-        BlockExtent, Break, Cluster, Construct, Frame, InlineExtent, InputError, Paragraph,
-        ShapedText, Size, Style, TabAlignment, TabStop,
+        BlockExtent, Break, Cluster, ComposeError, Composer, CompositionLimits, Construct, Frame,
+        InlineExtent, InputError, InvariantId, PageError, Paragraph, RegionPlan, Ruby, RubyKind,
+        RubyRun, ShapedText, Size, Style, TabAlignment, TabStop,
     };
 
     type Entry = (&'static str, Option<&'static str>);
@@ -1116,6 +1117,119 @@ mod messages {
     fn construct_and_paragraph_errors_keep_their_explanations() {
         assert_eq!(explained_codes(&construct_inputs()).unwrap().len(), 8);
         assert_eq!(explained_codes(&paragraph_inputs()).unwrap().len(), 9);
+    }
+
+    fn ruby_inputs() -> Vec<Entry> {
+        let mono = |base, range| rejected(Ruby::new(RubyKind::Mono, base, shape("ル"), [range]));
+        let one = RubyRun::new(0..3, 0..3);
+        let two = RubyRun::new(3..6, 3..6);
+        let runs = [RubyRun::new(0..1, 0..1), RubyRun::new(1..2, 1..2)];
+        let reading = Ruby::new(RubyKind::Jukugo, 0..2, shape("xy"), runs).unwrap();
+        let joined = ShapedText::new(
+            "ab",
+            Size::square(1_000).unwrap(),
+            Frame::Proportional,
+            [Cluster::new(0..2, inline(500))],
+        )
+        .unwrap();
+        let split = Paragraph::builder(joined, inline(1_000))
+            .constructs([Construct::ruby(reading)])
+            .build();
+        let bad_run = Ruby::new(
+            RubyKind::Mono,
+            0..2,
+            shape("ル"),
+            [RubyRun::new(0..2, 0..3)],
+        )
+        .unwrap();
+        let mismatch = Paragraph::builder(shape("ab"), inline(2_000))
+            .constructs([Construct::ruby(bad_run)])
+            .build();
+        vec![
+            mono(0..0, one.clone()),
+            mono(0..3, RubyRun::new(3..6, 0..3)),
+            mono(0..3, RubyRun::new(0..3, 0..9)),
+            rejected(Ruby::new(RubyKind::Mono, 0..3, shape("ル"), [])),
+            rejected(Ruby::new(
+                RubyKind::Mono,
+                0..6,
+                shape("ルビ"),
+                [one.clone()],
+            )),
+            rejected(Ruby::new(RubyKind::Group, 0..6, shape("ルビ"), [one, two])),
+            rejected(split),
+            rejected(mismatch),
+        ]
+    }
+
+    fn region_inputs() -> Vec<Entry> {
+        let plan = || RegionPlan::builder(BlockExtent::from_units(1_000));
+        vec![
+            rejected(RegionPlan::builder(BlockExtent::zero()).build()),
+            rejected(plan().line_gap(BlockExtent::from_units(-1)).build()),
+            rejected(plan().count(0).build()),
+        ]
+    }
+
+    #[test]
+    fn ruby_and_region_errors_keep_their_explanations() {
+        assert_eq!(explained_codes(&ruby_inputs()).unwrap().len(), 8);
+        assert_eq!(explained_codes(&region_inputs()).unwrap().len(), 3);
+    }
+
+    fn composition_errors() -> Vec<Entry> {
+        let paragraph = Paragraph::builder(shape("日本\t語"), inline(8_000))
+            .breaks([Break::allowed(3), Break::allowed(6)])
+            .constructs([Construct::emphasis_dots(0..3, '・')])
+            .tab_stops([TabStop::new(inline(2_000), TabAlignment::Start).unwrap()])
+            .build()
+            .unwrap();
+        let limits = CompositionLimits::DEFAULT;
+        let failures = [
+            limits.with_max_clusters(1),
+            limits.with_max_break_candidates(1),
+            limits.with_max_constructs(0),
+            limits.with_max_tab_stops(0),
+            limits.with_max_search_transitions(1),
+        ]
+        .map(|limit| {
+            Composer::with_limits(limit)
+                .compose(&paragraph, &Style::default())
+                .unwrap_err()
+        });
+        let invariant = ComposeError::Invariant(InvariantId::SearchOriginMissing);
+        failures
+            .into_iter()
+            .chain([invariant])
+            .map(|error| wrapped(&error, error.code(), error.message()))
+            .collect()
+    }
+
+    fn pages() -> Vec<Entry> {
+        let options = super::options().unwrap();
+        let call = crate::engine::preparation::CallState::new(&options);
+        [
+            PageError::InvalidTableAnchor,
+            PageError::InvalidFootnoteAnchor,
+            PageError::InvalidIllustrationAnchor,
+            PageError::NoPlacement,
+            PageError::TableDoesNotFit,
+            PageError::LabelDoesNotFit,
+        ]
+        .into_iter()
+        .map(|error| {
+            let refusal = call.page_error(&error, options.limits);
+            assert_eq!(refusal.code(), error.code());
+            assert_eq!(refusal.message(), Some(error.message()));
+            (refusal.code(), refusal.message())
+        })
+        .collect()
+    }
+
+    #[test]
+    fn composition_and_page_errors_keep_their_explanations() {
+        assert_eq!(explained_codes(&composition_errors()).unwrap().len(), 6);
+        assert_eq!(explained_codes(&pages()).unwrap().len(), 6);
     }
 }
 
