@@ -3906,6 +3906,27 @@ mod tests {
     }
 
     #[test]
+    fn page_grids_keep_ruby_shaping_boundaries() {
+        grid_rejects(&[
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "offsets.extend(runs.iter().map(|run| run.base().end))",
+                "offsets.push(base.end)",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "mandatory_breaks: &state.shaping_boundaries",
+                "mandatory_breaks: &document.mandatory_breaks",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/labels.rs",
+                "shaping_boundaries: super::base_shaping_boundaries(&document)",
+                "shaping_boundaries: state.shaping_boundaries.clone()",
+            ),
+        ]);
+    }
+
+    #[test]
     fn page_grid_rejects_a_lost_paragraph_setting() {
         let paragraph = "crates/jlreq/src/engine/layout.rs";
         let label = "crates/jlreq/src/engine/layout/labels.rs";

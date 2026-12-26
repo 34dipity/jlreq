@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::Range;
@@ -409,6 +410,7 @@ impl LayoutEngine {
             },
         );
         let mut state = LayoutState {
+            shaping_boundaries: base_shaping_boundaries(document),
             tables: Vec::new(),
             footnotes: Vec::new(),
             sidenotes: Vec::new(),
@@ -591,7 +593,7 @@ impl LayoutEngine {
                 global_offset: segment.content.start,
                 spans: &document.spans,
                 inline_sizes: &[],
-                mandatory_breaks: &document.mandatory_breaks,
+                mandatory_breaks: &state.shaping_boundaries,
                 fonts,
                 options,
                 diagnostic_range: None,
@@ -1599,7 +1601,31 @@ const fn incomplete_page() -> LayoutError {
     )
 }
 
+fn base_shaping_boundaries(document: &Document) -> Cow<'_, [usize]> {
+    let mut boundaries: Cow<'_, [usize]> = Cow::Borrowed(&document.mandatory_breaks);
+    for construct in &document.constructs {
+        if let DocumentConstruct::Ruby {
+            kind: crate::RubyKind::Mono | crate::RubyKind::Jukugo,
+            base,
+            runs,
+            ..
+        } = construct
+            && !runs.is_empty()
+        {
+            let offsets = boundaries.to_mut();
+            offsets.push(base.start);
+            offsets.extend(runs.iter().map(|run| run.base().end));
+        }
+    }
+    if let Cow::Owned(offsets) = &mut boundaries {
+        offsets.sort_unstable();
+        offsets.dedup();
+    }
+    boundaries
+}
+
 struct LayoutState<'a> {
+    shaping_boundaries: Cow<'a, [usize]>,
     tables: Vec<crate::TableFragment>,
     footnotes: Vec<crate::NoteFragment>,
     sidenotes: Vec<crate::NoteFragment>,
