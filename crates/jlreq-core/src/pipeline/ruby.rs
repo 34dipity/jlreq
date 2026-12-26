@@ -9,7 +9,7 @@ use crate::arith::{
     clamped_metric_difference, clamped_metric_sum, clamped_wide_difference, clamped_wide_sum,
 };
 use crate::axis::{BlockExtent, Inline, InlineExtent, WideExtent, WideOffset};
-use crate::construct::{ConstructKind, Ruby, RubyKind, is_math_symbol, is_math_token};
+use crate::construct::{ConstructKind, Ruby, RubyKind, is_math_operator, is_math_symbol};
 use crate::model::{ClusterRole, Frame, WritingMode};
 use crate::paragraph::Paragraph;
 use crate::style::{
@@ -28,8 +28,8 @@ use super::placement::{
     PlacedBody, annotation_cluster_count, clamp_i32, line_head_indent, proportional_shares,
 };
 use super::search::{
-    cluster_index_at_or_after, formula_cluster_range, furiwake_cluster_range,
-    tate_chu_yoko_cluster_range, warichu_cluster_range,
+    cluster_index_at_or_after, furiwake_cluster_range, tate_chu_yoko_cluster_range,
+    warichu_cluster_range,
 };
 use super::special::{
     ConstructPlacement, half_inline_size, is_closing_bracket, is_comma, is_full_stop,
@@ -2633,31 +2633,52 @@ pub(super) fn class_of_cluster_with_style(
 }
 
 fn class_of_cluster_impl(paragraph: &Paragraph, style: Option<&Style>, ordinal: usize) -> u8 {
-    if tate_chu_yoko_cluster_range(paragraph, ordinal).is_some() {
-        return 30;
-    }
-    if let Some((_, construct)) = paragraph.find_construct_containing(ordinal, |construct| {
-        matches!(
-            construct.structure(),
-            ConstructKind::Ruby(_)
-                | ConstructKind::Emphasis { .. }
-                | ConstructKind::Script { .. }
-                | ConstructKind::ReferenceMark { .. }
-        )
-    }) {
-        return match construct.structure() {
-            ConstructKind::Ruby(ruby) if ruby.kind() == RubyKind::Jukugo => 23,
-            ConstructKind::Ruby(_) => 22,
-            ConstructKind::Emphasis { .. } | ConstructKind::Script { .. } => 21,
-            ConstructKind::ReferenceMark { .. } => 20,
-            ConstructKind::TateChuYoko(_)
-            | ConstructKind::Warichu(_)
-            | ConstructKind::Furiwake { .. }
-            | ConstructKind::Jidori { .. }
-            | ConstructKind::Formula(_) => 19,
-        };
+    if let Some((_, class)) = class_from_construct(paragraph, ordinal) {
+        return class;
     }
     listed_class_of_cluster(paragraph, style, ordinal).unwrap_or(crate::spec::IDEOGRAPH)
+}
+
+/// The construct that decides the class of a cluster, and that class.
+///
+/// A vertical tate-chu-yoko run decides before an annotation, and an annotation decides before a formula.
+/// Among annotations, the one that the caller declared first decides.
+pub(super) fn class_from_construct(paragraph: &Paragraph, ordinal: usize) -> Option<(usize, u8)> {
+    let mut decision: Option<(u8, usize, u8)> = None;
+    paragraph.visit_constructs_containing(ordinal, |declared, construct| {
+        let found = match construct.structure() {
+            ConstructKind::TateChuYoko(_) => {
+                tate_chu_yoko_cluster_range(paragraph, ordinal).map(|_| (0, 30))
+            },
+            ConstructKind::Ruby(ruby) if ruby.kind() == RubyKind::Jukugo => Some((1, 23)),
+            ConstructKind::Ruby(_) => Some((1, 22)),
+            ConstructKind::Emphasis { .. } | ConstructKind::Script { .. } => Some((1, 21)),
+            ConstructKind::ReferenceMark { .. } => Some((1, 20)),
+            ConstructKind::Formula(_) => sign_class(paragraph, ordinal).map(|class| (2, class)),
+            ConstructKind::Warichu(_)
+            | ConstructKind::Furiwake { .. }
+            | ConstructKind::Jidori { .. } => None,
+        };
+        if let Some((precedence, class)) = found {
+            let candidate = (precedence, declared, class);
+            decision = Some(decision.map_or(candidate, |earlier| earlier.min(candidate)));
+        }
+    });
+    decision.map(|(_, declared, class)| (declared, class))
+}
+
+/// The class of a math symbol or a math operator.
+///
+/// Appendix A also lists some of the signs as letters, and a style chooses between the two classes.
+/// A formula decides before the style, because section 3.7.4 spaces the sign and breaks beside it as a sign.
+fn sign_class(paragraph: &Paragraph, ordinal: usize) -> Option<u8> {
+    let cluster = paragraph.text.clusters().get(ordinal)?;
+    let character = single_cluster_character(paragraph, cluster)?;
+    if is_math_symbol(character) {
+        Some(crate::spec::MATH_SYMBOL)
+    } else {
+        is_math_operator(character).then_some(crate::spec::MATH_OPERATOR)
+    }
 }
 
 /// The class this cluster's own code point carries, before any construct overrides it.
@@ -2713,104 +2734,48 @@ pub(super) fn contextual_punctuation_is_solid(
     }
 }
 
+/// The space that §3.7.4 sets between two characters of one formula.
+///
+/// A formula in a line is solid, and a formula that is the whole paragraph sets a quarter em between a math symbol and an operand.
+/// The widest formula around both characters decides, and the parent chain visits the innermost construct first.
 fn formula_boundary_space_after(
     paragraph: &Paragraph,
     style: &Style,
     ordinal: usize,
 ) -> Option<i32> {
     let clusters = paragraph.text.clusters();
-    let following_ordinal = ordinal.checked_add(1)?;
-    let current_formula = formula_cluster_range(paragraph, ordinal);
-    let following_formula = formula_cluster_range(paragraph, following_ordinal);
-    if current_formula.is_none() && following_formula.is_none() {
-        return None;
-    }
-    let current = clusters.get(ordinal)?;
-    let following = clusters.get(following_ordinal)?;
-
-    match (current_formula, following_formula) {
-        (Some(current_range), Some(_)) => {
-            if current_range.start == 0 && current_range.end == clusters.len() {
-                let current_character = single_cluster_character(paragraph, current);
-                let following_character = single_cluster_character(paragraph, following);
-                let current_symbol = current_character.is_some_and(is_math_symbol);
-                let following_symbol = following_character.is_some_and(is_math_symbol);
-                let symbol_boundary = (current_symbol
-                    && is_formula_operand(paragraph, style, following_ordinal))
-                    || (following_symbol && is_formula_operand(paragraph, style, ordinal));
-                if symbol_boundary {
-                    let symbol = if current_symbol { current } else { following };
-                    return Some(quarter_inline_size(paragraph, symbol));
-                }
+    let following = ordinal.checked_add(1)?;
+    let boundary = clusters.get(ordinal)?.range().end;
+    let mut widest = None;
+    paragraph.visit_constructs_containing(ordinal, |_, construct| {
+        if let ConstructKind::Formula(range) = construct.structure() {
+            if boundary < range.end {
+                widest = Some(range.clone());
             }
-            Some(0)
-        },
-        (None, Some(_)) => Some(formula_outer_boundary_space(paragraph, current, following)),
-        (Some(_), None) => Some(formula_outer_boundary_space(paragraph, following, current)),
-        _ => Some(0),
+        }
+    });
+    if widest?.len() < paragraph.text.source().len() {
+        return Some(0);
     }
+    let symbol = [(ordinal, following), (following, ordinal)]
+        .into_iter()
+        .find(|&(symbol, operand)| {
+            sign_class(paragraph, symbol) == Some(crate::spec::MATH_SYMBOL)
+                && is_formula_operand(paragraph, style, operand)
+        })
+        .and_then(|(symbol, _)| clusters.get(symbol));
+    Some(symbol.map_or(0, |symbol| quarter_inline_size(paragraph, symbol)))
 }
 
 /// Whether a cluster is one of the three operand classes §3.7.4 places beside a math token.
 ///
 /// A math symbol or operator is never an operand at the same boundary, even where a caller-shaped cluster contains more than one scalar.
 fn is_formula_operand(paragraph: &Paragraph, style: &Style, ordinal: usize) -> bool {
-    let cluster = paragraph.text.clusters().get(ordinal);
-    let character = cluster.and_then(|cluster| single_cluster_character(paragraph, cluster));
-    !character.is_some_and(is_math_token)
+    sign_class(paragraph, ordinal).is_none()
         && matches!(
             class_of_cluster_with_style(paragraph, style, ordinal),
             crate::spec::ORNAMENTED_COMPLEX
                 | crate::spec::GROUPED_NUMERAL
                 | crate::spec::WESTERN_CHARACTER
         )
-}
-
-pub(super) fn formula_outer_boundary_space(
-    paragraph: &Paragraph,
-    outside: &crate::Cluster,
-    endpoint: &crate::Cluster,
-) -> i32 {
-    if is_japanese_formula_neighbor(paragraph, outside)
-        && formula_endpoint_needs_quarter(paragraph, endpoint)
-    {
-        quarter_inline_size(paragraph, endpoint)
-    } else {
-        0
-    }
-}
-
-pub(super) fn formula_endpoint_needs_quarter(
-    paragraph: &Paragraph,
-    cluster: &crate::Cluster,
-) -> bool {
-    let character = single_cluster_character(paragraph, cluster);
-    !character.is_some_and(is_math_token)
-        && (cluster
-            .frame_override()
-            .unwrap_or_else(|| paragraph.text.frame())
-            == Frame::Proportional
-            || cluster.role() == Some(ClusterRole::GroupedNumeral))
-}
-
-pub(super) fn is_japanese_formula_neighbor(
-    paragraph: &Paragraph,
-    cluster: &crate::Cluster,
-) -> bool {
-    if cluster
-        .frame_override()
-        .unwrap_or_else(|| paragraph.text.frame())
-        == Frame::Proportional
-    {
-        return false;
-    }
-    single_cluster_character(paragraph, cluster).is_some_and(|character| {
-        !character.is_whitespace()
-            && !is_opening_bracket(character)
-            && !is_closing_bracket(character)
-            && !is_full_stop(character)
-            && !is_comma(character)
-            && !is_middle_dot(character)
-            && !is_math_token(character)
-    })
 }

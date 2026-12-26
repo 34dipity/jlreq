@@ -39,7 +39,7 @@ use super::placement::{
     plan_ruby_attachments, record_resolved_tabs, resolve_line_tabs_from_origin, widow_penalty,
 };
 use super::ruby::{
-    class_of_cluster, class_of_cluster_with_style, listed_class_of_cluster,
+    class_from_construct, class_of_cluster, class_of_cluster_with_style, listed_class_of_cluster,
     ruby_line_leading_separation, sets_nothing_at_a_line_head, width_with_sentence_space,
 };
 use super::search::{
@@ -2260,21 +2260,12 @@ fn record_classes(paragraph: &Paragraph, style: &Style, trace: &mut Trace) {
     let clusters = paragraph.text.clusters();
     for ((ordinal, cluster), end) in clusters.iter().enumerate().zip(1..=clusters.len()) {
         let class = class_of_cluster_with_style(paragraph, style, ordinal);
-        let construct = paragraph
-            .find_construct_containing(ordinal, |construct| {
-                matches!(
-                    construct.structure(),
-                    ConstructKind::Ruby(_)
-                        | ConstructKind::Emphasis { .. }
-                        | ConstructKind::Script { .. }
-                        | ConstructKind::ReferenceMark { .. }
-                        | ConstructKind::TateChuYoko(_)
-                )
+        let (construct, listed) = class_from_construct(paragraph, ordinal)
+            .and_then(|(construct, _)| {
+                let listed = listed_class_of_cluster(paragraph, Some(style), ordinal)?;
+                (listed != class).then_some((construct, listed))
             })
-            .map(|(found, _)| found);
-        let listed = construct
-            .and_then(|_| listed_class_of_cluster(paragraph, Some(style), ordinal))
-            .filter(|listed| *listed != class);
+            .unzip();
         trace.push(
             Site::paragraph(ordinal..end, cluster.range()),
             Fact::ClusterClassified {

@@ -107,12 +107,14 @@ let tate_chu_yoko_range (paragraph : Paragraph.t) (ordinal : int) : (int * int) 
       | Construct.Furiwake _ | Construct.Jidori _ | Construct.Reference_mark _
       | Construct.Script _ -> false)
 
-let formula_range (paragraph : Paragraph.t) (ordinal : int) : (int * int) option =
-  enclosing paragraph ordinal (function
-    | Construct.Formula -> true
-    | Construct.Ruby _ | Construct.Tate_chu_yoko | Construct.Warichu
-    | Construct.Emphasis_dots _ | Construct.Furiwake _ | Construct.Jidori _
-    | Construct.Reference_mark _ | Construct.Script _ -> false)
+(** Whether one formula holds every cluster from [first] to [last]. *)
+let shares_formula (paragraph : Paragraph.t) (first : Model.cluster) (last : Model.cluster) : bool =
+  Array.exists
+    (fun (construct : Construct.t) ->
+      let range_first, range_last = construct.Construct.range in
+      construct.Construct.kind = Construct.Formula
+      && range_first <= first.Model.first && last.Model.last <= range_last)
+    paragraph.Paragraph.constructs
 
 (** Whether the boundary after [ordinal] falls {i inside} one tate-chu-yoko run.
 
@@ -315,6 +317,10 @@ let ruby_expansion_is_withdrawn (paragraph : Paragraph.t) (ordinal : int) : bool
 let single_scalar (paragraph : Paragraph.t) (cluster : Model.cluster) : int option =
   Model.single_scalar paragraph.Paragraph.text cluster
 
+let scalar_satisfies (paragraph : Paragraph.t) (cluster : Model.cluster) (predicate : int -> bool)
+    : bool =
+  match single_scalar paragraph cluster with Some scalar -> predicate scalar | None -> false
+
 let piece_of (paragraph : Paragraph.t) (cluster : Model.cluster) : string =
   Model.cluster_piece paragraph.Paragraph.text cluster
 
@@ -328,15 +334,21 @@ let frame_of (paragraph : Paragraph.t) (cluster : Model.cluster) : Model.frame =
 
     A structure decides first: a tate-chu-yoko member is cl-30 whatever it holds,
     and a ruby base, an ornamented complex or a reference mark's characters take the class §3.9.2 gives that structure.
-    Only a cluster in no structure is classified from its own text. *)
+    A formula then separates its math symbols (cl-17) and operators (cl-18) from letters.
+    Every other cluster is classified from its own text. *)
 let class_of_cluster (paragraph : Paragraph.t) (style : Style.t) (ordinal : int) : int =
   if tate_chu_yoko_range paragraph ordinal <> None then 30
   else
     let cluster = paragraph.Paragraph.text.clusters.(ordinal) in
+    let sign predicate =
+      shares_formula paragraph cluster cluster && scalar_satisfies paragraph cluster predicate
+    in
     match
       Construct.structural_class paragraph.Paragraph.constructs (cluster.first, cluster.last)
     with
     | Some klass -> klass
+    | None when sign Construct.is_math_symbol -> Spec.math_symbol
+    | None when sign Construct.is_math_operator -> Spec.math_operator
     | None ->
       Spec.class_of ~piece:(piece_of paragraph cluster) ~frame:(frame_of paragraph cluster)
         ~role:cluster.role ~writing_mode:paragraph.Paragraph.writing_mode
@@ -408,9 +420,6 @@ let frame_trim_total (paragraph : Paragraph.t) (ordinal : int) : int =
   let before, after = frame_trim paragraph ordinal in
   before + after
 
-let space = 0x0020
-let tab = 0x0009
-let ideographic_space = 0x3000
 let ideographic_comma = 0x3001
 let katakana_middle_dot = 0x30FB
 let iteration_mark = 0x3005
@@ -428,13 +437,6 @@ let halfwidth_katakana_middle_dot = 0xFF65
 
 let is_opening_bracket scalar = Spec.single_has_class scalar Spec.opening_bracket
 let is_closing_bracket scalar = Spec.single_has_class scalar Spec.closing_bracket
-let is_full_stop scalar = Spec.single_has_class scalar Spec.full_stop
-let is_comma scalar = Spec.single_has_class scalar Spec.comma
-let is_middle_dot scalar = Spec.single_has_class scalar Spec.middle_dot
-
-let scalar_satisfies (paragraph : Paragraph.t) (cluster : Model.cluster) (predicate : int -> bool)
-    : bool =
-  match single_scalar paragraph cluster with Some scalar -> predicate scalar | None -> false
 
 (** Whether an occurrence of a punctuation mark is set solid because of the role the caller gave it.
 
@@ -502,66 +504,30 @@ let is_european_numeral (scalar : int option) : bool =
   match scalar with Some scalar -> scalar >= 0x30 && scalar <= 0x39 | None -> false
 
 
-(** §3.7.4's spacing inside and around a formula, or [None] where no formula is involved in this boundary. *)
+(** The space §3.7.4 sets between two characters of one formula, or [None] where no formula holds both.
+
+    A formula in a line is solid, and a formula that is the whole paragraph sets a quarter em between a math symbol and an operand. *)
 let formula_boundary_space_after (paragraph : Paragraph.t) (style : Style.t) (ordinal : int) :
     int option =
-  let current_formula = formula_range paragraph ordinal in
-  let following_formula = formula_range paragraph (ordinal + 1) in
-  if current_formula = None && following_formula = None then None
-  else
-    match (cluster_at paragraph ordinal, cluster_at paragraph (ordinal + 1)) with
-    | Some current, Some following ->
-      let count = Array.length paragraph.Paragraph.text.clusters in
-      let endpoint_needs_quarter cluster =
-        (not (is_math_token_cluster paragraph cluster))
-        && (frame_of paragraph cluster = Proportional || cluster.role = Some Grouped_numeral)
-      in
-      let japanese_neighbor cluster =
-        if frame_of paragraph cluster = Proportional then false
-        else
-          scalar_satisfies paragraph cluster (fun scalar ->
-              scalar <> space && scalar <> tab && scalar <> ideographic_space
-              && (not (is_opening_bracket scalar))
-              && (not (is_closing_bracket scalar))
-              && (not (is_full_stop scalar))
-              && (not (is_comma scalar))
-              && (not (is_middle_dot scalar))
-              && not (Construct.is_math_token scalar))
-      in
-      let outer outside endpoint =
-        if japanese_neighbor outside && endpoint_needs_quarter endpoint then
-          Model.quarter_inline_size paragraph.Paragraph.text endpoint
-        else 0
-      in
-      (match (current_formula, following_formula) with
-      | Some current_range, Some following_range when current_range = following_range ->
-        if fst current_range = 0 && snd current_range = count then begin
-          let current_symbol =
-            scalar_satisfies paragraph current Construct.is_math_symbol
-          in
-          let following_symbol =
-            scalar_satisfies paragraph following Construct.is_math_symbol
-          in
-          let operand operand_ordinal cluster =
-            (not (is_math_token_cluster paragraph cluster))
-            && match class_of_cluster paragraph style operand_ordinal with
-               | 21 | 24 | 27 -> true
-               | _ -> false
-          in
-          if
-            (current_symbol && operand (ordinal + 1) following)
-            || (following_symbol && operand ordinal current)
-          then
-            Some
-              (Model.quarter_inline_size paragraph.Paragraph.text
-                 (if current_symbol then current else following))
-          else Some 0
-        end
-        else Some 0
-      | None, Some (first, _) when first = ordinal + 1 -> Some (outer current following)
-      | Some (_, last), None when last = ordinal + 1 -> Some (outer following current)
-      | _ -> Some 0)
-    | _ -> None
+  match (cluster_at paragraph ordinal, cluster_at paragraph (ordinal + 1)) with
+  | Some current, Some following when shares_formula paragraph current following ->
+    let clusters = paragraph.Paragraph.text.clusters in
+    let displayed =
+      shares_formula paragraph clusters.(0) clusters.(Array.length clusters - 1)
+    in
+    let symbol cluster = scalar_satisfies paragraph cluster Construct.is_math_symbol in
+    let operand operand_ordinal cluster =
+      (not (is_math_token_cluster paragraph cluster))
+      && match class_of_cluster paragraph style operand_ordinal with
+         | 21 | 24 | 27 -> true
+         | _ -> false
+    in
+    let quarter = Model.quarter_inline_size paragraph.Paragraph.text in
+    if not displayed then Some 0
+    else if symbol current && operand (ordinal + 1) following then Some (quarter current)
+    else if symbol following && operand ordinal current then Some (quarter following)
+    else Some 0
+  | _ -> None
 
 (** §3.2.5's spacing beside a tate-chu-yoko run, as Table 1's two components, or [None] where no run stands on either side of the boundary.
 
@@ -712,7 +678,7 @@ let cluster_body_advance (paragraph : Paragraph.t) (ordinal : int) : int =
     end
   | None ->
     let cluster = paragraph.Paragraph.text.clusters.(ordinal) in
-    if formula_range paragraph ordinal <> None && is_math_token_cluster paragraph cluster then
+    if shares_formula paragraph cluster cluster && is_math_token_cluster paragraph cluster then
       (size_of paragraph cluster).inline
     else Num.i32_sub cluster.advance (frame_trim_total paragraph ordinal)
 

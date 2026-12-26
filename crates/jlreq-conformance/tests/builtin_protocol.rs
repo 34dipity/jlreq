@@ -137,8 +137,19 @@ fn paragraph_message(id: &str, field: &str, body: &Value) -> Value {
 }
 
 fn wire_layout(id: &str, request: &Value) -> io::Result<Value> {
-    let message = paragraph_message(id, "request", request);
-    let output = output_with_stdin(wire_engine(), id, format!("{message}\n").as_bytes())?;
+    let mut responses = wire_layouts(id, std::slice::from_ref(request))?;
+    responses
+        .pop()
+        .ok_or_else(|| io::Error::other("missing response"))
+}
+
+/// The responses of one engine process, in the order of the requests.
+fn wire_layouts(id: &str, requests: &[Value]) -> io::Result<Vec<Value>> {
+    let mut messages = Vec::new();
+    for request in requests {
+        writeln!(messages, "{}", paragraph_message(id, "request", request))?;
+    }
+    let output = output_with_stdin(wire_engine(), id, &messages)?;
     if !output.status.success() || !output.stderr.is_empty() {
         return Err(io::Error::other(format!(
             "{id}: {}: {}",
@@ -146,21 +157,49 @@ fn wire_layout(id: &str, request: &Value) -> io::Result<Value> {
             utf8(&output.stderr)
         )));
     }
-    let envelope = parse_json(&utf8(&output.stdout))?;
-    if output.stdout != format!("{envelope}\n").as_bytes() {
+    wire_responses(id, requests.len(), &output.stdout)
+}
+
+fn wire_responses(id: &str, expected: usize, bytes: &[u8]) -> io::Result<Vec<Value>> {
+    let mut canonical = Vec::new();
+    let mut responses = Vec::new();
+    for line in utf8(bytes).lines() {
+        let envelope = parse_json(line)?;
+        writeln!(canonical, "{envelope}")?;
+        if envelope.get("id").and_then(Value::as_str) != Some(id) {
+            return Err(io::Error::other(format!(
+                "response for {id} has the wrong id"
+            )));
+        }
+        let response = envelope
+            .get("response")
+            .ok_or_else(|| io::Error::other(format!("{id} lacks a response")))?;
+        responses.push(response.clone());
+    }
+    if bytes != canonical {
         return Err(io::Error::other(format!(
             "{id} has noncanonical response bytes"
         )));
     }
-    if envelope.get("id").and_then(Value::as_str) != Some(id) {
-        return Err(io::Error::other(format!(
-            "response for {id} has the wrong id"
-        )));
+    if responses.len() != expected {
+        return Err(io::Error::other(format!("{id} lacks a response")));
     }
-    envelope
-        .get("response")
-        .cloned()
-        .ok_or_else(|| io::Error::other("missing response"))
+    Ok(responses)
+}
+
+#[test]
+fn wire_exchanges_reject_an_extra_envelope_without_a_response() {
+    let id = "center-suffix";
+    let missing = json!({"id": id});
+    let reply = paragraph_message(id, "response", &json!({"lines": []}));
+    for (expected, output) in [
+        (1, format!("{missing}\n{reply}\n")),
+        (2, format!("{reply}\n{missing}\n{reply}\n")),
+    ] {
+        let error = wire_responses(id, expected, output.as_bytes())
+            .expect_err("an extra envelope needs a response");
+        assert_eq!(error.to_string(), format!("{id} lacks a response"));
+    }
 }
 
 fn center_request(first: &str, mode: &str, measure: u32, terminal: u32) -> Value {
@@ -883,21 +922,165 @@ fn wire_an_ideographic_space_after_a_subline_keeps_its_width() {
 #[test]
 fn wire_a_formula_spaces_an_unlisted_operand_by_the_style() {
     let clusters = [[0, 4], [4, 5], [5, 9]].map(|range| json!({"range": range, "advance": 500}));
+    let request = |mode: &str, class: &str| {
+        json!({
+            "source": "𝑥=𝑦", "size": {"inline": 1000, "block": 1000},
+            "frame": "proportional", "clusters": clusters.clone(),
+            "line_extent": 9000, "alignment": "start", "writing_mode": mode,
+            "style": {"classification.unlisted_code_point": class},
+            "constructs": [{"kind": "formula", "range": [0, 9]}]
+        })
+    };
     for mode in ["horizontal-tb", "vertical-rl"] {
-        for (class, sign, extent) in [("by-frame", 750, 2500), ("ideographic", 500, 2000)] {
-            let request = json!({
-                "source": "𝑥=𝑦", "size": {"inline": 1000, "block": 1000},
-                "frame": "proportional", "clusters": clusters.clone(),
-                "line_extent": 9000, "alignment": "start", "writing_mode": mode,
-                "style": {"classification.unlisted_code_point": class},
-                "constructs": [{"kind": "formula", "range": [0, 9]}]
-            });
-            let response = wire_layout("unlisted-operand", &request).expect("one formula");
-            let line = &response["lines"][0];
-            assert_eq!(line["clusters"][1]["inline"], sign, "{class}: {line}");
-            assert_eq!(line["inline_extent"], extent, "{class}: {line}");
+        let requests = ["by-frame", "ideographic"].map(|class| request(mode, class));
+        let formulas = wire_layouts("unlisted-operand", &requests).expect("two formulas");
+        for (formula, (sign, extent)) in formulas.iter().zip([(750, 2500), (500, 2000)]) {
+            let line = &formula["lines"][0];
+            assert_eq!(line["clusters"][1]["inline"], sign, "{line}");
+            assert_eq!(line["inline_extent"], extent, "{line}");
         }
     }
+}
+
+/// A formula tells its sign from a letter, so no answer for an ambiguous character moves the sign.
+#[test]
+fn wire_a_sign_in_a_formula_keeps_its_class_under_every_style() {
+    let filled = json!([{"offset": 10, "kind": "mandatory"}]);
+    let parted = json!([{"offset": 1, "kind": "allowed"}]);
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (source, formula, extent, breaks) in [
+            ("文=文字文", [3, 4], 4200, &filled),
+            ("文+文字文", [3, 4], 4200, &filled),
+            ("x=y", [0, 3], 2000, &parted),
+            ("x+y", [0, 3], 2000, &parted),
+        ] {
+            let clusters: Vec<_> = source
+                .char_indices()
+                .map(|(start, character)| {
+                    let range = [start, start + character.len_utf8()];
+                    if character.is_ascii() {
+                        json!({"range": range, "advance": 500, "frame": "proportional"})
+                    } else {
+                        json!({"range": range, "advance": 1000})
+                    }
+                })
+                .collect();
+            let requests = ["lowest-class", "highest-class"].map(|class| {
+                json!({
+                    "source": source, "size": {"inline": 1000, "block": 1000}, "frame": "full-em",
+                    "clusters": clusters, "line_extent": extent, "breaks": breaks,
+                    "alignment": "justify", "writing_mode": mode,
+                    "style": {"classification.ambiguous_context": class},
+                    "constructs": [{"kind": "formula", "range": formula}]
+                })
+            });
+            let layouts = wire_layouts("sign-class", &requests).expect("two layouts");
+            assert_eq!(layouts[1], layouts[0], "{source}");
+        }
+    }
+}
+
+/// The template with the range in each field that waits for one.
+fn placed(template: &Value, range: &Value) -> Value {
+    let mut value = template.clone();
+    for field in ["/range", "/runs/0/base"] {
+        if let Some(place) = value.pointer_mut(field) {
+            *place = range.clone();
+        }
+    }
+    value
+}
+
+/// A line of `文`, a neighbor in its construct, an operand, the neighbor again, and `文`.
+///
+/// The first request declares no formula, the second one over the operand, and the third one over each character inside.
+fn formula_edges(
+    mode: &str,
+    (character, cluster, construct): (&str, &Value, &Value),
+    operand: (&str, &Value),
+) -> [Value; 3] {
+    let end = ("文", &json!({"range": null, "advance": 1000}));
+    let beside = (character, cluster);
+    let pieces = [end, beside, operand, beside, end];
+    let mut source = String::new();
+    let ranges = pieces.map(|(piece, _)| {
+        let start = source.len();
+        source.push_str(piece);
+        json!([start, source.len()])
+    });
+    let clusters = pieces.iter().zip(&ranges);
+    let clusters: Vec<_> = clusters
+        .map(|((_, template), range)| placed(template, range))
+        .collect();
+    let [_, before, middle, after, _] = &ranges;
+    let around = [before, after].map(|range| placed(construct, range));
+    let formula = json!({"kind": "formula", "range": null});
+    [&[][..], &[middle], &[before, middle, after]].map(|formulas| {
+        let formulas = formulas.iter().map(|range| placed(&formula, range));
+        let around = around.iter().filter(|template| template.is_object());
+        json!({
+            "source": source, "size": {"inline": 1000, "block": 1000}, "frame": "full-em",
+            "clusters": clusters, "constructs": around.cloned().chain(formulas).collect::<Vec<_>>(),
+            "line_extent": 20000, "alignment": "start", "writing_mode": mode
+        })
+    })
+}
+
+/// Text rules decide the space between one end of a formula and the character beside it.
+#[test]
+fn wire_a_formula_keeps_the_space_of_the_text_around_it() {
+    let full = json!({"range": null, "advance": 1000});
+    let letter = json!({"range": null, "advance": 500, "frame": "proportional"});
+    let numeral =
+        json!({"range": null, "advance": 500, "frame": "half-em", "role": "grouped-numeral"});
+    let unit =
+        json!({"range": null, "advance": 500, "frame": "proportional", "role": "unit-symbol"});
+    let sentence = json!({"range": null, "advance": 1000, "role": "sentence-terminator"});
+    let note = json!({"range": null, "advance": 1000, "role": "warichu-bracket"});
+    let plain = Value::Null;
+    let mark = json!({
+        "source": "か", "size": {"inline": 500, "block": 500}, "frame": "full-em",
+        "clusters": [{"range": [0, 3], "advance": 500}]
+    });
+    let run = json!({"base": null, "annotation": [0, 3]});
+    let [mono, jukugo] = ["mono", "jukugo"].map(|kind| {
+        json!({"kind": "ruby", "ruby_kind": kind, "range": null, "annotation": mark, "runs": [run]})
+    });
+    let reference = json!({"kind": "reference-mark", "range": null, "annotation": mark});
+    let dots = json!({"kind": "emphasis-dots", "range": null, "mark": "・"});
+    let mut requests = Vec::new();
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (characters, cluster, construct) in [
+            ("字あアぁー々「」〜？・。、…№℃%≠×\u{3000}", &full, &plain),
+            ("！", &sentence, &plain),
+            ("（）", &note, &plain),
+            ("a ", &letter, &plain),
+            ("m", &unit, &plain),
+            ("5", &numeral, &plain),
+            ("字", &full, &reference),
+            ("字", &full, &dots),
+            ("a", &letter, &dots),
+            ("字", &full, &mono),
+            ("字", &full, &jukugo),
+            (
+                "5",
+                &numeral,
+                &json!({"kind": "tate-chu-yoko", "range": null}),
+            ),
+        ] {
+            for character in characters.chars().map(String::from) {
+                let beside = (character.as_str(), cluster, construct);
+                for operand in [("x", &letter), ("5", &numeral), ("式", &full)] {
+                    requests.extend(formula_edges(mode, beside, operand));
+                }
+            }
+        }
+    }
+    let responses = wire_layouts("formula-edges", &requests).expect("one line for each request");
+    let lines = requests.chunks(3).zip(responses.chunks(3));
+    let moved = lines.filter(|(_, edges)| edges[1] != edges[0] || edges[2] != edges[0]);
+    let moved: Vec<_> = moved.map(|(edges, _)| edges[2].to_string()).collect();
+    assert_eq!(moved, Vec::<String>::new());
 }
 
 #[test]
@@ -1612,7 +1795,7 @@ fn wire_document_migrates_every_legacy_paragraph_including_refusals() {
             &migrated_response(&case["expected"]),
         ));
     }
-    assert_eq!(expected.len(), 207);
+    assert_eq!(expected.len(), 209);
     let output =
         document_exchange("paragraph-migration", input.as_bytes()).expect("document cases");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
@@ -3185,7 +3368,7 @@ fn wire_document_checks_legacy_suite_metadata_without_copying_the_answer() {
         });
         replies.extend_from_slice(format!("{answer}\n").as_bytes());
     }
-    assert_eq!(suite.lines().count(), 207);
+    assert_eq!(suite.lines().count(), 209);
     let output = document_exchange("legacy-records", suite.as_bytes()).expect("complete suite");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
     assert_eq!(output.stderr, Vec::<u8>::new());
