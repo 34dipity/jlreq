@@ -822,6 +822,23 @@ fn wire_a_subline_spaces_its_characters_like_a_line() {
     }
 }
 
+#[test]
+fn wire_a_sentence_mark_affects_only_its_own_line() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for kind in ["warichu", "furiwake"] {
+            for source in ["文アイ/ウ！文", "！アイ/ウエ文"] {
+                let mut request = two_sublines(kind, source);
+                request["writing_mode"] = json!(mode);
+                let response = wire_layout("sentence", &request).expect("two sublines");
+                let line = &response["lines"][0];
+                assert_eq!(line["clusters"][1]["inline"], 1000);
+                assert_eq!(line["clusters"][5]["inline"], 3000);
+                assert_eq!(line["inline_extent"], 4000);
+            }
+        }
+    }
+}
+
 /// The quarter em beside an equals sign separates it from a letter, not from an ideograph.
 #[test]
 fn wire_a_formula_spaces_an_unlisted_operand_by_the_style() {

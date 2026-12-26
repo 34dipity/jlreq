@@ -2,7 +2,7 @@
 --
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 {-# LANGUAGE OverloadedStrings #-}
-module Spacing (Gap (..), solid, naturalGap, spacing, sourceEnd, reduceGaps, expandGaps) where
+module Spacing (Gap (..), solid, sameLineContext, naturalGap, spacing, sourceEnd, reduceGaps, expandGaps) where
 
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -64,13 +64,21 @@ spacingEm req x
   where
     verticalDigitMark = (atomClass x,atomRole x) `elem` [(5,DecimalPoint),(7,DigitGroupSeparator)]
 
+-- | The stacked constructs that contain a sentence mark also contain its neighbor.
+sameLineContext :: Request -> Atom -> Atom -> Bool
+sameLineContext req a b = context a == context b
+  where
+    context :: Atom -> [Int]
+    context atom = [i | (i,k) <- atomConstructs atom, offLineConstruct (requestWritingMode req) k]
+
 naturalGap :: Request -> Atom -> Maybe Atom -> Unit
 naturalGap req a next
   | lineTabAtom req a || maybe False (lineTabAtom req) next = 0
   | Just b <- next, sameComplex a b = 0
   | ca == 30 || cb == 30 = if ca `elem` [2,6,7] || cb == 1 then if ca == 30 then parts eb 360 else parts ea 360 else 0
   | Just b <- next, mathBoundary a b = formulaGap
-  | ca == 4 && atomRole a == SentenceTerminator = if cb `elem` [2,14,31] then 0 else ea
+  | ca == 4, atomRole a == SentenceTerminator, maybe True (sameLineContext req a) next =
+      if cb `elem` [2,14,31] then 0 else ea
   | cb == 31 && ca == 2 && setting st "spacing.line_end_punctuation" == "solid" = 0
   | cb == 31 && ca == 5 && setting st "adjustment.reduction_table" == "table-4" = 0
   | cb == 31 && ca == 7 && setting st "spacing.line_end_full_stop_comma" == "jis" = 0

@@ -505,7 +505,7 @@
         'furiwake
         members
         #f 0 0 0 0 '() #f
-        (vector-ref held (sub1 (vector-length held)))))
+        (struct-copy item (vector-ref held (sub1 (vector-length held))) [kind 'furiwake])))
 
 
 ;;; The kind of break the caller states at the boundary before item `index`, or #f.
