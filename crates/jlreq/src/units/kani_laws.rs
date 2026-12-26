@@ -82,10 +82,14 @@ fn the_block_em_gives_an_exact_truncated_quotient() {
     let block = kani::any::<i32>();
     kani::assume(block > 0);
     let divided = super::metric_quotient(product, super::block_extent(block));
-    let exact = product.checked_div(i64::from(block));
+    let rest = i128::from(product) - i128::from(divided) * i128::from(block);
     kani::assert(
-        Some(divided) == exact,
-        "jlreq-law-assertion:divide-by-block-em",
+        rest.abs() < i128::from(block),
+        "jlreq-law-assertion:the-rest-is-smaller-than-the-block-em",
+    );
+    kani::assert(
+        rest == 0 || (rest < 0) == (product < 0),
+        "jlreq-law-assertion:the-rest-keeps-the-sign-of-the-product",
     );
     kani::cover!(
         product == i64::MIN && block == 1 && divided == i64::MIN,

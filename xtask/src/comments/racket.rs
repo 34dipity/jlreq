@@ -32,21 +32,11 @@ const SYNTAX_PREFIX_BYTES: usize = 2;
 ///
 /// Where a string, a block comment, a here string or a quoted symbol opens and is never closed, or where a datum comment comments out nothing.
 pub(super) fn refused(source: &str) -> Result<Vec<Range<usize>>, Error> {
-    let mut reader = Reader {
-        cursor: Cursor::new(source),
-        delimiters: Vec::new(),
-        form_seen: false,
-        found: Vec::new(),
-        documentation: Vec::new(),
-    };
-    while !reader.cursor.done() {
-        reader.step()?;
-    }
     let Reader {
         mut found,
         documentation,
         ..
-    } = reader;
+    } = Reader::read(source)?;
     for (index, (block, before_any_form)) in blocks(source, &documentation).into_iter().enumerate()
     {
         let documents_a_form = block.end < source.len() && begins_a_form(source, block.end);
@@ -57,6 +47,18 @@ pub(super) fn refused(source: &str) -> Result<Vec<Range<usize>>, Error> {
     }
     found.sort_by_key(|range| range.start);
     Ok(found)
+}
+
+/// The range of every comment in `source`, documentation included.
+///
+/// # Errors
+///
+/// Where `refused` finds one.
+pub(super) fn comments(source: &str) -> Result<Vec<Range<usize>>, Error> {
+    let mut reader = Reader::read(source)?;
+    let documentation = reader.documentation.into_iter().map(|(line, _)| line);
+    reader.found.extend(documentation);
+    Ok(reader.found)
 }
 
 pub(super) fn tokens(source: &str) -> Result<Vec<Range<usize>>, Error> {
@@ -156,7 +158,22 @@ struct Reader<'source> {
     documentation: Vec<(Range<usize>, bool)>,
 }
 
-impl Reader<'_> {
+impl<'source> Reader<'source> {
+    /// Read the whole of `source`.
+    fn read(source: &'source str) -> Result<Self, Error> {
+        let mut reader = Self {
+            cursor: Cursor::new(source),
+            delimiters: Vec::new(),
+            form_seen: false,
+            found: Vec::new(),
+            documentation: Vec::new(),
+        };
+        while !reader.cursor.done() {
+            reader.step()?;
+        }
+        Ok(reader)
+    }
+
     /// Read one lexeme, or one character of anything that is not a comment or a literal.
     fn step(&mut self) -> Result<(), Error> {
         let start = self.cursor.at();
