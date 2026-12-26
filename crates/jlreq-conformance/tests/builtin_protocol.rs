@@ -746,6 +746,160 @@ fn wire_reduction_keeps_a_reading_off_the_marks_beside_it() {
     }
 }
 
+/// A line whose characters between the first and the last stand in two sublines, which part at the `/`.
+///
+/// `！` ends a sentence, and `？` stands inside one.
+fn two_sublines(kind: &str, sublines: &str) -> Value {
+    let split = sublines.find('/').unwrap_or_default();
+    let source = sublines.replace('/', "");
+    let starts = source.char_indices().map(|(start, _)| start);
+    let ends = starts.clone().skip(1).chain([source.len()]);
+    let ranges = starts.clone().zip(ends.clone());
+    let clusters: Vec<_> = ranges
+        .zip(source.chars())
+        .map(|(range, character)| match character {
+            '！' => json!({"range": range, "advance": 1000, "role": "sentence-terminator"}),
+            '？' => json!({"range": range, "advance": 1000, "role": "sentence-medial"}),
+            _ => json!({"range": range, "advance": 1000}),
+        })
+        .collect();
+    let inside = [ends.min(), starts.max()];
+    let construct = if kind == "furiwake" {
+        json!({"kind": kind, "range": inside, "columns": 2, "line_gap": 0})
+    } else {
+        json!({"kind": kind, "range": inside})
+    };
+    json!({
+        "source": source, "size": {"inline": 1000, "block": 1000}, "frame": "full-em",
+        "clusters": clusters, "line_extent": 9000, "alignment": "start",
+        "breaks": [{"offset": split, "kind": "allowed"}], "constructs": [construct]
+    })
+}
+
+#[test]
+fn wire_a_subline_spaces_its_characters_like_a_line() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (kind, sublines, (index, inline), extent) in [
+            ("warichu", "文ア！イ/ウエオ文", (3, 4000), 6000),
+            ("furiwake", "文ア！イ/ウエオ文", (3, 4000), 6000),
+            ("warichu", "文ア？イ/ウエオ文", (3, 3500), 5500),
+            ("furiwake", "文ア？イ/ウエオ文", (3, 3500), 5500),
+            ("warichu", "文アイ/ウ？文", (5, 3500), 4500),
+            ("furiwake", "文アイ/ウ？文", (5, 3500), 4500),
+            ("furiwake", "文アイ/ウエ𝑥文", (6, 4000), 5000),
+        ] {
+            let mut request = two_sublines(kind, sublines);
+            request["writing_mode"] = json!(mode);
+            request["style"] = json!({
+                "classification.unlisted_code_point": "ideographic",
+                "spacing.sentence_medial_dividing_mark": "quarter-em"
+            });
+            let response = wire_layout("sublines", &request).expect("two sublines");
+            let line = &response["lines"][0];
+            assert_eq!(
+                line["clusters"][index]["inline"], inline,
+                "{kind} {sublines}: {line}"
+            );
+            assert_eq!(line["inline_extent"], extent, "{kind} {sublines}: {line}");
+        }
+    }
+}
+
+/// A single row inside a warichu keeps the positions and the width that the row has on its own.
+#[test]
+fn wire_a_warichu_counts_the_space_in_a_furiwake_once() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (text, role, extent) in [
+            ("日ア？イ/ウエオ", Some("sentence-terminator"), 5000),
+            ("日ア？イ/ウエオ", Some("sentence-medial"), 4500),
+            ("日アキイ/ウエオ", None, 4000),
+        ] {
+            let mut request = two_sublines("warichu", text);
+            let note = json!({"kind": "warichu", "range": [0, 21]});
+            request["writing_mode"] = json!(mode);
+            if let Some(role) = role {
+                request["clusters"][2]["role"] = json!(role);
+            }
+            request["style"] = json!({"spacing.sentence_medial_dividing_mark": "quarter-em"});
+            request["constructs"] = json!([note]);
+            let plain = wire_layout("note", &request).expect("one warichu");
+            let line = &plain["lines"][0];
+            assert_eq!(line["inline_extent"], extent);
+            assert_eq!(line["clusters"][3]["inline"], extent - 1000);
+            for start in [3, 0] {
+                let row = json!({
+                    "kind": "furiwake", "range": [start, 12], "columns": 1, "line_gap": 0
+                });
+                for pair in [[&note, &row], [&row, &note]] {
+                    request["constructs"] = json!(pair);
+                    let nested = wire_layout("nested", &request).expect("one row inside a warichu");
+                    let actual = &nested["lines"][0];
+                    assert_eq!(actual["inline_extent"], extent, "{mode} {role:?} {start}");
+                    assert_eq!(actual["clusters"][4]["inline"], 0, "{mode} {role:?}");
+                    assert_eq!(actual["clusters"], line["clusters"], "{mode} {role:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn wire_a_sentence_mark_affects_only_its_own_line() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for kind in ["warichu", "furiwake"] {
+            for source in ["文アイ/ウ！文", "！アイ/ウエ文"] {
+                let mut request = two_sublines(kind, source);
+                request["writing_mode"] = json!(mode);
+                let response = wire_layout("sentence", &request).expect("two sublines");
+                let line = &response["lines"][0];
+                assert_eq!(line["clusters"][1]["inline"], 1000);
+                assert_eq!(line["clusters"][5]["inline"], 3000);
+                assert_eq!(line["inline_extent"], 4000);
+            }
+        }
+    }
+}
+
+#[test]
+fn wire_an_ideographic_space_after_a_subline_keeps_its_width() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for kind in ["warichu", "furiwake"] {
+            let mut request = two_sublines(kind, "文アイ/ウ！　続");
+            request["writing_mode"] = json!(mode);
+            request["constructs"][0]["range"] = json!([3, 15]);
+            request["breaks"] = json!([
+                {"offset": 9, "kind": "allowed"},
+                {"offset": 15, "kind": "mandatory"}
+            ]);
+            let response = wire_layout("space", &request).expect("a space at the line head");
+            let next = &response["lines"][1];
+            assert_eq!(next["clusters"][1]["inline"], 1000);
+            assert_eq!(next["inline_extent"], 2000);
+        }
+    }
+}
+
+/// The quarter em beside an equals sign separates it from a letter, not from an ideograph.
+#[test]
+fn wire_a_formula_spaces_an_unlisted_operand_by_the_style() {
+    let clusters = [[0, 4], [4, 5], [5, 9]].map(|range| json!({"range": range, "advance": 500}));
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (class, sign, extent) in [("by-frame", 750, 2500), ("ideographic", 500, 2000)] {
+            let request = json!({
+                "source": "𝑥=𝑦", "size": {"inline": 1000, "block": 1000},
+                "frame": "proportional", "clusters": clusters.clone(),
+                "line_extent": 9000, "alignment": "start", "writing_mode": mode,
+                "style": {"classification.unlisted_code_point": class},
+                "constructs": [{"kind": "formula", "range": [0, 9]}]
+            });
+            let response = wire_layout("unlisted-operand", &request).expect("one formula");
+            let line = &response["lines"][0];
+            assert_eq!(line["clusters"][1]["inline"], sign, "{class}: {line}");
+            assert_eq!(line["inline_extent"], extent, "{class}: {line}");
+        }
+    }
+}
+
 #[test]
 fn wire_odd_mono_distinguishes_centering_from_distributed_clearance() {
     let stop = json!({"alignment": "start", "position": 5000});
@@ -1458,7 +1612,7 @@ fn wire_document_migrates_every_legacy_paragraph_including_refusals() {
             &migrated_response(&case["expected"]),
         ));
     }
-    assert_eq!(expected.len(), 206);
+    assert_eq!(expected.len(), 207);
     let output =
         document_exchange("paragraph-migration", input.as_bytes()).expect("document cases");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
@@ -3031,7 +3185,7 @@ fn wire_document_checks_legacy_suite_metadata_without_copying_the_answer() {
         });
         replies.extend_from_slice(format!("{answer}\n").as_bytes());
     }
-    assert_eq!(suite.lines().count(), 206);
+    assert_eq!(suite.lines().count(), 207);
     let output = document_exchange("legacy-records", suite.as_bytes()).expect("complete suite");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
     assert_eq!(output.stderr, Vec::<u8>::new());

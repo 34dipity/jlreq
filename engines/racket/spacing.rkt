@@ -228,7 +228,9 @@
 
 (: same-line-context? (-> item item Boolean))
 (define (same-line-context? before after)
-  (equal? (stacked-context before) (stacked-context after)))
+  (and (not (eq? (item-kind before) 'furiwake))
+       (not (eq? (item-kind after) 'furiwake))
+       (equal? (stacked-context before) (stacked-context after))))
 
 (: sentence-terminator-override (-> item item (Option (Listof contribution))))
 (define (sentence-terminator-override before after)

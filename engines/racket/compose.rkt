@@ -493,6 +493,9 @@
                                   (paragraph-writing-mode para)
                                   at block (car ahead))
                         out))])))))
+  (define leading (vector-ref held 0))
+  (define trailing (vector-ref held (sub1 (vector-length held))))
+  (define note (and (= columns 1) (same-part? leading trailing) (item-structure leading)))
   (item index
         (cluster-start (car clusters))
         (cluster-end (last clusters))
@@ -500,12 +503,12 @@
         (cluster-size-of para (car clusters))
         (cluster-frame-of para (car clusters))
         #f
-        (item-class (vector-ref held 0))
+        (item-class leading)
         'identity
         'furiwake
         members
-        #f 0 0 0 0 '() #f
-        (vector-ref held (sub1 (vector-length held)))))
+        #f 0 0 0 0 '() note
+        (struct-copy item trailing [kind 'furiwake])))
 
 
 ;;; The kind of break the caller states at the boundary before item `index`, or #f.
@@ -3375,6 +3378,9 @@
 (define (pieces-of para one cursor block-origin block-extent designed writing-mode found)
   (define members (item-members one))
   (cond
+    [(and found (eq? (item-kind one) 'furiwake))
+     (pieces-of para one (chk+ cursor (spot-inline found)) (chk+ block-origin (spot-block found))
+                (extent-block (paragraph-size para)) designed writing-mode #f)]
     [found
      (list (placed (item-index one)
                    (item-start one)

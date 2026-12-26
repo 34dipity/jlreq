@@ -227,7 +227,11 @@ measure req allAtoms original start end expanding = Measured annotated occupiedW
       | rangeStart (atomRange a) == start && carriedSpace a = a { atomOwn = 0 }
       | otherwise = a
     carriedSpace :: Atom -> Bool
-    carriedSpace a = atomClass a == 14 && any (\b -> rangeEnd (atomRange b) == rangeStart (atomRange a) && atomClass b == 4 && atomRole b == SentenceTerminator) allAtoms
+    carriedSpace a = atomClass a == 14 && any precedingMark allAtoms
+      where
+        precedingMark :: Atom -> Bool
+        precedingMark b = rangeEnd (atomRange b) == rangeStart (atomRange a)
+          && atomClass b == 4 && atomRole b == SentenceTerminator && sameLineContext req b a
     collapsed :: Atom -> Bool
     collapsed a = atomOwn a == 0 && (isWordSpace a || carriedSpace a)
     pieces = structuralPieces req atoms

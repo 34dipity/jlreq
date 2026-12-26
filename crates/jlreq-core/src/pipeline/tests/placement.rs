@@ -12,8 +12,12 @@ use crate::construct::Construct;
 use crate::index::TypedIndex as _;
 use crate::model::{Cluster, ClusterRole, Frame, ShapedText, Size, WritingMode};
 use crate::paragraph::{Break, Paragraph, Widow};
-use crate::pipeline::adjustment::effective_cluster_body_advance;
-use crate::pipeline::composition::{FuriwakeBodyInput, LineContext, ParagraphInput};
+use crate::pipeline::adjustment::{
+    effective_cluster_advance_on_line_without_ruby, effective_cluster_body_advance,
+};
+use crate::pipeline::composition::{
+    FuriwakeBodyInput, FuriwakeSegment, LineContext, ParagraphInput,
+};
 use crate::pipeline::placement::{
     AttachmentInput, ExactLine, PlacedBody, add_widow_diagnostic, annotation_cluster_count,
     bounds_for_range, break_is_legal, c_3_relaxes_boundary, cl_08_same_kind, common_prohibition,
@@ -21,9 +25,8 @@ use crate::pipeline::placement::{
     proportional_shares, range_fits_line, reclassified_break_class, widow_penalty,
 };
 use crate::pipeline::special::{
-    ConstructPlacement, choose_warichu_split, construct_lane_width, formula_break_penalty,
-    furiwake_segment, place_furiwake_segment, place_warichu_segment, warichu_break_penalty,
-    warichu_member_advance, warichu_segment,
+    ConstructPlacement, choose_warichu_split, formula_break_penalty, measure_furiwake,
+    place_furiwake_segment, place_warichu_segment, warichu_break_penalty, warichu_segment,
 };
 use crate::style::{
     GroupedNumeralBeforeWestern, IterationMarkAtLineHead, KinsokuLevel, RelaxationMechanism,
@@ -31,6 +34,25 @@ use crate::style::{
 };
 
 use super::{line, mapped_text, placement, text};
+
+/// A furiwake under the default style, on a line that ends at `line_end`.
+fn measured_furiwake(
+    paragraph: &Paragraph,
+    furiwake: FuriwakeBodyInput,
+    line_end: usize,
+) -> FuriwakeSegment {
+    let style = &Style::default();
+    measure_furiwake(ParagraphInput { paragraph, style }, furiwake, line_end)
+}
+
+/// A furiwake of one subline.
+const fn one_lane(source: Range<usize>) -> FuriwakeBodyInput {
+    FuriwakeBodyInput {
+        source,
+        columns: 1,
+        line_gap: BlockExtent::zero(),
+    }
+}
 
 /// Pick the lexicographically greatest admissible rounding from the requested end.
 fn quota_winner(total: i32, weights: [i32; 3], side: Remainder) -> Option<[i32; 3]> {
@@ -273,8 +295,10 @@ fn construct_lane_width_accounts_for_proportional_outer_boundaries() {
     )
     .build()
     .expect("valid punctuation paragraph");
-    assert_eq!(construct_lane_width(&plain, &(0..1)), 1_000_i32);
-    assert_eq!(construct_lane_width(&plain, &(0..2)), 2_250_i32);
+    for (end, expected) in [(1, 1_000_i32), (2, 2_250_i32)] {
+        let lane = measured_furiwake(&plain, one_lane(0..end), end);
+        assert_eq!(lane.advance.units(), expected);
+    }
 }
 
 #[test]
@@ -377,16 +401,7 @@ fn invalid_parallel_input_rejects_a_lane_without_a_block_extent() {
         line_extent: BlockExtent::from_units(1_000),
     };
     let mut placed = PlacedBody::default();
-    let segment = furiwake_segment(
-        &paragraph,
-        FuriwakeBodyInput {
-            source: 0..2,
-            columns: 1,
-            line_gap: BlockExtent::zero(),
-        },
-        2,
-    );
-    let mut broken = segment;
+    let mut broken = measured_furiwake(&paragraph, one_lane(0..2), 2);
     broken.block_extents.clear();
     let result = place_furiwake_segment(input, &broken, &mut placed);
     assert_eq!(
@@ -478,7 +493,7 @@ fn furiwake_lanes_and_placements_are_exact() {
     )])
     .build()
     .expect("valid furiwake paragraph");
-    let segment = furiwake_segment(
+    let segment = measured_furiwake(
         &paragraph,
         FuriwakeBodyInput {
             source: 0..4,
@@ -546,34 +561,10 @@ fn furiwake_outer_boundaries_stay_outside_the_body() {
     )
     .build()
     .expect("valid outer-boundary fixture");
-    assert_eq!(
-        furiwake_segment(
-            &outer,
-            FuriwakeBodyInput {
-                source: 0..2,
-                columns: 1,
-                line_gap: BlockExtent::zero()
-            },
-            2
-        )
-        .advance
-        .units(),
-        2_250_i32
-    );
-    assert_eq!(
-        furiwake_segment(
-            &outer,
-            FuriwakeBodyInput {
-                source: 0..2,
-                columns: 1,
-                line_gap: BlockExtent::zero()
-            },
-            3
-        )
-        .advance
-        .units(),
-        2_500_i32
-    );
+    for (line_end, expected) in [(2, 2_250_i32), (3, 2_500_i32)] {
+        let segment = measured_furiwake(&outer, one_lane(0..2), line_end);
+        assert_eq!(segment.advance.units(), expected);
+    }
 }
 
 #[test]
@@ -598,7 +589,7 @@ fn furiwake_with_nonzero_start_keeps_member_ordinals() {
     )])
     .build()
     .expect("valid nonzero-start furiwake");
-    let offset_segment = furiwake_segment(
+    let offset_segment = measured_furiwake(
         &offset,
         FuriwakeBodyInput {
             source: 1..4,
@@ -608,13 +599,16 @@ fn furiwake_with_nonzero_start_keeps_member_ordinals() {
         4,
     );
     assert_eq!(offset_segment.lanes, [1..2, 2..4]);
-    assert_eq!(
-        effective_cluster_body_advance(&offset, 1),
-        offset_segment.advance.units()
-    );
-    assert_eq!(effective_cluster_body_advance(&offset, 2), 0_i32);
-    assert_eq!(effective_cluster_body_advance(&offset, 3), 0_i32);
+    let on_line = |ordinal| {
+        effective_cluster_advance_on_line_without_ruby(&offset, &Style::default(), ordinal, &(0..4))
+    };
+    assert_eq!(on_line(1), offset_segment.advance.units());
+    for later in [2, 3] {
+        assert_eq!(on_line(later), 0_i32);
+        assert_eq!(effective_cluster_body_advance(&offset, later), 0_i32);
+    }
 }
+
 #[test]
 fn warichu_declared_and_automatic_splits_trim_brackets() {
     let proportional = mapped_text("( abc)", Frame::Proportional, |ordinal, cluster| {
@@ -644,7 +638,6 @@ fn warichu_declared_and_automatic_splits_trim_brackets() {
         (1_000_i32, 2_000_i32)
     );
     assert_eq!(segment.advance.units(), 4_000_i32);
-    assert_eq!(warichu_member_advance(&declared, 1, &(1..3)), 0_i32);
 
     let automatic = Paragraph::builder(proportional, crate::axis::InlineExtent::from_units(10_000))
         .constructs([Construct::warichu(0..6)])

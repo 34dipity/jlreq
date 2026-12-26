@@ -110,8 +110,8 @@ fn choose_warichu_split_respects_forbidden_pairs_before_balancing() -> Result<()
         )?;
         input.equal(
             &(
-                super::warichu_lane_width(&paragraph, &(0..ordinal)),
-                super::warichu_lane_width(&paragraph, &(ordinal..count)),
+                super::warichu_lane_width(&paragraph, &style, &(0..ordinal)),
+                super::warichu_lane_width(&paragraph, &style, &(ordinal..count)),
             ),
             &(
                 input.number("first", first)?,

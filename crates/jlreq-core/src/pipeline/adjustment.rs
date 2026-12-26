@@ -38,7 +38,7 @@ use super::search::{
     warichu_cluster_range,
 };
 use super::special::{
-    furiwake_segment, quarter_inline_size, single_cluster_character, warichu_segment,
+    measure_furiwake, quarter_inline_size, single_cluster_character, warichu_segment,
 };
 
 #[cfg(kani)]
@@ -1552,25 +1552,11 @@ pub(super) fn effective_cluster_advance(
 }
 
 pub(super) fn effective_cluster_body_advance(paragraph: &Paragraph, ordinal: usize) -> i32 {
-    if let Some((group, columns, line_gap)) = furiwake_cluster_range(paragraph, ordinal) {
-        if group.start != ordinal {
-            return 0;
-        }
-        segment_units(
-            furiwake_segment(
-                paragraph,
-                FuriwakeBodyInput {
-                    source: group,
-                    columns,
-                    line_gap,
-                },
-                paragraph.text.clusters().len(),
-            )
-            .advance,
-        )
-    } else {
-        nested_cluster_body_advance(paragraph, ordinal)
+    let furiwake = furiwake_cluster_range(paragraph, ordinal);
+    if furiwake.is_some_and(|(group, _, _)| group.start != ordinal) {
+        return 0;
     }
+    nested_cluster_body_advance(paragraph, ordinal)
 }
 
 pub(super) enum SourceMemberBody {
@@ -1697,7 +1683,7 @@ pub(super) fn cluster_own_advance(paragraph: &Paragraph, ordinal: usize) -> i32 
 ///
 /// **Every measurement composition makes is made in the normalized geometry**, this one included, which is what ADR 0017's "composition works in one geometry, and it is the specification's" means for a ruby overhang budget: §3.3.8 names the adjacent *character* and "the half em spacing which is **added** after closing brackets (cl-02), full stops (cl-06) or commas (cl-07)" as two things a reading may hang over, and a geometry in which the space is inside the character has no second thing to name.
 ///
-/// The class is read without the style, which is `boundary_space_after`'s own choice beside this one: all five are literal Appendix A listings, so none of the three classification policies can move them, and the advance path stays one function of the paragraph.
+/// The class is read without the style: all five are literal Appendix A listings, so none of the three classification policies can move them, and the advance path stays one function of the paragraph.
 pub(super) fn frame_trim(paragraph: &Paragraph, ordinal: usize) -> FrameTrim {
     let Some(cluster) = paragraph.text.clusters().get(ordinal) else {
         return FrameTrim::NONE;
@@ -2055,18 +2041,13 @@ pub(super) fn effective_cluster_advance_on_line_without_ruby(
         if ordinal != group.start {
             return 0;
         }
-        return segment_units(
-            furiwake_segment(
-                paragraph,
-                FuriwakeBodyInput {
-                    source: group,
-                    columns,
-                    line_gap,
-                },
-                line_end,
-            )
-            .advance,
-        );
+        let furiwake = FuriwakeBodyInput {
+            source: group,
+            columns,
+            line_gap,
+        };
+        let input = ParagraphInput { paragraph, style };
+        return segment_units(measure_furiwake(input, furiwake, line_end).advance);
     }
     if let Some(group) = warichu_cluster_range(paragraph, ordinal) {
         let segment_start = group.start.max(line_start);

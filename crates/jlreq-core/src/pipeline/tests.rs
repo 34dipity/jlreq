@@ -287,6 +287,27 @@ fn a_reduced_line_keeps_the_room_of_a_reading() {
     assert_eq!(reduced, 4_500);
 }
 
+#[test]
+fn a_furiwake_is_as_deep_as_its_sublines_and_the_gap_between_them() {
+    let large = Size::square(2_000).expect("a positive size");
+    let source = mapped_text("日本語", Frame::FullEm, |ordinal, cluster| match ordinal {
+        1 => cluster.with_size(large),
+        _ => cluster,
+    });
+    let extent = InlineExtent::from_units(FIXTURE_LINE_EXTENT);
+    let paragraph = Paragraph::builder(source.expect("a valid text"), extent)
+        .breaks([Break::allowed(6)])
+        .build()
+        .expect("a valid paragraph");
+    let furiwake = super::composition::FuriwakeBodyInput {
+        source: 0..3,
+        columns: 2,
+        line_gap: BlockExtent::from_units(100),
+    };
+    let depth = super::special::furiwake_block_extent(&paragraph, &furiwake);
+    assert_eq!(depth, BlockExtent::from_units(3_100));
+}
+
 /// The corpus the tracing-equivalence tests run over.
 ///
 /// It is deliberately shaped to reach every branch that changes the search's work:

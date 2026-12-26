@@ -7,7 +7,7 @@
 use alloc::{format, string::String, vec, vec::Vec};
 
 use crate::construct::{Construct, RubyKind, RubyRun};
-use crate::model::{Cluster, ClusterRole, Frame, Size, WritingMode};
+use crate::model::{Cluster, ClusterRole, Frame, ShapedText, Size, WritingMode};
 use crate::paragraph::Paragraph;
 use crate::pipeline::adjustment::{
     ReductionBoundary, append_special_reduction_sites, boundary_expansion_site,
@@ -17,14 +17,14 @@ use crate::pipeline::adjustment::{
 };
 use crate::pipeline::composition::{ComplexIdentity, ComplexKind, ExpansionSite, ReductionSite};
 use crate::pipeline::ruby::{
-    boundary_space_after, class_of_cluster, contextual_punctuation_is_solid,
-    formula_boundary_space_after, formula_endpoint_needs_quarter, formula_outer_boundary_space,
+    boundary_space_after_with_style, class_of_cluster, class_of_cluster_with_style,
+    contextual_punctuation_is_solid, formula_endpoint_needs_quarter, formula_outer_boundary_space,
     half_rounded_up, is_inseparable_character, is_japanese_formula_neighbor,
     is_sentence_final_one_em, is_western_word_space, ordinary_boundary_space_after_with_style,
     table_one_cell_is_blank,
 };
 use crate::spec::ClassPair;
-use crate::style::{Remainder, Style};
+use crate::style::{AmbiguousContext, GroupedNumeralQualification, Remainder, Style};
 
 use super::{mapped_text, ruby, styled_line, text};
 
@@ -89,6 +89,11 @@ fn matching<T: core::fmt::Debug + PartialEq + ?Sized>(
             expected: format!("{expected:?}"),
         })
     }
+}
+
+/// The space after a cluster under the default style.
+fn space_after(paragraph: &Paragraph, ordinal: usize) -> i32 {
+    boundary_space_after_with_style(paragraph, &Style::default(), ordinal)
 }
 
 #[test]
@@ -406,8 +411,8 @@ fn tab_is_not_a_character_adjacency_for_spacing_or_adjustment() -> Result<(), Ad
         TabAlignment::Start,
     )?])
     .build()?;
-    matching(&boundary_space_after(&tabbed, 0), &0_i32)?;
-    matching(&boundary_space_after(&tabbed, 1), &0_i32)?;
+    matching(&space_after(&tabbed, 0), &0_i32)?;
+    matching(&space_after(&tabbed, 1), &0_i32)?;
     matching(
         &reduction_sites(&tabbed, &Style::default(), 0, 3)
             .iter()
@@ -1077,7 +1082,7 @@ fn assert_tate_chu_yoko_adjustment_uses_the_placed_gap(
     .writing_mode(writing_mode)
     .build()?;
     super::equal(
-        &boundary_space_after(&reduced, 1),
+        &space_after(&reduced, 1),
         &0_i32,
         "tate-chu-yoko reduction boundary",
     )?;
@@ -1097,7 +1102,7 @@ fn assert_tate_chu_yoko_adjustment_uses_the_placed_gap(
     .writing_mode(writing_mode)
     .build()?;
     super::equal(
-        &boundary_space_after(&expanded, 1),
+        &space_after(&expanded, 1),
         &0_i32,
         "tate-chu-yoko expansion boundary",
     )?;
@@ -1178,6 +1183,37 @@ fn construct_classification_covers_every_special_owner() {
     assert_eq!(class_of_cluster(&vertical, 1), 30);
     assert_tate_chu_yoko_adjustment_uses_the_placed_gap(vertical_writing_mode)
         .expect("tate-chu-yoko adjustment keeps the placed gap");
+}
+
+/// The frame trim reads the class without the style, so no style may change the sides that it trims.
+#[test]
+fn no_style_changes_what_a_full_em_frame_trims() {
+    let styles = AmbiguousContext::ALL.map(|context| {
+        GroupedNumeralQualification::ALL.map(|grouped| {
+            let style = Style::builder().ambiguous_context(context);
+            let style = style.grouped_numeral_qualification(grouped).build();
+            style.expect("a valid style")
+        })
+    });
+    let size = Size::square(1_000).expect("a positive size");
+    let trims = |class| crate::spec::full_em_trim_weights(class, Frame::FullEm);
+    for listing in crate::generated::appendix_a::LISTINGS {
+        let scalars = listing.key.into_iter().filter(|&unit| unit != 0);
+        let source: String = scalars.filter_map(char::from_u32).collect();
+        for mode in WritingMode::ALL {
+            let cluster = Cluster::new(0..source.len(), size.inline());
+            let shaped = ShapedText::new(source.as_str(), size, Frame::FullEm, [cluster]);
+            let paragraph = Paragraph::builder(shaped.expect("one cluster"), size.inline())
+                .writing_mode(mode)
+                .build()
+                .expect("one line");
+            let expected = trims(class_of_cluster(&paragraph, 0));
+            for style in styles.as_flattened() {
+                let class = class_of_cluster_with_style(&paragraph, style, 0);
+                assert_eq!(trims(class), expected, "{source} under {style:?}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -1436,8 +1472,8 @@ fn formula_boundaries_distinguish_internal_tokens() {
     .constructs([Construct::formula(0..3)])
     .build()
     .expect("valid whole formula");
-    assert_eq!(formula_boundary_space_after(&internal, 0), Some(250_i32));
-    assert_eq!(formula_boundary_space_after(&internal, 1), Some(250_i32));
+    assert_eq!(space_after(&internal, 0), 250_i32);
+    assert_eq!(space_after(&internal, 1), 250_i32);
     let adjacent_symbols = Paragraph::builder(
         mapped_text("==", Frame::Proportional, |_, cluster| cluster)
             .expect("mapped fixture preserves source clusters"),
@@ -1446,10 +1482,7 @@ fn formula_boundaries_distinguish_internal_tokens() {
     .constructs([Construct::formula(0..2)])
     .build()
     .expect("valid adjacent formula symbols");
-    assert_eq!(
-        formula_boundary_space_after(&adjacent_symbols, 0),
-        Some(0_i32)
-    );
+    assert_eq!(space_after(&adjacent_symbols, 0), 0_i32);
 
     let left_partial = Paragraph::builder(
         mapped_text("A=日", Frame::Proportional, |_, cluster| cluster)
@@ -1459,7 +1492,7 @@ fn formula_boundaries_distinguish_internal_tokens() {
     .constructs([Construct::formula(0..2)])
     .build()
     .expect("valid formula touching only the paragraph start");
-    assert_eq!(formula_boundary_space_after(&left_partial, 0), Some(0_i32));
+    assert_eq!(space_after(&left_partial, 0), 0_i32);
     let right_partial = Paragraph::builder(
         mapped_text("日=A", Frame::Proportional, |_, cluster| cluster)
             .expect("mapped fixture preserves source clusters"),
@@ -1468,7 +1501,7 @@ fn formula_boundaries_distinguish_internal_tokens() {
     .constructs([Construct::formula(3..5)])
     .build()
     .expect("valid formula touching only the paragraph end");
-    assert_eq!(formula_boundary_space_after(&right_partial, 1), Some(0_i32));
+    assert_eq!(space_after(&right_partial, 1), 0_i32);
 }
 
 #[test]
@@ -1481,8 +1514,7 @@ fn formula_boundaries_distinguish_outer_neighbors() {
     .constructs([Construct::formula(0..1), Construct::formula(1..2)])
     .build()
     .expect("valid adjacent formula constructs");
-    let after_adjacent_formula = formula_boundary_space_after(&adjacent_formulas, 0);
-    assert_eq!(after_adjacent_formula, Some(0_i32));
+    assert_eq!(space_after(&adjacent_formulas, 0), 0_i32);
 
     let outer = Paragraph::builder(
         mapped_text("日A", Frame::FullEm, |ordinal, cluster| {
@@ -1500,7 +1532,7 @@ fn formula_boundaries_distinguish_outer_neighbors() {
     .constructs([Construct::formula(3..4)])
     .build()
     .expect("valid outer formula");
-    assert_eq!(formula_boundary_space_after(&outer, 0), Some(250_i32));
+    assert_eq!(space_after(&outer, 0), 250_i32);
 
     let trailing_outer = Paragraph::builder(
         mapped_text("A日", Frame::FullEm, |ordinal, cluster| {
@@ -1518,15 +1550,14 @@ fn formula_boundaries_distinguish_outer_neighbors() {
     .constructs([Construct::formula(0..1)])
     .build()
     .expect("valid formula before a Japanese neighbor");
-    let after_trailing_outer = formula_boundary_space_after(&trailing_outer, 0);
-    assert_eq!(after_trailing_outer, Some(250_i32));
+    assert_eq!(space_after(&trailing_outer, 0), 250_i32);
     let plain = Paragraph::builder(
         text("日本").expect("fixture text has complete source clusters"),
         crate::axis::InlineExtent::from_units(3_000),
     )
     .build()
     .expect("valid plain text");
-    assert_eq!(formula_boundary_space_after(&plain, 0), None);
+    assert_eq!(space_after(&plain, 0), 0_i32);
 }
 
 #[test]
@@ -1539,18 +1570,9 @@ fn adjacent_math_tokens_are_solid() {
     .constructs([Construct::formula(0..4)])
     .build()
     .expect("valid adjacent formula symbol and operator");
-    assert_eq!(
-        formula_boundary_space_after(&adjacent_symbol_and_operator, 0),
-        Some(250_i32)
-    );
-    assert_eq!(
-        formula_boundary_space_after(&adjacent_symbol_and_operator, 1),
-        Some(0_i32)
-    );
-    assert_eq!(
-        formula_boundary_space_after(&adjacent_symbol_and_operator, 2),
-        Some(0_i32)
-    );
+    assert_eq!(space_after(&adjacent_symbol_and_operator, 0), 250_i32);
+    assert_eq!(space_after(&adjacent_symbol_and_operator, 1), 0_i32);
+    assert_eq!(space_after(&adjacent_symbol_and_operator, 2), 0_i32);
 }
 
 #[test]
@@ -1775,7 +1797,7 @@ fn jidori_plan_distributes_surplus_only_inside_a_complete_range() {
     )
     .build()
     .expect("valid jidori boundary spacing fixture");
-    assert_eq!(boundary_space_after(&closing, 0), 500_i32);
+    assert_eq!(space_after(&closing, 0), 500_i32);
 
     assert_eq!(
         jidori_plan(styled_line(&closing, &Style::default(), &(0..2)), 0..2, 3)

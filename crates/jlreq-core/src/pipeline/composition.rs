@@ -49,8 +49,9 @@ use super::search::{
     search_lower_bound_exceeds, tate_chu_yoko_cluster_range, warichu_cluster_range,
 };
 use super::special::{
-    ConstructPlacement, formula_break_penalty, furiwake_segment, place_furiwake_segment,
-    place_tate_chu_yoko_group, place_warichu_segment, warichu_break_penalty, warichu_segment,
+    ConstructPlacement, formula_break_penalty, furiwake_block_extent, measure_furiwake,
+    place_furiwake_segment, place_tate_chu_yoko_group, place_warichu_segment,
+    warichu_break_penalty, warichu_segment,
 };
 
 #[cfg(test)]
@@ -130,6 +131,7 @@ impl PreparedParagraph {
 
 #[derive(Debug, Clone)]
 pub(super) struct WarichuSegment {
+    pub(super) style: Style,
     pub(super) range: Range<usize>,
     pub(super) leading_bracket: Option<usize>,
     pub(super) first_lane: Range<usize>,
@@ -142,6 +144,7 @@ pub(super) struct WarichuSegment {
 
 #[derive(Debug, Clone)]
 pub(super) struct FuriwakeSegment {
+    pub(super) style: Style,
     pub(super) range: Range<usize>,
     pub(super) lanes: Vec<Range<usize>>,
     pub(super) block_extents: Vec<BlockExtent>,
@@ -1961,7 +1964,11 @@ fn render_furiwake_body(
     let ordinal = positioned.ordinal;
     let local = positioned.local;
     let columns = furiwake.columns;
-    let segment = furiwake_segment(input.paragraph, furiwake, input.context.end);
+    let source = ParagraphInput {
+        paragraph: input.paragraph,
+        style: input.style,
+    };
+    let segment = measure_furiwake(source, furiwake, input.context.end);
     if trace.wants(Categories::STRUCTURE) {
         trace.push(
             line_site(
@@ -2142,20 +2149,16 @@ fn line_block_extent(
         if ordinal < covered {
             continue;
         }
-        if let Some((group, columns, line_gap)) = furiwake_cluster_range(paragraph, ordinal)
+        if let Some((source, columns, line_gap)) = furiwake_cluster_range(paragraph, ordinal)
             .filter(|(group, _, _)| group.start == ordinal)
         {
-            let segment = furiwake_segment(
-                paragraph,
-                FuriwakeBodyInput {
-                    source: group,
-                    columns,
-                    line_gap,
-                },
-                end_cluster,
-            );
-            extent = extent.max(segment.block_extent);
-            covered = segment.range.end;
+            covered = source.end;
+            let furiwake = FuriwakeBodyInput {
+                source,
+                columns,
+                line_gap,
+            };
+            extent = extent.max(furiwake_block_extent(paragraph, &furiwake));
         } else if let Some(group) = warichu_cluster_range(paragraph, ordinal)
             .filter(|group| group.start.max(start_cluster) == ordinal)
         {
