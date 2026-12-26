@@ -982,7 +982,6 @@ fn field_content_extent_preserves_every_ordered_native_subtraction() {
 }
 
 #[kani::proof]
-#[kani::solver(minisat)]
 #[kani::unwind(5)]
 fn three_native_tab_stops_preserve_selection_under_every_legal_prefix_advance() {
     use crate::axis::{Inline, WideExtent, WideOffset};

@@ -53,7 +53,10 @@ pub(super) fn mapping(
         if !exported.contains(name) {
             violations.push(format!("{entry}, which {STYLE} doesn't export"));
         }
-        let recorded = questions.get(question).map_or(0, Vec::len);
+        let Some(recorded) = questions.get(question).map(Vec::len) else {
+            violations.push(format!("{entry}, but {FILE} doesn't record the question"));
+            continue;
+        };
         if recorded != *count {
             violations.push(format!(
                 "{entry} and counts {count} answers, but {FILE} records {recorded}"
@@ -126,7 +129,7 @@ mod tests {
             "kinsoku.level\tLEVEL\tloose strict\n"
         );
         let questions = super::questions(text).expect("a table");
-        let exported = ["Level".to_owned()].into();
+        let exported = ["Depth", "Level"].map(str::to_owned).into();
         let mapping = |choices: &[(&str, &str, usize)]| {
             let choices = choices
                 .iter()
@@ -138,10 +141,11 @@ mod tests {
         for wrong in [
             &[][..],
             &[("kinsoku.level", "Level", 3)],
-            &[("kinsoku.level", "Depth", 2)],
+            &[("kinsoku.level", "Width", 2)],
             &[("kinsoku.level", "Level", 2), ("kinsoku.depth", "Level", 2)],
+            &[("kinsoku.level", "Level", 2), ("kinsoku.depth", "Depth", 0)],
         ] {
-            assert!(!mapping(wrong).is_empty(), "{wrong:?}");
+            assert_ne!(mapping(wrong), [""; 0], "{wrong:?}");
         }
     }
 }
