@@ -767,6 +767,27 @@ fn wire_a_subline_spaces_its_characters_like_a_line() {
     }
 }
 
+/// The quarter em beside an equals sign separates it from a letter, not from an ideograph.
+#[test]
+fn wire_a_formula_spaces_an_unlisted_operand_by_the_style() {
+    let clusters = [[0, 4], [4, 5], [5, 9]].map(|range| json!({"range": range, "advance": 500}));
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (class, sign, extent) in [("by-frame", 750, 2500), ("ideographic", 500, 2000)] {
+            let request = json!({
+                "source": "𝑥=𝑦", "size": {"inline": 1000, "block": 1000},
+                "frame": "proportional", "clusters": clusters.clone(),
+                "line_extent": 9000, "alignment": "start", "writing_mode": mode,
+                "style": {"classification.unlisted_code_point": class},
+                "constructs": [{"kind": "formula", "range": [0, 9]}]
+            });
+            let response = wire_layout("unlisted-operand", &request).expect("one formula");
+            let line = &response["lines"][0];
+            assert_eq!(line["clusters"][1]["inline"], sign, "{class}: {line}");
+            assert_eq!(line["inline_extent"], extent, "{class}: {line}");
+        }
+    }
+}
+
 #[test]
 fn wire_odd_mono_distinguishes_centering_from_distributed_clearance() {
     let stop = json!({"alignment": "start", "position": 5000});

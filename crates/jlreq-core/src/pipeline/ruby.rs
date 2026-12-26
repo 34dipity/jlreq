@@ -487,8 +487,9 @@ fn raw_phonetic_bases(
             Err(MemberRefusal::InvalidSource) => return None,
         };
         if let Some(boundary) = inter_run_boundary {
+            let space = boundary_space_after_with_style(paragraph, input.style, boundary);
             cursor = clamped_wide_sum(
-                clamped_wide_sum(cursor, i64::from(boundary_space_after(paragraph, boundary))),
+                clamped_wide_sum(cursor, i64::from(space)),
                 phonetic_gap_after(gaps_after, boundary),
             );
         }
@@ -507,8 +508,9 @@ fn raw_phonetic_bases(
             .units();
             base_end = cursor;
             if retained.keeps_boundary {
+                let space = boundary_space_after_with_style(paragraph, input.style, ordinal);
                 cursor = clamped_wide_sum(
-                    clamped_wide_sum(cursor, i64::from(boundary_space_after(paragraph, ordinal))),
+                    clamped_wide_sum(cursor, i64::from(space)),
                     phonetic_gap_after(gaps_after, ordinal),
                 );
             }
@@ -1387,12 +1389,9 @@ fn parallel_ruby_body(
             BlockExtent::zero(),
             &mut placed,
         )?;
-        let advance =
-            InlineExtent::from_units(effective_cluster_body_advance(paragraph, members.start))
-                .clamped_add(InlineExtent::from_units(boundary_space_after(
-                    paragraph,
-                    members.start,
-                )));
+        let body = effective_cluster_body_advance(paragraph, members.start);
+        let space = boundary_space_after_with_style(paragraph, style, members.start);
+        let advance = InlineExtent::from_units(body).clamped_add(InlineExtent::from_units(space));
         (members, WideExtent::from_extent(advance))
     } else {
         return Ok(None);
@@ -2350,8 +2349,8 @@ pub(super) fn boundary_touches_tab(paragraph: &Paragraph, ordinal: usize) -> boo
 
 /// Whether two adjacent clusters are set in the same inline layout context.
 ///
-/// A role stated on text inside a stacked construct describes that construct's own subline or run.
-/// It does not describe the outer line beside the construct.
+/// A mark that ends a sentence inside a stacked construct ends it in that construct's own subline or run.
+/// Its one em therefore never stands on the outer line beside the construct.
 fn shares_inline_layout_context(paragraph: &Paragraph, left: usize, right: usize) -> bool {
     let clusters = paragraph.text.clusters();
     let (Some(left), Some(right)) = (clusters.get(left), clusters.get(right)) else {
@@ -2370,15 +2369,6 @@ fn shares_inline_layout_context(paragraph: &Paragraph, left: usize, right: usize
     })
 }
 
-pub(super) fn boundary_space_after(paragraph: &Paragraph, ordinal: usize) -> i32 {
-    if boundary_touches_tab(paragraph, ordinal) {
-        return 0;
-    }
-    tate_chu_yoko_boundary_space_after(paragraph, ordinal)
-        .or_else(|| formula_boundary_space_after(paragraph, ordinal))
-        .unwrap_or_else(|| ordinary_boundary_space_after(paragraph, ordinal))
-}
-
 pub(super) fn boundary_space_after_with_style(
     paragraph: &Paragraph,
     style: &Style,
@@ -2388,7 +2378,7 @@ pub(super) fn boundary_space_after_with_style(
         return 0;
     }
     tate_chu_yoko_boundary_space_after(paragraph, ordinal)
-        .or_else(|| formula_boundary_space_after(paragraph, ordinal))
+        .or_else(|| formula_boundary_space_after(paragraph, style, ordinal))
         .unwrap_or_else(|| ordinary_boundary_space_after_with_style(paragraph, style, ordinal))
 }
 
@@ -2443,44 +2433,6 @@ pub(super) fn placed_boundary_space_after_with_style(
         return 0;
     }
     boundary_space_after_with_style(paragraph, style, ordinal)
-}
-
-fn ordinary_boundary_space_after(paragraph: &Paragraph, ordinal: usize) -> i32 {
-    let clusters = paragraph.text.clusters();
-    let Some(current) = clusters.get(ordinal) else {
-        return 0;
-    };
-    let Some(following_ordinal) = ordinal.checked_add(1) else {
-        return 0;
-    };
-    let Some(following) = clusters.get(following_ordinal) else {
-        return 0;
-    };
-    let current_character = single_cluster_character(paragraph, current);
-    let following_character = single_cluster_character(paragraph, following);
-    let current_solid = current_character
-        .is_some_and(|character| contextual_punctuation_is_solid(paragraph, current, character));
-    let following_solid = following_character
-        .is_some_and(|character| contextual_punctuation_is_solid(paragraph, following, character));
-    let current_size = current
-        .size_override()
-        .unwrap_or_else(|| paragraph.text.size());
-    let following_size = following
-        .size_override()
-        .unwrap_or_else(|| paragraph.text.size());
-    crate::spec::table_one_space(crate::spec::TableOneBoundary {
-        order: Style::jlreq_2020().reduction_table(),
-        classes: crate::spec::ClassPair {
-            before: class_of_cluster(paragraph, ordinal),
-            after: class_of_cluster(paragraph, following_ordinal),
-        },
-        before_size: current_size,
-        after_size: following_size,
-        solid: crate::spec::SolidSides {
-            before: current_solid,
-            after: following_solid,
-        },
-    })
 }
 
 /// Appendix C.2 note 9 applies to the space before the sign.
@@ -2761,7 +2713,11 @@ pub(super) fn contextual_punctuation_is_solid(
     }
 }
 
-pub(super) fn formula_boundary_space_after(paragraph: &Paragraph, ordinal: usize) -> Option<i32> {
+fn formula_boundary_space_after(
+    paragraph: &Paragraph,
+    style: &Style,
+    ordinal: usize,
+) -> Option<i32> {
     let clusters = paragraph.text.clusters();
     let following_ordinal = ordinal.checked_add(1)?;
     let current_formula = formula_cluster_range(paragraph, ordinal);
@@ -2780,8 +2736,8 @@ pub(super) fn formula_boundary_space_after(paragraph: &Paragraph, ordinal: usize
                 let current_symbol = current_character.is_some_and(is_math_symbol);
                 let following_symbol = following_character.is_some_and(is_math_symbol);
                 let symbol_boundary = (current_symbol
-                    && is_formula_operand(paragraph, following_ordinal, following))
-                    || (following_symbol && is_formula_operand(paragraph, ordinal, current));
+                    && is_formula_operand(paragraph, style, following_ordinal))
+                    || (following_symbol && is_formula_operand(paragraph, style, ordinal));
                 if symbol_boundary {
                     let symbol = if current_symbol { current } else { following };
                     return Some(quarter_inline_size(paragraph, symbol));
@@ -2798,10 +2754,12 @@ pub(super) fn formula_boundary_space_after(paragraph: &Paragraph, ordinal: usize
 /// Whether a cluster is one of the three operand classes §3.7.4 places beside a math token.
 ///
 /// A math symbol or operator is never an operand at the same boundary, even where a caller-shaped cluster contains more than one scalar.
-fn is_formula_operand(paragraph: &Paragraph, ordinal: usize, cluster: &crate::Cluster) -> bool {
-    !single_cluster_character(paragraph, cluster).is_some_and(is_math_token)
+fn is_formula_operand(paragraph: &Paragraph, style: &Style, ordinal: usize) -> bool {
+    let cluster = paragraph.text.clusters().get(ordinal);
+    let character = cluster.and_then(|cluster| single_cluster_character(paragraph, cluster));
+    !character.is_some_and(is_math_token)
         && matches!(
-            class_of_cluster(paragraph, ordinal),
+            class_of_cluster_with_style(paragraph, style, ordinal),
             crate::spec::ORNAMENTED_COMPLEX
                 | crate::spec::GROUPED_NUMERAL
                 | crate::spec::WESTERN_CHARACTER
