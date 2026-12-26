@@ -7,7 +7,7 @@
 use alloc::{format, string::String, vec, vec::Vec};
 
 use crate::construct::{Construct, RubyKind, RubyRun};
-use crate::model::{Cluster, ClusterRole, Frame, Size, WritingMode};
+use crate::model::{Cluster, ClusterRole, Frame, ShapedText, Size, WritingMode};
 use crate::paragraph::Paragraph;
 use crate::pipeline::adjustment::{
     ReductionBoundary, append_special_reduction_sites, boundary_expansion_site,
@@ -17,13 +17,14 @@ use crate::pipeline::adjustment::{
 };
 use crate::pipeline::composition::{ComplexIdentity, ComplexKind, ExpansionSite, ReductionSite};
 use crate::pipeline::ruby::{
-    boundary_space_after_with_style, class_of_cluster, contextual_punctuation_is_solid,
-    formula_endpoint_needs_quarter, formula_outer_boundary_space, half_rounded_up,
-    is_inseparable_character, is_japanese_formula_neighbor, is_sentence_final_one_em,
-    is_western_word_space, ordinary_boundary_space_after_with_style, table_one_cell_is_blank,
+    boundary_space_after_with_style, class_of_cluster, class_of_cluster_with_style,
+    contextual_punctuation_is_solid, formula_endpoint_needs_quarter, formula_outer_boundary_space,
+    half_rounded_up, is_inseparable_character, is_japanese_formula_neighbor,
+    is_sentence_final_one_em, is_western_word_space, ordinary_boundary_space_after_with_style,
+    table_one_cell_is_blank,
 };
 use crate::spec::ClassPair;
-use crate::style::{Remainder, Style};
+use crate::style::{AmbiguousContext, GroupedNumeralQualification, Remainder, Style};
 
 use super::{mapped_text, ruby, styled_line, text};
 
@@ -1182,6 +1183,37 @@ fn construct_classification_covers_every_special_owner() {
     assert_eq!(class_of_cluster(&vertical, 1), 30);
     assert_tate_chu_yoko_adjustment_uses_the_placed_gap(vertical_writing_mode)
         .expect("tate-chu-yoko adjustment keeps the placed gap");
+}
+
+/// The frame trim reads the class without the style, so no style may change the sides that it trims.
+#[test]
+fn no_style_changes_what_a_full_em_frame_trims() {
+    let styles = AmbiguousContext::ALL.map(|context| {
+        GroupedNumeralQualification::ALL.map(|grouped| {
+            let style = Style::builder().ambiguous_context(context);
+            let style = style.grouped_numeral_qualification(grouped).build();
+            style.expect("a valid style")
+        })
+    });
+    let size = Size::square(1_000).expect("a positive size");
+    let trims = |class| crate::spec::full_em_trim_weights(class, Frame::FullEm);
+    for listing in crate::generated::appendix_a::LISTINGS {
+        let scalars = listing.key.into_iter().filter(|&unit| unit != 0);
+        let source: String = scalars.filter_map(char::from_u32).collect();
+        for mode in WritingMode::ALL {
+            let cluster = Cluster::new(0..source.len(), size.inline());
+            let shaped = ShapedText::new(source.as_str(), size, Frame::FullEm, [cluster]);
+            let paragraph = Paragraph::builder(shaped.expect("one cluster"), size.inline())
+                .writing_mode(mode)
+                .build()
+                .expect("one line");
+            let expected = trims(class_of_cluster(&paragraph, 0));
+            for style in styles.as_flattened() {
+                let class = class_of_cluster_with_style(&paragraph, style, 0);
+                assert_eq!(trims(class), expected, "{source} under {style:?}");
+            }
+        }
+    }
 }
 
 #[test]
