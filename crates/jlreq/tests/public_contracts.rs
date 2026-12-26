@@ -233,55 +233,68 @@ fn option_errors_identify_the_rejected_dimension() {
     };
     let tag = OpenTypeTag::try_new("wght").unwrap();
     let mut document = DocumentBuilder::new("ab");
-    for (error, expected) in [
+    for (error, expected, code) in [
         (
             PageFormat::try_new(FontSize::try_new(1.0).unwrap(), overlong).unwrap_err(),
             OptionKind::PageFormat,
+            "option.page-format",
         ),
         (
             RubyScale::try_new(0.0, 1.0).unwrap_err(),
             OptionKind::RubyScale,
+            "option.ruby-scale",
         ),
         (
             jlreq::GlyphScale::try_new(0.0, 1.0).unwrap_err(),
             OptionKind::GlyphScale,
+            "option.glyph-scale",
         ),
         (
             jlreq::TabStop::try_new(0.0, TabAlignment::Start).unwrap_err(),
             OptionKind::TabStop,
+            "option.tab-stop",
         ),
         (
             page.with_column_gap(-1.0).unwrap_err(),
             OptionKind::ColumnGap,
+            "option.column-gap",
         ),
         (
             options.clone().with_first_line_indent(-1.0).unwrap_err(),
             OptionKind::FirstLineIndent,
+            "option.first-line-indent",
         ),
         (
             options.clone().with_language("").unwrap_err(),
             OptionKind::Language,
+            "option.language",
         ),
-        (options.with_tab_width(0).unwrap_err(), OptionKind::TabWidth),
+        (
+            options.with_tab_width(0).unwrap_err(),
+            OptionKind::TabWidth,
+            "option.tab-width",
+        ),
+        (
+            OpenTypeTag::try_new("bad").unwrap_err(),
+            OptionKind::Tag,
+            "option.tag",
+        ),
         (
             document.furiwake(0..2, 2, -1.0).unwrap_err(),
             OptionKind::ConstructGeometry,
+            "option.construct-geometry",
         ),
         (
             FontVariation::try_new(tag, f32::NAN).unwrap_err(),
             OptionKind::Variation,
+            "option.variation",
         ),
     ] {
         assert_eq!(refused_option(&error), Some(expected), "{error}");
-        assert_eq!(error.code(), "layout.invalid-option");
+        assert_eq!(error.code(), code);
         assert!(error.message().is_some());
         assert_eq!(error.range(), None);
     }
-    let feature = LayoutError::InvalidOption {
-        option: OptionKind::Feature,
-        message: "unsupported",
-    };
-    assert_eq!(feature.to_string(), "invalid Feature: unsupported");
 }
 
 #[test]

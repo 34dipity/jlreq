@@ -29,8 +29,6 @@ pub enum OptionKind {
     PageFormat,
     /// OpenType variation coordinate.
     Variation,
-    /// OpenType feature tag.
-    Feature,
     /// Language tag.
     Language,
     /// Tab interval.
@@ -51,6 +49,29 @@ pub enum OptionKind {
     GlyphScale,
     /// The synthetic skew angle a system font match requires, which a renderer can draw only strictly inside a right angle either way (`docs/decisions/synthetic-skew.md`).
     SyntheticSkew,
+}
+
+impl OptionKind {
+    const fn code(self) -> &'static str {
+        match self {
+            Self::LineExtent => "option.line-extent",
+            Self::FontSize => "option.font-size",
+            Self::LineGap => "option.line-gap",
+            Self::ColumnGap => "option.column-gap",
+            Self::PageFormat => "option.page-format",
+            Self::Variation => "option.variation",
+            Self::Language => "option.language",
+            Self::TabWidth => "option.tab-width",
+            Self::ConstructGeometry => "option.construct-geometry",
+            Self::Tag => "option.tag",
+            Self::Point => "option.point",
+            Self::FirstLineIndent => "option.first-line-indent",
+            Self::TabStop => "option.tab-stop",
+            Self::RubyScale => "option.ruby-scale",
+            Self::GlyphScale => "option.glyph-scale",
+            Self::SyntheticSkew => "option.synthetic-skew",
+        }
+    }
 }
 
 /// A finite resource bounded by [`crate::ResourceLimits`].
@@ -181,7 +202,7 @@ impl LayoutError {
         match self {
             Self::InvalidFont { .. } => "font.invalid",
             Self::NoFonts => "font.none-registered",
-            Self::InvalidOption { .. } => "layout.invalid-option",
+            Self::InvalidOption { option, .. } => option.code(),
             Self::InvalidDocument { code, .. }
             | Self::InvalidFontRequest { code, .. }
             | Self::InvalidReplay { code, .. } => code,
@@ -367,6 +388,30 @@ mod tests {
         )
         .compose(&paragraph, &jlreq_core::Style::default())
         .expect_err("one cluster exceeds a zero cluster budget")
+    }
+
+    #[test]
+    fn each_option_has_a_distinct_code() {
+        let kinds = [
+            OptionKind::LineExtent,
+            OptionKind::FontSize,
+            OptionKind::LineGap,
+            OptionKind::ColumnGap,
+            OptionKind::PageFormat,
+            OptionKind::Variation,
+            OptionKind::Language,
+            OptionKind::TabWidth,
+            OptionKind::ConstructGeometry,
+            OptionKind::Tag,
+            OptionKind::Point,
+            OptionKind::FirstLineIndent,
+            OptionKind::TabStop,
+            OptionKind::RubyScale,
+            OptionKind::GlyphScale,
+            OptionKind::SyntheticSkew,
+        ];
+        let codes = kinds.map(|kind| LayoutError::invalid_option(kind, "refused").code());
+        assert_eq!(std::collections::BTreeSet::from(codes).len(), kinds.len());
     }
 
     #[test]

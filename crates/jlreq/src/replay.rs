@@ -3405,7 +3405,7 @@ mod tests {
                     "text \"a\"\n",
                     "option line-extent=0 font-size=1024\n"
                 ),
-                "layout.invalid-option",
+                "option.line-extent",
             ),
             (
                 concat!(
