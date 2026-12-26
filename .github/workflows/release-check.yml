@@ -129,7 +129,9 @@ jobs:
           RECIPES: ${{ matrix.recipes }}
         run: |-
           for recipe in $RECIPES; do
-            opam exec -- just "$recipe"
+            if [ "$recipe" != kani ]; then
+              opam exec -- just "$recipe"
+            fi
           done
           git diff --exit-code
       - if: failure()
@@ -142,7 +144,7 @@ jobs:
 
   kani:
     name: kani ${{ matrix.part }}/${{ strategy.job-total }}
-    if: inputs.recipes == '' || inputs.recipes == 'kani'
+    if: inputs.recipes == '' || contains(format(' {0} ', inputs.recipes), ' kani ')
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
