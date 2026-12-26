@@ -28,7 +28,7 @@ Testing hand-written arithmetic alone would leave a gap between the model and pr
 
 ## Consequences
 
-The pruning proof assumes a valid lower bound.
+The pruning proof assumes a valid lower bound, and the [search tests](../../crates/jlreq-core/src/pipeline/tests/search.rs) check that bound on a finite set of lines.
 The reservation proof covers a scalar operation.
 Neither establishes full layout correctness.
 
