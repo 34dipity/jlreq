@@ -35,6 +35,19 @@ fn a_page_format_takes_the_type_of_a_font_size() {
     );
 }
 
+/// The type of the second of three arguments.
+fn second_of_three<A, B: 'static, C, R>(_: fn(A, B, C) -> R) -> TypeId {
+    TypeId::of::<B>()
+}
+
+#[test]
+fn a_note_area_takes_the_type_of_a_font_size() {
+    assert_eq!(
+        second_of_three(jlreq::ParallelNoteArea::try_new),
+        TypeId::of::<jlreq::FontSize>()
+    );
+}
+
 /// A new value of a closed enum stops this file from compiling until a name covers it.
 #[test]
 fn a_closed_enum_lists_every_value() {

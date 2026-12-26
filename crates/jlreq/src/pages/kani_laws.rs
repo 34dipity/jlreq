@@ -2,8 +2,12 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use super::{NoteFragment, Rect};
+use super::{FontSize, NoteFragment, Positive26_6, Rect};
 use jlreq_core::{PageGrid, WritingMode};
+
+fn size(units: i32) -> FontSize {
+    FontSize(Positive26_6::from_raw(units).expect("positive size"))
+}
 
 #[kani::proof]
 #[kani::unwind(4)]
@@ -127,8 +131,7 @@ fn parallel_note_kind_preserves_the_reference_offset() {
 fn page_exceptions_affect_only_the_chosen_leaves() {
     let page: usize = kani::any();
     let last: usize = kani::any();
-    let size = super::Positive26_6::from_raw(512).expect("positive em");
-    let labels = super::PageLabels::from_size(size);
+    let labels = super::PageLabels::new(size(512));
     let selected = labels.omit_page_numbers_on(&[2, last]);
     kani::assert(
         selected.is_err() == (last == 0 || last == 2),
@@ -175,15 +178,13 @@ fn parallel_area_replay_preserves_cells_and_edges() {
         (false, true) => ParallelNoteEdge::ForeEdge,
         (false, false) => ParallelNoteEdge::Right,
     };
-    let cell = crate::units::to_f32(328);
-    let area = ParallelNoteArea::try_new(edge, cell, i32::from(count)).expect("positive cell");
+    let area = ParallelNoteArea::try_new(edge, size(328), i32::from(count)).expect("few cells");
     let area = if vertical {
         area.by_spread().expect("vertical")
     } else {
         area
     };
-    let em = super::Positive26_6::from_raw(512).expect("body cell");
-    let base = super::PageFormat::from_cell(em, 2, 1, 1).expect("page grid");
+    let base = super::PageFormat::try_new(size(512), 2, 1, 1).expect("page grid");
     let grid = base.with_parallel_area(area).expect("room for all cells");
     let restored = grid.parallel_area().expect("reserved area");
     kani::assert(
@@ -193,7 +194,8 @@ fn parallel_area_replay_preserves_cells_and_edges() {
     kani::assert(
         restored.edge() == edge
             && restored.core.uses_spread() == vertical
-            && restored.core.cell() == 328,
+            && restored.core.cell() == 328
+            && restored.font_size() == area.font_size(),
         "jlreq-law-assertion:replay-area",
     );
     kani::assert(
@@ -216,8 +218,7 @@ fn page_minima_preserve_order_and_dimensions() {
     use std::num::NonZeroU16;
     let first: NonZeroU16 = kani::any();
     let last: NonZeroU16 = kani::any();
-    let em = super::Positive26_6::from_raw(1024).expect("positive em");
-    let page = super::PageFormat::from_cell(em, 4, 3, 2).expect("page grid");
+    let page = super::PageFormat::try_new(size(1024), 4, 3, 2).expect("page grid");
     let configured = page.with_line_minima(first, last);
     let (orphan, widow) = configured.line_minima();
     kani::assert(
@@ -243,13 +244,12 @@ fn page_minima_preserve_order_and_dimensions() {
 fn running_heads_choose_copy_by_the_physical_page_number() {
     let page: usize = kani::any();
     let double: bool = kani::any();
-    let size = super::Positive26_6::from_raw(512).expect("positive em");
     let odd = String::from("s");
     let even = double.then(|| String::from("c"));
     let labels = super::PageLabels {
         odd: Some(odd),
         even,
-        ..super::PageLabels::from_size(size)
+        ..super::PageLabels::new(size(512))
     };
     let selected = labels.running_head(page);
     let wanted = if page & 1 == 1 {

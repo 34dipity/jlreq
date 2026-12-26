@@ -5,14 +5,13 @@
 //! Set parallel notes in the same physical units as the body text.
 
 use super::PageFormat;
-use crate::units::{
-    block_extent, inline_extent, non_negative, positive, raw_inline_extent, to_f32,
-};
-use crate::{LayoutError, OptionKind, ParallelNoteEdge, WritingMode};
+use crate::units::{Positive26_6, block_extent, inline_extent, non_negative, raw_inline_extent};
+use crate::{FontSize, LayoutError, OptionKind, ParallelNoteEdge, WritingMode};
 
 /// A band for vertical headnotes or footnotes, or for horizontal sidenotes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ParallelNoteArea {
+    pub(crate) font_size: FontSize,
     pub(crate) core: jlreq_core::ParallelNoteArea,
 }
 
@@ -24,16 +23,22 @@ impl ParallelNoteArea {
     ///
     /// # Errors
     ///
-    /// The font size and count must be positive and the measure must fit.
+    /// The count must be positive and the measure must fit.
     pub fn try_new(
         edge: ParallelNoteEdge,
-        font_size: f32,
+        font_size: FontSize,
         characters: i32,
     ) -> Result<Self, LayoutError> {
-        let cell = positive(font_size, OptionKind::FontSize)?;
         Ok(Self {
-            core: jlreq_core::ParallelNoteArea::new(edge, cell.raw(), characters)?,
+            font_size,
+            core: jlreq_core::ParallelNoteArea::new(edge, font_size.0.raw(), characters)?,
         })
+    }
+
+    /// Restore an area that a page grid holds, whose cells are positive.
+    fn from_core(core: jlreq_core::ParallelNoteArea) -> Option<Self> {
+        let font_size = FontSize(Positive26_6::from_raw(core.cell())?);
+        Some(Self { font_size, core })
     }
 
     /// Set the line gap and the optional gap between notes.
@@ -47,6 +52,7 @@ impl ParallelNoteArea {
             core: self
                 .core
                 .with_gaps(gap(line)?, between.map(gap).transpose()?)?,
+            ..self
         })
     }
 
@@ -59,6 +65,7 @@ impl ParallelNoteArea {
         let units = non_negative(distance, OptionKind::ColumnGap)?;
         Ok(Self {
             core: self.core.with_clearance(inline_extent(units))?,
+            ..self
         })
     }
 
@@ -70,6 +77,7 @@ impl ParallelNoteArea {
     pub fn by_spread(self) -> Result<Self, LayoutError> {
         Ok(Self {
             core: self.core.by_spread()?,
+            ..self
         })
     }
 
@@ -81,8 +89,8 @@ impl ParallelNoteArea {
 
     /// Font size of one note cell.
     #[must_use]
-    pub fn font_size(self) -> f32 {
-        to_f32(self.core.cell())
+    pub const fn font_size(self) -> FontSize {
+        self.font_size
     }
 
     /// Whole note cells per line.
@@ -114,6 +122,6 @@ impl PageFormat {
     pub fn parallel_area(self) -> Option<ParallelNoteArea> {
         self.grid
             .parallel_area()
-            .map(|core| ParallelNoteArea { core })
+            .and_then(ParallelNoteArea::from_core)
     }
 }

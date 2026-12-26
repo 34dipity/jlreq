@@ -9,7 +9,7 @@ use super::{
     positive_units, unknown_field,
 };
 use crate::units::{block_extent, inline_extent, raw_block_extent, raw_inline_extent};
-use crate::{LayoutError, OptionKind, PageFormat, ParallelNoteArea, ParallelNoteEdge};
+use crate::{FontSize, LayoutError, OptionKind, PageFormat, ParallelNoteArea, ParallelNoteEdge};
 
 pub(super) fn write(out: &mut String, area: ParallelNoteArea) {
     let core = area.core;
@@ -56,6 +56,7 @@ pub(super) fn read(fields: &Fields<'_, Key>, grid: PageFormat) -> Result<PageFor
         .find(|p| p.name() == name)
         .ok_or_else(unknown_field)?;
     let cell = positive_units(need(Key::ParallelCell)?, OptionKind::FontSize)?;
+    let font_size = FontSize(cell);
     let count = number(need(Key::ParallelCharacters)?)?;
     let mut area = jlreq_core::ParallelNoteArea::new(edge, cell.raw(), count)?;
     let spacing = |key| {
@@ -77,5 +78,5 @@ pub(super) fn read(fields: &Fields<'_, Key>, grid: PageFormat) -> Result<PageFor
         None | Some("page") => area,
         _ => return Err(unknown_field()),
     };
-    grid.with_parallel_area(ParallelNoteArea { core })
+    grid.with_parallel_area(ParallelNoteArea { font_size, core })
 }
