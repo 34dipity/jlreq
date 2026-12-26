@@ -36,7 +36,8 @@ jobs:
           "kani",
           "smt smt-selftest miri-check",
           "lean-gate lean-selftest-gate",
-          "haskell-proof reference-tab-proof",
+          "haskell-proof",
+          "reference-tab-proof",
           "ocaml-gate racket-gate census-all conform-documents",
           "conform-exhaustive"
           ]') }}
