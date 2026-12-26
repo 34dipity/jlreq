@@ -71,7 +71,7 @@ sha256 = "30d5cf7745d922843ae3846f7af99cbb3a77d2b1d70cd73dacb04b0bca75e338"
 
 [[file]]
 path = "docs/conformance-deferrals.toml"
-sha256 = "c9749e496296f5fcd08710b512350903daadf712f4cd6920965f419dd26879b1"
+sha256 = "99bf9a7b6b77756d11fa6b59ce71fea4d576dd7afe09a37ac7f58e63cc2d7f7e"
 
 [[file]]
 path = "docs/public-api.toml"
