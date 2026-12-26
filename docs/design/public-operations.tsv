@@ -3,8 +3,9 @@
 # Public paths	Operations, fields and variants	Cargo target and test
 jlreq::Affinity	Downstream Upstream	jlreq/lib#result::tests::caret_edges_follow_affinity_and_bidi_level
 jlreq::Alignment jlreq::RubyKind jlreq::ScriptPosition jlreq::WritingMode jlreq_core::Alignment jlreq_core::RubyKind jlreq_core::ScriptPosition jlreq_core::WritingMode	ALL	jlreq/shared_vocabulary#a_closed_enum_lists_every_value
-jlreq::Alignment	Center Justify	jlreq/high_level#layout_options_validate_quantize_and_reach_layout
+jlreq::Alignment	Center	jlreq/high_level#layout_options_validate_quantize_and_reach_layout
 jlreq::Alignment	End Start	jlreq/lib#engine::lowering::tests::tab_stops_and_annotation_options_honor_exact_boundaries
+jlreq::Alignment	Justify	jlreq/replay#a_bundle_carries_every_field_of_the_layout_it_replays
 jlreq::Anchor	block_id new offset	jlreq/public_contracts#document_blocks_return_only_their_own_headings_and_note_anchors
 jlreq::AnnotationSource	construct range	jlreq/lib#result::tests::glyph_identity_and_annotation_accessors_preserve_source_geometry
 jlreq::BaseDirection	Auto	jlreq/bidi_lines#separators_and_isolate_tails_use_native_line_levels
