@@ -799,10 +799,11 @@ mod tests {
     use std::sync::Arc;
 
     use super::{Fault, Report, cell_corner, inspect};
+    use crate::lengths::layout_options;
     use crate::result::{
         AnnotationSource, GlyphPlacement, GlyphTransform, Point, Rect, TextLayout, TextLine,
     };
-    use crate::{FontId, FontLibrary, LayoutOptions, WritingMode};
+    use crate::{FontId, FontLibrary, WritingMode};
 
     const EM: i32 = 1024;
 
@@ -886,7 +887,7 @@ mod tests {
             fonts: Vec::new(),
             diagnostics: Vec::new(),
             writing_mode: WritingMode::HorizontalTb,
-            options: LayoutOptions::try_new(64.0, 16.0).expect("the options are valid"),
+            options: layout_options(64.0, 16.0).expect("the options are valid"),
         }
     }
 

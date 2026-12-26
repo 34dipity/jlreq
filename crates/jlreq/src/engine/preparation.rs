@@ -830,9 +830,9 @@ mod tests {
     use crate::document::TextRole;
     use crate::engine::fixtures::{cluster, fixture_fonts, raw};
     use crate::engine::result::diagnostic_severity;
+    use crate::lengths::layout_options;
     use crate::{
-        DiagnosticSeverity, FontId, FontStyle, FontVariation, LayoutOptions, OpenTypeFeature,
-        Resource, SpanStyle,
+        DiagnosticSeverity, FontId, FontStyle, FontVariation, OpenTypeFeature, Resource, SpanStyle,
     };
 
     fn effective(size: i32) -> EffectiveStyle {
@@ -884,7 +884,7 @@ mod tests {
 
     #[test]
     fn style_resolver_scans_forward_and_shares_one_effective_style_per_span() {
-        let options = LayoutOptions::try_new(300.0, 16.0).unwrap();
+        let options = layout_options(300.0, 16.0).unwrap();
         let spans = vec![
             (1..3, SpanStyle::plain().with_family("First")),
             (4..6, SpanStyle::plain().with_family("Second")),
@@ -906,7 +906,7 @@ mod tests {
 
     #[test]
     fn maximum_run_and_glyph_limits_still_reject_unrepresentable_totals() {
-        let mut options = LayoutOptions::try_new(100.0, 16.0).unwrap();
+        let mut options = layout_options(100.0, 16.0).unwrap();
         options.limits.runs = usize::MAX;
         options.limits.glyphs = usize::MAX;
         let mut call = CallState::new(&options);
@@ -920,7 +920,7 @@ mod tests {
 
     #[test]
     fn call_charges_are_inclusive_and_accumulate() {
-        let mut options = LayoutOptions::try_new(100.0, 16.0).unwrap();
+        let mut options = layout_options(100.0, 16.0).unwrap();
         options.limits.runs = 1;
         options.limits.glyphs = 3;
         let mut call = CallState::new(&options);
@@ -1070,7 +1070,7 @@ mod tests {
         let feature = OpenTypeFeature::new(crate::OpenTypeTag::try_new("liga").unwrap(), 0);
         let variation =
             FontVariation::try_new(crate::OpenTypeTag::try_new("wght").unwrap(), 515.0).unwrap();
-        let options = LayoutOptions::try_new(100.0, 16.0)
+        let options = layout_options(100.0, 16.0)
             .unwrap()
             .with_language("en")
             .unwrap()
@@ -1098,8 +1098,7 @@ mod tests {
         let span = SpanStyle::plain()
             .with_family("Secondary")
             .with_font_style(FontStyle::new(600, 90, crate::FontSlant::Italic))
-            .with_font_size(18.0)
-            .unwrap()
+            .with_font_size(crate::FontSize::try_new(18.0).unwrap())
             .with_language("ja")
             .unwrap()
             .with_feature(span_feature)
@@ -1120,7 +1119,7 @@ mod tests {
         let variation = |tag, value| {
             FontVariation::try_new(crate::OpenTypeTag::try_new(tag).unwrap(), value).unwrap()
         };
-        let options = LayoutOptions::try_new(100.0, 16.0)
+        let options = layout_options(100.0, 16.0)
             .unwrap()
             .with_variation(variation("wght", 400.0))
             .with_variation(variation("wdth", 90.0))

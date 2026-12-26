@@ -61,3 +61,16 @@ impl FontSize {
         self.0.raw()
     }
 }
+
+/// Layout options from two lengths that a test writes as numbers.
+#[cfg(test)]
+pub(crate) fn layout_options(
+    line_extent: f32,
+    font_size: f32,
+) -> Result<crate::LayoutOptions, LayoutError> {
+    let extent = LineExtent::try_new(line_extent)?;
+    Ok(crate::LayoutOptions::new(
+        extent,
+        FontSize::try_new(font_size)?,
+    ))
+}

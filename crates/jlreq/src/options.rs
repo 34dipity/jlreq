@@ -912,7 +912,8 @@ impl LayoutOptions {
 
 #[cfg(test)]
 mod tests {
-    use super::{FontVariation, LayoutOptions, OpenTypeTag, ResourceLimits};
+    use super::{FontVariation, OpenTypeTag, ResourceLimits};
+    use crate::lengths::layout_options;
 
     struct Digest(u64);
 
@@ -943,18 +944,10 @@ mod tests {
 
     #[test]
     fn layout_language_accepts_exactly_the_documented_length_boundary() {
-        LayoutOptions::try_new(100.0, 16.0)
-            .unwrap()
-            .with_language("a".repeat(63))
-            .unwrap();
-        LayoutOptions::try_new(100.0, 16.0)
-            .unwrap()
-            .with_language("a".repeat(64))
-            .unwrap_err();
-        LayoutOptions::try_new(100.0, 16.0)
-            .unwrap()
-            .with_language("a".repeat(65))
-            .unwrap_err();
+        let options = layout_options(100.0, 16.0).unwrap();
+        options.clone().with_language("a".repeat(63)).unwrap();
+        options.clone().with_language("a".repeat(64)).unwrap_err();
+        options.with_language("a".repeat(65)).unwrap_err();
     }
 
     #[test]
