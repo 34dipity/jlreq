@@ -320,7 +320,6 @@ pub enum ClusterRole {
 
 /// The paragraph's logical-to-physical writing mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum WritingMode {
     /// Inline progression is left-to-right and lines progress top-to-bottom.
     HorizontalTb,
@@ -329,7 +328,19 @@ pub enum WritingMode {
 }
 
 impl WritingMode {
-    test_unit_variants!(pub(crate) const ALL = [HorizontalTb, VerticalRl]);
+    /// Both writing modes.
+    pub const ALL: [Self; 2] = {
+        match Self::HorizontalTb {
+            Self::HorizontalTb | Self::VerticalRl => {},
+        }
+        [Self::HorizontalTb, Self::VerticalRl]
+    };
+
+    /// This mode, for a caller that converts it.
+    #[must_use]
+    pub const fn core(self) -> Self {
+        self
+    }
 }
 
 /// One indivisible shaped cluster supplied by the caller.

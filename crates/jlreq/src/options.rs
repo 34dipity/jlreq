@@ -4,6 +4,8 @@
 
 use core::marker::PhantomData;
 
+pub use jlreq_core::WritingMode;
+
 use crate::units::{
     EM_720, Positive26_6, finite, fraction_720, held_fraction, non_negative, positive, quantize,
     to_f32,
@@ -41,27 +43,6 @@ impl<A: jlreq_core::Axis> From<EmFraction<A>> for usize {
 
 type InlineFraction = EmFraction<jlreq_core::Inline>;
 type BlockFraction = EmFraction<jlreq_core::Block>;
-
-/// Physical writing mode requested from the high-level pipeline.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum WritingMode {
-    /// Inline progression is left-to-right and lines progress top-to-bottom.
-    HorizontalTb,
-    /// Inline progression is top-to-bottom and lines progress right-to-left.
-    VerticalRl,
-}
-
-impl WritingMode {
-    test_unit_variants!(pub(crate) const ALL = [HorizontalTb, VerticalRl]);
-
-    pub(crate) const fn core(self) -> jlreq_core::WritingMode {
-        match self {
-            Self::HorizontalTb => jlreq_core::WritingMode::HorizontalTb,
-            Self::VerticalRl => jlreq_core::WritingMode::VerticalRl,
-        }
-    }
-}
 
 /// Line alignment in the available inline extent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
