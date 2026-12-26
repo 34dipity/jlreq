@@ -289,11 +289,11 @@ impl LayoutError {
             | Self::InvalidReplay { message, .. } => Some(message),
             Self::InvalidStyle(error) => Some(error.message()),
             Self::CoreInput(error) => Some(error.message()),
+            Self::CoreComposition(error) => Some(error.message()),
             Self::InvalidFont { .. }
             | Self::NoFonts
             | Self::ResourceLimit { .. }
-            | Self::ShapingBufferReservation { .. }
-            | Self::CoreComposition(_) => None,
+            | Self::ShapingBufferReservation { .. } => None,
         }
     }
 }
@@ -574,7 +574,10 @@ mod tests {
             Some(core_input_error().message())
         );
         assert_eq!(LayoutError::NoFonts.message(), None);
-        assert_eq!(LayoutError::from(core_compose_error()).message(), None);
+        assert_eq!(
+            LayoutError::from(core_compose_error()).message(),
+            Some("cluster limit exceeded")
+        );
         assert_eq!(LayoutError::invalid_font(3).message(), None);
     }
 }
