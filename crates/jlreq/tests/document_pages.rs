@@ -717,7 +717,7 @@ fn printed_labels_apply_page_exceptions_without_losing_the_saved_heads() -> Resu
 {
     use jlreq::{LabelPosition::TopOuter, PageLabels};
     let fonts = fonts()?;
-    let labels = PageLabels::try_new(8.0)?
+    let labels = PageLabels::new(FontSize::try_new(8.0)?)
         .with_running_heads("節", Some("章"))?
         .with_positions(TopOuter, TopOuter)
         .omit_running_heads_on(&[4, 1])?
@@ -774,7 +774,7 @@ fn printed_labels_apply_page_exceptions_without_losing_the_saved_heads() -> Resu
 
 #[test]
 fn printed_labels_reject_zero_and_repeated_page_exceptions() -> Result<(), FixtureError> {
-    let labels = jlreq::PageLabels::try_new(8.0)?;
+    let labels = jlreq::PageLabels::new(FontSize::try_new(8.0)?);
     for pages in [&[0_usize][..], &[2, 1, 2][..]] {
         for result in [
             labels.clone().omit_running_heads_on(pages),
@@ -795,7 +795,7 @@ fn printed_labels_replay_the_overlap_rule_for_plates() -> Result<(), FixtureErro
     let plate = Illustration::try_new(64.0, 48.0)?.relative();
     book.paragraph("body", 0..3)?
         .illustration("plate", Anchor::new("body", 0), plate)?
-        .page_labels(PageLabels::try_new(8.0)?.allow_adjacent_numbers());
+        .page_labels(PageLabels::new(FontSize::try_new(8.0)?).allow_adjacent_numbers());
     let doc = book.build()?;
     let options = LayoutOptions::for_pages(page_format(16.0, 4, 4, 1)?);
     let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
@@ -819,7 +819,7 @@ fn printed_labels_replay_the_overlap_rule_for_plates() -> Result<(), FixtureErro
 fn printed_labels_hide_folios_beside_each_table_fragment() -> Result<(), FixtureError> {
     use jlreq::{Anchor, LabelPosition::BottomOuter, PageLabels, Table};
     let fonts = fonts()?;
-    let labels = PageLabels::try_new(8.0)?
+    let labels = PageLabels::new(FontSize::try_new(8.0)?)
         .with_running_heads("節", Some("章"))?
         .with_positions(BottomOuter, BottomOuter);
     let table = Table::try_new(64.0, &[48.0, 64.0, 63.0])?.with_gap(0.0)?;
@@ -856,7 +856,7 @@ fn printed_labels_hide_folios_on_full_page_plates_in_either_direction() -> Resul
     let mut book = DocumentBuilder::new("本");
     book.paragraph("body", 0..3)?
         .illustration("plate", Anchor::new("body", 0), plate)?
-        .page_labels(PageLabels::try_new(8.0)?);
+        .page_labels(PageLabels::new(FontSize::try_new(8.0)?));
     let doc = book.build()?;
     for mode in WritingMode::ALL {
         let options = LayoutOptions::for_pages(page_format(16.0, 4, 4, 1)?).with_writing_mode(mode);
@@ -1167,7 +1167,7 @@ fn relative_illustrations_keep_pages_without_text() -> Result<(), FixtureError> 
             let mut book = DocumentBuilder::new("本");
             book.paragraph("body", 0..3)?
                 .illustration("plate", Anchor::new("body", 0), item)?
-                .page_labels(PageLabels::try_new(8.0)?);
+                .page_labels(PageLabels::new(FontSize::try_new(8.0)?));
             let book = book.build()?;
             let options = LayoutOptions::for_pages(grid).with_writing_mode(mode);
             let layout = jlreq::layout_document(&book, &fonts, options.clone())?;
@@ -1247,7 +1247,7 @@ fn printed_labels_place_vertical_text_along_both_fore_edges() -> Result<(), Fixt
     let format = page_format(16.0, 12, 2, 1)?.with_gaps(4.0, 0.0)?;
     let mut builder = DocumentBuilder::new("日\n本\n語");
     builder.page_labels(
-        jlreq::PageLabels::try_new(8.0)?
+        jlreq::PageLabels::new(FontSize::try_new(8.0)?)
             .with_running_heads("節", Some("章"))?
             .with_positions(ForeEdge, ForeEdge),
     );
@@ -1285,7 +1285,7 @@ fn printed_labels_replay_pair_spacing_clearance_and_hidden_numbers() -> Result<(
     let fonts = fonts()?;
     let format = page_format(16.0, 12, 2, 1)?;
     let options = LayoutOptions::for_pages(format);
-    let labels = jlreq::PageLabels::try_new(8.0)?
+    let labels = jlreq::PageLabels::new(FontSize::try_new(8.0)?)
         .with_running_heads("節", None)?
         .with_gap(28.0)?
         .with_positions(TopOuter, TopOuter)
@@ -1335,7 +1335,8 @@ fn printed_labels_replay_pair_spacing_clearance_and_hidden_numbers() -> Result<(
 #[test]
 fn printed_labels_replay_measured_heads_and_generated_folios() -> Result<(), FixtureError> {
     let fonts = fonts()?;
-    let labels = jlreq::PageLabels::try_new(8.25)?.with_running_heads("日 \"本\"", Some("章"))?;
+    let labels = jlreq::PageLabels::new(FontSize::try_new(8.25)?)
+        .with_running_heads("日 \"本\"", Some("章"))?;
     let mut builder = DocumentBuilder::new("日\n本\n語");
     builder.page_labels(labels);
     let book = builder.build()?;
@@ -1387,7 +1388,8 @@ fn printed_labels_keep_separate_text_ranges_and_use_document_fonts() -> Result<(
     let fonts = fonts()?;
     let text = "日\n本\n語\nの\n本";
     let format = page_format(16.0, 4, 2, 1)?.with_gaps(4.0, 0.0)?;
-    let labels = jlreq::PageLabels::try_new(8.0)?.with_running_heads("節", Some("章"))?;
+    let labels =
+        jlreq::PageLabels::new(FontSize::try_new(8.0)?).with_running_heads("節", Some("章"))?;
     let mut builder = DocumentBuilder::new(text);
     builder.page_labels(labels.clone());
     let doc = builder.build()?;
@@ -1445,7 +1447,7 @@ fn check_printed_pair(
 #[test]
 fn printed_labels_skip_blanks_and_reject_extra_lines() -> Result<(), FixtureError> {
     let fonts = fonts()?;
-    let labels = jlreq::PageLabels::try_new(8.0)?.with_running_heads("節", None)?;
+    let labels = jlreq::PageLabels::new(FontSize::try_new(8.0)?).with_running_heads("節", None)?;
     let mut book = DocumentBuilder::new("日\n本\n語");
     book.page_labels(labels);
     book.heading(
@@ -1467,7 +1469,9 @@ fn printed_labels_skip_blanks_and_reject_extra_lines() -> Result<(), FixtureErro
     ensure_eq!(third.running_head().map(jlreq::PageLabel::text), Some("節"));
     ensure_eq!(third.page_number().map(jlreq::PageLabel::text), Some("3"));
     let mut large = DocumentBuilder::new("本");
-    large.page_labels(jlreq::PageLabels::try_new(16.0)?.with_running_heads("日本語組版", None)?);
+    large.page_labels(
+        jlreq::PageLabels::new(FontSize::try_new(16.0)?).with_running_heads("日本語組版", None)?,
+    );
     ensure!(
         matches!(jlreq::layout_document(&large.build()?,&fonts,settings),Err(e) if e.code()=="layout.label-does-not-fit")
     );
@@ -1750,7 +1754,10 @@ fn sidenotes_keep_vertical_selection_and_replay_across_spreads() -> Result<(), F
     doc.sidenote("side", 0..12, mark.clone())?
         .paragraph("p", 13..16)?
         .paragraph("q", 17..20)?
-        .span(0..12, jlreq::SpanStyle::plain().with_font_size(10.0)?)?;
+        .span(
+            0..12,
+            jlreq::SpanStyle::plain().with_font_size(FontSize::try_new(10.0)?),
+        )?;
     for stop in [3, 6, 9] {
         doc.mandatory_break(stop)?;
     }
@@ -1849,7 +1856,10 @@ fn a_split_footnote_keeps_both_source_and_page_order() -> Result<(), FixtureErro
     doc.footnote("n", 0..12, jlreq::Anchor::new("p", 0))?
         .paragraph("p", 13..16)?
         .paragraph("q", 17..20)?
-        .span(0..12, jlreq::SpanStyle::plain().with_font_size(10.0)?)?;
+        .span(
+            0..12,
+            jlreq::SpanStyle::plain().with_font_size(FontSize::try_new(10.0)?),
+        )?;
     for at in [3, 6, 9] {
         doc.mandatory_break(at)?;
     }
