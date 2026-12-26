@@ -852,12 +852,24 @@ fn wire_a_formula_keeps_the_space_of_the_text_around_it() {
     let letter = json!({"range": null, "advance": 500, "frame": "proportional"});
     let numeral =
         json!({"range": null, "advance": 500, "frame": "half-em", "role": "grouped-numeral"});
-    let neighbors = ["字", "あ", "ア", "ぁ", "ー", "々"].map(|character| (character, &full));
+    let unit =
+        json!({"range": null, "advance": 500, "frame": "proportional", "role": "unit-symbol"});
+    let sentence = json!({"range": null, "advance": 1000, "role": "sentence-terminator"});
+    let note = json!({"range": null, "advance": 1000, "role": "warichu-bracket"});
     let mut requests = Vec::new();
     for mode in ["horizontal-tb", "vertical-rl"] {
-        for beside in neighbors {
-            for operand in [("x", &letter), ("5", &numeral), ("式", &full)] {
-                requests.extend(formula_edges(mode, beside, operand));
+        for (characters, cluster) in [
+            ("字あアぁー々「」〜？・。、…№℃\u{3000}", &full),
+            ("！", &sentence),
+            ("（）", &note),
+            ("a ", &letter),
+            ("m", &unit),
+            ("5", &numeral),
+        ] {
+            for character in characters.chars().map(String::from) {
+                for operand in [("x", &letter), ("5", &numeral), ("式", &full)] {
+                    requests.extend(formula_edges(mode, (&character, cluster), operand));
+                }
             }
         }
     }

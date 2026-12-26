@@ -9,9 +9,7 @@ use crate::arith::{
     clamped_metric_difference, clamped_metric_sum, clamped_wide_difference, clamped_wide_sum,
 };
 use crate::axis::{BlockExtent, Inline, InlineExtent, WideExtent, WideOffset};
-use crate::construct::{
-    ConstructKind, Ruby, RubyKind, is_math_operator, is_math_symbol, is_math_token,
-};
+use crate::construct::{ConstructKind, Ruby, RubyKind, is_math_operator, is_math_symbol};
 use crate::model::{ClusterRole, Frame, WritingMode};
 use crate::paragraph::Paragraph;
 use crate::style::{
@@ -30,8 +28,8 @@ use super::placement::{
     PlacedBody, annotation_cluster_count, clamp_i32, line_head_indent, proportional_shares,
 };
 use super::search::{
-    cluster_index_at_or_after, formula_cluster_range, furiwake_cluster_range,
-    tate_chu_yoko_cluster_range, warichu_cluster_range,
+    cluster_index_at_or_after, furiwake_cluster_range, tate_chu_yoko_cluster_range,
+    warichu_cluster_range,
 };
 use super::special::{
     ConstructPlacement, half_inline_size, is_closing_bracket, is_comma, is_full_stop,
@@ -2746,10 +2744,8 @@ fn formula_boundary_space_after(
     ordinal: usize,
 ) -> Option<i32> {
     let clusters = paragraph.text.clusters();
-    let following_ordinal = ordinal.checked_add(1)?;
-    let current = clusters.get(ordinal)?;
-    let following = clusters.get(following_ordinal)?;
-    let boundary = current.range().end;
+    let following = ordinal.checked_add(1)?;
+    let boundary = clusters.get(ordinal)?.range().end;
     let mut widest = None;
     paragraph.visit_constructs_containing(ordinal, |_, construct| {
         if let ConstructKind::Formula(range) = construct.structure() {
@@ -2758,20 +2754,10 @@ fn formula_boundary_space_after(
             }
         }
     });
-    let Some(formula) = widest else {
-        return match (
-            formula_cluster_range(paragraph, ordinal),
-            formula_cluster_range(paragraph, following_ordinal),
-        ) {
-            (None, Some(_)) => Some(formula_outer_boundary_space(paragraph, current, following)),
-            (Some(_), None) => Some(formula_outer_boundary_space(paragraph, following, current)),
-            _ => None,
-        };
-    };
-    if formula.len() < paragraph.text.source().len() {
+    if widest?.len() < paragraph.text.source().len() {
         return Some(0);
     }
-    let symbol = [(ordinal, following_ordinal), (following_ordinal, ordinal)]
+    let symbol = [(ordinal, following), (following, ordinal)]
         .into_iter()
         .find(|&(symbol, operand)| {
             sign_class(paragraph, symbol) == Some(crate::spec::MATH_SYMBOL)
@@ -2792,53 +2778,4 @@ fn is_formula_operand(paragraph: &Paragraph, style: &Style, ordinal: usize) -> b
                 | crate::spec::GROUPED_NUMERAL
                 | crate::spec::WESTERN_CHARACTER
         )
-}
-
-pub(super) fn formula_outer_boundary_space(
-    paragraph: &Paragraph,
-    outside: &crate::Cluster,
-    endpoint: &crate::Cluster,
-) -> i32 {
-    if is_japanese_formula_neighbor(paragraph, outside)
-        && formula_endpoint_needs_quarter(paragraph, endpoint)
-    {
-        quarter_inline_size(paragraph, endpoint)
-    } else {
-        0
-    }
-}
-
-pub(super) fn formula_endpoint_needs_quarter(
-    paragraph: &Paragraph,
-    cluster: &crate::Cluster,
-) -> bool {
-    let character = single_cluster_character(paragraph, cluster);
-    !character.is_some_and(is_math_token)
-        && (cluster
-            .frame_override()
-            .unwrap_or_else(|| paragraph.text.frame())
-            == Frame::Proportional
-            || cluster.role() == Some(ClusterRole::GroupedNumeral))
-}
-
-pub(super) fn is_japanese_formula_neighbor(
-    paragraph: &Paragraph,
-    cluster: &crate::Cluster,
-) -> bool {
-    if cluster
-        .frame_override()
-        .unwrap_or_else(|| paragraph.text.frame())
-        == Frame::Proportional
-    {
-        return false;
-    }
-    single_cluster_character(paragraph, cluster).is_some_and(|character| {
-        !character.is_whitespace()
-            && !is_opening_bracket(character)
-            && !is_closing_bracket(character)
-            && !is_full_stop(character)
-            && !is_comma(character)
-            && !is_middle_dot(character)
-            && !is_math_token(character)
-    })
 }
