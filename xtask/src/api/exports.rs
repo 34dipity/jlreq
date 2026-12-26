@@ -4,7 +4,6 @@
 //! Compare each public module with its entry in the contract.
 
 use std::collections::BTreeSet;
-use std::iter;
 
 use proc_macro2::{TokenStream, TokenTree};
 use syn::{Attribute, Ident, Item, ItemMacro, TypeParamBound, UseTree, Visibility};
@@ -61,24 +60,29 @@ fn declared(item: &Item) -> Option<(&[Attribute], &Visibility, Vec<String>)> {
     Some((attributes, visibility, vec![name.to_string()]))
 }
 
-/// Whether tokens hold neither a `pub` without a restriction nor another invocation.
+/// Whether tokens hold neither `pub` nor another invocation.
+///
+/// A macro can take `pub(crate)` apart, so a restricted visibility counts as `pub`.
 fn closed(tokens: &TokenStream) -> bool {
-    let following = tokens.clone().into_iter().skip(1).map(Some).chain([None]);
-    let mut pairs = tokens.clone().into_iter().zip(following);
-    pairs.all(|(token, next)| match token {
+    tokens.clone().into_iter().all(|token| match token {
         TokenTree::Group(group) => closed(&group.stream()),
-        TokenTree::Ident(name) if name == "pub" => {
-            let visibility = iter::once(name.into()).chain(next).collect();
-            matches!(syn::parse2(visibility), Ok(Visibility::Restricted(_)))
-        },
+        TokenTree::Ident(name) => name != "pub",
         TokenTree::Punct(mark) => mark.as_char() != '!',
-        TokenTree::Ident(_) | TokenTree::Literal(_) => true,
+        TokenTree::Literal(_) => true,
     })
+}
+
+/// Whether an item carries an attribute, or can carry it under a condition.
+fn carries(attributes: &[Attribute], name: &str) -> bool {
+    attributes
+        .iter()
+        .any(|attribute| attribute.path().is_ident(name) || attribute.path().is_ident("cfg_attr"))
 }
 
 /// Whether the module defines the macro before its invocation, and nothing in either can export a name.
 ///
 /// A module that defines the macro under a condition can still invoke a macro from elsewhere.
+/// So can one that takes the macros of a child module.
 fn silent(call: &ItemMacro, earlier: &[Item]) -> bool {
     let definitions: Vec<_> = earlier
         .iter()
@@ -95,6 +99,9 @@ fn silent(call: &ItemMacro, earlier: &[Item]) -> bool {
     definitions
         .iter()
         .any(|definition| !definition.attrs.iter().any(conditional))
+        && !earlier
+            .iter()
+            .any(|item| matches!(item, Item::Mod(child) if carries(&child.attrs, "macro_use")))
         && bodies.all(closed)
         && closed(&call.mac.tokens)
 }
@@ -110,9 +117,8 @@ fn hidden(item: &Item, earlier: &[Item]) -> Option<String> {
         };
         return (!shown).then(|| kind.to_owned());
     };
-    let exported = |attribute: &Attribute| attribute.path().is_ident("macro_export");
     let (name, shown) = if let Some(name) = &call.ident {
-        (name.to_string(), !call.attrs.iter().any(exported))
+        (name.to_string(), !carries(&call.attrs, "macro_export"))
     } else {
         let path = call.mac.path.segments.iter();
         let names: Vec<_> = path.map(|segment| segment.ident.to_string()).collect();
@@ -217,23 +223,20 @@ mod tests {
             compare("jlreq", &BTreeSet::new(), &file)
         };
         let table = "macro_rules! table { ($name:ident) => { struct $name; } }";
-        let inner = "macro_rules! table { () => { pub(crate) struct Rule; } }";
         let open = "macro_rules! table { () => { pub struct Rule; } }";
+        let split = "macro_rules! table { ($a:tt $b:tt) => { $a struct Rule; } }";
         for shown in [
             "impl Style {}",
             table,
-            &format!("{table} table!(Rule);"),
-            &format!("{table} table!(pub(in crate::detail));"),
-            &format!("{inner} table!(); {open}"),
+            &format!("{table} table!(Rule); {open}"),
             "#[cfg(kani)] laws!();",
         ] {
             assert_eq!(compare(shown), [""; 0], "{shown}");
         }
-        let exported = format!("#[macro_export] {table}");
         for (source, hidden) in [
             ("laws!();", "`laws!`"),
             ("crate::laws!();", "`crate::laws!`"),
-            (&format!("{table} table!(pub);"), "`table!`"),
+            (&format!("{split} table!(pub(crate));"), "`table!`"),
             (&format!("{open} table!(); {table}"), "`table!`"),
             (&format!("table!(Rule); {table}"), "`table!`"),
             (
@@ -242,10 +245,22 @@ mod tests {
             ),
             (&format!("#[cfg(unix)] {table} table!(Rule);"), "`table!`"),
             (
+                &format!("#[cfg_attr(unix, cfg(unix))] {table} table!(Rule);"),
+                "`table!`",
+            ),
+            (
+                &format!("{table} #[macro_use] mod inner {{ {open} }} table!(Rule);"),
+                "`table!`",
+            ),
+            (
                 "macro_rules! open { () => { laws!(); } } open!();",
                 "`open!`",
             ),
-            (&exported, "`table!`"),
+            (&format!("#[macro_export] {table}"), "`table!`"),
+            (
+                &format!("#[cfg_attr(unix, macro_export)] {table}"),
+                "`table!`",
+            ),
             ("unsafe extern \"C\" { pub fn law(); }", "a foreign block"),
             ("pub macro open() {}", "an item of an unknown kind"),
         ] {
