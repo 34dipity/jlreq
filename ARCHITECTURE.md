@@ -54,9 +54,9 @@ digit separators, and sentence punctuation may be classified, but units, quantit
 formulae, ruby, and other authored meaning require `DocumentBuilder`.
 
 `layout` constructs a fresh engine for one call.
-`LayoutEngine` reuses parsed fonts,
-shaper state, Unicode services, and core scratch allocation.
-Cache state is never part of an answer, so the two paths are bit-identical and an engine remains reusable after a typed failure.
+`LayoutEngine` reuses the shaper's buffer and the core's scratch allocation, and it holds no font.
+Each `FontResource` of a `FontLibrary` keeps its parsed face, so every engine shares the shaper's tables of that face.
+Working storage is never part of an answer, so the two paths are bit-identical and an engine remains reusable after a typed failure.
 
 ## Font and shaping boundary
 
@@ -129,7 +129,7 @@ result comparison, and physical conversion use those quantized values.
 paragraphs, shaping runs, glyphs, constructs, and core operations.
 The core additionally bounds clusters, break candidates, constructs, tab stops, and charged exact-search transitions.
 A limit or validation failure returns no partial layout and mutates no caller-owned object.
-Scratch and cache state remain valid for the next engine call.
+The working storage of the engine stays valid for its next call.
 
 ## Core module direction
 

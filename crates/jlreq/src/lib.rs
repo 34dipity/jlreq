@@ -88,7 +88,7 @@ pub type DocumentLayout = TextLayout;
 
 /// Shape and lay out plain UTF-8 text with a fresh engine.
 ///
-/// Use [`LayoutEngine`] when processing repeatedly so font and shaper caches are reused.
+/// Use [`LayoutEngine`] when processing repeatedly so its working storage is reused.
 ///
 /// # Errors
 ///

@@ -4,7 +4,7 @@
 
 //! The reusable [`LayoutEngine`], with each phase of a call in a module of its own.
 //!
-//! `layout` is the engine itself: it drives a call from a document to its lines, shapes through the caches it keeps between calls, and lowers each construct with its annotation text.
+//! `layout` is the engine itself: it drives a call from a document to its lines, shapes with the buffer it keeps between calls, and lowers each construct with its annotation text.
 //! `preparation` holds what a call carries on its way to the core: its state and limits, the styles it resolves, and the clusters it prepares.
 //! `shaping` turns one shaped run into clusters and says what each of them is.
 //! `lowering` restates a paragraph in the core's terms: where it begins and ends, where it may break, its tab stops, and its ruby runs.
