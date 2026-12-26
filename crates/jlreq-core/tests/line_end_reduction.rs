@@ -200,7 +200,6 @@ fn ordinal(pair: Pair, width: i32) -> Option<usize> {
     let mode = match pair.mode {
         WritingMode::HorizontalTb => 0,
         WritingMode::VerticalRl => 1,
-        _ => return None,
     };
     let Ok(extent) = usize::try_from(width) else {
         return None;
@@ -220,35 +219,33 @@ fn ordinal(pair: Pair, width: i32) -> Option<usize> {
     })
 }
 fn pairs(order: ReductionTable) -> impl Iterator<Item = (Pair, &'static str)> {
-    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
-        .into_iter()
-        .flat_map(move |mode| {
-            glyphs(&[
-                Mark::Dot,
-                Mark::Decimal,
-                Mark::Stop,
-                Mark::Comma,
-                Mark::Group,
-            ])
-            .flat_map(move |first| {
-                let rule = match first.mark {
-                    Mark::Dot | Mark::Decimal => "D.2#1",
-                    Mark::Stop => "D.2#2",
-                    Mark::Comma | Mark::Group => "D.2#3",
-                };
-                glyphs(&[Mark::Dot, Mark::Decimal]).map(move |last| {
-                    (
-                        Pair {
-                            first,
-                            last,
-                            mode,
-                            order,
-                        },
-                        rule,
-                    )
-                })
+    WritingMode::ALL.into_iter().flat_map(move |mode| {
+        glyphs(&[
+            Mark::Dot,
+            Mark::Decimal,
+            Mark::Stop,
+            Mark::Comma,
+            Mark::Group,
+        ])
+        .flat_map(move |first| {
+            let rule = match first.mark {
+                Mark::Dot | Mark::Decimal => "D.2#1",
+                Mark::Stop => "D.2#2",
+                Mark::Comma | Mark::Group => "D.2#3",
+            };
+            glyphs(&[Mark::Dot, Mark::Decimal]).map(move |last| {
+                (
+                    Pair {
+                        first,
+                        last,
+                        mode,
+                        order,
+                    },
+                    rule,
+                )
             })
         })
+    })
 }
 
 #[test]
