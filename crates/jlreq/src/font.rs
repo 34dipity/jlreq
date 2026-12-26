@@ -298,21 +298,17 @@ fn em_relative_metrics(raw: crate::sfnt::RawMetrics) -> FontMetrics {
     }
 }
 
-fn table_bytes<'a>(font: &harfrust::FontRef<'a>, tag: [u8; 4]) -> Option<&'a [u8]> {
-    let data = font.table_data(harfrust::Tag::new(&tag))?;
-    Some(data.as_bytes())
+fn derived_family(bytes: &[u8], face_index: u32) -> Option<String> {
+    crate::sfnt::family_from_name_table(crate::sfnt::table(bytes, face_index, *b"name")?)
 }
 
-fn derived_family(font: &harfrust::FontRef<'_>) -> Option<String> {
-    crate::sfnt::family_from_name_table(table_bytes(font, *b"name")?)
-}
-
-fn derived_metrics(font: &harfrust::FontRef<'_>) -> Option<FontMetrics> {
+fn derived_metrics(bytes: &[u8], face_index: u32) -> Option<FontMetrics> {
+    let table = |tag| crate::sfnt::table(bytes, face_index, tag);
     crate::sfnt::metrics_from_tables(
-        table_bytes(font, *b"head"),
-        table_bytes(font, *b"hhea"),
-        table_bytes(font, *b"OS/2"),
-        table_bytes(font, *b"post"),
+        table(*b"head"),
+        table(*b"hhea"),
+        table(*b"OS/2"),
+        table(*b"post"),
     )
     .map(em_relative_metrics)
 }
@@ -532,11 +528,11 @@ impl FontLibrary {
             return Err(LayoutError::invalid_font(face_index));
         };
         let family = if family.is_empty() {
-            derived_family(&font).unwrap_or(family)
+            derived_family(&bytes, face_index).unwrap_or(family)
         } else {
             family
         };
-        let metrics = derived_metrics(&font);
+        let metrics = derived_metrics(&bytes, face_index);
         let shaper_data = Arc::new(harfrust::ShaperData::new(&font));
         let ordinal = self.fonts.len();
         let id = FontId::new(ordinal);
