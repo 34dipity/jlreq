@@ -196,6 +196,7 @@ pub(super) fn warichu_cluster_range(paragraph: &Paragraph, ordinal: usize) -> Op
     )
 }
 
+/// A single row inside a warichu uses the positions of the enclosing subline.
 pub(super) fn furiwake_cluster_range(
     paragraph: &Paragraph,
     ordinal: usize,
@@ -212,12 +213,15 @@ pub(super) fn furiwake_cluster_range(
     else {
         return None;
     };
-    Some((
-        cluster_index_at_or_after(paragraph, range.start)
-            ..cluster_index_at_or_after(paragraph, range.end),
-        *columns,
-        *line_gap,
-    ))
+    let row = cluster_index_at_or_after(paragraph, range.start)
+        ..cluster_index_at_or_after(paragraph, range.end);
+    if *columns == 1
+        && warichu_cluster_range(paragraph, ordinal)
+            .is_some_and(|note| note.start <= row.start && row.end <= note.end)
+    {
+        return None;
+    }
+    Some((row, *columns, *line_gap))
 }
 
 pub(super) fn jidori_cluster_range(
