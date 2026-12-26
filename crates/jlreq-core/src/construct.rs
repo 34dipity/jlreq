@@ -178,12 +178,21 @@ impl Ruby {
 
 /// Placement side for a script attachment relative to its base text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum ScriptPosition {
     /// The annotation side: above the line in horizontal writing, right of the line in vertical writing.
     Superscript,
     /// The mirrored side: below the line in horizontal writing, left of the line in vertical writing.
     Subscript,
+}
+
+impl ScriptPosition {
+    /// Both sides of the line.
+    pub const ALL: [Self; 2] = {
+        match Self::Superscript {
+            Self::Superscript | Self::Subscript => {},
+        }
+        [Self::Superscript, Self::Subscript]
+    };
 }
 
 /// One of the nine public inline structures.

@@ -9,7 +9,7 @@ mod illustrations;
 mod tables;
 pub use illustrations::{Anchor, Illustration, PlacedIllustration};
 pub(crate) use illustrations::{Anchored, PictureFlow};
-pub use jlreq_core::{RubyKind, RubyRun};
+pub use jlreq_core::{RubyKind, RubyRun, ScriptPosition};
 pub use tables::{Table, TableFragment};
 
 use std::ops::Range;
@@ -456,28 +456,6 @@ impl RubyOptions {
     pub const fn with_scale(mut self, scale: RubyScale) -> Self {
         self.scale = Some(scale);
         self
-    }
-}
-
-/// Placement side for an automatically shaped script annotation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum ScriptPosition {
-    /// Superscript-side placement: above the line in horizontal writing,
-    /// right of the line in vertical writing.
-    Superscript,
-    /// Subscript-side placement: below the line in horizontal writing, left of the line in vertical writing.
-    Subscript,
-}
-
-impl ScriptPosition {
-    test_unit_variants!(pub(crate) const ALL = [Superscript, Subscript]);
-
-    pub(crate) const fn core(self) -> jlreq_core::ScriptPosition {
-        match self {
-            Self::Superscript => jlreq_core::ScriptPosition::Superscript,
-            Self::Subscript => jlreq_core::ScriptPosition::Subscript,
-        }
     }
 }
 

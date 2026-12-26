@@ -1332,7 +1332,7 @@ impl LayoutEngine {
                 jlreq_core::Construct::reference_mark(location.local_range, shaped)
             },
             UniformAnnotation::Script(position) => {
-                jlreq_core::Construct::script_at(location.local_range, shaped, position.core())
+                jlreq_core::Construct::script_at(location.local_range, shaped, position)
             },
         };
         Ok((
