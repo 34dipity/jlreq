@@ -17,6 +17,7 @@ suite/3.1.6/figure-75-position-13 dd0c58f2d64463d2830ac2e82171042e4fdfe48f9620be
 suite/3.1.6/medial-mark-respects-the-opening-bracket-space 5a673a3b7c2ecca3ac9980c0f27872a6e325d868c56163af18fe79b84ea441ea
 suite/3.1.6/sentence-medial-role-opens-quarter-em-on-both-sides 1103695df286db64fe1ea0c4a3a0207ada0f577672327024c643c2f5191b29fa
 suite/3.1.6/sentence-terminator-inserts-one-em 2a0b91dfda21dd322797b4a0f3c1918853396d6e35374bad32127f7bb0d53fc2
+suite/3.1.6/sentence-terminator-inserts-one-em-inside-a-warichu c27dec27c333635cfd52433c09c437e3090515de094161e4916685920dcc579b
 suite/3.1.6/sentence-terminator-keeps-one-em-when-it-fits e810029c439765db79ca2aae27741a85289cf2c7f38b76c1b2116bcb4910cb28
 suite/3.1.6/sentence-terminator-one-em-is-not-carried-to-the-next-line-head 16c86f88a55514a4af5f490d541562a2029c8b81a7c58ffca44086e75316d2c6
 suite/3.1.6/sentence-terminator-one-em-is-the-authors-ideographic-space 53cc3ba9cba53ca1c57a4fca4657d1ba5f540abf72e0496cd7bcafe69beabf5d
