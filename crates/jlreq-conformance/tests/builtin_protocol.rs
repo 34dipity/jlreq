@@ -808,20 +808,27 @@ fn wire_a_formula_spaces_an_unlisted_operand_by_the_style() {
     }
 }
 
-/// The template with its range filled in.
+/// The template with the range in each field that waits for one.
 fn placed(template: &Value, range: &Value) -> Value {
     let mut value = template.clone();
-    if let Some(place) = value.pointer_mut("/range") {
-        *place = range.clone();
+    for field in ["/range", "/runs/0/base"] {
+        if let Some(place) = value.pointer_mut(field) {
+            *place = range.clone();
+        }
     }
     value
 }
 
-/// A line of `文`, a neighbor, an operand, the neighbor again, and `文`.
+/// A line of `文`, a neighbor in its construct, an operand, the neighbor again, and `文`.
 ///
 /// The first request declares no formula, the second one over the operand, and the third one over each character inside.
-fn formula_edges(mode: &str, beside: (&str, &Value), operand: (&str, &Value)) -> [Value; 3] {
+fn formula_edges(
+    mode: &str,
+    (character, cluster, construct): (&str, &Value, &Value),
+    operand: (&str, &Value),
+) -> [Value; 3] {
     let end = ("文", &json!({"range": null, "advance": 1000}));
+    let beside = (character, cluster);
     let pieces = [end, beside, operand, beside, end];
     let mut source = String::new();
     let ranges = pieces.map(|(piece, _)| {
@@ -834,12 +841,14 @@ fn formula_edges(mode: &str, beside: (&str, &Value), operand: (&str, &Value)) ->
         .map(|((_, template), range)| placed(template, range))
         .collect();
     let [_, before, middle, after, _] = &ranges;
+    let around = [before, after].map(|range| placed(construct, range));
     let formula = json!({"kind": "formula", "range": null});
     [&[][..], &[middle], &[before, middle, after]].map(|formulas| {
         let formulas = formulas.iter().map(|range| placed(&formula, range));
+        let around = around.iter().filter(|template| template.is_object());
         json!({
             "source": source, "size": {"inline": 1000, "block": 1000}, "frame": "full-em",
-            "clusters": clusters, "constructs": formulas.collect::<Vec<_>>(),
+            "clusters": clusters, "constructs": around.cloned().chain(formulas).collect::<Vec<_>>(),
             "line_extent": 20000, "alignment": "start", "writing_mode": mode
         })
     })
@@ -856,19 +865,35 @@ fn wire_a_formula_keeps_the_space_of_the_text_around_it() {
         json!({"range": null, "advance": 500, "frame": "proportional", "role": "unit-symbol"});
     let sentence = json!({"range": null, "advance": 1000, "role": "sentence-terminator"});
     let note = json!({"range": null, "advance": 1000, "role": "warichu-bracket"});
+    let plain = Value::Null;
+    let mark = json!({
+        "source": "か", "size": {"inline": 500, "block": 500}, "frame": "full-em",
+        "clusters": [{"range": [0, 3], "advance": 500}]
+    });
+    let run = json!({"base": null, "annotation": [0, 3]});
+    let [mono, jukugo] = ["mono", "jukugo"].map(|kind| {
+        json!({"kind": "ruby", "ruby_kind": kind, "range": null, "annotation": mark, "runs": [run]})
+    });
+    let reference = json!({"kind": "reference-mark", "range": null, "annotation": mark});
+    let dots = json!({"kind": "emphasis-dots", "range": null, "mark": "・"});
     let mut requests = Vec::new();
     for mode in ["horizontal-tb", "vertical-rl"] {
-        for (characters, cluster) in [
-            ("字あアぁー々「」〜？・。、…№℃\u{3000}", &full),
-            ("！", &sentence),
-            ("（）", &note),
-            ("a ", &letter),
-            ("m", &unit),
-            ("5", &numeral),
+        for (characters, cluster, construct) in [
+            ("字あアぁー々「」〜？・。、…№℃\u{3000}", &full, &plain),
+            ("！", &sentence, &plain),
+            ("（）", &note, &plain),
+            ("a ", &letter, &plain),
+            ("m", &unit, &plain),
+            ("5", &numeral, &plain),
+            ("字", &full, &reference),
+            ("字", &full, &dots),
+            ("字", &full, &mono),
+            ("字", &full, &jukugo),
         ] {
             for character in characters.chars().map(String::from) {
+                let beside = (character.as_str(), cluster, construct);
                 for operand in [("x", &letter), ("5", &numeral), ("式", &full)] {
-                    requests.extend(formula_edges(mode, (&character, cluster), operand));
+                    requests.extend(formula_edges(mode, beside, operand));
                 }
             }
         }
