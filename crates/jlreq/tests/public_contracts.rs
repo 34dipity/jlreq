@@ -25,6 +25,22 @@ const COUNTS: GridCounts = GridCounts {
 };
 
 #[test]
+fn a_region_limit_and_a_label_gap_have_separate_codes() {
+    let plan = jlreq::RegionPlan::builder(20.0).unwrap();
+    for error in [
+        jlreq::RegionPlan::builder(f32::NAN).unwrap_err(),
+        plan.extents([10.0, 0.0]).unwrap_err(),
+    ] {
+        assert_eq!(error.code(), "option.region-extent");
+        assert_eq!(refused_option(&error), Some(OptionKind::RegionExtent));
+    }
+    let labels = jlreq::PageLabels::new(FontSize::try_new(8.0).unwrap());
+    let gap = labels.with_gap(-1.0).unwrap_err();
+    assert_eq!(gap.code(), "option.label-gap");
+    assert_eq!(refused_option(&gap), Some(OptionKind::LabelGap));
+}
+
+#[test]
 fn parallel_note_gaps_keep_the_other_distance() {
     let size = FontSize::try_new(8.0).unwrap();
     let base = jlreq::ParallelNoteArea::try_new(jlreq::ParallelNoteEdge::Head, size, 15).unwrap();

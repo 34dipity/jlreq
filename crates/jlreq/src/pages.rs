@@ -627,7 +627,7 @@ impl PageLabels {
     ///
     /// The gap must be a finite nonnegative length.
     pub fn with_gap(mut self, gap: f32) -> Result<Self, LayoutError> {
-        self.gap = Some(block_extent(non_negative(gap, OptionKind::LineGap)?));
+        self.gap = Some(block_extent(non_negative(gap, OptionKind::LabelGap)?));
         Ok(self)
     }
 
