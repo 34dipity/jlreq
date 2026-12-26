@@ -112,7 +112,8 @@ A property that generated inputs cannot settle — one that has to hold for ever
 
 `just kani` proves every harness: a `#[kani::proof]` function in a `kani_laws.rs` module its parent declares under `#[cfg(kani)]`, with the runnable inventory read from source.
 It fails on a harness that did not succeed, a labeled assertion never reached, a cover no input satisfies, and a loop past its unwinding bound ([`xtask/src/kani.rs`](xtask/src/kani.rs)).
-Kani proves one harness on each processor at a time, and the output names the time of every harness.
+Kani gives up a harness after an hour, and the output names the time of every harness.
+`just kani 2/8` proves the second of eight parts, and the **Release check** workflow proves each part in its own job.
 Run `just kani-setup` on Linux or macOS to install the pinned Kani bundle and its nightly compiler.
 Only `cargo kani` compiles a harness module, so no test build reaches one, and mutation testing excludes every harness file.
 `just kani-runner` proves and audits the conformance runner's byte bounds and completion decisions without running the complete proof inventory.
