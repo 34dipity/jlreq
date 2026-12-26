@@ -64,8 +64,9 @@ use crate::units::{MAX_UNITS_26_6, Positive26_6, to_f32};
 use crate::{
     Alignment, BaseDirection, Document, DocumentBuilder, FontLibrary, FontSize, FontSlant,
     FontStyle, FontSynthesis, FontVariation, LayoutError, LayoutOptions, LineExtent, MetricsFrame,
-    OpenTypeFeature, OpenTypeTag, OptionKind, ParagraphStyle, ResourceLimits, RubyKind, RubyRun,
-    RubyScale, ScriptPosition, SpanStyle, TabAlignment, TabStop, TextLayout, Widow, WritingMode,
+    OpenTypeFeature, OpenTypeTag, OptionKind, PageFormat, ParagraphStyle, ResourceLimits, RubyKind,
+    RubyRun, RubyScale, ScriptPosition, SpanStyle, TabAlignment, TabStop, TextLayout, Widow,
+    WritingMode,
 };
 
 /// Version line for a legacy continuous bundle.
@@ -278,7 +279,7 @@ fn write_text(out: &mut String, text: &str) {
     out.push('\n');
 }
 
-fn write_line_minima(out: &mut String, format: crate::PageFormat) {
+fn write_line_minima(out: &mut String, format: PageFormat) {
     let (orphan, widow) = format.line_minima();
     for (key, count) in [
         (OptionField::OrphanLines, orphan),
@@ -1701,9 +1702,8 @@ impl Reader {
                 "an option record needs a line extent or a complete page grid",
             ));
         };
-        let grid =
-            crate::PageFormat::from_cell(em.0, number(chars)?, number(lines)?, number(columns)?)?
-                .gaps(
+        let grid = PageFormat::try_new(em, number(chars)?, number(lines)?, number(columns)?)?
+            .gaps(
                 crate::units::block_extent(line_gap),
                 crate::units::inline_extent(non_negative_units(gap, OptionKind::ColumnGap)?),
             )?;

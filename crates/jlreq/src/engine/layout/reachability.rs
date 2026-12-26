@@ -202,7 +202,6 @@ const UNPREPARED_EMPHASIS_UNITS: i32 = 1;
 const CROSS_PARAGRAPH_END: usize = "日本\n語".len();
 const GRAPHEME_BASE_END: usize = "か".len();
 const INVALID_LINE_EXTENT_UNITS: i32 = -64;
-const REFUSAL_FONT_SIZE_UNITS: i32 = 2_048;
 
 #[cfg(test)]
 fn witnesses() -> Result<Vec<Attempt>, WitnessError> {
@@ -222,8 +221,8 @@ fn witnesses() -> Result<Vec<Attempt>, WitnessError> {
 }
 
 fn anchor_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), WitnessError> {
-    let em = options()?.font_size;
-    let item = jlreq::Illustration::from_dimensions(em, em)?;
+    let em = options()?.font_size();
+    let item = jlreq::Illustration::from_dimensions(em.0, em.0)?;
     let mut picture = DocumentBuilder::new(BASE_SOURCE);
     picture.illustration("image", jlreq::Anchor::new("p", 0), item)?;
     found.push(("document.invalid-anchor", code_of(picture.clone().build())));
@@ -235,7 +234,7 @@ fn anchor_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(),
     let mut book = DocumentBuilder::new("日\n本");
     book.parallel_note("note", 0..FIRST_BASE_END, jlreq::Anchor::new("p", 0))?
         .paragraph("p", "日\n".len().."日\n本".len())?;
-    let page = jlreq::PageFormat::from_cell(em, 2, 2, 1)?;
+    let page = jlreq::PageFormat::try_new(em, 2, 2, 1)?;
     found.push((
         "document.missing-parallel-area",
         code_of(jlreq::layout_document(
@@ -268,7 +267,7 @@ fn page_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), W
     let mut line = layout.lines.pop().ok_or("missing source line")?;
     let glyph = line.glyphs.first_mut().ok_or("missing source character")?;
     glyph.x = i32::MAX;
-    let page = jlreq::PageFormat::from_cell(options()?.font_size, 1, 1, 2)?;
+    let page = jlreq::PageFormat::try_new(options()?.font_size(), 1, 1, 2)?;
     let position = page
         .grid
         .position(jlreq_core::WritingMode::HorizontalTb, 1, 0)
@@ -592,11 +591,7 @@ fn font_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {
     found.push((
         "layout.invalid-option",
         code_of(
-            LayoutOptions::try_new(
-                crate::units::to_f32(INVALID_LINE_EXTENT_UNITS),
-                crate::units::to_f32(REFUSAL_FONT_SIZE_UNITS),
-            )
-            .map(|_| ()),
+            jlreq::LineExtent::try_new(crate::units::to_f32(INVALID_LINE_EXTENT_UNITS)).map(|_| ()),
         ),
     ));
 

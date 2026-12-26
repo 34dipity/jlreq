@@ -22,6 +22,19 @@ fn the_facade_shares_the_vocabulary_of_the_core() {
     assert!(same::<jlreq::WritingMode, core::WritingMode>());
 }
 
+/// The type of the first of four arguments.
+fn first_of_four<A: 'static, B, C, D, R>(_: fn(A, B, C, D) -> R) -> TypeId {
+    TypeId::of::<A>()
+}
+
+#[test]
+fn a_page_format_takes_the_type_of_a_font_size() {
+    assert_eq!(
+        first_of_four(jlreq::PageFormat::try_new),
+        TypeId::of::<jlreq::FontSize>()
+    );
+}
+
 /// A new value of a closed enum stops this file from compiling until a name covers it.
 #[test]
 fn a_closed_enum_lists_every_value() {
