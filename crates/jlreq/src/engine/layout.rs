@@ -44,11 +44,7 @@ mod labels;
 #[cfg(test)]
 mod reachability;
 
-fn take_reserved_unicode_buffer(
-    loan: &mut Option<Buffer>,
-    codepoints: usize,
-) -> Result<Buffer, LayoutError> {
-    let mut buffer = loan.take().unwrap_or_default();
+fn reserved_buffer(buffer: &mut Buffer, codepoints: usize) -> Result<&mut Buffer, LayoutError> {
     buffer.clear();
     reservation_result(buffer.reserve(codepoints), codepoints)?;
     Ok(buffer)
@@ -258,16 +254,16 @@ impl<'a> LayoutContext<'a> {
 /// Returned layouts never borrow the engine, and an error leaves it immediately reusable.
 pub struct LayoutEngine {
     composer: jlreq_core::Composer,
-    unicode_buffer: Option<Buffer>,
+    shaping_buffer: Buffer,
     shape_features: Vec<Feature>,
 }
 
-/// The shaper's buffer is absent after a call that the shaper refused.
+/// Names the extent of the working storage instead of its contents.
 impl fmt::Debug for LayoutEngine {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("LayoutEngine")
-            .field("shaper_buffer_held", &self.unicode_buffer.is_some())
+            .field("glyph_scratch", &self.shaping_buffer.len())
             .field("feature_scratch", &self.shape_features.len())
             .finish_non_exhaustive()
     }
@@ -285,7 +281,7 @@ impl LayoutEngine {
     pub fn new() -> Self {
         Self {
             composer: jlreq_core::Composer::new(),
-            unicode_buffer: Some(Buffer::new()),
+            shaping_buffer: Buffer::new(),
             shape_features: Vec::new(),
         }
     }
@@ -672,7 +668,7 @@ impl LayoutEngine {
         let shaper = ShaperFont::new(&font).with_scale(crate::units::raw_block_extent(size));
         let piece = source_piece(source, &range)?;
         let codepoints = piece.chars().count();
-        let mut buffer = take_reserved_unicode_buffer(&mut self.unicode_buffer, codepoints)?;
+        let buffer = reserved_buffer(&mut self.shaping_buffer, codepoints)?;
         let clusters = HarfRustClusters::new(source.len());
         for (relative, character) in piece.char_indices() {
             let cluster = clusters.encode(
@@ -687,9 +683,9 @@ impl LayoutEngine {
         buffer.set_language(Language::new(language));
         buffer.guess_segment_properties();
         let options = ShapeOptions::new().features(&self.shape_features);
-        let accepted = harfrust::shape(&shaper, &mut buffer, options).is_ok();
+        let accepted = harfrust::shape(&shaper, buffer, options).is_ok();
         reservation_result(accepted && buffer.allocation_successful(), codepoints)?;
-        let raw = buffer
+        buffer
             .glyph_infos()
             .iter()
             .zip(buffer.glyph_positions())
@@ -705,9 +701,7 @@ impl LayoutEngine {
                     y_offset: position.y_offset,
                 })
             })
-            .collect::<Result<Vec<_>, LayoutError>>()?;
-        self.unicode_buffer = Some(buffer);
-        Ok(raw)
+            .collect()
     }
 
     fn prepare_text(
@@ -2303,23 +2297,16 @@ fn warichu_ranges(
 mod tests {
     use std::sync::Arc;
 
-    use super::{LayoutEngine, PrepareRequest, take_reserved_unicode_buffer};
+    use super::{Buffer, LayoutEngine, PrepareRequest, reserved_buffer};
     use crate::engine::fixtures::fixture_fonts;
     use crate::engine::preparation::CallState;
     use crate::trace::DocumentTrace;
     use crate::{FontLibrary, FontStyle, LayoutOptions};
 
     #[test]
-    fn native_buffer_refusal_is_reported_and_the_engine_recovers() {
-        let (fonts, _, _) = fixture_fonts();
-        let options = LayoutOptions::try_new(200.0, 16.0).unwrap();
-        let mut engine = LayoutEngine::new();
-        let first = engine
-            .layout("日本語 abc", &fonts, options.clone())
-            .unwrap();
-        assert!(engine.unicode_buffer.is_some());
-        let refused =
-            take_reserved_unicode_buffer(&mut engine.unicode_buffer, usize::MAX).map(|_| ());
+    fn a_refused_reservation_leaves_the_buffer_usable() {
+        let mut buffer = Buffer::new();
+        let refused = reserved_buffer(&mut buffer, usize::MAX).map(|_| ());
         assert_eq!(
             refused,
             Err(crate::LayoutError::ShapingBufferReservation {
@@ -2327,16 +2314,8 @@ mod tests {
             }),
             "the native reservation failure must be returned"
         );
-        assert!(engine.unicode_buffer.is_none());
-        let recovered = engine
-            .layout("日本語 abc", &fonts, options.clone())
-            .unwrap();
-        let fresh = LayoutEngine::new()
-            .layout("日本語 abc", &fonts, options)
-            .unwrap();
-        assert_eq!(recovered, fresh);
-        assert_eq!(recovered, first);
-        assert!(engine.unicode_buffer.is_some());
+        let accepted = reserved_buffer(&mut buffer, 1).map(|buffer| buffer.len());
+        assert_eq!(accepted, Ok(0));
     }
 
     #[test]
@@ -2352,7 +2331,7 @@ mod tests {
         drop((layout, fonts));
         assert_eq!(held.strong_count(), 0);
         let rendered = format!("{engine:?}");
-        assert!(rendered.contains("shaper_buffer_held: true"), "{rendered}");
+        assert!(rendered.contains("glyph_scratch: 2"), "{rendered}");
     }
 
     #[test]

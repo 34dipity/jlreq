@@ -5,7 +5,7 @@
 
 use std::num::TryFromIntError;
 
-use jlreq::{FontLibrary, LayoutError, LayoutOptions};
+use jlreq::{FontLibrary, LayoutEngine, LayoutError, LayoutOptions};
 
 fn words(values: &[u16]) -> Vec<u8> {
     values.iter().copied().flat_map(u16::to_be_bytes).collect()
@@ -51,33 +51,34 @@ fn multiplication(copies: u16) -> Result<Vec<u8>, TryFromIntError> {
     )
 }
 
-fn glyph_count(font: Vec<u8>) -> Result<usize, LayoutError> {
+fn glyph_count(engine: &mut LayoutEngine, font: Vec<u8>) -> Result<usize, LayoutError> {
     let mut fonts = FontLibrary::new();
     fonts.register_font(font)?;
     let options = LayoutOptions::try_new(200.0, 16.0)?;
-    Ok(jlreq::layout("A", &fonts, options)?.glyphs().count())
-}
-
-#[test]
-fn a_shaping_table_does_the_work_it_declares() {
-    assert_eq!(glyph_count(state_machine(4).unwrap()), Ok(1));
-    assert_eq!(glyph_count(multiplication(8).unwrap()), Ok(512));
+    Ok(engine.layout("A", &fonts, options)?.glyphs().count())
 }
 
 #[test]
 fn the_size_of_a_font_file_bounds_its_state_machines() {
-    let classes = 0xf800_0000;
-    assert_eq!(glyph_count(state_machine(classes).unwrap()), Ok(1));
+    let mut engine = LayoutEngine::new();
+    for classes in [4, 0xf800_0000] {
+        let font = state_machine(classes).unwrap();
+        assert_eq!(glyph_count(&mut engine, font), Ok(1));
+    }
 }
 
 #[test]
 fn a_run_that_outgrows_the_shaper_is_refused() {
+    let mut engine = LayoutEngine::new();
     let refused = LayoutError::ShapingBufferReservation {
         requested_codepoints: 1,
     };
-    assert_eq!(
-        glyph_count(multiplication(64).unwrap()),
-        Err(refused),
-        "a shortened glyph sequence must not become a layout"
-    );
+    for (copies, glyphs) in [(8, Ok(512)), (64, Err(refused)), (4, Ok(64))] {
+        let font = multiplication(copies).unwrap();
+        assert_eq!(
+            glyph_count(&mut engine, font),
+            glyphs,
+            "{copies} copies of each glyph"
+        );
+    }
 }

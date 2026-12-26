@@ -330,13 +330,10 @@ fn page_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), W
 }
 
 fn buffer_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {
-    let mut engine = super::LayoutEngine::new();
+    let mut buffer = super::Buffer::new();
     found.push((
         "shaping.buffer-reservation",
-        code_of(super::take_reserved_unicode_buffer(
-            &mut engine.unicode_buffer,
-            usize::MAX,
-        )),
+        code_of(super::reserved_buffer(&mut buffer, usize::MAX)),
     ));
     found.push((
         "bidi.invalid-state",
