@@ -372,7 +372,7 @@ impl FontResource {
             default_variations,
             synthesis,
         } = rendering;
-        let shared: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(Arc::clone(&bytes));
+        let shared = harfrust::font::Blob::Shared(Arc::new(Arc::clone(&bytes)));
         let face = harfrust::Font::new(shared, face_index)
             .filter(|face| matches!(face.kind(), harfrust::font::Kind::Sfnt(..)))
             .ok_or_else(|| LayoutError::invalid_font(face_index))?;

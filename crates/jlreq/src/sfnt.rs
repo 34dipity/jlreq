@@ -4,7 +4,7 @@
 
 //! Minimal, total readers for the SFNT tables the facade consumes directly.
 //!
-//! HarfRust exposes raw table bytes but not parsed `name` or metrics views, so these readers exist to keep the dependency surface closed.
+//! HarfRust exposes tables only through the traits of `read-fonts`, so these readers find and read them without that dependency.
 //! Every read is bounds-checked and every arithmetic step is explicit: font bytes are attacker-controlled threat-model input, so a malformed table must yield `None`, never a panic.
 
 /// Windows platform identifier in the `name` table.
@@ -20,6 +20,7 @@ const NAME_TYPOGRAPHIC_FAMILY: u16 = 16;
 /// Legacy family name identifier.
 const NAME_FAMILY: u16 = 1;
 const COLLECTION_VERSION_END: usize = 8;
+const COLLECTION_SIGNATURE_BYTES: usize = 12;
 const DIRECTORY_HEADER_BYTES: usize = 12;
 const TABLE_RECORD_BYTES: usize = 16;
 const NAME_TABLE_HEADER_BYTES: usize = 6;
@@ -44,10 +45,26 @@ fn index(value: u32) -> Option<usize> {
     }
 }
 
-fn counted_offsets(data: &[u8]) -> Option<&[[u8; 4]]> {
-    let (count, offsets) = data.split_first_chunk::<4>()?;
-    let count = index(u32::from_be_bytes(*count))?;
-    offsets.as_chunks::<4>().0.get(..count)
+/// A list of offsets behind its count, and the data after the list.
+fn counted_offsets(data: &[u8]) -> Option<(&[[u8; 4]], &[u8])> {
+    let (count, rest) = data.split_first_chunk::<4>()?;
+    let length = index(u32::from_be_bytes(*count))?.checked_mul(4)?;
+    let (offsets, rest) = rest.split_at_checked(length)?;
+    Some((offsets.as_chunks::<4>().0, rest))
+}
+
+/// The offsets of the table directories in a collection.
+///
+/// From minor version 1 on, the list after the first one replaces it, and version 2 keeps its signature between them.
+fn collection_offsets(file: &[u8]) -> Option<&[[u8; 4]]> {
+    let version = (read_u16(file, 4)?, read_u16(file, 6)?);
+    let (first, rest) = counted_offsets(file.get(COLLECTION_VERSION_END..)?)?;
+    let later = match version {
+        (1, 1..) => rest,
+        (2, 1..) => rest.get(COLLECTION_SIGNATURE_BYTES..)?,
+        _ => return Some(first),
+    };
+    counted_offsets(later).map(|(offsets, _)| offsets)
 }
 
 /// The file from the table directory of one face onward.
@@ -55,8 +72,7 @@ fn face_directory(file: &[u8], face_index: u32) -> Option<&[u8]> {
     if !file.starts_with(b"ttcf") {
         return (face_index == 0).then_some(file);
     }
-    let offsets = counted_offsets(file.get(COLLECTION_VERSION_END..)?)?;
-    let offset = offsets.get(index(face_index)?)?;
+    let offset = collection_offsets(file)?.get(index(face_index)?)?;
     file.get(index(u32::from_be_bytes(*offset))?..)
 }
 
@@ -355,6 +371,28 @@ mod tests {
         for (count, face_index) in [(1, 1), (255, 0)] {
             file[11] = count;
             assert_eq!(table(&file, face_index, *b"name"), None);
+        }
+    }
+
+    #[test]
+    fn a_later_collection_list_replaces_the_first() {
+        for (major, signature) in [(1, &[][..]), (2, &[7; 12][..])] {
+            let mut file = [b"ttcf", &[0, major, 0, 1][..], &[0, 0, 0, 1]].concat();
+            let first = u32::try_from(28 + signature.len()).unwrap();
+            file.extend(first.to_be_bytes());
+            file.extend(signature);
+            let list = file.len();
+            let offsets = [2, first + 28, first];
+            file.extend(offsets.into_iter().flat_map(u32::to_be_bytes));
+            file.extend(directory(&[(b"name", 1, 3)]));
+            file.extend(directory(&[(b"name", 2, 2)]));
+            assert_eq!(table(&file, 0, *b"name"), Some(&b"cf"[..]));
+            assert_eq!(table(&file, 1, *b"name"), Some(&b"tcf"[..]));
+            file[list] = 255;
+            assert_eq!(table(&file, 0, *b"name"), None);
+            file[7] = 0;
+            assert_eq!(table(&file, 0, *b"name"), Some(&b"tcf"[..]));
+            assert_eq!(table(&file, 1, *b"name"), None);
         }
     }
 
