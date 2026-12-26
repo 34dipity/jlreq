@@ -5,14 +5,16 @@
 //! Annotation sizing against the effective style of its base text.
 
 use jlreq::{
-    BlockExtent, DocumentBuilder, FontId, FontLibrary, FontStyle, FontVariation, GlyphScale,
-    LayoutOptions, OpenTypeFeature, OpenTypeTag, RubyKind, RubyRun, RubyScale, ScriptPosition,
+    BlockExtent, DocumentBuilder, FontId, FontLibrary, FontSize, FontStyle, FontVariation,
+    GlyphScale, OpenTypeFeature, OpenTypeTag, RubyKind, RubyRun, RubyScale, ScriptPosition,
     SpanStyle, TextLayout, WritingMode,
 };
 use std::sync::Arc;
 
 mod boundary_support;
+mod options_support;
 use boundary_support::FixtureError;
+use options_support::layout_options;
 
 const BASE: &str = "日";
 const READING: &str = "あ";
@@ -53,7 +55,7 @@ fn associated_ruby_runs_inherit_their_own_base_font_and_features() -> Result<(),
             0..1,
             SpanStyle::plain()
                 .with_family("Alpha")
-                .with_font_size(32.0)?
+                .with_font_size(FontSize::try_new(32.0)?)
                 .with_language("tr")?
                 .with_feature(OpenTypeFeature::new(liga, 0))
                 .with_variation(weight),
@@ -62,7 +64,7 @@ fn associated_ruby_runs_inherit_their_own_base_font_and_features() -> Result<(),
             1..2,
             SpanStyle::plain()
                 .with_family("Beta")
-                .with_font_size(24.0)?
+                .with_font_size(FontSize::try_new(24.0)?)
                 .with_feature(OpenTypeFeature::new(liga, 1))
                 .with_variation(width),
         )?;
@@ -75,7 +77,7 @@ fn associated_ruby_runs_inherit_their_own_base_font_and_features() -> Result<(),
         let layout = jlreq::layout_document(
             &builder.build()?,
             &fonts,
-            LayoutOptions::try_new(LINE_EXTENT, DEFAULT_SIZE)?,
+            layout_options(LINE_EXTENT, DEFAULT_SIZE)?,
         )?;
         let first: Vec<_> = layout
             .glyphs()
@@ -133,7 +135,7 @@ fn equal_size_emphasis_bases_keep_distinct_font_styles() -> Result<(), FixtureEr
     let layout = jlreq::layout_document(
         &builder.build()?,
         &fonts,
-        LayoutOptions::try_new(LINE_EXTENT, DEFAULT_SIZE)?,
+        layout_options(LINE_EXTENT, DEFAULT_SIZE)?,
     )?;
     for glyph in layout.glyphs().filter(|glyph| glyph.annotation().is_some()) {
         let expected = if glyph.source_range().start == 0 {
@@ -210,14 +212,14 @@ fn every_annotation_sizes_itself_against_its_styled_base() -> Result<(), Fixture
                 builder.span(
                     0..BASE.len(),
                     SpanStyle::plain()
-                        .with_font_size(BASE_SIZE)?
+                        .with_font_size(FontSize::try_new(BASE_SIZE)?)
                         .with_scale(scale),
                 )?;
                 annotation.attach(&mut builder)?;
                 let layout = jlreq::layout_document(
                     &builder.build()?,
                     &fonts,
-                    LayoutOptions::try_new(LINE_EXTENT, DEFAULT_SIZE)?
+                    layout_options(LINE_EXTENT, DEFAULT_SIZE)?
                         .with_ruby_scale(RubyScale::HALF)
                         .with_writing_mode(mode),
                 )?;
