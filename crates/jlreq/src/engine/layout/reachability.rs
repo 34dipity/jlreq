@@ -935,7 +935,10 @@ mod messages {
     use std::error::Error;
 
     use crate::LayoutError;
-    use jlreq_core::Style;
+    use jlreq_core::{
+        BlockExtent, Break, Cluster, Construct, Frame, InlineExtent, InputError, Paragraph,
+        ShapedText, Size, Style, TabAlignment, TabStop,
+    };
 
     type Entry = (&'static str, Option<&'static str>);
 
@@ -1002,6 +1005,117 @@ mod messages {
     #[test]
     fn all_style_errors_keep_their_code_message_and_source() {
         assert_eq!(explained_codes(&styles()).unwrap().len(), 4);
+    }
+
+    const fn inline(value: i32) -> InlineExtent {
+        InlineExtent::from_units(value)
+    }
+
+    fn shape(source: &str) -> ShapedText {
+        let starts = source.char_indices().map(|(index, _)| index);
+        let ends = starts.clone().skip(1).chain([source.len()]);
+        let clusters = starts
+            .zip(ends)
+            .map(|(start, end)| Cluster::new(start..end, inline(1_000)));
+        ShapedText::new(
+            source,
+            Size::square(1_000).unwrap(),
+            Frame::FullEm,
+            clusters,
+        )
+        .unwrap()
+    }
+
+    fn rejected<T: std::fmt::Debug>(attempt: Result<T, InputError>) -> Entry {
+        let error = attempt.unwrap_err();
+        let code = error.code().as_str();
+        let reason = error.message();
+        wrapped(&error, code, reason)
+    }
+
+    fn shaped_inputs() -> Vec<Entry> {
+        let size = Size::square(1_000).unwrap();
+        let cluster = |range| Cluster::new(range, inline(1_000));
+        let full = |source, parts| ShapedText::new(source, size, Frame::FullEm, parts);
+        let double = [cluster(0..3), cluster(0..3)];
+        let split = [cluster(0..1), cluster(1..3)];
+        vec![
+            rejected(Size::square(0)),
+            rejected(full("日本", [cluster(0..3)])),
+            rejected(full("", [cluster(0..3)])),
+            rejected(full("日本", [cluster(0..6)])),
+            rejected(full("日", [Cluster::new(0..3, inline(-1))])),
+            rejected(ShapedText::new("日", size, Frame::FullEm, split)),
+            rejected(ShapedText::new("日本", size, Frame::FullEm, double)),
+        ]
+    }
+
+    #[test]
+    fn shaped_text_errors_keep_their_explanations() {
+        assert_eq!(explained_codes(&shaped_inputs()).unwrap().len(), 7);
+    }
+
+    fn construct_inputs() -> Vec<Entry> {
+        let builder = || Paragraph::builder(shape("日本"), inline(4_000));
+        let construct = |value| rejected(builder().constructs([value]).build());
+        let split_count = Paragraph::builder(shape("日本語"), inline(6_000))
+            .constructs([Construct::furiwake(0..9, 2, BlockExtent::zero())])
+            .build();
+        let crossing = Paragraph::builder(shape("日本語組"), inline(8_000))
+            .constructs([
+                Construct::emphasis_dots(0..6, '・'),
+                Construct::jidori(3..9, 2),
+            ])
+            .build();
+        let empty = builder()
+            .constructs([Construct::furiwake(0..6, 3, BlockExtent::zero())])
+            .breaks([Break::allowed(3)])
+            .build();
+        vec![
+            construct(Construct::emphasis_dots(0..9, '・')),
+            construct(Construct::emphasis_dots(0..1, '・')),
+            construct(Construct::furiwake(0..6, 0, BlockExtent::zero())),
+            construct(Construct::furiwake(0..6, 2, BlockExtent::from_units(-1))),
+            construct(Construct::jidori(0..6, 0)),
+            rejected(crossing),
+            rejected(split_count),
+            rejected(empty),
+        ]
+    }
+
+    fn paragraph_inputs() -> Vec<Entry> {
+        let paragraph = || Paragraph::builder(shape("日本"), inline(4_000));
+        let stop = TabStop::new(inline(1_000), TabAlignment::Start).unwrap();
+        let tabs = Paragraph::builder(shape("日\t本\t語"), inline(8_000))
+            .tab_stops([stop])
+            .build();
+        let inside = paragraph()
+            .constructs([Construct::tate_chu_yoko(0..6)])
+            .breaks([Break::allowed(3)])
+            .build();
+        let duplicate = paragraph()
+            .breaks([Break::allowed(3), Break::mandatory(3)])
+            .build();
+        let outside = Paragraph::builder(shape("日本"), inline(500))
+            .tab_stops([stop])
+            .build();
+        vec![
+            rejected(Paragraph::builder(shape("日"), inline(0)).build()),
+            rejected(paragraph().first_line_indent(inline(-1)).build()),
+            rejected(paragraph().breaks([Break::allowed(1)]).build()),
+            rejected(TabStop::new(inline(0), TabAlignment::Start)),
+            rejected(paragraph().tab_stops([stop, stop]).build()),
+            rejected(inside),
+            rejected(duplicate),
+            rejected(tabs),
+            rejected(outside),
+        ]
+    }
+
+    #[test]
+    fn construct_and_paragraph_errors_keep_their_explanations() {
+        assert_eq!(explained_codes(&construct_inputs()).unwrap().len(), 8);
+        assert_eq!(explained_codes(&paragraph_inputs()).unwrap().len(), 9);
     }
 }
 
