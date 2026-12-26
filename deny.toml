@@ -41,8 +41,7 @@ workspace-default-features = "allow"
 external-default-features = "allow"
 deny = []
 skip = [
-  # Fontique 0.11.1 uses read-fonts 0.41 while HarfRust 0.13.3 uses 0.43.
-  { crate = "read-fonts@0.41.0", reason = "fixed upstream font-stack versions use distinct read-fonts APIs" },
+  { crate = "read-fonts@0.41.0", reason = "Fontique and HarfRust release on their own and read fonts through different versions of read-fonts" },
   # ICU4X procedural macros remain on syn 2 while the current font stack uses syn 3.
   { crate = "syn@2.0.119", reason = "fixed upstream ICU4X and font-stack versions span the syn 2/3 boundary" },
 ]
