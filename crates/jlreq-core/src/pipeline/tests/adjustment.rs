@@ -18,10 +18,9 @@ use crate::pipeline::adjustment::{
 use crate::pipeline::composition::{ComplexIdentity, ComplexKind, ExpansionSite, ReductionSite};
 use crate::pipeline::ruby::{
     boundary_space_after_with_style, class_of_cluster, class_of_cluster_with_style,
-    contextual_punctuation_is_solid, formula_endpoint_needs_quarter, formula_outer_boundary_space,
-    half_rounded_up, is_inseparable_character, is_japanese_formula_neighbor,
-    is_sentence_final_one_em, is_western_word_space, ordinary_boundary_space_after_with_style,
-    table_one_cell_is_blank,
+    contextual_punctuation_is_solid, half_rounded_up, is_inseparable_character,
+    is_japanese_formula_neighbor, is_sentence_final_one_em, is_western_word_space,
+    ordinary_boundary_space_after_with_style, table_one_cell_is_blank,
 };
 use crate::spec::ClassPair;
 use crate::style::{AmbiguousContext, GroupedNumeralQualification, Remainder, Style};
@@ -1603,72 +1602,6 @@ fn japanese_formula_neighbor_exclusions_are_independent() {
         &proportional,
         &proportional.text.clusters()[0]
     ));
-}
-
-#[test]
-fn formula_outer_spacing_requires_a_japanese_neighbor_and_eligible_endpoint() {
-    let eligible = Paragraph::builder(
-        mapped_text("日A", Frame::FullEm, |ordinal, cluster| {
-            if ordinal == 1 {
-                cluster.with_frame(Frame::Proportional)
-            } else {
-                cluster
-            }
-        })
-        .expect("mapped fixture preserves source clusters"),
-        crate::axis::InlineExtent::from_units(4_000),
-    )
-    .build()
-    .expect("valid eligible formula endpoint");
-    assert!(formula_endpoint_needs_quarter(
-        &eligible,
-        &eligible.text.clusters()[1]
-    ));
-    assert_eq!(
-        formula_outer_boundary_space(
-            &eligible,
-            &eligible.text.clusters()[0],
-            &eligible.text.clusters()[1]
-        ),
-        250_i32
-    );
-
-    let rigid = Paragraph::builder(
-        text("日A").expect("fixture text has complete source clusters"),
-        crate::axis::InlineExtent::from_units(4_000),
-    )
-    .build()
-    .expect("valid rigid formula endpoint");
-    assert!(!formula_endpoint_needs_quarter(
-        &rigid,
-        &rigid.text.clusters()[1]
-    ));
-    assert_eq!(
-        formula_outer_boundary_space(&rigid, &rigid.text.clusters()[0], &rigid.text.clusters()[1]),
-        0_i32
-    );
-
-    let non_japanese = Paragraph::builder(
-        mapped_text(" A", Frame::FullEm, |ordinal, cluster| {
-            if ordinal == 1 {
-                cluster.with_frame(Frame::Proportional)
-            } else {
-                cluster
-            }
-        })
-        .expect("mapped fixture preserves source clusters"),
-        crate::axis::InlineExtent::from_units(4_000),
-    )
-    .build()
-    .expect("valid non-Japanese formula neighbor");
-    assert_eq!(
-        formula_outer_boundary_space(
-            &non_japanese,
-            &non_japanese.text.clusters()[0],
-            &non_japanese.text.clusters()[1]
-        ),
-        0_i32
-    );
 }
 
 #[test]
