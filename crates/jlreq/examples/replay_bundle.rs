@@ -19,12 +19,11 @@ use std::error::Error;
 use std::ops::Range;
 
 use jlreq::{
-    DocumentBuilder, FontLibrary, LayoutOptions, RubyKind, RubyOptions, WritingMode, replay,
+    DocumentBuilder, FontLibrary, FontSize, LayoutOptions, LineExtent, RubyKind, RubyOptions,
+    WritingMode, replay,
 };
 
 const RUBY_BASE_RANGE: Range<usize> = 0..9;
-const LINE_EXTENT: f32 = 160.0;
-const FONT_SIZE: f32 = 16.0;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = arguments::read();
@@ -44,8 +43,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         RubyOptions::new(RubyKind::Group),
     )?;
     let document = builder.build()?;
-    let options =
-        LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?.with_writing_mode(WritingMode::VerticalRl);
+    let options = LayoutOptions::new(LineExtent::try_new(160.0)?, FontSize::try_new(16.0)?)
+        .with_writing_mode(WritingMode::VerticalRl);
 
     let bundle = replay::write(&document, &options, &fonts);
     match destination {

@@ -82,8 +82,7 @@ fn every_example_states_its_lengths_as_types() {
         }
     }
     let left = [
-        "vertical", "replay", "styles", "quick", "system", "fallback", "policy", "editing",
-        "document", "svg",
+        "quick", "system", "fallback", "policy", "editing", "document", "svg",
     ];
     assert_eq!(plain, left);
 }

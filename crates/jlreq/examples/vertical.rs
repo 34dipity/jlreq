@@ -8,7 +8,7 @@ mod arguments;
 
 use std::error::Error;
 
-use jlreq::{FontLibrary, GlyphTransform, LayoutOptions, WritingMode};
+use jlreq::{FontLibrary, FontSize, GlyphTransform, LayoutOptions, LineExtent, WritingMode};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let path = arguments::read()
@@ -18,11 +18,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     fonts.register_font(std::fs::read(path)?)?;
     let text = "縦書きとLatin混在の例";
 
-    let horizontal = jlreq::layout(text, &fonts, LayoutOptions::try_new(200.0, 16.0)?)?;
+    let options = LayoutOptions::new(LineExtent::try_new(200.0)?, FontSize::try_new(16.0)?);
+    let horizontal = jlreq::layout(text, &fonts, options.clone())?;
     let vertical = jlreq::layout(
         text,
         &fonts,
-        LayoutOptions::try_new(200.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl),
+        options.with_writing_mode(WritingMode::VerticalRl),
     )?;
 
     println!(
