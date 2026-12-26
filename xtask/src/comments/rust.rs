@@ -19,22 +19,49 @@ use crate::syntax::token_ranges;
 /// The byte order mark rustc reads past, which no token covers.
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
+/// The range of every token of `source`, among them the tokens that each doc comment stands for.
+fn tokens(source: &str) -> Result<Vec<Range<usize>>, Error> {
+    let lexed = token_ranges(source).map_err(|error| error.span().byte_range().start);
+    proc_macro2::extra::invalidate_current_thread_spans();
+    lexed.map_err(|at| {
+        Cursor::error(
+            at,
+            "text rustc does not lex, such as an unterminated literal or block comment",
+        )
+    })
+}
+
+/// The range between each pair of code tokens in `source`, which holds comments and whitespace.
+///
+/// # Errors
+///
+/// Where `source` stops lexing as Rust.
+pub(super) fn comments(source: &str) -> Result<Vec<Range<usize>>, Error> {
+    let mut found = Vec::new();
+    let (mut code, mut read) = (0, 0);
+    for token in tokens(source)? {
+        if token.start < read {
+            continue;
+        }
+        read = token.end;
+        let text = source.get(token.clone()).unwrap_or_default();
+        if !text.starts_with("//") && !text.starts_with("/*") {
+            found.push(code..token.start);
+            code = token.end;
+        }
+    }
+    found.push(code..source.len());
+    Ok(found)
+}
+
 /// The range of every line of `source` holding a comment that is not documentation, without its line feed.
 ///
 /// # Errors
 ///
 /// Where `source` stops lexing as Rust: an unterminated string or block comment, or a character rustc does not accept.
 pub(super) fn refused(source: &str) -> Result<Vec<Range<usize>>, Error> {
-    let lexed = token_ranges(source).map_err(|error| error.span().byte_range().start);
-    proc_macro2::extra::invalidate_current_thread_spans();
-    let ranges = lexed.map_err(|at| {
-        Cursor::error(
-            at,
-            "text rustc does not lex, such as an unterminated literal or block comment",
-        )
-    })?;
     let mut covered = vec![false; source.len()];
-    for range in ranges {
+    for range in tokens(source)? {
         if let Some(bytes) = covered.get_mut(range) {
             bytes.fill(true);
         }
