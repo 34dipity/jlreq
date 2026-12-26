@@ -3345,6 +3345,29 @@ impl PlacedIllustration {
 ";
 
 const REGISTER: &str = r#"
+fn base_shaping_boundaries(document: &Document) -> Cow<'_, [usize]> {
+    let mut boundaries: Cow<'_, [usize]> = Cow::Borrowed(&document.mandatory_breaks);
+    for construct in &document.constructs {
+        if let DocumentConstruct::Ruby {
+            kind: crate::RubyKind::Mono | crate::RubyKind::Jukugo,
+            base,
+            runs,
+            ..
+        } = construct
+            && !runs.is_empty()
+        {
+            let offsets = boundaries.to_mut();
+            offsets.push(base.start);
+            offsets.extend(runs.iter().map(|run| run.base().end));
+        }
+    }
+    if let Cow::Owned(offsets) = &mut boundaries {
+        offsets.sort_unstable();
+        offsets.dedup();
+    }
+    boundaries
+}
+
 impl LayoutEngine {
     fn layout_pages(
         &mut self,
@@ -3451,7 +3474,7 @@ impl LayoutEngine {
                 global_offset: segment.content.start,
                 spans: &document.spans,
                 inline_sizes: &[],
-                mandatory_breaks: &document.mandatory_breaks,
+                mandatory_breaks: &state.shaping_boundaries,
                 fonts,
                 options,
                 diagnostic_range: None,
@@ -8307,6 +8330,7 @@ impl LayoutEngine {
         };
         let plan = plan_paragraph(&document, options, ParagraphSite { index: 0, segment })?;
         let mut local = LayoutState {
+            shaping_boundaries: super::base_shaping_boundaries(&document),
             tables: Vec::new(),
             footnotes: Vec::new(),
             sidenotes: Vec::new(),
@@ -8758,6 +8782,7 @@ impl LayoutEngine {
             },
         );
         let mut state = LayoutState {
+            shaping_boundaries: base_shaping_boundaries(document),
             tables: Vec::new(),
             footnotes: Vec::new(),
             sidenotes: Vec::new(),

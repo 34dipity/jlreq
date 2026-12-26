@@ -162,6 +162,7 @@ impl LayoutEngine {
         };
         let plan = plan_paragraph(&document, options, ParagraphSite { index: 0, segment })?;
         let mut local = LayoutState {
+            shaping_boundaries: super::base_shaping_boundaries(&document),
             tables: Vec::new(),
             footnotes: Vec::new(),
             sidenotes: Vec::new(),
