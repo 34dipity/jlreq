@@ -317,6 +317,10 @@ let ruby_expansion_is_withdrawn (paragraph : Paragraph.t) (ordinal : int) : bool
 let single_scalar (paragraph : Paragraph.t) (cluster : Model.cluster) : int option =
   Model.single_scalar paragraph.Paragraph.text cluster
 
+let scalar_satisfies (paragraph : Paragraph.t) (cluster : Model.cluster) (predicate : int -> bool)
+    : bool =
+  match single_scalar paragraph cluster with Some scalar -> predicate scalar | None -> false
+
 let piece_of (paragraph : Paragraph.t) (cluster : Model.cluster) : string =
   Model.cluster_piece paragraph.Paragraph.text cluster
 
@@ -330,15 +334,21 @@ let frame_of (paragraph : Paragraph.t) (cluster : Model.cluster) : Model.frame =
 
     A structure decides first: a tate-chu-yoko member is cl-30 whatever it holds,
     and a ruby base, an ornamented complex or a reference mark's characters take the class §3.9.2 gives that structure.
-    Only a cluster in no structure is classified from its own text. *)
+    A formula then separates its math symbols (cl-17) and operators (cl-18) from letters.
+    Every other cluster is classified from its own text. *)
 let class_of_cluster (paragraph : Paragraph.t) (style : Style.t) (ordinal : int) : int =
   if tate_chu_yoko_range paragraph ordinal <> None then 30
   else
     let cluster = paragraph.Paragraph.text.clusters.(ordinal) in
+    let sign predicate =
+      shares_formula paragraph cluster cluster && scalar_satisfies paragraph cluster predicate
+    in
     match
       Construct.structural_class paragraph.Paragraph.constructs (cluster.first, cluster.last)
     with
     | Some klass -> klass
+    | None when sign Construct.is_math_symbol -> Spec.math_symbol
+    | None when sign Construct.is_math_operator -> Spec.math_operator
     | None ->
       Spec.class_of ~piece:(piece_of paragraph cluster) ~frame:(frame_of paragraph cluster)
         ~role:cluster.role ~writing_mode:paragraph.Paragraph.writing_mode
@@ -427,10 +437,6 @@ let halfwidth_katakana_middle_dot = 0xFF65
 
 let is_opening_bracket scalar = Spec.single_has_class scalar Spec.opening_bracket
 let is_closing_bracket scalar = Spec.single_has_class scalar Spec.closing_bracket
-
-let scalar_satisfies (paragraph : Paragraph.t) (cluster : Model.cluster) (predicate : int -> bool)
-    : bool =
-  match single_scalar paragraph cluster with Some scalar -> predicate scalar | None -> false
 
 (** Whether an occurrence of a punctuation mark is set solid because of the role the caller gave it.
 

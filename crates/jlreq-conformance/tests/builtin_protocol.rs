@@ -808,6 +808,44 @@ fn wire_a_formula_spaces_an_unlisted_operand_by_the_style() {
     }
 }
 
+/// A formula tells its sign from a letter, so no answer for an ambiguous character moves the sign.
+#[test]
+fn wire_a_sign_in_a_formula_keeps_its_class_under_every_style() {
+    let filled = json!([{"offset": 10, "kind": "mandatory"}]);
+    let parted = json!([{"offset": 1, "kind": "allowed"}]);
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (source, formula, extent, breaks) in [
+            ("文=文字文", [3, 4], 4200, &filled),
+            ("文+文字文", [3, 4], 4200, &filled),
+            ("x=y", [0, 3], 2000, &parted),
+            ("x+y", [0, 3], 2000, &parted),
+        ] {
+            let clusters: Vec<_> = source
+                .char_indices()
+                .map(|(start, character)| {
+                    let range = [start, start + character.len_utf8()];
+                    if character.is_ascii() {
+                        json!({"range": range, "advance": 500, "frame": "proportional"})
+                    } else {
+                        json!({"range": range, "advance": 1000})
+                    }
+                })
+                .collect();
+            let requests = ["lowest-class", "highest-class"].map(|class| {
+                json!({
+                    "source": source, "size": {"inline": 1000, "block": 1000}, "frame": "full-em",
+                    "clusters": clusters, "line_extent": extent, "breaks": breaks,
+                    "alignment": "justify", "writing_mode": mode,
+                    "style": {"classification.ambiguous_context": class},
+                    "constructs": [{"kind": "formula", "range": formula}]
+                })
+            });
+            let layouts = wire_layouts("sign-class", &requests).expect("two layouts");
+            assert_eq!(layouts[1], layouts[0], "{source}");
+        }
+    }
+}
+
 /// The template with the range in each field that waits for one.
 fn placed(template: &Value, range: &Value) -> Value {
     let mut value = template.clone();
