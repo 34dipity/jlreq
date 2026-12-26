@@ -239,22 +239,20 @@ fn runs(lengths: &[Vec<u8>]) -> impl Iterator<Item = Run<'_>> {
             [Frame::FullEm, Frame::HalfEm, Frame::Proportional]
                 .into_iter()
                 .flat_map(move |frame| {
-                    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
-                        .into_iter()
-                        .flat_map(move |mode| {
-                            [false, true].into_iter().flat_map(move |grouped| {
-                                (4..=12).flat_map(move |em| {
-                                    lengths.iter().map(move |advances| Run {
-                                        character,
-                                        frame,
-                                        mode,
-                                        grouped,
-                                        em,
-                                        advances,
-                                    })
+                    WritingMode::ALL.into_iter().flat_map(move |mode| {
+                        [false, true].into_iter().flat_map(move |grouped| {
+                            (4..=12).flat_map(move |em| {
+                                lengths.iter().map(move |advances| Run {
+                                    character,
+                                    frame,
+                                    mode,
+                                    grouped,
+                                    em,
+                                    advances,
                                 })
                             })
                         })
+                    })
                 })
         })
 }

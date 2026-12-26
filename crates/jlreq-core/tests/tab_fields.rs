@@ -44,7 +44,6 @@ impl Field {
                 None => extent,
                 _ => return None,
             },
-            _ => return None,
         };
         let first = i32::from(self.first);
         let last = first.checked_add(i32::from(self.extra))?;
@@ -104,7 +103,6 @@ impl Field {
                 'C' => 4,
                 _ => return None,
             },
-            _ => return None,
         };
         let letters = match self.text {
             "BB" => 0,
@@ -170,25 +168,22 @@ fn the_last_stop_skips_an_equal_cursor_and_a_missing_character_aligns_the_end() 
 }
 
 fn fields() -> impl Iterator<Item = Field> {
-    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
-        .into_iter()
-        .flat_map(move |mode| {
-            TARGETS.into_iter().flat_map(move |alignment| {
-                ["BB", "BC", "CB", "CC"].into_iter().flat_map(move |text| {
-                    (0..=3).flat_map(move |left| {
-                        (0..=3).flat_map(move |right| {
-                            (0..=8).flat_map(move |prefix| {
-                                (1..=9).flat_map(move |first| {
-                                    (0..=3).map(move |extra| Field {
-                                        mode,
-                                        alignment,
-                                        text,
-                                        left,
-                                        right,
-                                        prefix,
-                                        first,
-                                        extra,
-                                    })
+    WritingMode::ALL.into_iter().flat_map(move |mode| {
+        TARGETS.into_iter().flat_map(move |alignment| {
+            ["BB", "BC", "CB", "CC"].into_iter().flat_map(move |text| {
+                (0..=3).flat_map(move |left| {
+                    (0..=3).flat_map(move |right| {
+                        (0..=8).flat_map(move |prefix| {
+                            (1..=9).flat_map(move |first| {
+                                (0..=3).map(move |extra| Field {
+                                    mode,
+                                    alignment,
+                                    text,
+                                    left,
+                                    right,
+                                    prefix,
+                                    first,
+                                    extra,
                                 })
                             })
                         })
@@ -196,6 +191,7 @@ fn fields() -> impl Iterator<Item = Field> {
                 })
             })
         })
+    })
 }
 
 #[test]

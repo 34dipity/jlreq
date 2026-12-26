@@ -70,7 +70,6 @@ impl Row {
         let vertical = match self.mode {
             WritingMode::HorizontalTb => 0,
             WritingMode::VerticalRl => 1,
-            _ => return None,
         };
         let Ok(units) = usize::try_from(width) else {
             return None;
@@ -211,19 +210,17 @@ fn spaces() -> impl Iterator<Item = Space> {
 }
 
 fn rows(order: ReductionTable, remainder: Remainder) -> impl Iterator<Item = Row> {
-    [WritingMode::HorizontalTb, WritingMode::VerticalRl]
-        .into_iter()
-        .flat_map(move |mode| {
-            spaces().flat_map(move |left| {
-                spaces().map(move |right| Row {
-                    left,
-                    right,
-                    mode,
-                    order,
-                    remainder,
-                })
+    WritingMode::ALL.into_iter().flat_map(move |mode| {
+        spaces().flat_map(move |left| {
+            spaces().map(move |right| Row {
+                left,
+                right,
+                mode,
+                order,
+                remainder,
             })
         })
+    })
 }
 
 #[test]
