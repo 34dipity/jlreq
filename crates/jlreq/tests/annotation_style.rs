@@ -200,7 +200,7 @@ fn every_annotation_sizes_itself_against_its_styled_base() -> Result<(), Fixture
     fonts.register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))?;
     let mut failures = Vec::new();
     for annotation in Annotation::ALL {
-        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in WritingMode::ALL {
             for scale in [
                 GlyphScale::NONE,
                 GlyphScale::try_new(0.5, 1.0)?,

@@ -158,7 +158,7 @@ fn the_captured_furiwake_over_a_tab_keeps_a_sound_layout() {
 /// Every layout this file composes, with a name to report it under.
 fn corpus(fonts: &FontLibrary) -> Result<Vec<(String, TextLayout)>, jlreq::LayoutError> {
     let mut corpus = Vec::new();
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         for (name, text) in [
             ("plain", "日本語組版の座標系"),
             ("wrapped", "日本語組版の座標系をきちんと定義する"),
@@ -338,7 +338,7 @@ fn a_warichu_reads_the_way_its_writing_mode_does() -> Result<(), Box<dyn std::er
     document.warichu(6..18)?;
     let document = document.build()?;
 
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let layout = jlreq::layout_document(
             &document,
             &fonts,
@@ -359,7 +359,6 @@ fn a_warichu_reads_the_way_its_writing_mode_does() -> Result<(), Box<dyn std::er
         let (block, inline): (Axis, Axis) = match mode {
             WritingMode::VerticalRl => (|bounds| bounds.0, |bounds| bounds.1),
             WritingMode::HorizontalTb => (|bounds| bounds.1, |bounds| bounds.0),
-            _ => return Err("unsupported fixture writing mode".into()),
         };
         ensure_eq!(
             block(first_lane.0),
@@ -390,7 +389,6 @@ fn a_warichu_reads_the_way_its_writing_mode_does() -> Result<(), Box<dyn std::er
                 block(first_lane.0) < block(second_lane.0),
                 "{mode:?}: the first lane must be the upper one"
             ),
-            _ => return Err("unsupported fixture writing mode".into()),
         }
     }
     Ok(())
