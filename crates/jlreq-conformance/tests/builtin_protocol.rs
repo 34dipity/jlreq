@@ -816,7 +816,6 @@ fn wire_a_warichu_counts_the_space_in_a_furiwake_once() {
         ] {
             let mut request = two_sublines("warichu", text);
             let note = json!({"kind": "warichu", "range": [0, 21]});
-            let row = json!({"kind": "furiwake", "range": [3, 12], "columns": 1, "line_gap": 0});
             request["writing_mode"] = json!(mode);
             if let Some(role) = role {
                 request["clusters"][2]["role"] = json!(role);
@@ -827,13 +826,18 @@ fn wire_a_warichu_counts_the_space_in_a_furiwake_once() {
             let line = &plain["lines"][0];
             assert_eq!(line["inline_extent"], extent);
             assert_eq!(line["clusters"][3]["inline"], extent - 1000);
-            for pair in [[&note, &row], [&row, &note]] {
-                request["constructs"] = json!(pair);
-                let nested = wire_layout("nested", &request).expect("one row inside a warichu");
-                let actual = &nested["lines"][0];
-                assert_eq!(actual["inline_extent"], extent, "{mode} {role:?}");
-                assert_eq!(actual["clusters"][4]["inline"], 0, "{mode} {role:?}");
-                assert_eq!(actual["clusters"], line["clusters"], "{mode} {role:?}");
+            for start in [3, 0] {
+                let row = json!({
+                    "kind": "furiwake", "range": [start, 12], "columns": 1, "line_gap": 0
+                });
+                for pair in [[&note, &row], [&row, &note]] {
+                    request["constructs"] = json!(pair);
+                    let nested = wire_layout("nested", &request).expect("one row inside a warichu");
+                    let actual = &nested["lines"][0];
+                    assert_eq!(actual["inline_extent"], extent, "{mode} {role:?} {start}");
+                    assert_eq!(actual["clusters"][4]["inline"], 0, "{mode} {role:?}");
+                    assert_eq!(actual["clusters"], line["clusters"], "{mode} {role:?}");
+                }
             }
         }
     }
