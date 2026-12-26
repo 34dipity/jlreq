@@ -1287,7 +1287,7 @@ impl LayoutEngine {
             &annotation_prepared,
             annotation.len(),
         )?;
-        let ruby = jlreq_core::Ruby::new(kind.core(), location.local_range, shaped, core_runs)?;
+        let ruby = jlreq_core::Ruby::new(kind, location.local_range, shaped, core_runs)?;
         Ok((
             jlreq_core::Construct::ruby(ruby),
             Some(AttachmentShape {
