@@ -614,12 +614,23 @@ fn font_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {
     Ok(())
 }
 
+fn option_code<T>(result: Result<T, LayoutError>) -> Option<String> {
+    let Err(error @ LayoutError::InvalidOption { .. }) = result else {
+        return None;
+    };
+    Some(error.code().to_owned())
+}
+
 fn option_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), WitnessError> {
+    use self::option_code as reason;
     use crate::{
         FontVariation, GlyphScale, Illustration, LineExtent, PageFormat, Point, RegionPlan,
         RubyScale, TabAlignment, TabStop, Table,
     };
-    let unit = jlreq::FontSize::try_new(1.0)?;
+    let zero = crate::units::zero();
+    let one = crate::units::to_f32(64);
+    let far = crate::units::to_f32(i32::MAX);
+    let unit = jlreq::FontSize::try_new(one)?;
     let bad = crate::units::to_f32(INVALID_LINE_EXTENT_UNITS);
     let page = page_format(2, 3, 1)?;
     let wide = jlreq::GridCounts {
@@ -633,62 +644,57 @@ fn option_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(),
     let skew = saved.replace("skew=0", "skew=5760");
     let labels = jlreq::PageLabels::new(unit);
     let notes = jlreq::ParallelNoteArea::try_new(jlreq::ParallelNoteEdge::Right, unit, 2)?;
-    let table = Table::try_new(1.0, &[1.0])?;
-    let image = Illustration::try_new(1.0, 1.0)?;
+    let table = Table::try_new(one, &[one])?;
+    let image = Illustration::try_new(one, one)?;
     let side = jlreq::IllustrationSide::InlineStart;
     let mut check = |code, actual| found.push((code, actual));
-    check("option.line-extent", code_of(LineExtent::try_new(bad)));
-    check("option.font-size", code_of(jlreq::FontSize::try_new(0.0)));
-    check("option.line-gap", code_of(options()?.with_line_gap(bad)));
-    check("option.column-gap", code_of(page.with_column_gap(bad)));
+    check("option.line-extent", reason(LineExtent::try_new(bad)));
+    check("option.font-size", reason(jlreq::FontSize::try_new(zero)));
+    check("option.line-gap", reason(options()?.with_line_gap(bad)));
+    check("option.column-gap", reason(page.with_column_gap(bad)));
     check(
         "option.page-format",
-        code_of(PageFormat::try_new(unit, wide)),
+        reason(PageFormat::try_new(unit, wide)),
     );
-    check(
-        "option.variation",
-        code_of(FontVariation::try_new(tag, f32::NAN)),
-    );
-    check("option.language", code_of(options()?.with_language("")));
-    check("option.tab-width", code_of(options()?.with_tab_width(0)));
-    check("option.tag", code_of(jlreq::OpenTypeTag::try_new("bad")));
-    check("option.point", code_of(Point::try_new(f32::NAN, 1.0)));
+    check("option.variation", reason(FontVariation::try_new(tag, far)));
+    check("option.language", reason(options()?.with_language("")));
+    check("option.tab-width", reason(options()?.with_tab_width(0)));
+    check("option.tag", reason(jlreq::OpenTypeTag::try_new("bad")));
+    check("option.point", reason(Point::try_new(far, one)));
     let indent = options()?.with_first_line_indent(bad);
-    check("option.first-line-indent", code_of(indent));
+    check("option.first-line-indent", reason(indent));
     check(
         "option.tab-stop",
-        code_of(TabStop::try_new(0.0, TabAlignment::Start)),
+        reason(TabStop::try_new(zero, TabAlignment::Start)),
     );
-    check("option.ruby-scale", code_of(RubyScale::try_new(0.0, 1.0)));
-    check("option.glyph-scale", code_of(GlyphScale::try_new(1.0, 0.0)));
-    check("option.synthetic-skew", code_of(jlreq::replay::read(&skew)));
-    check("option.region-extent", code_of(RegionPlan::builder(0.0)));
-    check("option.label-gap", code_of(labels.with_gap(bad)));
-    check(
-        "option.parallel-note-gap",
-        code_of(notes.with_note_gap(bad)),
-    );
+    check("option.ruby-scale", reason(RubyScale::try_new(zero, one)));
+    check("option.glyph-scale", reason(GlyphScale::try_new(one, zero)));
+    check("option.synthetic-skew", reason(jlreq::replay::read(&skew)));
+    check("option.region-extent", reason(RegionPlan::builder(zero)));
+    check("option.label-gap", reason(labels.with_gap(bad)));
+    let gap = notes.with_note_gap(bad);
+    check("option.parallel-note-gap", reason(gap));
     check(
         "option.parallel-clearance",
-        code_of(notes.with_clearance(bad)),
+        reason(notes.with_clearance(bad)),
     );
     check(
         "option.furiwake-line-gap",
-        code_of(base.furiwake(0..2, 2, bad)),
+        reason(base.furiwake(0..2, 2, bad)),
     );
-    check("option.table-inline", code_of(Table::try_new(0.0, &[1.0])));
-    check("option.table-rows", code_of(Table::try_new(1.0, &[])));
-    let header = table.clone().with_header(&[0.0]);
-    check("option.table-header", code_of(header));
-    let caption = table.clone().with_caption(&[0.0]);
-    check("option.table-caption", code_of(caption));
-    check("option.table-gap", code_of(table.with_gap(bad)));
-    let inline = Illustration::try_new(0.0, 1.0);
-    check("option.illustration-inline", code_of(inline));
-    let block = Illustration::try_new(1.0, 0.0);
-    check("option.illustration-block", code_of(block));
+    check("option.table-inline", reason(Table::try_new(zero, &[one])));
+    check("option.table-rows", reason(Table::try_new(one, &[])));
+    let header = table.clone().with_header(&[zero]);
+    check("option.table-header", reason(header));
+    let caption = table.clone().with_caption(&[zero]);
+    check("option.table-caption", reason(caption));
+    check("option.table-gap", reason(table.with_gap(bad)));
+    let inline = Illustration::try_new(zero, one);
+    check("option.illustration-inline", reason(inline));
+    let block = Illustration::try_new(one, zero);
+    check("option.illustration-block", reason(block));
     let wrap = image.wrap_with(side, bad, 1);
-    check("option.illustration-gap", code_of(wrap));
+    check("option.illustration-gap", reason(wrap));
     Ok(())
 }
 
@@ -876,6 +882,16 @@ fn a_style_error_keeps_its_code_and_message_through_the_facade() -> Result<(), W
         )));
     }
     Ok(())
+}
+
+#[test]
+fn an_option_witness_requires_a_rejected_setting() {
+    let code = "option.line-extent";
+    let unrelated = LayoutError::invalid_document(code, None, "wrong category");
+    assert_eq!(option_code(Err::<(), _>(unrelated)), None);
+    assert_eq!(option_code(Ok(())), None);
+    let refused = jlreq::LineExtent::try_new(crate::units::zero());
+    assert_eq!(option_code(refused).as_deref(), Some(code));
 }
 
 #[test]
