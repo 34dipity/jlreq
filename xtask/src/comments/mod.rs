@@ -167,6 +167,8 @@ pub fn read(language: Language, source: &str) -> Result<Reading, Unreadable> {
 
 /// The text of every comment in `source`, documentation included, each on its own line of the source.
 ///
+/// The directives that a tool reads in a shell script are no prose, so their lines are blank.
+///
 /// # Errors
 ///
 /// Where `source` stops lexing as `language`.
@@ -175,7 +177,7 @@ pub fn text(language: Language, source: &str) -> Result<String, Unreadable> {
         Language::Rust => rust::comments(source),
         Language::OCaml => ocaml::comments(source),
         Language::Racket => racket::comments(source),
-        Language::Haskell => haskell::refused(source),
+        Language::Haskell => haskell::comments(source),
         Language::Lean => lean::comments(source),
         Language::Shell => shell::refused(source),
     }
@@ -767,9 +769,19 @@ mod tests {
                 "\n;;; a\n\n\n; c\n",
             ),
             (
+                Language::Haskell,
+                "-- | a\nb = \"\"\"\n-- b\n\"\"\" -- c\n{- | d -}\n",
+                "-- | a\n\n\n-- c\n{- | d -}\n",
+            ),
+            (
                 Language::Lean,
                 "/-- a -/\ndef b := \"\n-- b\n\" -- c\n",
                 "/-- a -/\n\n\n-- c\n",
+            ),
+            (
+                Language::Shell,
+                "#!/bin/sh\n# a\necho 'b\n# b\n' # c\n",
+                "\n# a\n\n\n# c\n",
             ),
         ] {
             let read = text(language, source);
