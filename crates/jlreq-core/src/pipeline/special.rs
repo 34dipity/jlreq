@@ -425,12 +425,10 @@ fn warichu_member_advance(
             && tate_chu_yoko_cluster_range(paragraph, ordinal)
                 .is_none_or(|group| group.end <= lane.end)
     );
-    let body = if furiwake_cluster_range(paragraph, ordinal).is_some() {
-        let source = 0..paragraph.text.clusters().len();
-        effective_cluster_advance_on_line_without_ruby(paragraph, style, ordinal, &source)
-    } else {
-        nested_cluster_body_advance(paragraph, ordinal)
-    };
+    if furiwake_cluster_range(paragraph, ordinal).is_some_and(|(_, columns, _)| columns > 1) {
+        return effective_cluster_advance_on_line_without_ruby(paragraph, style, ordinal, lane);
+    }
+    let body = nested_cluster_body_advance(paragraph, ordinal);
     clamped_metric_sum(body, lane_boundary(paragraph, style, ordinal, lane.end))
 }
 
