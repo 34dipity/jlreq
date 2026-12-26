@@ -929,6 +929,82 @@ fn a_style_error_keeps_its_code_and_message_through_the_facade() -> Result<(), W
     Ok(())
 }
 
+#[cfg(test)]
+mod messages {
+    use std::collections::BTreeSet;
+    use std::error::Error;
+
+    use crate::LayoutError;
+    use jlreq_core::Style;
+
+    type Entry = (&'static str, Option<&'static str>);
+
+    fn explained_codes(entries: &[Entry]) -> Option<BTreeSet<&'static str>> {
+        entries
+            .iter()
+            .map(|(code, message)| {
+                message
+                    .filter(|text| !text.trim().is_empty())
+                    .map(|_| *code)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_code_needs_an_explanation_and_a_producer() {
+        let published = Some(BTreeSet::from(["example"]));
+        let explained = ("example", Some("a reason"));
+        assert_eq!(explained_codes(&[explained]), published);
+        assert_ne!(explained_codes(&[("example", None)]), published);
+        assert_ne!(explained_codes(&[("example", Some(" "))]), published);
+        assert_ne!(explained_codes(&[]), published);
+        let unexpected = ("unknown", Some("another reason"));
+        assert_ne!(explained_codes(&[explained, unexpected]), published);
+    }
+
+    fn wrapped<E>(cause: &E, code: &'static str, message: &'static str) -> Entry
+    where
+        E: Error + Clone + PartialEq + Into<LayoutError> + 'static,
+    {
+        let error = cause.clone().into();
+        assert_eq!(
+            error.source().and_then(|source| source.downcast_ref()),
+            Some(cause)
+        );
+        assert_eq!(error.code(), code);
+        assert_eq!(error.message(), Some(message));
+        (error.code(), error.message())
+    }
+
+    fn styles() -> Vec<Entry> {
+        use jlreq_core::style::{GroupedNumeralBeforeWestern, KinsokuLevel, RelaxationMechanism};
+        let strict = || Style::builder().kinsoku_level(KinsokuLevel::VeryStrict);
+        [
+            strict()
+                .grouped_numeral_before_western(GroupedNumeralBeforeWestern::Breakable)
+                .build()
+                .unwrap_err(),
+            strict()
+                .grouped_numeral_before_western(GroupedNumeralBeforeWestern::Unbreakable)
+                .relaxation_mechanism(RelaxationMechanism::Reclassify)
+                .build()
+                .unwrap_err(),
+            Style::builder().answer("absent", "loose").unwrap_err(),
+            Style::builder()
+                .answer("kinsoku.level", "absent")
+                .unwrap_err(),
+        ]
+        .into_iter()
+        .map(|error| wrapped(&error, error.code(), error.message()))
+        .collect()
+    }
+
+    #[test]
+    fn all_style_errors_keep_their_code_message_and_source() {
+        assert_eq!(explained_codes(&styles()).unwrap().len(), 4);
+    }
+}
+
 #[test]
 fn an_option_witness_requires_a_rejected_setting() {
     let code = "option.line-extent";
