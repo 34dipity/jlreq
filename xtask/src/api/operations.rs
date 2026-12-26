@@ -78,11 +78,39 @@ fn inspect(item: &syn::Item, members: &mut Members) {
     }
 }
 
+/// Syn parses a const parameter name in a type argument list as a type path.
+fn forwards_parameter(parameter: &syn::GenericParam, argument: &syn::GenericArgument) -> bool {
+    let name = match parameter {
+        syn::GenericParam::Lifetime(param) => {
+            return matches!(argument, syn::GenericArgument::Lifetime(value) if value == &param.lifetime);
+        },
+        syn::GenericParam::Type(param) => &param.ident,
+        syn::GenericParam::Const(param) => &param.ident,
+    };
+    matches!(
+        argument,
+        syn::GenericArgument::Type(syn::Type::Path(value))
+            if value.qself.is_none() && value.path.is_ident(name)
+    )
+}
+
+fn repeats_target(alias: &syn::ItemType, segment: &syn::PathSegment) -> bool {
+    let params = &alias.generics.params;
+    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return params.is_empty() && segment.arguments.is_none();
+    };
+    params.len() == arguments.args.len()
+        && params
+            .iter()
+            .zip(&arguments.args)
+            .all(|(param, arg)| forwards_parameter(param, arg))
+}
+
 #[derive(Default)]
 struct Library {
     members: Members,
     targets: BTreeMap<String, String>,
-    /// The aliases that give their target no type argument.
+    /// The aliases that pass every parameter to the target unchanged.
     renames: BTreeSet<String>,
 }
 
@@ -103,7 +131,7 @@ impl Library {
                 && let Some(segment) = target.path.segments.last()
             {
                 let name = alias.ident.to_string();
-                if segment.arguments.is_none() {
+                if target.qself.is_none() && repeats_target(alias, segment) {
                     self.renames.insert(name.clone());
                 }
                 self.targets.insert(name, segment.ident.to_string());
@@ -257,6 +285,24 @@ fn label(path: &str, member: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::Library;
+
+    #[test]
+    fn an_alias_that_passes_on_every_parameter_is_a_second_name() {
+        let source = "pub struct Row<'a, T, const N: usize>(&'a [T; N]); \
+            pub type CopyRow<'a, T, const N: usize> = Row<'a, T, N>; \
+            pub type Pair<'a, T> = Row<'a, T, 2>; \
+            pub type Nested<'a, T, const N: usize> = Row<'a, Option<T>, N>;";
+        let module: syn::File = syn::parse_str(source).expect("a module");
+        let mut library = Library::default();
+        for item in &module.items {
+            library.add(item, None);
+        }
+        let exported = ["Row", "CopyRow", "Pair", "Nested"];
+        assert_eq!(
+            exported.map(|name| library.original(name, &exported.into())),
+            [None, Some("Row"), None, None]
+        );
+    }
 
     #[test]
     fn a_second_name_for_a_public_type_is_refused() {
