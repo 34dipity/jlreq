@@ -157,9 +157,13 @@ fn wire_layouts(id: &str, requests: &[Value]) -> io::Result<Vec<Value>> {
             utf8(&output.stderr)
         )));
     }
+    wire_responses(id, requests.len(), &output.stdout)
+}
+
+fn wire_responses(id: &str, expected: usize, bytes: &[u8]) -> io::Result<Vec<Value>> {
     let mut canonical = Vec::new();
     let mut responses = Vec::new();
-    for line in utf8(&output.stdout).lines() {
+    for line in utf8(bytes).lines() {
         let envelope = parse_json(line)?;
         writeln!(canonical, "{envelope}")?;
         if envelope.get("id").and_then(Value::as_str) != Some(id) {
@@ -167,17 +171,35 @@ fn wire_layouts(id: &str, requests: &[Value]) -> io::Result<Vec<Value>> {
                 "response for {id} has the wrong id"
             )));
         }
-        responses.extend(envelope.get("response").cloned());
+        let response = envelope
+            .get("response")
+            .ok_or_else(|| io::Error::other(format!("{id} lacks a response")))?;
+        responses.push(response.clone());
     }
-    if output.stdout != canonical {
+    if bytes != canonical {
         return Err(io::Error::other(format!(
             "{id} has noncanonical response bytes"
         )));
     }
-    if responses.len() != requests.len() {
+    if responses.len() != expected {
         return Err(io::Error::other(format!("{id} lacks a response")));
     }
     Ok(responses)
+}
+
+#[test]
+fn wire_exchanges_reject_an_extra_envelope_without_a_response() {
+    let id = "center-suffix";
+    let missing = json!({"id": id});
+    let reply = paragraph_message(id, "response", &json!({"lines": []}));
+    for (expected, output) in [
+        (1, format!("{missing}\n{reply}\n")),
+        (2, format!("{reply}\n{missing}\n{reply}\n")),
+    ] {
+        let error = wire_responses(id, expected, output.as_bytes())
+            .expect_err("an extra envelope needs a response");
+        assert_eq!(error.to_string(), format!("{id} lacks a response"));
+    }
 }
 
 fn center_request(first: &str, mode: &str, measure: u32, terminal: u32) -> Value {
