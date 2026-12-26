@@ -73,6 +73,10 @@ fn a_run_that_outgrows_the_shaper_is_refused() {
     let refused = LayoutError::ShapingBufferReservation {
         requested_codepoints: 1,
     };
+    assert_eq!(
+        refused.to_string(),
+        "shaper ran out of room: requested codepoints 1"
+    );
     for (copies, glyphs) in [(8, Ok(512)), (64, Err(refused)), (4, Ok(64))] {
         let font = multiplication(copies).unwrap();
         assert_eq!(

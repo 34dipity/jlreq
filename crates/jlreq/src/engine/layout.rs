@@ -292,7 +292,7 @@ impl LayoutEngine {
     ///
     /// [`LayoutError::NoFonts`] when `fonts` holds no registered face.
     /// [`LayoutError::ResourceLimit`] when a [`crate::ResourceLimits`] maximum is passed.
-    /// [`LayoutError::ShapingBufferReservation`] when the shaper refuses a buffer reservation.
+    /// [`LayoutError::ShapingBufferReservation`] when the shaper runs out of room for a run.
     /// [`LayoutError::CoreInput`] carries the core's refusal of the shaped input.
     /// [`LayoutError::CoreComposition`] carries its refusal while composing.
     pub fn layout(
@@ -329,7 +329,7 @@ impl LayoutEngine {
     ///
     /// [`LayoutError::NoFonts`] when `fonts` holds no registered face.
     /// [`LayoutError::ResourceLimit`] when a [`crate::ResourceLimits`] maximum is passed.
-    /// [`LayoutError::ShapingBufferReservation`] when the shaper refuses a buffer reservation.
+    /// [`LayoutError::ShapingBufferReservation`] when the shaper runs out of room for a run.
     /// [`LayoutError::CoreInput`] carries the core's refusal of the shaped input.
     /// [`LayoutError::CoreComposition`] carries its refusal while composing.
     /// A range that cuts a paragraph in half reports `document.paragraph-style-splits-paragraph`.

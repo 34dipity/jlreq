@@ -120,7 +120,7 @@ pub enum LayoutError {
         /// Required or observed amount.
         observed: usize,
     },
-    /// The shaping backend refused the requested Unicode buffer reservation.
+    /// The shaper ran out of room for a run, either before or while it shaped the text.
     ShapingBufferReservation {
         /// Unicode codepoints requested for the shaping run.
         requested_codepoints: usize,
@@ -287,7 +287,7 @@ impl fmt::Display for LayoutError {
                 requested_codepoints,
             } => write!(
                 formatter,
-                "shaping backend refused reservation for {requested_codepoints} Unicode codepoints"
+                "shaper ran out of room: requested codepoints {requested_codepoints}"
             ),
             Self::CoreInput(error) => error.fmt(formatter),
             Self::CoreComposition(error) => error.fmt(formatter),
