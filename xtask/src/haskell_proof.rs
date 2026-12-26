@@ -50,6 +50,8 @@ const COST_BASELINE: &str = "engines/haskell/proof/LineCostBefore.hs";
 const COST_BASELINE_SHA: &str = "052d571d91d2749e50c9c147b6d86d557ff7ad0fa8a12f5cb8cec8f2ca89e99e";
 const ARCHIVED_ROTATION: &str = "                   | requestWritingMode req == VerticalRl && placementFrame q == Proportional = RotateClockwise";
 const SCRIPT_ROTATION: &str = "                   | requestWritingMode req == VerticalRl &&\n                     (placementFrame q == Proportional || or [contains r (placementRange q) | Script r _ _ <- requestConstructs req]) = RotateClockwise";
+const ARCHIVED_SPACE: &str = r"    carriedSpace a = atomClass a == 14 && any (\b -> rangeEnd (atomRange b) == rangeStart (atomRange a) && atomClass b == 4 && atomRole b == SentenceTerminator) allAtoms";
+const SUBLINE_SPACE: &str = "    carriedSpace a = atomClass a == 14 && any precedingMark allAtoms\n      where\n        precedingMark :: Atom -> Bool\n        precedingMark b = rangeEnd (atomRange b) == rangeStart (atomRange a)\n          && atomClass b == 4 && atomRole b == SentenceTerminator && sameLineContext req b a";
 const THEOREMS: [&str; 42] = [
     "HaskellClassification.adjacent_correct",
     "HaskellClassification.annotation_first_exact",
@@ -691,7 +693,7 @@ fn extract(root: &Path) -> io::Result<process::Finished> {
     )
 }
 
-const REJECTIONS: [(&str, &str, &str, &str); 94] = [
+const REJECTIONS: [(&str, &str, &str, &str); 95] = [
     (
         CONSTRUCTS,
         "tateChuYokoRightMargin (max 0 (baseHeight-sum",
@@ -1002,6 +1004,12 @@ const REJECTIONS: [(&str, &str, &str, &str); 94] = [
         "engines/haskell/src/Core.hs",
         SCRIPT_ROTATION,
         ARCHIVED_ROTATION,
+        "Core source outside the authenticated cost and layout functions changed",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        SUBLINE_SPACE,
+        ARCHIVED_SPACE,
         "Core source outside the authenticated cost and layout functions changed",
     ),
     (
@@ -2101,6 +2109,7 @@ mod tests {
         let mut aligned = before.clone();
         for (archived, reviewed) in [
             (super::ARCHIVED_ROTATION, super::SCRIPT_ROTATION),
+            (super::ARCHIVED_SPACE, super::SUBLINE_SPACE),
             (
                 &format!("gaps = {gaps}"),
                 &format!("gaps = holdReadings req atoms pieces ({gaps})"),
