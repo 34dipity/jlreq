@@ -119,6 +119,17 @@ fn a_required_length_names_the_option_that_it_refuses() {
 }
 
 #[test]
+fn a_required_length_rounds_to_the_nearest_subpixel() {
+    const HALF_A_SUBPIXEL: f32 = 1.0 / 128.0;
+    let extent = |value: f32| LineExtent::try_new(value).unwrap();
+    assert_eq!(extent(16.0 + HALF_A_SUBPIXEL / 2.0), extent(16.0));
+    assert!(extent(16.0) < extent(16.0 + HALF_A_SUBPIXEL));
+    let size = |value: f32| FontSize::try_new(value).unwrap();
+    assert_eq!(size(16.0 + HALF_A_SUBPIXEL / 2.0), size(16.0));
+    assert!(size(16.0) < size(16.0 + HALF_A_SUBPIXEL));
+}
+
+#[test]
 fn a_style_returns_the_length_that_it_was_given() {
     let size = FontSize::try_new(20.0).unwrap();
     let span = SpanStyle::plain();
