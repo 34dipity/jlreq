@@ -198,9 +198,6 @@ impl Endnote {
     }
 }
 
-/// A part of a footnote in one column.
-pub type FootnoteFragment = NoteFragment;
-
 /// A contiguous part of a note in one column.
 ///
 /// Links index the same slice returned by [`crate::TextLayout::sidenotes`], [`crate::TextLayout::footnotes`], [`crate::TextLayout::parallel_notes`], or [`crate::TextLayout::endnotes`].

@@ -37,8 +37,9 @@ pub use jlreq_core as core;
 pub use jlreq_core::style;
 pub use jlreq_core::{
     Alignment, BlockExtent, BlockHeading, HeadingStart, IllustrationPosition, IllustrationSide,
-    InlineExtent, InlineHeading, LabelPosition, ParallelNoteEdge, SpanningHeading, Style,
-    StyleBuilder, StyleError, TabAlignment, TrimSide, Widow, WritingMode,
+    InlineExtent, InlineHeading, LabelPosition, ParallelNoteEdge, RubyKind, RubyRun,
+    ScriptPosition, SpanningHeading, Style, StyleBuilder, StyleError, TabAlignment, TrimSide,
+    Widow, WritingMode,
 };
 
 mod document;
@@ -60,8 +61,7 @@ pub mod verify;
 
 pub use document::{
     Anchor, Document, DocumentBlock, DocumentBuilder, Illustration, InlineConstruct, MetricsFrame,
-    ParagraphStyle, PlacedIllustration, RubyKind, RubyOptions, RubyRun, ScriptPosition, SpanStyle,
-    Table, TableFragment, TextRole,
+    ParagraphStyle, PlacedIllustration, RubyOptions, SpanStyle, Table, TableFragment, TextRole,
 };
 pub use engine::{LayoutContext, LayoutEngine};
 pub use error::{LayoutError, OptionKind, Resource};
@@ -75,8 +75,8 @@ pub use options::{
     ResourceLimits, RubyScale, TabStop,
 };
 pub use pages::{
-    Endnote, FootnoteFragment, NoteFragment, Page, PageColumn, PageFormat, PageLabel, PageLabels,
-    ParallelNoteArea, Spread,
+    Endnote, NoteFragment, Page, PageColumn, PageFormat, PageLabel, PageLabels, ParallelNoteArea,
+    Spread,
 };
 pub use result::{
     Affinity, AnnotationSource, Diagnostic, DiagnosticSeverity, GlyphPlacement, GlyphTransform,

@@ -174,7 +174,7 @@ mod tests {
         let repeated = problems
             .iter()
             .filter(|problem| problem.contains("second name"));
-        assert_eq!(repeated.count(), 1);
+        assert_eq!(repeated.count(), 0);
     }
 
     #[test]

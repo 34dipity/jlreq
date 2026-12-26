@@ -9,7 +9,6 @@ mod illustrations;
 mod tables;
 pub use illustrations::{Anchor, Illustration, PlacedIllustration};
 pub(crate) use illustrations::{Anchored, PictureFlow};
-pub use jlreq_core::{RubyKind, RubyRun, ScriptPosition};
 pub use tables::{Table, TableFragment};
 
 use std::ops::Range;
@@ -17,7 +16,7 @@ use std::ops::Range;
 use crate::units::{Positive26_6, non_negative, positive};
 use crate::{
     Alignment, FontStyle, FontVariation, GlyphScale, LayoutError, OpenTypeFeature, OptionKind,
-    RubyScale, TabStop, Widow,
+    RubyKind, RubyRun, RubyScale, ScriptPosition, TabStop, Widow,
 };
 
 const SPAN_RANGE_MESSAGE: &str =
