@@ -42,7 +42,8 @@ Value types follow one convention — `with_*` setters, bare-name getters — ev
 `LayoutEngine` exposes the same plain-text and typed-document calls with reusable internals.
 
 `Alignment`, `RubyKind`, `RubyRun`, `ScriptPosition`, `TabAlignment`, `Widow`, and `WritingMode` are the types of `jlreq-core`, and [both crates share them](../adr/define-shared-types-in-the-core.md).
-The enums among them are closed, so a renderer that matches one needs no fallback arm.
+Each of the six enums has a closed set of variants.
+Renderers can match every variant without a fallback arm.
 `TabStop` belongs to `jlreq`, because its position takes the same quantized `f32` units as every other public length.
 `TabAlignment::Character` aligns a character such as a decimal point at the stop.
 Explicit stops replace the evenly spaced ladder derived from the tab width.
