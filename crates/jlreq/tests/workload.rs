@@ -22,9 +22,11 @@
 mod boundary_support;
 mod equality_support;
 mod golden_support;
+mod options_support;
 
 use boundary_support::FixtureError;
 use equality_support::ensure_eq;
+use options_support::layout_options;
 
 use core::fmt::Write as _;
 use std::collections::BTreeMap;
@@ -77,7 +79,7 @@ fn prose() -> Result<Workload, jlreq::LayoutError> {
     Ok(Workload {
         name: "prose.japanese",
         document: DocumentBuilder::new(text).build()?,
-        options: LayoutOptions::try_new(320.0, 16.0)?.with_alignment(Alignment::Justify),
+        options: layout_options(320.0, 16.0)?.with_alignment(Alignment::Justify),
     })
 }
 
@@ -87,7 +89,7 @@ fn mixed() -> Result<Workload, jlreq::LayoutError> {
     Ok(Workload {
         name: "prose.mixed-direction",
         document: DocumentBuilder::new(text).build()?,
-        options: LayoutOptions::try_new(320.0, 16.0)?.with_base_direction(BaseDirection::Auto),
+        options: layout_options(320.0, 16.0)?.with_base_direction(BaseDirection::Auto),
     })
 }
 
@@ -113,7 +115,7 @@ fn constructs() -> Result<Workload, jlreq::LayoutError> {
     Ok(Workload {
         name: "constructs.vertical",
         document: builder.build()?,
-        options: LayoutOptions::try_new(240.0, 16.0)?
+        options: layout_options(240.0, 16.0)?
             .with_writing_mode(WritingMode::VerticalRl)
             .with_tab_stops([TabStop::try_new(80.0, TabAlignment::Character('。'))?]),
     })
@@ -138,7 +140,7 @@ fn spans() -> Result<Workload, jlreq::LayoutError> {
     Ok(Workload {
         name: "spans.one-per-character",
         document: builder.build()?,
-        options: LayoutOptions::try_new(320.0, 16.0)?,
+        options: layout_options(320.0, 16.0)?,
     })
 }
 
@@ -148,7 +150,7 @@ fn tight() -> Result<Workload, jlreq::LayoutError> {
     Ok(Workload {
         name: "prose.tight-measure",
         document: DocumentBuilder::new(text).build()?,
-        options: LayoutOptions::try_new(84.0, 16.0)?.with_alignment(Alignment::Justify),
+        options: layout_options(84.0, 16.0)?.with_alignment(Alignment::Justify),
     })
 }
 
