@@ -34,6 +34,10 @@ fn page_dimensions_keep_both_column_minima_and_distinct_gaps() {
     assert_eq!(format.lines_per_column(), 8);
     assert_eq!(format.columns(), 2);
     assert_eq!(format.column_gap().to_bits(), 2.5_f32.to_bits());
+    let options = LayoutOptions::for_pages(format);
+    assert_eq!(options.font_size(), size);
+    let measure = LineExtent::try_new(180.0).unwrap();
+    assert_eq!(options.line_extent(), measure);
 }
 
 #[test]
