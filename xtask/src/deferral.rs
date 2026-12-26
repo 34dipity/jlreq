@@ -573,7 +573,7 @@ mod tests {
 [[deferred]]
 rule = "3.1.9"
 milestone = "M2"
-why = "The amount at the line end is jlreq-spacing's answer."
+why = "The amount at the line end is another rule's answer."
 
 [[deferred]]
 rule = "B.2#3"

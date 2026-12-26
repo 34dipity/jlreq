@@ -7892,7 +7892,7 @@ fn math_tokens(tree: &Tree) -> Result<(), Error> {
         required(tree, "crates/jlreq-core/src/spec.rs")?,
         MATH_LOOKUP,
     )?;
-    let appendix = listing_table(tree, &crate::classes::UNIFIED_APPENDIX_A_TABLE)?;
+    let appendix = listing_table(tree, &crate::classes::APPENDIX_A_TABLE)?;
     let mut classes = std::collections::BTreeMap::new();
     for row in &appendix.records {
         let [class, key, ..] = row.fields.as_slice() else {
@@ -7913,7 +7913,7 @@ fn math_tokens(tree: &Tree) -> Result<(), Error> {
             return Err(Error::Unsupported("overlapping math classes"));
         }
     }
-    listing_table(tree, &crate::classes::UNIFIED_FOLDING_TABLE)?;
+    listing_table(tree, &crate::classes::FOLDING_TABLE)?;
     Ok(())
 }
 

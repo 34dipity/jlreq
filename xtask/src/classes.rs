@@ -4,7 +4,7 @@
 
 //! The character-class data path: Appendix A, the ideograph predicate, the compatibility folding, and the script property.
 //!
-//! Four derivations and four generation units, reading the vendored snapshot and emitting the private tables the unified `jlreq` engine looks up:
+//! Four derivations and four generation units, reading the vendored snapshot and emitting the private tables the core looks up:
 //!
 //! | derived | generated | what it is |
 //! | --- | --- | --- |
@@ -1284,41 +1284,13 @@ fn unescape(text: &str) -> Result<String, SpecificationError> {
 pub(crate) const APPENDIX_A_TABLE: Unit = Unit {
     input: "spec/derived/appendix-a.tsv",
     generator: &["xtask/src/classes.rs"],
-    output: "crates/jlreq-class/src/generated/appendix_a.rs",
-    summary: "Appendix A: every enumerated key, the classes naming it, and the Remarks cell.",
-    emit: emit_appendix_a,
-};
-
-/// The same Appendix A data, migrated behind the sole public library's private boundary.
-pub(crate) const UNIFIED_APPENDIX_A_TABLE: Unit = Unit {
-    input: "spec/derived/appendix-a.tsv",
-    generator: &["xtask/src/classes.rs"],
     output: "crates/jlreq-core/src/generated/appendix_a.rs",
     summary: "Appendix A: every enumerated key, the classes naming it, and the Remarks cell.",
     emit: emit_appendix_a,
 };
 
-/// The thirty class names §3.9.2 publishes.
-pub(crate) const CLASS_TABLE: Unit = Unit {
-    input: "spec/derived/classes.tsv",
-    generator: &["xtask/src/classes.rs"],
-    output: "crates/jlreq-class/src/generated/class_name.rs",
-    summary: "The thirty classes of §3.9.2: the id, the name in both locales, and the \
-              Appendix A section that enumerates each.",
-    emit: emit_classes,
-};
-
 /// The cl-19 ideograph predicate.
 pub(crate) const IDEOGRAPH_TABLE: Unit = Unit {
-    input: "spec/derived/ideographs.tsv",
-    generator: &["xtask/src/classes.rs"],
-    output: "crates/jlreq-class/src/generated/ideograph.rs",
-    summary: "The ideographs in cl-19 that the table in Appendix A.19 omits.",
-    emit: emit_ideograph,
-};
-
-/// The cl-19 ideograph predicate behind the sole public library's private boundary.
-pub(crate) const UNIFIED_IDEOGRAPH_TABLE: Unit = Unit {
     input: "spec/derived/ideographs.tsv",
     generator: &["xtask/src/classes.rs"],
     output: "crates/jlreq-core/src/generated/ideograph.rs",
@@ -1330,15 +1302,6 @@ pub(crate) const UNIFIED_IDEOGRAPH_TABLE: Unit = Unit {
 pub(crate) const FOLDING_TABLE: Unit = Unit {
     input: "spec/derived/folding.tsv",
     generator: &["xtask/src/classes.rs"],
-    output: "crates/jlreq-class/src/generated/folding.rs",
-    summary: "The Wide and Narrow decompositions: the only folding §A's preamble permits.",
-    emit: emit_folding,
-};
-
-/// The compatibility folding behind the sole public library's private boundary.
-pub(crate) const UNIFIED_FOLDING_TABLE: Unit = Unit {
-    input: "spec/derived/folding.tsv",
-    generator: &["xtask/src/classes.rs"],
     output: "crates/jlreq-core/src/generated/folding.rs",
     summary: "The Wide and Narrow decompositions: the only folding §A's preamble permits.",
     emit: emit_folding,
@@ -1346,15 +1309,6 @@ pub(crate) const UNIFIED_FOLDING_TABLE: Unit = Unit {
 
 /// The script property behind the small-kana fallback.
 pub(crate) const SCRIPT_TABLE: Unit = Unit {
-    input: "spec/derived/scripts.tsv",
-    generator: &["xtask/src/classes.rs"],
-    output: "crates/jlreq-class/src/generated/script.rs",
-    summary: "The two kana scripts §C.2 note 3's small-kana fallback reads.",
-    emit: emit_script,
-};
-
-/// The kana scripts behind the sole public library's private boundary.
-pub(crate) const UNIFIED_SCRIPT_TABLE: Unit = Unit {
     input: "spec/derived/scripts.tsv",
     generator: &["xtask/src/classes.rs"],
     output: "crates/jlreq-core/src/generated/script.rs",
@@ -1528,85 +1482,6 @@ fn check_listing_totals(listings: &[Listing]) -> Result<(), SpecificationError> 
         .into());
     }
     Ok(())
-}
-
-/// Emit the thirty class names.
-fn emit_classes(table: &Table) -> Result<Emission, SpecificationError> {
-    expect_columns(table, &["class", "name_en", "name_ja", "enumeration"])?;
-    if table.records.len() != CLASS_COUNT {
-        return Err(format!(
-            "holds {found} class(es) where §3.9.2 closes the set at {CLASS_COUNT}",
-            found = table.records.len()
-        )
-        .into());
-    }
-    let mut entries = Vec::with_capacity(CLASS_COUNT);
-    for (position, record) in (1..).zip(&table.records) {
-        let class = field(record, 0)?;
-        let number = class_number(class)
-            .ok_or_else(|| at(record, format!("`{class}` names no character class")))?;
-        if number != position {
-            return Err(at(
-                record,
-                format!("`{class}` is out of order; the table is read by class number"),
-            ));
-        }
-        let en = field(record, 1)?;
-        let ja = field(record, 2)?;
-        if en.is_empty() || ja.is_empty() {
-            return Err(at(record, "names the class in one locale only"));
-        }
-        let enumeration = field(record, 3)?;
-        let enumerates = !enumeration.is_empty();
-        if enumerates == CONSTRUCT_CLASSES.contains(&class) {
-            return Err(at(
-                record,
-                format!(
-                    "states `{enumeration}` as the section enumerating `{class}`, and this \
-                     repository was written against the five classes whose section text \
-                     reads in full \"Any character may participate in …\": \
-                     {CONSTRUCT_CLASSES:?}"
-                ),
-            ));
-        }
-        entries.push(format!(
-            "ClassName {{\n        \
-             id: \"{class}\",\n        \
-             en: \"{en}\",\n        \
-             ja: \"{ja}\",\n        \
-             enumeration: \"{enumeration}\",\n    \
-             }}",
-            en = quoted(en),
-            ja = quoted(ja),
-        ));
-    }
-    let mut items = String::from(
-        "/// One character class, as §3.9.2 names it.\n\
-         ///\n\
-         /// JLReq: §3.9.2\n\
-         #[derive(Debug)]\n\
-         pub(crate) struct ClassName {\n\
-         \x20   /// The id the published document anchors this class by: `cl-01` … `cl-30`,\n\
-         \x20   /// which is also the identifier every rule sentence of JLReq uses.\n\
-         \x20   pub(crate) id: &'static str,\n\
-         \x20   /// The English name, as §3.9.2's own list writes it.\n\
-         \x20   pub(crate) en: &'static str,\n\
-         \x20   /// The Japanese name, likewise.\n\
-         \x20   pub(crate) ja: &'static str,\n\
-         \x20   /// The canonical address of the Appendix A section enumerating this class,\n\
-         \x20   /// or the empty string for the five that enumerate nothing.\n\
-         \x20   pub(crate) enumeration: &'static str,\n\
-         }\n\n\
-         /// The thirty classes §3.9.2 closes the set at, in class-number order.\n\
-         ///\n\
-         /// JLReq: §3.9.2, §A\n\
-         pub(crate) const CLASSES: &[ClassName] = &[\n",
-    );
-    items.push_str(&close(&entries));
-    Ok(Emission {
-        entries: entries.len(),
-        items,
-    })
 }
 
 /// Ranges read back out of a derived table are sorted, disjoint, and cover what was measured.

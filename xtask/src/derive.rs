@@ -825,7 +825,7 @@ mod tests {
         let violations = check_declarations(
             &[derivation(
                 &["spec/snapshot/index.html"],
-                "crates/jlreq-class/src/generated/appendix_a.rs",
+                "crates/jlreq-core/src/generated/appendix_a.rs",
             )],
             &provenance(),
         );

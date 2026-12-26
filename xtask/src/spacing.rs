@@ -2,18 +2,18 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Stage 2 generation for the unified engine: the six captured matrices of Appendices B through E, turned into private `static` arrays under `crates/jlreq-core/src/generated/`.
+//! Stage 2 generation for the core: the six captured matrices of Appendices B through E, turned into private `static` arrays under `crates/jlreq-core/src/generated/`.
 //!
 //! `spec/captured/table<N>.en.tsv` is the input for each unit.
 //! The Japanese rendering,
 //! `table<N>.ja.tsv`, is not: `generate`'s own `Unit` reads one file, and the control that the *other* locale agrees cell for cell is `xtask attest`'s double entry, which runs in the same `just design` recipe as `generate --check`.
-//! Together the two gates prove what neither proves alone — that the committed Rust is the byte-identical output of the English transcription, and that the English transcription agrees with the independently keyed Japanese one — which is the resolution `docs/design/generation.md` and ADR-0009 call for: the transcription in `spec/captured/` is the one primary source, and the generated module is its sole machine-written projection, not a second copy of the data (see the library's own `src/lib.rs` for the fuller statement of this).
+//! Together the two gates prove what neither proves alone — that the committed Rust is the byte-identical output of the English transcription, and that the English transcription agrees with the independently keyed Japanese one — which is the resolution `docs/design/generation.md` and ADR-0009 call for: the transcription in `spec/captured/` is the one primary source, and the generated module is its sole machine-written projection, not a second copy of the data.
 //!
-//! Every cell's citing rule is the qualifying appendix note (`B.2#3` reads as `RuleId::B_2_NOTE_3`) when the `note` column names one, and the appendix's own legend rule otherwise (`RuleId::SPACING_BETWEEN_CHARACTERS` for Table 1, and so on) — so every emitted cell cites something, never nothing.
-//! The name is assembled as text: `xtask` deliberately reads the derived inventory rather than linking the layout library, so generated data remains a reproducible projection of the snapshot.
+//! Every cell cites the address of the qualifying appendix note (`B.2#3`) when the `note` column names one, and the address of the appendix's own legend otherwise (`B.1` for Table 1, and so on) — so every emitted cell cites something, never nothing.
+//! `xtask` deliberately reads the transcription rather than linking the layout library, so generated data remains a reproducible projection of its source.
 //!
 //! The token grammar is the one `xtask/src/attest.rs`'s module doc comment publishes.
-//! Reading it here is a second, independent implementation of that grammar rather than a shared one, because `attest`'s `Value` and this module's raw cell shapes serve different ends — `attest` builds an abstract value it cross-checks between two renderings and against the registered invariants, this module builds the integer stage data the unified evaluator reads at run time — and a shared value type would have had to serve both.
+//! Reading it here is a second, independent implementation of that grammar rather than a shared one, because `attest`'s `Value` and this module's raw cell shapes serve different ends — `attest` builds an abstract value it cross-checks between two renderings and against the registered invariants, this module builds the integer stage data the core reads at run time — and a shared value type would have had to serve both.
 //! The two are proven to agree the same way the two locales are: `just design` runs `attest` and `generate --check` together, over the same committed files, so a divergent reading of one cell fails one gate or the other rather than neither.
 
 use crate::generate::{Emission, Table, Unit};
@@ -22,118 +22,58 @@ use crate::specification::SpecificationError;
 #[cfg(kani)]
 mod kani_laws;
 
-/// The six generated matrices, in `docs/design/generation.md`'s order.
+/// Table 1, "Spacing between Characters" (Appendix B).
 pub(crate) const TABLE1: Unit = Unit {
-    input: "spec/captured/table1.en.tsv",
-    generator: &["xtask/src/spacing.rs"],
-    output: "crates/jlreq-spacing/src/generated/table1.rs",
-    summary: "Table 1, \"Spacing between Characters\" (Appendix B).",
-    emit: emit_table1,
-};
-
-/// Table 1 behind the public core library's dependency-free private boundary.
-pub(crate) const UNIFIED_TABLE1: Unit = Unit {
     input: "spec/captured/table1.en.tsv",
     generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table1.rs",
     summary: "Table 1, \"Spacing between Characters\" (Appendix B).",
-    emit: emit_unified_table1,
+    emit: emit_table1,
 };
 
 /// Table 2, "Possibilities for Line-breaking between Characters" (Appendix C).
 pub(crate) const TABLE2: Unit = Unit {
     input: "spec/captured/table2.en.tsv",
     generator: &["xtask/src/spacing.rs"],
-    output: "crates/jlreq-spacing/src/generated/table2.rs",
-    summary: "Table 2, \"Possibilities for Line-breaking between Characters\" (Appendix C).",
-    emit: emit_table2,
-};
-
-/// Table 2 behind the public core library's dependency-free private boundary.
-pub(crate) const UNIFIED_TABLE2: Unit = Unit {
-    input: "spec/captured/table2.en.tsv",
-    generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table2.rs",
     summary: "Table 2, \"Possibilities for Line-breaking between Characters\" (Appendix C).",
-    emit: emit_unified_table2,
+    emit: emit_table2,
 };
 
 /// Table 3, JLReq's own reduction-priority reading (Appendix D).
 pub(crate) const TABLE3: Unit = Unit {
     input: "spec/captured/table3.en.tsv",
     generator: &["xtask/src/spacing.rs"],
-    output: "crates/jlreq-spacing/src/generated/table3.rs",
-    summary: "Table 3, JLReq's own reduction-priority reading (Appendix D).",
-    emit: |table| emit_ranged(table, RangedTable::Reduction, "LEGEND_OF_TABLES_3_4_AND_5"),
-};
-
-/// Table 3 behind the public core library's dependency-free private boundary.
-pub(crate) const UNIFIED_TABLE3: Unit = Unit {
-    input: "spec/captured/table3.en.tsv",
-    generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table3.rs",
     summary: "Table 3, JLReq's own reduction-priority reading (Appendix D).",
-    emit: |table| emit_unified_ranged(table, RangedTable::Reduction, "D.1"),
+    emit: |table| emit_ranged(table, RangedTable::Reduction, "D.1"),
 };
 
 /// Table 4, the JIS X 4051 reduction-priority reading (Appendix D).
 pub(crate) const TABLE4: Unit = Unit {
     input: "spec/captured/table4.en.tsv",
     generator: &["xtask/src/spacing.rs"],
-    output: "crates/jlreq-spacing/src/generated/table4.rs",
-    summary: "Table 4, the JIS X 4051 reduction-priority reading (Appendix D).",
-    emit: |table| emit_ranged(table, RangedTable::Reduction, "LEGEND_OF_TABLES_3_4_AND_5"),
-};
-
-/// Table 4 behind the public core library's dependency-free private boundary.
-pub(crate) const UNIFIED_TABLE4: Unit = Unit {
-    input: "spec/captured/table4.en.tsv",
-    generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table4.rs",
     summary: "Table 4, the JIS X 4051 reduction-priority reading (Appendix D).",
-    emit: |table| emit_unified_ranged(table, RangedTable::Reduction, "D.1"),
+    emit: |table| emit_ranged(table, RangedTable::Reduction, "D.1"),
 };
 
 /// Table 5, the book-practice reduction-priority reading (Appendix D).
 pub(crate) const TABLE5: Unit = Unit {
     input: "spec/captured/table5.en.tsv",
     generator: &["xtask/src/spacing.rs"],
-    output: "crates/jlreq-spacing/src/generated/table5.rs",
-    summary: "Table 5, the book-practice reduction-priority reading (Appendix D).",
-    emit: |table| emit_ranged(table, RangedTable::Reduction, "LEGEND_OF_TABLES_3_4_AND_5"),
-};
-
-/// Table 5 behind the public core library's dependency-free private boundary.
-pub(crate) const UNIFIED_TABLE5: Unit = Unit {
-    input: "spec/captured/table5.en.tsv",
-    generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table5.rs",
     summary: "Table 5, the book-practice reduction-priority reading (Appendix D).",
-    emit: |table| emit_unified_ranged(table, RangedTable::Reduction, "D.1"),
+    emit: |table| emit_ranged(table, RangedTable::Reduction, "D.1"),
 };
 
 /// Table 6, "Opportunities for Inter-character Space Expansion" (Appendix E).
 pub(crate) const TABLE6: Unit = Unit {
     input: "spec/captured/table6.en.tsv",
     generator: &["xtask/src/spacing.rs"],
-    output: "crates/jlreq-spacing/src/generated/table6.rs",
-    summary: "Table 6, \"Opportunities for Inter-character Space Expansion\" (Appendix E).",
-    emit: |table| {
-        emit_ranged(
-            table,
-            RangedTable::Expansion,
-            "OPPORTUNITIES_FOR_INTER_CHARACTER_SPACE_EXPANSION_DURING_LINE_ADJUSTMENT",
-        )
-    },
-};
-
-/// Table 6 behind the public core library's dependency-free private boundary.
-pub(crate) const UNIFIED_TABLE6: Unit = Unit {
-    input: "spec/captured/table6.en.tsv",
-    generator: &["xtask/src/spacing.rs"],
     output: "crates/jlreq-core/src/generated/table6.rs",
     summary: "Table 6, \"Opportunities for Inter-character Space Expansion\" (Appendix E).",
-    emit: |table| emit_unified_ranged(table, RangedTable::Expansion, "E"),
+    emit: |table| emit_ranged(table, RangedTable::Expansion, "E"),
 };
 
 /// One transcribed row, read by column name rather than position (`generate::Record`'s fields are positional, and a captured file's column order is provenance-bearing but not guaranteed stable to a generator that only wants four of its six columns).
@@ -178,7 +118,7 @@ fn rows(table: &Table) -> Result<Vec<Row<'_>>, SpecificationError> {
     Ok(out)
 }
 
-/// Read a `cl-NN`, `line-head` or `line-end` axis label into the `u8` sentinel form `crates/jlreq-spacing/src/raw.rs` uses: `0` for the line edge, `1..=30` for a class.
+/// Read a `cl-NN`, `line-head` or `line-end` axis label: `0` for the line edge, `1..=30` for a class.
 fn axis(label: &str) -> Result<u8, SpecificationError> {
     if label == "line-head" || label == "line-end" {
         return Ok(0);
@@ -342,20 +282,6 @@ fn units(text: &str) -> Result<i32, SpecificationError> {
     Ok(i32::try_from(divided).map_err(|error| format!("`{text}` overflows i32: {error}"))?)
 }
 
-/// The rule that states one cell: the qualifying appendix note when `note` names one, or `fallback` — the appendix's own legend rule — when it is empty.
-///
-/// The identifier is assembled as text and never resolved here (`xtask` declares no dependency on `jlreq-spec`); a wrong one is a compile failure in `jlreq-spacing`, which is the same trust boundary `xtask/src/classes.rs` and `xtask/src/inventory.rs` already cross when they emit an `Address::assembled` or a `Standing::Normative` they cannot read back.
-fn rule_constant(note: &str, fallback: &str) -> Result<String, SpecificationError> {
-    if note.is_empty() {
-        return Ok(format!("jlreq_spec::RuleId::{fallback}"));
-    }
-    let Some((section, ordinal)) = note.split_once('#') else {
-        return Err(format!("`{note}` is not `<section>#<ordinal>`").into());
-    };
-    let section = section.replace('.', "_");
-    Ok(format!("jlreq_spec::RuleId::{section}_NOTE_{ordinal}"))
-}
-
 /// A Table 1 cell's terms: one `(trailing, units)` pair per referent, at most two (ADR-0014).
 type Terms = Vec<(bool, i32)>;
 
@@ -446,51 +372,6 @@ fn write_table1(
     let rows = rows(table)?;
     items
         .write_str(
-            "use crate::raw::{RawHang, RawSpacingCell, RawTerm, em};\n\n\
-         /// Table 1's cells, in the order the transcription was read.\n\
-         ///\n\
-         /// JLReq: §B.1\n\
-         pub(crate) static CELLS: &[RawSpacingCell] = &[\n",
-        )
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    for row in &rows {
-        axis(row.before)?;
-        axis(row.after)?;
-        let (prohibited, hang, terms) = spacing_cell(row)
-            .map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
-        let rule = rule_constant(row.note, "SPACING_BETWEEN_CHARACTERS")?;
-        write!(
-            items,
-            "    RawSpacingCell {{\n        prohibited: {prohibited},\n        hang: {hang},\n        rule: {rule},\n        \
-             {terms_field}    }},\n",
-            terms_field = render_terms(&terms)?,
-        ).map_err(|error| SpecificationError::formatting_at(
-            "spacing cell", row.line, error,
-        ))?;
-    }
-    items
-        .write_str("];\n")
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    items
-        .write_str(&render_matrix_accessor(&rows, "RawSpacingCell")?)
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    Ok(rows.len())
-}
-
-/// Emit Table 1 for `jlreq`, retaining observable JLReq references without `RuleId`.
-fn emit_unified_table1(table: &Table) -> Result<Emission, SpecificationError> {
-    let mut items = String::new();
-    let entries = write_unified_table1(&mut items, table)?;
-    Ok(Emission { items, entries })
-}
-
-fn write_unified_table1(
-    items: &mut impl std::fmt::Write,
-    table: &Table,
-) -> Result<usize, SpecificationError> {
-    let rows = rows(table)?;
-    items
-        .write_str(
             "use crate::generated::{RawHang, RawSpacingCell, RawTerm, em};\n\n\
          /// Table 1's cells, in the order the transcription was read.\n\
          ///\n\
@@ -567,52 +448,6 @@ fn emit_table2(table: &Table) -> Result<Emission, SpecificationError> {
 }
 
 fn write_table2(
-    items: &mut impl std::fmt::Write,
-    table: &Table,
-) -> Result<usize, SpecificationError> {
-    let rows = rows(table)?;
-    items
-        .write_str(
-            "use crate::raw::RawBreakCell;\n\n\
-         /// Table 2's cells, in the order the transcription was read.\n\
-         ///\n\
-         /// JLReq: §C.1\n\
-         pub(crate) static CELLS: &[RawBreakCell] = &[\n",
-        )
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    for row in &rows {
-        axis(row.before)?;
-        axis(row.after)?;
-        let (prohibited, levels) =
-            break_cell(row).map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
-        let rule = rule_constant(
-            row.note,
-            "POSSIBILITIES_FOR_LINE_BREAKING_BETWEEN_CHARACTERS",
-        )?;
-        write!(
-            items,
-            "    RawBreakCell {{\n        prohibited: {prohibited},\n        levels: 0b{levels:04b},\n        rule: {rule},\n    }},\n"
-        ).map_err(|error| SpecificationError::formatting_at(
-            "break cell", row.line, error,
-        ))?;
-    }
-    items
-        .write_str("];\n")
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    items
-        .write_str(&render_matrix_accessor(&rows, "RawBreakCell")?)
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    Ok(rows.len())
-}
-
-/// Emit Table 2 for `jlreq`, retaining observable JLReq references without `RuleId`.
-fn emit_unified_table2(table: &Table) -> Result<Emission, SpecificationError> {
-    let mut items = String::new();
-    let entries = write_unified_table2(&mut items, table)?;
-    Ok(Emission { items, entries })
-}
-
-fn write_unified_table2(
     items: &mut impl std::fmt::Write,
     table: &Table,
 ) -> Result<usize, SpecificationError> {
@@ -752,66 +587,6 @@ fn write_ranged(
     };
     write!(
         items,
-        "use crate::raw::{{RawRangedCell, em}};\n\n\
-         /// This table's cells, in the order the transcription was read.\n\
-         ///\n\
-         /// JLReq: {doc}\n\
-         pub(crate) static CELLS: &[RawRangedCell] = &[\n"
-    )
-    .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    for row in &rows {
-        axis(row.before)?;
-        axis(row.after)?;
-        let token = ranged_cell(row.token)
-            .map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
-        let rule = rule_constant(row.note, fallback)?;
-        let limit_text = token
-            .limit
-            .map_or_else(|| "None".to_owned(), |value| format!("Some(em({value}))"));
-        let stage_text = token.stage.unwrap_or(0);
-        write!(
-            items,
-            "    RawRangedCell {{\n        limit: {limit_text},\n        two_valued: {two_valued},\n        residual: {residual},\n        \
-             stage: {stage_text},\n        rule: {rule},\n    }},\n",
-            two_valued = token.two_valued,
-            residual = token.residual,
-        ).map_err(|error| SpecificationError::formatting_at(
-            "ranged cell", row.line, error,
-        ))?;
-    }
-    items
-        .write_str("];\n")
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    items
-        .write_str(&render_matrix_accessor(&rows, "RawRangedCell")?)
-        .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    Ok(rows.len())
-}
-
-/// Emit one of Tables 3 through 6 for `jlreq`, retaining JLReq references as strings.
-fn emit_unified_ranged(
-    table: &Table,
-    which: RangedTable,
-    fallback: &str,
-) -> Result<Emission, SpecificationError> {
-    let mut items = String::new();
-    let entries = write_unified_ranged(&mut items, table, which, fallback)?;
-    Ok(Emission { items, entries })
-}
-
-fn write_unified_ranged(
-    items: &mut impl std::fmt::Write,
-    table: &Table,
-    which: RangedTable,
-    fallback: &str,
-) -> Result<usize, SpecificationError> {
-    let rows = rows(table)?;
-    let doc = match which {
-        RangedTable::Reduction => "§D.1",
-        RangedTable::Expansion => "§E.1",
-    };
-    write!(
-        items,
         "use crate::generated::{{RawRangedCell, em}};\n\n\
          /// This table's cells, in the order the transcription was read.\n\
          ///\n\
@@ -855,9 +630,8 @@ fn write_unified_ranged(
 #[cfg(test)]
 mod tests {
     use super::{
-        RangedTable, Row, axis, break_cell, ranged_cell, render_terms, rule_constant, spacing_cell,
-        units, write_ranged, write_table1, write_table2, write_terms, write_unified_ranged,
-        write_unified_table1, write_unified_table2,
+        RangedTable, Row, axis, break_cell, ranged_cell, render_terms, spacing_cell, units,
+        write_ranged, write_table1, write_table2, write_terms,
     };
     use crate::generate::{Record, Table};
     use crate::specification::SpecificationError;
@@ -1033,24 +807,11 @@ mod tests {
                     .collect(),
             }],
         };
-        let writers: [(CellWriter, &'static str); 6] = [
+        let writers: [(CellWriter, &'static str); 3] = [
             (write_table1, "spacing cell"),
-            (write_unified_table1, "spacing cell"),
             (write_table2, "break cell"),
-            (write_unified_table2, "break cell"),
             (
-                |output, input| {
-                    write_ranged(
-                        output,
-                        input,
-                        RangedTable::Reduction,
-                        "LEGEND_OF_TABLES_3_4_AND_5",
-                    )
-                },
-                "ranged cell",
-            ),
-            (
-                |output, input| write_unified_ranged(output, input, RangedTable::Expansion, "E"),
+                |output, input| write_ranged(output, input, RangedTable::Expansion, "E"),
                 "ranged cell",
             ),
         ];
@@ -1098,18 +859,6 @@ mod tests {
         assert_eq!(units("1/4"), Ok(180));
         assert_eq!(units("0"), Ok(0));
         assert_eq!(units("1"), Ok(720));
-    }
-
-    #[test]
-    fn a_note_reads_as_its_own_named_constant() {
-        assert_eq!(
-            rule_constant("B.2#3", "SPACING_BETWEEN_CHARACTERS").as_deref(),
-            Ok("jlreq_spec::RuleId::B_2_NOTE_3")
-        );
-        assert_eq!(
-            rule_constant("", "SPACING_BETWEEN_CHARACTERS").as_deref(),
-            Ok("jlreq_spec::RuleId::SPACING_BETWEEN_CHARACTERS")
-        );
     }
 
     #[test]
@@ -1218,17 +967,11 @@ mod tests {
     fn the_generation_units_hold_over_this_repository() {
         for unit in [
             super::TABLE1,
-            super::UNIFIED_TABLE1,
             super::TABLE2,
-            super::UNIFIED_TABLE2,
             super::TABLE3,
-            super::UNIFIED_TABLE3,
             super::TABLE4,
-            super::UNIFIED_TABLE4,
             super::TABLE5,
-            super::UNIFIED_TABLE5,
             super::TABLE6,
-            super::UNIFIED_TABLE6,
         ] {
             assert!(unit.input.starts_with("spec/captured/table"));
             assert!(unit.output.contains("/src/generated/table"));

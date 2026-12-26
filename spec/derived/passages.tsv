@@ -10,7 +10,7 @@
 # Source: spec/snapshot/index.html
 # Source SHA-256: cfb1def5bf1594d59080a26d8d03c2670bb3116490ab57ef6e131b166a7c832f
 # Reader: xtask/src/derive.rs, xtask/src/inventory.rs, xtask/src/inventory/passages.rs
-# Reader SHA-256: e2c4906c3014e6d02801284589e2b96c6cd8308fed6d0becaf63bcfa736be30f
+# Reader SHA-256: 4eedda5c396084894572885c4dbe07abb3a77df546466f777407c98480309c93
 
 address	kind	anchor	first	last	en	ja	figure
 2.1.1	paragraph	characters_used_for_japanese_composition	1034	1037	1034	1037	-

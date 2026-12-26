@@ -257,7 +257,7 @@ Debt in that ledger and in the comment ledger below moves between files only by 
 
 Source code carries its SPDX header, its documentation and the directives a tool reads, and no other comment, in every language the repository writes code in: Rust, OCaml, Racket, Haskell, Lean and shell.
 What a comment would say belongs in a name, in the documentation of what it is about, in the message of an assertion, or in [docs/decisions/](docs/decisions/README.md); commented-out code and notes of work to do are deleted.
-[docs/design/comments.md](docs/design/comments.md) gives what each language keeps — `///` and `//!` in Rust, `(** *)` in OCaml, a `;;;` block right before a top-level form in Racket, Haddock in Haskell, `/--` and `/-!` in Lean — and the one form of the SPDX header each syntax writes.
+[docs/design/comments.md](docs/design/comments.md) gives what each language keeps — `///` and `//!` in Rust, `(** *)` in OCaml, a `;;;` block right before a top-level form in Racket, Haddock in Haskell, `/--` and `/-!` in Lean — and how each syntax writes the SPDX header.
 
 `just comments` holds the policy, and it is a ratchet, because the tree does not keep it yet.
 The comments already there are counted file by file in `docs/comment-debt.toml`, whose total is `xtask/ceilings/comment-debt.txt`.
@@ -293,7 +293,8 @@ A figure written in prose is a second carrier of something the tree already comp
 The case, rule, question and census counts, each engine's milestone counts and the transcription each engine reads are derived from the files that carry them and read back out of every tracked Markdown file, every data file and every source comment, in digits or spelled out.
 A program's string literals are not read, because a test fixture writes a wrong figure on purpose; a data file's strings, such as a ledger's `why`, are.
 A milestone table, and a table of what `spec/derived/` holds, belongs in `docs/generated/engines.md` alone, which `just engines` writes from the files that carry them, and a census table is held row by row to the census summary.
-Every path that a design document or an ADR still in force names in backticks must exist; a path git ignores, such as `spec/upstream/`, is outside the tree by design, and an ADR whose front matter states `status: superseded` may name a path that a later decision removed.
+Every path that a source comment, a build file, a design document, or an ADR still in force names in backticks must exist.
+A path git ignores, such as `spec/upstream/`, is outside the tree by design, and an ADR whose front matter states `status: superseded` may name a path that a later decision removed.
 When a sentence restates a figure in a phrasing the gate does not know yet, add the phrasing to `xtask/src/facts.rs` rather than leave the figure to drift.
 `CHANGELOG.md` and `DEVELOPMENT-HISTORY.md` are archival, and exempt, as are the verbatim copies of other authors' text under `spec/snapshot/` and `LICENSES/`.
 

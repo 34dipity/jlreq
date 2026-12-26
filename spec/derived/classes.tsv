@@ -10,7 +10,7 @@
 # Source: spec/snapshot/index.html
 # Source SHA-256: cfb1def5bf1594d59080a26d8d03c2670bb3116490ab57ef6e131b166a7c832f
 # Reader: xtask/src/classes.rs, xtask/src/derive.rs
-# Reader SHA-256: 599b8524d64bc59b8f6cdca2eac501ab427e571453cb52276625f08bb3efdd84
+# Reader SHA-256: c0ccdd5b099818fed22a9cef684376fee136a7b82fbc19f9ad935407037529fc
 
 class	name_en	name_ja	enumeration
 cl-01	Opening brackets	始め括弧類	A.1

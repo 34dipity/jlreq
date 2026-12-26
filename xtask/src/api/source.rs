@@ -515,7 +515,7 @@ fn is_file(path: &Path) -> io::Result<bool> {
     }
 }
 
-fn invalid(message: impl Into<String>) -> io::Error {
+pub(super) fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
 }
 

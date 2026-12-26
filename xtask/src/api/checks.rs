@@ -471,3 +471,124 @@ impl Checks {
             || (!member.starts_with(char::is_uppercase) && names.contains(&format!(".{member}")))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Checks, module};
+    use std::collections::BTreeMap;
+
+    /// Whether the test `width` observes a member of `jlreq::Existing`, whose method call `CALL` abbreviates.
+    fn observes(source: &str, member: &str) -> bool {
+        let source = source.replace("CALL", "jlreq::Existing.units()");
+        let file: syn::File = syn::parse_str(&source).expect(&source);
+        let mut checks = BTreeMap::new();
+        module("contract#", &file.items, &mut checks);
+        Checks(checks).observes("contract#width", "jlreq::Existing", member)
+    }
+
+    fn width(body: &str) -> String {
+        format!("#[test] fn width() {{ {body} }}")
+    }
+
+    #[test]
+    fn an_assertion_observes_the_values_that_reach_it() {
+        for source in [
+            width("assert_eq!(CALL, 7);"),
+            width("let value: u8 = CALL; let (width, _) = (value, 1); assert_eq!(width, 7);"),
+            width("let x = jlreq::Existing; assert_eq!(x.units(), 7);"),
+            width("if true { assert!(CALL == 7); }"),
+            format!(
+                "fn measure() -> u8 {{ CALL }} {}",
+                width("assert_eq!(measure(), 7);")
+            ),
+        ] {
+            assert!(observes(&source, "units"), "{source}");
+        }
+        let built = width("assert_eq!(jlreq::Existing::new().units(), 7);");
+        assert!(observes(&built, "new") && observes(&built, "units"));
+    }
+
+    #[test]
+    fn a_test_that_does_not_run_observes_nothing() {
+        for source in [
+            "#[test] fn removed() { assert_eq!(CALL, 7); }",
+            "#[test] #[ignore] fn width() { assert_eq!(CALL, 7); }",
+            "#[cfg(any())] #[test] fn width() { assert_eq!(CALL, 7); }",
+            "fn width() { assert_eq!(CALL, 7); }",
+        ] {
+            assert!(!observes(source, "units"), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_value_that_reaches_no_assertion_is_not_observed() {
+        for body in [
+            r#"assert_eq!("CALL", "unrelated");"#,
+            "let _ = CALL; assert!(true);",
+            "let x = 1; { let x = CALL; } assert_eq!(x, 1);",
+            "let x = 1; { let x: u8 = CALL; } assert_eq!(x, 1);",
+            "let x = 1; { let (x, _) = (CALL, 2); } assert_eq!(x, 1);",
+            "let x = 1; { let x = jlreq::Existing; x.units(); } assert_eq!(x, 1);",
+            "CALL; let x = 1; assert_eq!(x, 1);",
+            "let _x = jlreq::Existing; _x.units(); let y = 1; assert_eq!(y, 1);",
+            "let x = CALL; drop(x); let y = 1; assert_eq!(y, 1);",
+            "let x = CALL; core::mem::drop(x); let y = 1; assert_eq!(y, 1);",
+            "let unused: u8 = CALL; let x = 1; assert_eq!(x, 1);",
+            "let (unused, _) = (CALL, 1); let x = 1; assert_eq!(x, 1);",
+            "let (unused, x) = (CALL, 1); assert_eq!(x, 1);",
+            "let (_unused, (x, _)) = (0, (1, CALL)); assert_eq!(x, 1);",
+            "let value = CALL; let unused = value; let x = 1; assert_eq!(x, 1);",
+            "let value = CALL; let value = 1; assert_eq!(value, 1);",
+            r#"let x = 1; assert_eq!(x, 1, "{}", CALL);"#,
+            r#"let x = 1; assert!(x > 0, "{}", CALL);"#,
+        ] {
+            assert!(!observes(&width(body), "units"), "{body}");
+        }
+        let helper = "fn measure() -> u8 { CALL }";
+        let body = width("let unused = measure(); let x = 1; assert_eq!(x, 1);");
+        assert!(!observes(&format!("{helper} {body}"), "units"));
+    }
+
+    #[test]
+    fn an_assertion_that_cannot_fail_observes_nothing() {
+        for body in [
+            "let x = CALL; assert_eq!(x, x);",
+            "let x = CALL; assert_eq!((x), x);",
+            "let x = CALL; assert!(x == x);",
+            "let x = CALL; assert!(x <= x);",
+            "assert!(true || CALL == 7);",
+            "assert!(!(false && CALL == 7));",
+            "let x = CALL; assert!((x == 7) || true);",
+            "let x = 1; assert!((x == 1) && (true || CALL == 7));",
+            "let x = 1; if (false && CALL == 7) || !true { assert!(false); } assert_eq!(x, 1);",
+            "let x = 1; #[cfg(any())] assert_eq!(CALL, 7); assert_eq!(x, 1);",
+            "let x = 1; if false { assert_eq!(CALL, 7); } assert_eq!(x, 1);",
+            "let x = 1; if !(false || true) { assert_eq!(CALL, 7); } assert_eq!(x, 1);",
+        ] {
+            assert!(!observes(&width(body), "units"), "{body}");
+        }
+    }
+
+    #[test]
+    fn another_type_observes_no_member_of_the_public_one() {
+        let other =
+            "struct Other; impl Other { fn new() -> Self { Self } fn units(self) -> u8 { 7 } }";
+        for (body, member) in [
+            ("assert_eq!(Other::new().units(), 7);", "new"),
+            ("assert_eq!(Other::units(Other::new()), 7);", "units"),
+            ("assert_eq!(Other.units(), 7);", "units"),
+            ("let x = Other; assert_eq!(x.units(), 7);", "units"),
+            (
+                "let x = jlreq::Existing; let x = Other; assert_eq!(x.units(), 7);",
+                "units",
+            ),
+            (
+                "let x = Other; { let x = jlreq::Existing; } assert_eq!(x.units(), 7);",
+                "units",
+            ),
+        ] {
+            let source = format!("{other} {}", width(body));
+            assert!(!observes(&source, member), "{source}");
+        }
+    }
+}

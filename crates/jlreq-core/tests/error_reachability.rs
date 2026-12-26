@@ -33,7 +33,7 @@ use jlreq_core::{
 };
 
 /// The namespaces this crate owns.
-/// The facade owns `document.`, `font.`, `limit.` and `layout.invalid-option`, and `crates/jlreq/tests/error_reachability.rs` witnesses those.
+/// The facade owns `document.`, `font.`, `limit.` and `layout.invalid-option`, and `crates/jlreq/src/engine/layout/reachability.rs` witnesses those.
 const OWNED: [&str; 4] = ["input.", "compose.", "style.", "layout."];
 
 /// `layout.invalid-option` is the facade's, and it shares this crate's `layout.` namespace.
@@ -763,15 +763,10 @@ fn every_published_code_is_produced_by_some_input() -> Result<(), Box<dyn Error>
         UNWITNESSED.0
     );
 
-    let undocumented: Vec<&String> = reached
-        .difference(&documented)
-        .filter(|code| {
-            OWNED.iter().any(|owned| code.starts_with(owned)) && !NOT_OURS.contains(&code.as_str())
-        })
-        .collect();
+    let undocumented: Vec<&String> = reached.difference(&documented).collect();
     check!(
         undocumented.is_empty(),
-        "{report} reached but not in docs/error-codes.md",
+        "{report} reached, but docs/error-codes.md doesn't list it as a code of this crate",
         report = undocumented
             .iter()
             .map(|code| code.as_str())

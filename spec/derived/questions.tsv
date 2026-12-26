@@ -5,12 +5,12 @@
 # even when it is correct, because the next revision of the specification will
 # not carry it forward (ADR 0009).
 #
-# One row per place JLReq permits more than one answer: the `Question` constant docs/design/api-spine.md publishes, the address that permits the alternative, every answer with the sentence it rests on and the rule stating it, whether JLReq calls it preferred, the answer each of the five presets selects, and the exclusions `Policy::with` reads.
+# One row per place JLReq permits more than one answer: its path, its upper-case identifier, the address that permits the alternative, every answer with the sentence it rests on and the rule stating it, whether JLReq calls it preferred, the answer each of the five profiles of `Style` selects, and the exclusions that `StyleBuilder::build` enforces.
 #
 # Source: spec/snapshot/index.html
 # Source SHA-256: cfb1def5bf1594d59080a26d8d03c2670bb3116490ab57ef6e131b166a7c832f
 # Reader: xtask/src/derive.rs, xtask/src/inventory.rs, xtask/src/policy.rs
-# Reader SHA-256: 70ceccbefa712cf13fe6806751c95cb2ab6fc22d8e84229dc8607ab414747e10
+# Reader SHA-256: 836fb3d99be62f604b5e48628c9a5a862440d7c2270bde74996669589c35ef5e
 
 question	constant	address	permission	locale	permits	rule	answer_rules	statements	preferred	jlreq	jis_reading	book	magazine	newspaper	excludes	evidence
 # Which sections state two readings is a reading of prose and not a property a
@@ -33,10 +33,10 @@ question	constant	address	permission	locale	permits	rule	answer_rules	statements
 # the same order; `statements` gives each one's sentence the same way. `preferred`
 # names the one answer of `permits` JLReq calls preferred, or `none`.
 #
-# `jlreq` is the answer Policy::JLREQ selects: JLReq's own preference where it states
-# one, this project's published reading where JLReq states nothing, and failing both
-# the reading the specification states first. `jis_reading`, `book`, `magazine` and
-# `newspaper` are the further four presets; each is `jlreq`'s own answer wherever
+# `jlreq` is the answer `Style::jlreq_2020` selects: JLReq's own preference where it
+# states one, this project's published reading where JLReq states nothing, and failing
+# both the reading the specification states first. `jis_reading`, `book`, `magazine`
+# and `newspaper` are the other four profiles; each is `jlreq`'s own answer wherever
 # this project found no divergence to record for that practice.
 #
 # `excludes` lists, for the answers that exclude another question's answer, entries

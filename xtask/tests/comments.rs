@@ -90,11 +90,11 @@ fn a_fixture_without_its_header_counts_the_header_lines_it_has() -> Result<(), B
         } else {
             (1_usize, 2_usize)
         };
-        let mut without_empty_comment = lines.clone();
-        without_empty_comment.remove(first);
-        let two_lines = without_empty_comment.join("\n");
+        let mut without_license = lines.clone();
+        without_license.remove(second);
+        let two_lines = without_license.join("\n");
         let reading = read(language, &two_lines).map_err(|error| format!("{path}: {error}"))?;
-        ensure!(!reading.header, "{path} without its empty comment line");
+        ensure!(!reading.header, "{path} without its license line");
         ensure_eq!(
             reading.refused,
             [first, second],

@@ -11,7 +11,7 @@
 //! Every enforced kind has a directory under `xtask/tests/lints/` named by its label, holding `refused.rs.in` and `accepted.rs.in`, and a pending kind has none.
 //! Every family runs over each fixture.
 //! The refused one must yield that kind and nothing else, on exactly the lines it marks with a trailing `//~ <kind>`, and the accepted one, which marks nothing, must yield nothing at all.
-//! A fixture is read as the file `crates/fixture/src/lib.rs`, a library source of no real crate, unless a line `//@ path: <path>` names the file it stands for, because a rule may decide by where a file is.
+//! A fixture is read as the file `FIXTURE_PATH` names, a library source of no real crate, unless a line `//@ path: <path>` names the file it stands for, because a rule may decide by where a file is.
 //! [`fixture_path`] is the one reader of that line, so every check that runs a fixture reads it as the same file.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -242,7 +242,7 @@ pub fn fixture_violations(root: &Path) -> io::Result<Vec<String>> {
     Ok(violations)
 }
 
-/// The repository path the fixture `text` stands for: the one a line `//@ path: <path>` names, or `crates/fixture/src/lib.rs` when no line does.
+/// The repository path the fixture `text` stands for: the one a line `//@ path: <path>` names, or `FIXTURE_PATH` when no line does.
 #[must_use]
 pub fn fixture_path(text: &str) -> &str {
     text.lines()

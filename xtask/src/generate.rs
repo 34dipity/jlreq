@@ -21,8 +21,7 @@
 //!   That is wider than the units' own outputs and inputs: it covers the derived tables that `attest`, `api` and `conform` read, the vendored documents behind all of them, and the modules of this program that emit them.
 //!   A ledger that records part of a chain records nothing about the rest of it.
 //!
-//! The gate reports how much it examined rather than claiming to have proved something,
-//! because `UNITS` covers the tables written so far and not the ones still to arrive.
+//! The gate reports how much it examined.
 //! Adding a generated table is adding one entry to `UNITS`; nothing else in this module changes, and the generator itself lives in the module that owns the subject.
 //!
 //! Stage 1 is `derive`, which reads the vendored snapshot and writes the tab-separated files this gate reads.
@@ -43,8 +42,6 @@ use std::path::Path;
 
 use crate::classes;
 use crate::derive;
-use crate::inventory;
-use crate::policy;
 use crate::rule_address;
 use crate::shared::{self, Gate};
 use crate::spacing;
@@ -128,35 +125,16 @@ pub(crate) struct Unit {
 /// Every generated file, in the order `docs/design/generation.md` lists them.
 ///
 /// A unit's generator lives in the module that owns the subject rather than here, so that adding a generated table touches this list and nothing else in this file.
-/// The units still to arrive are the appendix notes and the captured matrices.
 const UNITS: &[Unit] = &[
-    classes::UNIFIED_APPENDIX_A_TABLE,
-    classes::UNIFIED_IDEOGRAPH_TABLE,
+    classes::APPENDIX_A_TABLE,
+    classes::IDEOGRAPH_TABLE,
     Unit {
         output: "crates/jlreq/src/generated/ideograph.rs",
-        ..classes::UNIFIED_IDEOGRAPH_TABLE
+        ..classes::IDEOGRAPH_TABLE
     },
-    classes::UNIFIED_FOLDING_TABLE,
-    classes::UNIFIED_SCRIPT_TABLE,
-    rule_address::RULE_ADDRESSES,
-    spacing::UNIFIED_TABLE1,
-    spacing::UNIFIED_TABLE2,
-    spacing::UNIFIED_TABLE3,
-    spacing::UNIFIED_TABLE4,
-    spacing::UNIFIED_TABLE5,
-    spacing::UNIFIED_TABLE6,
-];
-
-/// Superseded Rust outputs whose declarations remain compiled but are no longer rendered.
-/// The derivation code they share with the unified outputs remains part of `xtask`.
-const HISTORICAL_UNITS: &[Unit] = &[
-    classes::APPENDIX_A_TABLE,
-    classes::CLASS_TABLE,
-    classes::IDEOGRAPH_TABLE,
     classes::FOLDING_TABLE,
     classes::SCRIPT_TABLE,
-    inventory::RULE_INVENTORY,
-    policy::POLICY_SPACE_UNIT,
+    rule_address::RULE_ADDRESSES,
     spacing::TABLE1,
     spacing::TABLE2,
     spacing::TABLE3,
@@ -259,7 +237,6 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     let root = shared::workspace_root()?;
 
     let mut violations = check_declarations(UNITS);
-    violations.extend(check_declarations(HISTORICAL_UNITS));
     let rendered = render(&root, UNITS, &mut violations)?;
     let digests = digests(&root, &rendered, &mut violations)?;
 
@@ -274,7 +251,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     check_manifest(&digests, &recorded, &mut violations);
 
     println!(
-        "{NAME}: examined {units} active generation unit(s), {modules} module(s) under \
+        "{NAME}: examined {units} generation unit(s), {modules} module(s) under \
          crates/*/src/{GENERATED_DIRECTORY}/ and {entries} digest(s) recorded \
          in {MANIFEST_PATH}",
         units = UNITS.len(),
@@ -648,7 +625,7 @@ fn ledger() -> BTreeSet<String> {
         "spec/captured/invariants.tsv",
         "xtask/src/attest.rs",
         "docs/public-api.toml",
-        "xtask/src/api.rs",
+        "xtask/src/api/contract.rs",
         "crates/jlreq-conformance/suite.ndjson",
         "crates/jlreq-conformance/protocol.schema.json",
         "docs/conformance-deferrals.toml",
@@ -1109,7 +1086,7 @@ mod tests {
     fn a_generated_module_states_its_provenance() {
         let declared = unit(
             "spec/derived/appendix-a.tsv",
-            "crates/jlreq-class/src/generated/appendix_a.rs",
+            "crates/jlreq-core/src/generated/appendix_a.rs",
         );
         let emission = Emission {
             items: "/// The keys.\npub static KEYS: [u32; 0] = [];".to_owned(),
@@ -1155,7 +1132,7 @@ mod tests {
     fn the_same_input_composes_the_same_bytes_twice() {
         let declared = unit(
             "spec/derived/rules.tsv",
-            "crates/jlreq-spec/src/generated/rule.rs",
+            "crates/jlreq-core/src/generated/rule_address.rs",
         );
         let emission = Emission {
             items: "pub static RULES: [u32; 1] = [1];".to_owned(),
@@ -1187,17 +1164,17 @@ mod tests {
     #[test]
     fn a_generated_module_sits_directly_in_a_crates_generated_directory() {
         assert!(is_generated_module(
-            "crates/jlreq-class/src/generated/appendix_a.rs"
+            "crates/jlreq-core/src/generated/appendix_a.rs"
         ));
         assert!(
-            !is_generated_module("crates/jlreq-class/src/generated.rs"),
+            !is_generated_module("crates/jlreq-core/src/generated.rs"),
             "the module declaring the directory is hand-written and lives beside it"
         );
         assert!(
-            !is_generated_module("crates/jlreq-class/src/generated/deeper/table.rs"),
+            !is_generated_module("crates/jlreq-core/src/generated/deeper/table.rs"),
             "a nested module would escape the scan that claims files"
         );
-        assert!(!is_generated_module("crates/jlreq-class/src/class.rs"));
+        assert!(!is_generated_module("crates/jlreq-core/src/class.rs"));
         assert!(!is_generated_module("spec/derived/appendix-a.tsv"));
     }
 
@@ -1205,7 +1182,7 @@ mod tests {
     fn a_unit_writing_outside_a_generated_directory_is_rejected() {
         let violations = check_declarations(&[unit(
             "spec/derived/appendix-a.tsv",
-            "crates/jlreq-class/src/appendix_a.rs",
+            "crates/jlreq-core/src/appendix_a.rs",
         )]);
         assert_eq!(violations.len(), 1, "{violations:?}");
         assert!(
@@ -1220,14 +1197,14 @@ mod tests {
     fn a_unit_reading_outside_the_specification_data_is_rejected() {
         let violations = check_declarations(&[unit(
             "docs/design/generation.md",
-            "crates/jlreq-class/src/generated/appendix_a.rs",
+            "crates/jlreq-core/src/generated/appendix_a.rs",
         )]);
         assert_eq!(violations.len(), 1, "{violations:?}");
     }
 
     #[test]
     fn two_units_writing_one_file_are_rejected() {
-        let output = "crates/jlreq-line/src/generated/figures.rs";
+        let output = "crates/jlreq-core/src/generated/figures.rs";
         let violations = check_declarations(&[
             unit("spec/captured/figures.tsv", output),
             unit("spec/derived/notes.tsv", output),
@@ -1242,18 +1219,27 @@ mod tests {
     }
 
     #[test]
-    fn the_declared_units_are_well_formed() {
-        assert!(
-            check_declarations(UNITS).is_empty(),
-            "the units this repository declares must satisfy the gate that reads them"
-        );
+    fn the_gate_renders_every_output_this_program_declares() {
+        let rendered: BTreeSet<String> = UNITS.iter().map(|unit| unit.output.to_owned()).collect();
+        let mut declared = BTreeSet::new();
+        for path in shared::rust_sources(&root().join("xtask/src")).expect("the source tree") {
+            let source = std::fs::read_to_string(&path).expect("a source file");
+            declared.extend(source.lines().filter_map(|line| {
+                let output = line
+                    .trim()
+                    .strip_prefix("output: \"")?
+                    .strip_suffix("\",")?;
+                output.starts_with("crates/").then(|| output.to_owned())
+            }));
+        }
+        assert_eq!(declared, rendered);
     }
 
     #[test]
     fn a_generated_module_no_unit_writes_is_reported() {
         let found: BTreeSet<String> = [
-            "crates/jlreq-class/src/generated/appendix_a.rs".to_owned(),
-            "crates/jlreq-class/src/generated/mod.rs".to_owned(),
+            "crates/jlreq-core/src/generated/appendix_a.rs".to_owned(),
+            "crates/jlreq-core/src/generated/mod.rs".to_owned(),
         ]
         .into_iter()
         .collect();
@@ -1261,7 +1247,7 @@ mod tests {
         check_orphans(
             &[unit(
                 "spec/derived/appendix-a.tsv",
-                "crates/jlreq-class/src/generated/appendix_a.rs",
+                "crates/jlreq-core/src/generated/appendix_a.rs",
             )],
             &found,
             &mut violations,
@@ -1333,7 +1319,7 @@ mod tests {
     fn the_manifest_records_every_output_and_every_input() {
         let rendered = vec![Rendered {
             input: "spec/derived/appendix-a.tsv".to_owned(),
-            output: "crates/jlreq-class/src/generated/appendix_a.rs".to_owned(),
+            output: "crates/jlreq-core/src/generated/appendix_a.rs".to_owned(),
             contents: "pub static KEYS: [u32; 0] = [];\n".to_owned(),
             input_digest: sha256(b"a\tb\n"),
         }];
@@ -1358,7 +1344,7 @@ mod tests {
             "docs/conformance-deferrals.toml",
             "xtask/src/classes.rs",
             "xtask/src/attest.rs",
-            "xtask/src/api.rs",
+            "xtask/src/api/contract.rs",
             "xtask/src/conform.rs",
             "xtask/src/derive.rs",
             "xtask/src/generate.rs",
@@ -1374,7 +1360,7 @@ mod tests {
             Some(&sha256(b"a\tb\n"))
         );
         assert_eq!(
-            entries.get("crates/jlreq-class/src/generated/appendix_a.rs"),
+            entries.get("crates/jlreq-core/src/generated/appendix_a.rs"),
             Some(&sha256(b"pub static KEYS: [u32; 0] = [];\n"))
         );
     }
@@ -1384,7 +1370,7 @@ mod tests {
         let mut entries = BTreeMap::new();
         entries.insert("spec/derived/appendix-a.tsv".to_owned(), sha256(b"one"));
         entries.insert(
-            "crates/jlreq-class/src/generated/appendix_a.rs".to_owned(),
+            "crates/jlreq-core/src/generated/appendix_a.rs".to_owned(),
             sha256(b"two"),
         );
         let mut violations = Vec::new();

@@ -11,8 +11,8 @@ use std::{
 };
 
 use super::{
-    AllowedModule,
     checks::Checks,
+    contract::Modules,
     source::{Sources, verification},
 };
 
@@ -21,7 +21,7 @@ pub(super) const WHOLE_ITEM: &str = "-";
 
 type Members = BTreeMap<String, BTreeSet<String>>;
 
-const fn public(vis: &syn::Visibility) -> bool {
+pub(super) const fn public(vis: &syn::Visibility) -> bool {
     matches!(vis, syn::Visibility::Public(_))
 }
 
@@ -155,7 +155,7 @@ impl Library {
 
 fn operations(
     sources: &Sources,
-    modules: &[AllowedModule],
+    modules: &Modules,
     checks: &mut Checks,
 ) -> io::Result<BTreeSet<(String, String)>> {
     let mut required = BTreeSet::new();
@@ -163,14 +163,14 @@ fn operations(
     let facade = Library::read(sources, "jlreq", Some(&core))?;
     for (package, members) in [("jlreq", facade), ("jlreq_core", core)] {
         members.link_aliases(checks);
-        for module in modules {
-            if module.path.split("::").next() != Some(package) {
+        for (module, items) in modules {
+            if module.split("::").next() != Some(package) {
                 continue;
             }
-            for name in &module.items {
-                let path = format!("{}::{name}", module.path);
-                if let Some(items) = members.get(name).filter(|items| !items.is_empty()) {
-                    for operation in items {
+            for name in items {
+                let path = format!("{module}::{name}");
+                if let Some(found) = members.get(name).filter(|found| !found.is_empty()) {
+                    for operation in found {
                         required.insert((path.clone(), operation.clone()));
                     }
                 } else {
@@ -182,11 +182,7 @@ fn operations(
     Ok(required)
 }
 
-pub(super) fn check(
-    root: &Path,
-    sources: &Sources,
-    modules: &[AllowedModule],
-) -> io::Result<Vec<String>> {
+pub(super) fn check(root: &Path, sources: &Sources, modules: &Modules) -> io::Result<Vec<String>> {
     let mut checks = Checks::read(sources)?;
     let mut required = operations(sources, modules, &mut checks)?;
     let count = required.len();

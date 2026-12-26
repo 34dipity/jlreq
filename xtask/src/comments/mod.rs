@@ -11,7 +11,7 @@
 //! The tree does not hold that yet, so the gate is a ratchet.
 //! `docs/comment-debt.toml` counts, file by file, the lines that hold a refused comment, and `xtask/ceilings/comment-debt.txt` holds their total.
 //! A file whose count rises fails, and so does a file with no row that gains one, a row whose file holds no refused comment any more or is no longer a source the gate reads, a ceiling that is not the ledger's total, a row under `engines/haskell/` or `proofs/`, which carry no debt at all, and a source the gate cannot lex.
-//! The SPDX header is kept only in its one form for the file's syntax, at the top of the file; a header in any other form is counted as the comments it then is, so a new file written with one fails as a file with no row that gains some.
+//! The SPDX header is kept only as the file's syntax writes it, at the top of the file; a header in any other form is counted as the comments it then is, so a new file written with one fails as a file with no row that gains some.
 //! A count that falls and stays above zero passes without a word.
 //! `cargo run -p xtask -- comments --bless` only lowers: it writes the lower figures, drops the rows that budget nothing, and lowers the ceiling to their total, and it refuses a file whose count rose above its row, a file with no row that holds a refused comment, and a total above the ceiling.
 //!
@@ -163,6 +163,61 @@ pub fn read(language: Language, source: &str) -> Result<Reading, Unreadable> {
         header: header.is_some(),
         refused: lines(source, &ranges, header.as_ref()),
     })
+}
+
+/// The text of every comment in `source`, documentation included, each on its own line of the source.
+///
+/// The directives that a tool reads in a shell script are no prose, so their lines are blank.
+///
+/// # Errors
+///
+/// Where `source` stops lexing as `language`.
+pub fn text(language: Language, source: &str) -> Result<String, Unreadable> {
+    let ranges = match language {
+        Language::Rust => rust::comments(source),
+        Language::OCaml => ocaml::comments(source),
+        Language::Racket => racket::comments(source),
+        Language::Haskell => haskell::comments(source),
+        Language::Lean => lean::comments(source),
+        Language::Shell => shell::refused(source),
+    }
+    .map_err(|error| unreadable(source, &error))?;
+    let mut kept = vec![false; source.len()];
+    for range in ranges {
+        if let Some(bytes) = kept.get_mut(range) {
+            bytes.fill(true);
+        }
+    }
+    let blank = |(at, character)| {
+        if character == '\n' || kept.get(at) == Some(&true) {
+            character
+        } else {
+            ' '
+        }
+    };
+    let text: String = source.char_indices().map(blank).collect();
+    Ok(text.lines().flat_map(|line| [line.trim(), "\n"]).collect())
+}
+
+/// What opens, continues, or closes a line of a comment, and each marker stands before the ones that it starts with.
+const MARKERS: &[&str] = &[
+    "//!", "///", "//", "/**", "/*!", "/*", "*/", "/--", "/-!", "/-", "-/", "--", "{-", "-}",
+    ";;;", ";;", ";", "#|", "|#", "#", "(**", "(*", "*)", "*",
+];
+
+/// A line of a comment without the marker that opens it.
+pub(crate) fn unmarked(line: &str) -> &str {
+    let line = line.trim_start();
+    let text = MARKERS.iter().find_map(|marker| line.strip_prefix(marker));
+    text.unwrap_or(line).trim_start()
+}
+
+/// Say on which line of `source` a lexer stopped.
+fn unreadable(source: &str, error: &scan::Error) -> Unreadable {
+    Unreadable {
+        line: line_of(source, error.at),
+        what: error.what,
+    }
 }
 
 pub(crate) use lean::Lexemes as LeanLexemes;
@@ -338,7 +393,7 @@ fn check(
         let budget = recorded.get(path).copied().unwrap_or(0);
         if *count > budget {
             let header = if census.headless.contains(path) {
-                " Its SPDX header is not the three lines docs/design/comments.md gives, and its lines count among these until it is."
+                " Its SPDX header isn't the one docs/design/comments.md gives, and its lines count among these until it is."
             } else {
                 ""
             };
@@ -620,7 +675,7 @@ mod tests {
     use super::{
         CEILING, Census, LEDGER, Language, bless, blessed, check, line_of, lines, read,
         read_ceiling, read_ledger, render_ceiling, render_ceiling_into, render_ledger,
-        render_ledger_into,
+        render_ledger_into, text, unmarked,
     };
     use crate::write::Scratch;
 
@@ -709,6 +764,58 @@ mod tests {
     }
 
     #[test]
+    fn the_text_of_a_comment_keeps_its_line() {
+        for (language, source, expected) in [
+            (
+                Language::Rust,
+                "/** a */\nconst B: &str = \"\n// b\n\"; /* c\n  d */ // e",
+                "/** a */\n\n\n/* c\nd */ // e\n",
+            ),
+            (
+                Language::OCaml,
+                "(** a *)\nlet b = \"\n(* b *)\n\" (* c *)\n",
+                "(** a *)\n\n\n(* c *)\n",
+            ),
+            (
+                Language::Racket,
+                "#lang racket/base\n;;; a\n(define b \"\n; b\n\") ; c\n",
+                "\n;;; a\n\n\n; c\n",
+            ),
+            (
+                Language::Haskell,
+                "-- | a\nb = \"\"\"\n-- b\n\"\"\" -- c\n{- | d -}\n",
+                "-- | a\n\n\n-- c\n{- | d -}\n",
+            ),
+            (
+                Language::Lean,
+                "/-- a -/\ndef b := \"\n-- b\n\" -- c\n",
+                "/-- a -/\n\n\n-- c\n",
+            ),
+            (
+                Language::Shell,
+                "#!/bin/sh\n# a\necho 'b\n# b\n' # c\n",
+                "\n# a\n\n\n# c\n",
+            ),
+        ] {
+            let read = text(language, source);
+            assert_eq!(read.as_deref(), Ok(expected), "{language:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_of_a_comment_loses_the_marker_that_opens_it() {
+        for line in [
+            "//! a", "/// a", "// a", "/** a", "/*! a", "/* a", " * a", ";;; a", ";; a", "; a",
+            "#| a", "# a", "(** a", "(* a", "{- a", "-- a", "/-- a", "/-! a", "/- a", " a", "a",
+        ] {
+            assert_eq!(unmarked(line), "a", "{line}");
+        }
+        for line in ["*/", "|#", "*)", "-}", "-/", "///", ""] {
+            assert_eq!(unmarked(line), "", "{line}");
+        }
+    }
+
+    #[test]
     fn a_rise_a_new_row_and_a_row_where_debt_is_forbidden_fail() {
         let recorded = rows(&[("a.rs", 3), ("b.ml", 2), ("proofs/lean/X.lean", 1)]);
         let mut census = measured(&[
@@ -723,7 +830,7 @@ mod tests {
         assert!(found[0].starts_with("a.rs: 4 line(s)") && found[0].contains("allows 3"));
         assert!(!found[0].contains("SPDX"));
         assert!(found[1].starts_with("c.sh: 1 line(s)") && found[1].contains("allows 0"));
-        assert!(found[1].contains("SPDX header is not the three lines"));
+        assert!(found[1].contains("SPDX header isn't the one docs/design/comments.md gives"));
         assert!(
             found[2].starts_with("engines/haskell/A.hs") && found[2].contains("no comment debt")
         );
