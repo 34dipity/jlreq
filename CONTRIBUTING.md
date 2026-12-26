@@ -113,6 +113,10 @@ A property that generated inputs cannot settle — one that has to hold for ever
 
 `just kani` proves every harness: a `#[kani::proof]` function in a `kani_laws.rs` module its parent declares under `#[cfg(kani)]`, with the runnable inventory read from source.
 It fails on a harness that did not succeed, a labeled assertion never reached, a cover no input satisfies, and a loop past its unwinding bound ([`xtask/src/kani.rs`](xtask/src/kani.rs)).
+A harness names no solver, so every proof runs with the default solver of the pinned Kani.
+Kani gives up a harness after an hour, and the output names the time of every harness.
+`just kani 2/4` proves the second of four parts.
+The **Release check** workflow proves each part in its own job.
 Run `just kani-setup` on Linux or macOS to install the pinned Kani bundle and its nightly compiler.
 Only `cargo kani` compiles a harness module, so no test build reaches one, and mutation testing excludes every harness file.
 `just kani-runner` proves and audits the conformance runner's byte bounds and completion decisions without running the complete proof inventory.
@@ -301,7 +305,7 @@ A figure written in prose is a second carrier of something the tree already comp
 The case, rule, question and census counts, each engine's milestone counts and the transcription each engine reads are derived from the files that carry them and read back out of every tracked Markdown file, every data file and every source comment, in digits or spelled out.
 A program's string literals are not read, because a test fixture writes a wrong figure on purpose; a data file's strings, such as a ledger's `why`, are.
 A milestone table, and a table of what `spec/derived/` holds, belongs in `docs/generated/engines.md` alone, which `just engines` writes from the files that carry them, and a census table is held row by row to the census summary.
-Every path that a source comment, a design document, or an ADR still in force names in backticks must exist.
+Every path that a source comment, a build file, a design document, or an ADR still in force names in backticks must exist.
 A path git ignores, such as `spec/upstream/`, is outside the tree by design, and an ADR whose front matter states `status: superseded` may name a path that a later decision removed.
 When a sentence restates a figure in a phrasing the gate does not know yet, add the phrasing to `xtask/src/facts.rs` rather than leave the figure to drift.
 `CHANGELOG.md` and `DEVELOPMENT-HISTORY.md` are archival, and exempt, as are the verbatim copies of other authors' text under `spec/snapshot/` and `LICENSES/`.
