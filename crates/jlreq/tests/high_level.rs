@@ -2398,7 +2398,7 @@ fn a_glyph_scale_reports_its_own_axes_and_refuses_what_is_not_a_fraction()
         (1.0, 2.0, "larger than the declared size on the block axis"),
     ] {
         let refused = expected_layout_error(GlyphScale::try_new(inline, block))?;
-        ensure_eq!(refused.code(), "layout.invalid-option", "{why}");
+        ensure_eq!(refused.code(), "option.glyph-scale", "{why}");
         ensure!(
             refused
                 .message()
