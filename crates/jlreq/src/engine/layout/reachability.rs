@@ -346,6 +346,32 @@ fn page_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), W
 }
 
 #[test]
+fn the_frame_warning_survives_conversion_to_document_coordinates() {
+    use jlreq_core::{Cluster, Composer, Frame, InlineExtent, Paragraph, ShapedText, Size};
+
+    let text = ShapedText::new(
+        "、",
+        Size::square(1_000).unwrap(),
+        Frame::FullEm,
+        [Cluster::new(0..3, InlineExtent::from_units(400))],
+    )
+    .unwrap();
+    let paragraph = Paragraph::builder(text, InlineExtent::from_units(4_000))
+        .build()
+        .unwrap();
+    let layout = Composer::new()
+        .compose(&paragraph, &Style::default())
+        .unwrap();
+    let original = layout.diagnostics().first().unwrap();
+    let diagnostic = Diagnostic::from_core(original, Some(10..13));
+    assert_eq!(diagnostic.code(), "layout.frame-contradicts-advance");
+    assert_eq!(diagnostic.message(), original.message());
+    assert_eq!(diagnostic.severity(), original.severity());
+    assert_eq!(diagnostic.range(), Some(10..13));
+    assert_eq!(diagnostic.jlreq(), Some("3.1.2"));
+}
+
+#[test]
 fn an_oversized_table_explains_why_the_column_cannot_hold_it() {
     let options = LayoutOptions::for_pages(page_format(1, 1, 2).unwrap());
     let mut tabbed = DocumentBuilder::new("日");

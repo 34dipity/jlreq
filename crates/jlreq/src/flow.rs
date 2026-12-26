@@ -16,7 +16,7 @@ use core::ops::Range;
 
 use crate::result::Diagnostic;
 use crate::units::{block_extent, non_negative, positive, raw_block_extent, to_f32};
-use crate::{LayoutError, OptionKind, ResourceLimits, Severity, TextLayout};
+use crate::{LayoutError, OptionKind, ResourceLimits, TextLayout};
 
 /// How a finished layout is cut into regions along the block axis.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -288,31 +288,8 @@ impl TextLayout {
             diagnostics: flowed
                 .diagnostics()
                 .iter()
-                .map(|diagnostic| Diagnostic {
-                    code: diagnostic.code(),
-                    severity: Severity::Warning,
-                    range: diagnostic.range(),
-                    message: flow_message(diagnostic.code()),
-                    jlreq: diagnostic
-                        .jlreq()
-                        .and_then(jlreq_core::trace::RuleAddress::section),
-                })
+                .map(|diagnostic| Diagnostic::from_core(diagnostic, diagnostic.range()))
                 .collect(),
         })
-    }
-}
-
-/// The one sentence each block-axis diagnostic carries.
-///
-/// The core states a code and a range; this layer states the text, the way it does for every other diagnostic a caller reads.
-fn flow_message(code: &str) -> &'static str {
-    match code {
-        "layout.region-overfull" => {
-            "a region carries a line taller than the block extent it was offered"
-        },
-        "layout.regions-exhausted" => {
-            "the plan ran out of regions before the layout ran out of lines"
-        },
-        _ => "the block-axis flow reported something this build has no sentence for",
     }
 }

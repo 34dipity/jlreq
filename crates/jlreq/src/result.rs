@@ -583,6 +583,18 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    pub(crate) fn from_core(value: &jlreq_core::Diagnostic, range: Option<Range<usize>>) -> Self {
+        Self {
+            code: value.code(),
+            severity: value.severity(),
+            range,
+            message: value.message(),
+            jlreq: value
+                .jlreq()
+                .and_then(jlreq_core::trace::RuleAddress::section),
+        }
+    }
+
     /// Stable machine-readable code.
     #[must_use]
     pub const fn code(&self) -> &'static str {
