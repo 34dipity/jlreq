@@ -4,11 +4,13 @@
 
 //! Check the facade's published units, rejections and default limits.
 
+use std::any::Any;
 use std::num::NonZeroU16;
 
 use jlreq::{
     DocumentBuilder, FontLibrary, FontSize, FontVariation, LayoutError, LayoutOptions, LineExtent,
-    OpenTypeTag, OptionKind, PageFormat, ResourceLimits, RubyScale, SpanStyle, Style, TabAlignment,
+    OpenTypeTag, OptionKind, PageFormat, ParagraphStyle, ResourceLimits, RubyScale, SpanStyle,
+    Style, TabAlignment,
     core::{CompositionLimits, Size},
 };
 
@@ -102,6 +104,19 @@ fn a_required_length_names_the_option_that_it_refuses() {
     }
 }
 
+/// Whether a getter returns the given value in the given type.
+fn returns<T: Any + PartialEq>(found: &dyn Any, expected: &T) -> bool {
+    found.downcast_ref::<T>() == Some(expected)
+}
+
+#[test]
+fn every_getter_returns_a_required_length_in_its_type() {
+    let size: Option<FontSize> = None;
+    assert!(returns(&SpanStyle::plain().font_size(), &size));
+    let extent: Option<LineExtent> = None;
+    assert!(returns(&ParagraphStyle::new().line_extent(), &extent));
+}
+
 #[test]
 fn layout_options_start_from_a_line_extent_and_a_font_size() {
     let extent = LineExtent::try_new(100.125).unwrap();
@@ -137,10 +152,6 @@ fn option_errors_identify_the_rejected_dimension() {
             OptionKind::TabStop,
         ),
         (
-            LayoutOptions::try_new(0.0, 12.0).unwrap_err(),
-            OptionKind::LineExtent,
-        ),
-        (
             page.with_gaps(1.0, -1.0).unwrap_err(),
             OptionKind::ColumnGap,
         ),
@@ -153,10 +164,6 @@ fn option_errors_identify_the_rejected_dimension() {
             OptionKind::Language,
         ),
         (options.with_tab_width(0).unwrap_err(), OptionKind::TabWidth),
-        (
-            SpanStyle::plain().with_font_size(0.0).unwrap_err(),
-            OptionKind::FontSize,
-        ),
         (
             document.furiwake(0..2, 2, -1.0).unwrap_err(),
             OptionKind::ConstructGeometry,
