@@ -59,20 +59,21 @@ pub(super) fn read(fields: &Fields<'_, Key>, grid: PageFormat) -> Result<PageFor
     let font_size = FontSize(cell);
     let count = number(need(Key::ParallelCharacters)?)?;
     let mut area = jlreq_core::ParallelNoteArea::new(edge, cell.raw(), count)?;
-    let spacing = |key| {
+    let spacing = |key, kind| {
         fields
             .get(key)
-            .map(|v| non_negative_units(v, OptionKind::LineGap).map(block_extent))
+            .map(|v| non_negative_units(v, kind).map(block_extent))
             .transpose()
     };
-    let line = spacing(Key::ParallelLineGap)?.unwrap_or_else(|| area.line_gap());
-    area = area
-        .with_line_gap(line)?
-        .with_note_gap(spacing(Key::ParallelNoteGap)?.unwrap_or(line))?;
+    let line =
+        spacing(Key::ParallelLineGap, OptionKind::LineGap)?.unwrap_or_else(|| area.line_gap());
+    area = area.with_line_gap(line)?.with_note_gap(
+        spacing(Key::ParallelNoteGap, OptionKind::ParallelNoteGap)?.unwrap_or(line),
+    )?;
     if let Some(gap) = fields.get(Key::ParallelClearance) {
         area = area.with_clearance(inline_extent(non_negative_units(
             gap,
-            OptionKind::ColumnGap,
+            OptionKind::ParallelClearance,
         )?))?;
     }
     let core = match fields.get(Key::ParallelAdjustment) {

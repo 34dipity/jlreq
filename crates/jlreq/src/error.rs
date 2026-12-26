@@ -49,6 +49,10 @@ pub enum OptionKind {
     GlyphScale,
     /// The synthetic skew angle a system font match requires, which a renderer can draw only strictly inside a right angle either way (`docs/decisions/synthetic-skew.md`).
     SyntheticSkew,
+    /// The gap between parallel notes.
+    ParallelNoteGap,
+    /// The distance from parallel notes to the main text.
+    ParallelClearance,
     /// The gap between lines in a furiwake.
     FuriwakeLineGap,
     /// The block extent of a region.
@@ -76,6 +80,8 @@ impl OptionKind {
             Self::RubyScale => "option.ruby-scale",
             Self::GlyphScale => "option.glyph-scale",
             Self::SyntheticSkew => "option.synthetic-skew",
+            Self::ParallelNoteGap => "option.parallel-note-gap",
+            Self::ParallelClearance => "option.parallel-clearance",
             Self::FuriwakeLineGap => "option.furiwake-line-gap",
             Self::RegionExtent => "option.region-extent",
             Self::LabelGap => "option.label-gap",
