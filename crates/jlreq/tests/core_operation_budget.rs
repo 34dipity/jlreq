@@ -7,13 +7,15 @@
 use std::sync::Arc;
 
 use jlreq::{
-    Alignment, DocumentBuilder, FontLibrary, LayoutEngine, LayoutError, LayoutOptions,
+    Alignment, DocumentBuilder, FontLibrary, LayoutEngine, LayoutError, LayoutOptions, LineExtent,
     ParagraphStyle, Resource, ResourceLimits, TextLayout, WritingMode,
 };
 
 mod boundary_support;
+mod options_support;
 
 use boundary_support::FixtureError;
+use options_support::layout_options;
 
 const LINE_EXTENT: f32 = 256.0;
 const FONT_SIZE: f32 = 32.0;
@@ -30,7 +32,7 @@ fn fonts() -> Result<FontLibrary, FixtureError> {
 }
 
 fn options(mode: WritingMode, operations: usize) -> Result<LayoutOptions, LayoutError> {
-    Ok(LayoutOptions::try_new(LINE_EXTENT, FONT_SIZE)?
+    Ok(layout_options(LINE_EXTENT, FONT_SIZE)?
         .with_writing_mode(mode)
         .with_limits(ResourceLimits::default().with_max_core_operations(operations)))
 }
@@ -126,7 +128,7 @@ fn paragraph_overrides_do_not_restart_the_document_budget() -> Result<(), Fixtur
     document.paragraph_style(
         0..1,
         ParagraphStyle::new()
-            .with_line_extent(LINE_EXTENT)?
+            .with_line_extent(LineExtent::try_new(LINE_EXTENT)?)
             .with_alignment(Alignment::End),
     )?;
     document.paragraph_style(

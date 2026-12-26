@@ -6,7 +6,10 @@
 
 use std::sync::Arc;
 
-use jlreq::{DocumentBuilder, FontLibrary, GlyphScale, LayoutOptions, SpanStyle, WritingMode};
+use jlreq::{DocumentBuilder, FontLibrary, FontSize, GlyphScale, SpanStyle, WritingMode};
+
+mod options_support;
+use options_support::layout_options;
 
 const TEXT: &str = "日本語";
 const LINE_EXTENT: f32 = 200.0;
@@ -27,17 +30,16 @@ fn emphasis_uses_each_span_size_and_axis_scale() {
         builder
             .span(
                 0..3,
-                SpanStyle::plain()
-                    .with_font_size(SMALL_SIZE)
-                    .expect("the small size is valid"),
+                SpanStyle::plain().with_font_size(
+                    FontSize::try_new(SMALL_SIZE).expect("the small size is valid"),
+                ),
             )
             .expect("the first span follows the reviewed UTF-8 boundaries");
         builder
             .span(
                 3..6,
                 SpanStyle::plain()
-                    .with_font_size(ODD_SIZE)
-                    .expect("the odd size is valid"),
+                    .with_font_size(FontSize::try_new(ODD_SIZE).expect("the odd size is valid")),
             )
             .expect("the second span follows the reviewed UTF-8 boundaries");
         builder
@@ -54,7 +56,7 @@ fn emphasis_uses_each_span_size_and_axis_scale() {
         let layout = jlreq::layout_document(
             &builder.build().expect("the reviewed document is valid"),
             &fonts,
-            LayoutOptions::try_new(LINE_EXTENT, PARAGRAPH_SIZE)
+            layout_options(LINE_EXTENT, PARAGRAPH_SIZE)
                 .expect("the paragraph metrics are valid")
                 .with_writing_mode(mode),
         )
