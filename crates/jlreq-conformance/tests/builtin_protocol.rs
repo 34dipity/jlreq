@@ -197,9 +197,8 @@ fn wire_exchanges_reject_an_extra_envelope_without_a_response() {
         (2, format!("{reply}\n{missing}\n{reply}\n")),
     ] {
         let error = wire_responses(id, expected, output.as_bytes())
-            .err()
-            .map(|error| error.to_string());
-        assert_eq!(error, Some(format!("{id} lacks a response")));
+            .expect_err("an extra envelope needs a response");
+        assert_eq!(error.to_string(), format!("{id} lacks a response"));
     }
 }
 
