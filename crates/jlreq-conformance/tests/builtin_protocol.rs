@@ -808,6 +808,66 @@ fn wire_a_formula_spaces_an_unlisted_operand_by_the_style() {
     }
 }
 
+/// The template with its range filled in.
+fn placed(template: &Value, range: &Value) -> Value {
+    let mut value = template.clone();
+    if let Some(place) = value.pointer_mut("/range") {
+        *place = range.clone();
+    }
+    value
+}
+
+/// A line of `文`, a neighbor, an operand, the neighbor again, and `文`.
+///
+/// The first request declares no formula, the second one over the operand, and the third one over each character inside.
+fn formula_edges(mode: &str, beside: (&str, &Value), operand: (&str, &Value)) -> [Value; 3] {
+    let end = ("文", &json!({"range": null, "advance": 1000}));
+    let pieces = [end, beside, operand, beside, end];
+    let mut source = String::new();
+    let ranges = pieces.map(|(piece, _)| {
+        let start = source.len();
+        source.push_str(piece);
+        json!([start, source.len()])
+    });
+    let clusters = pieces.iter().zip(&ranges);
+    let clusters: Vec<_> = clusters
+        .map(|((_, template), range)| placed(template, range))
+        .collect();
+    let [_, before, middle, after, _] = &ranges;
+    let formula = json!({"kind": "formula", "range": null});
+    [&[][..], &[middle], &[before, middle, after]].map(|formulas| {
+        let formulas = formulas.iter().map(|range| placed(&formula, range));
+        json!({
+            "source": source, "size": {"inline": 1000, "block": 1000}, "frame": "full-em",
+            "clusters": clusters, "constructs": formulas.collect::<Vec<_>>(),
+            "line_extent": 20000, "alignment": "start", "writing_mode": mode
+        })
+    })
+}
+
+/// Text rules decide the space between one end of a formula and the character beside it.
+#[test]
+fn wire_a_formula_keeps_the_space_of_the_text_around_it() {
+    let full = json!({"range": null, "advance": 1000});
+    let letter = json!({"range": null, "advance": 500, "frame": "proportional"});
+    let numeral =
+        json!({"range": null, "advance": 500, "frame": "half-em", "role": "grouped-numeral"});
+    let neighbors = ["字", "あ", "ア", "ぁ", "ー", "々"].map(|character| (character, &full));
+    let mut requests = Vec::new();
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for beside in neighbors {
+            for operand in [("x", &letter), ("5", &numeral), ("式", &full)] {
+                requests.extend(formula_edges(mode, beside, operand));
+            }
+        }
+    }
+    let responses = wire_layouts("formula-edges", &requests).expect("one line for each request");
+    let lines = requests.chunks(3).zip(responses.chunks(3));
+    let moved = lines.filter(|(_, edges)| edges[1] != edges[0] || edges[2] != edges[0]);
+    let moved: Vec<_> = moved.map(|(edges, _)| edges[2].to_string()).collect();
+    assert_eq!(moved, Vec::<String>::new());
+}
+
 #[test]
 fn wire_odd_mono_distinguishes_centering_from_distributed_clearance() {
     let stop = json!({"alignment": "start", "position": 5000});
