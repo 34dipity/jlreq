@@ -19,10 +19,10 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use jlreq::{
-    Affinity, Alignment, BaseDirection, DiagnosticSeverity, DocumentBuilder, FontLibrary,
+    Affinity, Alignment, BaseDirection, DiagnosticSeverity, DocumentBuilder, FontLibrary, FontSize,
     FontSlant, FontStyle, FontVariation, GlyphTransform, LayoutEngine, LayoutError, LayoutOptions,
-    OpenTypeFeature, OpenTypeTag, Point, Rect, Resource, ResourceLimits, RubyKind, RubyRun,
-    ScriptPosition, SpanStyle, TextRole, WritingMode,
+    LineExtent, OpenTypeFeature, OpenTypeTag, Point, Rect, Resource, ResourceLimits, RubyKind,
+    RubyRun, ScriptPosition, SpanStyle, TextRole, WritingMode,
 };
 
 fn bytes(data: &'static [u8]) -> Arc<[u8]> {
@@ -99,7 +99,10 @@ fn plain_horizontal_and_vertical_text_are_draw_ready() -> Result<(), Box<dyn Err
     ensure_eq!(horizontal.writing_mode(), WritingMode::HorizontalTb);
     ensure_eq!(vertical.writing_mode(), WritingMode::VerticalRl);
     ensure_eq!(vertical.options().writing_mode(), WritingMode::VerticalRl);
-    ensure!((vertical.options().line_extent() - 240.0).abs() < f32::EPSILON);
+    ensure_eq!(
+        vertical.options().line_extent(),
+        LineExtent::try_new(240.0)?
+    );
     let relayout = jlreq::layout(text, &fonts, vertical.options().clone())?;
     ensure_eq!(relayout, vertical);
     Ok(())
@@ -345,7 +348,7 @@ fn resolved_size_variations_and_draw_cells_match_shaping_runs() -> Result<(), Bo
     builder.span(
         0..3,
         SpanStyle::plain()
-            .with_font_size(20.0)?
+            .with_font_size(FontSize::try_new(20.0)?)
             .with_variation(span_value),
     )?;
     let layout = jlreq::layout_document(
@@ -408,7 +411,8 @@ fn paragraph_progress_uses_actual_line_cells_and_applies_gap_once() -> Result<()
         }
 
         let mut builder = DocumentBuilder::new("漢注\n字");
-        builder.span(0..6, SpanStyle::plain().with_font_size(40.0)?)?;
+        let size = FontSize::try_new(40.0)?;
+        builder.span(0..6, SpanStyle::plain().with_font_size(size))?;
         builder.group_ruby(0..3, "かん")?;
         builder.warichu(3..6)?;
         let layout = jlreq::layout_document(
@@ -1186,7 +1190,7 @@ fn paragraph_styles_override_measure_alignment_and_indent() -> Result<(), Box<dy
     let mut narrow = DocumentBuilder::new(text);
     narrow.paragraph_style(
         second_paragraph.clone(),
-        jlreq::ParagraphStyle::new().with_line_extent(40.0)?,
+        jlreq::ParagraphStyle::new().with_line_extent(LineExtent::try_new(40.0)?),
     )?;
     let narrow = jlreq::layout_document(&narrow.build()?, &fonts, base.clone())?;
     let lines_in = |layout: &jlreq::TextLayout, range: &Range<usize>| {
@@ -1332,13 +1336,13 @@ fn paragraph_style_accessors_preserve_authored_values() -> Result<(), Box<dyn Er
     let first_paragraph = 0..7;
     let stop = jlreq::TabStop::try_new(32.0, jlreq::TabAlignment::Start)?;
     let style = jlreq::ParagraphStyle::new()
-        .with_line_extent(120.0)?
+        .with_line_extent(LineExtent::try_new(120.0)?)
         .with_alignment(Alignment::End)
         .with_style(jlreq::Style::book_2020())
         .with_first_line_indent(8.0)?
         .with_widow(jlreq::Widow::MinimumClusters(2))
         .with_tab_stops([stop]);
-    ensure_eq!(style.line_extent(), Some(120.0));
+    ensure_eq!(style.line_extent(), Some(LineExtent::try_new(120.0)?));
     ensure_eq!(style.alignment(), Some(Alignment::End));
     ensure_eq!(style.style(), Some(&jlreq::Style::book_2020()));
     ensure_eq!(style.first_line_indent(), Some(8.0));
@@ -1703,8 +1707,7 @@ fn layout_options_validate_quantize_and_reach_layout() -> Result<(), Box<dyn Err
         .with_feature(feature)
         .with_variation(variation)
         .with_limits(limits);
-    ensure!((options.line_extent() - 100.125).abs() < f32::EPSILON);
-    ensure!((options.font_size() - 16.25).abs() < f32::EPSILON);
+    check_lengths(&options)?;
     ensure_eq!(options.writing_mode(), WritingMode::HorizontalTb);
     ensure_eq!(options.alignment(), Alignment::Center);
     ensure_eq!(options.style(), &jlreq::Style::book_2020());
@@ -1733,6 +1736,12 @@ fn layout_options_validate_quantize_and_reach_layout() -> Result<(), Box<dyn Err
     expected_layout_error(LayoutOptions::try_new(100.0, 16.0)?.with_tab_width(0))?;
 
     check_alignment_and_direction(&options)?;
+    Ok(())
+}
+
+fn check_lengths(options: &LayoutOptions) -> Result<(), FixtureError> {
+    ensure_eq!(options.line_extent().value_26_6(), 6_408);
+    ensure_eq!(options.font_size().value_26_6(), 1_040);
     Ok(())
 }
 
@@ -1774,7 +1783,7 @@ fn span_roles_and_document_validation_are_typed() -> Result<(), Box<dyn Error>> 
             style = style
                 .with_family("Noto Sans JP")
                 .with_font_style(FontStyle::new(500, 100, FontSlant::Normal))
-                .with_font_size(17.0)?
+                .with_font_size(FontSize::try_new(17.0)?)
                 .with_language("ja")?
                 .with_feature(feature)
                 .with_variation(variation);
@@ -1787,7 +1796,7 @@ fn span_roles_and_document_validation_are_typed() -> Result<(), Box<dyn Error>> 
     ensure_eq!(document.text(), text);
     let layout = jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(200.0, 16.0)?)?;
     ensure_ne!(layout.lines(), []);
-    expected_layout_error(SpanStyle::plain().with_font_size(0.0))?;
+    expected_layout_error(FontSize::try_new(0.0))?;
     expected_layout_error(SpanStyle::plain().with_language("ja_JP"))?;
 
     let mut invalid = DocumentBuilder::new("éA");
