@@ -41,6 +41,22 @@ pub(crate) struct InlineHeading {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HeadingStart {
+    Auto,
+    Column,
+    Page,
+    Recto,
+    Verso,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BlockHeading {
+    pub(crate) lines: i32,
+    pub(crate) start: Option<HeadingStart>,
+    pub(crate) move_from_even: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Indent {
     One,
     Two,

@@ -428,6 +428,7 @@ fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, Vali
 }
 
 fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, ValidationError> {
+    use crate::protocol::HeadingStart;
     let kind = string(block.get("kind"), "block kind")?;
     if matches!(kind, "run-in-heading" | "cut-in-heading") {
         return shared_heading(block, kind == "cut-in-heading").map(Some);
@@ -452,22 +453,38 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
     )?;
     required_string(block, "kind", "heading")?;
     let span = positive_i32(block.get("line_span"), "line_span")?;
-    let mut heading = jlreq_core::BlockHeading::new(span).map_err(|error| error.to_string())?;
-    if let Some(value) = block.get("break_before") {
-        heading = heading.with_start(match string(Some(value), "break_before")? {
-            "auto" => jlreq_core::HeadingStart::Auto,
-            "column" => jlreq_core::HeadingStart::Column,
-            "page" => jlreq_core::HeadingStart::Page,
-            "recto" => jlreq_core::HeadingStart::Recto,
-            "verso" => jlreq_core::HeadingStart::Verso,
+    let start = if let Some(value) = block.get("break_before") {
+        Some(match string(Some(value), "break_before")? {
+            "auto" => HeadingStart::Auto,
+            "column" => HeadingStart::Column,
+            "page" => HeadingStart::Page,
+            "recto" => HeadingStart::Recto,
+            "verso" => HeadingStart::Verso,
             _ => return Err("unknown heading boundary".into()),
-        });
-    }
+        })
+    } else {
+        None
+    };
     let even_end = block
         .get("even_page_end")
         .map(|choice| enum_string(Some(choice), "even_page_end", &["keep", "move"]))
         .transpose()?;
-    if even_end == Some("move") {
+    let fields = crate::protocol::BlockHeading {
+        lines: span,
+        start,
+        move_from_even: even_end.map(|choice| choice == "move"),
+    };
+    let mut heading = jlreq_core::BlockHeading::new(fields.lines).map_err(|e| e.to_string())?;
+    if let Some(boundary) = fields.start {
+        heading = heading.with_start(match boundary {
+            HeadingStart::Auto => jlreq_core::HeadingStart::Auto,
+            HeadingStart::Column => jlreq_core::HeadingStart::Column,
+            HeadingStart::Page => jlreq_core::HeadingStart::Page,
+            HeadingStart::Recto => jlreq_core::HeadingStart::Recto,
+            HeadingStart::Verso => jlreq_core::HeadingStart::Verso,
+        });
+    }
+    if fields.move_from_even.unwrap_or(false) {
         heading = heading.move_from_even_page();
     }
     if !block.contains_key("column_span") && !block.contains_key("first_column") {

@@ -5655,6 +5655,14 @@ mod tests {
                     "pub(crate) spacing: Option<(i32, i32)>",
                     "pub(crate) spacing: Option<i32>",
                 ),
+                (
+                    "pub(crate) start: Option<HeadingStart>",
+                    "pub(crate) start: HeadingStart",
+                ),
+                (
+                    "pub(crate) move_from_even: Option<bool>",
+                    "pub(crate) move_from_even: bool",
+                ),
                 ("pub(crate) rows: Vec<i32>", "pub(crate) rows: Vec<u32>"),
                 (
                     "pub(crate) indent: Option<Indent>",
