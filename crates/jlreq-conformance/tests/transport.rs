@@ -20,7 +20,7 @@ mod fixture_process;
 use common::parse_json;
 
 const MODE_ENV: &str = "JLREQ_SYNTHETIC_ENGINE_MODE";
-const PROTOCOL: &str = "jlreq.conformance/1";
+const PROTOCOL: &str = "jlreq.conformance.paragraph/1";
 const SPEC: &str = "jlreq-2020-08-11+unicode-17.0.0";
 const LARGE_ID_BYTES: usize = 71_680;
 const WRITE_BEFORE_READ_RESPONSES: usize = 2_000;
