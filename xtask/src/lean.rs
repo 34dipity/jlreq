@@ -2796,8 +2796,8 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "(copy.even, even)",
-            "(copy.odd, even)",
+            "(*even_head, even)",
+            "(*odd_head, even)",
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
@@ -2811,8 +2811,8 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "(copy.odd, odd)",
-            "(copy.odd, even)",
+            "(*odd_head, odd)",
+            "(*odd_head, even)",
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
@@ -2821,8 +2821,8 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "copy.number.zip(positions.page_number())",
-            "copy.number.zip(positions.running_head())",
+            "folio.zip(positions.page_number())",
+            "folio.zip(positions.running_head())",
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
@@ -2836,7 +2836,7 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "label_leaf(leaf, (grid, mode), &objects, &copy)?",
+            "label_leaf(leaf, (grid, mode), &plan)?",
             "None",
         ),
         (
@@ -3013,11 +3013,6 @@ mod tests {
             "crates/jlreq-conformance/src/footnotes.rs",
             "\"caption\":part.has_caption()",
             "\"caption\":false",
-        ),
-        (
-            "crates/jlreq-conformance/src/footnotes.rs",
-            "\"size\":{\"inline\":table.inline.units(),\"block\":part.depth().units()}",
-            "\"size\":{\"inline\":table.inline.units(),\"block\":0}",
         ),
         (
             "crates/jlreq-conformance/src/footnotes.rs",
@@ -4006,6 +4001,15 @@ mod tests {
                 ".rposition(FlowLine::starts_region)",
                 ".position(FlowLine::starts_region)",
             ),
+        ]);
+    }
+
+    #[test]
+    fn table_fragments_report_the_requested_width_and_measured_depth() {
+        let page = "crates/jlreq-conformance/src/footnotes.rs";
+        grid_rejects(&[
+            (page, "part.depth().units()", "0"),
+            (page, "table.inline", "table.mark.byte"),
         ]);
     }
 
@@ -5584,6 +5588,387 @@ mod tests {
     ];
 
     #[test]
+    fn the_runner_and_engine_validate_the_same_specification() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert_eq!(errors, Vec::<String>::new());
+        super::wire::check(&tree, &list).expect("shared specification");
+        for path in [
+            "crates/jlreq-conformance/src/main.rs",
+            "crates/jlreq-conformance/src/sample_engine.rs",
+        ] {
+            tree.module_link(path, "protocol")
+                .expect("the shared document module");
+        }
+        for (path, before, after) in [
+            (
+                "crates/jlreq-conformance/src/main.rs",
+                "mod protocol;",
+                "#[path = \"alternate.rs\"] mod protocol;",
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                "mod protocol;",
+                "mod protocol {}",
+            ),
+            (
+                "crates/jlreq-conformance/src/main.rs",
+                "mod validation;",
+                "mod validation {}",
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                "const SPEC: &str = ",
+                "const SPEC: &str = \"wrong\"; const UNUSED: &str = ",
+            ),
+        ] {
+            let source = tree.text(path).expect("reader").to_owned();
+            assert_eq!(source.matches(before).count(), 1);
+            tree.texts
+                .insert(path.to_owned(), source.replace(before, after));
+            assert!(super::wire::check(&tree, &list).is_err());
+            tree.texts.insert(path.to_owned(), source);
+        }
+    }
+
+    #[test]
+    fn the_wire_model_checks_the_document_values_shared_by_both_binaries() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/protocol/mod.rs",
+            &[
+                (
+                    "pub(crate) gap: Option<i32>,\n    pub(crate) minimum_cells: i32,",
+                    "pub(crate) gap: i32,\n    pub(crate) minimum_cells: i32,",
+                ),
+                ("pub(crate) side: Side", "pub(crate) side: bool"),
+                (
+                    "pub(crate) weight: Option<[i32; 2]>",
+                    "pub(crate) weight: Option<[i32; 3]>",
+                ),
+                ("pub(crate) block: i32", "pub(crate) block: u32"),
+                ("    Full,\n    Compact,", "    Compact,\n    Full,"),
+                (
+                    "pub(crate) spacing: Option<(i32, i32)>",
+                    "pub(crate) spacing: Option<i32>",
+                ),
+                (
+                    "pub(crate) start: Option<BreakBefore>",
+                    "pub(crate) start: BreakBefore",
+                ),
+                ("    Keep,\n    Move,", "    Move,\n    Keep,"),
+                ("    BottomOuter,", "    UpperOuter,"),
+                ("BottomCenter,\n    ForeEdge,", "BottomCenter,\n    Spine,"),
+                (
+                    "pub(crate) footer: LabelPosition,",
+                    "pub(crate) footer: String,",
+                ),
+                ("    OneEm,\n    Flush,", "    Flush,\n    OneEm,"),
+                ("    Every,\n    Page,", "    Page,\n    Every,"),
+                (
+                    "    Both,\n    Continuation,",
+                    "    Continuation,\n    Both,",
+                ),
+                (
+                    "pub(crate) allow_adjacent: bool,",
+                    "pub(crate) allow_adjacent: u8,",
+                ),
+                (
+                    "pub(crate) odd: Option<(&'a str, Size)>,",
+                    "pub(crate) odd: Option<Size>,",
+                ),
+                (
+                    "pub(crate) even: Option<(&'a str, Size)>,",
+                    "pub(crate) even: Size,",
+                ),
+                (
+                    "pub(crate) characters_per_line: i32",
+                    "pub(crate) characters_per_line: u32",
+                ),
+                (
+                    "pub(crate) lines_per_column: i32",
+                    "pub(crate) lines_per_column: i64",
+                ),
+                (
+                    "Self::Head | Self::Foot => WritingMode::VerticalRl",
+                    "Self::Head | Self::Foot => WritingMode::HorizontalTb",
+                ),
+                (
+                    "Self::Right | Self::ForeEdge => WritingMode::HorizontalTb",
+                    "Self::Right | Self::ForeEdge => WritingMode::VerticalRl",
+                ),
+                ("pub(crate) note_gap: i32", "pub(crate) note_gap: i64"),
+                ("pub(crate) cell: i32", "pub(crate) cell: u32"),
+                (
+                    "pub(crate) clearance: Option<i32>",
+                    "pub(crate) clearance: i32",
+                ),
+                ("pub(crate) rows: Vec<i32>", "pub(crate) rows: Vec<u32>"),
+                (
+                    "pub(crate) indent: Option<Indent>",
+                    "pub(crate) indent: Indent",
+                ),
+                ("pub(crate) byte: usize", "pub(crate) byte: u16"),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn the_document_carries_the_grid_selected_by_its_reader() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                (
+                    "pub(crate) grid: Option<Grid>",
+                    "pub(crate) grid: Option<usize>",
+                ),
+                ("Grid = PageSettings", "Grid = ()"),
+                (
+                    "pub(crate) labels: Option<LabelInput<'a>>",
+                    "pub(crate) labels: Option<Grid>",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn page_layout_uses_the_checked_document_for_both_routes() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            &[
+                (
+                    "let mut input = checked_document(request)?;",
+                    "let mut input = read_document(request)?;",
+                ),
+                (
+                    "validation::DocumentInput<'a, PagePlacement>",
+                    "validation::DocumentInput<'a, ()>",
+                ),
+                (
+                    "fn place_document(input: LayoutDocument<'_>)",
+                    "fn place_document(input: validation::DocumentInput<'_>)",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn pagination_and_notes_share_the_same_measured_grid() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "paginate(input: &LayoutDocument<'_>",
+                "paginate(input: &DocumentInput<'_>",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "input: &'a LayoutDocument<'a>",
+                "input: &'a DocumentInput<'a>",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn page_orientation_controls_both_checked_and_measured_axes() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                &[
+                    ("input.grid.map(measured_page)", "None"),
+                    (
+                        "protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::VerticalRl",
+                        "protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::HorizontalTb",
+                    ),
+                    ("tables: input.tables", "tables: Vec::new()"),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[(
+                    "crate::protocol::WritingMode::VerticalRl => (block, inline)",
+                    "crate::protocol::WritingMode::VerticalRl => (inline, block)",
+                )],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn the_wire_grid_counts_only_the_gaps_between_cells() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/protocol/mod.rs",
+            &[
+                ("count.checked_sub(1)?", "count"),
+                ("unit.checked_mul(count)?", "unit.checked_add(count)?"),
+                (
+                    "grid_extent(line_extent, counts.columns, body.column_gap)?",
+                    "grid_extent(line_extent, counts.columns, body.line_gap)?",
+                ),
+                (
+                    "grid_extent(body.em, counts.lines_per_column, body.line_gap)?",
+                    "grid_extent(body.em, counts.columns, body.line_gap)?",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn the_sample_grid_uses_both_gaps_and_the_reserved_width() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                &[
+                    (
+                        "jlreq_core::BlockExtent::from_units(body.line_gap)",
+                        "jlreq_core::BlockExtent::from_units(body.column_gap)",
+                    ),
+                    (
+                        "jlreq_core::InlineExtent::from_units(body.column_gap)",
+                        "jlreq_core::InlineExtent::from_units(body.line_gap)",
+                    ),
+                    ("grid.with_parallel_area(area)?", "grid"),
+                    ("grid.with_gaps(", "other.with_gaps("),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (".checked_add(extra)", ".checked_sub(extra)"),
+                    ("if cell >= body {", "if cell > body {"),
+                    ("body.checked_add(body)", "Some(body)"),
+                    ("line_extent.checked_add(gap)", "Some(line_extent)"),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn the_page_checks_figure_clearance_and_rejects_notes_on_headings() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "heading_note_refusal(input, &notes)",
+                "None",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "let gap = InlineExtent::from_units(wrap.gap.unwrap_or_else(|| grid.em()))",
+                "let gap = InlineExtent::zero()",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "measured_figures(&input.figures)?",
+                "measured_figures(&[])?",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn page_diagnostics_identify_the_block_that_produced_them() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "self.record_diagnostics(id, &layout)?;",
+                "self.record_diagnostics(\"\", &layout)?;",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                ".map(|diagnostic| json!({\"block_id\":id,\"diagnostic\":diagnostic}))",
+                ".map(|diagnostic| json!({\"diagnostic\":diagnostic}))",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn parallel_notes_use_the_edge_declared_in_the_request() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                (
+                    "parallel_edge(string(fields.get(\"edge\"), \"edge\")?)?",
+                    "ParallelNoteEdge::Head",
+                ),
+                (
+                    "\"foot\" => ParallelNoteEdge::Foot",
+                    "\"foot\" => ParallelNoteEdge::Right",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn the_protocol_preserves_heading_choices_before_layout() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/protocol/mod.rs",
+            &[
+                (
+                    "pub(crate) enum BreakBefore {",
+                    "pub(crate) struct BreakBefore {",
+                ),
+                (
+                    "pub(crate) foot: Option<CutInFoot>",
+                    "pub(crate) foot: CutInFoot",
+                ),
+                (
+                    "pub(crate) even_end: Option<EvenPageEnd>",
+                    "pub(crate) even_end: EvenPageEnd",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn heading_layout_selects_the_requested_boundary_and_foot() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "BreakBefore::Recto => jlreq_core::HeadingStart::Recto",
+                "BreakBefore::Recto => jlreq_core::HeadingStart::Verso",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "fields.even_end == Some(EvenPageEnd::Move)",
+                "fields.even_end == Some(EvenPageEnd::Keep)",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "cut.foot == Some(crate::protocol::CutInFoot::Compact)",
+                "cut.foot == Some(crate::protocol::CutInFoot::Full)",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn the_runner_keeps_label_and_table_options_distinct() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    ("if rule == \"every\" {", "if rule == \"page\" {"),
+                    ("if rule == \"both\" {", "if rule == \"continuation\" {"),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/protocol/mod.rs",
+                &[
+                    (
+                        "pub(crate) outer_inset: Option<OuterInset>,",
+                        "pub(crate) outer_inset: OuterInset,",
+                    ),
+                    (
+                        "pub(crate) repeat_header: Option<RepeatHeader>,",
+                        "pub(crate) repeat_header: RepeatHeader,",
+                    ),
+                    (
+                        "pub(crate) split_rule: Option<SplitRule>,",
+                        "pub(crate) split_rule: SplitRule,",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }
@@ -6745,11 +7130,11 @@ mod tests {
                     ),
                     (
                         "parallel_measure(area, cell).ok_or",
-                        "parallel_measure(area, grid.line_extent()).ok_or",
+                        "parallel_measure(area, grid.metrics.line_extent).ok_or",
                     ),
                     (
-                        "grid.footnote_measure(cell)",
-                        "grid.footnote_measure(grid.line_extent())",
+                        "margin_measure(grid.metrics.line_extent, cell)",
+                        "margin_measure(cell, grid.metrics.line_extent)",
                     ),
                     (
                         "let byte = offset(anchor.get(\"offset\"), \"anchor offset\")?;",
@@ -6765,7 +7150,7 @@ mod tests {
     }
 
     #[test]
-    fn attachment_readers_keep_the_weight_clearance_and_table_builders() {
+    fn the_layout_uses_the_illustration_weight_and_clearance() {
         wire_rejects(&[
             (
                 "crates/jlreq-core/src/region/grid/illustration.rs",
@@ -6801,6 +7186,17 @@ mod tests {
                     "pub const fn em(self) -> i32 {\n        1",
                 )],
             ),
+        ]);
+    }
+
+    #[test]
+    fn the_sample_engine_reads_attachments_and_builds_the_requested_tables() {
+        let root = workspace_root().expect("workspace");
+        let tree = Tree::load(&root).expect("sources");
+        let pages = "crates/jlreq-conformance/src/footnotes.rs";
+        tree.module_link(pages, "tables")
+            .expect("the table adapter");
+        wire_rejects(&[
             (
                 "crates/jlreq-core/src/region/grid/cursor/table.rs",
                 &[
@@ -6812,14 +7208,32 @@ mod tests {
                 ],
             ),
             (
-                "crates/jlreq-conformance/src/validation.rs",
+                "crates/jlreq-conformance/src/footnotes/tables.rs",
                 &[
+                    ("mark: &input.mark,", "mark: &other.mark,"),
+                    (
+                        "header: depths(&input.header),",
+                        "header: depths(&input.rows),",
+                    ),
                     (
                         ".with_caption(&input.caption);",
                         ".with_caption(&input.header);",
                     ),
+                    (
+                        "input.repeat_header == Some(crate::protocol::RepeatHeader::Every)",
+                        "input.repeat_header == Some(crate::protocol::RepeatHeader::Page)",
+                    ),
+                    (
+                        "input.split_rule == Some(crate::protocol::SplitRule::Both)",
+                        "input.split_rule == Some(crate::protocol::SplitRule::Continuation)",
+                    ),
                     ("if input.every {", "if input.both {"),
                     ("if input.both {", "if !input.both {"),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
                     (
                         ".map_or(Ok(9), |n| positive_i32(Some(n), \"minimum_cells\"))?;",
                         ".map_or(Ok(8), |n| positive_i32(Some(n), \"minimum_cells\"))?;",
@@ -6848,8 +7262,8 @@ mod tests {
             "crates/jlreq-conformance/src/validation.rs",
             &[
                 (
-                    "type EndnoteInput<'a> = ((&'a str, usize), jlreq_core::Endnote);",
-                    "type EndnoteInput<'a> = ((&'a str, u16), jlreq_core::Endnote);",
+                    "type EndnoteInput<'a> = ((&'a str, usize),",
+                    "type EndnoteInput<'a> = ((&'a str, u16),",
                 ),
                 (
                     "pub(crate) byte: usize,\n    pub(crate) paragraph: Value,",
@@ -7043,7 +7457,7 @@ mod tests {
                 ),
                 (".then_some(anchor.id)", ".then_some(anchor.target)"),
                 (
-                    "    if let Some(id) = first_oversize_illustration(grid, &input.figures) {\n        return Ok(refusal(id, \"layout.illustration-does-not-fit\", 0..0));\n    }",
+                    "    if let Some(id) = first_oversize_illustration(grid, figures) {\n        return Ok(refusal(id, \"layout.illustration-does-not-fit\", 0..0));\n    }",
                     "",
                 ),
                 (
@@ -8827,8 +9241,8 @@ mod tests {
                 "crates/jlreq-conformance/src/validation.rs",
                 &[
                     (
-                        "2 => {},\n            _ => return Err(\"invalid endnote indent\".into()),",
-                        "3 => {},\n            _ => return Err(\"invalid endnote indent\".into()),",
+                        "2 => format.indent = Some(Indent::Two),",
+                        "3 => format.indent = Some(Indent::Two),",
                     ),
                     (
                         "if fields.contains_key(\"line_extent\") || fields.contains_key(\"writing_mode\")",
@@ -8914,8 +9328,8 @@ mod tests {
                     "gap(\"column_gap\", \"invalid page line_gap\")",
                 ),
                 (
-                    "grid.with_gaps(\n                jlreq_core::BlockExtent::from_units(line_gap),",
-                    "grid.with_gaps(\n                jlreq_core::BlockExtent::from_units(column_gap),",
+                    "checked_grid(crate::protocol::BodyGrid {",
+                    "checked_grid(fields)",
                 ),
                 ("None => Ok(&[]),", "None => Err(\"missing\".into()),"),
                 (
@@ -8994,13 +9408,33 @@ mod tests {
                     ".map_or(Ok(9), |n| positive_i32(Some(n), \"minimum_cells\"))?;",
                     ".map_or(Ok(8), |n| positive_i32(Some(n), \"minimum_cells\"))?;",
                 ),
+                ("if choice == \"move\" {", "if choice == \"keep\" {"),
                 (
-                    "if even_end == Some(\"move\")",
-                    "if even_end == Some(\"keep\")",
+                    "crate::protocol::EvenPageEnd::Move",
+                    "crate::protocol::EvenPageEnd::Keep",
                 ),
                 (
                     "non_empty_string(fields.get(\"id\"), \"table id\")?",
                     "string(fields.get(\"id\"), \"table id\")?",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn label_preparation_keeps_objects_beside_the_correct_page() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            &[
+                ("odd_head: odd,", "odd_head: even,"),
+                ("folio: number,", "folio: None,"),
+                (
+                    "prepare_labels(copy, &result)?",
+                    "prepare_labels(copy, request)?",
+                ),
+                (
+                    "objects: page_objects(result)?",
+                    "objects: PageObjects::new()",
                 ),
             ],
         )]);
@@ -9020,11 +9454,30 @@ mod tests {
                     ".and_then(|_| None)",
                 ),
                 (
-                    "copy.even.is_some() || copy.number.is_none()",
-                    "copy.even.is_some() && copy.number.is_none()",
+                    "copy.even.is_some() || number.is_none()",
+                    "copy.even.is_some() && number.is_none()",
                 ),
                 ("copy.odd.is_none()", "copy.odd.is_some()"),
-                ("size)| size), number)", "size)| size), None)"),
+                (
+                    "inline: positive_i32(size.get(\"inline\"), \"inline\")?",
+                    "inline: positive_i32(size.get(\"block\"), \"inline\")?",
+                ),
+                (
+                    "block: positive_i32(size.get(\"block\"), \"block\")?",
+                    "block: positive_i32(size.get(\"inline\"), \"block\")?",
+                ),
+                (
+                    "dimensions(value, \"label size\")",
+                    "dimensions(value, \"illustration size\")",
+                ),
+                (
+                    "dimensions(required(fields, \"size\")?, \"illustration size\")?",
+                    "dimensions(required(fields, \"size\")?, \"label size\")?",
+                ),
+                (
+                    "(heads, number, style, exceptions)",
+                    "(heads, None, style, exceptions)",
+                ),
                 ("if blank {", "if !blank {"),
                 (
                     "validate_labels(page, columns.is_empty())?;",
@@ -9063,17 +9516,44 @@ mod tests {
                     "Some(v) if v == \"one-and-half\" => true",
                     "Some(v) if v == \"one-and-half\" => false",
                 ),
-                ("layout.with_inset(value)", "layout.with_inset(!value)"),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn the_sample_engine_applies_the_requested_label_style() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            &[
+                (
+                    "measured_position(style.header)",
+                    "measured_position(style.footer)",
+                ),
+                (
+                    "LabelPosition::ForeEdge => jlreq_core::LabelPosition::ForeEdge",
+                    "LabelPosition::ForeEdge => jlreq_core::LabelPosition::TopOuter",
+                ),
+                ("heads.odd.map(read_head)", "heads.even.map(read_head)"),
+                ("heads.even.map(read_head)", "heads.odd.map(read_head)"),
+                (
+                    "layout.with_inset(inset == protocol::OuterInset::OneEm)",
+                    "layout.with_inset(inset == protocol::OuterInset::Flush)",
+                ),
                 (
                     "layout.with_gap(jlreq_core::BlockExtent::from_units(value))",
                     "layout.with_gap(jlreq_core::BlockExtent::zero())",
                 ),
                 (
-                    ".with_positions(header, footer)",
-                    ".with_positions(footer, header)",
+                    "number)\n            .with_positions(header, footer)",
+                    "number)\n            .with_positions(footer, header)",
                 ),
                 ("layout.with_narrow_pair()", "layout"),
                 ("[odd, even].map(|head|", "[even, odd].map(|head|"),
+                (
+                    "layout = layout.allow_adjacent_numbers();",
+                    "layout = layout.with_narrow_pair();",
+                ),
+                ("size)| size), number)", "size)| size), None)"),
             ],
         )]);
     }
@@ -9109,8 +9589,8 @@ mod tests {
                         "kind == \"run-in-heading\").map(Some)",
                     ),
                     (
-                        "title.with_compact_foot()",
-                        "title.with_gap(InlineExtent::from_units(0))",
+                        "value.as_bool().ok_or(\"invalid compact_foot\")",
+                        "value.as_bool().ok_or(\"invalid compact\")",
                     ),
                     (
                         "length(spacing, \"line_gap\")?",
@@ -9121,8 +9601,8 @@ mod tests {
                         "length(spacing, \"line_gap\")?",
                     ),
                     (
-                        ".with_gap(InlineExtent::from_units(non_negative_i32(",
-                        ".with_gap(InlineExtent::from_units(positive_i32(",
+                        "non_negative_i32(Some(width), \"gap\")",
+                        "positive_i32(Some(width), \"gap\")",
                     ),
                 ],
             ),
@@ -9412,17 +9892,14 @@ mod tests {
                         "positive_i32(block.get(\"column_span\"), \"column_span\")?",
                         "positive_i32(block.get(\"line_span\"), \"column_span\")?",
                     ),
+                    ("if columns < 2 {", "if columns < 1 {"),
                     (
-                        "SpanningHeading::new(heading, columns)",
-                        "SpanningHeading::new(heading, span)",
+                        "if let Some(column) = block.get(\"first_column\")",
+                        "if let Some(column) = block.get(\"column_span\")",
                     ),
                     (
-                        "if let Some(start) = block.get(\"first_column\")",
-                        "if let Some(start) = block.get(\"column_span\")",
-                    ),
-                    (
-                        ".with_first_column(non_negative_i32(Some(start), \"first_column\")?)",
-                        ".with_first_column(positive_i32(Some(start), \"first_column\")?)",
+                        "non_negative_i32(Some(column), \"first_column\")",
+                        "positive_i32(Some(column), \"first_column\")",
                     ),
                     (
                         "Ok(Some(Heading::Spanning(spanning)))",
@@ -9459,8 +9936,23 @@ mod tests {
         grid_rejects(&[
             (
                 "crates/jlreq-conformance/src/footnotes.rs",
-                "Heading::Spanning(h) if h.measure(grid).is_none()",
-                "Heading::Spanning(h) if h.measure(grid).is_some()",
+                "heading.with_first_column(first)?",
+                "heading.with_first_column(0)?",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "block.heading.map(heading).transpose()",
+                "None",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "title.with_compact_foot()?",
+                "title",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "MeasuredHeading::Spanning(h) if h.measure(grid).is_none()",
+                "MeasuredHeading::Spanning(h) if h.measure(grid).is_some()",
             ),
             (
                 "crates/jlreq-conformance/src/footnotes.rs",
@@ -10151,16 +10643,10 @@ mod tests {
     fn number_clearance_selects_the_requested_visibility_rule() {
         wire_rejects(&[(
             "crates/jlreq-conformance/src/validation.rs",
-            &[
-                (
-                    "Some(v) if v == \"overlap\" => true",
-                    "Some(v) if v == \"overlap\" => false",
-                ),
-                (
-                    "layout = layout.allow_adjacent_numbers();",
-                    "layout = layout.with_narrow_pair();",
-                ),
-            ],
+            &[(
+                "Some(v) if v == \"overlap\" => true",
+                "Some(v) if v == \"overlap\" => false",
+            )],
         )]);
     }
 
@@ -10276,8 +10762,8 @@ mod tests {
                 "def rustRepeatedPage (fresh : Bool) : Bool := fresh",
             ),
             (
-                "&& (copy.even.is_some() || copy.number.is_none())",
-                "&& (copy.even.is_some() && copy.number.is_none())",
+                "&& (copy.even.is_some() || number.is_none())",
+                "&& (copy.even.is_some() && number.is_none())",
                 "  !odd && (even || !number)",
                 "  !odd && (even && !number)",
             ),
@@ -11025,12 +11511,12 @@ mod tests {
             "crates/jlreq-conformance/src/validation.rs",
             &[
                 (
-                    "1 => format = format.with_single_cell_indent()",
-                    "2 => format = format.with_single_cell_indent()",
+                    "1 => format.indent = Some(Indent::One)",
+                    "1 => format.indent = Some(Indent::Two)",
                 ),
                 (
-                    ".with_first_line_characters(cells)",
-                    ".with_first_line_characters(1)",
+                    "format.first_line = Some(cells)",
+                    "format.first_line = Some(1)",
                 ),
                 (
                     "let mark = read_anchor(required(block, \"anchor\")?)?;",
@@ -11909,7 +12395,10 @@ mod tests {
                         "item.get(\"kind\").and_then(Value::as_str) == Some(\"parallel\")",
                         "false",
                     ),
-                    ("cell.units() != area.cell()", "cell.units() == area.cell()"),
+                    ("cell != area.cell", "cell == area.cell"),
+                    ("width.checked_sub(spare)", "width.checked_add(spare)"),
+                    ("width.checked_rem(cell)", "cell.checked_rem(width)"),
+                    ("if cell > width {", "if cell >= width {"),
                     (
                         "\"a parallel note requires a reserved area on the page\"",
                         "\"no area\"",
@@ -12694,8 +13183,8 @@ mod tests {
         let source = tree.text(file).expect("parallel page").to_owned();
         let terms = tree.text(model).expect("definitions").to_owned();
         let (guard, flipped, term, changed) = (
-            "if area.writing_mode() != mode {",
-            "if area.writing_mode() == mode {",
+            "if edge.writing_mode() != mode {",
+            "if edge.writing_mode() == mode {",
             "def rustWrongParallelMode (edge vertical : Bool) : Bool := edge != vertical",
             "def rustWrongParallelMode (edge vertical : Bool) : Bool := edge == vertical",
         );
@@ -12714,6 +13203,25 @@ mod tests {
     fn parallel_area_reservations_use_the_complete_page_and_preserve_the_body_measure() {
         wire_rejects(&[
             (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                &[
+                    ("measured_area(band)?", "measured_area(page)?"),
+                    (
+                        "ParallelNoteEdge::Head => jlreq_core::ParallelNoteEdge::Head",
+                        "ParallelNoteEdge::Head => jlreq_core::ParallelNoteEdge::Foot",
+                    ),
+                    (
+                        "BlockExtent::from_units(band.line_gap)",
+                        "BlockExtent::from_units(band.note_gap)",
+                    ),
+                    (
+                        "BlockExtent::from_units(band.note_gap)",
+                        "BlockExtent::from_units(band.line_gap)",
+                    ),
+                    ("if band.spread {", "if !band.spread {"),
+                ],
+            ),
+            (
                 "crates/jlreq-conformance/src/footnotes.rs",
                 &[
                     (".with_orphan(orphan)", ".with_orphan(widow)"),
@@ -12725,12 +13233,15 @@ mod tests {
                 &[
                     ("page.get(\"parallel_area\")", "page.get(\"labels\")"),
                     ("\"invalid parallel note area\"", "\"invalid page labels\""),
-                    (".with_line_gap(line)", ".with_note_gap(line)"),
-                    ("between.unwrap_or(line)", "line"),
+                    ("cell.checked_mul(count)", "Some(count)"),
+                    (".checked_sub(cell.div_euclid(2))", ".checked_div(2)"),
+                    ("line_gap: line,", "line_gap: 0,"),
                     (
-                        "grid.with_parallel_area(area)",
-                        "grid.with_parallel_area(other)",
+                        "mode != crate::protocol::WritingMode::VerticalRl",
+                        "mode == crate::protocol::WritingMode::VerticalRl",
                     ),
+                    ("between.unwrap_or(line)", "line"),
+                    ("page.band.is_some()", "page.band.is_none()"),
                     (
                         "\"fore-edge\" => ParallelNoteEdge::ForeEdge",
                         "\"fore-edge\" => ParallelNoteEdge::Right",
@@ -12774,8 +13285,8 @@ mod tests {
         let terms = tree.text(model).expect("definitions").to_owned();
         for (guard, flipped, term, changed) in [
             (
-                "\"vertical-rl\" => jlreq_core::WritingMode::VerticalRl,",
-                "\"vertical-rl\" => jlreq_core::WritingMode::HorizontalTb,",
+                "\"vertical-rl\" => crate::protocol::WritingMode::VerticalRl,",
+                "\"vertical-rl\" => crate::protocol::WritingMode::HorizontalTb,",
                 "def rustVerticalPage : Bool := true",
                 "def rustVerticalPage : Bool := false",
             ),
@@ -12809,8 +13320,8 @@ mod tests {
                         "columns: count(\"lines_per_column\", \"invalid page lines_per_column\")?,\n        lines_per_column: count(",
                     ),
                     (
-                        "jlreq_core::BlockExtent::from_units(line_gap),\n                jlreq_core::InlineExtent::from_units(column_gap),",
-                        "jlreq_core::BlockExtent::from_units(column_gap),\n                jlreq_core::InlineExtent::from_units(line_gap),",
+                        "counts,\n        line_gap,\n        column_gap,",
+                        "counts,\n        line_gap: column_gap,\n        column_gap: line_gap,",
                     ),
                     (
                         "value.get(field).map_or(Ok(1), |n| {",
@@ -13279,8 +13790,8 @@ mod tests {
                         "offset(row.get(\"column\"), \"column\")? == index",
                     ),
                     (
-                        "non_negative_i32(row.get(\"column\"), \"column\")? >= page.columns()",
-                        "non_negative_i32(row.get(\"column\"), \"column\")? > page.columns()",
+                        "non_negative_i32(row.get(\"column\"), \"column\")? >= columns",
+                        "non_negative_i32(row.get(\"column\"), \"column\")? > columns",
                     ),
                 ],
             ),
@@ -13499,14 +14010,14 @@ mod tests {
         let model = "proofs/lean/Jlreq/Wire.lean";
         let source = tree.text(file).expect("recorded column limit").to_owned();
         let terms = tree.text(model).expect("definitions").to_owned();
-        let field = "non_negative_i32(row.get(\"column\"), \"column\")? >= page.columns()";
+        let field = "non_negative_i32(row.get(\"column\"), \"column\")? >= columns";
         let predicate = "def insidePage (count index : Nat) : Bool := !decide (index ≥ count)";
         assert_eq!(source.matches(field).count(), 1);
         tree.texts.insert(
             file.to_owned(),
             source.replace(
                 field,
-                "non_negative_i32(row.get(\"column\"), \"column\")? > page.columns()",
+                "non_negative_i32(row.get(\"column\"), \"column\")? > columns",
             ),
         );
         assert!(super::wire::check(&tree, &list).is_err());
@@ -13550,8 +14061,8 @@ mod tests {
                         "let Some(dimensions) = expected.get(\"lines\")",
                     ),
                     (
-                        "\"width\":width, \"height\":height, \"line_extent\":page.line_extent().units()",
-                        "\"width\":height, \"height\":width, \"line_extent\":page.line_extent().units()",
+                        "\"width\":width, \"height\":height, \"line_extent\":page.metrics.line_extent",
+                        "\"width\":height, \"height\":width, \"line_extent\":page.metrics.line_extent",
                     ),
                     (
                         "actual.as_ref().unwrap_or(&Value::Null) != dimensions",

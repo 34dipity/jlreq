@@ -9,9 +9,12 @@ use std::fmt;
 
 use serde_json::{Map, Value};
 
+use crate::protocol::Indent;
+pub(crate) use crate::protocol::{AnchorInput, TableInput};
+
 pub(crate) const PROTOCOL: &str = "jlreq.conformance/1";
 pub(crate) const DOCUMENT_PROTOCOL: &str = "jlreq.conformance/2";
-pub(crate) const SPEC: &str = jlreq_core::SPECIFICATION;
+pub(crate) const SPEC: &str = "jlreq-2020-08-11+unicode-17.0.0";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ValidationError {
@@ -166,44 +169,39 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
     Ok(())
 }
 
-type PageSettings = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
-
 #[derive(Clone, Copy)]
-pub(crate) struct PageCopy<'a> {
-    pub(crate) odd: Option<(&'a str, jlreq_core::Size)>,
-    pub(crate) even: Option<(&'a str, jlreq_core::Size)>,
-    pub(crate) number: Option<jlreq_core::Size>,
+pub(crate) struct PageGrid {
+    pub(crate) metrics: crate::protocol::PageMetrics,
+    pub(crate) band: Option<crate::protocol::ParallelArea>,
 }
 
-pub(crate) fn label_size(value: &Value) -> Result<jlreq_core::Size, ValidationError> {
-    let size = object(value, "label size")?;
-    only_fields(size, &["inline", "block"], "label size")?;
-    jlreq_core::Size::new(
-        jlreq_core::InlineExtent::from_units(positive_i32(size.get("inline"), "inline")?),
-        jlreq_core::BlockExtent::from_units(positive_i32(size.get("block"), "block")?),
-    )
-    .map_err(|e| e.to_string().into())
+pub(crate) type PageSettings = (PageGrid, crate::protocol::WritingMode, (u16, u16));
+
+fn dimensions(value: &Value, role: &str) -> Result<crate::protocol::Size, ValidationError> {
+    let size = object(value, role)?;
+    only_fields(size, &["inline", "block"], role)?;
+    Ok(crate::protocol::Size {
+        inline: positive_i32(size.get("inline"), "inline")?,
+        block: positive_i32(size.get("block"), "block")?,
+    })
 }
 
-fn running_head(value: &Value) -> Result<(&str, jlreq_core::Size), ValidationError> {
+pub(crate) fn label_size(value: &Value) -> Result<crate::protocol::Size, ValidationError> {
+    dimensions(value, "label size")
+}
+
+fn running_head(value: &Value) -> Result<(&str, crate::protocol::Size), ValidationError> {
     let head = object(value, "running head")?;
     only_fields(head, &["text", "size"], "running head")?;
     let text = non_empty_string(head.get("text"), "running head")?;
     Ok((text, label_size(required(head, "size")?)?))
 }
 
-pub(crate) type LabelPlan<'a> = (
-    PageCopy<'a>,
-    [jlreq_core::PageLabels; 2],
-    [jlreq_core::LabelPosition; 2],
-    [BTreeSet<usize>; 3],
-);
-
 fn label_position(
     value: Option<&Value>,
-    fallback: jlreq_core::LabelPosition,
-) -> Result<jlreq_core::LabelPosition, ValidationError> {
-    use jlreq_core::LabelPosition;
+    fallback: crate::protocol::LabelPosition,
+) -> Result<crate::protocol::LabelPosition, ValidationError> {
+    use crate::protocol::LabelPosition;
     let Some(v) = value else {
         return Ok(fallback);
     };
@@ -231,7 +229,14 @@ fn label_pages(value: Option<&Value>) -> Result<BTreeSet<usize>, ValidationError
     Ok(pages)
 }
 
-fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
+pub(crate) type LabelInput<'a> = (
+    crate::protocol::RunningHeads<'a>,
+    Option<crate::protocol::Size>,
+    crate::protocol::LabelStyle,
+    [BTreeSet<usize>; 3],
+);
+
+fn page_labels(data: &Value) -> Result<LabelInput<'_>, ValidationError> {
     let labels = object(data, "labels")?;
     only_fields(
         labels,
@@ -256,11 +261,11 @@ fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
     let number = labels.get("page_number").map(label_size).transpose()?;
     let header = label_position(
         labels.get("head_position"),
-        jlreq_core::LabelPosition::TopOuter,
+        crate::protocol::LabelPosition::TopOuter,
     )?;
     let footer = label_position(
         labels.get("number_position"),
-        jlreq_core::LabelPosition::BottomOuter,
+        crate::protocol::LabelPosition::BottomOuter,
     )?;
     let gap = labels
         .get("gap")
@@ -282,39 +287,32 @@ fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
         Some(v) if v == "adjacent" => false,
         _ => return Err("invalid number clearance".into()),
     };
-    let pages = [odd, even].map(|head| {
-        let mut layout = jlreq_core::PageLabels::new(head.map(|(_, size)| size), number)
-            .with_positions(header, footer);
-        if let Some(value) = gap {
-            layout = layout.with_gap(jlreq_core::BlockExtent::from_units(value));
-        }
-        if let Some(value) = inset {
-            layout = layout.with_inset(value);
-        }
-        if narrow {
-            layout = layout.with_narrow_pair();
-        }
-        if allow_adjacent {
-            layout = layout.allow_adjacent_numbers();
-        }
-        layout
-    });
+    let style = crate::protocol::LabelStyle {
+        header,
+        footer,
+        gap,
+        outer_inset: inset.map(|enabled| {
+            if enabled {
+                crate::protocol::OuterInset::OneEm
+            } else {
+                crate::protocol::OuterInset::Flush
+            }
+        }),
+        narrow,
+        allow_adjacent,
+    };
+    let heads = crate::protocol::RunningHeads { odd, even };
     let exceptions = [
         label_pages(labels.get("omit_heads_on"))?,
         label_pages(labels.get("omit_numbers_on"))?,
         label_pages(labels.get("bottom_center_numbers_on"))?,
     ];
-    Ok((
-        PageCopy { odd, even, number },
-        pages,
-        [header, footer],
-        exceptions,
-    ))
+    Ok((heads, number, style, exceptions))
 }
 
-pub(crate) struct DocumentInput<'a> {
-    pub(crate) labels: Option<LabelPlan<'a>>,
-    pub(crate) grid: Option<PageSettings>,
+pub(crate) struct DocumentInput<'a, Grid = PageSettings> {
+    pub(crate) labels: Option<LabelInput<'a>>,
+    pub(crate) grid: Option<Grid>,
     pub(crate) blocks: Vec<DocumentBlock<'a>>,
     pub(crate) notes: Vec<NoteInput<'a>>,
     pub(crate) figures: Vec<FigureInput<'a>>,
@@ -323,9 +321,9 @@ pub(crate) struct DocumentInput<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Heading {
-    Block(jlreq_core::BlockHeading),
-    Spanning(jlreq_core::SpanningHeading),
-    Inline(jlreq_core::InlineHeading),
+    Block(crate::protocol::BlockHeading),
+    Spanning(crate::protocol::SpanningHeading),
+    Inline(crate::protocol::InlineHeading),
 }
 
 pub(crate) struct DocumentBlock<'a> {
@@ -347,7 +345,7 @@ fn line_minima(value: &Value) -> Result<(u16, u16), ValidationError> {
     ))
 }
 
-fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
+fn page_grid(value: &Value) -> Result<PageGrid, ValidationError> {
     let page = object(value, "page").map_err(|e| e.field("invalid page"))?;
     only_fields(
         page,
@@ -369,67 +367,82 @@ fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
     let count = |key: &str, reason| positive_i32(page.get(key), key).map_err(|e| e.field(reason));
     let gap = |key: &str, reason| non_negative_i32(page.get(key), key).map_err(|e| e.field(reason));
     let em = count("em", "invalid page em")?;
-    let counts = jlreq_core::GridCounts {
+    let counts = crate::protocol::GridCounts {
         characters_per_line: count("characters_per_line", "invalid page characters_per_line")?,
         lines_per_column: count("lines_per_column", "invalid page lines_per_column")?,
         columns: count("columns", "invalid page columns")?,
     };
     let line_gap = gap("line_gap", "invalid page line_gap")?;
     let column_gap = gap("column_gap", "invalid page column_gap")?;
-    jlreq_core::PageGrid::new(em, counts)
-        .and_then(|grid| {
-            grid.with_gaps(
-                jlreq_core::BlockExtent::from_units(line_gap),
-                jlreq_core::InlineExtent::from_units(column_gap),
-            )
-        })
-        .map_err(|e| ValidationError::from(e.to_string()).field("page dimension exceeds i32"))
+    checked_grid(crate::protocol::BodyGrid {
+        em,
+        counts,
+        line_gap,
+        column_gap,
+    })
+}
+
+fn invalid_grid() -> ValidationError {
+    ValidationError::from(
+        "page counts and dimensions must be positive i32 values and gaps must be nonnegative",
+    )
+}
+
+fn checked_grid(body: crate::protocol::BodyGrid) -> Result<PageGrid, ValidationError> {
+    let metrics = crate::protocol::page_metrics(body)
+        .ok_or_else(|| invalid_grid().field("page dimension exceeds i32"))?;
+    Ok(PageGrid {
+        metrics,
+        band: None,
+    })
+}
+
+fn cut_in_fields(block: &Map<String, Value>) -> Result<crate::protocol::CutIn, ValidationError> {
+    let length = |items: &Map<String, Value>, key: &str| non_negative_i32(items.get(key), key);
+    let spacing = if let Some(value) = block.get("spacing") {
+        let spacing = object(value, "spacing")?;
+        only_fields(spacing, &["indent", "line_gap"], "spacing")?;
+        Some((length(spacing, "indent")?, length(spacing, "line_gap")?))
+    } else {
+        None
+    };
+    let compact_foot = block
+        .get("compact_foot")
+        .map(|value| value.as_bool().ok_or("invalid compact_foot"))
+        .transpose()?;
+    Ok(crate::protocol::CutIn {
+        spacing,
+        foot: compact_foot.map(|enabled| {
+            if enabled {
+                crate::protocol::CutInFoot::Compact
+            } else {
+                crate::protocol::CutInFoot::Full
+            }
+        }),
+    })
 }
 
 fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, ValidationError> {
-    use jlreq_core::{BlockExtent, InlineExtent, InlineHeading};
-    let mut title = if cut {
+    if cut {
         only_fields(
             block,
             &["id", "kind", "text", "gap", "spacing", "compact_foot"],
             "cut-in heading",
         )?;
-        InlineHeading::cut_in()
     } else {
         only_fields(block, &["id", "kind", "text", "gap"], "run-in heading")?;
-        InlineHeading::run_in()
-    };
-    let length = |items: &Map<String, Value>, key: &str| non_negative_i32(items.get(key), key);
-    if let Some(value) = block.get("gap") {
-        title = title
-            .with_gap(InlineExtent::from_units(non_negative_i32(
-                Some(value),
-                "gap",
-            )?))
-            .map_err(|e| e.to_string())?;
     }
-    if let Some(value) = block.get("spacing") {
-        let spacing = object(value, "spacing")?;
-        only_fields(spacing, &["indent", "line_gap"], "spacing")?;
-        title = title
-            .with_cut_in_spacing(
-                InlineExtent::from_units(length(spacing, "indent")?),
-                BlockExtent::from_units(length(spacing, "line_gap")?),
-            )
-            .map_err(|e| e.to_string())?;
-    }
-    if block
-        .get("compact_foot")
-        .map(|value| value.as_bool().ok_or("invalid compact_foot"))
-        .transpose()?
-        .unwrap_or(false)
-    {
-        title = title.with_compact_foot().map_err(|e| e.to_string())?;
-    }
-    Ok(Heading::Inline(title))
+    let gap = block
+        .get("gap")
+        .map(|width| non_negative_i32(Some(width), "gap"))
+        .transpose()?;
+    let cut_in = cut.then(|| cut_in_fields(block)).transpose()?;
+    let fields = crate::protocol::InlineHeading { gap, cut_in };
+    Ok(Heading::Inline(fields))
 }
 
 fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, ValidationError> {
+    use crate::protocol::BreakBefore;
     let kind = string(block.get("kind"), "block kind")?;
     if matches!(kind, "run-in-heading" | "cut-in-heading") {
         return shared_heading(block, kind == "cut-in-heading").map(Some);
@@ -454,39 +467,54 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
     )?;
     required_string(block, "kind", "heading")?;
     let span = positive_i32(block.get("line_span"), "line_span")?;
-    let mut heading = jlreq_core::BlockHeading::new(span).map_err(|error| error.to_string())?;
-    if let Some(value) = block.get("break_before") {
-        heading = heading.with_start(match string(Some(value), "break_before")? {
-            "auto" => jlreq_core::HeadingStart::Auto,
-            "column" => jlreq_core::HeadingStart::Column,
-            "page" => jlreq_core::HeadingStart::Page,
-            "recto" => jlreq_core::HeadingStart::Recto,
-            "verso" => jlreq_core::HeadingStart::Verso,
+    let start = if let Some(value) = block.get("break_before") {
+        Some(match string(Some(value), "break_before")? {
+            "auto" => BreakBefore::Auto,
+            "column" => BreakBefore::Column,
+            "page" => BreakBefore::Page,
+            "recto" => BreakBefore::Recto,
+            "verso" => BreakBefore::Verso,
             _ => return Err("unknown heading boundary".into()),
-        });
-    }
+        })
+    } else {
+        None
+    };
     let even_end = block
         .get("even_page_end")
         .map(|choice| enum_string(Some(choice), "even_page_end", &["keep", "move"]))
         .transpose()?;
-    if even_end == Some("move") {
-        heading = heading.move_from_even_page();
-    }
+    let fields = crate::protocol::BlockHeading {
+        lines: span,
+        start,
+        even_end: even_end.map(|choice| {
+            if choice == "move" {
+                crate::protocol::EvenPageEnd::Move
+            } else {
+                crate::protocol::EvenPageEnd::Keep
+            }
+        }),
+    };
     if !block.contains_key("column_span") && !block.contains_key("first_column") {
-        return Ok(Some(Heading::Block(heading)));
+        return Ok(Some(Heading::Block(fields)));
     }
     let columns = positive_i32(block.get("column_span"), "column_span")?;
-    let mut spanning =
-        jlreq_core::SpanningHeading::new(heading, columns).map_err(|e| e.to_string())?;
-    if let Some(start) = block.get("first_column") {
-        spanning = spanning
-            .with_first_column(non_negative_i32(Some(start), "first_column")?)
-            .map_err(|e| e.to_string())?;
+    if columns < 2 {
+        return Err("a spanning heading needs at least two columns".into());
     }
+    let first_column = if let Some(column) = block.get("first_column") {
+        Some(non_negative_i32(Some(column), "first_column")?)
+    } else {
+        None
+    };
+    let spanning = crate::protocol::SpanningHeading {
+        title: fields,
+        columns,
+        first_column,
+    };
     Ok(Some(Heading::Spanning(spanning)))
 }
 
-type EndnoteInput<'a> = ((&'a str, usize), jlreq_core::Endnote);
+type EndnoteInput<'a> = ((&'a str, usize), crate::protocol::Endnote);
 
 fn endnote_input(block: &Map<String, Value>) -> Result<EndnoteInput<'_>, ValidationError> {
     only_fields(
@@ -503,25 +531,21 @@ fn endnote_input(block: &Map<String, Value>) -> Result<EndnoteInput<'_>, Validat
         "endnote",
     )?;
     let mark = read_anchor(required(block, "anchor")?)?;
-    let mut format = jlreq_core::Endnote::new();
+    let mut format = crate::protocol::Endnote::default();
     if let Some(value) = block.get("first_line_characters") {
         let cells = positive_i32(Some(value), "first_line_characters")?;
-        format = format
-            .with_first_line_characters(cells)
-            .map_err(|e| e.to_string())?;
+        format.first_line = Some(cells);
     }
     if let Some(value) = block.get("continuation_indent") {
         match positive_i32(Some(value), "continuation_indent")? {
-            1 => format = format.with_single_cell_indent(),
-            2 => {},
+            1 => format.indent = Some(Indent::One),
+            2 => format.indent = Some(Indent::Two),
             _ => return Err("invalid endnote indent".into()),
         }
     }
     if let Some(value) = block.get("line_gap") {
         let gap = non_negative_i32(Some(value), "line_gap")?;
-        format = format
-            .with_line_gap(jlreq_core::BlockExtent::from_units(gap))
-            .map_err(|e| e.to_string())?;
+        format.line_gap = Some(gap);
     }
     Ok((mark, format))
 }
@@ -585,19 +609,26 @@ pub(crate) struct NoteInput<'a> {
     pub(crate) paragraph: Value,
 }
 
-const fn parallel_measure(
-    area: jlreq_core::ParallelNoteArea,
-    cell: jlreq_core::InlineExtent,
-) -> Option<i32> {
-    if cell.units() != area.cell() {
+fn margin_measure(width: i32, cell: i32) -> i32 {
+    if cell > width {
+        return 1;
+    }
+    let Some(spare) = width.checked_rem(cell) else {
+        return 1;
+    };
+    width.checked_sub(spare).unwrap_or(1)
+}
+
+const fn parallel_measure(area: crate::protocol::ParallelArea, cell: i32) -> Option<i32> {
+    if cell != area.cell {
         return None;
     }
-    Some(area.line_extent().units())
+    Some(area.line_extent)
 }
 
 fn note_input<'a>(
     value: &'a Value,
-    grid: jlreq_core::PageGrid,
+    grid: PageGrid,
     mode: &str,
     parallel: bool,
 ) -> Result<NoteInput<'a>, ValidationError> {
@@ -619,14 +650,12 @@ fn note_input<'a>(
     let byte = offset(anchor.get("offset"), "anchor offset")?;
     let text = object(required(fields, "text")?, "note text")?;
     let dimensions = object(required(text, "size")?, "note size")?;
-    let cell =
-        jlreq_core::InlineExtent::from_units(positive_i32(dimensions.get("inline"), "inline")?);
+    let cell = positive_i32(dimensions.get("inline"), "inline")?;
     let measure = if parallel {
-        let area = grid.parallel_area().ok_or("missing parallel area")?;
+        let area = grid.band.ok_or("missing parallel area")?;
         parallel_measure(area, cell).ok_or("invalid parallel note cell")?
     } else {
-        grid.footnote_measure(cell)
-            .map_or(1, |(span, _)| span.units())
+        margin_measure(grid.metrics.line_extent, cell)
     };
     let paragraph = measured_text(text, mode, measure)?;
     let note = NoteInput {
@@ -642,67 +671,32 @@ fn note_input<'a>(
     Ok(note)
 }
 
-pub(crate) type FigureInput<'a> = (AnchorInput<'a>, jlreq_core::Illustration, Option<WrapInput>);
+pub(crate) type FigureInput<'a> = (
+    AnchorInput<'a>,
+    crate::protocol::Illustration,
+    Option<crate::protocol::Wrap>,
+);
 
-pub(crate) type WrapInput = (&'static str, jlreq_core::WrappedIllustration);
-
-fn wrap_input(
-    value: &Value,
-    item: jlreq_core::Illustration,
-    em: i32,
-) -> Result<WrapInput, ValidationError> {
+fn wrap_input(value: &Value) -> Result<crate::protocol::Wrap, ValidationError> {
     let fields = object(value, "wrap")?;
     only_fields(fields, &["side", "gap", "minimum_cells"], "wrap")?;
-    let (side, edge) = match string(fields.get("side"), "side")? {
-        "inline-start" => ("inline-start", jlreq_core::IllustrationSide::InlineStart),
-        "inline-end" => ("inline-end", jlreq_core::IllustrationSide::InlineEnd),
+    let side = match string(fields.get("side"), "side")? {
+        "inline-start" => crate::protocol::Side::InlineStart,
+        "inline-end" => crate::protocol::Side::InlineEnd,
         _ => return Err("invalid illustration side".into()),
     };
     let gap = fields
         .get("gap")
-        .map_or(Ok(em), |n| non_negative_i32(Some(n), "gap"))?;
-    let least = fields
+        .map(|n| non_negative_i32(Some(n), "gap"))
+        .transpose()?;
+    let minimum_cells = fields
         .get("minimum_cells")
         .map_or(Ok(9), |n| positive_i32(Some(n), "minimum_cells"))?;
-    let item = jlreq_core::WrappedIllustration::new(item, edge)
-        .with_clearance(jlreq_core::InlineExtent::from_units(gap), least)
-        .map_err(|e| e.to_string())?;
-    Ok((side, item))
-}
-
-pub(crate) struct AnchorInput<'a> {
-    pub(crate) id: &'a str,
-    pub(crate) target: &'a str,
-    pub(crate) byte: usize,
-}
-
-pub(crate) struct TableInput<'a> {
-    pub(crate) mark: AnchorInput<'a>,
-    pub(crate) inline: jlreq_core::InlineExtent,
-    rows: Vec<jlreq_core::BlockExtent>,
-    caption: Vec<jlreq_core::BlockExtent>,
-    header: Vec<jlreq_core::BlockExtent>,
-    gap: Option<jlreq_core::BlockExtent>,
-    every: bool,
-    both: bool,
-}
-
-impl<'a> From<&'a TableInput<'_>> for jlreq_core::DividableTable<'a> {
-    fn from(input: &'a TableInput<'_>) -> Self {
-        let mut table = jlreq_core::DividableTable::new(input.inline, &input.rows)
-            .with_header(&input.header)
-            .with_caption(&input.caption);
-        if let Some(gap) = input.gap {
-            table = table.with_gap(gap);
-        }
-        if input.every {
-            table = table.repeat_every_header();
-        }
-        if input.both {
-            table = table.show_both_rules();
-        }
-        table
-    }
+    Ok(crate::protocol::Wrap {
+        side,
+        gap,
+        minimum_cells,
+    })
 }
 
 fn read_anchor(value: &Value) -> Result<(&str, usize), ValidationError> {
@@ -733,17 +727,14 @@ fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
     )?;
     let id = non_empty_string(fields.get("id"), "table id")?;
     let (target, byte) = read_anchor(required(fields, "anchor")?)?;
-    let inline =
-        jlreq_core::InlineExtent::from_units(positive_i32(fields.get("inline"), "inline")?);
+    let inline = positive_i32(fields.get("inline"), "inline")?;
     let heights = |name: &str| -> Result<Vec<_>, ValidationError> {
         let Some(group) = fields.get(name) else {
             return Ok(Vec::new());
         };
         array(group, name)?
             .iter()
-            .map(|item| {
-                positive_i32(Some(item), "row depth").map(jlreq_core::BlockExtent::from_units)
-            })
+            .map(|item| positive_i32(Some(item), "row depth"))
             .collect()
     };
     let rows = heights("rows")?;
@@ -752,17 +743,25 @@ fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
     }
     let gap = fields
         .get("gap")
-        .map(|n| non_negative_i32(Some(n), "gap").map(jlreq_core::BlockExtent::from_units))
+        .map(|n| non_negative_i32(Some(n), "gap"))
         .transpose()?;
-    let every = if let Some(flag) = fields.get("repeat_header") {
-        enum_string(Some(flag), "repeat_header", &["page", "every"])? == "every"
+    let repeat_header = if let Some(flag) = fields.get("repeat_header") {
+        Some(enum_string(
+            Some(flag),
+            "repeat_header",
+            &["page", "every"],
+        )?)
     } else {
-        false
+        None
     };
-    let both = if let Some(flag) = fields.get("split_rule") {
-        enum_string(Some(flag), "split_rule", &["continuation", "both"])? == "both"
+    let split_rule = if let Some(flag) = fields.get("split_rule") {
+        Some(enum_string(
+            Some(flag),
+            "split_rule",
+            &["continuation", "both"],
+        )?)
     } else {
-        false
+        None
     };
     Ok(TableInput {
         mark: AnchorInput { id, target, byte },
@@ -771,8 +770,20 @@ fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
         caption: heights("caption")?,
         header: heights("header")?,
         gap,
-        every,
-        both,
+        repeat_header: repeat_header.map(|rule| {
+            if rule == "every" {
+                crate::protocol::RepeatHeader::Every
+            } else {
+                crate::protocol::RepeatHeader::Page
+            }
+        }),
+        split_rule: split_rule.map(|rule| {
+            if rule == "both" {
+                crate::protocol::SplitRule::Both
+            } else {
+                crate::protocol::SplitRule::Continuation
+            }
+        }),
     })
 }
 
@@ -816,7 +827,7 @@ fn validate_table(value: &Value) -> Result<(), ValidationError> {
     Ok(())
 }
 
-fn figure_input(value: &Value, em: i32) -> Result<FigureInput<'_>, ValidationError> {
+fn figure_input(value: &Value) -> Result<FigureInput<'_>, ValidationError> {
     let fields = object(value, "illustration")?;
     only_fields(
         fields,
@@ -825,29 +836,20 @@ fn figure_input(value: &Value, em: i32) -> Result<FigureInput<'_>, ValidationErr
     )?;
     let id = non_empty_string(fields.get("id"), "illustration id")?;
     let (target, byte) = read_anchor(required(fields, "anchor")?)?;
-    let size = object(required(fields, "size")?, "illustration size")?;
-    only_fields(size, &["inline", "block"], "illustration size")?;
-    let size = jlreq_core::Size::new(
-        jlreq_core::InlineExtent::from_units(positive_i32(size.get("inline"), "inline")?),
-        jlreq_core::BlockExtent::from_units(positive_i32(size.get("block"), "block")?),
-    )
-    .map_err(|e| e.to_string())?;
-    let mut item = jlreq_core::Illustration::new(size);
-    if let Some(ratio) = fields.get("weight") {
+    let size = dimensions(required(fields, "size")?, "illustration size")?;
+    let weight = if let Some(ratio) = fields.get("weight") {
         let [inside, outside] = array(ratio, "illustration weight")? else {
             return Err("expected two illustration weights".into());
         };
-        item = item
-            .with_weight(
-                positive_i32(Some(inside), "inside")?,
-                positive_i32(Some(outside), "outside")?,
-            )
-            .map_err(|e| e.to_string())?;
-    }
-    let wrap = fields
-        .get("wrap")
-        .map(|options| wrap_input(options, item, em))
-        .transpose()?;
+        Some([
+            positive_i32(Some(inside), "inside")?,
+            positive_i32(Some(outside), "outside")?,
+        ])
+    } else {
+        None
+    };
+    let item = crate::protocol::Illustration { size, weight };
+    let wrap = fields.get("wrap").map(wrap_input).transpose()?;
     Ok((AnchorInput { id, target, byte }, item, wrap))
 }
 
@@ -994,20 +996,36 @@ fn empty_document(
         figures: Vec::new(),
         tables: Vec::new(),
     };
-    if input.labels.as_ref().is_some_and(|(copy, ..)| {
-        copy.odd.is_none() && (copy.even.is_some() || copy.number.is_none())
+    if input.labels.as_ref().is_some_and(|(copy, number, ..)| {
+        copy.odd.is_none() && (copy.even.is_some() || number.is_none())
     }) {
         return Err(ValidationError::message("invalid page labels"));
     }
     Ok(input)
 }
 
+fn invalid_area() -> ValidationError {
+    ValidationError::from(
+        "parallel notes need positive cells and counts, nonnegative gaps and a compatible edge",
+    )
+}
+
+fn parallel_edge(name: &str) -> Result<crate::protocol::ParallelNoteEdge, ValidationError> {
+    use crate::protocol::ParallelNoteEdge;
+    Ok(match name {
+        "head" => ParallelNoteEdge::Head,
+        "foot" => ParallelNoteEdge::Foot,
+        "right" => ParallelNoteEdge::Right,
+        "fore-edge" => ParallelNoteEdge::ForeEdge,
+        _ => return Err("invalid parallel note edge".into()),
+    })
+}
+
 fn parallel_grid(
     page: &Value,
-    grid: jlreq_core::PageGrid,
-    mode: jlreq_core::WritingMode,
-) -> Result<jlreq_core::PageGrid, ValidationError> {
-    use jlreq_core::{BlockExtent, InlineExtent, ParallelNoteArea, ParallelNoteEdge};
+    grid: PageGrid,
+    mode: crate::protocol::WritingMode,
+) -> Result<PageGrid, ValidationError> {
     let Some(value) = page.get("parallel_area") else {
         return Ok(grid);
     };
@@ -1025,17 +1043,11 @@ fn parallel_grid(
         ],
         "parallel_area",
     )?;
-    let edge = match string(fields.get("edge"), "edge")? {
-        "head" => ParallelNoteEdge::Head,
-        "foot" => ParallelNoteEdge::Foot,
-        "right" => ParallelNoteEdge::Right,
-        "fore-edge" => ParallelNoteEdge::ForeEdge,
-        _ => return Err("invalid parallel note edge".into()),
-    };
+    let edge = parallel_edge(string(fields.get("edge"), "edge")?)?;
     let cell = positive_i32(fields.get("em"), "em")?;
     let count = positive_i32(fields.get("characters_per_line"), "characters_per_line")?;
-    let area = ParallelNoteArea::new(edge, cell, count).map_err(|e| e.to_string())?;
-    if area.writing_mode() != mode {
+    let line_extent = cell.checked_mul(count).ok_or_else(invalid_area)?;
+    if edge.writing_mode() != mode {
         return Err("parallel note edge conflicts with writing mode".into());
     }
     let distance = |name| {
@@ -1044,28 +1056,53 @@ fn parallel_grid(
             .map(|v| non_negative_i32(Some(v), name))
             .transpose()
     };
-    let line = distance("line_gap")?.map_or_else(|| area.line_gap(), BlockExtent::from_units);
-    let between = distance("note_gap")?.map(BlockExtent::from_units);
-    let mut area = area
-        .with_line_gap(line)
-        .and_then(|area| area.with_note_gap(between.unwrap_or(line)))
-        .map_err(|e| e.to_string())?;
-    if let Some(gap) = distance("clearance")? {
-        area = area
-            .with_clearance(InlineExtent::from_units(gap))
-            .map_err(|e| e.to_string())?;
-    }
+    let half = cell
+        .checked_sub(cell.div_euclid(2))
+        .ok_or_else(invalid_area)?;
+    let line = distance("line_gap")?.unwrap_or(half);
+    let between = distance("note_gap")?;
+    let clearance = distance("clearance")?;
     let selected = fields
         .get("adjustment")
         .map(|v| string(Some(v), "adjustment"))
         .transpose()?;
-    let area = match selected {
-        Some("spread") => area.by_spread().map_err(|e| e.to_string())?,
-        None | Some("page") => area,
+    let spread = match selected {
+        Some("spread") => {
+            if mode != crate::protocol::WritingMode::VerticalRl {
+                return Err(invalid_area());
+            }
+            true
+        },
+        None | Some("page") => false,
         _ => return Err("invalid parallel note adjustment".into()),
     };
-    grid.with_parallel_area(area)
-        .map_err(|e| e.to_string().into())
+    let mut metrics = grid.metrics;
+    let body = metrics.body.em;
+    if cell >= body {
+        return Err(invalid_grid());
+    }
+    let gap = clearance
+        .or_else(|| body.checked_add(body))
+        .ok_or_else(invalid_grid)?;
+    let extra = line_extent.checked_add(gap).ok_or_else(invalid_grid)?;
+    metrics.size.inline = metrics
+        .size
+        .inline
+        .checked_add(extra)
+        .ok_or_else(invalid_grid)?;
+    Ok(PageGrid {
+        metrics,
+        band: Some(crate::protocol::ParallelArea {
+            edge,
+            cell,
+            characters: count,
+            line_extent,
+            line_gap: line,
+            note_gap: between.unwrap_or(line),
+            clearance,
+            spread,
+        }),
+    })
 }
 
 pub(crate) fn read_document_grid(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
@@ -1077,8 +1114,8 @@ pub(crate) fn read_document_grid(value: &Value) -> Result<DocumentInput<'_>, Val
     let dimensions = page_grid(page)?;
     let limits = line_minima(page)?;
     let direction = match mode {
-        "horizontal-tb" => jlreq_core::WritingMode::HorizontalTb,
-        "vertical-rl" => jlreq_core::WritingMode::VerticalRl,
+        "horizontal-tb" => crate::protocol::WritingMode::HorizontalTb,
+        "vertical-rl" => crate::protocol::WritingMode::VerticalRl,
         _ => return Err("unknown writing mode".into()),
     };
     let dimensions = parallel_grid(page, dimensions, direction)
@@ -1097,7 +1134,7 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
     let mut input = read_document_grid(value)?;
     let grid = input.grid;
     let measure = match grid {
-        Some((page, ..)) => page.line_extent().units(),
+        Some((page, ..)) => page.metrics.line_extent,
         None => positive_i32(document.get("line_extent"), "line_extent")
             .map_err(|e| e.field("invalid line_extent"))?,
     };
@@ -1110,7 +1147,7 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
     for item in document_items(document, "notes", "invalid notes")? {
         if item.get("kind").and_then(Value::as_str) == Some("parallel") {
             let (page, _, _) = grid
-                .filter(|(page, ..)| page.parallel_area().is_some())
+                .filter(|(page, ..)| page.band.is_some())
                 .ok_or_else(|| {
                     ValidationError::message("a parallel note requires a reserved area on the page")
                 })?;
@@ -1139,11 +1176,10 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
             .push(note_input(item, page, mode, false).map_err(|e| e.or_field(reason))?);
     }
     for picture in document_items(document, "illustrations", "invalid illustrations")? {
-        let (page, _, _) =
-            grid.ok_or_else(|| ValidationError::message("an illustration requires a page"))?;
+        grid.ok_or_else(|| ValidationError::message("an illustration requires a page"))?;
         input
             .figures
-            .push(figure_input(picture, page.em()).map_err(|e| e.field("invalid illustration"))?);
+            .push(figure_input(picture).map_err(|e| e.field("invalid illustration"))?);
     }
     for table in document_items(document, "tables", "invalid tables")? {
         if grid.is_none() {
@@ -1619,15 +1655,21 @@ pub(crate) fn expected_grid(
         if let Some(((page, _, _), rows)) =
             grid.zip(expected.get("lines").and_then(Value::as_array))
         {
+            let columns = page.metrics.body.counts.columns;
             for row in rows {
-                if non_negative_i32(row.get("column"), "column")? >= page.columns() {
+                if non_negative_i32(row.get("column"), "column")? >= columns {
                     return Err("column outside the page grid".into());
                 }
             }
         }
         let actual = grid.map(|(page, mode, _)| {
-            let (width, height) = page.dimensions(mode);
-            serde_json::json!({"width":width, "height":height, "line_extent":page.line_extent().units()})
+            let inline = page.metrics.size.inline;
+            let block = page.metrics.size.block;
+            let (width, height) = match mode {
+                crate::protocol::WritingMode::HorizontalTb => (inline, block),
+                crate::protocol::WritingMode::VerticalRl => (block, inline),
+            };
+            serde_json::json!({"width":width, "height":height, "line_extent":page.metrics.line_extent})
         });
         if actual.as_ref().unwrap_or(&Value::Null) != dimensions {
             return Err("the expected grid differs from the request".into());
@@ -2625,6 +2667,132 @@ mod tests {
         validate_source_range, validate_tab_stop, validate_trim, writing_mode,
     };
     use serde_json::json;
+
+    #[test]
+    fn the_endnote_reader_preserves_an_explicit_two_cell_indent() {
+        let mark = json!({"block_id":"opening", "offset":3});
+        let implicit = json!({"anchor":mark});
+        let explicit = json!({"anchor":mark, "continuation_indent":2});
+        let read = |value: &Value| {
+            super::endnote_input(value.as_object().expect("endnote fields"))
+                .expect("valid indent")
+                .1
+        };
+        assert_ne!(read(&implicit), read(&explicit));
+    }
+
+    #[test]
+    fn a_document_keeps_endnote_fields_until_the_engine_runs() {
+        let mut block = json!({
+            "id":"n", "kind":"endnote", "anchor":{"block_id":"p","offset":0},
+            "text":{"source":"n","frame":"full-em","size":{"inline":7,"block":7},
+                "clusters":[{"advance":7,"range":[0,1]}]},
+            "first_line_characters":12, "line_gap":0
+        });
+        let read = |value: &Value| {
+            super::paragraph_block(value, "horizontal-tb", 140)
+                .expect("endnote block")
+                .endnote
+                .expect("endnote fields")
+                .1
+        };
+        let implicit = read(&block);
+        block["continuation_indent"] = json!(2);
+        assert_ne!(read(&block), implicit);
+    }
+
+    #[test]
+    fn table_options_distinguish_explicit_choices_from_omitted_fields() {
+        let table = json!({
+            "id":"t", "anchor":{"block_id":"opening","offset":3},
+            "inline":1200, "rows":[17, 1], "gap":0, "caption":[3], "header":[5]
+        });
+        let omitted = super::table_input(&table).expect("table defaults");
+        for (key, choice) in [("repeat_header", "page"), ("split_rule", "continuation")] {
+            let mut specified = table.clone();
+            specified[key] = json!(choice);
+            let parsed = super::table_input(&specified).expect("explicit option");
+            assert_ne!(omitted, parsed);
+        }
+    }
+
+    #[test]
+    fn a_figure_keeps_the_gap_unset_until_it_reaches_a_page() {
+        let mut page = json!({
+            "writing_mode":"horizontal-tb",
+            "page":{"line_gap":1,"column_gap":2,"em":8,"characters_per_line":40,"lines_per_column":25,"columns":1},
+            "blocks":[{"id":"p","kind":"paragraph","text":{
+                "source":"p","size":{"inline":8,"block":8},"frame":"full-em",
+                "clusters":[{"advance":8,"range":[0,1]}]}}],
+            "illustrations":[{"id":"i","anchor":{"block_id":"p","offset":0},
+                "size":{"inline":120,"block":80},"wrap":{"side":"inline-end"}}]
+        });
+        let read = |v: &Value| {
+            let doc = super::read_document(v).expect("valid document");
+            doc.figures.first().expect("illustration").2
+        };
+        let from_page = read(&page);
+        page["illustrations"][0]["wrap"]["gap"] = json!(8);
+        assert_ne!(from_page, read(&page));
+    }
+
+    #[test]
+    fn a_figure_preserves_an_explicit_default_weight() {
+        let mut picture = json!({
+            "id":"i", "anchor":{"block_id":"p","offset":0}, "size":{"inline":120,"block":80}
+        });
+        let automatic = super::figure_input(&picture).expect("automatic weight").1;
+        picture["weight"] = json!([2, 1]);
+        let explicit = super::figure_input(&picture).expect("explicit weight").1;
+        assert_ne!(automatic, explicit);
+    }
+
+    #[test]
+    fn a_cut_in_preserves_an_explicit_choice_of_full_depth() {
+        let mut block = json!({"id":"heading", "kind":"cut-in-heading", "gap":0});
+        let read = |v: &Value| {
+            super::shared_heading(v.as_object().expect("heading"), true).expect("cut-in")
+        };
+        let implicit = read(&block);
+        block["compact_foot"] = json!(false);
+        assert_ne!(implicit, read(&block));
+    }
+
+    #[test]
+    fn the_heading_reader_preserves_an_explicit_automatic_boundary() {
+        let mut block = json!({"id":"chapter", "kind":"heading", "line_span":2});
+        let read =
+            |v: &Value| super::block_heading(v.as_object().expect("block")).expect("heading");
+        let implicit = read(&block);
+        block["break_before"] = json!("auto");
+        assert_ne!(implicit, read(&block));
+    }
+
+    #[test]
+    fn a_spanning_heading_keeps_an_explicit_default_boundary() {
+        let mut block = json!({"id":"t", "kind":"heading", "line_span":2, "column_span":2});
+        let read =
+            |v: &Value| super::block_heading(v.as_object().expect("block")).expect("heading");
+        let implicit = read(&block);
+        block["even_page_end"] = json!("keep");
+        assert_ne!(implicit, read(&block));
+    }
+
+    #[test]
+    fn the_requested_page_number_has_its_own_dimensions() {
+        let mut labels = json!({"page_number":{"inline":9,"block":3}});
+        let number = super::page_labels(&labels).expect("folio").1;
+        labels["odd_head"] = json!({"text":"A","size":{"inline":4,"block":7}});
+        let with_heading = super::page_labels(&labels).expect("folio and heading").1;
+        assert_eq!(number, with_heading);
+        let read = |width| {
+            let data = json!({"page":{"labels":{"page_number":{"inline":width,"block":3}}}});
+            let object = data.as_object().expect("document");
+            let doc = super::empty_document(object, None).expect("labels");
+            doc.labels.expect("folio").1
+        };
+        assert_ne!(read(9), read(10));
+    }
 
     fn valid_request(source: &str, clusters: &Value) -> Value {
         json!({

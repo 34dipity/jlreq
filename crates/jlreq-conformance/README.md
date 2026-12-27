@@ -7,8 +7,10 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 # jlreq-conformance
 
 `jlreq-conformance` is the binary-only, language-independent black-box conformance runner for JLReq 2020 line-composition engines.
-It speaks NDJSON with an external engine process;
-every message identifies `jlreq.conformance/1` and `jlreq-2020-08-11+unicode-17.0.0`.
+The runner exchanges NDJSON messages with an external engine.
+Paragraph requests use `jlreq.conformance/1` and document requests use `jlreq.conformance/2`.
+Both identify `jlreq-2020-08-11+unicode-17.0.0`.
+The runner verifies that recorded page dimensions match the request before invoking the engine.
 
 Install with `cargo install jlreq-conformance`.
 

@@ -4,6 +4,7 @@
 
 //! Versioned NDJSON black-box conformance runner.
 
+mod protocol;
 mod strict_json;
 /// The runner and sample engine share the bounded line reader.
 mod transport;

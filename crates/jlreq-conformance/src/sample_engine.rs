@@ -4,15 +4,14 @@
 
 //! Reference implementation of the language-independent conformance protocol.
 
+mod protocol;
 mod strict_json;
 mod transport;
 mod validation;
 
-/// The protocol half: a request in, a layout back as JSON.
-///
-/// A crate root declares its children beside itself, so the file is named by a `#[path]`, the same way `tests/suite_soundness.rs` and `tests/behavior_lock.rs` declare it.
+/// The suite and behavior tests compile the same paragraph adapter.
 #[path = "sample_engine/protocol.rs"]
-mod protocol;
+mod paragraph;
 
 mod footnotes;
 
@@ -23,7 +22,7 @@ use std::{
 };
 
 use jlreq_core::PagePosition;
-use protocol::{RequestError, Unanswered, layout_json, parse_request, refusal_json};
+use paragraph::{RequestError, Unanswered, layout_json, parse_request, refusal_json};
 use serde_json::{Value, json};
 use strict_json::parse_json;
 use transport::{LineBuffer, LineLimits, ReadError, decode_line, read_limited_line};
@@ -229,6 +228,7 @@ fn page_objects(result: &Value) -> Result<PageObjects, RunError> {
             .and_then(Value::as_u64)
             .ok_or("missing object page")?;
         let size = validation::label_size(item.get("size").ok_or("missing object size")?)?;
+        let size = measured_size(size)?;
         objects
             .entry(page)
             .or_default()
@@ -237,11 +237,20 @@ fn page_objects(result: &Value) -> Result<PageObjects, RunError> {
     Ok(objects)
 }
 
+struct PreparedLabels<'a> {
+    odd_head: Option<(&'a str, jlreq_core::Size)>,
+    even_head: Option<(&'a str, jlreq_core::Size)>,
+    folio: Option<jlreq_core::Size>,
+    layouts: [jlreq_core::PageLabels; 2],
+    edges: [jlreq_core::LabelPosition; 2],
+    exceptions: [std::collections::BTreeSet<usize>; 3],
+    objects: PageObjects,
+}
+
 fn label_leaf(
     page: &mut Value,
     (grid, mode): (jlreq_core::PageGrid, jlreq_core::WritingMode),
-    objects: &PageObjects,
-    plan: &validation::LabelPlan<'_>,
+    plan: &PreparedLabels<'_>,
 ) -> Result<Option<(usize, &'static str)>, RunError> {
     let Some(first) = page.pointer("/columns/0/lines/0").and_then(Value::as_u64) else {
         return Ok(None);
@@ -251,15 +260,23 @@ fn label_leaf(
         .get("number")
         .and_then(Value::as_u64)
         .ok_or("invalid page number")?;
+    let PreparedLabels {
+        odd_head,
+        even_head,
+        folio,
+        layouts,
+        edges,
+        exceptions: [hidden_heads, hidden_numbers, centered_numbers],
+        objects,
+    } = plan;
     let adjacent: &[_] = objects.get(&number).map_or(&[], Vec::as_slice);
     let number = usize::try_from(number).map_err(|e| e.to_string())?;
-    let (copy, layouts, edges, [hidden_heads, hidden_numbers, centered_numbers]) = plan;
     let [odd, even] = *layouts;
     let [header, mut footer] = *edges;
     let (head, mut labels) = if number % 2 == 0 {
-        (copy.even, even)
+        (*even_head, even)
     } else {
-        (copy.odd, odd)
+        (*odd_head, odd)
     };
     if hidden_heads.contains(&number) {
         labels = labels.without_running_head();
@@ -285,7 +302,7 @@ fn label_leaf(
             label_json(text, size, point, header),
         );
     }
-    if let Some((size, point)) = copy.number.zip(positions.page_number()) {
+    if let Some((size, point)) = folio.zip(positions.page_number()) {
         leaf.insert(
             "page_number".to_owned(),
             label_json(&number.to_string(), size, point, footer),
@@ -305,13 +322,129 @@ fn check_paragraphs(input: &validation::DocumentInput<'_>) -> Result<(), RunErro
     Ok(())
 }
 
-fn document_response(request: &Value) -> Result<Value, RunError> {
-    let mut input = read_document(request)?;
+fn measured_size(size: protocol::Size) -> Result<jlreq_core::Size, RunError> {
+    Ok(jlreq_core::Size::new(
+        jlreq_core::InlineExtent::from_units(size.inline),
+        jlreq_core::BlockExtent::from_units(size.block),
+    )?)
+}
+
+const fn measured_position(edge: protocol::LabelPosition) -> jlreq_core::LabelPosition {
+    use protocol::LabelPosition;
+    match edge {
+        LabelPosition::TopOuter => jlreq_core::LabelPosition::TopOuter,
+        LabelPosition::TopCenter => jlreq_core::LabelPosition::TopCenter,
+        LabelPosition::BottomOuter => jlreq_core::LabelPosition::BottomOuter,
+        LabelPosition::BottomCenter => jlreq_core::LabelPosition::BottomCenter,
+        LabelPosition::ForeEdge => jlreq_core::LabelPosition::ForeEdge,
+    }
+}
+
+fn prepare_labels<'a>(
+    (heads, folio, style, exceptions): validation::LabelInput<'a>,
+    result: &Value,
+) -> Result<PreparedLabels<'a>, RunError> {
+    let header = measured_position(style.header);
+    let footer = measured_position(style.footer);
+    let number = folio.map(measured_size).transpose()?;
+    let read_head = |(text, size)| measured_size(size).map(|size| (text, size));
+    let odd = heads.odd.map(read_head).transpose()?;
+    let even = heads.even.map(read_head).transpose()?;
+    let layouts = [odd, even].map(|head| {
+        let mut layout = jlreq_core::PageLabels::new(head.map(|(_, size)| size), number)
+            .with_positions(header, footer);
+        if let Some(value) = style.gap {
+            layout = layout.with_gap(jlreq_core::BlockExtent::from_units(value));
+        }
+        if let Some(inset) = style.outer_inset {
+            layout = layout.with_inset(inset == protocol::OuterInset::OneEm);
+        }
+        if style.narrow {
+            layout = layout.with_narrow_pair();
+        }
+        if style.allow_adjacent {
+            layout = layout.allow_adjacent_numbers();
+        }
+        layout
+    });
+    Ok(PreparedLabels {
+        odd_head: odd,
+        even_head: even,
+        folio: number,
+        layouts,
+        edges: [header, footer],
+        exceptions,
+        objects: page_objects(result)?,
+    })
+}
+
+type PagePlacement = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
+type LayoutDocument<'a> = validation::DocumentInput<'a, PagePlacement>;
+
+fn measured_area(band: protocol::ParallelArea) -> Result<jlreq_core::ParallelNoteArea, RunError> {
+    use protocol::ParallelNoteEdge;
+    let selected = match band.edge {
+        ParallelNoteEdge::Head => jlreq_core::ParallelNoteEdge::Head,
+        ParallelNoteEdge::Foot => jlreq_core::ParallelNoteEdge::Foot,
+        ParallelNoteEdge::Right => jlreq_core::ParallelNoteEdge::Right,
+        ParallelNoteEdge::ForeEdge => jlreq_core::ParallelNoteEdge::ForeEdge,
+    };
+    let mut area = jlreq_core::ParallelNoteArea::new(selected, band.cell, band.characters)?
+        .with_line_gap(jlreq_core::BlockExtent::from_units(band.line_gap))?
+        .with_note_gap(jlreq_core::BlockExtent::from_units(band.note_gap))?;
+    if let Some(gap) = band.clearance {
+        area = area.with_clearance(jlreq_core::InlineExtent::from_units(gap))?;
+    }
+    if band.spread {
+        area = area.by_spread()?;
+    }
+    Ok(area)
+}
+
+fn measured_page(
+    (page, direction, limits): validation::PageSettings,
+) -> Result<PagePlacement, RunError> {
+    let mode = match direction {
+        protocol::WritingMode::HorizontalTb => jlreq_core::WritingMode::HorizontalTb,
+        protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::VerticalRl,
+    };
+    let body = page.metrics.body;
+    let counts = jlreq_core::GridCounts {
+        characters_per_line: body.counts.characters_per_line,
+        lines_per_column: body.counts.lines_per_column,
+        columns: body.counts.columns,
+    };
+    let grid = jlreq_core::PageGrid::new(body.em, counts)?;
+    let mut grid = grid.with_gaps(
+        jlreq_core::BlockExtent::from_units(body.line_gap),
+        jlreq_core::InlineExtent::from_units(body.column_gap),
+    )?;
+    if let Some(band) = page.band {
+        let area = measured_area(band)?;
+        grid = grid.with_parallel_area(area)?;
+    }
+    Ok((grid, mode, limits))
+}
+
+fn checked_document(request: &Value) -> Result<LayoutDocument<'_>, RunError> {
+    let input = read_document(request)?;
     check_paragraphs(&input)?;
+    Ok(validation::DocumentInput {
+        grid: input.grid.map(measured_page).transpose()?,
+        labels: input.labels,
+        blocks: input.blocks,
+        notes: input.notes,
+        figures: input.figures,
+        tables: input.tables,
+    })
+}
+
+fn document_response(request: &Value) -> Result<Value, RunError> {
+    let mut input = checked_document(request)?;
     let labels = input.grid.zip(input.labels.take());
     let mut result = place_document(input)?;
     if let Some(((grid, mode, _), copy)) = labels.filter(|_| result.get("spreads").is_some()) {
-        let objects = page_objects(&result)?;
+        let plan = prepare_labels(copy, &result)?;
         let spreads = result
             .get_mut("spreads")
             .and_then(Value::as_array_mut)
@@ -322,7 +455,7 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
                 .and_then(Value::as_array_mut)
                 .ok_or("missing spread pages")?;
             for leaf in pages {
-                if let Some((first, code)) = label_leaf(leaf, (grid, mode), &objects, &copy)? {
+                if let Some((first, code)) = label_leaf(leaf, (grid, mode), &plan)? {
                     let id = result
                         .get("lines")
                         .and_then(|rows| rows.get(first))
@@ -336,7 +469,7 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
     Ok(result)
 }
 
-fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunError> {
+fn place_document(input: LayoutDocument<'_>) -> Result<Value, RunError> {
     let grid = input.grid.map(|(page, mode, _)| {
         let (width, height) = page.dimensions(mode);
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
@@ -349,10 +482,7 @@ fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunErro
     text_response(input, grid.as_ref())
 }
 
-fn text_response(
-    input: validation::DocumentInput<'_>,
-    grid: Option<&Value>,
-) -> Result<Value, RunError> {
+fn text_response(input: LayoutDocument<'_>, grid: Option<&Value>) -> Result<Value, RunError> {
     let mut rows = Vec::new();
     let mut diagnostics = Vec::new();
 
@@ -616,7 +746,7 @@ fn run_stream(
 
 #[cfg(test)]
 mod tests {
-    use super::protocol::{RequestError, parse_style, profile_style, render_style_error};
+    use super::paragraph::{RequestError, parse_style, profile_style, render_style_error};
     use super::validation::required_string as exact_string;
     use super::{
         LineBuffer, LineLimits, MAX_MESSAGE_BYTES, MAX_STREAM_BYTES, RunError, parse_json,

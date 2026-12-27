@@ -159,9 +159,11 @@ const GRAPH_HEADING: &str = "## Crate graph";
 /// The name is verified against the manifest rather than assumed from the path, so this pair cannot rot into applying one crate's row to another.
 const NON_CORE_GRAPH_MEMBERS: &[(&str, &str)] = &[
     ("jlreq", "crates/jlreq"),
-    ("jlreq-conformance", "crates/jlreq-conformance"),
+    ("jlreq-conformance", CONFORMANCE),
     ("xtask", "xtask"),
 ];
+
+const CONFORMANCE: &str = "crates/jlreq-conformance";
 
 /// One type in the retired cross-crate seam model, retained for parser regression tests.
 #[derive(Debug)]
@@ -210,6 +212,8 @@ fn run(_arguments: &[String]) -> io::Result<Vec<String>> {
     let mut violations = Vec::new();
     let mut notes = Vec::new();
     let manifests = check_crate_graph(&core, &mut violations)?;
+    let conformance = shared::workspace_root()?.join(CONFORMANCE);
+    check_runner(&conformance.join("src"), &mut violations)?;
 
     let sources = read_sources(&core)?;
     for each in &sources {
@@ -453,6 +457,62 @@ fn check_row(crate_name: &str, manifest: &str, violations: &mut Vec<String>) {
             ));
         }
     }
+}
+
+/// Check every runner and protocol module, including files that both binaries use.
+fn check_runner(directory: &Path, violations: &mut Vec<String>) -> io::Result<()> {
+    let mut required = BTreeSet::from(["main.rs", "runner.rs", "validation.rs", "protocol/mod.rs"]);
+    for source in shared::rust_sources(directory)? {
+        let name = shared::repository_path(&source, directory)?;
+        if matches!(name.as_str(), "sample_engine.rs" | "footnotes.rs")
+            || name.starts_with("sample_engine/")
+            || name.starts_with("footnotes/")
+        {
+            continue;
+        }
+        let parsed = crate::lints::Source::parse(&name, fs::read_to_string(&source)?)
+            .map_err(|error| io::Error::other(format!("{name}: {error}")))?;
+        let obscured = crate::lints::has_redirect_or_opaque_macro(&parsed);
+        let code = crate::syntax::code_skeleton(&parsed.text)?;
+        if !code.trim().is_empty() {
+            required.remove(name.as_str());
+        }
+        let tokens = runner_tokens(&code)?;
+        if tokens.contains(&"jlreq_core") {
+            violations.push(format!(
+                "jlreq-conformance: {name} refers to `jlreq_core` outside the sample engine"
+            ));
+        }
+        if obscured
+            || tokens
+                .windows(2)
+                .any(|pair| matches!(pair, ["mod", "sample_engine" | "footnotes"]))
+        {
+            violations.push(format!(
+                "jlreq-conformance: {name} loads a sample module or obscures the source of runner code"
+            ));
+        }
+    }
+    for name in required {
+        violations.push(format!(
+            "jlreq-conformance: {name} has no runner or protocol code"
+        ));
+    }
+    Ok(())
+}
+
+/// Keep token boundaries and treat raw identifiers as ordinary names.
+fn runner_tokens(code: &str) -> io::Result<Vec<&str>> {
+    let ranges = crate::syntax::token_ranges(code).map_err(|e| io::Error::other(e.to_string()))?;
+    ranges
+        .into_iter()
+        .map(|range| {
+            let token = code
+                .get(range)
+                .ok_or_else(|| io::Error::other("invalid token range"))?;
+            Ok(token.strip_prefix("r#").unwrap_or(token))
+        })
+        .collect()
 }
 
 /// Read every core crate's sources once, stripped to code.
@@ -1206,6 +1266,139 @@ mod tests {
             producer: "fixture-producer",
             consumer: "fixture-consumer",
             milestone: "M0",
+        }
+    }
+
+    fn runner_findings(files: &[(&str, &str)]) -> Vec<String> {
+        let scratch = Scratch::new("purity-runner", files).expect("a scratch crate");
+        let mut violations = Vec::new();
+        super::check_runner(scratch.path(), &mut violations).expect("the fixture reads");
+        violations
+    }
+
+    #[test]
+    fn only_the_sample_engine_can_name_layout_types() {
+        let mut files = [
+            ("main.rs", "mod runner;"),
+            ("runner.rs", "use jlreq_core_helper::row;"),
+            ("validation.rs", "// use jlreq_core::PageGrid;\nmod reader;"),
+            ("protocol/mod.rs", "const NAME: &str = \"jlreq_core\";"),
+            ("sample_engine.rs", "use jlreq_core::PageGrid;"),
+            ("sample_engine/protocol.rs", "use jlreq_core::WritingMode;"),
+            ("footnotes.rs", "use jlreq_core::PageGrid;"),
+            ("footnotes/tables.rs", "use jlreq_core::PageTable;"),
+            ("runner/suite.rs", "fn parse() {}"),
+        ];
+        assert_eq!(runner_findings(&files), Vec::<String>::new());
+        for (path, code) in [
+            ("runner/suite.rs", "use jlreq_core as layout;"),
+            (
+                "protocol/page.rs",
+                "fn grid() { jlreq_core::PageGrid::new(em, counts); }",
+            ),
+            ("validation/notes.rs", "type Line = ::r#jlreq_core::Line;"),
+            ("footnotes_report.rs", "extern crate jlreq_core as layout;"),
+            ("sample_engine_copy.rs", "convert!(jlreq_core);"),
+        ] {
+            *files.last_mut().expect("a runner fixture") = (path, code);
+            let findings = runner_findings(&files);
+            assert_eq!(findings.len(), 1, "{path}");
+            assert!(findings.iter().any(|line| line.contains(path)));
+        }
+    }
+
+    #[test]
+    fn the_runner_distinguishes_redirects_from_names_in_arrays_and_conditions() {
+        let findings = |source| {
+            runner_findings(&[
+                ("main.rs", source),
+                ("runner.rs", "mod suite;"),
+                ("validation.rs", "fn validate() {}"),
+                ("protocol/mod.rs", "struct Value;"),
+                ("sample_engine/adapter.rs", "pub use jlreq_core::PageGrid;"),
+            ])
+            .len()
+        };
+        let cases = [
+            "fn collect(path: u8) { let paths = [path]; }",
+            "#[cfg_attr(path = \"x\", doc = \"path\")] mod adapter;",
+            "#[cfg_attr(all(), path = \"sample_engine/adapter.rs\")] mod adapter;",
+            "#[cfg_attr(test, doc = \"other\", cfg_attr(unix, r#path = \"sample_engine/adapter.rs\"))] mod adapter;",
+            "macro_rules! m { () => { #[cfg_attr(test, path = \"sample_engine/adapter.rs\")] mod adapter; } }",
+        ];
+        assert_eq!(cases.map(findings), [0, 0, 1, 1, 1]);
+    }
+
+    #[test]
+    fn the_runner_reports_a_short_redirect_after_a_longer_source() {
+        let executable = std::env::current_exe().expect("current test executable");
+        let output = crate::process::command(executable.as_os_str(), &[])
+            .args([
+                "--ignored",
+                "--exact",
+                "purity::tests::redirect_after_a_longer_source",
+            ])
+            .output()
+            .expect("run the scanner with a fresh source map");
+        let report = String::from_utf8(output.stdout).expect("UTF-8 test report");
+        assert_eq!(output.status.code(), Some(0), "{report}");
+        assert!(report.contains("1 passed; 0 failed"), "{report}");
+    }
+
+    #[test]
+    #[ignore = "The parent checks that the scanner exits normally with a fresh source map."]
+    fn redirect_after_a_longer_source() {
+        let main = format!(
+            "mod protocol; mod runner;\n{}fn main() {{}}",
+            "\n".repeat(128)
+        );
+        for short in [
+            "#[path = \"x.rs\"] mod x;",
+            "#[cfg_attr(all(), path = \"x.rs\")] mod x;",
+        ] {
+            let findings = runner_findings(&[
+                ("main.rs", &main),
+                ("protocol/mod.rs", short),
+                ("runner.rs", "mod suite;"),
+                ("validation.rs", "fn validate() {}"),
+            ]);
+            assert_eq!(findings.len(), 1);
+            assert!(findings.iter().any(|line| line.contains("protocol/mod.rs")));
+        }
+    }
+
+    #[test]
+    fn the_runner_check_requires_its_sources_and_excludes_the_sample_modules() {
+        let mut required = [
+            ("main.rs", "mod runner; fn footnotes() {}"),
+            ("runner.rs", "mod suite;"),
+            ("validation.rs", "fn validate() {}"),
+            ("protocol/mod.rs", "struct Value;"),
+        ];
+        assert_eq!(runner_findings(&[]).len(), required.len());
+        for (index, (name, _)) in required.iter().enumerate() {
+            let incomplete = required
+                .iter()
+                .enumerate()
+                .filter_map(|(slot, pair)| (slot != index).then_some(*pair))
+                .collect::<Vec<_>>();
+            let findings = runner_findings(&incomplete);
+            assert!(findings.iter().any(|line| line.contains(name)), "{name}");
+        }
+        assert_eq!(runner_findings(&required), Vec::<String>::new());
+        for source in [
+            "// mod runner;",
+            "mod footnotes;",
+            "pub(crate) mod r#sample_engine;",
+            "#[path = \"footnotes.rs\"] mod local;",
+            "include!(\"sample_engine/protocol.rs\");",
+        ] {
+            required.first_mut().expect("an entry point").1 = source;
+            let findings = runner_findings(&required);
+            assert!(
+                findings.iter().any(|line| line.contains("main.rs")),
+                "{source}"
+            );
         }
     }
 

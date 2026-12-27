@@ -16,6 +16,7 @@ mod types;
 
 use std::io;
 
+pub(crate) use self::attributes::has_redirect_or_opaque_macro;
 use super::{Family, Finding, Kind, Tree};
 
 /// What every family is: the kinds it enforces, and the check that finds them.

@@ -252,6 +252,11 @@ A row names what a crate declares and not what those crates bring with them; the
 The test-only `quote::ToTokens` import preserves native AST roundtrip equality without entering the production dependency row.
 `tokio` supplies the conformance runner's cancellable process I/O ([ADR 0040](../adr/0040-cancellable-engine-pipes.md)).
 
+The `jlreq-conformance` row lists dependencies for both binaries and their tests.
+Within `jlreq-conformance`, only the sample engine converts document requests into `jlreq-core` types.
+The runner reads messages with `serde_json`.
+`xtask purity` rejects a reference to `jlreq-core` in the protocol or runner.
+
 ## Compatibility
 
 Both libraries begin at 0.1.0.
