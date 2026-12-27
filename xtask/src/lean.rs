@@ -5543,7 +5543,6 @@ mod tests {
                     "return Err(IdentityError::Protocol);",
                 ),
                 ("Ok((version, name))", "Ok((name, version))"),
-                ("\"jlreq.conformance/2\"", "\"jlreq.conformance/3\""),
             ],
         ),
         (
@@ -5586,6 +5585,38 @@ mod tests {
             ],
         ),
     ];
+
+    #[test]
+    fn the_wire_model_checks_each_protocol_version_independently() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "const PROTOCOL: &str = \"jlreq.conformance.paragraph/1\"",
+                        "const PROTOCOL: &str = \"jlreq.conformance.paragraph/2\"",
+                    ),
+                    (
+                        "const DOCUMENT_PROTOCOL: &str = \"jlreq.conformance.document/1\"",
+                        "const DOCUMENT_PROTOCOL: &str = \"jlreq.conformance.document/2\"",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "paragraphProtocol : String := \"jlreq.conformance.paragraph/1\"",
+                        "paragraphProtocol : String := \"jlreq.conformance.paragraph/2\"",
+                    ),
+                    (
+                        "documentProtocol : String := \"jlreq.conformance.document/1\"",
+                        "documentProtocol : String := \"jlreq.conformance.document/2\"",
+                    ),
+                ],
+            ),
+        ]);
+    }
 
     #[test]
     fn the_runner_and_engine_validate_the_same_specification() {
