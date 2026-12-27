@@ -99,16 +99,6 @@ fn render_natural_source_body(
     )
 }
 
-pub(super) fn natural_line_extent(
-    paragraph: &Paragraph,
-    style: &Style,
-    source: &NaturalLineSource<'_>,
-    range: &Range<usize>,
-) -> Result<WideExtent<Inline>, crate::ComposeError> {
-    let body = render_natural_source_body(paragraph, style, source)?;
-    natural_extent_from_body(paragraph, source, &body.placed, range)
-}
-
 fn natural_extent_from_body(
     paragraph: &Paragraph,
     source: &NaturalLineSource<'_>,

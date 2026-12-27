@@ -1920,36 +1920,6 @@ pub(super) struct JidoriNatural {
     pub(super) natural: WideExtent<Inline>,
 }
 
-pub(super) fn jidori_plan(
-    input: LineInput<'_>,
-    range: Range<usize>,
-    cells: u16,
-) -> Result<JidoriPlan, crate::ComposeError> {
-    let LineInput {
-        paragraph,
-        style,
-        context,
-    } = input;
-    let base_advances = (context.start..context.end)
-        .map(|member| ordinary_cluster_advance_on_line(input, member).map(InlineExtent::from_units))
-        .collect::<Result<Vec<_>, _>>()?;
-    let natural = super::jidori::natural_line_extent(
-        paragraph,
-        style,
-        &super::jidori::NaturalLineSource {
-            line: context,
-            base_advances: &base_advances,
-        },
-        &range,
-    )?;
-    Ok(jidori_plan_from_natural(
-        paragraph,
-        style,
-        range,
-        &JidoriNatural { cells, natural },
-    ))
-}
-
 /// A validated ruby partitions its base in source order.
 /// A boundary at a run endpoint leaves both neighboring runs intact.
 fn ruby_run_crosses(runs: &[RubyRun], offset: usize) -> bool {

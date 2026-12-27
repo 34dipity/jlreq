@@ -24,8 +24,8 @@ use crate::trace::{Categories, Fact, Phase, RuleAddress, SearchCost, Site, Trace
 use super::adjustment::{
     LineAdjustmentContext, LineMeasure, LineRecorder, ParallelUnit, append_line_end_reduction_site,
     append_table_reduction_sites, append_word_space_reduction_site, boundary_site,
-    cluster_own_advance, effective_cluster_advance, frame_trim, hanging_amount, jidori_plan,
-    line_site, parallel_unit_at, prepare_line_adjustments_with_scratch, reduced_line_width,
+    cluster_own_advance, effective_cluster_advance, frame_trim, hanging_amount, line_site,
+    parallel_unit_at, prepare_line_adjustments_with_scratch, reduced_line_width,
     trace_line_spacing, trace_placed_clusters,
 };
 use super::cost::{
@@ -2362,11 +2362,8 @@ fn record_jidori(input: &JidoriRecording<'_>, trace: &mut Trace) -> Result<(), C
             continue;
         }
         let cells = *cells;
-        let held = selected.iter().find(|plan| plan.range == range).cloned();
-        let plan = match held {
-            Some(plan) => plan,
-            None if runs.is_some() => continue,
-            None => jidori_plan(context.with_style(paragraph, style), range.clone(), cells)?,
+        let Some(plan) = selected.iter().find(|plan| plan.range == range) else {
+            continue;
         };
         let natural = plan.natural;
         let target = paragraph.text.size().inline().repeated(cells).units();
