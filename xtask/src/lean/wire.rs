@@ -9192,6 +9192,15 @@ fn document_references(tree: &Tree, production: &str) -> Result<(), Error> {
     Definitions::read(tree, REFERENCES, "Wire")?.check(REFERENCE_FIELDS)
 }
 
+pub(super) const CHECKED_DOCUMENT: &str = r"type PagePlacement = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
+type LayoutDocument<'a> = validation::DocumentInput<'a, PagePlacement>;
+
+fn checked_document(request: &Value) -> Result<LayoutDocument<'_>, RunError> {
+    let input = read_document(request)?;
+    check_paragraphs(&input)?;
+    Ok(input)
+}";
+
 const DOCUMENT_DISPATCH: &str = r#"fn measured_size(size: protocol::Size) -> Result<jlreq_core::Size, RunError> {
     Ok(jlreq_core::Size::new(
         jlreq_core::InlineExtent::from_units(size.inline),
@@ -9249,8 +9258,7 @@ fn prepare_labels<'a>(
 }
 
 fn document_response(request: &Value) -> Result<Value, RunError> {
-    let mut input = read_document(request)?;
-    check_paragraphs(&input)?;
+    let mut input = checked_document(request)?;
     let labels = input.grid.zip(input.labels.take());
     let mut result = place_document(input)?;
     if let Some(((grid, mode, _), copy)) = labels.filter(|_| result.get("spreads").is_some()) {
@@ -9279,7 +9287,7 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
     Ok(result)
 }
 
-fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunError> {
+fn place_document(input: LayoutDocument<'_>) -> Result<Value, RunError> {
     let grid = input.grid.map(|(page, mode, _)| {
         let (width, height) = page.dimensions(mode);
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
@@ -9386,6 +9394,7 @@ def layoutDomain (rows : ClassRows) (width : Char → Option Char) (route : Layo
   selectLayout .spec rows width (fun _ => false) assets input = .ok (route,points)"#;
 
 fn document_dispatch(tree: &Tree) -> Result<(), Error> {
+    tree.primitives(required(tree, ROOT)?, CHECKED_DOCUMENT)?;
     tree.primitives(required(tree, ROOT)?, DOCUMENT_DISPATCH)?;
     Definitions::read(tree, PREFLIGHT, "Wire")?.check(PREFLIGHT_FIELDS)
 }
@@ -9418,10 +9427,7 @@ const CONTINUOUS_DOCUMENT: &str = r#"fn spreads_json(positions: &[PagePosition])
     Ok(spreads)
 }
 
-fn text_response(
-    input: validation::DocumentInput<'_>,
-    grid: Option<&Value>,
-) -> Result<Value, RunError> {
+fn text_response(input: LayoutDocument<'_>, grid: Option<&Value>) -> Result<Value, RunError> {
     let mut rows = Vec::new();
     let mut diagnostics = Vec::new();
 

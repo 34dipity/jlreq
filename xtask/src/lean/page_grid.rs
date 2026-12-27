@@ -2779,6 +2779,7 @@ fn page_coordinates(tree: &Tree, edge: &str) -> Result<(), Error> {
     let kind = picture_method(tree)?;
     let (fore, flat) = label_axes(tree)?;
     let engine = required(tree, ENGINE)?;
+    tree.primitives(engine, super::wire::CHECKED_DOCUMENT)?;
     let parity = if tree
         .primitives(engine, &PAGE_DISPATCH.replace("EVEN_PAGE", "0"))
         .is_ok()
@@ -7395,8 +7396,7 @@ fn check_paragraphs(input: &validation::DocumentInput<'_>) -> Result<(), RunErro
 }
 
 fn document_response(request: &Value) -> Result<Value, RunError> {
-    let mut input = read_document(request)?;
-    check_paragraphs(&input)?;
+    let mut input = checked_document(request)?;
     let labels = input.grid.zip(input.labels.take());
     let mut result = place_document(input)?;
     if let Some(((grid, mode, _), copy)) = labels.filter(|_| result.get("spreads").is_some()) {
@@ -7425,7 +7425,7 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
     Ok(result)
 }
 
-fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunError> {
+fn place_document(input: LayoutDocument<'_>) -> Result<Value, RunError> {
     let grid = input.grid.map(|(page, mode, _)| {
         let (width, height) = page.dimensions(mode);
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
@@ -7438,10 +7438,7 @@ fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunErro
     text_response(input, grid.as_ref())
 }
 
-fn text_response(
-    input: validation::DocumentInput<'_>,
-    grid: Option<&Value>,
-) -> Result<Value, RunError> {
+fn text_response(input: LayoutDocument<'_>, grid: Option<&Value>) -> Result<Value, RunError> {
     let mut rows = Vec::new();
     let mut diagnostics = Vec::new();
 

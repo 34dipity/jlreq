@@ -378,9 +378,17 @@ fn prepare_labels<'a>(
     })
 }
 
-fn document_response(request: &Value) -> Result<Value, RunError> {
-    let mut input = read_document(request)?;
+type PagePlacement = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
+type LayoutDocument<'a> = validation::DocumentInput<'a, PagePlacement>;
+
+fn checked_document(request: &Value) -> Result<LayoutDocument<'_>, RunError> {
+    let input = read_document(request)?;
     check_paragraphs(&input)?;
+    Ok(input)
+}
+
+fn document_response(request: &Value) -> Result<Value, RunError> {
+    let mut input = checked_document(request)?;
     let labels = input.grid.zip(input.labels.take());
     let mut result = place_document(input)?;
     if let Some(((grid, mode, _), copy)) = labels.filter(|_| result.get("spreads").is_some()) {
@@ -409,7 +417,7 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
     Ok(result)
 }
 
-fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunError> {
+fn place_document(input: LayoutDocument<'_>) -> Result<Value, RunError> {
     let grid = input.grid.map(|(page, mode, _)| {
         let (width, height) = page.dimensions(mode);
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
@@ -422,10 +430,7 @@ fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunErro
     text_response(input, grid.as_ref())
 }
 
-fn text_response(
-    input: validation::DocumentInput<'_>,
-    grid: Option<&Value>,
-) -> Result<Value, RunError> {
+fn text_response(input: LayoutDocument<'_>, grid: Option<&Value>) -> Result<Value, RunError> {
     let mut rows = Vec::new();
     let mut diagnostics = Vec::new();
 

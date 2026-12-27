@@ -5711,6 +5711,27 @@ mod tests {
     }
 
     #[test]
+    fn page_layout_uses_the_checked_document_for_both_routes() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            &[
+                (
+                    "let mut input = checked_document(request)?;",
+                    "let mut input = read_document(request)?;",
+                ),
+                (
+                    "validation::DocumentInput<'a, PagePlacement>",
+                    "validation::DocumentInput<'a, ()>",
+                ),
+                (
+                    "fn place_document(input: LayoutDocument<'_>)",
+                    "fn place_document(input: validation::DocumentInput<'_>)",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }
