@@ -242,6 +242,20 @@ fn the_fuzz_workspace_is_held_to_the_root_lint_table() -> Result<(), Box<dyn Err
     Ok(())
 }
 
+#[test]
+fn the_fuzz_target_compiles_the_shared_document_protocol() {
+    let source = read("fuzz/fuzz_targets/protocol_parser.rs").expect("protocol harness");
+    let target = xtask::syntax::parse_file(&source).expect("Rust harness");
+    let path = syn::parse_str::<syn::Meta>(
+        r#"path = "../../crates/jlreq-conformance/src/protocol/mod.rs""#,
+    )
+    .expect("shared protocol");
+    assert!(target.items.iter().any(|item| {
+        matches!(item, syn::Item::Mod(module) if module.ident == "protocol"
+            && module.content.is_none() && module.attrs.iter().any(|attr| attr.meta == path))
+    }));
+}
+
 /// Clippy checks the included protocol modules against the Rust version that builds them.
 #[test]
 fn the_protocol_harness_preserves_the_conformance_crates_msrv() -> Result<(), Box<dyn Error>> {
