@@ -2,31 +2,7 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Japanese line composition for already-shaped text.
-//!
-//! `jlreq-core` owns Japanese spacing, line selection, inline constructs, and physical placement.
-//! Font loading, shaping, Unicode line segmentation, bidi resolution, and rendering stay with the caller.
-//! Every input position is a UTF-8 byte offset.
-//!
-//! ```
-//! use jlreq_core::{Break, Cluster, Frame, InlineExtent, Paragraph, ShapedText, Size, Style};
-//!
-//! let source = "日本語組版";
-//! let clusters = source.char_indices().map(|(start, ch)| {
-//!     let end = start + ch.len_utf8();
-//!     Cluster::new(start..end, InlineExtent::from_units(1_000))
-//! });
-//! let text = ShapedText::new(source, Size::square(1_000)?, Frame::FullEm, clusters)?;
-//! let paragraph = Paragraph::builder(text, InlineExtent::from_units(4_000))
-//!     .breaks(source.char_indices().skip(1).map(|(at, _)| Break::allowed(at)))
-//!     .build()?;
-//! let layout = jlreq_core::compose(&paragraph, &Style::book_2020())
-//!     .expect("small paragraph is within the default resource limits");
-//!
-//! assert_eq!(layout.lines().len(), 2);
-//! # Ok::<(), jlreq_core::InputError>(())
-//! ```
-
+#![doc = include_str!("../README.md")]
 #![no_std]
 #![forbid(
     clippy::allow_attributes,
