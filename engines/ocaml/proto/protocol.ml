@@ -345,7 +345,7 @@ let closed (what : string) (value : Json.t) (accepted : string list) : unit =
   List.iter
     (fun name ->
       if not (List.mem name accepted) then
-        fail "a %s states `%s`, which protocol v1 does not carry" what name)
+        fail "a %s contains the unknown field `%s`" what name)
     (Json.names value)
 
 let object_field (what : string) (value : Json.t) (name : string) : Json.t option =

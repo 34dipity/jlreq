@@ -10401,6 +10401,21 @@ mod tests {
     }
 
     #[test]
+    fn shared_field_errors_match_the_racket_reader_across_protocols() {
+        let root = shared::workspace_root().expect("workspace root");
+        let source = |path: &str| fs::read_to_string(root.join(path)).expect("source");
+        let model = source("engines/racket/model.rkt");
+        let reader = source("engines/racket/proof/reader.rkt");
+        let ocaml = source("engines/ocaml/proto/protocol.ml");
+        let field = "~a contains the unknown field `~a`";
+        for message in [field, "~a has the unsupported value `~a`"] {
+            assert_eq!(model.matches(message).count(), 1);
+            assert_eq!(reader.matches(message).count(), 1);
+        }
+        assert!(ocaml.contains(&field.replace("~a", "%s")));
+    }
+
+    #[test]
     fn every_control_names_text_that_its_source_holds() {
         let root = shared::workspace_root().expect("workspace root");
         let source = |path: &str| fs::read_to_string(root.join(path)).expect("production source");
