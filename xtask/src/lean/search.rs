@@ -199,11 +199,26 @@ pub(crate) const fn clamped_wide_sum(left: i64, right: i64) -> i64 {
 ";
 
 const WIDTH_FLOOR: &str = r"
+pub(super) struct WidthStep {
+    pub(super) own: i64,
+    pub(super) natural: i64,
+    pub(super) capacity: i64,
+}
+
+impl WidthStep {
+    pub(super) fn minimum(self, through: i64) -> Option<i64> {
+        through.checked_add(i64::from(i32::MAX).checked_mul(3)?)?;
+        let net = self.natural.checked_sub(self.capacity)?;
+        (self.own >= 0 && self.capacity >= 0 && net >= 0 && through >= self.natural)
+            .then_some(self.own.min(net))
+    }
+}
+
 pub(super) fn fast_minimum_width(prepared: &PreparedParagraph, start: usize, end: usize) -> i64 {
     let Some(last) = end.checked_sub(1) else {
         return 0;
     };
-    if start >= last {
+    if start >= last || prepared.minimum_prefix.get(end).is_none() {
         return 0;
     }
     range_sum(&prepared.minimum_prefix, start, last)
@@ -236,19 +251,14 @@ impl Composer {
         for ordinal in 0..cluster_count {
             let natural = i64::from(effective_cluster_advance(paragraph, style, ordinal));
             let previous_natural = self.prepared.natural_prefix.last().copied().unwrap_or(0);
-            self.prepared
-                .natural_prefix
-                .push(clamped_wide_sum(previous_natural, natural));
+            let through = clamped_wide_sum(previous_natural, natural);
+            self.prepared.natural_prefix.push(through);
 
-            let minimum = if sets_nothing_at_a_line_head(paragraph, style, ordinal) {
+            let own = if sets_nothing_at_a_line_head(paragraph, style, ordinal) {
                 0
             } else {
                 i64::from(cluster_own_advance(paragraph, ordinal))
             };
-            let previous_minimum = self.prepared.minimum_prefix.last().copied().unwrap_or(0);
-            self.prepared
-                .minimum_prefix
-                .push(clamped_wide_sum(previous_minimum, minimum));
 
             self.line_scratch.reduction_sites.clear();
             if ordinal < paragraph.text.clusters().windows(2).len() {
@@ -266,6 +276,20 @@ impl Composer {
                 );
             }
             let capacity = self.line_scratch.reduction_capacity();
+            if let Some(previous_minimum) = self.prepared.minimum_prefix.last().copied() {
+                let step = super::search::WidthStep {
+                    own,
+                    natural,
+                    capacity,
+                };
+                if let Some(minimum) = step.minimum(through) {
+                    self.prepared
+                        .minimum_prefix
+                        .push(clamped_wide_sum(previous_minimum, minimum));
+                } else {
+                    self.prepared.minimum_prefix.clear();
+                }
+            }
             let previous_capacity = self.prepared.reduction_prefix.last().copied().unwrap_or(0);
             self.prepared
                 .reduction_prefix

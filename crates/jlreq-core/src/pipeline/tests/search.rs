@@ -874,6 +874,33 @@ fn optimal_search_uses_the_whole_paragraph() {
 }
 
 #[test]
+fn a_saturated_step_keeps_the_earlier_break() {
+    let text = glyph_text(&[
+        Glyph::new('月', full_frame(1)),
+        Glyph::new('日', full_frame(i32::MAX)),
+        Glyph::new('A', proportional(1)),
+    ])
+    .expect("valid clusters");
+    let paragraph = Paragraph::builder(text, InlineExtent::from_units(i32::MAX - 100))
+        .breaks([Break::allowed("月".len())])
+        .build()
+        .expect("one optional break");
+    let style = Style::builder()
+        .reduction_table(ReductionTable::Table3)
+        .build()
+        .expect("Table 3");
+    let mut pruned = Composer::new();
+    let mut full = Composer::new();
+    full.exhaustive = true;
+    pruned.compose(&paragraph, &style).expect("regular search");
+    full.compose(&paragraph, &style).expect("exhaustive search");
+    let oracle = oracle_chosen(&paragraph, &style, &full.candidates).expect("valid spans");
+    assert_eq!(oracle, [0, 2]);
+    assert_eq!(full.chosen, oracle);
+    assert_eq!(pruned.chosen, oracle);
+}
+
+#[test]
 fn indexed_search_matches_the_quadratic_oracle_across_profiles_and_directions() {
     let styles = [
         Style::jlreq_2020(),
