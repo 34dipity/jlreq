@@ -82,6 +82,11 @@ fn requirement<'a>(metadata: &'a Json, package: &str, name: &str) -> io::Result<
         .get("req")
         .and_then(Json::as_text)
         .and_then(|req| req.strip_prefix('^'))
+        .filter(|version| {
+            let mut fields = version.split('.');
+            fields.clone().count() == 3
+                && fields.all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()))
+        })
         .ok_or_else(|| io::Error::other(format!("{package} must use a compatible {name} range")))
 }
 
@@ -104,4 +109,37 @@ fn lower_bounds(metadata: &Json) -> io::Result<Versions<'_>> {
         }
     }
     Ok(versions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Json, requirement};
+
+    #[test]
+    fn a_consumer_must_pin_one_complete_release_per_range() {
+        let accepts = |range: &str| {
+            let dep = Json::Object(vec![
+                ("name".into(), Json::Text("icu_segmenter".into())),
+                ("req".into(), Json::Text(range.into())),
+            ]);
+            let package = Json::Object(vec![
+                ("name".into(), Json::Text("jlreq".into())),
+                ("dependencies".into(), Json::Array(vec![dep])),
+            ]);
+            let data = Json::Object(vec![("packages".into(), Json::Array(vec![package]))]);
+            requirement(&data, "jlreq", "icu_segmenter").map(str::to_owned)
+        };
+        assert_eq!(accepts("^2.3.0").as_deref().ok(), Some("2.3.0"));
+        for unsupported in [
+            "=2.3.0",
+            "~2.3.0",
+            "*",
+            "^2",
+            "^2.3",
+            "^2.3.0, <2.4.0",
+            "^2.3.*",
+        ] {
+            assert!(accepts(unsupported).is_err());
+        }
+    }
 }
