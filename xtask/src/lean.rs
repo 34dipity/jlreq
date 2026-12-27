@@ -2160,6 +2160,35 @@ mod tests {
     }
 
     #[test]
+    fn the_pruning_proof_uses_the_actual_line_measurement() {
+        let search = "crates/jlreq-core/src/pipeline/search.rs";
+        search_price_rejects(&[
+            (
+                search,
+                "clamped_wide_difference(total, last_natural)",
+                "total",
+            ),
+            (
+                search,
+                "extent = clamped_wide_difference(extent, head)",
+                "extent = 0",
+            ),
+            (search, ".line_head_reduction", ".line_end_reduction"),
+            (
+                search,
+                "internal_capacity.max(0)",
+                "internal_capacity.max(1)",
+            ),
+            (search, "need.min(capacity)", "need"),
+            (
+                search,
+                "}, end, reduced, available)",
+                "}, start, reduced, available)",
+            ),
+        ]);
+    }
+
+    #[test]
     fn search_rejects_reversed_ties_unsafe_pruning_and_widow_replacement() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

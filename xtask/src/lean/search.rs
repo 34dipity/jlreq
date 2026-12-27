@@ -78,8 +78,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     )?;
     check_page_search(tree)?;
     let search = required(tree, SEARCH)?;
-    tree.primitives(search, WIDTH_FLOOR)?;
-    tree.primitives(required(tree, COMPOSER)?, WIDTH_PREFIX)?;
+    check_widths(tree)?;
     for comparison in ["<", ">"] {
         if tree
             .primitives(search, &CANDIDATES.replace("COMPARE", comparison))
@@ -102,8 +101,7 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
         required(tree, "crates/jlreq-core/src/pipeline/composition/joint.rs")?,
         JOINT_REPAIRS,
     )?;
-    tree.primitives(composer, WIDTH_PREFIX)?;
-    tree.primitives(required(tree, SEARCH)?, WIDTH_FLOOR)?;
+    check_widths(tree)?;
     tree.primitives(
         required(tree, "crates/jlreq-core/src/pipeline/adjustment.rs")?,
         OWN_ADVANCE,
@@ -128,6 +126,11 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
     )?;
     tree.primitives(required(tree, "crates/jlreq-core/src/arith.rs")?, ADD_COST)?;
     tree.primitives(required(tree, SEARCH)?, &CANDIDATES.replace("COMPARE", "<"))
+}
+
+fn check_widths(tree: &Tree) -> Result<(), Error> {
+    tree.primitives(required(tree, SEARCH)?, WIDTH_FLOOR)?;
+    tree.primitives(required(tree, COMPOSER)?, WIDTH_PREFIX)
 }
 
 const RUBY_BISECTION: &str = r"
@@ -202,6 +205,77 @@ pub(crate) const fn clamped_wide_sum(left: i64, right: i64) -> i64 {
 ";
 
 const WIDTH_FLOOR: &str = r"
+pub(super) fn fast_measure_line(prepared: &PreparedParagraph, input: LineInput<'_>) -> i64 {
+    let LineInput {
+        paragraph,
+        style,
+        context: line,
+    } = input;
+    let start = line.start;
+    let end = line.end;
+    let Some(last) = (start..end).next_back() else {
+        return i64::from(line_head_indent(paragraph, style, line));
+    };
+    let head_sets_nothing = sets_nothing_at_a_line_head(paragraph, style, start);
+    let total = range_sum(&prepared.natural_prefix, start, end);
+    let last_natural = range_sum(&prepared.natural_prefix, last, end);
+    let mut extent = clamped_wide_difference(total, last_natural);
+    if !(is_western_word_space(paragraph, last) || (start == last && head_sets_nothing)) {
+        extent = clamped_wide_sum(
+            extent,
+            i64::from(effective_cluster_body_advance(paragraph, last)),
+        );
+        extent = clamped_wide_sum(
+            extent,
+            i64::from(line_end_space_after(paragraph, style, last)),
+        );
+    }
+    if let Some(next) = (start..end).nth(1).filter(|_| head_sets_nothing) {
+        let head = range_sum(&prepared.natural_prefix, start, next);
+        extent = clamped_wide_difference(extent, head);
+    }
+    let occupied = clamped_wide_sum(extent, i64::from(line_head_indent(paragraph, style, line)));
+    super::ruby::width_with_sentence_space(input, occupied).0
+}
+
+pub(super) fn fast_width_after_available_reduction(
+    prepared: &PreparedParagraph,
+    input: LineInput<'_>,
+    measure: LineMeasure,
+) -> i64 {
+    let LineInput {
+        paragraph,
+        style,
+        context,
+    } = input;
+    let start = context.start;
+    let end = context.end;
+    let LineMeasure {
+        natural: natural_extent,
+        available,
+    } = measure;
+    let need = clamped_wide_difference(natural_extent, available);
+    let Some(last) = (start..end).next_back().filter(|_| need > 0) else {
+        return natural_extent;
+    };
+    let head_capacity = prepared
+        .line_head_reduction
+        .get(start)
+        .copied()
+        .unwrap_or(0);
+    let internal_capacity = clamped_wide_difference(
+        range_sum(&prepared.reduction_prefix, start, last),
+        head_capacity,
+    );
+    let line_end_capacity = prepared.line_end_reduction.get(last).copied().unwrap_or(0);
+    let capacity = clamped_wide_sum(internal_capacity.max(0), line_end_capacity);
+    let reduced = clamped_wide_difference(natural_extent, need.min(capacity));
+    clamped_wide_difference(
+        reduced,
+        hanging_amount(ParagraphInput { paragraph, style }, end, reduced, available),
+    )
+}
+
 pub(super) struct WidthStep {
     pub(super) own: i64,
     pub(super) natural: i64,
