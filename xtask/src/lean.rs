@@ -5637,6 +5637,11 @@ mod tests {
         wire_rejects(&[(
             "crates/jlreq-conformance/src/protocol/mod.rs",
             &[
+                (
+                    "pub(crate) gap: Option<i32>,\n    pub(crate) minimum_cells: i32,",
+                    "pub(crate) gap: i32,\n    pub(crate) minimum_cells: i32,",
+                ),
+                ("pub(crate) side: Side", "pub(crate) side: bool"),
                 ("pub(crate) rows: Vec<i32>", "pub(crate) rows: Vec<u32>"),
                 (
                     "pub(crate) indent: Option<Indent>",

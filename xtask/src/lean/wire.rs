@@ -3553,28 +3553,53 @@ fn note_input<'a>(
     Ok(note)
 }
 
-fn wrap_input(
-    value: &Value,
-    item: jlreq_core::Illustration,
-    em: i32,
-) -> Result<WrapInput, ValidationError> {
+fn wrap_input(value: &Value) -> Result<crate::protocol::Wrap, ValidationError> {
     let fields = object(value, "wrap")?;
     only_fields(fields, &["side", "gap", "minimum_cells"], "wrap")?;
-    let (side, edge) = match string(fields.get("side"), "side")? {
-        "inline-start" => ("inline-start", jlreq_core::IllustrationSide::InlineStart),
-        "inline-end" => ("inline-end", jlreq_core::IllustrationSide::InlineEnd),
+    let side = match string(fields.get("side"), "side")? {
+        "inline-start" => crate::protocol::Side::InlineStart,
+        "inline-end" => crate::protocol::Side::InlineEnd,
         _ => return Err("invalid illustration side".into()),
     };
     let gap = fields
         .get("gap")
-        .map_or(Ok(em), |n| non_negative_i32(Some(n), "gap"))?;
-    let least = fields
+        .map(|n| non_negative_i32(Some(n), "gap"))
+        .transpose()?;
+    let minimum_cells = fields
         .get("minimum_cells")
         .map_or(Ok(9), |n| positive_i32(Some(n), "minimum_cells"))?;
+    Ok(crate::protocol::Wrap {
+        side,
+        gap,
+        minimum_cells,
+    })
+}
+
+fn wrapped(
+    format: crate::protocol::Wrap,
+    item: jlreq_core::Illustration,
+    em: i32,
+) -> Result<WrapInput, ValidationError> {
+    use crate::protocol::Side;
+    use jlreq_core::IllustrationSide;
+    let (side, edge) = match format.side {
+        Side::InlineStart => ("inline-start", IllustrationSide::InlineStart),
+        Side::InlineEnd => ("inline-end", IllustrationSide::InlineEnd),
+    };
+    let gap = jlreq_core::InlineExtent::from_units(format.gap.unwrap_or(em));
     let item = jlreq_core::WrappedIllustration::new(item, edge)
-        .with_clearance(jlreq_core::InlineExtent::from_units(gap), least)
+        .with_clearance(gap, format.minimum_cells)
         .map_err(|e| e.to_string())?;
     Ok((side, item))
+}
+
+fn read_anchor(value: &Value) -> Result<(&str, usize), ValidationError> {
+    let anchor = object(value, "anchor")?;
+    only_fields(anchor, &["block_id", "offset"], "anchor")?;
+    Ok((
+        non_empty_string(anchor.get("block_id"), "anchor block")?,
+        offset(anchor.get("offset"), "anchor offset")?,
+    ))
 }
 
 fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
@@ -3666,7 +3691,7 @@ fn figure_input(value: &Value, em: i32) -> Result<FigureInput<'_>, ValidationErr
     }
     let wrap = fields
         .get("wrap")
-        .map(|options| wrap_input(options, item, em))
+        .map(|options| wrapped(wrap_input(options)?, item, em))
         .transpose()?;
     Ok((AnchorInput { id, target, byte }, item, wrap))
 }
@@ -8596,6 +8621,19 @@ const WRAPPING_UNIT: &str = r"impl PageGrid {
 }";
 
 const DOCUMENT_VALUES: &str = r"#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Side {
+    InlineStart,
+    InlineEnd,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Wrap {
+    pub(crate) side: Side,
+    pub(crate) gap: Option<i32>,
+    pub(crate) minimum_cells: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Indent {
     One,
     Two,

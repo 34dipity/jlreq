@@ -4,6 +4,19 @@
 //! Checked document values shared by the runner and sample engine.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Side {
+    InlineStart,
+    InlineEnd,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Wrap {
+    pub(crate) side: Side,
+    pub(crate) gap: Option<i32>,
+    pub(crate) minimum_cells: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Indent {
     One,
     Two,
