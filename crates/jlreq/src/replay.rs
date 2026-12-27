@@ -2,42 +2,33 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! One file that composes the same layout again.
+//! Save a layout request and compose it again.
 //!
-//! A layout disagreement is only actionable when it can be reproduced, and everything a `TextLayout` was made of is spread across three places: the [`Document`], the [`LayoutOptions`], and the faces the [`FontLibrary`] held.
-//! The conformance protocol carries none of it — a protocol request begins at shaped clusters, which is one whole layer below "this text, in this font, at this measure" — so until now a reporter had to retype the conditions into an issue and hope they had them all.
-//!
-//! [`write()`] uses `jlreq.replay/1` for continuous text and documents with a page grid or named paragraphs.
-//! Replace `line-extent` with `characters-per-line`, `lines-per-column`, `columns`, and `column-gap` for pages.
-//! Page grids accept `orphan-minimum-lines` and `widow-minimum-lines` from 1 to 65535, with a default of 1.
-//! The grid uses the font size as its character size.
-//! It is written by [`write()`], read by [`read()`], and composed again by [`Bundle::replay`].
-//!
-//! # What it carries, and what it deliberately does not
-//!
-//! The document and the options are carried exactly.
-//! Every geometric value is written as the 26.6 integer the crate actually holds rather than as the decimal a caller passed,
-//! because the decimal is the lossy end of that pair and a replay that rounded would be reproducing a different layout.
-//! Every composition policy is written as its own published question and answer from `spec/derived/questions.tsv`, through [`jlreq_core::Style::answers`], so the file states the policy in the specification's vocabulary rather than in this crate's field names.
-//!
-//! Font **bytes** are not carried.
-//! Most faces cannot be redistributed, and a bundle that embedded them would be undeliverable exactly when it was most needed.
-//! Face identity includes family, style, face index, byte length, SHA-256, selected default variation axes, and synthetic rendering state.
-//! Registration order, primary selection, and fallback priority are retained too: [`Bundle::matches_fonts`] checks the entire supplied library, and [`Bundle::mismatched_faces`] explains differences against captured faces.
-//!
-//! The resulting `TextLayout` is not carried either.
-//! It is a function of everything above,
-//! and a file that stated it twice would be two carriers for one fact ([ADR 0019](https://github.com/34dipity/jlreq/blob/main/docs/adr/0019-one-fact-one-carrier.md)).
-//! [`Bundle::replay`] produces it.
+//! [`write()`] records the [`Document`], [`LayoutOptions`], and the identity of each face in the [`FontLibrary`].
+//! [`read()`] restores the request.
+//! Call [`Bundle::matches_fonts`] before [`Bundle::replay`] to check the supplied library.
+//! [`Bundle::mismatched_faces`] identifies differences in the recorded faces.
+//! The file omits font bytes and the resulting `TextLayout`.
+//! [ADR 0019](https://github.com/34dipity/jlreq/blob/main/docs/adr/0019-one-fact-one-carrier.md) explains why replay computes the layout from the request.
 //!
 //! # The format
 //!
-//! A version line, then one record per line, each a keyword and space-separated `name=value` fields.
-//! `#` begins a comment.
-//! A string value is double-quoted with `\\`,
-//! `\"`, `\n`, `\r` and `\t` escapes; every other character is written through, so the Japanese in a document stays readable.
+//! The first line is `jlreq.replay/1` for both continuous text and documents with pages.
+//! Each record occupies one line.
+//! Separate the keyword, positional arguments, and `name=value` fields with spaces.
+//! A line starting with `#` is a comment.
+//! A double-quoted string accepts the escapes `\\`, `\"`, `\n`, `\r`, and `\t`.
+//! Put the `text` record before any record that refers to a byte range.
+//!
+//! For continuous text, set `line-extent`.
+//! For pages, set `characters-per-line`, `lines-per-column`, `columns`, and `column-gap`.
+//! The page grid uses the font size as its character size.
+//! Both `orphan-minimum-lines` and `widow-minimum-lines` accept 1 through 65535 and default to 1.
+//! Geometry uses the same 26.6 integers as the layout request.
+//! [`jlreq_core::Style::answers`] supplies the names of policy questions and answers.
+//!
 //! Face records preserve registration order.
-//! Other records may appear in any order except that a `text` record must precede anything that names a byte range.
+//! Identity includes the family, style, face index, byte length, and SHA-256 digest.
 //! Each face must specify `primary`, `fallback`, `embolden`, and `skew`.
 //! Fallback ranks start at zero.
 //! Skew uses 26.6 degrees.
@@ -45,15 +36,26 @@
 //! Encode the four tag bytes as eight hex digits to preserve punctuation and trailing spaces.
 //! Omit the list when a face has no default variations.
 //!
-//! ```text
+//! ```rust
+//! # let sample = r#"
 //! jlreq.replay/1
-//! text "本当ですか？そうです。"
+//! text "東京都"
 //! option line-extent=25600 font-size=1024 writing-mode=horizontal-tb alignment=start
 //! policy kinsoku.level=strict
-//! face family="Noto Sans JP" weight=400 width=100 slant=normal index=0 bytes=123456 \
-//!   sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-//! span 0..33 role=plain frame=auto
-//! construct ruby kind=mono base=0..6 annotation="ほんとう" runs=0..6:0..12
+//! face family="Parser fixture" weight=400 width=100 slant=normal index=0 bytes=0 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 primary=true fallback=0 embolden=false skew=0
+//! span 0..9 role=plain frame=auto
+//! construct ruby kind=mono base=0..9 annotation="とうきょうと" runs=0..3:0..6,3..6:6..15,6..9:15..18
+//! # "#.trim();
+//! # let saved = jlreq::replay::read(sample)?;
+//! # assert_eq!(saved.document().text(), "東京都");
+//! # let expected = [
+//! #     jlreq::RubyRun::new(0..3, 0..6),
+//! #     jlreq::RubyRun::new(3..6, 6..15),
+//! #     jlreq::RubyRun::new(6..9, 15..18),
+//! # ];
+//! # assert!(matches!(saved.document().constructs().next(),
+//! #     Some(jlreq::InlineConstruct::Ruby { annotation: "とうきょうと", runs, .. }) if runs == expected));
+//! # Ok::<(), jlreq::LayoutError>(())
 //! ```
 
 mod parallel;
