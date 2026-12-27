@@ -25,6 +25,10 @@ No font ships with the crate: layout takes font *bytes* you supply, so grab a TT
 which read a font path from their first argument.
 Optional OS font discovery is behind a feature: `cargo add jlreq --features system-fonts`.
 
+The Unicode version in `jlreq_core::SPECIFICATION` identifies the tables in the layout core.
+The [text libraries](https://github.com/34dipity/jlreq/blob/main/docs/adr/support-compatible-dependencies-and-check-unicode-data-by-operation.md) use separate data for shaping, bidirectional text, and segmentation.
+`Cargo.lock` records the versions that Cargo chose for your project.
+
 ## Quick start
 
 <!-- jlreq-example: quickstart -->

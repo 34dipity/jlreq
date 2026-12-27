@@ -168,8 +168,12 @@ publish-dry-run:
     cargo publish --dry-run --locked {{ package_dirty }} -p jlreq --config .cargo/initial-release-patch.toml
     cargo publish --dry-run --locked {{ package_dirty }} -p jlreq-conformance --config .cargo/initial-release-patch.toml
 
+# Run layout tests with the direct lower bounds and a compatible ICU4X release.
+dependency-versions:
+    cargo run --quiet --locked -p xtask -- dependency-versions
+
 # Compile no-default, every individual feature, and representative feature pairs.
-feature-matrix:
+feature-matrix: dependency-versions
     cargo hack check --workspace --all-targets --each-feature
     cargo hack check {{ core_crates }} --feature-powerset --depth 2
 

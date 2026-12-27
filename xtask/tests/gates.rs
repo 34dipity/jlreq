@@ -65,3 +65,16 @@ fn the_purity_gate_holds_over_this_tree() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn the_text_libraries_declare_compatible_lower_bounds() -> io::Result<()> {
+    let violations = xtask::gate("dependency-versions")
+        .map(|gate| (gate.run)(&["--requirements".to_owned()]))
+        .transpose()?;
+    if violations != Some(Vec::new()) {
+        return Err(io::Error::other(format!(
+            "expected the dependency gate to accept the declared versions, got {violations:?}"
+        )));
+    }
+    Ok(())
+}

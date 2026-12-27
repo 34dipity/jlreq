@@ -37,6 +37,7 @@ mod conform;
 mod defects;
 mod deferral;
 mod deny;
+mod dependency_versions;
 mod derive;
 mod direction;
 mod engines;
@@ -85,6 +86,7 @@ pub const GATES: &[Gate] = &[
     direction::GATE,
     derive::GATE,
     generate::GATE,
+    dependency_versions::GATE,
     attest::GATE,
     conform::GATE,
     examples::GATE,

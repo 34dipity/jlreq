@@ -42,8 +42,7 @@ external-default-features = "allow"
 deny = []
 skip = [
   { crate = "read-fonts@0.41.0", reason = "Fontique and HarfRust release on their own and read fonts through different versions of read-fonts" },
-  # ICU4X procedural macros remain on syn 2 while the current font stack uses syn 3.
-  { crate = "syn@2.0.119", reason = "fixed upstream ICU4X and font-stack versions span the syn 2/3 boundary" },
+  { crate = "syn@2.0.119", reason = "windows-implement and windows-interface use syn 2 while xtask uses syn 3" },
 ]
 skip-tree = []
 

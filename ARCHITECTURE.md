@@ -181,6 +181,9 @@ Coverage and explicit classifications are held by the conformance ledger and gen
 `just local-check` adds the OCaml and Racket gates, the full census, proofs, and mutation testing.
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the commands.
 
+`dependency-versions` runs seven layout test suites in two separate crates with system fonts enabled.
+`just feature-matrix` tests the five direct lower bounds and a [compatible ICU4X release](docs/adr/support-compatible-dependencies-and-check-unicode-data-by-operation.md).
+
 - `purity`: every crate declares only its ordinary or development-only [crate graph](docs/design/api-spine.md#crate-graph) dependencies; `jlreq-core` admits none, while `xtask` admits `proc-macro2`, `sha2`, and `syn` ordinarily and `quote` only for development ([ADR 0044](docs/adr/0044-development-only-ast-printing.md)).
   The core has no `std`, I/O, fonts, or floating point, and names Kani only in its `cfg(kani)` harness modules.
 - `api` and `semver`: the facade and core 0.1.x exports match `docs/public-api.toml`; later patches compare both public libraries to the registry.
