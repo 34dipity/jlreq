@@ -51,6 +51,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
             let scratch = root.join("target").join(format!("dependency-{label}"));
             crate::write::file(&scratch.join("Cargo.toml"), manifest.as_bytes())?;
             crate::write::file(&scratch.join("Cargo.lock"), &lock)?;
+            run_tests(&root, &scratch, label)?;
         }
     }
     Ok(Vec::new())
@@ -179,9 +180,77 @@ fn consumer_manifests(versions: &Versions<'_>) -> [(&'static str, String); 2] {
     })
 }
 
+fn successful_tests(output: &str, suites: usize) -> Option<usize> {
+    let mut counts = output
+        .lines()
+        .filter_map(|line| line.strip_prefix("test result: ok. "));
+    if suites == 0 || counts.clone().count() != suites {
+        return None;
+    }
+    counts.try_fold(0usize, |total, summary| {
+        let (number, _) = summary.split_once(" passed;")?;
+        let Ok(passed) = number.parse::<std::num::NonZeroUsize>() else {
+            return None;
+        };
+        total.checked_add(passed.get())
+    })
+}
+
+fn run_tests(root: &Path, scratch: &Path, label: &str) -> io::Result<()> {
+    let manifest = scratch.join("Cargo.toml");
+    let target = process::environment("CARGO_TARGET_DIR")
+        .map_or_else(|| root.join("target"), std::path::PathBuf::from)
+        .join("dependency-versions");
+    let result = process::cargo(
+        root,
+        &[
+            OsStr::new("test"),
+            OsStr::new("--quiet"),
+            OsStr::new("--tests"),
+            OsStr::new("--manifest-path"),
+            manifest.as_os_str(),
+        ],
+        &[("CARGO_TARGET_DIR", target.as_os_str())],
+    )?;
+    let output = result.stdout_text()?;
+    if result.succeeded()
+        && let Some(tests) = successful_tests(output, SUITES.len())
+    {
+        println!("dependency-versions: {label} passed {tests} tests");
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "{label} did not pass every dependency test suite\n{output}\n{}",
+        result.stderr_text()?
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Json, requirement};
+
+    #[test]
+    fn downstream_checks_require_every_suite_to_pass_at_least_one_test() {
+        let result = |n| {
+            format!(
+                "test result: ok. {n} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
+            )
+        };
+        let passed = result(3);
+        let pair = passed.repeat(2);
+        assert_eq!(super::successful_tests(&pair, 2), Some(6));
+        assert_eq!(super::successful_tests("", 2), None);
+        assert_eq!(super::successful_tests(&pair, 3), None);
+        assert_eq!(super::successful_tests(&pair, 1), None);
+        assert_eq!(
+            super::successful_tests(&[passed, result(0)].concat(), 2),
+            None
+        );
+        assert_eq!(
+            super::successful_tests(&result(usize::MAX).repeat(2), 2),
+            None
+        );
+    }
 
     #[test]
     fn consumers_exercise_the_lower_bounds_and_a_different_compatible_release() {
