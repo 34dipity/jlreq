@@ -100,6 +100,33 @@ fn editing_ranges_use_unicode_seventeen_at_every_byte() -> Result<(), FixtureErr
 }
 
 #[test]
+fn a_percent_sign_after_thai_follows_the_selected_line_segmenter() -> Result<(), FixtureError> {
+    let source = "\u{0e44}\u{0e17}\u{0e22}%";
+    let breaks: Vec<_> = LineSegmenter::new_auto(LineBreakOptions::default())
+        .segment_str(source)
+        .collect();
+    if !matches!(breaks.as_slice(), [0, 9, 10] | [0, 10]) {
+        return Err(FixtureError::Mismatch(format!(
+            "unexpected Thai line boundaries {breaks:?}"
+        )));
+    }
+    let mut fonts = jlreq::FontLibrary::new();
+    fonts.register_font(font_test_data::NOTO_SANS_JP_CFF)?;
+    let layout = jlreq::layout(source, &fonts, layout_options(8.0, 16.0)?)?;
+    let actual: Vec<_> = layout
+        .lines_in_source_order()
+        .map(jlreq::TextLine::range)
+        .collect();
+    let expected: Vec<_> = breaks
+        .iter()
+        .zip(breaks.iter().skip(1))
+        .map(|(&start, &end)| start..end)
+        .collect();
+    ensure_eq!(actual, expected);
+    Ok(())
+}
+
+#[test]
 fn line_breaks_stay_outside_graphemes_in_both_writing_modes() -> Result<(), FixtureError> {
     let mut fonts = jlreq::FontLibrary::new();
     fonts.register_font(font_test_data::NOTO_SANS_JP_CFF)?;
