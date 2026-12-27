@@ -31,7 +31,7 @@ Each engine's `milestones/M<n>.ids` files partition the built-in suite, and `mil
 
 ### Haskell
 
-`engines/haskell/milestones/CURRENT` is 9, so `just haskell-gate` runs M1 through M9.
+`engines/haskell/milestones/CURRENT` is 10, so `just haskell-gate` runs M1 through M10.
 
 | M | Cases | Cumulative | Gate |
 | --- | ---: | ---: | --- |
@@ -44,11 +44,11 @@ Each engine's `milestones/M<n>.ids` files partition the built-in suite, and `mil
 | M7 | 12 | 168 | held |
 | M8 | 31 | 199 | held |
 | M9 | 10 | 209 | held |
-| M10 | 24 | 233 | not yet |
+| M10 | 24 | 233 | held |
 
 ### OCaml
 
-`engines/ocaml/milestones/CURRENT` is 9, so `just ocaml-gate` runs M1 through M9.
+`engines/ocaml/milestones/CURRENT` is 10, so `just ocaml-gate` runs M1 through M10.
 
 | M | Cases | Cumulative | Gate |
 | --- | ---: | ---: | --- |
@@ -61,11 +61,11 @@ Each engine's `milestones/M<n>.ids` files partition the built-in suite, and `mil
 | M7 | 12 | 168 | held |
 | M8 | 31 | 199 | held |
 | M9 | 10 | 209 | held |
-| M10 | 24 | 233 | not yet |
+| M10 | 24 | 233 | held |
 
 ### Racket
 
-`engines/racket/milestones/CURRENT` is 9, so `just racket-gate` runs M1 through M9.
+`engines/racket/milestones/CURRENT` is 10, so `just racket-gate` runs M1 through M10.
 
 | M | Cases | Cumulative | Gate |
 | --- | ---: | ---: | --- |
@@ -78,7 +78,7 @@ Each engine's `milestones/M<n>.ids` files partition the built-in suite, and `mil
 | M7 | 12 | 168 | held |
 | M8 | 31 | 199 | held |
 | M9 | 10 | 209 | held |
-| M10 | 24 | 233 | not yet |
+| M10 | 24 | 233 | held |
 
 ## Startup figures
 
