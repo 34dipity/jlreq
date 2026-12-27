@@ -2098,6 +2098,67 @@ mod tests {
         );
     }
 
+    fn search_price_rejects(changes: &[(&str, &str, &str)]) {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("production sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::search::check(&tree, &list).expect("original width calculation");
+        for &(path, before, after) in changes {
+            let original = tree.text(path).expect("production module").to_owned();
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(path.to_owned(), original.replace(before, after));
+            assert!(super::search::check(&tree, &list).is_err());
+            tree.texts.insert(path.to_owned(), original);
+        }
+    }
+
+    #[test]
+    fn the_pruning_proof_uses_the_measured_prefix_and_its_reserve() {
+        let search = "crates/jlreq-core/src/pipeline/search.rs";
+        let composer = "crates/jlreq-core/src/pipeline/composition.rs";
+        let model = "proofs/lean/Jlreq/Search.lean";
+        search_price_rejects(&[
+            (search, "self.own.min(net)", "self.own"),
+            (
+                search,
+                "i64::from(i32::MAX).checked_mul(3)",
+                "i64::from(i32::MAX).checked_mul(2)",
+            ),
+            (
+                search,
+                "prepared.minimum_prefix.get(end).is_none()",
+                "false",
+            ),
+            (composer, "step.minimum(through)", "step.minimum(natural)"),
+            (
+                composer,
+                "self.prepared.minimum_prefix.clear();",
+                "self.prepared.minimum_prefix.push(0);",
+            ),
+            (model, "if x.omitted then 0", "if x.omitted then x.own"),
+            (model, "min x.own (x.natural - x.capacity)", "x.own"),
+            (
+                model,
+                "(prior ++ earlier) shared stepMinimum\n  else 0",
+                "prior earlier stepMinimum\n  else 0",
+            ),
+            (model, "total - price x", "total"),
+            (
+                model,
+                "min (prior.map price).sum",
+                "max (prior.map price).sum",
+            ),
+            (model, "last.gap - last.limit", "last.gap + last.limit"),
+        ]);
+        requires_theorem(
+            super::Projection::Search,
+            "Jlreq.Search.earlier_starts_lose",
+        );
+    }
+
     #[test]
     fn search_rejects_reversed_ties_unsafe_pruning_and_widow_replacement() {
         let root = workspace_root().expect("workspace");

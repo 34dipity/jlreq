@@ -44,6 +44,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         ("backtrack_offsets", "backtrack"),
         ("backtrack_partition", "backtrack"),
         ("tie", "search_candidate_precedes"),
+        ("earlier_starts_lose", "fast_minimum_width"),
         ("pruning", "search_lower_bound_exceeds"),
         ("same_lines", "buy_off_a_widow"),
     ] {
@@ -77,6 +78,8 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     )?;
     check_page_search(tree)?;
     let search = required(tree, SEARCH)?;
+    tree.primitives(search, WIDTH_FLOOR)?;
+    tree.primitives(required(tree, COMPOSER)?, WIDTH_PREFIX)?;
     for comparison in ["<", ">"] {
         if tree
             .primitives(search, &CANDIDATES.replace("COMPARE", comparison))
@@ -952,6 +955,49 @@ def best (head : Nat × Nat × Nat) (tail : List (Nat × Nat × Nat)) : Nat × N
 
 def stop (width available best : Nat) : Bool :=
   decide (width > available ∧ min (width - available) (2 ^ 62 - 1) > best)
+
+structure WidthStep where
+  own : Nat
+  natural : Nat
+  capacity : Nat
+  omitted : Bool
+
+structure LineEnd where
+  body : Nat
+  gap : Nat
+  limit : Nat
+  extra : Nat
+  hangs : Bool
+
+def stepMinimum (x : WidthStep) : Nat :=
+  if x.omitted then 0 else min x.own (x.natural - x.capacity)
+
+def visibleSteps : List WidthStep → List WidthStep
+  | [] => []
+  | x :: xs => if x.omitted then xs else x :: xs
+
+def priceRange (prior xs : List WidthStep) (price : WidthStep → Nat) : Nat :=
+  min ((prior ++ xs).map price).sum 9223372036854775807 -
+    min (prior.map price).sum 9223372036854775807
+
+def interiorPrice (prior xs : List WidthStep) (price : WidthStep → Nat) : Nat :=
+  let total := priceRange prior xs price
+  match xs with
+  | [] => 0
+  | x :: _ => if x.omitted then total - price x else total
+
+def indexedMinimum (prior earlier shared rest : List WidthStep) : Nat :=
+  let allSteps := prior ++ (earlier ++ shared) ++ rest
+  if allSteps.all (fun x => decide (x.capacity ≤ x.natural)) = true ∧
+      (allSteps.map WidthStep.natural).sum + 3 * 2147483647 ≤ 9223372036854775807 then
+    priceRange (prior ++ earlier) shared stepMinimum
+  else 0
+
+def measuredWidth (prior xs : List WidthStep) (last : LineEnd) (available : Nat) : Nat :=
+  let occupied := interiorPrice prior xs WidthStep.natural + last.body + last.gap + last.extra
+  let capacity := interiorPrice prior xs WidthStep.capacity + (last.gap - last.limit)
+  let reduced := occupied - min (occupied - available) capacity
+  if last.hangs then reduced - min (reduced - available) last.body else reduced
 
 def replace (natural bought minimum last : Nat) : Bool :=
   decide (bought = natural ∧ last ≥ minimum)";
