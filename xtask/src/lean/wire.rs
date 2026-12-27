@@ -11,6 +11,7 @@ use super::{Entry, Tree};
 use crate::syntax;
 
 const ROOT: &str = "crates/jlreq-conformance/src/sample_engine.rs";
+const PROTOCOL: &str = "crates/jlreq-conformance/src/protocol/mod.rs";
 const TRANSPORT: &str = "crates/jlreq-conformance/src/transport.rs";
 const JSON: &str = "crates/jlreq-conformance/src/strict_json.rs";
 const MODEL: &str = "proofs/lean/Jlreq/Wire.lean";
@@ -8594,7 +8595,20 @@ const WRAPPING_UNIT: &str = r"impl PageGrid {
     }
 }";
 
-const TABLE_PARAMETERS: &str = r"#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+const DOCUMENT_VALUES: &str = r"#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Indent {
+    One,
+    Two,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Endnote {
+    pub(crate) first_line: Option<i32>,
+    pub(crate) indent: Option<Indent>,
+    pub(crate) line_gap: Option<i32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AnchorInput<'a> {
     pub(crate) id: &'a str,
     pub(crate) target: &'a str,
@@ -8861,10 +8875,7 @@ fn attachment_inputs(tree: &Tree) -> Result<(), Error> {
         required(tree, "crates/jlreq-core/src/region/grid.rs")?,
         WRAPPING_UNIT,
     )?;
-    tree.primitives(
-        required(tree, "crates/jlreq-conformance/src/validation.rs")?,
-        TABLE_PARAMETERS,
-    )?;
+    tree.primitives(required(tree, PROTOCOL)?, DOCUMENT_VALUES)?;
     tree.primitives(
         required(tree, "crates/jlreq-conformance/src/footnotes.rs")?,
         TABLE_ADAPTER,
@@ -8873,6 +8884,8 @@ fn attachment_inputs(tree: &Tree) -> Result<(), Error> {
 }
 
 const REFERENCE_RECORDS: &str = r"use std::collections::BTreeSet;
+use crate::protocol::Indent;
+pub(crate) use crate::protocol::{AnchorInput, TableInput};
 
 pub(crate) struct DocumentInput<'a> {
     pub(crate) labels: Option<LabelPlan<'a>>,

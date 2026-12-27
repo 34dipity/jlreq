@@ -5633,6 +5633,21 @@ mod tests {
     }
 
     #[test]
+    fn the_wire_model_checks_the_document_values_shared_by_both_binaries() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/protocol/mod.rs",
+            &[
+                ("pub(crate) rows: Vec<i32>", "pub(crate) rows: Vec<u32>"),
+                (
+                    "pub(crate) indent: Option<Indent>",
+                    "pub(crate) indent: Indent",
+                ),
+                ("pub(crate) byte: usize", "pub(crate) byte: u16"),
+            ],
+        )]);
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }

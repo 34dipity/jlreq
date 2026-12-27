@@ -15,3 +15,22 @@ pub(crate) struct Endnote {
     pub(crate) indent: Option<Indent>,
     pub(crate) line_gap: Option<i32>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AnchorInput<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) target: &'a str,
+    pub(crate) byte: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TableInput<'a> {
+    pub(crate) mark: AnchorInput<'a>,
+    pub(crate) inline: i32,
+    pub(crate) rows: Vec<i32>,
+    pub(crate) caption: Vec<i32>,
+    pub(crate) header: Vec<i32>,
+    pub(crate) gap: Option<i32>,
+    pub(crate) every: Option<bool>,
+    pub(crate) both: Option<bool>,
+}

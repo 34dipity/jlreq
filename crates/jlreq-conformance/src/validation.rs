@@ -10,6 +10,7 @@ use std::fmt;
 use serde_json::{Map, Value};
 
 use crate::protocol::Indent;
+pub(crate) use crate::protocol::{AnchorInput, TableInput};
 
 pub(crate) const PROTOCOL: &str = "jlreq.conformance/1";
 pub(crate) const DOCUMENT_PROTOCOL: &str = "jlreq.conformance/2";
@@ -666,25 +667,6 @@ fn wrap_input(
         .with_clearance(jlreq_core::InlineExtent::from_units(gap), least)
         .map_err(|e| e.to_string())?;
     Ok((side, item))
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct AnchorInput<'a> {
-    pub(crate) id: &'a str,
-    pub(crate) target: &'a str,
-    pub(crate) byte: usize,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct TableInput<'a> {
-    pub(crate) mark: AnchorInput<'a>,
-    pub(crate) inline: i32,
-    pub(crate) rows: Vec<i32>,
-    pub(crate) caption: Vec<i32>,
-    pub(crate) header: Vec<i32>,
-    pub(crate) gap: Option<i32>,
-    pub(crate) every: Option<bool>,
-    pub(crate) both: Option<bool>,
 }
 
 fn read_anchor(value: &Value) -> Result<(&str, usize), ValidationError> {
