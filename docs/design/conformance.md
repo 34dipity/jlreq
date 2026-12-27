@@ -1,7 +1,15 @@
 # Language-independent conformance protocol
 
-`jlreq-conformance` is a binary-only product.
-It runs a suite against an external engine process through NDJSON; an engine in Rust, C++, JavaScript, Python, or any other language sees the same black-box contract.
+`jlreq-conformance` sends each request to an external engine over NDJSON.
+Each engine receives the same requests regardless of its implementation language.
+
+## Validation and comparison
+
+The [request reader](../../crates/jlreq-conformance/src/validation.rs) checks fields in a fixed order and builds [protocol values](../../crates/jlreq-conformance/src/protocol/mod.rs).
+It checks that the recorded page dimensions match the requested character grid.
+The [runner](../../crates/jlreq-conformance/src/runner/compare.rs) compares the reply with the recorded result.
+The [sample engine](../../crates/jlreq-conformance/src/sample_engine.rs) converts valid inputs into layout types.
+The runner can [check the grid](../adr/validate-document-requests-independently-of-the-sample-engine.md) even if a constructor in the sample engine rejects a valid input.
 
 ## Versioning
 
@@ -659,8 +667,8 @@ A stale end offset may differ from the byte length of the current source.
 
 ## Included sample engine
 
-`jlreq-sample-engine` implements protocol v1 on top of the Rust API.
-It is intentionally a separate executable rather than an in-process adapter, so the repository tests the same pipe behavior a non-Rust implementation uses.
+`jlreq-sample-engine` supports both paragraphs and measured documents.
+The runner communicates with the sample engine through the same pipes as external engines.
 
 ```powershell
 cargo build -p jlreq-conformance --bins
