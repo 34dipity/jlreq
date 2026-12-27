@@ -243,6 +243,10 @@ The shaper keeps ligatures within a reading.
 A combining mark belongs in the same reading as its base character.
 Use `group_ruby` for a single reading that stays together, or `ruby` for explicit runs.
 
+Use the same version of `jlreq` to record and replay ruby.
+The bundle stores each association, but the reader shapes the text.
+A reader that joins two bases into a ligature can reject the boundary between their readings.
+
 The builder exposes `縦中横` through `tate_chu_yoko` and `圏点` through `emphasis_dots`.
 It exposes `割注` through `warichu` and `振分け` through `furiwake`.
 The `jidori` method represents `字取り`, and `reference_mark` represents `合印`.
