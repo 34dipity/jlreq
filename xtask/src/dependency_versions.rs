@@ -224,7 +224,7 @@ mod tests {
             let data = Json::Object(vec![("packages".into(), Json::Array(vec![package]))]);
             requirement(&data, "jlreq", "icu_segmenter").map(str::to_owned)
         };
-        assert_eq!(accepts("^2.3.0").as_deref().ok(), Some("2.3.0"));
+        assert!(matches!(accepts("^2.3.0").as_deref(), Ok("2.3.0")));
         for unsupported in [
             "=2.3.0",
             "~2.3.0",
@@ -234,7 +234,10 @@ mod tests {
             "^2.3.0, <2.4.0",
             "^2.3.*",
         ] {
-            assert!(accepts(unsupported).is_err());
+            assert_eq!(
+                accepts(unsupported).err().map(|error| error.kind()),
+                Some(std::io::ErrorKind::Other)
+            );
         }
     }
 }
