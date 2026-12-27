@@ -1616,12 +1616,14 @@ fn joint_ruby_keeps_tabbed_parallel_jidori_floors() -> Result<(), NestedFixtureE
             matching(&layout, &ordinary)?;
             let mut runs = trace.events().iter().filter_map(|event| {
                 let crate::trace::Fact::Jidori {
-                    construct, cells, ..
+                    construct,
+                    cells: recorded,
+                    ..
                 } = event.fact()
                 else {
                     return None;
                 };
-                Some((*construct, *cells))
+                Some((*construct, *recorded))
             });
             matching(&runs.next(), &Some((1, cells)))?;
             matching(&runs.next(), &None)?;
