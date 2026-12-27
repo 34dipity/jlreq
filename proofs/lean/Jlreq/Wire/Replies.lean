@@ -99,8 +99,8 @@ def replyFields (version id : String) (body : JsonDatum) : JsonDatum :=
   .object [("protocol".toList,.text version.toList),("spec".toList,.text specRevision.toList),
     ("id".toList,.text id.toList),("response".toList,body)]
 
-/-- Haskell and Racket select a constructor by version.
-Rust and OCaml propagate the accepted version directly. -/
+/-- Haskell and Racket select a constructor by protocol.
+Rust and OCaml pass on the protocol name. -/
 def replyEnvelope (reader : SavedReader) (version id : String) (body : JsonDatum) : JsonDatum :=
   match reader with
   | .haskell =>
@@ -111,7 +111,7 @@ def replyEnvelope (reader : SavedReader) (version id : String) (body : JsonDatum
   | .spec => .object [("protocol".toList,.text version.toList),("spec".toList,.text specRevision.toList),
       ("id".toList,.text id.toList),("response".toList,body)]
 
-/-- The envelope echoes the accepted version and identifier and carries the selected body unchanged. -/
+/-- The envelope echoes the protocol name and identifier and carries the selected body unchanged. -/
 theorem reply_envelope (reader : SavedReader) (version id : String) (body : JsonDatum)
     (accepted : version = paragraphProtocol ∨ version = documentProtocol) :
     replyEnvelope reader version id body = replyEnvelope .spec version id body := by
@@ -186,7 +186,7 @@ theorem reply_run (reader : SavedReader) (rows : ClassRows) (checked : singleMat
 
 /-- The stated break is inside a two-cluster formula with no token beside it. -/
 private def refusedRequest : List UInt8 :=
-  "{\"protocol\":\"jlreq.conformance/1\",\"id\":\"x\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"source\":\"ab\",\"frame\":\"proportional\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,1],\"advance\":8},{\"range\":[1,2],\"advance\":8}],\"constructs\":[{\"kind\":\"formula\",\"range\":[0,2]}],\"breaks\":[{\"offset\":1,\"kind\":\"mandatory\"}],\"line_extent\":96,\"writing_mode\":\"horizontal-tb\"}}\n".toUTF8.data.toList
+  "{\"protocol\":\"jlreq.conformance.paragraph/1\",\"id\":\"x\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"source\":\"ab\",\"frame\":\"proportional\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,1],\"advance\":8},{\"range\":[1,2],\"advance\":8}],\"constructs\":[{\"kind\":\"formula\",\"range\":[0,2]}],\"breaks\":[{\"offset\":1,\"kind\":\"mandatory\"}],\"line_extent\":96,\"writing_mode\":\"horizontal-tb\"}}\n".toUTF8.data.toList
 
 /-- The witness inspects the identifier in the assembled envelope. -/
 private def echoedId (value : JsonDatum) : String :=
@@ -909,7 +909,7 @@ private theorem single_order (entry : List Char × List Char) : sortedMembers .s
 /-- The fixed response contains sorted objects, a repeated byte offset and a single line feed. -/
 private theorem compact_record_example :
     nativeRecord .rust (replyTree .rust "x" 1) =
-      some ("{\"id\":\"x\",\"protocol\":\"jlreq.conformance/1\",\"response\":{\"refusal\":{\"code\":\"input.break-inside-construct\",\"range\":[1,1]}},\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\"}\n".toUTF8.data.toList) := by
+      some ("{\"id\":\"x\",\"protocol\":\"jlreq.conformance.paragraph/1\",\"response\":{\"refusal\":{\"code\":\"input.break-inside-construct\",\"range\":[1,1]}},\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\"}\n".toUTF8.data.toList) := by
   rw [native_record_witness]
   have member : renderedMember .spec = fun field => quotedText .spec field.1 ++ ':' :: field.2 := by
     funext field
