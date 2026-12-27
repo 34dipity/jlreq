@@ -241,7 +241,7 @@ fn only_the_diagnostic_table_assigns_layout_rule_addresses() {
         "| `layout.widow` | §3.5.4 | A short line. |\n",
         "| `layout.unknown` | none | An unrecognized code. |\n",
         "## Other errors\n\n",
-        "| `layout.invalid-option` | An option error. |\n",
+        "| `layout.label-does-not-fit` | A label error. |\n",
     );
     assert_eq!(
         published_rows(table),

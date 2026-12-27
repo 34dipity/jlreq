@@ -25,6 +25,153 @@ const COUNTS: GridCounts = GridCounts {
 };
 
 #[test]
+fn a_region_limit_and_a_label_gap_have_separate_codes() {
+    let plan = jlreq::RegionPlan::builder(20.0).unwrap();
+    for error in [
+        jlreq::RegionPlan::builder(f32::NAN).unwrap_err(),
+        plan.extents([10.0, 0.0]).unwrap_err(),
+    ] {
+        assert_eq!(error.code(), "option.region-extent");
+        assert_eq!(refused_option(&error), Some(OptionKind::RegionExtent));
+    }
+    let labels = jlreq::PageLabels::new(FontSize::try_new(8.0).unwrap());
+    let gap = labels.with_gap(-1.0).unwrap_err();
+    assert_eq!(gap.code(), "option.label-gap");
+    assert_eq!(refused_option(&gap), Some(OptionKind::LabelGap));
+}
+
+#[test]
+fn label_and_furiwake_gaps_keep_their_codes_in_replay() {
+    let labels = jlreq::PageLabels::new(FontSize::try_new(8.0).unwrap());
+    let mut document = DocumentBuilder::new("ab");
+    let prefix = "jlreq.replay/2\ntext \"ab\"\noption font-size=512 line-extent=1024\n";
+    for (code, error, field) in [
+        (
+            "option.label-gap",
+            labels.with_gap(-1.0).unwrap_err(),
+            "labels font-size=512 gap=-64",
+        ),
+        (
+            "option.furiwake-line-gap",
+            document.furiwake(0..2, 2, -1.0).unwrap_err(),
+            "construct furiwake range=0..2 columns=2 line-gap=-64",
+        ),
+    ] {
+        let replay = jlreq::replay::read(&format!("{prefix}{field}\n")).unwrap_err();
+        assert_eq!(replay.code(), code);
+        assert_eq!(error.code(), code);
+        assert_eq!(refused_option(&replay), refused_option(&error));
+    }
+}
+
+#[test]
+fn the_reader_and_the_builder_identify_each_parallel_distance() {
+    let size = FontSize::try_new(5.0).unwrap();
+    let area = jlreq::ParallelNoteArea::try_new(jlreq::ParallelNoteEdge::Right, size, 3).unwrap();
+    let prefix = "jlreq.replay/2\ntext \"ab\"\noption font-size=512 characters-per-line=2 lines-per-column=3 columns=1 column-gap=0 parallel-edge=right parallel-cell=320 parallel-characters=3 ";
+    for (code, error, field) in [
+        (
+            "option.line-gap",
+            area.with_line_gap(-1.0).unwrap_err(),
+            "parallel-line-gap=-64",
+        ),
+        (
+            "option.parallel-note-gap",
+            area.with_note_gap(-1.0).unwrap_err(),
+            "parallel-note-gap=-64",
+        ),
+        (
+            "option.parallel-clearance",
+            area.with_clearance(-1.0).unwrap_err(),
+            "parallel-clearance=-64",
+        ),
+    ] {
+        assert_eq!(error.code(), code);
+        let replay = jlreq::replay::read(&format!("{prefix}{field}\n")).unwrap_err();
+        assert_eq!(replay.code(), code);
+        assert_eq!(refused_option(&replay), refused_option(&error));
+    }
+}
+
+#[test]
+fn a_rejected_table_field_keeps_its_code_in_replay() {
+    let table = jlreq::Table::try_new(8.0, &[1.0]).unwrap();
+    let prefix = "jlreq.replay/2\ntext \"ab\"\noption font-size=512 line-extent=1024\ntable id=t target=p offset=0 ";
+    for (kind, code, error, field) in [
+        (
+            OptionKind::TableInline,
+            "option.table-inline",
+            jlreq::Table::try_new(0.0, &[1.0]).unwrap_err(),
+            "inline=0 rows=64",
+        ),
+        (
+            OptionKind::TableRows,
+            "option.table-rows",
+            jlreq::Table::try_new(8.0, &[0.0]).unwrap_err(),
+            "inline=512 rows=0",
+        ),
+        (
+            OptionKind::TableCaption,
+            "option.table-caption",
+            table.clone().with_caption(&[0.0]).unwrap_err(),
+            "inline=512 rows=64 caption=0",
+        ),
+        (
+            OptionKind::TableHeader,
+            "option.table-header",
+            table.clone().with_header(&[0.0]).unwrap_err(),
+            "inline=512 rows=64 header=0",
+        ),
+        (
+            OptionKind::TableGap,
+            "option.table-gap",
+            table.with_gap(-1.0).unwrap_err(),
+            "inline=512 rows=64 gap=-64",
+        ),
+    ] {
+        assert_eq!(error.code(), code);
+        assert_eq!(refused_option(&error), Some(kind));
+        let replay = jlreq::replay::read(&format!("{prefix}{field}\n")).unwrap_err();
+        assert_eq!(replay.code(), code);
+        assert_eq!(refused_option(&replay), refused_option(&error));
+    }
+}
+
+#[test]
+fn a_rejected_picture_dimension_keeps_its_code_in_replay() {
+    let picture = jlreq::Illustration::try_new(8.0, 1.0).unwrap();
+    let prefix = "jlreq.replay/2\ntext \"ab\"\noption font-size=512 line-extent=1024\nillustration id=image target=p offset=0 ";
+    for (kind, code, error, field) in [
+        (
+            OptionKind::IllustrationInline,
+            "option.illustration-inline",
+            jlreq::Illustration::try_new(0.0, 1.0).unwrap_err(),
+            "inline=0 block=64",
+        ),
+        (
+            OptionKind::IllustrationBlock,
+            "option.illustration-block",
+            jlreq::Illustration::try_new(8.0, 0.0).unwrap_err(),
+            "inline=512 block=0",
+        ),
+        (
+            OptionKind::IllustrationGap,
+            "option.illustration-gap",
+            picture
+                .wrap_with(jlreq::IllustrationSide::InlineStart, -1.0, 1)
+                .unwrap_err(),
+            "inline=512 block=64 gap=-64 minimum-cells=1",
+        ),
+    ] {
+        assert_eq!(error.code(), code);
+        assert_eq!(refused_option(&error), Some(kind));
+        let replay = jlreq::replay::read(&format!("{prefix}{field}\n")).unwrap_err();
+        assert_eq!(replay.code(), code);
+        assert_eq!(refused_option(&replay), refused_option(&error));
+    }
+}
+
+#[test]
 fn parallel_note_gaps_keep_the_other_distance() {
     let size = FontSize::try_new(8.0).unwrap();
     let base = jlreq::ParallelNoteArea::try_new(jlreq::ParallelNoteEdge::Head, size, 15).unwrap();
@@ -39,12 +186,18 @@ fn parallel_note_gaps_keep_the_other_distance() {
     assert_eq!(gaps, line.with_note_gap(2.75).unwrap());
     let area = gaps.with_clearance(3.5).unwrap();
     assert_eq!(area.clearance().map(f32::to_bits), Some(3.5_f32.to_bits()));
-    for error in [
-        area.with_line_gap(-1.0).unwrap_err(),
-        area.with_note_gap(f32::NAN).unwrap_err(),
-    ] {
-        assert_eq!(refused_option(&error), Some(OptionKind::LineGap));
-    }
+    let line_error = area.with_line_gap(-1.0).unwrap_err();
+    assert_eq!(refused_option(&line_error), Some(OptionKind::LineGap));
+    let note_error = area.with_note_gap(f32::NAN).unwrap_err();
+    assert_eq!(
+        refused_option(&note_error),
+        Some(OptionKind::ParallelNoteGap)
+    );
+    let clearance = area.with_clearance(-1.0).unwrap_err();
+    assert_eq!(
+        refused_option(&clearance),
+        Some(OptionKind::ParallelClearance)
+    );
 }
 
 #[test]
@@ -259,55 +412,68 @@ fn option_errors_identify_the_rejected_dimension() {
     };
     let tag = OpenTypeTag::try_new("wght").unwrap();
     let mut document = DocumentBuilder::new("ab");
-    for (error, expected) in [
+    for (error, expected, code) in [
         (
             PageFormat::try_new(FontSize::try_new(1.0).unwrap(), overlong).unwrap_err(),
             OptionKind::PageFormat,
+            "option.page-format",
         ),
         (
             RubyScale::try_new(0.0, 1.0).unwrap_err(),
             OptionKind::RubyScale,
+            "option.ruby-scale",
         ),
         (
             jlreq::GlyphScale::try_new(0.0, 1.0).unwrap_err(),
             OptionKind::GlyphScale,
+            "option.glyph-scale",
         ),
         (
             jlreq::TabStop::try_new(0.0, TabAlignment::Start).unwrap_err(),
             OptionKind::TabStop,
+            "option.tab-stop",
         ),
         (
             page.with_column_gap(-1.0).unwrap_err(),
             OptionKind::ColumnGap,
+            "option.column-gap",
         ),
         (
             options.clone().with_first_line_indent(-1.0).unwrap_err(),
             OptionKind::FirstLineIndent,
+            "option.first-line-indent",
         ),
         (
             options.clone().with_language("").unwrap_err(),
             OptionKind::Language,
+            "option.language",
         ),
-        (options.with_tab_width(0).unwrap_err(), OptionKind::TabWidth),
+        (
+            options.with_tab_width(0).unwrap_err(),
+            OptionKind::TabWidth,
+            "option.tab-width",
+        ),
+        (
+            OpenTypeTag::try_new("bad").unwrap_err(),
+            OptionKind::Tag,
+            "option.tag",
+        ),
         (
             document.furiwake(0..2, 2, -1.0).unwrap_err(),
-            OptionKind::ConstructGeometry,
+            OptionKind::FuriwakeLineGap,
+            "option.furiwake-line-gap",
         ),
         (
             FontVariation::try_new(tag, f32::NAN).unwrap_err(),
             OptionKind::Variation,
+            "option.variation",
         ),
     ] {
         assert_eq!(refused_option(&error), Some(expected), "{error}");
-        assert_eq!(error.code(), "layout.invalid-option");
+        assert_eq!(error.code(), code);
         assert!(error.message().is_some());
         assert_eq!(error.range(), None);
     }
-    let feature = LayoutError::InvalidOption {
-        option: OptionKind::Feature,
-        message: "unsupported",
-    };
-    assert_eq!(feature.to_string(), "invalid Feature: unsupported");
 }
 
 #[test]

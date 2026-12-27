@@ -4,7 +4,7 @@
 
 //! Every code this crate publishes is produced by some input.
 //!
-//! The facade half of the catalogue `crates/jlreq-core/tests/error_reachability.rs` states for the core: `document.`, `font.`, `limit.`, and `layout.invalid-option`, plus the two line diagnostics as the facade republishes them.
+//! The façade checks its errors and diagnostics alongside `crates/jlreq-core/tests/error_reachability.rs`.
 //!
 //! `just repository` holds `docs/error-codes.md` and the string literals to each other in both directions, which catches a code that is documented and absent or present and undocumented.
 //! It cannot catch a code that is both and that no input reaches — a promise to handle a case that cannot happen, and a guard that can be weakened into a no-op without a single gate noticing.
@@ -24,7 +24,9 @@ use jlreq::{
 };
 
 /// The namespaces this crate owns.
-const OWNED: [&str; 6] = ["document", "font", "limit", "layout", "shaping", "bidi"];
+const OWNED: [&str; 7] = [
+    "document", "font", "limit", "layout", "shaping", "bidi", "option",
+];
 
 #[derive(Debug)]
 enum WitnessError {
@@ -230,6 +232,7 @@ fn witnesses() -> Result<Vec<Attempt>, WitnessError> {
     block_witnesses(&mut found)?;
     page_witnesses(&mut found, &fonts)?;
     font_witnesses(&mut found)?;
+    option_witnesses(&mut found, &fonts)?;
     resource_witnesses(&mut found, &fonts)?;
     Ok(found)
 }
@@ -607,13 +610,91 @@ fn font_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {
         "font.unknown-id",
         code_of(borrowing.set_fallback_order([&stranger])),
     ));
-    found.push((
-        "layout.invalid-option",
-        code_of(
-            jlreq::LineExtent::try_new(crate::units::to_f32(INVALID_LINE_EXTENT_UNITS)).map(|_| ()),
-        ),
-    ));
 
+    Ok(())
+}
+
+fn option_code<T>(result: Result<T, LayoutError>) -> Option<String> {
+    let Err(error @ LayoutError::InvalidOption { .. }) = result else {
+        return None;
+    };
+    Some(error.code().to_owned())
+}
+
+fn option_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), WitnessError> {
+    use self::option_code as reason;
+    use crate::{
+        FontVariation, GlyphScale, Illustration, LineExtent, PageFormat, Point, RegionPlan,
+        RubyScale, TabAlignment, TabStop, Table,
+    };
+    let zero = crate::units::zero();
+    let one = crate::units::to_f32(64);
+    let far = crate::units::to_f32(i32::MAX);
+    let unit = jlreq::FontSize::try_new(one)?;
+    let bad = crate::units::to_f32(INVALID_LINE_EXTENT_UNITS);
+    let page = page_format(2, 3, 1)?;
+    let wide = jlreq::GridCounts {
+        characters_per_line: 8_388_608,
+        lines_per_column: 1,
+        columns: 1,
+    };
+    let tag = jlreq::OpenTypeTag::try_new("wght")?;
+    let mut base = DocumentBuilder::new("ab");
+    let saved = jlreq::replay::write(&base.build()?, &options()?, fonts);
+    let skew = saved.replace("skew=0", "skew=5760");
+    let labels = jlreq::PageLabels::new(unit);
+    let notes = jlreq::ParallelNoteArea::try_new(jlreq::ParallelNoteEdge::Right, unit, 2)?;
+    let table = Table::try_new(one, &[one])?;
+    let image = Illustration::try_new(one, one)?;
+    let side = jlreq::IllustrationSide::InlineStart;
+    let mut check = |code, actual| found.push((code, actual));
+    check("option.line-extent", reason(LineExtent::try_new(bad)));
+    check("option.font-size", reason(jlreq::FontSize::try_new(zero)));
+    check("option.line-gap", reason(options()?.with_line_gap(bad)));
+    check("option.column-gap", reason(page.with_column_gap(bad)));
+    check(
+        "option.page-format",
+        reason(PageFormat::try_new(unit, wide)),
+    );
+    check("option.variation", reason(FontVariation::try_new(tag, far)));
+    check("option.language", reason(options()?.with_language("")));
+    check("option.tab-width", reason(options()?.with_tab_width(0)));
+    check("option.tag", reason(jlreq::OpenTypeTag::try_new("bad")));
+    check("option.point", reason(Point::try_new(far, one)));
+    let indent = options()?.with_first_line_indent(bad);
+    check("option.first-line-indent", reason(indent));
+    check(
+        "option.tab-stop",
+        reason(TabStop::try_new(zero, TabAlignment::Start)),
+    );
+    check("option.ruby-scale", reason(RubyScale::try_new(zero, one)));
+    check("option.glyph-scale", reason(GlyphScale::try_new(one, zero)));
+    check("option.synthetic-skew", reason(jlreq::replay::read(&skew)));
+    check("option.region-extent", reason(RegionPlan::builder(zero)));
+    check("option.label-gap", reason(labels.with_gap(bad)));
+    let gap = notes.with_note_gap(bad);
+    check("option.parallel-note-gap", reason(gap));
+    check(
+        "option.parallel-clearance",
+        reason(notes.with_clearance(bad)),
+    );
+    check(
+        "option.furiwake-line-gap",
+        reason(base.furiwake(0..2, 2, bad)),
+    );
+    check("option.table-inline", reason(Table::try_new(zero, &[one])));
+    check("option.table-rows", reason(Table::try_new(one, &[])));
+    let header = table.clone().with_header(&[zero]);
+    check("option.table-header", reason(header));
+    let caption = table.clone().with_caption(&[zero]);
+    check("option.table-caption", reason(caption));
+    check("option.table-gap", reason(table.with_gap(bad)));
+    let inline = Illustration::try_new(zero, one);
+    check("option.illustration-inline", reason(inline));
+    let block = Illustration::try_new(one, zero);
+    check("option.illustration-block", reason(block));
+    let wrap = image.wrap_with(side, bad, 1);
+    check("option.illustration-gap", reason(wrap));
     Ok(())
 }
 
@@ -804,10 +885,38 @@ fn a_style_error_keeps_its_code_and_message_through_the_facade() -> Result<(), W
 }
 
 #[test]
+fn an_option_witness_requires_a_rejected_setting() {
+    let code = "option.line-extent";
+    let unrelated = LayoutError::invalid_document(code, None, "wrong category");
+    assert_eq!(option_code(Err::<(), _>(unrelated)), None);
+    assert_eq!(option_code(Ok(())), None);
+    let refused = jlreq::LineExtent::try_new(crate::units::zero());
+    assert_eq!(option_code(refused).as_deref(), Some(code));
+}
+
+#[test]
+fn packaged_witnesses_exercise_each_option_once() {
+    let mut names = BTreeSet::new();
+    for (name, produced) in witnesses().expect("the witness inputs are complete") {
+        if name.starts_with("option.") {
+            assert!(names.insert(name));
+            assert_eq!(produced.as_deref(), Some(name));
+        }
+    }
+    assert!(names.contains("option.line-extent"));
+}
+
+#[test]
 fn every_published_code_is_produced_by_some_input() -> Result<(), WitnessError> {
     if !reference_is_present()? {
         return Ok(());
     }
+    let documented = documented()?;
+    let published_options = documented
+        .iter()
+        .filter(|code| code.starts_with("option."))
+        .cloned()
+        .collect::<BTreeSet<_>>();
     let witnesses = witnesses()?;
     let mut wrong = Vec::new();
     let mut reached = BTreeSet::new();
@@ -823,6 +932,16 @@ fn every_published_code_is_produced_by_some_input() -> Result<(), WitnessError> 
             None => wrong.push(format!("`{code}` produced no error at all")),
         }
     }
+    let rejected_options = reached
+        .iter()
+        .filter(|code| code.starts_with("option."))
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    if rejected_options != published_options {
+        wrong.push(format!(
+            "Rejected options {rejected_options:?} differ from published options {published_options:?}"
+        ));
+    }
     if !wrong.is_empty() {
         return Err(WitnessError::Violation(format!(
             "{count} witness(es) no longer reach their code:\n{report}",
@@ -832,7 +951,6 @@ fn every_published_code_is_produced_by_some_input() -> Result<(), WitnessError> 
     }
     reached.extend(diagnosed()?);
 
-    let documented = documented()?;
     let exempt: BTreeSet<String> = UNWITNESSED
         .iter()
         .map(|(code, _)| (*code).to_owned())

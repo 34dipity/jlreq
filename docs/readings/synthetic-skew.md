@@ -53,8 +53,9 @@ A held angle must be strictly less than 90 degrees in magnitude, which is at mos
 Stated on the reported value `v`: a finite `v` is accepted exactly when `|v| < 90 − 1/128`, that is `|v| < 89.992 187 5`; at exactly 89.992 187 5 the half between 5 759 and 5 760 sixty-fourths rounds away onto 90 degrees, and is refused.
 A value below half a sixty-fourth in magnitude, `|v| < 1/128`, is held as 0, which means no skew: upright is inside the domain, and `FontSynthesis::skew` reports it as `None`.
 
-**Outside the domain the match is refused — not clamped, and not dropped.** `register_system_family` returns `LayoutError::InvalidOption` with `OptionKind::SyntheticSkew`, under the stable code `layout.invalid-option`, and registers nothing.
-That is the refusal a variation value the same match reports already gets, as `OptionKind::Variation`.
+For an angle outside the domain, `register_system_family` leaves the registry unchanged and returns `LayoutError::InvalidOption` with `OptionKind::SyntheticSkew`.
+The error code is `option.synthetic-skew`.
+An invalid variation value in the same match gives `OptionKind::Variation` and `option.variation`.
 
 | Reported angle | Held, in 1/64 degree | Answer |
 | --- | --- | --- |

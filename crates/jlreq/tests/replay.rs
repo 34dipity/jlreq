@@ -219,7 +219,7 @@ fn a_bundle_carries_every_field_of_the_layout_it_replays() -> Result<(), Box<dyn
         else {
             return Err("one unit past what 26.6 can hold is refused".into());
         };
-        ensure_eq!(refused.code(), "layout.invalid-option");
+        ensure_eq!(refused.code(), "option.variation");
     }
 
     ensure!(written.contains(" tab-stops=stated"), "{written}");
@@ -577,18 +577,18 @@ fn replay_refuses_invalid_font_state_and_repeated_face_fields() -> Result<(), Bo
         ("fallback=1", "replay.malformed-record"),
         ("fallback=-1", "replay.malformed-record"),
         ("embolden=yes", "replay.malformed-record"),
-        ("skew=5760", "layout.invalid-option"),
-        ("skew=-5760", "layout.invalid-option"),
-        ("skew=2147483647", "layout.invalid-option"),
-        ("skew=-2147483648", "layout.invalid-option"),
+        ("skew=5760", "option.synthetic-skew"),
+        ("skew=-5760", "option.synthetic-skew"),
+        ("skew=2147483647", "option.synthetic-skew"),
+        ("skew=-2147483648", "option.synthetic-skew"),
         (
             "variations=77676874:1,77676874:2",
             "replay.malformed-record",
         ),
         ("variations=7767687x:1", "replay.malformed-record"),
         ("variations=7767:1", "replay.malformed-record"),
-        ("variations=61206263:1", "layout.invalid-option"),
-        ("variations=77676874:-2147483648", "layout.invalid-option"),
+        ("variations=61206263:1", "option.tag"),
+        ("variations=77676874:-2147483648", "option.variation"),
         (
             "variations=77676874:1 variations=77676874:2",
             "replay.malformed-record",
@@ -628,7 +628,7 @@ fn replay_refuses_the_minimum_signed_variation_without_panicking() {
         "variation wght=-2147483648\n",
     );
     let error = replay::read(input).expect_err("an out-of-range variation must return an error");
-    assert_eq!(error.code(), "layout.invalid-option");
+    assert_eq!(error.code(), "option.variation");
 }
 
 #[test]

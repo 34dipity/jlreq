@@ -17,7 +17,34 @@ Codes are compatibility keys; messages may change.
 | `font.none-registered` | Layout was requested without a registered face. |
 | `font.unknown-id` | Primary or fallback configuration names an unregistered font ID. |
 | `font.system-family-not-found` | Opt-in system discovery found no face for the requested family. |
-| `layout.invalid-option` | A numeric, tag, language, tab, feature, or variation option, or the synthetic skew a system font match asks for, violates its invariant. |
+| `option.column-gap` | The gap between columns must be nonnegative and representable. |
+| `option.first-line-indent` | The first line indent must be nonnegative and representable. |
+| `option.font-size` | The font size must be positive and representable. |
+| `option.furiwake-line-gap` | The line gap in a furiwake must be nonnegative and representable. |
+| `option.glyph-scale` | Each `GlyphScale` factor must be greater than zero and at most one. |
+| `option.illustration-block` | The block extent of an illustration must be positive and representable. |
+| `option.illustration-gap` | The gap between an illustration and the surrounding text must be nonnegative and representable. |
+| `option.illustration-inline` | The inline extent of an illustration must be positive and representable. |
+| `option.label-gap` | The gap between a page label and the grid must be nonnegative and representable. |
+| `option.language` | A language tag needs 1 to 63 ASCII letters, digits, or hyphens. |
+| `option.line-extent` | The available line length must be positive and representable. |
+| `option.line-gap` | The gap between lines must be nonnegative and representable. |
+| `option.page-format` | The grid exceeds the coordinate range, the note edge conflicts with the writing mode, or region flow would discard page boundaries. |
+| `option.parallel-clearance` | The gap between parallel notes and the body must be nonnegative and representable. |
+| `option.parallel-note-gap` | The gap between parallel notes must be nonnegative and representable. |
+| `option.point` | Both coordinates of a point must be finite and representable. |
+| `option.region-extent` | The block extent of each region must be positive and representable. |
+| `option.ruby-scale` | Each ruby scale factor must be greater than zero and at most one. |
+| `option.synthetic-skew` | A synthetic skew must stay below 90 degrees in either direction after rounding. |
+| `option.tab-stop` | A tab stop needs a positive position within the supported range. |
+| `option.tab-width` | The tab interval must be positive. |
+| `option.table-caption` | Each caption line needs a positive depth within the supported range. |
+| `option.table-gap` | The gap after the anchor line of a table must be nonnegative and representable. |
+| `option.table-header` | Each table header row needs a positive depth within the supported range. |
+| `option.table-inline` | The inline extent of a table must be positive and representable. |
+| `option.table-rows` | A table needs at least one data row, and each row needs a positive depth within the supported range. |
+| `option.tag` | A four-byte OpenType tag starts with visible ASCII characters and permits only trailing space padding. |
+| `option.variation` | A variation coordinate exceeds the supported range or has no finite value. |
 | `bidi.invalid-state` | Native bidi data or a completed line does not cover the requested UTF-8 source range. |
 | `shaping.buffer-reservation` | The shaper rejected the run or ran out of room before or during shaping, regardless of the configured resource limits. |
 | `shaping.emphasis-size` | The reserved base-relative emphasis size has no matching native outline shape. |

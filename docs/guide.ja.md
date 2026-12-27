@@ -397,7 +397,7 @@ for region in layout.flow(&plan)?.regions() {
 区画数を `count` で打ち切ると、入らなかった行は黙って落ちるのではなく `layout.regions-exhausted` として報告され、`Flow::placed` がどこまで置けたかを返します。
 1行より低い区画も行は必ず置かれ（ADR 0010）、`layout.region-overfull` が出ます。
 `LayoutOptions::for_pages` で組んだレイアウトは、行を各ページへ割り当て済みです。
-`flow` は、ページを持つレイアウトを `layout.invalid-option` で拒否します。
+`flow` は、ページを持つレイアウトを `option.page-format` で拒否します。
 
 [`LayoutOptions::for_pages`](guide.md#compose-pages) · [`TextLayout::flow`](adr/0034-the-block-axis-is-a-search-with-no-specification.md)
 

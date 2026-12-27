@@ -276,9 +276,9 @@ None has a `_ =>` arm, so a new variant does not compile until all four name it,
 
 Two rules a new kind must follow:
 
-1. Its name must not begin with `input.`, `style.`, `compose.`, `layout.`, `font.`,
-   `document.`, or `limit.`.
-   Those are the product error-code namespaces `xtask repository` holds against [docs/error-codes.md](../error-codes.md) in both directions, and a trace name is not a compatibility key.
-   A unit test asserts this.
+1. Avoid the prefixes in `CODE_NAMESPACES` in `xtask/src/repository.rs`.
+   For example, `option.` starts a code for a rejected option.
+   Each crate checks the names of its trace events.
+   `xtask repository` compares product codes with the [reference](../error-codes.md).
 2. It must record the derivation, never restate a result.
    There is no `Fact::Overfull` beside the `layout.overfull` diagnostic; there is the geometry that produced it.

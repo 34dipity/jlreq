@@ -1043,9 +1043,13 @@ mod tests {
                 "style.",
                 "compose.",
                 "layout.",
+                "option.",
                 "font.",
                 "document.",
                 "limit.",
+                "replay.",
+                "shaping.",
+                "bidi.",
             ] {
                 assert!(
                     !fact.kind().starts_with(prefix),

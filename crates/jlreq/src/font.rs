@@ -1203,11 +1203,7 @@ mod tests {
             ),
             "refused as the synthetic skew: {refused:?}"
         );
-        assert_eq!(
-            refused.code(),
-            "layout.invalid-option",
-            "the stable code is the option code"
-        );
+        assert_eq!(refused.code(), "option.synthetic-skew");
     }
 
     #[cfg(feature = "system-fonts")]

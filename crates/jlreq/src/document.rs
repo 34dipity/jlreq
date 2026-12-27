@@ -1659,7 +1659,7 @@ impl DocumentBuilder {
                 "furiwake requires at least two columns",
             ));
         }
-        let line_gap = non_negative(line_gap, OptionKind::ConstructGeometry)?;
+        let line_gap = non_negative(line_gap, OptionKind::FuriwakeLineGap)?;
         self.furiwake_in_units(range, columns, line_gap)
     }
 

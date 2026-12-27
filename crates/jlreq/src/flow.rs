@@ -29,11 +29,11 @@ impl RegionPlan {
     ///
     /// # Errors
     ///
-    /// `layout.invalid-option` when the extent isn't a positive number that 26.6 fixed point can hold.
+    /// `option.region-extent` when the extent isn't a positive number that 26.6 fixed point can hold.
     pub fn builder(extent: f32) -> Result<RegionPlanBuilder, LayoutError> {
         Ok(RegionPlanBuilder {
             inner: jlreq_core::RegionPlan::builder(block_extent(
-                positive(extent, OptionKind::LineExtent)?.raw(),
+                positive(extent, OptionKind::RegionExtent)?.raw(),
             )),
         })
     }
@@ -80,14 +80,16 @@ impl RegionPlanBuilder {
     ///
     /// # Errors
     ///
-    /// `layout.invalid-option` when a stated extent is not a finite positive value.
+    /// `option.region-extent` when a stated extent is not a finite positive value.
     pub fn extents<I>(mut self, values: I) -> Result<Self, LayoutError>
     where
         I: IntoIterator<Item = f32>,
     {
         let mut held = Vec::new();
         for value in values {
-            held.push(block_extent(positive(value, OptionKind::LineExtent)?.raw()));
+            held.push(block_extent(
+                positive(value, OptionKind::RegionExtent)?.raw(),
+            ));
         }
         self.inner = self.inner.extents(held);
         Ok(self)
@@ -105,7 +107,7 @@ impl RegionPlanBuilder {
     ///
     /// # Errors
     ///
-    /// `layout.invalid-option` when the gap is not a finite non-negative value.
+    /// `option.line-gap` when the gap is not a finite non-negative value.
     pub fn line_gap(mut self, value: f32) -> Result<Self, LayoutError> {
         self.inner = self
             .inner
@@ -227,7 +229,7 @@ impl TextLayout {
     ///
     /// # Errors
     ///
-    /// `layout.invalid-option` with [`OptionKind::PageFormat`] when the options of this layout ask for pages.
+    /// `option.page-format` with [`OptionKind::PageFormat`] when the options of this layout ask for pages.
     /// `compose.transition-limit` when the search would consider more arrangements than the plan's [`ResourceLimits`] permits.
     pub fn flow(&self, plan: &RegionPlan) -> Result<Flow, LayoutError> {
         self.flow_breaking_before(plan, &[])

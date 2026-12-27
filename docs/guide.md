@@ -295,6 +295,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 The example uses byte ranges for its literal string.
 Production code should derive ranges from the actual input.
 The builder returns a `LayoutError` for invalid ranges.
+For `LayoutError::InvalidOption`, call `LayoutError::code()` to identify the rejected setting.
+For `LayoutError::InvalidStyle`, `std::error::Error::source` returns the original `StyleError`.
 A successful `layout_document` call returns the complete `TextLayout`.
 
 ## Compose pages
@@ -343,7 +345,7 @@ Both modes return a `TextLayout`.
 For continuous text, start with `RegionPlan::builder(extent)?.build()?`.
 The extent gives the frame height in horizontal text or the frame width in vertical text.
 Pass the plan to `TextLayout::flow` to divide the lines into regions.
-Both `flow` and `flow_breaking_before` reject a layout with a page format because each line already belongs to a page.
+Both `flow` and `flow_breaking_before` report `option.page-format` for a layout with a page format because each line already belongs to a page.
 In page mode, iterate over `pages()` or `spreads()` to draw the result.
 The [page layout examples](../crates/jlreq/tests/document_pages.rs) cover headings, footnotes, figures, tables, and editing.
 

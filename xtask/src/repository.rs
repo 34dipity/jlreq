@@ -1068,11 +1068,12 @@ fn error_code_violations(root: &Path) -> io::Result<Vec<String>> {
 }
 
 /// The namespaces a product error code is in.
-const CODE_NAMESPACES: [&str; 10] = [
+const CODE_NAMESPACES: [&str; 11] = [
     "input.",
     "style.",
     "compose.",
     "layout.",
+    "option.",
     "font.",
     "document.",
     "limit.",
@@ -1570,6 +1571,20 @@ mod tests {
             Ok(Ok(values)) => panic!("the read error became {values:?}"),
             Err(panic) => std::panic::resume_unwind(panic),
         }
+    }
+
+    #[test]
+    fn option_codes_belong_to_the_error_catalogue() {
+        let source = r#""option." "option.region-extent" "option.font-size""#;
+        let expected = BTreeSet::from([
+            "option.region-extent".to_owned(),
+            "option.font-size".to_owned(),
+        ]);
+        assert_eq!(quoted_error_codes(source, '"'), expected);
+        assert_eq!(
+            quoted_error_codes("`option.` `option.region-extent` `option.font-size`", '`'),
+            expected
+        );
     }
 
     #[test]

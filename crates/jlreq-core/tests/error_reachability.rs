@@ -35,11 +35,8 @@ use jlreq_core::{
 };
 
 /// The namespaces this crate owns.
-/// The facade owns `document.`, `font.`, `limit.` and `layout.invalid-option`, and `crates/jlreq/src/engine/layout/reachability.rs` witnesses those.
+/// The façade checks option errors separately in `crates/jlreq/src/engine/layout/reachability.rs`.
 const OWNED: [&str; 4] = ["input.", "compose.", "style.", "layout."];
-
-/// `layout.invalid-option` is the facade's, and it shares this crate's `layout.` namespace.
-const NOT_OURS: [&str; 1] = ["layout.invalid-option"];
 
 const UNWITNESSED: (&str, &str) = (
     "compose.invariant",
@@ -75,7 +72,6 @@ fn documented() -> std::io::Result<BTreeSet<String>> {
         .filter_map(|rest| rest.split_once('`'))
         .map(|(code, _)| code.to_owned())
         .filter(|code| OWNED.iter().any(|owned| code.starts_with(owned)))
-        .filter(|code| !NOT_OURS.contains(&code.as_str()))
         .collect())
 }
 
@@ -737,6 +733,10 @@ fn every_published_code_is_produced_by_some_input() -> Result<(), Box<dyn Error>
     );
 
     let documented = documented()?;
+    check!(
+        documented.iter().all(|code| !code.starts_with("option.")),
+        "The façade checks option errors separately"
+    );
     let unreachable: Vec<&String> = documented
         .difference(&reached)
         .filter(|code| code.as_str() != UNWITNESSED.0)

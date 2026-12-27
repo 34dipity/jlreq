@@ -2181,7 +2181,7 @@ fn read_labels(rest: &str) -> Result<crate::PageLabels, LayoutError> {
     };
     labels.gap = fields
         .get(LabelField::Gap)
-        .map(|v| non_negative_units(v, OptionKind::LineGap).map(crate::units::block_extent))
+        .map(|v| non_negative_units(v, OptionKind::LabelGap).map(crate::units::block_extent))
         .transpose()?;
     Ok(labels)
 }
@@ -2195,26 +2195,25 @@ fn read_table(rest: &str) -> Result<crate::document::Anchored<crate::Table>, Lay
             .ok_or_else(|| malformed("a table field is missing"))
     };
     let target = crate::Anchor::new(get(Key::Target)?, number(get(Key::Offset)?)?);
-    let size = |text: &str| positive_units(text, OptionKind::ConstructGeometry);
-    let rows = |text: &str| {
+    let rows = |text: &str, kind| {
         text.split(',')
-            .map(|v| size(v).map(Positive26_6::block_extent))
+            .map(|v| positive_units(v, kind).map(Positive26_6::block_extent))
             .collect::<Result<Vec<_>, _>>()
     };
     let mut item = crate::Table::from_dimensions(
-        size(get(Key::Inline)?)?.inline_extent(),
-        rows(get(Key::Rows)?)?,
+        positive_units(get(Key::Inline)?, OptionKind::TableInline)?.inline_extent(),
+        rows(get(Key::Rows)?, OptionKind::TableRows)?,
     )?;
     if let Some(v) = fields.get(Key::Header) {
-        item.header = rows(v)?;
+        item.header = rows(v, OptionKind::TableHeader)?;
     }
     if let Some(v) = fields.get(Key::Caption) {
-        item.caption = rows(v)?;
+        item.caption = rows(v, OptionKind::TableCaption)?;
     }
     if let Some(v) = fields.get(Key::Gap) {
         item.gap = Some(crate::units::block_extent(non_negative_units(
             v,
-            OptionKind::ConstructGeometry,
+            OptionKind::TableGap,
         )?));
     }
     item.repeat = match fields.get(Key::Repeat) {
@@ -2243,13 +2242,14 @@ fn read_image(rest: &str) -> Result<crate::document::Anchored<crate::Illustratio
             .ok_or_else(|| malformed("an illustration field is missing"))
     };
     let target = crate::Anchor::new(get(Key::Target)?, number(get(Key::Offset)?)?);
-    let dimension = |key| positive_units(get(key)?, OptionKind::ConstructGeometry);
-    let image =
-        crate::Illustration::from_dimensions(dimension(Key::Inline)?, dimension(Key::Block)?)?;
+    let image = crate::Illustration::from_dimensions(
+        positive_units(get(Key::Inline)?, OptionKind::IllustrationInline)?,
+        positive_units(get(Key::Block)?, OptionKind::IllustrationBlock)?,
+    )?;
     let clearance = match (fields.get(Key::Gap), fields.get(Key::Cells)) {
         (None, None) => None,
         (Some(gap), Some(count)) => Some((
-            crate::units::inline_extent(non_negative_units(gap, OptionKind::ConstructGeometry)?),
+            crate::units::inline_extent(non_negative_units(gap, OptionKind::IllustrationGap)?),
             number(count)?,
         )),
         _ => {
@@ -2453,7 +2453,7 @@ fn read_furiwake_construct(rest: &str) -> Result<DocumentConstruct, LayoutError>
             fields
                 .get(FuriwakeField::LineGap)
                 .ok_or_else(|| malformed("a furiwake construct states no line gap"))?,
-            OptionKind::LineGap,
+            OptionKind::FuriwakeLineGap,
         )?,
     })
 }
@@ -3405,7 +3405,7 @@ mod tests {
                     "text \"a\"\n",
                     "option line-extent=0 font-size=1024\n"
                 ),
-                "layout.invalid-option",
+                "option.line-extent",
             ),
             (
                 concat!(

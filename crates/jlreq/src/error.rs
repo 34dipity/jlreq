@@ -29,14 +29,10 @@ pub enum OptionKind {
     PageFormat,
     /// OpenType variation coordinate.
     Variation,
-    /// OpenType feature tag.
-    Feature,
     /// Language tag.
     Language,
     /// Tab interval.
     TabWidth,
-    /// A construct-specific geometric value.
-    ConstructGeometry,
     /// A four-byte OpenType tag.
     Tag,
     /// A physical point coordinate.
@@ -51,6 +47,67 @@ pub enum OptionKind {
     GlyphScale,
     /// The synthetic skew angle a system font match requires, which a renderer can draw only strictly inside a right angle either way (`docs/decisions/synthetic-skew.md`).
     SyntheticSkew,
+    /// The inline extent of an illustration.
+    IllustrationInline,
+    /// The block extent of an illustration.
+    IllustrationBlock,
+    /// The gap between an illustration and the text that wraps around it.
+    IllustrationGap,
+    /// The inline extent of a table.
+    TableInline,
+    /// The data rows of a table.
+    TableRows,
+    /// The depths of the caption lines.
+    TableCaption,
+    /// The depths of the header rows.
+    TableHeader,
+    /// The gap after the anchor line of a table.
+    TableGap,
+    /// The gap between parallel notes.
+    ParallelNoteGap,
+    /// The distance from parallel notes to the main text.
+    ParallelClearance,
+    /// The gap between lines in a furiwake.
+    FuriwakeLineGap,
+    /// The block extent of a region.
+    RegionExtent,
+    /// The gap between a page label and the grid.
+    LabelGap,
+}
+
+impl OptionKind {
+    const fn code(self) -> &'static str {
+        match self {
+            Self::LineExtent => "option.line-extent",
+            Self::FontSize => "option.font-size",
+            Self::LineGap => "option.line-gap",
+            Self::ColumnGap => "option.column-gap",
+            Self::PageFormat => "option.page-format",
+            Self::Variation => "option.variation",
+            Self::Language => "option.language",
+            Self::TabWidth => "option.tab-width",
+            Self::Tag => "option.tag",
+            Self::Point => "option.point",
+            Self::FirstLineIndent => "option.first-line-indent",
+            Self::TabStop => "option.tab-stop",
+            Self::RubyScale => "option.ruby-scale",
+            Self::GlyphScale => "option.glyph-scale",
+            Self::SyntheticSkew => "option.synthetic-skew",
+            Self::IllustrationInline => "option.illustration-inline",
+            Self::IllustrationBlock => "option.illustration-block",
+            Self::IllustrationGap => "option.illustration-gap",
+            Self::TableInline => "option.table-inline",
+            Self::TableRows => "option.table-rows",
+            Self::TableCaption => "option.table-caption",
+            Self::TableHeader => "option.table-header",
+            Self::TableGap => "option.table-gap",
+            Self::ParallelNoteGap => "option.parallel-note-gap",
+            Self::ParallelClearance => "option.parallel-clearance",
+            Self::FuriwakeLineGap => "option.furiwake-line-gap",
+            Self::RegionExtent => "option.region-extent",
+            Self::LabelGap => "option.label-gap",
+        }
+    }
 }
 
 /// A finite resource bounded by [`crate::ResourceLimits`].
@@ -181,7 +238,7 @@ impl LayoutError {
         match self {
             Self::InvalidFont { .. } => "font.invalid",
             Self::NoFonts => "font.none-registered",
-            Self::InvalidOption { .. } => "layout.invalid-option",
+            Self::InvalidOption { option, .. } => option.code(),
             Self::InvalidDocument { code, .. }
             | Self::InvalidFontRequest { code, .. }
             | Self::InvalidReplay { code, .. } => code,
@@ -296,6 +353,7 @@ impl fmt::Display for LayoutError {
 impl std::error::Error for LayoutError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::InvalidStyle(error) => Some(error),
             Self::CoreInput(error) => Some(error),
             Self::CoreComposition(error) => Some(error),
             Self::InvalidFont { .. }
@@ -305,8 +363,7 @@ impl std::error::Error for LayoutError {
             | Self::InvalidFontRequest { .. }
             | Self::ResourceLimit { .. }
             | Self::ShapingBufferReservation { .. }
-            | Self::InvalidReplay { .. }
-            | Self::InvalidStyle(_) => None,
+            | Self::InvalidReplay { .. } => None,
         }
     }
 }
@@ -367,6 +424,86 @@ mod tests {
         )
         .compose(&paragraph, &jlreq_core::Style::default())
         .expect_err("one cluster exceeds a zero cluster budget")
+    }
+
+    #[test]
+    fn each_option_has_a_distinct_code() {
+        let kinds = [
+            OptionKind::LineExtent,
+            OptionKind::FontSize,
+            OptionKind::LineGap,
+            OptionKind::ColumnGap,
+            OptionKind::PageFormat,
+            OptionKind::Variation,
+            OptionKind::Language,
+            OptionKind::TabWidth,
+            OptionKind::Tag,
+            OptionKind::Point,
+            OptionKind::FirstLineIndent,
+            OptionKind::TabStop,
+            OptionKind::RubyScale,
+            OptionKind::GlyphScale,
+            OptionKind::SyntheticSkew,
+            OptionKind::RegionExtent,
+            OptionKind::LabelGap,
+            OptionKind::ParallelNoteGap,
+            OptionKind::ParallelClearance,
+            OptionKind::FuriwakeLineGap,
+            OptionKind::TableInline,
+            OptionKind::TableRows,
+            OptionKind::TableHeader,
+            OptionKind::TableCaption,
+            OptionKind::TableGap,
+            OptionKind::IllustrationInline,
+            OptionKind::IllustrationBlock,
+            OptionKind::IllustrationGap,
+        ];
+        let codes = kinds.map(|kind| {
+            match kind {
+                OptionKind::LineExtent
+                | OptionKind::FontSize
+                | OptionKind::LineGap
+                | OptionKind::ColumnGap
+                | OptionKind::PageFormat
+                | OptionKind::Variation
+                | OptionKind::Language
+                | OptionKind::TabWidth
+                | OptionKind::Tag
+                | OptionKind::Point
+                | OptionKind::FirstLineIndent
+                | OptionKind::TabStop
+                | OptionKind::RubyScale
+                | OptionKind::GlyphScale
+                | OptionKind::SyntheticSkew
+                | OptionKind::RegionExtent
+                | OptionKind::LabelGap
+                | OptionKind::ParallelNoteGap
+                | OptionKind::ParallelClearance
+                | OptionKind::FuriwakeLineGap
+                | OptionKind::TableInline
+                | OptionKind::TableRows
+                | OptionKind::TableHeader
+                | OptionKind::TableCaption
+                | OptionKind::TableGap
+                | OptionKind::IllustrationInline
+                | OptionKind::IllustrationBlock
+                | OptionKind::IllustrationGap => {},
+            }
+            LayoutError::invalid_option(kind, "refused").code()
+        });
+        assert_eq!(std::collections::BTreeSet::from(codes).len(), kinds.len());
+    }
+
+    #[test]
+    fn an_invalid_style_retains_the_original_error() {
+        let cause = jlreq_core::Style::builder()
+            .answer("classification.no-such-question", "anything")
+            .unwrap_err();
+        let error = LayoutError::from(cause);
+        let source = error
+            .source()
+            .and_then(|source| source.downcast_ref::<jlreq_core::StyleError>());
+        assert_eq!(source, Some(&cause));
     }
 
     #[test]

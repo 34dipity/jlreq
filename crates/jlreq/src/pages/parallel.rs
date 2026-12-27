@@ -63,7 +63,7 @@ impl ParallelNoteArea {
     ///
     /// The gap must be finite, nonnegative and representable.
     pub fn with_note_gap(self, gap: f32) -> Result<Self, LayoutError> {
-        let units = non_negative(gap, OptionKind::LineGap)?;
+        let units = non_negative(gap, OptionKind::ParallelNoteGap)?;
         Ok(Self {
             core: self.core.with_note_gap(block_extent(units))?,
             ..self
@@ -96,7 +96,7 @@ impl ParallelNoteArea {
     ///
     /// The distance must be finite, nonnegative and representable.
     pub fn with_clearance(self, distance: f32) -> Result<Self, LayoutError> {
-        let units = non_negative(distance, OptionKind::ColumnGap)?;
+        let units = non_negative(distance, OptionKind::ParallelClearance)?;
         Ok(Self {
             core: self.core.with_clearance(inline_extent(units))?,
             ..self
