@@ -4055,7 +4055,12 @@ const PARALLEL_AREA: &str = r#"fn parallel_grid(
     let body = grid.layout;
     let layout = body.with_parallel_area(area).map_err(|e| e.to_string())?;
     let mut metrics = grid.metrics;
-    metrics.size.inline = layout.size().inline().units();
+    let extra = area.reservation(metrics.body.em).ok_or_else(invalid_grid)?;
+    metrics.size.inline = metrics
+        .size
+        .inline
+        .checked_add(extra.units())
+        .ok_or_else(invalid_grid)?;
     Ok(PageGrid { metrics, layout })
 }"#;
 
@@ -9285,19 +9290,35 @@ fn document_references(tree: &Tree, production: &str) -> Result<(), Error> {
 pub(super) const CHECKED_DOCUMENT: &str = r"type PagePlacement = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
 type LayoutDocument<'a> = validation::DocumentInput<'a, PagePlacement>;
 
-fn measured_page((page, direction, limits): validation::PageSettings) -> PagePlacement {
+fn measured_page(
+    (page, direction, limits): validation::PageSettings,
+) -> Result<PagePlacement, RunError> {
     let mode = match direction {
         protocol::WritingMode::HorizontalTb => jlreq_core::WritingMode::HorizontalTb,
         protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::VerticalRl,
     };
-    (page.layout, mode, limits)
+    let body = page.metrics.body;
+    let counts = jlreq_core::GridCounts {
+        characters_per_line: body.counts.characters_per_line,
+        lines_per_column: body.counts.lines_per_column,
+        columns: body.counts.columns,
+    };
+    let grid = jlreq_core::PageGrid::new(body.em, counts)?;
+    let mut grid = grid.with_gaps(
+        jlreq_core::BlockExtent::from_units(body.line_gap),
+        jlreq_core::InlineExtent::from_units(body.column_gap),
+    )?;
+    if let Some(area) = page.layout.parallel_area() {
+        grid = grid.with_parallel_area(area)?;
+    }
+    Ok((grid, mode, limits))
 }
 
 fn checked_document(request: &Value) -> Result<LayoutDocument<'_>, RunError> {
     let input = read_document(request)?;
     check_paragraphs(&input)?;
     Ok(validation::DocumentInput {
-        grid: input.grid.map(measured_page),
+        grid: input.grid.map(measured_page).transpose()?,
         labels: input.labels,
         blocks: input.blocks,
         notes: input.notes,

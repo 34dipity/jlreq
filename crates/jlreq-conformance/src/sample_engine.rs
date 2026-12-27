@@ -381,19 +381,35 @@ fn prepare_labels<'a>(
 type PagePlacement = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
 type LayoutDocument<'a> = validation::DocumentInput<'a, PagePlacement>;
 
-fn measured_page((page, direction, limits): validation::PageSettings) -> PagePlacement {
+fn measured_page(
+    (page, direction, limits): validation::PageSettings,
+) -> Result<PagePlacement, RunError> {
     let mode = match direction {
         protocol::WritingMode::HorizontalTb => jlreq_core::WritingMode::HorizontalTb,
         protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::VerticalRl,
     };
-    (page.layout, mode, limits)
+    let body = page.metrics.body;
+    let counts = jlreq_core::GridCounts {
+        characters_per_line: body.counts.characters_per_line,
+        lines_per_column: body.counts.lines_per_column,
+        columns: body.counts.columns,
+    };
+    let grid = jlreq_core::PageGrid::new(body.em, counts)?;
+    let mut grid = grid.with_gaps(
+        jlreq_core::BlockExtent::from_units(body.line_gap),
+        jlreq_core::InlineExtent::from_units(body.column_gap),
+    )?;
+    if let Some(area) = page.layout.parallel_area() {
+        grid = grid.with_parallel_area(area)?;
+    }
+    Ok((grid, mode, limits))
 }
 
 fn checked_document(request: &Value) -> Result<LayoutDocument<'_>, RunError> {
     let input = read_document(request)?;
     check_paragraphs(&input)?;
     Ok(validation::DocumentInput {
-        grid: input.grid.map(measured_page),
+        grid: input.grid.map(measured_page).transpose()?,
         labels: input.labels,
         blocks: input.blocks,
         notes: input.notes,

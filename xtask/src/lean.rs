@@ -5799,6 +5799,31 @@ mod tests {
     }
 
     #[test]
+    fn the_sample_grid_uses_both_gaps_and_the_reserved_width() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                &[
+                    (
+                        "jlreq_core::BlockExtent::from_units(body.line_gap)",
+                        "jlreq_core::BlockExtent::from_units(body.column_gap)",
+                    ),
+                    (
+                        "jlreq_core::InlineExtent::from_units(body.column_gap)",
+                        "jlreq_core::InlineExtent::from_units(body.line_gap)",
+                    ),
+                    ("grid.with_parallel_area(area)?", "grid"),
+                    ("grid.with_gaps(", "other.with_gaps("),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[(".checked_add(extra.units())", ".checked_sub(extra.units())")],
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }

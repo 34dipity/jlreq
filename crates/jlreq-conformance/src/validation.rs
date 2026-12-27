@@ -1044,7 +1044,12 @@ fn parallel_grid(
     let body = grid.layout;
     let layout = body.with_parallel_area(area).map_err(|e| e.to_string())?;
     let mut metrics = grid.metrics;
-    metrics.size.inline = layout.size().inline().units();
+    let extra = area.reservation(metrics.body.em).ok_or_else(invalid_grid)?;
+    metrics.size.inline = metrics
+        .size
+        .inline
+        .checked_add(extra.units())
+        .ok_or_else(invalid_grid)?;
     Ok(PageGrid { metrics, layout })
 }
 
