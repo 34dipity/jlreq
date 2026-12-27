@@ -709,7 +709,7 @@ theorem break_run (reader : SavedReader) (keys : List (Nat × Nat)) (next : Styl
 
 /-- The Appendix A pair is two measured clusters and one indivisible break unit. -/
 private def missingSplit : List UInt8 :=
-  "{\"id\":\"p\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"protocol\":\"jlreq.conformance/1\",\"request\":{\"source\":\"˥˩\",\"frame\":\"proportional\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,2],\"advance\":8},{\"range\":[2,4],\"advance\":8}],\"line_extent\":32,\"constructs\":[{\"kind\":\"furiwake\",\"range\":[0,4],\"columns\":2,\"line_gap\":0}]}}\n".toUTF8.data.toList
+  "{\"id\":\"p\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"protocol\":\"jlreq.conformance.paragraph/1\",\"request\":{\"source\":\"˥˩\",\"frame\":\"proportional\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,2],\"advance\":8},{\"range\":[2,4],\"advance\":8}],\"line_extent\":32,\"constructs\":[{\"kind\":\"furiwake\",\"range\":[0,4],\"columns\":2,\"line_gap\":0}]}}\n".toUTF8.data.toList
 
 /-- A prohibited interior position does not reduce the number of measurements. -/
 private theorem break_run_witness :
@@ -1605,7 +1605,7 @@ theorem builder_run (reader : SavedReader) (keys : List (Nat × Nat)) (next : St
 
 /-- One stop serves both tabs in separate mandatory spans. -/
 private def tabReset : List UInt8 :=
-  "{\"protocol\":\"jlreq.conformance/1\",\"id\":\"p\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"source\":\"\\tab\\tc\",\"frame\":\"proportional\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,1],\"advance\":8},{\"range\":[1,2],\"advance\":8},{\"range\":[2,3],\"advance\":8},{\"range\":[3,4],\"advance\":8},{\"range\":[4,5],\"advance\":8}],\"constructs\":[{\"kind\":\"furiwake\",\"range\":[1,3],\"columns\":2,\"line_gap\":0}],\"tab_stops\":[{\"position\":16,\"alignment\":\"start\"}],\"breaks\":[{\"kind\":\"mandatory\",\"offset\":2}],\"line_extent\":32,\"writing_mode\":\"horizontal-tb\"}}\n".toUTF8.data.toList
+  "{\"protocol\":\"jlreq.conformance.paragraph/1\",\"id\":\"p\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"source\":\"\\tab\\tc\",\"frame\":\"proportional\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,1],\"advance\":8},{\"range\":[1,2],\"advance\":8},{\"range\":[2,3],\"advance\":8},{\"range\":[3,4],\"advance\":8},{\"range\":[4,5],\"advance\":8}],\"constructs\":[{\"kind\":\"furiwake\",\"range\":[1,3],\"columns\":2,\"line_gap\":0}],\"tab_stops\":[{\"position\":16,\"alignment\":\"start\"}],\"breaks\":[{\"kind\":\"mandatory\",\"offset\":2}],\"line_extent\":32,\"writing_mode\":\"horizontal-tb\"}}\n".toUTF8.data.toList
 
 /-- The successful tab reset reaches the layout continuation. -/
 private theorem builder_run_witness :
@@ -2383,14 +2383,21 @@ theorem refusal_run (reader : SavedReader) (keys : List (Nat × Nat)) (math : Li
             have same := refused_offset reader keys math value (Bool.and_eq_true_iff.mp valid).1 points shapes declared
             simp only [selectRefusal,same]
 
+/-- The bytes before the supplementary character in the formula. -/
+private def blockedBytesPrefix : String :=
+  "{\"protocol\":\"jlreq.conformance.paragraph/1\",\"id\":\"p\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"source\":\""
+
+/-- Split the input after the first byte of the scalar. -/
+private def blockedBytesCut : Nat := blockedBytesPrefix.utf8ByteSize + 1
+
 /-- A formula with two reversed declarations and no math symbols refuses the earlier byte. -/
 private def blockedBytes : List UInt8 :=
-  "{\"protocol\":\"jlreq.conformance/1\",\"id\":\"p\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"source\":\"😀xy\",\"frame\":\"proportional\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,4],\"advance\":8},{\"range\":[4,5],\"advance\":8},{\"range\":[5,6],\"advance\":8}],\"constructs\":[{\"kind\":\"formula\",\"range\":[0,6]}],\"breaks\":[{\"kind\":\"allowed\",\"offset\":5},{\"kind\":\"mandatory\",\"offset\":4}],\"line_extent\":96,\"writing_mode\":\"horizontal-tb\"}}\n".toUTF8.data.toList
+  (blockedBytesPrefix ++ "😀xy\",\"frame\":\"proportional\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,4],\"advance\":8},{\"range\":[4,5],\"advance\":8},{\"range\":[5,6],\"advance\":8}],\"constructs\":[{\"kind\":\"formula\",\"range\":[0,6]}],\"breaks\":[{\"kind\":\"allowed\",\"offset\":5},{\"kind\":\"mandatory\",\"offset\":4}],\"line_extent\":96,\"writing_mode\":\"horizontal-tb\"}}\n").toUTF8.data.toList
 
 /-- A chunk boundary may split a multibyte scalar. -/
 private theorem refusal_run_witness :
     refusalRun .rust [] (fun _ => false) (fun _ => toString) (fun _ => blockMarker)
-      [blockedBytes.take 106,blockedBytes.drop 106] =
+      [blockedBytes.take blockedBytesCut,blockedBytes.drop blockedBytesCut] =
     refusalRun .spec [] (fun _ => false) (fun _ => toString) (fun _ => blockMarker) [blockedBytes] :=
   refusal_run .rust [] (fun _ => false) (fun _ => toString) (fun _ => blockMarker) _ _ (by simp)
 
