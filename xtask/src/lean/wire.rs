@@ -3990,13 +3990,18 @@ fn parallel_area(model: &Definitions, production: &str) -> Result<(), Error> {
     ))
 }
 
-const PARALLEL_AREA: &str = r#"fn parallel_grid(
+const PARALLEL_AREA: &str = r#"fn invalid_area() -> ValidationError {
+    ValidationError::from(
+        "parallel notes need positive cells and counts, nonnegative gaps and a compatible edge",
+    )
+}
+
+fn parallel_grid(
     page: &Value,
     grid: PageGrid,
     mode: crate::protocol::WritingMode,
 ) -> Result<PageGrid, ValidationError> {
     use crate::protocol::ParallelNoteEdge;
-    use jlreq_core::{BlockExtent, InlineExtent, ParallelNoteArea};
     let Some(value) = page.get("parallel_area") else {
         return Ok(grid);
     };
@@ -4023,13 +4028,7 @@ const PARALLEL_AREA: &str = r#"fn parallel_grid(
     };
     let cell = positive_i32(fields.get("em"), "em")?;
     let count = positive_i32(fields.get("characters_per_line"), "characters_per_line")?;
-    let selected = match edge {
-        ParallelNoteEdge::Head => jlreq_core::ParallelNoteEdge::Head,
-        ParallelNoteEdge::Foot => jlreq_core::ParallelNoteEdge::Foot,
-        ParallelNoteEdge::Right => jlreq_core::ParallelNoteEdge::Right,
-        ParallelNoteEdge::ForeEdge => jlreq_core::ParallelNoteEdge::ForeEdge,
-    };
-    let area = ParallelNoteArea::new(selected, cell, count).map_err(|e| e.to_string())?;
+    let line_extent = cell.checked_mul(count).ok_or_else(invalid_area)?;
     if edge.writing_mode() OPERATOR mode {
         return Err("parallel note edge conflicts with writing mode".into());
     }
@@ -4039,24 +4038,22 @@ const PARALLEL_AREA: &str = r#"fn parallel_grid(
             .map(|v| non_negative_i32(Some(v), name))
             .transpose()
     };
-    let line = distance("line_gap")?.map_or_else(|| area.line_gap(), BlockExtent::from_units);
-    let between = distance("note_gap")?.map(BlockExtent::from_units);
-    let mut area = area
-        .with_line_gap(line)
-        .and_then(|area| area.with_note_gap(between.unwrap_or(line)))
-        .map_err(|e| e.to_string())?;
-    if let Some(gap) = distance("clearance")? {
-        area = area
-            .with_clearance(InlineExtent::from_units(gap))
-            .map_err(|e| e.to_string())?;
-    }
+    let half = cell.checked_sub(cell.div_euclid(2)).ok_or_else(invalid_area)?;
+    let line = distance("line_gap")?.unwrap_or(half);
+    let between = distance("note_gap")?;
+    let clearance = distance("clearance")?;
     let selected = fields
         .get("adjustment")
         .map(|v| string(Some(v), "adjustment"))
         .transpose()?;
-    let area = match selected {
-        Some("spread") => area.by_spread().map_err(|e| e.to_string())?,
-        None | Some("page") => area,
+    let spread = match selected {
+        Some("spread") => {
+            if mode != crate::protocol::WritingMode::VerticalRl {
+                return Err(invalid_area());
+            }
+            true
+        },
+        None | Some("page") => false,
         _ => return Err("invalid parallel note adjustment".into()),
     };
     let mut metrics = grid.metrics;
@@ -4064,8 +4061,6 @@ const PARALLEL_AREA: &str = r#"fn parallel_grid(
     if cell >= body {
         return Err(invalid_grid());
     }
-    let line_extent = area.line_extent().units();
-    let clearance = area.clearance().map(InlineExtent::units);
     let gap = clearance
         .or_else(|| body.checked_add(body))
         .ok_or_else(invalid_grid)?;
@@ -4082,10 +4077,10 @@ const PARALLEL_AREA: &str = r#"fn parallel_grid(
             cell,
             characters: count,
             line_extent,
-            line_gap: area.line_gap().units(),
-            note_gap: area.note_gap().units(),
+            line_gap: line,
+            note_gap: between.unwrap_or(line),
             clearance,
-            spread: area.uses_spread(),
+            spread,
         }),
     })
 }"#;

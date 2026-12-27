@@ -13086,7 +13086,13 @@ mod tests {
                 &[
                     ("page.get(\"parallel_area\")", "page.get(\"labels\")"),
                     ("\"invalid parallel note area\"", "\"invalid page labels\""),
-                    (".with_line_gap(line)", ".with_note_gap(line)"),
+                    ("cell.checked_mul(count)", "Some(count)"),
+                    (".checked_sub(cell.div_euclid(2))", ".checked_div(2)"),
+                    ("line_gap: line,", "line_gap: 0,"),
+                    (
+                        "mode != crate::protocol::WritingMode::VerticalRl",
+                        "mode == crate::protocol::WritingMode::VerticalRl",
+                    ),
                     ("between.unwrap_or(line)", "line"),
                     ("page.band.is_some()", "page.band.is_none()"),
                     (
