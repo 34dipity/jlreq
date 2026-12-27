@@ -4716,7 +4716,7 @@
            ,rows)))))
   `(,#'base:let-values () ,(side-effect '(app (local result-count) value (literal 4)) fields)))
 
-;;; Match both document outcomes under the exception handler reached by the document version.
+;;; Match both outcomes under the exception handler for document requests.
 (: result-refusal (-> Node Operands Void))
 (define (result-refusal root limits)
   (define-values (_descriptor make-error bad?) (request-record root 'bad-record #'base:struct:exn:fail '()))
@@ -4934,8 +4934,8 @@
   (check root protocol-path (cdr (definition root 'member*))
          `(,#'base:#%plain-lambda (object name)
             (app ,#'base:hash-ref object name (,#'base:#%plain-lambda () (local absent)))))
-  (check root protocol-path (cdr (definition root 'protocol)) '(literal "jlreq.conformance/1"))
-  (check root protocol-path (cdr (definition root 'document-protocol)) '(literal "jlreq.conformance/2"))
+  (check root protocol-path (cdr (definition root 'protocol)) '(literal "jlreq.conformance.paragraph/1"))
+  (check root protocol-path (cdr (definition root 'document-protocol)) '(literal "jlreq.conformance.document/1"))
   (check root protocol-path (cdr (definition root 'specification)) '(literal "jlreq-2020-08-11+unicode-17.0.0"))
   (suite-labels root)
   (result-predicates root missing?)
