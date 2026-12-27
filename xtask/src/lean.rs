@@ -3966,6 +3966,11 @@ mod tests {
         grid_rejects(&[
             (
                 "crates/jlreq/src/engine/preparation.rs",
+                "self.core_error(*cause, limits)",
+                "LayoutError::invalid_document(cause.code(), None, cause.message())",
+            ),
+            (
+                "crates/jlreq/src/engine/preparation.rs",
                 "LayoutError::invalid_document(error.code(), None, error.message())",
                 "LayoutError::invalid_document(error.code(), None, error.code())",
             ),
@@ -3992,9 +3997,8 @@ mod tests {
             assert_eq!(original.matches(before).count(), 1, "{before}");
             tree.texts
                 .insert(path.to_owned(), original.replace(before, after));
-            assert_eq!(
-                super::page_grid::check(&tree).ok(),
-                None,
+            assert!(
+                super::page_grid::check(&tree).is_err(),
                 "accepted {after} in {path}"
             );
             tree.texts.insert(path.to_owned(), original);
