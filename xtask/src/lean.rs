@@ -9516,17 +9516,14 @@ mod tests {
                         "positive_i32(block.get(\"column_span\"), \"column_span\")?",
                         "positive_i32(block.get(\"line_span\"), \"column_span\")?",
                     ),
-                    (
-                        "SpanningHeading::new(heading, columns)",
-                        "SpanningHeading::new(heading, span)",
-                    ),
+                    ("if columns < 2 {", "if columns < 1 {"),
                     (
                         "if let Some(start) = block.get(\"first_column\")",
                         "if let Some(start) = block.get(\"column_span\")",
                     ),
                     (
-                        ".with_first_column(non_negative_i32(Some(start), \"first_column\")?)",
-                        ".with_first_column(positive_i32(Some(start), \"first_column\")?)",
+                        "non_negative_i32(Some(start), \"first_column\")",
+                        "positive_i32(Some(start), \"first_column\")",
                     ),
                     (
                         "Ok(Some(Heading::Spanning(spanning)))",

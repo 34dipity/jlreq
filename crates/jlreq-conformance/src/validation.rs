@@ -477,6 +477,21 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
     if !block.contains_key("column_span") && !block.contains_key("first_column") {
         return Ok(Some(Heading::Block(fields)));
     }
+    let columns = positive_i32(block.get("column_span"), "column_span")?;
+    if columns < 2 {
+        return Err("a spanning heading needs at least two columns".into());
+    }
+    let first_column = if let Some(start) = block.get("first_column") {
+        Some(non_negative_i32(Some(start), "first_column")?)
+    } else {
+        None
+    };
+    let spanning = crate::protocol::SpanningHeading {
+        title: fields,
+        columns,
+        first_column,
+    };
+    let fields = spanning.title;
     let mut heading = jlreq_core::BlockHeading::new(fields.lines).map_err(|e| e.to_string())?;
     if let Some(boundary) = fields.start {
         heading = heading.with_start(match boundary {
@@ -490,14 +505,14 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
     if fields.move_from_even.unwrap_or(false) {
         heading = heading.move_from_even_page();
     }
-    let columns = positive_i32(block.get("column_span"), "column_span")?;
-    let mut spanning =
-        jlreq_core::SpanningHeading::new(heading, columns).map_err(|e| e.to_string())?;
-    if let Some(start) = block.get("first_column") {
-        spanning = spanning
-            .with_first_column(non_negative_i32(Some(start), "first_column")?)
+    let mut measured =
+        jlreq_core::SpanningHeading::new(heading, spanning.columns).map_err(|e| e.to_string())?;
+    if let Some(start) = spanning.first_column {
+        measured = measured
+            .with_first_column(start)
             .map_err(|e| e.to_string())?;
     }
+    let spanning = measured;
     Ok(Some(Heading::Spanning(spanning)))
 }
 

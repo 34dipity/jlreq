@@ -57,6 +57,13 @@ pub(crate) struct BlockHeading {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SpanningHeading {
+    pub(crate) title: BlockHeading,
+    pub(crate) columns: i32,
+    pub(crate) first_column: Option<i32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Indent {
     One,
     Two,
