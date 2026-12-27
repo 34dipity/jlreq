@@ -472,6 +472,7 @@ fn check_runner(directory: &Path, violations: &mut Vec<String>) -> io::Result<()
         }
         let parsed = crate::lints::Source::parse(&name, fs::read_to_string(&source)?)
             .map_err(|error| io::Error::other(format!("{name}: {error}")))?;
+        let obscured = crate::lints::has_redirect_or_opaque_macro(&parsed);
         let code = crate::syntax::code_skeleton(&parsed.text)?;
         if !code.trim().is_empty() {
             required.remove(name.as_str());
@@ -482,7 +483,7 @@ fn check_runner(directory: &Path, violations: &mut Vec<String>) -> io::Result<()
                 "jlreq-conformance: {name} refers to `jlreq_core` outside the sample engine"
             ));
         }
-        if crate::lints::has_redirect_or_opaque_macro(&parsed)
+        if obscured
             || tokens
                 .windows(2)
                 .any(|pair| matches!(pair, ["mod", "sample_engine" | "footnotes"]))
@@ -1326,6 +1327,44 @@ mod tests {
             "macro_rules! m { () => { #[cfg_attr(test, path = \"sample_engine/adapter.rs\")] mod adapter; } }",
         ];
         assert_eq!(cases.map(findings), [0, 0, 1, 1, 1]);
+    }
+
+    #[test]
+    fn the_runner_reports_a_short_redirect_after_a_longer_source() {
+        let executable = std::env::current_exe().expect("current test executable");
+        let output = crate::process::command(executable.as_os_str(), &[])
+            .args([
+                "--ignored",
+                "--exact",
+                "purity::tests::redirect_after_a_longer_source",
+            ])
+            .output()
+            .expect("run the scanner with a fresh source map");
+        let report = String::from_utf8(output.stdout).expect("UTF-8 test report");
+        assert_eq!(output.status.code(), Some(0), "{report}");
+        assert!(report.contains("1 passed; 0 failed"), "{report}");
+    }
+
+    #[test]
+    #[ignore = "The parent checks that the scanner exits normally with a fresh source map."]
+    fn redirect_after_a_longer_source() {
+        let main = format!(
+            "mod protocol; mod runner;\n{}fn main() {{}}",
+            "\n".repeat(128)
+        );
+        for short in [
+            "#[path = \"x.rs\"] mod x;",
+            "#[cfg_attr(all(), path = \"x.rs\")] mod x;",
+        ] {
+            let findings = runner_findings(&[
+                ("main.rs", &main),
+                ("protocol/mod.rs", short),
+                ("runner.rs", "mod suite;"),
+                ("validation.rs", "fn validate() {}"),
+            ]);
+            assert_eq!(findings.len(), 1);
+            assert!(findings.iter().any(|line| line.contains("protocol/mod.rs")));
+        }
     }
 
     #[test]
