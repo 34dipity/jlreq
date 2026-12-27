@@ -141,7 +141,7 @@ Iterate over `lines_in_source_order()` to visit text by source offset even when 
 Use `caret_page` to locate a caret by byte offset and affinity.
 Pass the page number to `hit_test_on_page` or `selection_rects_on_page` to disambiguate coordinates that recur on different pages.
 
-`replay::write_document` saves the grid, labels, and references in `jlreq.replay/2`.
+`replay::write` saves the grid, labels, and references in `jlreq.replay/1`.
 A block with `sidenote-of` and `offset` identifies the body cluster that refers to a vertical sidenote.
 A block with `parallel-of` and `offset` identifies a parallel note.
 The page options include `parallel-edge`, `parallel-cell`, and `parallel-characters`.
@@ -151,7 +151,8 @@ Use `parallel-adjustment=spread` to place notes across facing pages.
 A block record with `endnote-of` and `offset` cites an earlier body paragraph.
 Optional `first-line-characters` and `continuation-indent` count note cells.
 The `line-gap` field uses the same 26.6 fixed-point units as the page grid.
-The reader also accepts continuous layouts in `jlreq.replay/1`.
+For continuous text, the writer records `line-extent` in place of the grid.
+The reader rejects a report that supplies both.
 
 ## Renderer-facing results
 

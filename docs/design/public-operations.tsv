@@ -515,11 +515,10 @@ jlreq::core	-	jlreq/document_trace#a_narrowed_trace_records_only_what_it_names
 jlreq::layout	-	jlreq/high_level#layouts_are_deterministic_and_partition_their_source
 jlreq::layout_document	-	jlreq/document_pages#endnote_fragments_link_the_rendered_lines_after_a_page_break
 jlreq::replay jlreq::replay::DEFAULT_ATTEMPTS jlreq::style jlreq::trace	-	jlreq/public_contracts#ruby_scale_and_budgets_start_at_the_published_defaults
-jlreq::replay::DOCUMENT_FORMAT jlreq::replay::FORMAT	-	jlreq/document_pages#saved_replays_keep_the_request_on_a_second_write
+jlreq::replay::FORMAT	-	jlreq/document_pages#saved_replays_keep_the_request_on_a_second_write
 jlreq::replay::read jlreq::replay::shrink_within	-	jlreq/document_pages#document_replay_and_shrinking_keep_named_ranges
 jlreq::replay::shrink	-	jlreq/replay#a_predicate_everything_satisfies_reduces_to_almost_nothing
 jlreq::replay::write	-	jlreq/document_pages#replay_restores_the_exact_page_grid_before_layout
-jlreq::replay::write_document	-	jlreq/document_pages#endnote_replay_keeps_the_hanging_indent_in_each_writing_mode
 jlreq::verify jlreq::verify::inspect	-	jlreq/construct_geometry#a_furiwake_fills_the_columns_its_line_reserved
 jlreq_core::Axis jlreq_core::Block jlreq_core::Inline jlreq_core::axis jlreq_core::axis::Axis jlreq_core::axis::Block jlreq_core::axis::Inline	-	jlreq_core/public_contracts#both_axis_exports_accept_the_same_typed_coordinates
 jlreq_core::SPECIFICATION	-	jlreq_core/public_contracts#page_composition_propagates_the_specific_budget_failure
