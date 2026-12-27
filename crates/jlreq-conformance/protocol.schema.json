@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/P4suta/jlreq/blob/main/crates/jlreq-conformance/protocol.schema.json",
-  "title": "jlreq conformance protocol v1",
+  "title": "jlreq measured paragraph conformance",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,7 @@
   ],
   "properties": {
     "protocol": {
-      "const": "jlreq.conformance/1"
+      "const": "jlreq.conformance.paragraph/1"
     },
     "spec": {
       "const": "jlreq-2020-08-11+unicode-17.0.0"
