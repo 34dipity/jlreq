@@ -24,7 +24,7 @@ The Unicode part of `SPECIFICATION` names the [core tables](../../spec/PROVENANC
 
 [HarfRust 0.16.2](https://github.com/harfbuzz/harfrust/blob/bc38b4e8f1e42a67b063e23151346edcabdb0a91/harfrust/src/unicode/ucd_table.rs#L7) uses Unicode 18.0.0.
 
-ICU4X 2.3.0 uses Unicode 17.0.0 for [graphemes](https://github.com/unicode-org/icu4x/blob/a14f2dad852be26bad277ae704abf27a15cbfed1/components/segmenter/src/grapheme.rs#L90), [words](https://github.com/unicode-org/icu4x/blob/a14f2dad852be26bad277ae704abf27a15cbfed1/components/segmenter/src/word.rs#L158), and [sentences](https://github.com/unicode-org/icu4x/blob/a14f2dad852be26bad277ae704abf27a15cbfed1/components/segmenter/src/sentence.rs#L108).
+The [stable constructors](https://github.com/unicode-org/icu4x/blob/031d9e89f6a3fd26a14491e090729d46094328fd/components/segmenter/tests/spec_test.rs#L412-L421) in ICU4X 2.3.0 and 2.4.0 use Unicode 17.0.0 for graphemes, words, and sentences.
 [Line breaking](https://github.com/unicode-org/icu4x/blob/a14f2dad852be26bad277ae704abf27a15cbfed1/components/segmenter/src/line.rs#L158) uses Unicode 15.1.0.
 
 ## Alternatives
@@ -33,8 +33,10 @@ Exact requirements keep the direct versions fixed but can block a compatible upd
 
 ## Consequences
 
-A data update can change layout.
-[ICU4X tests](https://github.com/unicode-org/icu4x/blob/031d9e89f6a3fd26a14491e090729d46094328fd/components/segmenter/tests/spec_test.rs#L412-L421) distinguish stable and experimental constructors in 2.4.0.
+A compatible update can change line breaks even when the Unicode version stays the same.
+ICU4X 2.3.0 reports a break before `%` after the Thai letters U+0E44, U+0E17, and U+0E22.
+ICU4X 2.4.0 [keeps the sign with the Thai text](https://github.com/unicode-org/icu4x/blob/031d9e89f6a3fd26a14491e090729d46094328fd/components/segmenter/tests/testdata/LineBreakLstm.txt#L81).
+Keep the same lock file to reproduce a layout.
 
 ## Confirmation
 

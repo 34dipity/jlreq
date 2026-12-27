@@ -289,8 +289,11 @@ Pull requests and merge groups run `just ci` on Linux with the Haskell conforman
 - The dependency-free pre-shaped composition library is now `jlreq-core` (MSRV 1.85,
   `no_std + alloc`); the same low-level surface is also accessible as `jlreq::core`.
 - Public-library responsibilities are separated from the conformance process contract.
-  The façade depends on Fontique 0.11.1, HarfRust 0.16.2, ICU4X Segmenter 2.3.0, and `unicode-bidi` 0.3.18.
+  The façade requires at least Fontique 0.11.1 when you enable `system-fonts`.
+  The lower bounds for HarfRust and ICU4X Segmenter are 0.16.2 and 2.3.0, respectively.
+  The lower bounds for `sha2` and `unicode-bidi` are 0.11.3 and 0.3.18, respectively.
   The core uses none of them.
+  Updating ICU4X Segmenter from 2.3.0 to 2.4.0 can change line breaks in Thai, Lao, and Khmer text.
 - Variation settings now use deterministic 26.6 equality/hashing and merge global,
   system-selected, and span values by tag with the last layer winning.
   Paragraphs advance by actual line/annotation cells plus one line gap, including large styled spans.
