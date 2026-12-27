@@ -9139,6 +9139,22 @@ mod tests {
                     "copy.even.is_some() && copy.number.is_none()",
                 ),
                 ("copy.odd.is_none()", "copy.odd.is_some()"),
+                (
+                    "inline: positive_i32(size.get(\"inline\"), \"inline\")?",
+                    "inline: positive_i32(size.get(\"block\"), \"inline\")?",
+                ),
+                (
+                    "block: positive_i32(size.get(\"block\"), \"block\")?",
+                    "block: positive_i32(size.get(\"inline\"), \"block\")?",
+                ),
+                (
+                    "dimensions(value, \"label size\")?",
+                    "dimensions(value, \"illustration size\")?",
+                ),
+                (
+                    "dimensions(required(fields, \"size\")?, \"illustration size\")?",
+                    "dimensions(required(fields, \"size\")?, \"label size\")?",
+                ),
                 ("size)| size), number)", "size)| size), None)"),
                 ("if blank {", "if !blank {"),
                 (

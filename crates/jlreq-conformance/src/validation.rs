@@ -178,14 +178,25 @@ pub(crate) struct PageCopy<'a> {
     pub(crate) number: Option<jlreq_core::Size>,
 }
 
-pub(crate) fn label_size(value: &Value) -> Result<jlreq_core::Size, ValidationError> {
-    let size = object(value, "label size")?;
-    only_fields(size, &["inline", "block"], "label size")?;
+fn dimensions(value: &Value, role: &str) -> Result<crate::protocol::Size, ValidationError> {
+    let size = object(value, role)?;
+    only_fields(size, &["inline", "block"], role)?;
+    Ok(crate::protocol::Size {
+        inline: positive_i32(size.get("inline"), "inline")?,
+        block: positive_i32(size.get("block"), "block")?,
+    })
+}
+
+fn measured_size(size: crate::protocol::Size) -> Result<jlreq_core::Size, ValidationError> {
     jlreq_core::Size::new(
-        jlreq_core::InlineExtent::from_units(positive_i32(size.get("inline"), "inline")?),
-        jlreq_core::BlockExtent::from_units(positive_i32(size.get("block"), "block")?),
+        jlreq_core::InlineExtent::from_units(size.inline),
+        jlreq_core::BlockExtent::from_units(size.block),
     )
     .map_err(|e| e.to_string().into())
+}
+
+pub(crate) fn label_size(value: &Value) -> Result<jlreq_core::Size, ValidationError> {
+    measured_size(dimensions(value, "label size")?)
 }
 
 fn running_head(value: &Value) -> Result<(&str, jlreq_core::Size), ValidationError> {
@@ -812,12 +823,7 @@ fn figure_input(value: &Value) -> Result<FigureInput<'_>, ValidationError> {
     )?;
     let id = non_empty_string(fields.get("id"), "illustration id")?;
     let (target, byte) = read_anchor(required(fields, "anchor")?)?;
-    let size = object(required(fields, "size")?, "illustration size")?;
-    only_fields(size, &["inline", "block"], "illustration size")?;
-    let size = crate::protocol::Size {
-        inline: positive_i32(size.get("inline"), "inline")?,
-        block: positive_i32(size.get("block"), "block")?,
-    };
+    let size = dimensions(required(fields, "size")?, "illustration size")?;
     let weight = if let Some(ratio) = fields.get("weight") {
         let [inside, outside] = array(ratio, "illustration weight")? else {
             return Err("expected two illustration weights".into());
