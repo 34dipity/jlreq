@@ -972,12 +972,22 @@ fn invalid_area() -> ValidationError {
     )
 }
 
+fn parallel_edge(name: &str) -> Result<crate::protocol::ParallelNoteEdge, ValidationError> {
+    use crate::protocol::ParallelNoteEdge;
+    Ok(match name {
+        "head" => ParallelNoteEdge::Head,
+        "foot" => ParallelNoteEdge::Foot,
+        "right" => ParallelNoteEdge::Right,
+        "fore-edge" => ParallelNoteEdge::ForeEdge,
+        _ => return Err("invalid parallel note edge".into()),
+    })
+}
+
 fn parallel_grid(
     page: &Value,
     grid: PageGrid,
     mode: crate::protocol::WritingMode,
 ) -> Result<PageGrid, ValidationError> {
-    use crate::protocol::ParallelNoteEdge;
     let Some(value) = page.get("parallel_area") else {
         return Ok(grid);
     };
@@ -995,13 +1005,7 @@ fn parallel_grid(
         ],
         "parallel_area",
     )?;
-    let edge = match string(fields.get("edge"), "edge")? {
-        "head" => ParallelNoteEdge::Head,
-        "foot" => ParallelNoteEdge::Foot,
-        "right" => ParallelNoteEdge::Right,
-        "fore-edge" => ParallelNoteEdge::ForeEdge,
-        _ => return Err("invalid parallel note edge".into()),
-    };
+    let edge = parallel_edge(string(fields.get("edge"), "edge")?)?;
     let cell = positive_i32(fields.get("em"), "em")?;
     let count = positive_i32(fields.get("characters_per_line"), "characters_per_line")?;
     let line_extent = cell.checked_mul(count).ok_or_else(invalid_area)?;

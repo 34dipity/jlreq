@@ -5880,6 +5880,23 @@ mod tests {
     }
 
     #[test]
+    fn parallel_notes_use_the_edge_declared_in_the_request() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                (
+                    "parallel_edge(string(fields.get(\"edge\"), \"edge\")?)?",
+                    "ParallelNoteEdge::Head",
+                ),
+                (
+                    "\"foot\" => ParallelNoteEdge::Foot",
+                    "\"foot\" => ParallelNoteEdge::Right",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }
