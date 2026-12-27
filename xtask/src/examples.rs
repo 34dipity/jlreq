@@ -452,6 +452,34 @@ mod tests {
     }
 
     #[test]
+    fn core_readme_runs_in_the_crate_documentation() {
+        let root = workspace_root().expect("the workspace root exists");
+        let core = root.join("crates/jlreq-core");
+        let source = fs::read_to_string(core.join("src/lib.rs")).expect("read the core crate root");
+        let file = crate::syntax::parse_file(&source).expect("parse the core crate root");
+        let includes_readme = file.attrs.iter().any(|attr| {
+            let syn::Meta::NameValue(pair) = &attr.meta else {
+                return false;
+            };
+            let syn::Expr::Macro(value) = &pair.value else {
+                return false;
+            };
+            pair.path.is_ident("doc")
+                && value.mac.path.is_ident("include_str")
+                && value
+                    .mac
+                    .parse_body::<syn::LitStr>()
+                    .is_ok_and(|path| path.value() == "../README.md")
+        });
+        assert!(includes_readme);
+
+        let readme = fs::read_to_string(core.join("README.md")).expect("read the core README");
+        let (examples, violations) = extract(&readme);
+        assert_eq!(violations, Vec::<String>::new());
+        assert!(examples.iter().any(|example| example.mode == Mode::Run));
+    }
+
+    #[test]
     fn hidden_lines_are_compiled_and_an_escaped_hash_is_source() {
         assert_eq!(shown_line("# fn main() {}"), Some("fn main() {}"));
         assert_eq!(shown_line("#"), Some(""));
