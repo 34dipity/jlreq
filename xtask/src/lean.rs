@@ -5843,6 +5843,27 @@ mod tests {
     }
 
     #[test]
+    fn the_page_checks_figure_clearance_and_rejects_notes_on_headings() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "heading_note_refusal(input, &notes)",
+                "None",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "let gap = InlineExtent::from_units(wrap.gap.unwrap_or_else(|| grid.em()))",
+                "let gap = InlineExtent::zero()",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "measured_figures(&input.figures)?",
+                "measured_figures(&[])?",
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }

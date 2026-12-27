@@ -7500,6 +7500,12 @@ fn measured_figure<'a>(
     Ok((*anchor, item, *wrap))
 }
 
+fn measured_figures<'a>(
+    figures: &[FigureInput<'a>],
+) -> Result<Vec<MeasuredFigure<'a>>, jlreq_core::InputError> {
+    figures.iter().map(measured_figure).collect()
+}
+
 fn first_oversize_illustration<'a>(
     grid: PageGrid,
     figures: &[MeasuredFigure<'a>],
@@ -7511,14 +7517,24 @@ fn first_oversize_illustration<'a>(
     })
 }
 
+fn heading_note_refusal(input: &LayoutDocument<'_>, notes: &Contents<'_>) -> Option<Value> {
+    let part = notes.notes.iter().find(|f| {
+        input
+            .blocks
+            .get(f.anchor)
+            .is_some_and(|b| b.heading.is_some())
+    })?;
+    let code = if part.note.side {
+        "layout.sidenote-does-not-fit"
+    } else {
+        "layout.footnote-does-not-fit"
+    };
+    Some(json!({"refusal":{"block_id":part.note.id,"code":code,"range":part.line.get("range")}}))
+}
+
 pub(super) fn paginate(input: &LayoutDocument<'_>, geometry: &Value) -> Result<Value, RunError> {
     let (grid, _, (orphan, widow)) = input.grid.ok_or("missing page grid")?;
-    let figures = &input
-        .figures
-        .iter()
-        .map(measured_figure)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
+    let figures = &measured_figures(&input.figures)?;
     if let Some(id) = first_oversize_illustration(grid, figures) {
         return Ok(refusal(id, "layout.illustration-does-not-fit", 0..0));
     }
@@ -7564,7 +7580,7 @@ pub(super) fn paginate(input: &LayoutDocument<'_>, geometry: &Value) -> Result<V
             crate::protocol::Side::InlineStart => jlreq_core::IllustrationSide::InlineStart,
             crate::protocol::Side::InlineEnd => jlreq_core::IllustrationSide::InlineEnd,
         };
-        let gap = InlineExtent::from_units(wrap.gap.unwrap_or(grid.em()));
+        let gap = InlineExtent::from_units(wrap.gap.unwrap_or_else(|| grid.em()));
         let placed = jlreq_core::WrappedIllustration::new(*item, side)
             .with_clearance(gap, wrap.minimum_cells)
             .map_err(|e| e.to_string())?;
@@ -7574,23 +7590,9 @@ pub(super) fn paginate(input: &LayoutDocument<'_>, geometry: &Value) -> Result<V
     if let Some(error) = notes
         .collect_at(input, &indexes)?
         .or_else(|| notes.overflow(grid))
+        .or_else(|| heading_note_refusal(input, &notes))
     {
         return Ok(error);
-    }
-    if let Some(part) = notes.notes.iter().find(|f| {
-        input
-            .blocks
-            .get(f.anchor)
-            .is_some_and(|b| b.heading.is_some())
-    }) {
-        let code = if part.note.side {
-            "layout.sidenote-does-not-fit"
-        } else {
-            "layout.footnote-does-not-fit"
-        };
-        return Ok(
-            json!({"refusal":{"block_id":part.note.id,"code":code,"range":part.line.get("range")}}),
-        );
     }
     plan = notes.reserve_notes(plan)?;
     let tables = input.tables.iter().map(PageTable::from).collect::<Vec<_>>();
