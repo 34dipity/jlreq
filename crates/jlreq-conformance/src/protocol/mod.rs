@@ -17,6 +17,18 @@ pub(crate) struct Wrap {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Size {
+    pub(crate) inline: i32,
+    pub(crate) block: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Illustration {
+    pub(crate) size: Size,
+    pub(crate) weight: Option<[i32; 2]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Indent {
     One,
     Two,

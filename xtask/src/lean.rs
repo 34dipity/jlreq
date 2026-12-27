@@ -5642,6 +5642,11 @@ mod tests {
                     "pub(crate) gap: i32,\n    pub(crate) minimum_cells: i32,",
                 ),
                 ("pub(crate) side: Side", "pub(crate) side: bool"),
+                (
+                    "pub(crate) weight: Option<[i32; 2]>",
+                    "pub(crate) weight: Option<[i32; 3]>",
+                ),
+                ("pub(crate) block: i32", "pub(crate) block: u32"),
                 ("pub(crate) rows: Vec<i32>", "pub(crate) rows: Vec<u32>"),
                 (
                     "pub(crate) indent: Option<Indent>",

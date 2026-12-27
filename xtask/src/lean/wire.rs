@@ -3643,6 +3643,20 @@ fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
     })
 }
 
+fn measured_figure(
+    spec: crate::protocol::Illustration,
+) -> Result<jlreq_core::Illustration, jlreq_core::InputError> {
+    let size = jlreq_core::Size::new(
+        jlreq_core::InlineExtent::from_units(spec.size.inline),
+        jlreq_core::BlockExtent::from_units(spec.size.block),
+    )?;
+    let item = jlreq_core::Illustration::new(size);
+    match spec.weight {
+        Some([inside, outside]) => item.with_weight(inside, outside),
+        None => Ok(item),
+    }
+}
+
 fn figure_input(value: &Value) -> Result<FigureInput<'_>, ValidationError> {
     let fields = object(value, "illustration")?;
     only_fields(
@@ -3654,23 +3668,23 @@ fn figure_input(value: &Value) -> Result<FigureInput<'_>, ValidationError> {
     let (target, byte) = read_anchor(required(fields, "anchor")?)?;
     let size = object(required(fields, "size")?, "illustration size")?;
     only_fields(size, &["inline", "block"], "illustration size")?;
-    let size = jlreq_core::Size::new(
-        jlreq_core::InlineExtent::from_units(positive_i32(size.get("inline"), "inline")?),
-        jlreq_core::BlockExtent::from_units(positive_i32(size.get("block"), "block")?),
-    )
-    .map_err(|e| e.to_string())?;
-    let mut item = jlreq_core::Illustration::new(size);
-    if let Some(ratio) = fields.get("weight") {
+    let size = crate::protocol::Size {
+        inline: positive_i32(size.get("inline"), "inline")?,
+        block: positive_i32(size.get("block"), "block")?,
+    };
+    let weight = if let Some(ratio) = fields.get("weight") {
         let [inside, outside] = array(ratio, "illustration weight")? else {
             return Err("expected two illustration weights".into());
         };
-        item = item
-            .with_weight(
-                positive_i32(Some(inside), "inside")?,
-                positive_i32(Some(outside), "outside")?,
-            )
-            .map_err(|e| e.to_string())?;
-    }
+        Some([
+            positive_i32(Some(inside), "inside")?,
+            positive_i32(Some(outside), "outside")?,
+        ])
+    } else {
+        None
+    };
+    let item = measured_figure(crate::protocol::Illustration { size, weight })
+        .map_err(|e| e.to_string())?;
     let wrap = fields.get("wrap").map(wrap_input).transpose()?;
     Ok((AnchorInput { id, target, byte }, item, wrap))
 }
@@ -8609,6 +8623,18 @@ pub(crate) struct Wrap {
     pub(crate) side: Side,
     pub(crate) gap: Option<i32>,
     pub(crate) minimum_cells: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Size {
+    pub(crate) inline: i32,
+    pub(crate) block: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Illustration {
+    pub(crate) size: Size,
+    pub(crate) weight: Option<[i32; 2]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
