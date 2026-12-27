@@ -582,7 +582,7 @@ theorem paragraph_calls (reader : SavedReader) (rows : ClassRows) (checked : sin
 
 /-- A single vertical paragraph followed by a continuous document. -/
 def paragraphMessages : List UInt8 :=
-  ("{\"id\":\"段\",\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"line_extent\":30," ++
+  ("{\"id\":\"段\",\"protocol\":\"jlreq.conformance.paragraph/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"line_extent\":30," ++
    "\"source\":\"注\",\"frame\":\"full-em\",\"size\":{\"inline\":6,\"block\":6},\"clusters\":[{\"range\":[0,3],\"advance\":6}]}}\n").toUTF8.data.toList ++ continuousMessage
 
 /-- A cut across the identifier preserves both responses. -/

@@ -678,7 +678,7 @@ theorem continuous_calls (reader : SavedReader) (rows : ClassRows) (checked : si
 
 /-- A continuous message carries a non-ASCII name and the measured block above. -/
 def continuousMessage : List UInt8 :=
-  ("{\"id\":\"文\",\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"line_extent\":30," ++
+  ("{\"id\":\"文\",\"protocol\":\"jlreq.conformance.document/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"line_extent\":30," ++
    "\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"n\",\"text\":{\"source\":\"注\",\"frame\":\"full-em\",\"size\":{\"inline\":6,\"block\":6},\"clusters\":[{\"range\":[0,3],\"advance\":6}]}}]}}\n").toUTF8.data.toList
 
 /-- A cut through the name leaves the two replies equal. -/
