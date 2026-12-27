@@ -12,6 +12,8 @@ The name must distinguish the project from the edition it follows.
 
 ## Decision
 
+The [proposal for separate protocol names](name-the-conformance-protocols-after-their-requests.md) replaces only the paragraph protocol name.
+
 Use `jlreq`, `jlreq-core`, and `jlreq-conformance` for the three packages.
 Keep `jlreq.conformance/1` for the paragraph protocol and identify JLReq and Unicode revisions independently.
 
