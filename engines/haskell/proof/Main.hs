@@ -2764,7 +2764,7 @@ outputLabel (L _ Match {m_pats=pats,m_grhss=rhs})
         _ -> Left "expected a literal output label"
 outputLabel _ = Left "expected a nullary output tag"
 
--- | Read the four named fields and the version used by a standalone paragraph.
+-- | Read the four named fields and the protocol for a standalone paragraph.
 replyEnvelope :: HsGroup GhcRn -> Either String ()
 replyEnvelope group = do
   compactWriter group
@@ -2780,7 +2780,7 @@ replyEnvelope group = do
   (params,answer) <- functionBodyNamed group "Protocol.encodeResponse" 2
   case params of
     [identifier,response] -> expectRead "paragraph response" answer
-      (protocolTerm "encodeEnvelope" [Message "jlreq.conformance/1",variable identifier,
+      (protocolTerm "encodeEnvelope" [Message "jlreq.conformance.paragraph/1",variable identifier,
                                       protocolTerm "responseJson" [variable response]])
     _ -> Left "expected a response and its identifier"
   (_,index) <- functionBodyNamed group "Protocol.indexJson" 0
@@ -4559,7 +4559,7 @@ metadataComparison diagnose carries expression = do
   else if actual == check "/=" then pure "0"
   else Left "unknown field presence comparison"
 
--- | Check the result selected by the protocol version only after the rule list succeeds.
+-- | Check the result for the requested protocol after the rule list succeeds.
 recordedFields :: (Name,Name) -> (Name,Name) -> LHsExpr GhcRn -> Either String ()
 recordedFields (diagnose,fields) (version,body) expression = do
   cases <- envelopeCase (ReadPair (envelopeMember fields "rules") (envelopeMember fields "expected")) expression
@@ -4567,14 +4567,14 @@ recordedFields (diagnose,fields) (version,body) expression = do
     [(L _ (TuplePat _ [names,answer] Boxed),some),(L _ (WildPat _),other)] -> do
       labels <- constructorField "GHC.Internal.Maybe.Just" names >>= patternVariable
       result <- constructorField "GHC.Internal.Maybe.Just" answer >>= patternVariable
-      let legacy = comparisonTerm "==" [variable version,Message "jlreq.conformance/1"]
+      let isParagraph = comparisonTerm "==" [variable version,Message "jlreq.conformance.paragraph/1"]
           paragraph = protocolTerm "suiteResponse" [variable result]
           document = protocolTerm "suiteDocument" [variable body,variable result]
       selectedChecks <- unguarded some
       case readerStatements selectedChecks of
         [BodyStmt _ first _ _,LastStmt _ second _ _] -> do
           expectRead "rule guard" first (envelopeGuard diagnose "invalid suite rules" (protocolTerm "suiteRules" [variable labels]))
-          expectRead "response guard" second (envelopeGuard diagnose "invalid expected response" (Branch legacy paragraph document))
+          expectRead "response guard" second (envelopeGuard diagnose "invalid expected response" (Branch isParagraph paragraph document))
         _ -> Left "missing recording guards"
       skipped <- unguarded other
       expectRead "ordinary request" skipped (readPure (Primitive (qualified (getName unitDataCon)) []))
@@ -5811,7 +5811,7 @@ envelopeFields (diagnose,value) statements = case statements of
         envelopeFailure diagnose "message must be an object" failure
       _ -> Left "missing object check"
     let known v = Primitive "GHC.Internal.Data.Foldable.elem"
-          [variable v,ReadList (map Message ["jlreq.conformance/1","jlreq.conformance/2"])]
+          [variable v,ReadList (map Message ["jlreq.conformance.paragraph/1","jlreq.conformance.document/1"])]
         spec = Primitive "GHC.Internal.Maybe.Just" [protocolTerm "StringValue" [Message "jlreq-2020-08-11+unicode-17.0.0"]]
         equal = comparisonTerm "==" [envelopeMember fields "spec",spec]
         keys = ReadList (map Message ["protocol","spec","id","request","expected","rules"])
@@ -5844,7 +5844,7 @@ envelopeDispatch (compose,line) fields expression = case (fields,stripExpression
     v <- patternVariable version
     key <- patternVariable identifier
     payload <- patternVariable body
-    expectRead "document version" predicate (comparisonTerm "==" [variable v,Message "jlreq.conformance/2"])
+    expectRead "document protocol" predicate (comparisonTerm "==" [variable v,Message "jlreq.conformance.document/1"])
     let encode = protocolTerm "encodeEnvelope" [variable v,variable key]
         compute = protocolTerm "documentResponse" [variable compose,variable line,variable payload]
     expectRead "document dispatch" document (readMap encode compute)

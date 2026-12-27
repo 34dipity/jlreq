@@ -37,7 +37,7 @@ protocolChecks = do
   mapM_ accepted
     [ ("empty source", request "" [] "")
     , ("JSON whitespace", " \t\r\n" ++ oneCluster "" ++ " \t\r\n")
-    , ("object whitespace", "{ \"protocol\" : \"jlreq.conformance/1\" , \"spec\" : \"jlreq-2020-08-11+unicode-17.0.0\" , \"id\" : \"space\" , \"request\" : { \"source\" : \"\" , \"size\" : { \"inline\" : 1 , \"block\" : 1 } , \"frame\" : \"full-em\" , \"clusters\" : [ ] , \"line_extent\" : 1 } }")
+    , ("object whitespace", "{ \"protocol\" : \"jlreq.conformance.paragraph/1\" , \"spec\" : \"jlreq-2020-08-11+unicode-17.0.0\" , \"id\" : \"space\" , \"request\" : { \"source\" : \"\" , \"size\" : { \"inline\" : 1 , \"block\" : 1 } , \"frame\" : \"full-em\" , \"clusters\" : [ ] , \"line_extent\" : 1 } }")
     , ("UTF-8 coverage", request "漢字" ["{\"range\":[0,3],\"advance\":1000}", "{\"range\":[3,6],\"advance\":1000}"] "")
     , ("surrogate pair", envelope (body "\\ud83d\\ude00" "[{\"range\":[0,4],\"advance\":0}]" ""))
     , ("internal break", request "ab" ["{\"range\":[0,1],\"advance\":1000}", "{\"range\":[1,2],\"advance\":1000}"] ",\"breaks\":[{\"offset\":1,\"kind\":\"discretionary\"}]")
@@ -56,13 +56,13 @@ protocolChecks = do
     ]
   mapM_ rejected
     [ ("missing field", envelope "{}")
-    , ("unknown envelope field", "{\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"x\",\"request\":{},\"extra\":0}")
+    , ("unknown envelope field", "{\"protocol\":\"jlreq.conformance.paragraph/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"x\",\"request\":{},\"extra\":0}")
     , ("duplicate envelope field", "{\"id\":\"x\",\"id\":\"y\"}")
     , ("escaped duplicate field", "{\"id\":\"x\",\"\\u0069d\":\"y\"}")
     , ("trailing input", oneCluster "" ++ "null")
     , ("trailing comma", envelope (body "a" "[{\"range\":[0,1],\"advance\":0}]" ","))
-    , ("wrong version", "{\"protocol\":\"jlreq.conformance/999\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"x\",\"request\":{}}")
-    , ("empty identifier", "{\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"\",\"request\":{}}")
+    , ("wrong version", "{\"protocol\":\"jlreq.conformance.paragraph/999\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"x\",\"request\":{}}")
+    , ("empty identifier", "{\"protocol\":\"jlreq.conformance.paragraph/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"\",\"request\":{}}")
     , ("unknown request field", oneCluster ",\"mystery\":1")
     , ("unknown size field", envelope "{\"source\":\"\",\"size\":{\"inline\":1000,\"block\":1000,\"depth\":0},\"frame\":\"full-em\",\"clusters\":[],\"line_extent\":1000}")
     , ("duplicate nested field", request "a" ["{\"range\":[0,1],\"advance\":0,\"advance\":1}"] "")
@@ -120,8 +120,8 @@ protocolChecks = do
       check "identifier preserved" (identifier == "case")
       check "default alignment" (requestAlignment value == Justify)
       check "default style" (requestStyle value == Style (Text.pack "jlreq-2020") Map.empty)
-  check "refusal exact format" (encodeResponse "case" (Refusal "input.break-inside-construct" (Range 4 4)) == "{\"id\":\"case\",\"protocol\":\"jlreq.conformance/1\",\"response\":{\"refusal\":{\"code\":\"input.break-inside-construct\",\"range\":[4,4]}},\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\"}")
-  check "empty layout exact format" (encodeResponse "case" (Layout [] []) == "{\"id\":\"case\",\"protocol\":\"jlreq.conformance/1\",\"response\":{\"diagnostics\":[],\"lines\":[]},\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\"}")
+  check "refusal exact format" (encodeResponse "case" (Refusal "input.break-inside-construct" (Range 4 4)) == "{\"id\":\"case\",\"protocol\":\"jlreq.conformance.paragraph/1\",\"response\":{\"refusal\":{\"code\":\"input.break-inside-construct\",\"range\":[4,4]}},\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\"}")
+  check "empty layout exact format" (encodeResponse "case" (Layout [] []) == "{\"id\":\"case\",\"protocol\":\"jlreq.conformance.paragraph/1\",\"response\":{\"diagnostics\":[],\"lines\":[]},\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\"}")
   check "control character escaping" ("\"id\":\"\\n\\\"\\\\\"" `isInfixOf` encodeResponse "\n\"\\" (Layout [] []))
   let wide = Line (Range 0 0) 2147483648 (-2147483649) 4294967294 0 [] [] []
   check "output integer clamp" ("\"block_origin\":-2147483648,\"clusters\":[],\"inline_extent\":2147483647,\"inline_origin\":2147483647" `isInfixOf` encodeResponse "edge" (Layout [wide] []))
@@ -151,7 +151,7 @@ pageAdmissionChecks = do
   let block = "{\"id\":\"p\",\"kind\":\"paragraph\",\"text\":{\"source\":\"日\",\"size\":{\"inline\":8,\"block\":8},\"frame\":\"full-em\",\"clusters\":[{\"range\":[0,3],\"advance\":8}]}}"
       page = "{\"em\":8,\"characters_per_line\":2,\"lines_per_column\":4,\"columns\":1,\"line_gap\":4,\"column_gap\":0}"
       notes = "[{\"id\":\"n\",\"kind\":\"footnote\",\"anchor\":{\"block_id\":\"p\",\"offset\":0},\"text\":{\"source\":\"日\",\"size\":{\"inline\":6,\"block\":6},\"frame\":\"full-em\",\"clusters\":[{\"range\":[0,3],\"advance\":6}]}}]"
-      message fields = "{\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"calls\",\"request\":{\"writing_mode\":\"horizontal-tb\",\"blocks\":[" ++ block ++ "]," ++ fields ++ "}}"
+      message fields = "{\"protocol\":\"jlreq.conformance.document/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"calls\",\"request\":{\"writing_mode\":\"horizontal-tb\",\"blocks\":[" ++ block ++ "]," ++ fields ++ "}}"
       stop _ = Right (Refusal "compose.transition-limit" (Range 0 3))
       run fields = either fail pure (respondWith stop 1 (message fields))
   paged <- run ("\"page\":" ++ page)
@@ -251,7 +251,7 @@ envelope :: String -> String
 envelope = envelopeWithId "case"
 
 envelopeWithId :: String -> String -> String
-envelopeWithId identifier contents = "{\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"" ++ identifier ++ "\",\"request\":" ++ contents ++ "}"
+envelopeWithId identifier contents = "{\"protocol\":\"jlreq.conformance.paragraph/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"" ++ identifier ++ "\",\"request\":" ++ contents ++ "}"
 
 body :: String -> String -> String -> String
 body source clusters extra = "{\"source\":\"" ++ source ++ "\",\"size\":{\"inline\":1000,\"block\":1000},\"frame\":\"full-em\",\"clusters\":" ++ clusters ++ ",\"line_extent\":4000" ++ extra ++ "}"

@@ -27,7 +27,7 @@ data Json = Object [(String, Json)] | Array [Json] | StringValue String | Number
 decodeRequest :: String -> Either String (String, Request)
 decodeRequest input = do
   (version, identifier, body) <- decodeEnvelope 1 input
-  ensure (version == "jlreq.conformance/1") "Expected a paragraph."
+  ensure (version == "jlreq.conformance.paragraph/1") "Expected a paragraph."
   request <- paragraphRequest body
   pure (identifier, request)
 
@@ -43,7 +43,7 @@ decodeEnvelope line input = do
     Object fields -> Right fields
     _ -> Left (failure "message must be an object")
   protocol <- case lookup "protocol" envelope of
-    Just (StringValue version) | version `elem` ["jlreq.conformance/1", "jlreq.conformance/2"] -> Right version
+    Just (StringValue version) | version `elem` ["jlreq.conformance.paragraph/1", "jlreq.conformance.document/1"] -> Right version
     _ -> Left (failure "unsupported protocol")
   ensure (lookup "spec" envelope == Just (StringValue "jlreq-2020-08-11+unicode-17.0.0"))
     (failure "unsupported specification")
@@ -61,7 +61,7 @@ decodeEnvelope line input = do
   case (lookup "rules" envelope, lookup "expected" envelope) of
     (Just labels, Just result) -> do
       ensure (suiteRules labels) (failure "invalid suite rules")
-      ensure (if protocol == "jlreq.conformance/1" then suiteResponse result else suiteDocument body result) (failure "invalid expected response")
+      ensure (if protocol == "jlreq.conformance.paragraph/1" then suiteResponse result else suiteDocument body result) (failure "invalid expected response")
     _ -> pure ()
   pure (protocol, identifier, body)
 
@@ -365,7 +365,7 @@ paragraphAt describe body = do
 respondWith :: (Request -> Either EngineError Response) -> Int -> String -> Either String String
 respondWith compose line input = do
   (version, identifier, body) <- decodeEnvelope line input
-  if version == "jlreq.conformance/2" then
+  if version == "jlreq.conformance.document/1" then
     encodeEnvelope version identifier <$> documentResponse compose line body
   else do
     request <- paragraphAt (\reason -> "line " ++ show line ++ ": " ++ reason) body
@@ -2259,7 +2259,7 @@ validateRequest request = do
         "input.mono-ruby-run-shape: each mono-ruby run must cover exactly one shaped base cluster"
 
 encodeResponse :: String -> Response -> String
-encodeResponse identifier response = encodeEnvelope "jlreq.conformance/1" identifier (responseJson response)
+encodeResponse identifier response = encodeEnvelope "jlreq.conformance.paragraph/1" identifier (responseJson response)
 
 encodeEnvelope :: String -> String -> Json -> String
 encodeEnvelope version identifier response = render (Object [("protocol", StringValue version), ("spec", StringValue "jlreq-2020-08-11+unicode-17.0.0"), ("id", StringValue identifier), ("response", response)])
