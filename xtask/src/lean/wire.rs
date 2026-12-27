@@ -3411,7 +3411,7 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
     Ok(Some(Heading::Spanning(spanning)))
 }
 
-fn endnote_input(block: &Map<String, Value>) -> Result<EndnoteInput<'_>, ValidationError> {
+fn endnote_input(block: &Map<String, Value>) -> Result<EndnoteFields<'_>, ValidationError> {
     only_fields(
         block,
         &[
@@ -3426,25 +3426,21 @@ fn endnote_input(block: &Map<String, Value>) -> Result<EndnoteInput<'_>, Validat
         "endnote",
     )?;
     let mark = read_anchor(required(block, "anchor")?)?;
-    let mut format = jlreq_core::Endnote::new();
+    let mut format = crate::protocol::Endnote::default();
     if let Some(value) = block.get("first_line_characters") {
         let cells = positive_i32(Some(value), "first_line_characters")?;
-        format = format
-            .with_first_line_characters(cells)
-            .map_err(|e| e.to_string())?;
+        format.first_line = Some(cells);
     }
     if let Some(value) = block.get("continuation_indent") {
         match positive_i32(Some(value), "continuation_indent")? {
-            1 => format = format.with_single_cell_indent(),
-            INDENT => {},
+            1 => format.indent = Some(Indent::One),
+            INDENT => format.indent = Some(Indent::Two),
             _ => return Err("invalid endnote indent".into()),
         }
     }
     if let Some(value) = block.get("line_gap") {
         let gap = non_negative_i32(Some(value), "line_gap")?;
-        format = format
-            .with_line_gap(jlreq_core::BlockExtent::from_units(gap))
-            .map_err(|e| e.to_string())?;
+        format.line_gap = Some(gap);
     }
     Ok((mark, format))
 }
@@ -3456,8 +3452,9 @@ fn paragraph_block<'a>(
 ) -> Result<DocumentBlock<'a>, ValidationError> {
     let block = object(value, "block").map_err(|e| e.field("invalid block"))?;
     let (heading, endnote) = if block.get("kind").and_then(Value::as_str) == Some("endnote") {
-        let note = endnote_input(block).map_err(|e| e.field("invalid endnote"))?;
-        (None, Some(note))
+        let (mark, fields) = endnote_input(block).map_err(|e| e.field("invalid endnote"))?;
+        let note = jlreq_core::Endnote::try_from(fields).map_err(|e| e.to_string())?;
+        (None, Some((mark, note)))
     } else {
         let heading = block_heading(block).map_err(|e| e.field("invalid block"))?;
         (heading, None)

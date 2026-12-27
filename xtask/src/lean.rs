@@ -6893,8 +6893,8 @@ mod tests {
             "crates/jlreq-conformance/src/validation.rs",
             &[
                 (
-                    "type EndnoteInput<'a> = ((&'a str, usize), jlreq_core::Endnote);",
-                    "type EndnoteInput<'a> = ((&'a str, u16), jlreq_core::Endnote);",
+                    "type EndnoteInput<'a> = ((&'a str, usize),",
+                    "type EndnoteInput<'a> = ((&'a str, u16),",
                 ),
                 (
                     "pub(crate) byte: usize,\n    pub(crate) paragraph: Value,",
@@ -11070,12 +11070,12 @@ mod tests {
             "crates/jlreq-conformance/src/validation.rs",
             &[
                 (
-                    "1 => format = format.with_single_cell_indent()",
-                    "2 => format = format.with_single_cell_indent()",
+                    "1 => format.indent = Some(Indent::One)",
+                    "1 => format.indent = Some(Indent::Two)",
                 ),
                 (
-                    ".with_first_line_characters(cells)",
-                    ".with_first_line_characters(1)",
+                    "format.first_line = Some(cells)",
+                    "format.first_line = Some(1)",
                 ),
                 (
                     "let mark = read_anchor(required(block, \"anchor\")?)?;",

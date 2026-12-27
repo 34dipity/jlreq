@@ -9,6 +9,8 @@ use std::fmt;
 
 use serde_json::{Map, Value};
 
+use crate::protocol::Indent;
+
 pub(crate) const PROTOCOL: &str = "jlreq.conformance/1";
 pub(crate) const DOCUMENT_PROTOCOL: &str = "jlreq.conformance/2";
 pub(crate) const SPEC: &str = "jlreq-2020-08-11+unicode-17.0.0";
@@ -487,8 +489,27 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
 }
 
 type EndnoteInput<'a> = ((&'a str, usize), jlreq_core::Endnote);
+type EndnoteFields<'a> = ((&'a str, usize), crate::protocol::Endnote);
 
-fn endnote_input(block: &Map<String, Value>) -> Result<EndnoteInput<'_>, ValidationError> {
+impl TryFrom<crate::protocol::Endnote> for jlreq_core::Endnote {
+    type Error = jlreq_core::InputError;
+
+    fn try_from(fields: crate::protocol::Endnote) -> Result<Self, Self::Error> {
+        let mut note = Self::new();
+        if let Some(cells) = fields.first_line {
+            note = note.with_first_line_characters(cells)?;
+        }
+        if fields.indent == Some(Indent::One) {
+            note = note.with_single_cell_indent();
+        }
+        if let Some(gap) = fields.line_gap {
+            note = note.with_line_gap(jlreq_core::BlockExtent::from_units(gap))?;
+        }
+        Ok(note)
+    }
+}
+
+fn endnote_input(block: &Map<String, Value>) -> Result<EndnoteFields<'_>, ValidationError> {
     only_fields(
         block,
         &[
@@ -503,25 +524,21 @@ fn endnote_input(block: &Map<String, Value>) -> Result<EndnoteInput<'_>, Validat
         "endnote",
     )?;
     let mark = read_anchor(required(block, "anchor")?)?;
-    let mut format = jlreq_core::Endnote::new();
+    let mut format = crate::protocol::Endnote::default();
     if let Some(value) = block.get("first_line_characters") {
         let cells = positive_i32(Some(value), "first_line_characters")?;
-        format = format
-            .with_first_line_characters(cells)
-            .map_err(|e| e.to_string())?;
+        format.first_line = Some(cells);
     }
     if let Some(value) = block.get("continuation_indent") {
         match positive_i32(Some(value), "continuation_indent")? {
-            1 => format = format.with_single_cell_indent(),
-            2 => {},
+            1 => format.indent = Some(Indent::One),
+            2 => format.indent = Some(Indent::Two),
             _ => return Err("invalid endnote indent".into()),
         }
     }
     if let Some(value) = block.get("line_gap") {
         let gap = non_negative_i32(Some(value), "line_gap")?;
-        format = format
-            .with_line_gap(jlreq_core::BlockExtent::from_units(gap))
-            .map_err(|e| e.to_string())?;
+        format.line_gap = Some(gap);
     }
     Ok((mark, format))
 }
@@ -533,8 +550,9 @@ fn paragraph_block<'a>(
 ) -> Result<DocumentBlock<'a>, ValidationError> {
     let block = object(value, "block").map_err(|e| e.field("invalid block"))?;
     let (heading, endnote) = if block.get("kind").and_then(Value::as_str) == Some("endnote") {
-        let note = endnote_input(block).map_err(|e| e.field("invalid endnote"))?;
-        (None, Some(note))
+        let (mark, fields) = endnote_input(block).map_err(|e| e.field("invalid endnote"))?;
+        let note = jlreq_core::Endnote::try_from(fields).map_err(|e| e.to_string())?;
+        (None, Some((mark, note)))
     } else {
         let heading = block_heading(block).map_err(|e| e.field("invalid block"))?;
         (heading, None)
@@ -2625,6 +2643,19 @@ mod tests {
         validate_source_range, validate_tab_stop, validate_trim, writing_mode,
     };
     use serde_json::json;
+
+    #[test]
+    fn the_endnote_reader_preserves_an_explicit_two_cell_indent() {
+        let mark = json!({"block_id":"opening", "offset":3});
+        let implicit = json!({"anchor":mark});
+        let explicit = json!({"anchor":mark, "continuation_indent":2});
+        let read = |value: &Value| {
+            super::endnote_input(value.as_object().expect("endnote fields"))
+                .expect("valid indent")
+                .1
+        };
+        assert_ne!(read(&implicit), read(&explicit));
+    }
 
     fn valid_request(source: &str, clusters: &Value) -> Value {
         json!({
