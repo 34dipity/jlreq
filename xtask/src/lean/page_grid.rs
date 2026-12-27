@@ -6824,7 +6824,7 @@ fn fragment_row(
     let range = part.rows();
     json!({"block_id":mark.id,"table":{
         "anchor":{"block_id":mark.target,"offset":mark.byte},
-        "size":{"inline":table.inline.units(),"block":part.depth().units()},
+        "size":{"inline":table.inline,"block":part.depth().units()},
         "rows":[range.start,range.end],
         "caption":part.has_caption(),"header":part.has_header(),
         "leading_rule":part.leading_rule(),"trailing_rule":part.trailing_rule(),

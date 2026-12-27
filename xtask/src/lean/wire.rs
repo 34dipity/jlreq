@@ -3595,17 +3595,14 @@ fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
     )?;
     let id = non_empty_string(fields.get("id"), "table id")?;
     let (target, byte) = read_anchor(required(fields, "anchor")?)?;
-    let inline =
-        jlreq_core::InlineExtent::from_units(positive_i32(fields.get("inline"), "inline")?);
+    let inline = positive_i32(fields.get("inline"), "inline")?;
     let heights = |name: &str| -> Result<Vec<_>, ValidationError> {
         let Some(group) = fields.get(name) else {
             return Ok(Vec::new());
         };
         array(group, name)?
             .iter()
-            .map(|item| {
-                positive_i32(Some(item), "row depth").map(jlreq_core::BlockExtent::from_units)
-            })
+            .map(|item| positive_i32(Some(item), "row depth"))
             .collect()
     };
     let rows = heights("rows")?;
@@ -3614,17 +3611,17 @@ fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
     }
     let gap = fields
         .get("gap")
-        .map(|n| non_negative_i32(Some(n), "gap").map(jlreq_core::BlockExtent::from_units))
+        .map(|n| non_negative_i32(Some(n), "gap"))
         .transpose()?;
     let every = if let Some(flag) = fields.get("repeat_header") {
-        enum_string(Some(flag), "repeat_header", &["page", "every"])? == "every"
+        Some(enum_string(Some(flag), "repeat_header", &["page", "every"])? == "every")
     } else {
-        false
+        None
     };
     let both = if let Some(flag) = fields.get("split_rule") {
-        enum_string(Some(flag), "split_rule", &["continuation", "both"])? == "both"
+        Some(enum_string(Some(flag), "split_rule", &["continuation", "both"])? == "both")
     } else {
-        false
+        None
     };
     Ok(TableInput {
         mark: AnchorInput { id, target, byte },
@@ -8607,13 +8604,13 @@ pub(crate) struct AnchorInput<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TableInput<'a> {
     pub(crate) mark: AnchorInput<'a>,
-    pub(crate) inline: jlreq_core::InlineExtent,
-    pub(crate) rows: Vec<jlreq_core::BlockExtent>,
-    pub(crate) caption: Vec<jlreq_core::BlockExtent>,
-    pub(crate) header: Vec<jlreq_core::BlockExtent>,
-    pub(crate) gap: Option<jlreq_core::BlockExtent>,
-    pub(crate) every: bool,
-    pub(crate) both: bool,
+    pub(crate) inline: i32,
+    pub(crate) rows: Vec<i32>,
+    pub(crate) caption: Vec<i32>,
+    pub(crate) header: Vec<i32>,
+    pub(crate) gap: Option<i32>,
+    pub(crate) every: Option<bool>,
+    pub(crate) both: Option<bool>,
 }";
 
 const TABLE_ADAPTER: &str = r"struct PageTable<'a> {
@@ -8629,16 +8626,16 @@ const TABLE_ADAPTER: &str = r"struct PageTable<'a> {
 
 impl<'a> From<&'a TableInput<'_>> for PageTable<'a> {
     fn from(input: &'a TableInput<'_>) -> Self {
-        let depths = |items: &[BlockExtent]| items.to_vec();
+        let depths = |items: &[i32]| items.iter().copied().map(BlockExtent::from_units).collect();
         Self {
             mark: &input.mark,
-            inline: input.inline,
+            inline: InlineExtent::from_units(input.inline),
             rows: depths(&input.rows),
             caption: depths(&input.caption),
             header: depths(&input.header),
-            gap: input.gap,
-            every: input.every,
-            both: input.both,
+            gap: input.gap.map(BlockExtent::from_units),
+            every: input.every.unwrap_or(false),
+            both: input.both.unwrap_or(false),
         }
     }
 }

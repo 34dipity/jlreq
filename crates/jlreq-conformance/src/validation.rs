@@ -678,13 +678,13 @@ pub(crate) struct AnchorInput<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TableInput<'a> {
     pub(crate) mark: AnchorInput<'a>,
-    pub(crate) inline: jlreq_core::InlineExtent,
-    pub(crate) rows: Vec<jlreq_core::BlockExtent>,
-    pub(crate) caption: Vec<jlreq_core::BlockExtent>,
-    pub(crate) header: Vec<jlreq_core::BlockExtent>,
-    pub(crate) gap: Option<jlreq_core::BlockExtent>,
-    pub(crate) every: bool,
-    pub(crate) both: bool,
+    pub(crate) inline: i32,
+    pub(crate) rows: Vec<i32>,
+    pub(crate) caption: Vec<i32>,
+    pub(crate) header: Vec<i32>,
+    pub(crate) gap: Option<i32>,
+    pub(crate) every: Option<bool>,
+    pub(crate) both: Option<bool>,
 }
 
 fn read_anchor(value: &Value) -> Result<(&str, usize), ValidationError> {
@@ -715,17 +715,14 @@ fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
     )?;
     let id = non_empty_string(fields.get("id"), "table id")?;
     let (target, byte) = read_anchor(required(fields, "anchor")?)?;
-    let inline =
-        jlreq_core::InlineExtent::from_units(positive_i32(fields.get("inline"), "inline")?);
+    let inline = positive_i32(fields.get("inline"), "inline")?;
     let heights = |name: &str| -> Result<Vec<_>, ValidationError> {
         let Some(group) = fields.get(name) else {
             return Ok(Vec::new());
         };
         array(group, name)?
             .iter()
-            .map(|item| {
-                positive_i32(Some(item), "row depth").map(jlreq_core::BlockExtent::from_units)
-            })
+            .map(|item| positive_i32(Some(item), "row depth"))
             .collect()
     };
     let rows = heights("rows")?;
@@ -734,17 +731,17 @@ fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
     }
     let gap = fields
         .get("gap")
-        .map(|n| non_negative_i32(Some(n), "gap").map(jlreq_core::BlockExtent::from_units))
+        .map(|n| non_negative_i32(Some(n), "gap"))
         .transpose()?;
     let every = if let Some(flag) = fields.get("repeat_header") {
-        enum_string(Some(flag), "repeat_header", &["page", "every"])? == "every"
+        Some(enum_string(Some(flag), "repeat_header", &["page", "every"])? == "every")
     } else {
-        false
+        None
     };
     let both = if let Some(flag) = fields.get("split_rule") {
-        enum_string(Some(flag), "split_rule", &["continuation", "both"])? == "both"
+        Some(enum_string(Some(flag), "split_rule", &["continuation", "both"])? == "both")
     } else {
-        false
+        None
     };
     Ok(TableInput {
         mark: AnchorInput { id, target, byte },
@@ -2639,6 +2636,21 @@ mod tests {
         let implicit = read(&block);
         block["continuation_indent"] = json!(2);
         assert_ne!(read(&block), implicit);
+    }
+
+    #[test]
+    fn table_options_distinguish_explicit_choices_from_omitted_fields() {
+        let table = json!({
+            "id":"t", "anchor":{"block_id":"opening","offset":3},
+            "inline":1200, "rows":[17, 1], "gap":0, "caption":[3], "header":[5]
+        });
+        let omitted = super::table_input(&table).expect("table defaults");
+        for (key, choice) in [("repeat_header", "page"), ("split_rule", "continuation")] {
+            let mut specified = table.clone();
+            specified[key] = json!(choice);
+            let parsed = super::table_input(&specified).expect("explicit option");
+            assert_ne!(omitted, parsed);
+        }
     }
 
     fn valid_request(source: &str, clusters: &Value) -> Value {

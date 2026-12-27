@@ -25,16 +25,16 @@ struct PageTable<'a> {
 
 impl<'a> From<&'a TableInput<'_>> for PageTable<'a> {
     fn from(input: &'a TableInput<'_>) -> Self {
-        let depths = |items: &[BlockExtent]| items.to_vec();
+        let depths = |items: &[i32]| items.iter().copied().map(BlockExtent::from_units).collect();
         Self {
             mark: &input.mark,
-            inline: input.inline,
+            inline: InlineExtent::from_units(input.inline),
             rows: depths(&input.rows),
             caption: depths(&input.caption),
             header: depths(&input.header),
-            gap: input.gap,
-            every: input.every,
-            both: input.both,
+            gap: input.gap.map(BlockExtent::from_units),
+            every: input.every.unwrap_or(false),
+            both: input.both.unwrap_or(false),
         }
     }
 }
@@ -792,7 +792,7 @@ fn fragment_row(
     let range = part.rows();
     json!({"block_id":mark.id,"table":{
         "anchor":{"block_id":mark.target,"offset":mark.byte},
-        "size":{"inline":table.inline.units(),"block":part.depth().units()},
+        "size":{"inline":table.inline,"block":part.depth().units()},
         "rows":[range.start,range.end],
         "caption":part.has_caption(),"header":part.has_header(),
         "leading_rule":part.leading_rule(),"trailing_rule":part.trailing_rule(),
