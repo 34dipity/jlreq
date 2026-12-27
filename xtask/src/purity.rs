@@ -461,6 +461,7 @@ fn check_row(crate_name: &str, manifest: &str, violations: &mut Vec<String>) {
 
 /// Check every runner and protocol module, including files that both binaries use.
 fn check_runner(directory: &Path, violations: &mut Vec<String>) -> io::Result<()> {
+    let mut required = BTreeSet::from(["main.rs", "runner.rs", "validation.rs", "protocol/mod.rs"]);
     for source in shared::rust_sources(directory)? {
         let name = shared::repository_path(&source, directory)?;
         if matches!(name.as_str(), "sample_engine.rs" | "footnotes.rs")
@@ -470,16 +471,46 @@ fn check_runner(directory: &Path, violations: &mut Vec<String>) -> io::Result<()
             continue;
         }
         let code = crate::syntax::code_skeleton(&fs::read_to_string(&source)?)?;
-        if code
-            .split(|c: char| !c.is_alphanumeric() && c != '_')
-            .any(|token| token == "jlreq_core")
-        {
+        if !code.trim().is_empty() {
+            required.remove(name.as_str());
+        }
+        let tokens = runner_tokens(&code)?;
+        if tokens.contains(&"jlreq_core") {
             violations.push(format!(
                 "jlreq-conformance: {name} refers to `jlreq_core` outside the sample engine"
             ));
         }
+        if tokens.windows(2).any(|pair| {
+            matches!(
+                pair,
+                ["mod", "sample_engine" | "footnotes"] | ["include", "!"] | ["[", "path"]
+            )
+        }) {
+            violations.push(format!(
+                "jlreq-conformance: {name} loads a sample module or redirects a runner source"
+            ));
+        }
+    }
+    for name in required {
+        violations.push(format!(
+            "jlreq-conformance: {name} has no runner or protocol code"
+        ));
     }
     Ok(())
+}
+
+/// Keep token boundaries and treat raw identifiers as ordinary names.
+fn runner_tokens(code: &str) -> io::Result<Vec<&str>> {
+    let ranges = crate::syntax::token_ranges(code).map_err(|e| io::Error::other(e.to_string()))?;
+    ranges
+        .into_iter()
+        .map(|range| {
+            let token = code
+                .get(range)
+                .ok_or_else(|| io::Error::other("invalid token range"))?;
+            Ok(token.strip_prefix("r#").unwrap_or(token))
+        })
+        .collect()
 }
 
 /// Read every core crate's sources once, stripped to code.
@@ -1271,6 +1302,41 @@ mod tests {
             let findings = runner_findings(&files);
             assert_eq!(findings.len(), 1, "{path}");
             assert!(findings.iter().any(|line| line.contains(path)));
+        }
+    }
+
+    #[test]
+    fn the_runner_check_requires_its_sources_and_excludes_the_sample_modules() {
+        let mut required = [
+            ("main.rs", "mod runner; fn footnotes() {}"),
+            ("runner.rs", "mod suite;"),
+            ("validation.rs", "fn validate() {}"),
+            ("protocol/mod.rs", "struct Value;"),
+        ];
+        assert!(!runner_findings(&[]).is_empty());
+        for (index, (name, _)) in required.iter().enumerate() {
+            let incomplete = required
+                .iter()
+                .enumerate()
+                .filter_map(|(slot, pair)| (slot != index).then_some(*pair))
+                .collect::<Vec<_>>();
+            let findings = runner_findings(&incomplete);
+            assert!(findings.iter().any(|line| line.contains(name)), "{name}");
+        }
+        assert!(runner_findings(&required).is_empty());
+        for source in [
+            "// mod runner;",
+            "mod footnotes;",
+            "pub(crate) mod r#sample_engine;",
+            "#[path = \"footnotes.rs\"] mod local;",
+            "include!(\"sample_engine/protocol.rs\");",
+        ] {
+            required.first_mut().expect("an entry point").1 = source;
+            let findings = runner_findings(&required);
+            assert!(
+                findings.iter().any(|line| line.contains("main.rs")),
+                "{source}"
+            );
         }
     }
 
