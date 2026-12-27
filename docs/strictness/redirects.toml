@@ -40,6 +40,10 @@ target = "crates/jlreq/tests/annotation_support/mod.rs"
 
 [[redirect]]
 file = "fuzz/fuzz_targets/protocol_parser.rs"
+target = "crates/jlreq-conformance/src/protocol/mod.rs"
+
+[[redirect]]
+file = "fuzz/fuzz_targets/protocol_parser.rs"
 target = "crates/jlreq-conformance/src/strict_json.rs"
 
 [[redirect]]
