@@ -102,14 +102,6 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
         JOINT_REPAIRS,
     )?;
     check_widths(tree)?;
-    tree.primitives(
-        required(tree, "crates/jlreq-core/src/pipeline/adjustment.rs")?,
-        OWN_ADVANCE,
-    )?;
-    tree.primitives(
-        required(tree, "crates/jlreq-core/src/arith.rs")?,
-        WIDTH_SUMS,
-    )?;
     tree.primitives(composer, WIDOW)?;
     tree.primitives(required(tree, TRACE)?, ORDER)?;
     tree.primitives(required(tree, COST)?, OVERRUN)?;
@@ -129,6 +121,14 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
 }
 
 fn check_widths(tree: &Tree) -> Result<(), Error> {
+    tree.module_link(PIPELINE, "adjustment")?;
+    let adjustment = required(tree, "crates/jlreq-core/src/pipeline/adjustment.rs")?;
+    tree.primitives(adjustment, TERMINAL_REDUCTION)?;
+    tree.primitives(adjustment, OWN_ADVANCE)?;
+    tree.primitives(
+        required(tree, "crates/jlreq-core/src/arith.rs")?,
+        WIDTH_SUMS,
+    )?;
     tree.primitives(required(tree, SEARCH)?, WIDTH_FLOOR)?;
     tree.primitives(required(tree, COMPOSER)?, WIDTH_PREFIX)
 }
@@ -201,6 +201,70 @@ pub(crate) const fn clamped_metric_difference(left: i32, right: i32) -> i32 {
 /// Accumulate signed distances, clamping at the 64-bit working bounds.
 pub(crate) const fn clamped_wide_sum(left: i64, right: i64) -> i64 {
     left.saturating_add(right)
+}
+";
+
+const TERMINAL_REDUCTION: &str = r"
+pub(super) fn append_line_end_reduction_site(
+    input: ParagraphInput<'_>,
+    ordinal: usize,
+    boundary: usize,
+    sites: &mut Vec<ReductionSite>,
+) {
+    let ParagraphInput { paragraph, style } = input;
+    let Some(cluster) = paragraph.text.clusters().get(ordinal) else {
+        return;
+    };
+    let before = class_of_cluster_with_style(paragraph, style, ordinal);
+    let Some(cell) = crate::spec::reduction_cell(style.reduction_table(), before, 0) else {
+        return;
+    };
+    let Some(limit) = cell.limit.filter(|_| cell.stage != 0) else {
+        return;
+    };
+    let size = cluster
+        .size_override()
+        .unwrap_or_else(|| paragraph.text.size());
+    let current = line_end_space_after(paragraph, style, ordinal);
+    let floor = crate::spec::scale_spec_units(segment_units(size.inline()), limit);
+    let trailing = ReductionSite {
+        boundary,
+        weight: segment_units(size.inline()),
+        capacity: clamped_metric_difference(current, floor),
+        stage: cell.stage,
+        discrete: cell.two_valued,
+    };
+    pair_final_dot(sites, before, trailing);
+    push_reduction_site(sites, trailing);
+}
+
+pub(super) fn hanging_amount(
+    input: ParagraphInput<'_>,
+    line_end: usize,
+    occupied: i64,
+    available: i64,
+) -> i64 {
+    let ParagraphInput { paragraph, style } = input;
+    if style.hanging_punctuation() != HangingPunctuation::Hanging || occupied <= available {
+        return 0;
+    }
+    let Some(ordinal) = line_end.checked_sub(1) else {
+        return 0;
+    };
+    if !matches!(
+        class_of_cluster_with_style(paragraph, style, ordinal),
+        crate::spec::FULL_STOP | crate::spec::COMMA
+    ) {
+        return 0;
+    }
+    clamped_wide_difference(occupied, available)
+        .min(i64::from(effective_cluster_body_advance(paragraph, ordinal)).max(0))
+}
+
+pub(super) fn push_reduction_site(sites: &mut Vec<ReductionSite>, site: ReductionSite) {
+    if site.capacity > 0_i32 && site.stage != 0 {
+        sites.push(site);
+    }
 }
 ";
 

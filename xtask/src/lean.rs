@@ -2189,6 +2189,34 @@ mod tests {
     }
 
     #[test]
+    fn the_pruning_proof_uses_the_terminal_gap_and_hanging_limit() {
+        let path = "crates/jlreq-core/src/pipeline/adjustment.rs";
+        search_price_rejects(&[
+            (
+                path,
+                "let current = line_end_space_after(paragraph, style, ordinal);",
+                "let current = i32::MAX;",
+            ),
+            (path, "clamped_metric_difference(current, floor)", "current"),
+            (
+                path,
+                "clamped_wide_difference(occupied, available)",
+                "occupied",
+            ),
+            (
+                path,
+                "i64::from(effective_cluster_body_advance(paragraph, ordinal)).max(0)",
+                "i64::MAX",
+            ),
+            (
+                path,
+                "if site.capacity > 0_i32 && site.stage != 0",
+                "if site.stage != 0",
+            ),
+        ]);
+    }
+
+    #[test]
     fn search_rejects_reversed_ties_unsafe_pruning_and_widow_replacement() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
