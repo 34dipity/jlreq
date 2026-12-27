@@ -6840,6 +6840,10 @@ mod tests {
 
     #[test]
     fn attachment_readers_keep_the_weight_clearance_and_table_builders() {
+        let root = workspace_root().expect("workspace");
+        let tree = Tree::load(&root).expect("sources");
+        let pages = "crates/jlreq-conformance/src/footnotes.rs";
+        assert!(tree.module_link(pages, "tables").is_ok());
         wire_rejects(&[
             (
                 "crates/jlreq-core/src/region/grid/illustration.rs",
@@ -6886,7 +6890,7 @@ mod tests {
                 ],
             ),
             (
-                "crates/jlreq-conformance/src/footnotes.rs",
+                "crates/jlreq-conformance/src/footnotes/tables.rs",
                 &[
                     ("mark: &input.mark,", "mark: &other.mark,"),
                     (

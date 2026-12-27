@@ -8654,8 +8654,10 @@ pub(crate) struct TableInput<'a> {
     pub(crate) both: Option<bool>,
 }";
 
-const TABLE_ADAPTER: &str = r"struct PageTable<'a> {
-    mark: &'a super::validation::AnchorInput<'a>,
+const TABLE_ADAPTER: &str = r"use super::{BlockExtent, InlineExtent, TableInput};
+
+pub(super) struct PageTable<'a> {
+    pub(super) mark: &'a crate::protocol::AnchorInput<'a>,
     inline: InlineExtent,
     rows: Vec<BlockExtent>,
     caption: Vec<BlockExtent>,
@@ -8903,8 +8905,11 @@ fn attachment_inputs(tree: &Tree) -> Result<(), Error> {
         WRAPPING_UNIT,
     )?;
     tree.primitives(required(tree, PROTOCOL)?, DOCUMENT_VALUES)?;
+    let pages = "crates/jlreq-conformance/src/footnotes.rs";
+    tree.module_link(pages, "tables")?;
+    tree.primitives(required(tree, pages)?, "use tables::PageTable;")?;
     tree.primitives(
-        required(tree, "crates/jlreq-conformance/src/footnotes.rs")?,
+        required(tree, "crates/jlreq-conformance/src/footnotes/tables.rs")?,
         TABLE_ADAPTER,
     )?;
     Definitions::read(tree, ATTACHMENTS, "Wire")?.check(ATTACHED_FIELDS)
