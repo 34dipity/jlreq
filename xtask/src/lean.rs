@@ -8950,8 +8950,8 @@ mod tests {
                 "crates/jlreq-conformance/src/validation.rs",
                 &[
                     (
-                        "2 => {},\n            _ => return Err(\"invalid endnote indent\".into()),",
-                        "3 => {},\n            _ => return Err(\"invalid endnote indent\".into()),",
+                        "2 => format.indent = Some(Indent::Two),",
+                        "3 => format.indent = Some(Indent::Two),",
                     ),
                     (
                         "if fields.contains_key(\"line_extent\") || fields.contains_key(\"writing_mode\")",
@@ -9118,8 +9118,8 @@ mod tests {
                     ".map_or(Ok(8), |n| positive_i32(Some(n), \"minimum_cells\"))?;",
                 ),
                 (
-                    "if even_end == Some(\"move\")",
-                    "if even_end == Some(\"keep\")",
+                    "even_end.map(|choice| choice == \"move\")",
+                    "even_end.map(|choice| choice == \"keep\")",
                 ),
                 (
                     "non_empty_string(fields.get(\"id\"), \"table id\")?",
@@ -9637,6 +9637,11 @@ mod tests {
     #[test]
     fn span_fields_reach_page_search_and_refusals() {
         grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "heading.with_first_column(first)?",
+                "heading.with_first_column(0)?",
+            ),
             (
                 "crates/jlreq-conformance/src/footnotes.rs",
                 "block.heading.map(heading).transpose()",
