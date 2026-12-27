@@ -292,6 +292,13 @@ fn page_labels(data: &Value) -> Result<LabelInput<'_>, ValidationError> {
         footer,
         gap,
         inset,
+        outer_inset: inset.map(|enabled| {
+            if enabled {
+                crate::protocol::OuterInset::OneEm
+            } else {
+                crate::protocol::OuterInset::Flush
+            }
+        }),
         narrow,
         allow_adjacent,
     };
@@ -757,7 +764,21 @@ fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
         header: heights("header")?,
         gap,
         every,
+        repeat_header: every.map(|enabled| {
+            if enabled {
+                crate::protocol::RepeatHeader::Every
+            } else {
+                crate::protocol::RepeatHeader::Page
+            }
+        }),
         both,
+        split_rule: both.map(|enabled| {
+            if enabled {
+                crate::protocol::SplitRule::Both
+            } else {
+                crate::protocol::SplitRule::Continuation
+            }
+        }),
     })
 }
 

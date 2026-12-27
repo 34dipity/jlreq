@@ -5934,6 +5934,27 @@ mod tests {
     }
 
     #[test]
+    fn the_runner_keeps_label_and_table_options_distinct() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/protocol/mod.rs",
+            &[
+                (
+                    "pub(crate) outer_inset: Option<OuterInset>,",
+                    "pub(crate) outer_inset: OuterInset,",
+                ),
+                (
+                    "pub(crate) repeat_header: Option<RepeatHeader>,",
+                    "pub(crate) repeat_header: RepeatHeader,",
+                ),
+                (
+                    "pub(crate) split_rule: Option<SplitRule>,",
+                    "pub(crate) split_rule: SplitRule,",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }
