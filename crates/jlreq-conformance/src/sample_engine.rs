@@ -381,10 +381,25 @@ fn prepare_labels<'a>(
 type PagePlacement = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
 type LayoutDocument<'a> = validation::DocumentInput<'a, PagePlacement>;
 
+fn measured_page((page, direction, limits): validation::PageSettings) -> PagePlacement {
+    let mode = match direction {
+        protocol::WritingMode::HorizontalTb => jlreq_core::WritingMode::HorizontalTb,
+        protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::VerticalRl,
+    };
+    (page, mode, limits)
+}
+
 fn checked_document(request: &Value) -> Result<LayoutDocument<'_>, RunError> {
     let input = read_document(request)?;
     check_paragraphs(&input)?;
-    Ok(input)
+    Ok(validation::DocumentInput {
+        grid: input.grid.map(measured_page),
+        labels: input.labels,
+        blocks: input.blocks,
+        notes: input.notes,
+        figures: input.figures,
+        tables: input.tables,
+    })
 }
 
 fn document_response(request: &Value) -> Result<Value, RunError> {

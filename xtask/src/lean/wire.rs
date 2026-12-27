@@ -4287,11 +4287,11 @@ pub(crate) fn read_document_grid(value: &Value) -> Result<DocumentInput<'_>, Val
         "vertical-rl" => crate::protocol::WritingMode::DIRECTION,
         _ => return Err("unknown writing mode".into()),
     };
-    let direction = match direction {
+    let placement = match direction {
         crate::protocol::WritingMode::HorizontalTb => jlreq_core::WritingMode::HorizontalTb,
         crate::protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::VerticalRl,
     };
-    let dimensions = parallel_grid(page, dimensions, direction)
+    let dimensions = parallel_grid(page, dimensions, placement)
         .map_err(|e| e.field("invalid parallel note area"))?;
     empty_document(document, Some((dimensions, direction, limits)))
 }"#;
@@ -9017,7 +9017,11 @@ const REFERENCE_RECORDS: &str = r"use std::collections::BTreeSet;
 use crate::protocol::Indent;
 pub(crate) use crate::protocol::{AnchorInput, TableInput};
 
-pub(crate) type PageSettings = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
+pub(crate) type PageSettings = (
+    jlreq_core::PageGrid,
+    crate::protocol::WritingMode,
+    (u16, u16),
+);
 
 pub(crate) struct DocumentInput<'a, Grid = PageSettings> {
     pub(crate) labels: Option<LabelInput<'a>>,
@@ -9236,10 +9240,25 @@ fn document_references(tree: &Tree, production: &str) -> Result<(), Error> {
 pub(super) const CHECKED_DOCUMENT: &str = r"type PagePlacement = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
 type LayoutDocument<'a> = validation::DocumentInput<'a, PagePlacement>;
 
+fn measured_page((page, direction, limits): validation::PageSettings) -> PagePlacement {
+    let mode = match direction {
+        protocol::WritingMode::HorizontalTb => jlreq_core::WritingMode::HorizontalTb,
+        protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::VerticalRl,
+    };
+    (page, mode, limits)
+}
+
 fn checked_document(request: &Value) -> Result<LayoutDocument<'_>, RunError> {
     let input = read_document(request)?;
     check_paragraphs(&input)?;
-    Ok(input)
+    Ok(validation::DocumentInput {
+        grid: input.grid.map(measured_page),
+        labels: input.labels,
+        blocks: input.blocks,
+        notes: input.notes,
+        figures: input.figures,
+        tables: input.tables,
+    })
 }";
 
 const DOCUMENT_DISPATCH: &str = r#"fn measured_size(size: protocol::Size) -> Result<jlreq_core::Size, RunError> {
@@ -13638,7 +13657,12 @@ const EXPECTED_GRID: &str = r#"pub(crate) fn expected_grid(
             }
         }
         let actual = grid.map(|(page, mode, _)| {
-            let (width, height) = page.dimensions(mode);
+            let inline = page.size().inline().units();
+            let block = page.size().block().units();
+            let (width, height) = match mode {
+                crate::protocol::WritingMode::HorizontalTb => (inline, block),
+                crate::protocol::WritingMode::VerticalRl => (block, inline),
+            };
             serde_json::json!({"width":width, "height":height, "line_extent":page.line_extent().units()})
         });
         if actual.as_ref().unwrap_or(&Value::Null) GRID dimensions {

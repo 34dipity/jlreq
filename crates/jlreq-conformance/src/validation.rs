@@ -169,7 +169,11 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
     Ok(())
 }
 
-pub(crate) type PageSettings = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
+pub(crate) type PageSettings = (
+    jlreq_core::PageGrid,
+    crate::protocol::WritingMode,
+    (u16, u16),
+);
 
 fn dimensions(value: &Value, role: &str) -> Result<crate::protocol::Size, ValidationError> {
     let size = object(value, role)?;
@@ -1037,11 +1041,11 @@ pub(crate) fn read_document_grid(value: &Value) -> Result<DocumentInput<'_>, Val
         "vertical-rl" => crate::protocol::WritingMode::VerticalRl,
         _ => return Err("unknown writing mode".into()),
     };
-    let direction = match direction {
+    let placement = match direction {
         crate::protocol::WritingMode::HorizontalTb => jlreq_core::WritingMode::HorizontalTb,
         crate::protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::VerticalRl,
     };
-    let dimensions = parallel_grid(page, dimensions, direction)
+    let dimensions = parallel_grid(page, dimensions, placement)
         .map_err(|e| e.field("invalid parallel note area"))?;
     empty_document(document, Some((dimensions, direction, limits)))
 }
@@ -1585,7 +1589,12 @@ pub(crate) fn expected_grid(
             }
         }
         let actual = grid.map(|(page, mode, _)| {
-            let (width, height) = page.dimensions(mode);
+            let inline = page.size().inline().units();
+            let block = page.size().block().units();
+            let (width, height) = match mode {
+                crate::protocol::WritingMode::HorizontalTb => (inline, block),
+                crate::protocol::WritingMode::VerticalRl => (block, inline),
+            };
             serde_json::json!({"width":width, "height":height, "line_extent":page.line_extent().units()})
         });
         if actual.as_ref().unwrap_or(&Value::Null) != dimensions {

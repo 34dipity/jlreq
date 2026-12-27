@@ -5756,6 +5756,30 @@ mod tests {
     }
 
     #[test]
+    fn page_orientation_controls_both_checked_and_measured_axes() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                &[
+                    ("input.grid.map(measured_page)", "None"),
+                    (
+                        "protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::VerticalRl",
+                        "protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::HorizontalTb",
+                    ),
+                    ("tables: input.tables", "tables: Vec::new()"),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[(
+                    "crate::protocol::WritingMode::VerticalRl => (block, inline)",
+                    "crate::protocol::WritingMode::VerticalRl => (inline, block)",
+                )],
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }
