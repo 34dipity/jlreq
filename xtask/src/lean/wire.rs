@@ -2215,11 +2215,12 @@ pub(crate) fn append_limited_line(
 "#;
 
 const ENTRY: &str = r#"
+mod protocol;
 mod strict_json;
 mod transport;
 mod validation;
 #[path = "sample_engine/protocol.rs"]
-mod protocol;
+mod paragraph;
 use std::{
     fmt,
     io::{self, BufRead, Write},
@@ -2227,7 +2228,7 @@ use std::{
 };
 
 use jlreq_core::PagePosition;
-use protocol::{RequestError, Unanswered, layout_json, parse_request, refusal_json};
+use paragraph::{RequestError, Unanswered, layout_json, parse_request, refusal_json};
 use serde_json::{Value, json};
 use strict_json::parse_json;
 use transport::{LineBuffer, LineLimits, ReadError, decode_line, read_limited_line};
@@ -2840,7 +2841,9 @@ def racketBlank (chars : List Char) : Bool :=
 
 fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     let production = required(tree, "crates/jlreq-conformance/src/validation.rs")?;
-    tree.module_link("crates/jlreq-conformance/src/main.rs", "validation")?;
+    let runner = "crates/jlreq-conformance/src/main.rs";
+    tree.module_link(runner, "validation")?;
+    tree.module_link(runner, "protocol")?;
     recorded_fields(model, production)?;
     measured_fields(model, production)?;
     page_fields(model, production)?;

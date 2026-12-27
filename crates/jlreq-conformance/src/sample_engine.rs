@@ -4,15 +4,14 @@
 
 //! Reference implementation of the language-independent conformance protocol.
 
+mod protocol;
 mod strict_json;
 mod transport;
 mod validation;
 
-/// The protocol half: a request in, a layout back as JSON.
-///
-/// A crate root declares its children beside itself, so the file is named by a `#[path]`, the same way `tests/suite_soundness.rs` and `tests/behavior_lock.rs` declare it.
+/// The suite and behavior tests compile the same paragraph adapter.
 #[path = "sample_engine/protocol.rs"]
-mod protocol;
+mod paragraph;
 
 mod footnotes;
 
@@ -23,7 +22,7 @@ use std::{
 };
 
 use jlreq_core::PagePosition;
-use protocol::{RequestError, Unanswered, layout_json, parse_request, refusal_json};
+use paragraph::{RequestError, Unanswered, layout_json, parse_request, refusal_json};
 use serde_json::{Value, json};
 use strict_json::parse_json;
 use transport::{LineBuffer, LineLimits, ReadError, decode_line, read_limited_line};
@@ -616,7 +615,7 @@ fn run_stream(
 
 #[cfg(test)]
 mod tests {
-    use super::protocol::{RequestError, parse_style, profile_style, render_style_error};
+    use super::paragraph::{RequestError, parse_style, profile_style, render_style_error};
     use super::validation::required_string as exact_string;
     use super::{
         LineBuffer, LineLimits, MAX_MESSAGE_BYTES, MAX_STREAM_BYTES, RunError, parse_json,

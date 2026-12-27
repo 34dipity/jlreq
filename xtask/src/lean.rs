@@ -5591,7 +5591,23 @@ mod tests {
         let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
         assert!(errors.is_empty());
         super::wire::check(&tree, &list).expect("shared specification");
+        for path in [
+            "crates/jlreq-conformance/src/main.rs",
+            "crates/jlreq-conformance/src/sample_engine.rs",
+        ] {
+            assert!(tree.module_link(path, "protocol").is_ok());
+        }
         for (path, before, after) in [
+            (
+                "crates/jlreq-conformance/src/main.rs",
+                "mod protocol;",
+                "#[path = \"alternate.rs\"] mod protocol;",
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                "mod protocol;",
+                "mod protocol {}",
+            ),
             (
                 "crates/jlreq-conformance/src/main.rs",
                 "mod validation;",
