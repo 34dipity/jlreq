@@ -15,7 +15,9 @@ use crate::pipeline::adjustment::{
     jidori_plan, line_end_space_after, prepare_line_adjustments, push_reduction_site,
     quarter_rounded_up, reduction_sites,
 };
-use crate::pipeline::composition::{ComplexIdentity, ComplexKind, ExpansionSite, ReductionSite};
+use crate::pipeline::composition::{
+    ComplexIdentity, ComplexKind, ExpansionSite, JidoriPlan, LineInput, ReductionSite,
+};
 use crate::pipeline::ruby::{
     boundary_space_after_with_style, class_of_cluster, class_of_cluster_with_style,
     contextual_punctuation_is_solid, half_rounded_up, is_inseparable_character,
@@ -1574,6 +1576,17 @@ fn adjacent_math_tokens_are_solid() {
     assert_eq!(space_after(&adjacent_symbol_and_operator, 2), 0_i32);
 }
 
+fn single_jidori_run(input: LineInput<'_>) -> Result<JidoriPlan, AdjustmentFixtureError> {
+    let planned = crate::pipeline::jidori::plan_line(input.paragraph, input.style, input.context)?;
+    let [run]: [JidoriPlan; 1] = planned.runs.try_into().map_err(|runs: Vec<JidoriPlan>| {
+        AdjustmentFixtureError::Difference {
+            actual: format!("{} jidori runs", runs.len()),
+            expected: String::from("one jidori run"),
+        }
+    })?;
+    Ok(run)
+}
+
 #[test]
 fn jidori_spares_ruby_run_interiors_and_uses_the_first_outside_boundary()
 -> Result<(), AdjustmentFixtureError> {
@@ -1596,11 +1609,7 @@ fn jidori_spares_ruby_run_interiors_and_uses_the_first_outside_boundary()
             ])
             .build()?;
         let range = 0..source.chars().count();
-        let plan = jidori_plan(
-            styled_line(&paragraph, &Style::default(), &range),
-            range,
-            cells,
-        )?;
+        let plan = single_jidori_run(styled_line(&paragraph, &Style::default(), &range))?;
         matching(&plan.extra_after, &expected)?;
     }
     Ok(())
