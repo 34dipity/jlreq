@@ -585,7 +585,14 @@ fn heading(fields: super::validation::Heading) -> Result<MeasuredHeading, jlreq_
     use super::validation::Heading;
     Ok(match fields {
         Heading::Block(title) => MeasuredHeading::Block(block_heading(title)?),
-        Heading::Spanning(title) => MeasuredHeading::Spanning(title),
+        Heading::Spanning(fields) => {
+            let title = block_heading(fields.title)?;
+            let mut heading = jlreq_core::SpanningHeading::new(title, fields.columns)?;
+            if let Some(first) = fields.first_column {
+                heading = heading.with_first_column(first)?;
+            }
+            MeasuredHeading::Spanning(heading)
+        },
         Heading::Inline(title) => MeasuredHeading::Inline(inline_heading(title)?),
     })
 }

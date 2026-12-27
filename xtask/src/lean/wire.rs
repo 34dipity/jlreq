@@ -3414,28 +3414,6 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
         columns,
         first_column,
     };
-    let fields = spanning.title;
-    let mut heading = jlreq_core::BlockHeading::new(fields.lines).map_err(|e| e.to_string())?;
-    if let Some(boundary) = fields.start {
-        heading = heading.with_start(match boundary {
-            HeadingStart::Auto => jlreq_core::HeadingStart::Auto,
-            HeadingStart::Column => jlreq_core::HeadingStart::Column,
-            HeadingStart::Page => jlreq_core::HeadingStart::Page,
-            HeadingStart::Recto => jlreq_core::HeadingStart::Recto,
-            HeadingStart::Verso => jlreq_core::HeadingStart::Verso,
-        });
-    }
-    if fields.move_from_even.unwrap_or(false) {
-        heading = heading.move_from_even_page();
-    }
-    let mut measured =
-        jlreq_core::SpanningHeading::new(heading, spanning.columns).map_err(|e| e.to_string())?;
-    if let Some(start) = spanning.first_column {
-        measured = measured
-            .with_first_column(start)
-            .map_err(|e| e.to_string())?;
-    }
-    let spanning = measured;
     Ok(Some(Heading::Spanning(spanning)))
 }
 
@@ -8993,7 +8971,7 @@ pub(crate) struct DocumentInput<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Heading {
     Block(crate::protocol::BlockHeading),
-    Spanning(jlreq_core::SpanningHeading),
+    Spanning(crate::protocol::SpanningHeading),
     Inline(crate::protocol::InlineHeading),
 }
 
