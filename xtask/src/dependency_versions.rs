@@ -303,10 +303,10 @@ mod tests {
             "^2.3.0, <2.4.0",
             "^2.3.*",
         ] {
-            assert_eq!(
-                accepts(unsupported).err().map(|error| error.kind()),
-                Some(std::io::ErrorKind::Other)
-            );
+            assert!(matches!(
+                accepts(unsupported),
+                Err(error) if error.kind() == std::io::ErrorKind::Other
+            ));
         }
     }
 }
