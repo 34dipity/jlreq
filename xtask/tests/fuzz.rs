@@ -270,7 +270,7 @@ fn the_protocol_harness_preserves_the_conformance_crates_msrv() -> Result<(), Bo
         .ok_or("missing workspace Rust version")?;
     let msrv = syn::parse_str::<syn::Meta>(&format!("clippy::msrv = {version}"))?;
     let target = xtask::syntax::parse_file(&read("fuzz/fuzz_targets/protocol_parser.rs")?)?;
-    for name in ["strict_json", "validation"] {
+    for name in ["protocol", "strict_json", "validation"] {
         let checked = target.items.iter().any(|item| {
             let syn::Item::Mod(module) = item else {
                 return false;
