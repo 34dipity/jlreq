@@ -3866,17 +3866,6 @@ fn label_position(
     }
 }
 
-fn measured_position(edge: crate::protocol::LabelPosition) -> jlreq_core::LabelPosition {
-    use crate::protocol::LabelPosition;
-    match edge {
-        LabelPosition::TopOuter => jlreq_core::LabelPosition::TopOuter,
-        LabelPosition::TopCenter => jlreq_core::LabelPosition::TopCenter,
-        LabelPosition::BottomOuter => jlreq_core::LabelPosition::BottomOuter,
-        LabelPosition::BottomCenter => jlreq_core::LabelPosition::BottomCenter,
-        LabelPosition::ForeEdge => jlreq_core::LabelPosition::ForeEdge,
-    }
-}
-
 fn label_pages(value: Option<&Value>) -> Result<BTreeSet<usize>, ValidationError> {
     let mut pages = BTreeSet::new();
     if let Some(list) = value {
@@ -3971,14 +3960,7 @@ fn measured_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
     let number = folio.map(measured_size).transpose()?;
     let odd = heads.odd.map(measured_head).transpose()?;
     let even = heads.even.map(measured_head).transpose()?;
-    let header = measured_position(style.header);
-    let footer = measured_position(style.footer);
-    Ok((
-        PageCopy { odd, even, number },
-        style,
-        [header, footer],
-        exceptions,
-    ))
+    Ok((PageCopy { odd, even, number }, style, exceptions))
 }
 
 fn empty_document(
@@ -9233,11 +9215,23 @@ fn document_references(tree: &Tree, production: &str) -> Result<(), Error> {
     Definitions::read(tree, REFERENCES, "Wire")?.check(REFERENCE_FIELDS)
 }
 
-const DOCUMENT_DISPATCH: &str = r#"fn prepare_labels<'a>(
-    (copy, style, edges, exceptions): validation::LabelPlan<'a>,
+const DOCUMENT_DISPATCH: &str = r#"fn measured_position(edge: protocol::LabelPosition) -> jlreq_core::LabelPosition {
+    use protocol::LabelPosition;
+    match edge {
+        LabelPosition::TopOuter => jlreq_core::LabelPosition::TopOuter,
+        LabelPosition::TopCenter => jlreq_core::LabelPosition::TopCenter,
+        LabelPosition::BottomOuter => jlreq_core::LabelPosition::BottomOuter,
+        LabelPosition::BottomCenter => jlreq_core::LabelPosition::BottomCenter,
+        LabelPosition::ForeEdge => jlreq_core::LabelPosition::ForeEdge,
+    }
+}
+
+fn prepare_labels<'a>(
+    (copy, style, exceptions): validation::LabelPlan<'a>,
     result: &Value,
 ) -> Result<PreparedLabels<'a>, RunError> {
-    let [header, footer] = edges;
+    let header = measured_position(style.header);
+    let footer = measured_position(style.footer);
     let validation::PageCopy { odd, even, number } = copy;
     let layouts = [odd, even].map(|head| {
         let mut layout = jlreq_core::PageLabels::new(head.map(|(_, size)| size), number)
@@ -9259,7 +9253,7 @@ const DOCUMENT_DISPATCH: &str = r#"fn prepare_labels<'a>(
     Ok(PreparedLabels {
         copy,
         layouts,
-        edges,
+        edges: [header, footer],
         exceptions,
         objects: page_objects(result)?,
     })

@@ -217,7 +217,6 @@ fn running_head(value: &Value) -> Result<(&str, crate::protocol::Size), Validati
 pub(crate) type LabelPlan<'a> = (
     PageCopy<'a>,
     crate::protocol::LabelStyle,
-    [jlreq_core::LabelPosition; 2],
     [BTreeSet<usize>; 3],
 );
 
@@ -236,17 +235,6 @@ fn label_position(
         Some("bottom-center") => Ok(LabelPosition::BottomCenter),
         Some("fore-edge") => Ok(LabelPosition::ForeEdge),
         _ => Err("invalid label position".into()),
-    }
-}
-
-fn measured_position(edge: crate::protocol::LabelPosition) -> jlreq_core::LabelPosition {
-    use crate::protocol::LabelPosition;
-    match edge {
-        LabelPosition::TopOuter => jlreq_core::LabelPosition::TopOuter,
-        LabelPosition::TopCenter => jlreq_core::LabelPosition::TopCenter,
-        LabelPosition::BottomOuter => jlreq_core::LabelPosition::BottomOuter,
-        LabelPosition::BottomCenter => jlreq_core::LabelPosition::BottomCenter,
-        LabelPosition::ForeEdge => jlreq_core::LabelPosition::ForeEdge,
     }
 }
 
@@ -344,14 +332,7 @@ fn measured_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
     let number = folio.map(measured_size).transpose()?;
     let odd = heads.odd.map(measured_head).transpose()?;
     let even = heads.even.map(measured_head).transpose()?;
-    let header = measured_position(style.header);
-    let footer = measured_position(style.footer);
-    Ok((
-        PageCopy { odd, even, number },
-        style,
-        [header, footer],
-        exceptions,
-    ))
+    Ok((PageCopy { odd, even, number }, style, exceptions))
 }
 
 pub(crate) struct DocumentInput<'a> {

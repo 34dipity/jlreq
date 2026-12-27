@@ -318,11 +318,23 @@ fn check_paragraphs(input: &validation::DocumentInput<'_>) -> Result<(), RunErro
     Ok(())
 }
 
+fn measured_position(edge: protocol::LabelPosition) -> jlreq_core::LabelPosition {
+    use protocol::LabelPosition;
+    match edge {
+        LabelPosition::TopOuter => jlreq_core::LabelPosition::TopOuter,
+        LabelPosition::TopCenter => jlreq_core::LabelPosition::TopCenter,
+        LabelPosition::BottomOuter => jlreq_core::LabelPosition::BottomOuter,
+        LabelPosition::BottomCenter => jlreq_core::LabelPosition::BottomCenter,
+        LabelPosition::ForeEdge => jlreq_core::LabelPosition::ForeEdge,
+    }
+}
+
 fn prepare_labels<'a>(
-    (copy, style, edges, exceptions): validation::LabelPlan<'a>,
+    (copy, style, exceptions): validation::LabelPlan<'a>,
     result: &Value,
 ) -> Result<PreparedLabels<'a>, RunError> {
-    let [header, footer] = edges;
+    let header = measured_position(style.header);
+    let footer = measured_position(style.footer);
     let validation::PageCopy { odd, even, number } = copy;
     let layouts = [odd, even].map(|head| {
         let mut layout = jlreq_core::PageLabels::new(head.map(|(_, size)| size), number)
@@ -344,7 +356,7 @@ fn prepare_labels<'a>(
     Ok(PreparedLabels {
         copy,
         layouts,
-        edges,
+        edges: [header, footer],
         exceptions,
         objects: page_objects(result)?,
     })

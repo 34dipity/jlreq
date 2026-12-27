@@ -9231,6 +9231,14 @@ mod tests {
         wire_rejects(&[(
             "crates/jlreq-conformance/src/sample_engine.rs",
             &[
+                (
+                    "measured_position(style.header)",
+                    "measured_position(style.footer)",
+                ),
+                (
+                    "LabelPosition::ForeEdge => jlreq_core::LabelPosition::ForeEdge",
+                    "LabelPosition::ForeEdge => jlreq_core::LabelPosition::TopOuter",
+                ),
                 ("layout.with_inset(value)", "layout.with_inset(!value)"),
                 (
                     "layout.with_gap(jlreq_core::BlockExtent::from_units(value))",
