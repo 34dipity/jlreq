@@ -2360,13 +2360,46 @@ fn reject_duplicate_names_and_partial_paragraphs() {
     }
 }
 
+fn replay_fixture_root() -> Result<Option<std::path::PathBuf>, FixtureError> {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let packaged = manifest
+        .join("Cargo.toml.orig")
+        .try_exists()
+        .map_err(|error| FixtureError::Mismatch(error.to_string()))?;
+    Ok((!packaged).then(|| manifest.join("../..")))
+}
+
+fn check_reduced_replay(captured: &jlreq::replay::Bundle) -> Result<(), FixtureError> {
+    let empty = FontLibrary::new();
+    ensure_eq!(captured.matches_fonts(&empty), captured.faces().is_empty());
+    ensure_eq!(
+        captured.mismatched_faces(&empty).len(),
+        captured.faces().len()
+    );
+    let reduced =
+        jlreq::replay::shrink_within(captured, 64, |held| !held.document().text().is_empty());
+    ensure!(!reduced.bundle().document().text().is_empty());
+    ensure_eq!(reduced.bundle().faces(), captured.faces());
+    ensure!(reduced.kept() <= reduced.tried());
+    for sample in [captured, reduced.bundle()] {
+        let raw = jlreq::replay::write(sample.document(), sample.options(), &empty);
+        let again = jlreq::replay::read(&raw)?;
+        ensure_eq!(again.options(), sample.options());
+        ensure_eq!(again.document(), sample.document());
+        ensure_eq!(
+            jlreq::replay::write(again.document(), again.options(), &empty),
+            raw
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn saved_replays_keep_the_request_on_a_second_write() -> Result<(), FixtureError> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let fixture_error = |error: std::io::Error| FixtureError::Mismatch(error.to_string());
-    if !root.join("Justfile").try_exists().map_err(fixture_error)? {
+    let Some(root) = replay_fixture_root()? else {
         return Ok(());
-    }
+    };
+    let fixture_error = |error: std::io::Error| FixtureError::Mismatch(error.to_string());
     let read = |name: &str| {
         std::fs::read_to_string(root.join("fuzz/seeds/replay_bundle").join(name))
             .map_err(fixture_error)
@@ -2376,27 +2409,7 @@ fn saved_replays_keep_the_request_on_a_second_write() -> Result<(), FixtureError
         let saved = read(name)?;
         let captured = jlreq::replay::read(&saved)?;
         ensure_eq!(captured.options().page_format(), None);
-        let empty = FontLibrary::new();
-        ensure_eq!(captured.matches_fonts(&empty), captured.faces().is_empty());
-        ensure_eq!(
-            captured.mismatched_faces(&empty).len(),
-            captured.faces().len()
-        );
-        let reduced =
-            jlreq::replay::shrink_within(&captured, 64, |held| !held.document().text().is_empty());
-        ensure!(!reduced.bundle().document().text().is_empty());
-        ensure_eq!(reduced.bundle().faces(), captured.faces());
-        ensure!(reduced.kept() <= reduced.tried());
-        for sample in [&captured, reduced.bundle()] {
-            let raw = jlreq::replay::write(sample.document(), sample.options(), &empty);
-            let again = jlreq::replay::read(&raw)?;
-            ensure_eq!(again.options(), sample.options());
-            ensure_eq!(again.document(), sample.document());
-            ensure_eq!(
-                jlreq::replay::write(again.document(), again.options(), &empty),
-                raw
-            );
-        }
+        check_reduced_replay(&captured)?;
         let written = jlreq::replay::write(captured.document(), captured.options(), &fonts);
         ensure_eq!(written.lines().next(), Some(jlreq::replay::FORMAT));
         let restored = jlreq::replay::read(&written)?;
