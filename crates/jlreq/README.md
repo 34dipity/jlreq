@@ -227,7 +227,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `TextLayout::diagnostics` reports recoverable conditions in a complete layout.
 `Diagnostic::severity` returns the `Severity` of each condition.
+`Diagnostic::message` explains the warning.
 Invalid input and exhausted limits return `LayoutError` without a partial result.
+For `LayoutError::CoreComposition`, `message()` explains the failure.
+Follow `std::error::Error::source` to the original `ComposeError`.
 `font.missing-glyph` reports a grapheme no registered face covers, and `font.unknown-family` reports a span family no registered face declares.
 
 ```rust no_run

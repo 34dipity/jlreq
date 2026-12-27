@@ -32,6 +32,8 @@ assert_eq!(layout.lines().len(), 2);
 ```
 
 Composition returns either a complete exact `Layout` or a typed `ComposeError`; it never returns a partial layout or silently changes search strategy.
+Use `ComposeError::code()` to identify the failure and `ComposeError::message()` to explain it.
+`PageError` and `Diagnostic` provide the same pair of methods.
 `CompositionLimits` bounds clusters, break candidates, constructs, tab stops, and exact-search transitions.
 A `Composer` retains scratch allocation across calls and remains reusable after an error.
 
