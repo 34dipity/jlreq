@@ -269,6 +269,37 @@ fn jidori_trace_keeps_the_callers_declaration_order() {
 }
 
 #[test]
+fn jidori_trace_keeps_nested_runs_selected_at_different_starts() {
+    let text = shaped("日本語", Frame::FullEm, 1_000).expect("three full cells");
+    let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(16_000))
+        .constructs([Construct::jidori(3..6, 8), Construct::jidori(0..6, 4)])
+        .alignment(Alignment::Start)
+        .build()
+        .expect("two selected ranges");
+    assert_eq!(
+        jidori_facts(&paragraph),
+        [
+            Fact::Jidori {
+                construct: 0,
+                cells: 8,
+                natural: 1_000,
+                target: 8_000,
+                surplus: 7_000,
+                sites: 0,
+            },
+            Fact::Jidori {
+                construct: 1,
+                cells: 4,
+                natural: 2_000,
+                target: 4_000,
+                surplus: 2_000,
+                sites: 1,
+            },
+        ]
+    );
+}
+
+#[test]
 fn jidori_fills_declared_cells_and_keeps_its_outer_boundary_separate() {
     for mode in WritingMode::ALL {
         let text = shaped("日本語", Frame::FullEm, 1_000).expect("valid jidori fixture");
