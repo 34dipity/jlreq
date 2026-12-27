@@ -6863,6 +6863,11 @@ mod tests {
             (
                 "crates/jlreq-conformance/src/footnotes.rs",
                 &[
+                    ("mark: &input.mark,", "mark: &other.mark,"),
+                    (
+                        "header: depths(&input.header),",
+                        "header: depths(&input.rows),",
+                    ),
                     (
                         ".with_caption(&input.caption);",
                         ".with_caption(&input.header);",

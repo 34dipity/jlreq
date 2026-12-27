@@ -8616,8 +8616,35 @@ pub(crate) struct TableInput<'a> {
     pub(crate) both: bool,
 }";
 
-const TABLE_ADAPTER: &str = r"impl<'a> From<&'a TableInput<'_>> for jlreq_core::DividableTable<'a> {
+const TABLE_ADAPTER: &str = r"struct PageTable<'a> {
+    mark: &'a super::validation::AnchorInput<'a>,
+    inline: InlineExtent,
+    rows: Vec<BlockExtent>,
+    caption: Vec<BlockExtent>,
+    header: Vec<BlockExtent>,
+    gap: Option<BlockExtent>,
+    every: bool,
+    both: bool,
+}
+
+impl<'a> From<&'a TableInput<'_>> for PageTable<'a> {
     fn from(input: &'a TableInput<'_>) -> Self {
+        let depths = |items: &[BlockExtent]| items.to_vec();
+        Self {
+            mark: &input.mark,
+            inline: input.inline,
+            rows: depths(&input.rows),
+            caption: depths(&input.caption),
+            header: depths(&input.header),
+            gap: input.gap,
+            every: input.every,
+            both: input.both,
+        }
+    }
+}
+
+impl<'a> From<&'a PageTable<'_>> for jlreq_core::DividableTable<'a> {
+    fn from(input: &'a PageTable<'_>) -> Self {
         let mut table = jlreq_core::DividableTable::new(input.inline, &input.rows)
             .with_header(&input.header)
             .with_caption(&input.caption);

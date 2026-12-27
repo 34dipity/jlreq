@@ -7541,7 +7541,8 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         );
     }
     plan = notes.reserve_notes(plan)?;
-    for table in &input.tables {
+    let tables = input.tables.iter().map(PageTable::from).collect::<Vec<_>>();
+    for table in &tables {
         let index = *indexes
             .get(table.mark.target)
             .ok_or("missing table source")?;
