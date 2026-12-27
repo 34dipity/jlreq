@@ -73,6 +73,16 @@ pub(crate) enum LabelPosition {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LabelStyle {
+    pub(crate) header: LabelPosition,
+    pub(crate) footer: LabelPosition,
+    pub(crate) gap: Option<i32>,
+    pub(crate) inset: Option<bool>,
+    pub(crate) narrow: bool,
+    pub(crate) allow_adjacent: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Indent {
     One,
     Two,

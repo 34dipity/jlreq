@@ -3928,21 +3928,29 @@ fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
         Some(v) if v == "adjacent" => false,
         _ => return Err("invalid number clearance".into()),
     };
-    let header = measured_position(header);
-    let footer = measured_position(footer);
+    let style = crate::protocol::LabelStyle {
+        header,
+        footer,
+        gap,
+        inset,
+        narrow,
+        allow_adjacent,
+    };
+    let header = measured_position(style.header);
+    let footer = measured_position(style.footer);
     let pages = [odd, even].map(|head| {
         let mut layout = jlreq_core::PageLabels::new(head.map(|(_, size)| size), number)
             .with_positions(header, footer);
-        if let Some(value) = gap {
+        if let Some(value) = style.gap {
             layout = layout.with_gap(jlreq_core::BlockExtent::from_units(value));
         }
-        if let Some(value) = inset {
+        if let Some(value) = style.inset {
             layout = layout.with_inset(value);
         }
-        if narrow {
+        if style.narrow {
             layout = layout.with_narrow_pair();
         }
-        if allow_adjacent {
+        if style.allow_adjacent {
             layout = layout.allow_adjacent_numbers();
         }
         layout
@@ -8682,6 +8690,16 @@ pub(crate) enum LabelPosition {
     BottomOuter,
     BottomCenter,
     ForeEdge,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LabelStyle {
+    pub(crate) header: LabelPosition,
+    pub(crate) footer: LabelPosition,
+    pub(crate) gap: Option<i32>,
+    pub(crate) inset: Option<bool>,
+    pub(crate) narrow: bool,
+    pub(crate) allow_adjacent: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

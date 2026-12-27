@@ -5665,6 +5665,15 @@ mod tests {
                 ),
                 ("    BottomOuter,", "    UpperOuter,"),
                 ("    ForeEdge,", "    Spine,"),
+                (
+                    "pub(crate) footer: LabelPosition,",
+                    "pub(crate) footer: String,",
+                ),
+                ("pub(crate) inset: Option<bool>,", "pub(crate) inset: bool,"),
+                (
+                    "pub(crate) allow_adjacent: bool,",
+                    "pub(crate) allow_adjacent: u8,",
+                ),
                 ("pub(crate) rows: Vec<i32>", "pub(crate) rows: Vec<u32>"),
                 (
                     "pub(crate) indent: Option<Indent>",
