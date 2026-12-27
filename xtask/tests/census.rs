@@ -94,7 +94,7 @@ fn diagnostic(output: &Output) -> io::Result<String> {
 
 fn envelope(id: &str, key: &str, body: &str) -> String {
     format!(
-        "{{\"id\":\"{id}\",\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"{key}\":{body}}}\n"
+        "{{\"id\":\"{id}\",\"protocol\":\"jlreq.conformance.paragraph/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"{key}\":{body}}}\n"
     )
 }
 
@@ -123,6 +123,15 @@ fn compare(requests: &str, left: &str, right: &str, report: &str) -> io::Result<
         Err(error) => return Err(error),
     };
     Ok((output, difference))
+}
+
+#[test]
+fn the_census_and_its_summary_name_the_paragraph_protocol() {
+    let generator = include_str!("../../engines/census-all.sh");
+    let summary = include_str!("../../docs/generated/conformance-summary.md");
+    let line = "Protocol `jlreq.conformance.paragraph/1`, specification `jlreq-2020-08-11+unicode-17.0.0`.";
+    assert_eq!(generator.matches(&format!("echo '{line}'")).count(), 1);
+    assert_eq!(summary.lines().filter(|&header| header == line).count(), 1);
 }
 
 #[test]

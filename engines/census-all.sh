@@ -68,7 +68,7 @@ mkdir -p "${output_dir}"
 kinds=$("${probe}" kinds)
 kind_count=$(printf '%s\n' "${kinds}" | sed '/^$/d' | wc -l | tr -d ' ')
 if [ "${kind_count}" -ne 14 ]; then
-	echo "census registry has ${kind_count} kinds; release protocol v1 requires exactly 14" >&2
+	echo "the paragraph census requires 14 kinds and the registry has ${kind_count}" >&2
 	exit 1
 fi
 
@@ -177,7 +177,7 @@ done
 	echo '# Conformance census summary'
 	echo
 	# shellcheck disable=SC2016
-	echo 'Protocol `jlreq.conformance/1`, specification `jlreq-2020-08-11+unicode-17.0.0`.'
+	echo 'Protocol `jlreq.conformance.paragraph/1`, specification `jlreq-2020-08-11+unicode-17.0.0`.'
 	echo
 	echo "${header}"
 	echo "${separator}"
