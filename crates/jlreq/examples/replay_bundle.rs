@@ -2,16 +2,14 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Write a layout to one file, and compose it again from that file alone.
-//!
-//! This is the shape a layout disagreement should be reported in: a maintainer who has the bundle and the same faces composes exactly what you saw, rather than reconstructing it from a description.
-//! Run it as
+//! Save a report and compose the layout again with the same fonts.
 //!
 //! ```text
 //! cargo run --example replay_bundle -- <font path> [bundle path]
 //! ```
 //!
-//! and it writes the bundle, reads it back, and reports whether the replayed layout is the one it started from.
+//! The example writes a `jlreq.replay/1` report, reads it back, and compares the layouts.
+//! The same writer also accepts a document with a page grid.
 
 mod arguments;
 

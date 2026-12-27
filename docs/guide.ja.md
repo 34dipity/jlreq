@@ -422,6 +422,7 @@ let options = LayoutOptions::new(LineExtent::try_new(160.0)?, FontSize::try_new(
 
 // 1ファイルに書き出す（そのままIssueに貼れます）
 let bundle = replay::write(&document, &options, &fonts);
+assert_eq!(bundle.lines().next(), Some(replay::FORMAT));
 
 // 読み戻して、同じ書体が揃っているかを確かめてから組み直す
 let read = replay::read(&bundle)?;
