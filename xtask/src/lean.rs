@@ -5832,7 +5832,12 @@ mod tests {
             ),
             (
                 "crates/jlreq-conformance/src/validation.rs",
-                &[(".checked_add(extra.units())", ".checked_sub(extra.units())")],
+                &[
+                    (".checked_add(extra)", ".checked_sub(extra)"),
+                    ("if cell >= body {", "if cell > body {"),
+                    ("body.checked_add(body)", "Some(body)"),
+                    ("line_extent.checked_add(gap)", "Some(line_extent)"),
+                ],
             ),
         ]);
     }

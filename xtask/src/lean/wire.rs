@@ -4060,11 +4060,20 @@ const PARALLEL_AREA: &str = r#"fn parallel_grid(
         _ => return Err("invalid parallel note adjustment".into()),
     };
     let mut metrics = grid.metrics;
-    let extra = area.reservation(metrics.body.em).ok_or_else(invalid_grid)?;
+    let body = metrics.body.em;
+    if cell >= body {
+        return Err(invalid_grid());
+    }
+    let line_extent = area.line_extent().units();
+    let clearance = area.clearance().map(InlineExtent::units);
+    let gap = clearance
+        .or_else(|| body.checked_add(body))
+        .ok_or_else(invalid_grid)?;
+    let extra = line_extent.checked_add(gap).ok_or_else(invalid_grid)?;
     metrics.size.inline = metrics
         .size
         .inline
-        .checked_add(extra.units())
+        .checked_add(extra)
         .ok_or_else(invalid_grid)?;
     Ok(PageGrid {
         metrics,
@@ -4072,10 +4081,10 @@ const PARALLEL_AREA: &str = r#"fn parallel_grid(
             edge,
             cell,
             characters: count,
-            line_extent: area.line_extent().units(),
+            line_extent,
             line_gap: area.line_gap().units(),
             note_gap: area.note_gap().units(),
-            clearance: area.clearance().map(InlineExtent::units),
+            clearance,
             spread: area.uses_spread(),
         }),
     })
