@@ -461,7 +461,7 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         let index = indexes
             .get(anchor.target)
             .ok_or("missing illustration source")?;
-        let Some((_, wrapped_item)) = wrap else {
+        let Some(wrap) = wrap else {
             plan = plan.with_relative_illustration(*index, anchor.byte, *item);
             continue;
         };
@@ -472,7 +472,15 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         {
             return Ok(refusal(anchor.id, "layout.illustration-does-not-fit", 0..0));
         }
-        plan = plan.with_block_illustration(*index, anchor.byte, *wrapped_item);
+        let side = match wrap.side {
+            crate::protocol::Side::InlineStart => jlreq_core::IllustrationSide::InlineStart,
+            crate::protocol::Side::InlineEnd => jlreq_core::IllustrationSide::InlineEnd,
+        };
+        let gap = InlineExtent::from_units(wrap.gap.unwrap_or(grid.em()));
+        let placed = jlreq_core::WrappedIllustration::new(*item, side)
+            .with_clearance(gap, wrap.minimum_cells)
+            .map_err(|e| e.to_string())?;
+        plan = plan.with_block_illustration(*index, anchor.byte, placed);
     }
     let mut notes = Contents::default();
     if let Some(error) = notes
@@ -734,7 +742,10 @@ impl PageRows {
                 if anchor.target != id || !body.range().contains(&anchor.byte) {
                     return Ok(None);
                 }
-                let (side, _) = wrap.as_ref().ok_or("missing side")?;
+                let side = match wrap.as_ref().ok_or("missing side")?.side {
+                    crate::protocol::Side::InlineStart => "inline-start",
+                    crate::protocol::Side::InlineEnd => "inline-end",
+                };
                 Ok(Some((illustration(anchor, item.size(), side), image.item)))
             })? {
                 self.record_figure(row, at)?;

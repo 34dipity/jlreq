@@ -643,7 +643,7 @@ fn note_input<'a>(
 
 pub(crate) type FigureInput<'a> = (AnchorInput<'a>, jlreq_core::Illustration, Option<WrapInput>);
 
-pub(crate) type WrapInput = (&'static str, jlreq_core::WrappedIllustration);
+pub(crate) type WrapInput = crate::protocol::Wrap;
 
 fn wrap_input(value: &Value) -> Result<crate::protocol::Wrap, ValidationError> {
     let fields = object(value, "wrap")?;
@@ -665,24 +665,6 @@ fn wrap_input(value: &Value) -> Result<crate::protocol::Wrap, ValidationError> {
         gap,
         minimum_cells,
     })
-}
-
-fn wrapped(
-    format: crate::protocol::Wrap,
-    item: jlreq_core::Illustration,
-    em: i32,
-) -> Result<WrapInput, ValidationError> {
-    use crate::protocol::Side;
-    use jlreq_core::IllustrationSide;
-    let (side, edge) = match format.side {
-        Side::InlineStart => ("inline-start", IllustrationSide::InlineStart),
-        Side::InlineEnd => ("inline-end", IllustrationSide::InlineEnd),
-    };
-    let gap = jlreq_core::InlineExtent::from_units(format.gap.unwrap_or(em));
-    let item = jlreq_core::WrappedIllustration::new(item, edge)
-        .with_clearance(gap, format.minimum_cells)
-        .map_err(|e| e.to_string())?;
-    Ok((side, item))
 }
 
 fn read_anchor(value: &Value) -> Result<(&str, usize), ValidationError> {
@@ -793,7 +775,7 @@ fn validate_table(value: &Value) -> Result<(), ValidationError> {
     Ok(())
 }
 
-fn figure_input(value: &Value, em: i32) -> Result<FigureInput<'_>, ValidationError> {
+fn figure_input(value: &Value) -> Result<FigureInput<'_>, ValidationError> {
     let fields = object(value, "illustration")?;
     only_fields(
         fields,
@@ -821,10 +803,7 @@ fn figure_input(value: &Value, em: i32) -> Result<FigureInput<'_>, ValidationErr
             )
             .map_err(|e| e.to_string())?;
     }
-    let wrap = fields
-        .get("wrap")
-        .map(|options| wrapped(wrap_input(options)?, item, em))
-        .transpose()?;
+    let wrap = fields.get("wrap").map(wrap_input).transpose()?;
     Ok((AnchorInput { id, target, byte }, item, wrap))
 }
 
@@ -1116,11 +1095,10 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
             .push(note_input(item, page, mode, false).map_err(|e| e.or_field(reason))?);
     }
     for picture in document_items(document, "illustrations", "invalid illustrations")? {
-        let (page, _, _) =
-            grid.ok_or_else(|| ValidationError::message("an illustration requires a page"))?;
+        grid.ok_or_else(|| ValidationError::message("an illustration requires a page"))?;
         input
             .figures
-            .push(figure_input(picture, page.em()).map_err(|e| e.field("invalid illustration"))?);
+            .push(figure_input(picture).map_err(|e| e.field("invalid illustration"))?);
     }
     for table in document_items(document, "tables", "invalid tables")? {
         if grid.is_none() {
@@ -2649,6 +2627,26 @@ mod tests {
             let parsed = super::table_input(&specified).expect("explicit option");
             assert_ne!(omitted, parsed);
         }
+    }
+
+    #[test]
+    fn a_figure_keeps_the_gap_unset_until_it_reaches_a_page() {
+        let mut page = json!({
+            "writing_mode":"horizontal-tb",
+            "page":{"line_gap":1,"column_gap":2,"em":8,"characters_per_line":40,"lines_per_column":25,"columns":1},
+            "blocks":[{"id":"p","kind":"paragraph","text":{
+                "source":"p","size":{"inline":8,"block":8},"frame":"full-em",
+                "clusters":[{"advance":8,"range":[0,1]}]}}],
+            "illustrations":[{"id":"i","anchor":{"block_id":"p","offset":0},
+                "size":{"inline":120,"block":80},"wrap":{"side":"inline-end"}}]
+        });
+        let read = |v: &Value| {
+            let doc = super::read_document(v).expect("valid document");
+            doc.figures.first().expect("illustration").2
+        };
+        let from_page = read(&page);
+        page["illustrations"][0]["wrap"]["gap"] = json!(8);
+        assert_ne!(from_page, read(&page));
     }
 
     fn valid_request(source: &str, clusters: &Value) -> Value {
