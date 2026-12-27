@@ -8,7 +8,7 @@ policy adjustment.reduction_table=table-5
 feature kern=1
 variation wght=44800
 tab-stop position=2560 alignment=character:"。"
-face family="Noto Sans JP" weight=400 width=100 slant=normal index=0 bytes=1 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+face family="Noto Sans JP" weight=400 width=100 slant=normal index=0 bytes=1 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 primary=true fallback=0 embolden=false skew=0
 span 0..12 families="Noto Sans JP","Tinos" weight=700 width=75 slant=italic size=1152 language="ja-JP" role=plain frame=full-em inline-scale=648 block-scale=720 features=palt:1 variations=wght:22400
 paragraph-style 0..12 line-extent=12800 alignment=center first-line-indent=512 widow=2 tab-stops=stated
 paragraph-tab-stop 0..12 position=1920 alignment=character:","
