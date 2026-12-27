@@ -5682,6 +5682,14 @@ mod tests {
                     "pub(crate) even: Option<(&'a str, Size)>,",
                     "pub(crate) even: Size,",
                 ),
+                (
+                    "pub(crate) characters_per_line: i32",
+                    "pub(crate) characters_per_line: u32",
+                ),
+                (
+                    "pub(crate) lines_per_column: i32",
+                    "pub(crate) lines_per_column: i64",
+                ),
                 ("pub(crate) rows: Vec<i32>", "pub(crate) rows: Vec<u32>"),
                 (
                     "pub(crate) indent: Option<Indent>",
@@ -13018,8 +13026,8 @@ mod tests {
         let terms = tree.text(model).expect("definitions").to_owned();
         for (guard, flipped, term, changed) in [
             (
-                "\"vertical-rl\" => jlreq_core::WritingMode::VerticalRl,",
-                "\"vertical-rl\" => jlreq_core::WritingMode::HorizontalTb,",
+                "\"vertical-rl\" => crate::protocol::WritingMode::VerticalRl,",
+                "\"vertical-rl\" => crate::protocol::WritingMode::HorizontalTb,",
                 "def rustVerticalPage : Bool := true",
                 "def rustVerticalPage : Bool := false",
             ),

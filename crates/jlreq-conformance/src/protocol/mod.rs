@@ -89,6 +89,27 @@ pub(crate) struct RunningHeads<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct GridCounts {
+    pub(crate) characters_per_line: i32,
+    pub(crate) lines_per_column: i32,
+    pub(crate) columns: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BodyGrid {
+    pub(crate) em: i32,
+    pub(crate) counts: GridCounts,
+    pub(crate) line_gap: i32,
+    pub(crate) column_gap: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WritingMode {
+    HorizontalTb,
+    VerticalRl,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Indent {
     One,
     Two,

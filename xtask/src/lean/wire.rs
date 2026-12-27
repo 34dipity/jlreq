@@ -4283,9 +4283,13 @@ pub(crate) fn read_document_grid(value: &Value) -> Result<DocumentInput<'_>, Val
     let dimensions = page_grid(page)?;
     let limits = line_minima(page)?;
     let direction = match mode {
-        "horizontal-tb" => jlreq_core::WritingMode::HorizontalTb,
-        "vertical-rl" => jlreq_core::WritingMode::DIRECTION,
+        "horizontal-tb" => crate::protocol::WritingMode::HorizontalTb,
+        "vertical-rl" => crate::protocol::WritingMode::DIRECTION,
         _ => return Err("unknown writing mode".into()),
+    };
+    let direction = match direction {
+        crate::protocol::WritingMode::HorizontalTb => jlreq_core::WritingMode::HorizontalTb,
+        crate::protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::VerticalRl,
     };
     let dimensions = parallel_grid(page, dimensions, direction)
         .map_err(|e| e.field("invalid parallel note area"))?;
@@ -4314,14 +4318,30 @@ const DOCUMENT: &str = r#"fn page_grid(value: &Value) -> Result<jlreq_core::Page
     let count = |key: &str, reason| positive_i32(page.get(key), key).map_err(|e| e.field(reason));
     let gap = |key: &str, reason| non_negative_i32(page.get(key), key).map_err(|e| e.field(reason));
     let em = READ_METRIC("em", "invalid page em")?;
-    let counts = jlreq_core::GridCounts {
+    let counts = crate::protocol::GridCounts {
         characters_per_line: READ_METRIC("characters_per_line", "invalid page characters_per_line")?,
         lines_per_column: READ_METRIC("lines_per_column", "invalid page lines_per_column")?,
         columns: READ_METRIC("columns", "invalid page columns")?,
     };
     let line_gap = READ_METRIC("line_gap", "invalid page line_gap")?;
     let column_gap = READ_METRIC("column_gap", "invalid page column_gap")?;
-    jlreq_core::PageGrid::new(em, counts)
+    measured_grid(crate::protocol::BodyGrid {
+        em,
+        counts,
+        line_gap,
+        column_gap,
+    })
+}
+
+fn measured_grid(body: crate::protocol::BodyGrid) -> Result<jlreq_core::PageGrid, ValidationError> {
+    let counts = jlreq_core::GridCounts {
+        characters_per_line: body.counts.characters_per_line,
+        lines_per_column: body.counts.lines_per_column,
+        columns: body.counts.columns,
+    };
+    let line_gap = body.line_gap;
+    let column_gap = body.column_gap;
+    jlreq_core::PageGrid::new(body.em, counts)
         .and_then(|grid| {
             grid.with_gaps(
                 jlreq_core::BlockExtent::from_units(line_gap),
@@ -8677,6 +8697,27 @@ pub(crate) struct LabelStyle {
 pub(crate) struct RunningHeads<'a> {
     pub(crate) odd: Option<(&'a str, Size)>,
     pub(crate) even: Option<(&'a str, Size)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct GridCounts {
+    pub(crate) characters_per_line: i32,
+    pub(crate) lines_per_column: i32,
+    pub(crate) columns: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BodyGrid {
+    pub(crate) em: i32,
+    pub(crate) counts: GridCounts,
+    pub(crate) line_gap: i32,
+    pub(crate) column_gap: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WritingMode {
+    HorizontalTb,
+    VerticalRl,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
