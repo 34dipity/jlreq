@@ -3257,7 +3257,7 @@ mod tests {
             (none, "tab-stop position=64 alignment=start"),
             (
                 none,
-                "face family=a weight=400 width=100 slant=normal index=0 bytes=0 sha256=0000000000000000000000000000000000000000000000000000000000000000",
+                "face family=a weight=400 width=100 slant=normal index=0 bytes=0 sha256=0000000000000000000000000000000000000000000000000000000000000000 primary=true fallback=0 embolden=false skew=0",
             ),
             (
                 none,

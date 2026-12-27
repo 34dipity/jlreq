@@ -594,7 +594,14 @@ fn replay_refuses_invalid_font_state_and_repeated_face_fields() -> Result<(), Bo
             "replay.malformed-record",
         ),
     ] {
-        let error = match replay::read(&format!("{prefix}{face} {fields}\n")) {
+        let key = fields.split_once('=').ok_or("font setting")?.0;
+        let settings = ["primary=true", "fallback=0", "embolden=false", "skew=0"]
+            .into_iter()
+            .filter(|setting| setting.split('=').next() != Some(key))
+            .chain([fields])
+            .collect::<Vec<_>>()
+            .join(" ");
+        let error = match replay::read(&format!("{prefix}{face} {settings}\n")) {
             Err(error) => error,
             Ok(_) => return Err(format!("invalid font state was accepted: {fields}").into()),
         };
@@ -603,8 +610,12 @@ fn replay_refuses_invalid_font_state_and_repeated_face_fields() -> Result<(), Bo
             format!("{fields}: expected {expected_code}, got {}", error.code()),
         )?;
     }
-    for fields in ["primary=true", "fallback=0"] {
-        let error = match replay::read(&format!("{prefix}{face}\n{face} {fields}\n")) {
+    let first = "primary=true fallback=0 embolden=false skew=0";
+    for fields in [
+        "primary=true fallback=1 embolden=false skew=0",
+        "primary=false fallback=0 embolden=false skew=0",
+    ] {
+        let error = match replay::read(&format!("{prefix}{face} {first}\n{face} {fields}\n")) {
             Err(error) => error,
             Ok(_) => return Err(format!("invalid selection state was accepted: {fields}").into()),
         };
