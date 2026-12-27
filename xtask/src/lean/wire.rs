@@ -2840,7 +2840,7 @@ def racketBlank (chars : List Char) : Bool :=
 
 fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     let production = required(tree, "crates/jlreq-conformance/src/validation.rs")?;
-    model.primitives(production, IDENTITY)?;
+    tree.module_link("crates/jlreq-conformance/src/main.rs", "validation")?;
     recorded_fields(model, production)?;
     measured_fields(model, production)?;
     page_fields(model, production)?;
@@ -2875,6 +2875,10 @@ fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     {
         return Err(Error::Unsupported("conditional specification identifier"));
     }
+    model.primitives(
+        production,
+        &IDENTITY.replace("SPEC_REVISION", &revision.value()),
+    )?;
     model.check(&HEADER.replace("SPEC_REVISION", &revision.value()))
 }
 
@@ -14789,7 +14793,7 @@ fn range(value: &Value, name: &str) -> Result<(usize, usize), ValidationError> {
 
 const IDENTITY: &str = r#"pub(crate) const PROTOCOL: &str = "jlreq.conformance/1";
 pub(crate) const DOCUMENT_PROTOCOL: &str = "jlreq.conformance/2";
-pub(crate) const SPEC: &str = jlreq_core::SPECIFICATION;
+pub(crate) const SPEC: &str = "SPEC_REVISION";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IdentityError {
     Protocol,

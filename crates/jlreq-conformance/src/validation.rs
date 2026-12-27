@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 
 pub(crate) const PROTOCOL: &str = "jlreq.conformance/1";
 pub(crate) const DOCUMENT_PROTOCOL: &str = "jlreq.conformance/2";
-pub(crate) const SPEC: &str = jlreq_core::SPECIFICATION;
+pub(crate) const SPEC: &str = "jlreq-2020-08-11+unicode-17.0.0";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ValidationError {

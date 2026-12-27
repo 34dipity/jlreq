@@ -5584,6 +5584,35 @@ mod tests {
     ];
 
     #[test]
+    fn the_runner_and_engine_validate_the_same_specification() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty());
+        super::wire::check(&tree, &list).expect("shared specification");
+        for (path, before, after) in [
+            (
+                "crates/jlreq-conformance/src/main.rs",
+                "mod validation;",
+                "mod validation {}",
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                "const SPEC: &str = ",
+                "const SPEC: &str = \"wrong\"; const UNUSED: &str = ",
+            ),
+        ] {
+            let source = tree.text(path).expect("reader").to_owned();
+            assert_eq!(source.matches(before).count(), 1);
+            tree.texts
+                .insert(path.to_owned(), source.replace(before, after));
+            assert!(super::wire::check(&tree, &list).is_err());
+            tree.texts.insert(path.to_owned(), source);
+        }
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }
