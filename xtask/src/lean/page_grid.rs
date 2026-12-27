@@ -3348,23 +3348,7 @@ impl PlacedIllustration {
 }
 ";
 
-const PAGE_ERROR: &str = r"
-impl CallState {
-    pub(super) fn page_error(
-        &self,
-        error: &jlreq_core::PageError,
-        limits: ResourceLimits,
-    ) -> LayoutError {
-        if let jlreq_core::PageError::Composition(cause) = error {
-            self.core_error(*cause, limits)
-        } else {
-            LayoutError::invalid_document(error.code(), None, error.message())
-        }
-    }
-}
-";
-
-const REGISTER: &str = r"
+const REGISTER: &str = r#"
 impl LayoutEngine {
     fn layout_pages(
         &mut self,
@@ -3650,6 +3634,30 @@ fn add_objects(
         pages = pages.with_table(index, byte, table.item.core());
     }
     Ok(pages)
+}
+
+const fn incomplete_page() -> LayoutError {
+    LayoutError::invalid_document(
+        "document.incomplete-page",
+        None,
+        "the page plan omits a measured line",
+    )
+}
+"#;
+
+const PAGE_ERROR: &str = r"
+impl CallState {
+    pub(super) fn page_error(
+        &self,
+        error: &jlreq_core::PageError,
+        limits: ResourceLimits,
+    ) -> LayoutError {
+        if let jlreq_core::PageError::Composition(cause) = error {
+            self.core_error(*cause, limits)
+        } else {
+            LayoutError::invalid_document(error.code(), None, error.message())
+        }
+    }
 }
 ";
 

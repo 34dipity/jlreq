@@ -3906,22 +3906,6 @@ mod tests {
     }
 
     #[test]
-    fn page_grid_preserves_the_reason_for_each_failed_placement() {
-        grid_rejects(&[
-            (
-                "crates/jlreq/src/engine/preparation.rs",
-                "LayoutError::invalid_document(error.code(), None, error.message())",
-                "LayoutError::invalid_document(error.code(), None, error.code())",
-            ),
-            (
-                "crates/jlreq/src/engine/layout.rs",
-                "state.call.page_error(&error, options.limits)",
-                "state.call.page_error(&jlreq_core::PageError::NoPlacement, options.limits)",
-            ),
-        ]);
-    }
-
-    #[test]
     fn page_grid_rejects_a_lost_paragraph_setting() {
         let paragraph = "crates/jlreq/src/engine/layout.rs";
         let label = "crates/jlreq/src/engine/layout/labels.rs";
@@ -3956,6 +3940,27 @@ mod tests {
         ]);
     }
 
+    #[test]
+    fn page_grid_preserves_the_reason_for_each_failed_placement() {
+        grid_rejects(&[
+            (
+                "crates/jlreq/src/engine/preparation.rs",
+                "LayoutError::invalid_document(error.code(), None, error.message())",
+                "LayoutError::invalid_document(error.code(), None, error.code())",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "state.call.page_error(&error, options.limits)",
+                "state.call.page_error(&jlreq_core::PageError::NoPlacement, options.limits)",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "the page plan omits a measured line",
+                "a page item was too large",
+            ),
+        ]);
+    }
+
     fn grid_rejects(changes: &[(&str, &str, &str)]) {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
@@ -3966,8 +3971,9 @@ mod tests {
             assert_eq!(original.matches(before).count(), 1, "{before}");
             tree.texts
                 .insert(path.to_owned(), original.replace(before, after));
-            assert!(
-                super::page_grid::check(&tree).is_err(),
+            assert_eq!(
+                super::page_grid::check(&tree).ok(),
+                None,
                 "accepted {after} in {path}"
             );
             tree.texts.insert(path.to_owned(), original);
