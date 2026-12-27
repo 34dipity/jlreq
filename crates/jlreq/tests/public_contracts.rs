@@ -54,6 +54,11 @@ fn continuous_and_paged_layouts_use_one_replay_header() {
         let saved = jlreq::replay::read(&text).unwrap();
         assert_eq!(saved.document(), &document);
         assert_eq!(saved.options(), &options);
+        let unknown = text.replacen(jlreq::replay::FORMAT, "jlreq.replay/2", 1);
+        assert!(matches!(
+            jlreq::replay::read(&unknown),
+            Err(error) if error.code() == "replay.unknown-format"
+        ));
     }
 }
 

@@ -71,8 +71,6 @@ use crate::{
 
 /// Version line for continuous text and documents with a page grid.
 pub const FORMAT: &str = "jlreq.replay/1";
-/// Version line for a document with continuous or paginated text.
-pub const DOCUMENT_FORMAT: &str = "jlreq.replay/2";
 const NORMAL_WEIGHT: u16 = FontStyle::NORMAL.weight();
 const NORMAL_WIDTH: u16 = FontStyle::NORMAL.width();
 
@@ -219,22 +217,7 @@ impl Bundle {
 /// Write a bundle that composes this layout again.
 #[must_use]
 pub fn write(document: &Document, options: &LayoutOptions, fonts: &FontLibrary) -> String {
-    write_bundle(FORMAT, document, options, fonts)
-}
-
-/// Write a document bundle, including for a continuous layout.
-#[must_use]
-pub fn write_document(document: &Document, options: &LayoutOptions, fonts: &FontLibrary) -> String {
-    write_bundle(DOCUMENT_FORMAT, document, options, fonts)
-}
-
-fn write_bundle(
-    format: &str,
-    document: &Document,
-    options: &LayoutOptions,
-    fonts: &FontLibrary,
-) -> String {
-    let mut out = String::from(format);
+    let mut out = String::from(FORMAT);
     out.push('\n');
     write_text(&mut out, document.text());
     write_options(&mut out, options);
@@ -243,7 +226,7 @@ fn write_bundle(
     out
 }
 
-/// Read a bundle written by [`write()`] or [`write_document()`].
+/// Read a bundle written by [`write()`].
 ///
 /// # Errors
 ///
@@ -251,12 +234,10 @@ fn write_bundle(
 /// `replay.unknown-field` when a record names a field this version has no meaning for, and whatever [`DocumentBuilder::build`] or an option setter returns for content that parses but is not valid.
 pub fn read(text: &str) -> Result<Bundle, LayoutError> {
     let mut lines = text.lines();
-    let version = lines.next().map(str::trim).unwrap_or_default();
-    let mut reader = Reader::new();
-    match version {
-        FORMAT | DOCUMENT_FORMAT => {},
-        _ => return Err(unknown_format()),
+    if lines.next().map(str::trim) != Some(FORMAT) {
+        return Err(unknown_format());
     }
+    let mut reader = Reader::new();
     for line in lines {
         reader.record(line)?;
     }
