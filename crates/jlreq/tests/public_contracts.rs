@@ -211,11 +211,9 @@ fn a_reading_cannot_start_inside_the_previous_grapheme() {
         } else {
             builder.jukugo_ruby(0..2, readings)
         };
-        assert_eq!(
-            result.as_ref().err().map(LayoutError::code),
-            Some("document.invalid-ruby-run")
-        );
-        assert_eq!(result.err().and_then(|e| e.range()), Some(1..2));
+        let error = result.unwrap_err();
+        assert_eq!(error.code(), "document.invalid-ruby-run");
+        assert_eq!(error.range(), Some(1..2));
         assert_eq!(builder.build().unwrap(), before);
         builder.mono_ruby(0..2, ["a\u{301}", "b"]).unwrap();
         builder.build().unwrap();
