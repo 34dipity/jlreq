@@ -1790,12 +1790,11 @@ impl Composer {
         record_line_reasoning(
             &JidoriRecording {
                 paragraph,
-                style,
                 context,
-                runs: jidori.as_deref(),
+                runs: &jidori,
             },
             trace,
-        )?;
+        );
         let PlacedBody {
             clusters: placed,
             exact_inline,

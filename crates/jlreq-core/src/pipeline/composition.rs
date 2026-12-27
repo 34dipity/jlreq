@@ -398,7 +398,7 @@ struct PlannedLineBody {
     ruby: PlannedRubyAttachments,
     alignment_offset: i64,
     fitting_width: i64,
-    jidori: Option<Vec<JidoriPlan>>,
+    jidori: Vec<JidoriPlan>,
 }
 
 struct PositionedLine {
@@ -408,9 +408,8 @@ struct PositionedLine {
 
 struct JidoriRecording<'a> {
     paragraph: &'a Paragraph,
-    style: &'a Style,
     context: LineContext,
-    runs: Option<&'a [JidoriPlan]>,
+    runs: &'a [JidoriPlan],
 }
 
 const fn candidate_fitting_width(fit: &LineFit, actual_width: i64, complete: bool) -> i64 {
@@ -1524,13 +1523,13 @@ impl Composer {
             &mut self.line_adjustments,
             &mut self.line_scratch,
         )?;
-        self.finish_line_body(preparation, &PendingLineBody { natural, fit }, trace)
+        self.finish_line_body(preparation, PendingLineBody { natural, fit }, trace)
     }
 
     fn finish_line_body(
         &mut self,
         preparation: &LinePreparation<'_>,
-        pending: &PendingLineBody,
+        pending: PendingLineBody,
         trace: &mut Trace,
     ) -> Result<PlannedLineBody, ComposeError> {
         let &LinePreparation {
@@ -1597,11 +1596,11 @@ impl Composer {
             ruby,
             alignment_offset: fit.alignment_offset,
             fitting_width: candidate_fitting_width(
-                fit,
+                &fit,
                 final_width,
                 natural.complete && resolved.complete,
             ),
-            jidori: None,
+            jidori: natural.planned.runs,
         })
     }
 
@@ -1656,12 +1655,11 @@ impl Composer {
         record_line_reasoning(
             &JidoriRecording {
                 paragraph,
-                style,
                 context,
-                runs: jidori.as_deref(),
+                runs: &jidori,
             },
             trace,
-        )?;
+        );
         let PlacedBody {
             clusters: placed,
             exact_inline,
@@ -2282,12 +2280,9 @@ fn record_classes(paragraph: &Paragraph, style: &Style, trace: &mut Trace) {
 const TRIM_RULE: RuleAddress = rule_address::SECTION_3_1_2;
 
 /// The two explanations a finished line owes that nothing else on it states.
-fn record_line_reasoning(
-    input: &JidoriRecording<'_>,
-    trace: &mut Trace,
-) -> Result<(), ComposeError> {
+fn record_line_reasoning(input: &JidoriRecording<'_>, trace: &mut Trace) {
     record_trims(input.paragraph, input.context, trace);
-    record_jidori(input, trace)
+    record_jidori(input, trace);
 }
 
 /// Say what §3.1.2 took out of each advance on this line, and what it was taken from.
@@ -2328,25 +2323,17 @@ fn record_trims(paragraph: &Paragraph, context: LineContext, trace: &mut Trace) 
 /// Say how much room §3.7.3's stated cell count left a run, and where the room went.
 ///
 /// Measurement, placement, and this trace use the same line-local plan.
-fn record_jidori(input: &JidoriRecording<'_>, trace: &mut Trace) -> Result<(), ComposeError> {
+fn record_jidori(input: &JidoriRecording<'_>, trace: &mut Trace) {
     if !trace.wants(Categories::JIDORI) {
-        return Ok(());
+        return;
     }
     let JidoriRecording {
         paragraph,
-        style,
         context,
         runs,
     } = *input;
-    let legacy = match runs {
-        Some(_) => None,
-        None => Some(super::jidori::plan_line(paragraph, style, context)?),
-    };
-    let selected = runs
-        .or_else(|| legacy.as_ref().map(|planned| planned.runs.as_slice()))
-        .ok_or_else(|| ComposeError::invariant(InvariantId::ClusterSourceInvalid))?;
     let line = context.ordinal();
-    let mut declarations = selected
+    let mut declarations = runs
         .iter()
         .filter_map(|plan| {
             super::search::selected_jidori(paragraph, plan.range.start)
@@ -2371,7 +2358,6 @@ fn record_jidori(input: &JidoriRecording<'_>, trace: &mut Trace) -> Result<(), C
             },
         );
     }
-    Ok(())
 }
 
 /// Say so where a declared ideographic frame and the advance beside it cannot both be true.
