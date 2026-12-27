@@ -381,7 +381,7 @@ They also cover policies, fallback, editing, and diagnostics.
 ## Conformance and development
 
 `jlreq-conformance` is a binary-only NDJSON runner.
-Use `jlreq.conformance/2` for measured documents and `jlreq.conformance/1` for legacy paragraphs.
+Choose `jlreq.conformance.paragraph/1` for one paragraph or `jlreq.conformance.document/1` for measured blocks in logical order.
 Both protocols use the specification identifier `jlreq-2020-08-11+unicode-17.0.0`.
 The [protocol design](design/conformance.md) describes the requests and responses.
 The [census summary](generated/conformance-summary.md) compares Rust, Haskell, OCaml, and Racket across all six pairs.

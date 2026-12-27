@@ -13,23 +13,34 @@ The runner can [check the grid](../adr/validate-document-requests-independently-
 
 ## Versioning
 
-Every request and response envelope must contain exactly the protocol and specification line it implements:
+Set `protocol` to the [name and version for the request](../adr/name-the-conformance-protocols-after-their-requests.md).
+Use `jlreq.conformance.paragraph/1` for [one paragraph](../../crates/jlreq-conformance/protocol.schema.json) and `jlreq.conformance.document/1` for a [measured document](../../crates/jlreq-conformance/document.schema.json).
+Each protocol has its own version.
+Both use the same layout specification in `spec`.
+When migrating a prerelease fixture, choose the protocol by the request body and update the matching response.
 
 ```json
 {
-  "protocol": "jlreq.conformance/1",
+  "protocol": "jlreq.conformance.paragraph/1",
   "spec": "jlreq-2020-08-11+unicode-17.0.0",
   "id": "quick-start/two-lines",
   "request": {
-    "source": "",
+    "source": "日本",
     "size": {"inline": 1000, "block": 1000},
     "frame": "full-em",
-    "clusters": [],
-    "line_extent": 4000
+    "clusters": [
+      {"range": [0, 3], "advance": 1000},
+      {"range": [3, 6], "advance": 1000}
+    ],
+    "line_extent": 1000,
+    "breaks": [{"offset": 3, "kind": "allowed"}],
+    "writing_mode": "horizontal-tb",
+    "style": "jlreq-2020"
   }
 }
 ```
 
+The [bundled case](../../crates/jlreq-conformance/suite.ndjson) `quick-start/two-lines` places `日` on the first line and `本` on the second.
 The response repeats `protocol`, `spec`, and `id`, replacing `request` with `response`.
 Mismatch is an input/protocol error, never a conformance difference.
 Each UTF-8 line carries one JSON object.
@@ -69,7 +80,7 @@ Count blank lines in the physical line number `N`.
 The input key order has no effect on the diagnostic.
 
 For a scalar or array, report `message must be an object`.
-Accept `jlreq.conformance/1` and `jlreq.conformance/2` or report `unsupported protocol`.
+Accept `jlreq.conformance.paragraph/1` and `jlreq.conformance.document/1` or report `unsupported protocol`.
 Require `jlreq-2020-08-11+unicode-17.0.0` or report `unsupported specification`.
 A missing, empty, or mistyped identifier yields `id must be a non-empty string`.
 
@@ -108,16 +119,16 @@ The CLI validates request and response bodies, closed enum vocabularies, ranges,
 
 ## Measured documents
 
-`jlreq.conformance/2` uses the same envelope and specification identifier.
+`jlreq.conformance.document/1` uses the same envelope and specification identifier.
 Each response echoes the protocol of its own request.
-A suite can mix both versions.
+A suite can mix paragraph and document messages.
 
 The document lists its blocks in logical order.
 Use `line_extent` for continuous composition or `page` for pagination.
 The document must have exactly one of the two fields.
 Choose `horizontal-tb` or `vertical-rl` in the required `writing_mode` field.
 Each paragraph has a unique nonempty string `id`, the `kind` value `paragraph`, and a `text` object.
-The object holds the version 1 request fields except for the measure and writing mode, which apply to the entire document.
+The `text` object uses the paragraph fields except for `line_extent` and `writing_mode`, which apply to the entire document.
 
 Both protocols apply all `style` overrides to the chosen profile before checking the [exclusions](../../spec/derived/questions.tsv).
 To select `very-strict` for `kinsoku.level`, set `kinsoku.grouped_numeral_before_western` to `unbreakable` and `kinsoku.relaxation_mechanism` to `matrix`.
@@ -144,7 +155,7 @@ The following request reproduces the horizontal two-column example in [JLReq §2
 
 ```json
 {
-  "protocol": "jlreq.conformance/2",
+  "protocol": "jlreq.conformance.document/1",
   "spec": "jlreq-2020-08-11+unicode-17.0.0",
   "id": "two-columns",
   "request": {
@@ -760,7 +771,7 @@ The [engine inventory](../generated/engines.md) lists the stages and milestones.
 
 The coverage gate requires every mechanically observable inventoried rule to have a non-empty case.
 Editorial guidance and statements no layout result can observe carry explicit `editorial` or `non-observable` classifications with evidence; empty cases never count as coverage.
-The bundled sample engine runs the complete protocol-v1 suite as an external process using only this contract.
+The sample engine runs in a separate process and receives the full suite from the runner.
 
 Run `just census-haskell <kind>` to compare one group of generated requests with the Rust sample engine.
 The comparator matches answers by request ID and ignores JSON object key order.
