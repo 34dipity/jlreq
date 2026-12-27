@@ -98,3 +98,60 @@ fn editing_ranges_use_unicode_seventeen_at_every_byte() -> Result<(), FixtureErr
     }
     Ok(())
 }
+
+#[test]
+fn line_breaks_stay_outside_graphemes_in_both_writing_modes() -> Result<(), FixtureError> {
+    let mut fonts = jlreq::FontLibrary::new();
+    fonts.register_font(font_test_data::NOTO_SANS_JP_CFF)?;
+    for (mark, _, _) in MARKS {
+        let sample = format!("月{mark}日");
+        let start = '月'.len_utf8();
+        let after = format!("月{mark}").len();
+        let separate = mark == '\u{1ade}';
+        for mode in jlreq::WritingMode::ALL {
+            for extent in [4.0, 8.0, 16.0, 24.0, 32.0, 40.0, 48.0, 96.0] {
+                let options = layout_options(extent, 16.0)?.with_writing_mode(mode);
+                let layout = jlreq::layout(&sample, &fonts, options)?;
+                let mut offset = 0;
+                for line in layout.lines_in_source_order() {
+                    let range = line.range();
+                    ensure_eq!(range.start, offset);
+                    if range.end <= offset
+                        || !(range.end == after
+                            || range.end == sample.len()
+                            || (separate && range.end == start))
+                    {
+                        return Err(FixtureError::Mismatch(format!(
+                            "{sample:?} {mode:?} {extent} splits a grapheme at {range:?}"
+                        )));
+                    }
+                    offset = range.end;
+                }
+                ensure_eq!(offset, sample.len());
+            }
+            for offset in [start, after] {
+                let mut builder = jlreq::DocumentBuilder::new(&sample);
+                builder.mandatory_break(offset)?;
+                let options = layout_options(96.0, 16.0)?.with_writing_mode(mode);
+                let result = jlreq::layout_document(&builder.build()?, &fonts, options);
+                if !separate && offset == start {
+                    let error = result.err().ok_or_else(|| {
+                        FixtureError::Mismatch(format!(
+                            "{sample:?} {mode:?} accepted a break inside a grapheme"
+                        ))
+                    })?;
+                    ensure_eq!(error.code(), "document.invalid-break");
+                    ensure_eq!(error.range(), Some(start..start));
+                } else {
+                    let layout = result?;
+                    let lines: Vec<_> = layout
+                        .lines_in_source_order()
+                        .map(jlreq::TextLine::range)
+                        .collect();
+                    ensure_eq!(lines, [0..offset, offset..sample.len()]);
+                }
+            }
+        }
+    }
+    Ok(())
+}
