@@ -9250,13 +9250,26 @@ fn document_references(tree: &Tree, production: &str) -> Result<(), Error> {
     Definitions::read(tree, REFERENCES, "Wire")?.check(REFERENCE_FIELDS)
 }
 
-const DOCUMENT_DISPATCH: &str = r#"fn document_response(request: &Value) -> Result<Value, RunError> {
+const DOCUMENT_DISPATCH: &str = r#"fn prepare_labels<'a>(
+    (copy, layouts, edges, exceptions): validation::LabelPlan<'a>,
+    result: &Value,
+) -> Result<PreparedLabels<'a>, RunError> {
+    Ok(PreparedLabels {
+        copy,
+        layouts,
+        edges,
+        exceptions,
+        objects: page_objects(result)?,
+    })
+}
+
+fn document_response(request: &Value) -> Result<Value, RunError> {
     let mut input = read_document(request)?;
     check_paragraphs(&input)?;
     let labels = input.grid.zip(input.labels.take());
     let mut result = place_document(input)?;
     if let Some(((grid, mode, _), copy)) = labels.filter(|_| result.get("spreads").is_some()) {
-        let objects = page_objects(&result)?;
+        let plan = prepare_labels(copy, &result)?;
         let spreads = result
             .get_mut("spreads")
             .and_then(Value::as_array_mut)
@@ -9267,7 +9280,7 @@ const DOCUMENT_DISPATCH: &str = r#"fn document_response(request: &Value) -> Resu
                 .and_then(Value::as_array_mut)
                 .ok_or("missing spread pages")?;
             for leaf in pages {
-                if let Some((first, code)) = label_leaf(leaf, (grid, mode), &objects, &copy)? {
+                if let Some((first, code)) = label_leaf(leaf, (grid, mode), &plan)? {
                     let id = result
                         .get("lines")
                         .and_then(|rows| rows.get(first))

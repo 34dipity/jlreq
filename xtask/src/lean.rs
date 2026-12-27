@@ -2836,7 +2836,7 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "label_leaf(leaf, (grid, mode), &objects, &copy)?",
+            "label_leaf(leaf, (grid, mode), &plan)?",
             "None",
         ),
         (
@@ -9124,6 +9124,23 @@ mod tests {
                 (
                     "non_empty_string(fields.get(\"id\"), \"table id\")?",
                     "string(fields.get(\"id\"), \"table id\")?",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn label_preparation_keeps_objects_beside_the_correct_page() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            &[
+                (
+                    "prepare_labels(copy, &result)?",
+                    "prepare_labels(copy, request)?",
+                ),
+                (
+                    "objects: page_objects(result)?",
+                    "objects: PageObjects::new()",
                 ),
             ],
         )]);

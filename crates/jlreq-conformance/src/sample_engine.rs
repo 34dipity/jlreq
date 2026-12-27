@@ -237,11 +237,18 @@ fn page_objects(result: &Value) -> Result<PageObjects, RunError> {
     Ok(objects)
 }
 
+struct PreparedLabels<'a> {
+    copy: validation::PageCopy<'a>,
+    layouts: [jlreq_core::PageLabels; 2],
+    edges: [jlreq_core::LabelPosition; 2],
+    exceptions: [std::collections::BTreeSet<usize>; 3],
+    objects: PageObjects,
+}
+
 fn label_leaf(
     page: &mut Value,
     (grid, mode): (jlreq_core::PageGrid, jlreq_core::WritingMode),
-    objects: &PageObjects,
-    plan: &validation::LabelPlan<'_>,
+    plan: &PreparedLabels<'_>,
 ) -> Result<Option<(usize, &'static str)>, RunError> {
     let Some(first) = page.pointer("/columns/0/lines/0").and_then(Value::as_u64) else {
         return Ok(None);
@@ -251,9 +258,15 @@ fn label_leaf(
         .get("number")
         .and_then(Value::as_u64)
         .ok_or("invalid page number")?;
+    let PreparedLabels {
+        copy,
+        layouts,
+        edges,
+        exceptions: [hidden_heads, hidden_numbers, centered_numbers],
+        objects,
+    } = plan;
     let adjacent: &[_] = objects.get(&number).map_or(&[], Vec::as_slice);
     let number = usize::try_from(number).map_err(|e| e.to_string())?;
-    let (copy, layouts, edges, [hidden_heads, hidden_numbers, centered_numbers]) = plan;
     let [odd, even] = *layouts;
     let [header, mut footer] = *edges;
     let (head, mut labels) = if number % 2 == 0 {
@@ -305,13 +318,26 @@ fn check_paragraphs(input: &validation::DocumentInput<'_>) -> Result<(), RunErro
     Ok(())
 }
 
+fn prepare_labels<'a>(
+    (copy, layouts, edges, exceptions): validation::LabelPlan<'a>,
+    result: &Value,
+) -> Result<PreparedLabels<'a>, RunError> {
+    Ok(PreparedLabels {
+        copy,
+        layouts,
+        edges,
+        exceptions,
+        objects: page_objects(result)?,
+    })
+}
+
 fn document_response(request: &Value) -> Result<Value, RunError> {
     let mut input = read_document(request)?;
     check_paragraphs(&input)?;
     let labels = input.grid.zip(input.labels.take());
     let mut result = place_document(input)?;
     if let Some(((grid, mode, _), copy)) = labels.filter(|_| result.get("spreads").is_some()) {
-        let objects = page_objects(&result)?;
+        let plan = prepare_labels(copy, &result)?;
         let spreads = result
             .get_mut("spreads")
             .and_then(Value::as_array_mut)
@@ -322,7 +348,7 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
                 .and_then(Value::as_array_mut)
                 .ok_or("missing spread pages")?;
             for leaf in pages {
-                if let Some((first, code)) = label_leaf(leaf, (grid, mode), &objects, &copy)? {
+                if let Some((first, code)) = label_leaf(leaf, (grid, mode), &plan)? {
                     let id = result
                         .get("lines")
                         .and_then(|rows| rows.get(first))
