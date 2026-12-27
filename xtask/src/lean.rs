@@ -5593,13 +5593,14 @@ mod tests {
         let mut tree = Tree::load(&root).expect("sources");
         let mut errors = Vec::new();
         let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
-        assert!(errors.is_empty());
+        assert_eq!(errors, Vec::<String>::new());
         super::wire::check(&tree, &list).expect("shared specification");
         for path in [
             "crates/jlreq-conformance/src/main.rs",
             "crates/jlreq-conformance/src/sample_engine.rs",
         ] {
-            assert!(tree.module_link(path, "protocol").is_ok());
+            tree.module_link(path, "protocol")
+                .expect("the shared document module");
         }
         for (path, before, after) in [
             (
@@ -7078,11 +7079,7 @@ mod tests {
     }
 
     #[test]
-    fn attachment_readers_keep_the_weight_clearance_and_table_builders() {
-        let root = workspace_root().expect("workspace");
-        let tree = Tree::load(&root).expect("sources");
-        let pages = "crates/jlreq-conformance/src/footnotes.rs";
-        assert!(tree.module_link(pages, "tables").is_ok());
+    fn the_layout_uses_the_illustration_weight_and_clearance() {
         wire_rejects(&[
             (
                 "crates/jlreq-core/src/region/grid/illustration.rs",
@@ -7118,6 +7115,17 @@ mod tests {
                     "pub const fn em(self) -> i32 {\n        1",
                 )],
             ),
+        ]);
+    }
+
+    #[test]
+    fn the_sample_engine_reads_attachments_and_builds_the_requested_tables() {
+        let root = workspace_root().expect("workspace");
+        let tree = Tree::load(&root).expect("sources");
+        let pages = "crates/jlreq-conformance/src/footnotes.rs";
+        tree.module_link(pages, "tables")
+            .expect("the table adapter");
+        wire_rejects(&[
             (
                 "crates/jlreq-core/src/region/grid/cursor/table.rs",
                 &[

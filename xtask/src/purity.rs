@@ -1313,7 +1313,7 @@ mod tests {
             ("validation.rs", "fn validate() {}"),
             ("protocol/mod.rs", "struct Value;"),
         ];
-        assert!(!runner_findings(&[]).is_empty());
+        assert_eq!(runner_findings(&[]).len(), required.len());
         for (index, (name, _)) in required.iter().enumerate() {
             let incomplete = required
                 .iter()
@@ -1323,7 +1323,7 @@ mod tests {
             let findings = runner_findings(&incomplete);
             assert!(findings.iter().any(|line| line.contains(name)), "{name}");
         }
-        assert!(runner_findings(&required).is_empty());
+        assert_eq!(runner_findings(&required), Vec::<String>::new());
         for source in [
             "// mod runner;",
             "mod footnotes;",
