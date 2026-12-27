@@ -7127,7 +7127,7 @@ mod tests {
                 ),
                 (".then_some(anchor.id)", ".then_some(anchor.target)"),
                 (
-                    "    if let Some(id) = first_oversize_illustration(grid, &input.figures) {\n        return Ok(refusal(id, \"layout.illustration-does-not-fit\", 0..0));\n    }",
+                    "    if let Some(id) = first_oversize_illustration(grid, figures) {\n        return Ok(refusal(id, \"layout.illustration-does-not-fit\", 0..0));\n    }",
                     "",
                 ),
                 (

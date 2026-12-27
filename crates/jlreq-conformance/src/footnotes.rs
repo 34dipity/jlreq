@@ -421,7 +421,16 @@ fn place(
     rows
 }
 
-fn first_oversize_illustration<'a>(grid: PageGrid, figures: &[FigureInput<'a>]) -> Option<&'a str> {
+type MeasuredFigure<'a> = (
+    super::validation::AnchorInput<'a>,
+    jlreq_core::Illustration,
+    Option<crate::protocol::Wrap>,
+);
+
+fn first_oversize_illustration<'a>(
+    grid: PageGrid,
+    figures: &[MeasuredFigure<'a>],
+) -> Option<&'a str> {
     figures.iter().find_map(|(anchor, item, _)| {
         item.position(grid, grid.size().block())
             .is_none()
@@ -431,7 +440,8 @@ fn first_oversize_illustration<'a>(grid: PageGrid, figures: &[FigureInput<'a>]) 
 
 pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
     let (grid, _, (orphan, widow)) = input.grid.ok_or("missing page grid")?;
-    if let Some(id) = first_oversize_illustration(grid, &input.figures) {
+    let figures = &input.figures;
+    if let Some(id) = first_oversize_illustration(grid, figures) {
         return Ok(refusal(id, "layout.illustration-does-not-fit", 0..0));
     }
     let base = jlreq_core::PagePlan::new(grid);
@@ -457,7 +467,7 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         indexes.insert(block.id, index);
         paragraphs.push(parts);
     }
-    for (anchor, item, wrap) in &input.figures {
+    for (anchor, item, wrap) in figures {
         let index = indexes
             .get(anchor.target)
             .ok_or("missing illustration source")?;
