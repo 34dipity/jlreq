@@ -87,6 +87,9 @@ Use `RegionPlan::builder` and `TextLayout::flow` to divide continuous text into 
 Use `LayoutOptions::for_pages` to choose line and page breaks together.
 A layout with a page format rejects a region plan.
 
+Use `jlreq::replay::write` to save either request in `jlreq.replay/1`.
+Read the report with `jlreq::replay::read` and supply the same fonts to `Bundle::replay`.
+
 ## Composition policy (組版ポリシー)
 
 Every JLReq 2020 alternative — kinsoku strictness, hanging punctuation, ruby overhang,

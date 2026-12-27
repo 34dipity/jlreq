@@ -2,55 +2,60 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! One file that composes the same layout again.
+//! Save a layout request and compose it again.
 //!
-//! A layout disagreement is only actionable when it can be reproduced, and everything a `TextLayout` was made of is spread across three places: the [`Document`], the [`LayoutOptions`], and the faces the [`FontLibrary`] held.
-//! The conformance protocol carries none of it — a protocol request begins at shaped clusters, which is one whole layer below "this text, in this font, at this measure" — so until now a reporter had to retype the conditions into an issue and hope they had them all.
-//!
-//! Use `jlreq.replay/1` for continuous text and `jlreq.replay/2` for documents with a page grid or named paragraphs.
-//! Replace `line-extent` with `characters-per-line`, `lines-per-column`, `columns`, and `column-gap` for pages.
-//! Page grids accept `orphan-minimum-lines` and `widow-minimum-lines` from 1 to 65535, with a default of 1.
-//! The grid uses the font size as its character size.
-//! It is written by [`write()`], read by [`read()`], and composed again by [`Bundle::replay`].
-//!
-//! # What it carries, and what it deliberately does not
-//!
-//! The document and the options are carried exactly.
-//! Every geometric value is written as the 26.6 integer the crate actually holds rather than as the decimal a caller passed,
-//! because the decimal is the lossy end of that pair and a replay that rounded would be reproducing a different layout.
-//! Every composition policy is written as its own published question and answer from `spec/derived/questions.tsv`, through [`jlreq_core::Style::answers`], so the file states the policy in the specification's vocabulary rather than in this crate's field names.
-//!
-//! Font **bytes** are not carried.
-//! Most faces cannot be redistributed, and a bundle that embedded them would be undeliverable exactly when it was most needed.
-//! Face identity includes family, style, face index, byte length, SHA-256, selected default variation axes, and synthetic rendering state.
-//! Registration order, primary selection, and fallback priority are retained too: [`Bundle::matches_fonts`] checks the entire supplied library, and [`Bundle::mismatched_faces`] explains differences against captured faces.
-//!
-//! The resulting `TextLayout` is not carried either.
-//! It is a function of everything above,
-//! and a file that stated it twice would be two carriers for one fact ([ADR 0019](https://github.com/34dipity/jlreq/blob/main/docs/adr/0019-one-fact-one-carrier.md)).
-//! [`Bundle::replay`] produces it.
+//! [`write()`] records the [`Document`], [`LayoutOptions`], and the identity of each face in the [`FontLibrary`].
+//! [`read()`] restores the request.
+//! Call [`Bundle::matches_fonts`] before [`Bundle::replay`] to check the supplied library.
+//! [`Bundle::mismatched_faces`] identifies differences in the recorded faces.
+//! The file omits font bytes and the resulting `TextLayout`.
+//! [ADR 0019](https://github.com/34dipity/jlreq/blob/main/docs/adr/0019-one-fact-one-carrier.md) explains why replay computes the layout from the request.
 //!
 //! # The format
 //!
-//! A version line, then one record per line, each a keyword and space-separated `name=value` fields.
-//! `#` begins a comment.
-//! A string value is double-quoted with `\\`,
-//! `\"`, `\n`, `\r` and `\t` escapes; every other character is written through, so the Japanese in a document stays readable.
-//! Face records preserve registration order.
-//! Other records may appear in any order except that a `text` record must precede anything that names a byte range.
-//! Face fields `primary`, `fallback`, `variations`, `embolden`, and `skew` preserve selection and rendering state.
-//! A fallback rank is zero-based; a skew is an integer in 26.6 degrees; variations are comma-separated `hex-tag:26.6-value` settings, with four tag bytes encoded as eight hex digits so punctuation and trailing spaces survive.
-//! Legacy faces without those fields mean the first registration is primary, fallback follows registration order, and selected axes and synthesis are empty.
+//! The first line is `jlreq.replay/1` for both continuous text and documents with pages.
+//! Each record occupies one line.
+//! Separate the keyword, positional arguments, and `name=value` fields with spaces.
+//! A line starting with `#` is a comment.
+//! A double-quoted string accepts the escapes `\\`, `\"`, `\n`, `\r`, and `\t`.
+//! Put the `text` record before any record that refers to a byte range.
 //!
-//! ```text
+//! For continuous text, set `line-extent`.
+//! For pages, set `characters-per-line`, `lines-per-column`, `columns`, and `column-gap`.
+//! The page grid uses the font size as its character size.
+//! Both `orphan-minimum-lines` and `widow-minimum-lines` accept 1 through 65535 and default to 1.
+//! Geometry uses the same 26.6 integers as the layout request.
+//! [`jlreq_core::Style::answers`] supplies the names of policy questions and answers.
+//!
+//! Face records preserve registration order.
+//! Identity includes the family, style, face index, byte length, and SHA-256 digest.
+//! Each face must specify `primary`, `fallback`, `embolden`, and `skew`.
+//! Fallback ranks start at zero.
+//! Skew uses 26.6 degrees.
+//! Specify `variations` as a comma-separated list of `hex-tag:26.6-value` settings.
+//! Encode the four tag bytes as eight hex digits to preserve punctuation and trailing spaces.
+//! Omit the list when a face has no default variations.
+//!
+//! ```rust
+//! # let sample = r#"
 //! jlreq.replay/1
-//! text "本当ですか？そうです。"
+//! text "東京都"
 //! option line-extent=25600 font-size=1024 writing-mode=horizontal-tb alignment=start
 //! policy kinsoku.level=strict
-//! face family="Noto Sans JP" weight=400 width=100 slant=normal index=0 bytes=123456 \
-//!   sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-//! span 0..33 role=plain frame=auto
-//! construct ruby kind=mono base=0..6 annotation="ほんとう" runs=0..6:0..12
+//! face family="Parser fixture" weight=400 width=100 slant=normal index=0 bytes=0 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 primary=true fallback=0 embolden=false skew=0
+//! span 0..9 role=plain frame=auto
+//! construct ruby kind=mono base=0..9 annotation="とうきょうと" runs=0..3:0..6,3..6:6..15,6..9:15..18
+//! # "#.trim();
+//! # let saved = jlreq::replay::read(sample)?;
+//! # assert_eq!(saved.document().text(), "東京都");
+//! # let expected = [
+//! #     jlreq::RubyRun::new(0..3, 0..6),
+//! #     jlreq::RubyRun::new(3..6, 6..15),
+//! #     jlreq::RubyRun::new(6..9, 15..18),
+//! # ];
+//! # assert!(matches!(saved.document().constructs().next(),
+//! #     Some(jlreq::InlineConstruct::Ruby { annotation: "とうきょうと", runs, .. }) if runs == expected));
+//! # Ok::<(), jlreq::LayoutError>(())
 //! ```
 
 mod parallel;
@@ -69,10 +74,8 @@ use crate::{
     TextLayout, Widow, WritingMode,
 };
 
-/// Version line for a legacy continuous bundle.
+/// Version line for continuous text and documents with a page grid.
 pub const FORMAT: &str = "jlreq.replay/1";
-/// Version line for a document with continuous or paginated text.
-pub const DOCUMENT_FORMAT: &str = "jlreq.replay/2";
 const NORMAL_WEIGHT: u16 = FontStyle::NORMAL.weight();
 const NORMAL_WIDTH: u16 = FontStyle::NORMAL.width();
 
@@ -219,30 +222,7 @@ impl Bundle {
 /// Write a bundle that composes this layout again.
 #[must_use]
 pub fn write(document: &Document, options: &LayoutOptions, fonts: &FontLibrary) -> String {
-    let format = if options.page_format.is_some()
-        || !document.blocks().is_empty()
-        || document.page_labels().is_some()
-    {
-        DOCUMENT_FORMAT
-    } else {
-        FORMAT
-    };
-    write_bundle(format, document, options, fonts)
-}
-
-/// Write a document bundle, including for a continuous layout.
-#[must_use]
-pub fn write_document(document: &Document, options: &LayoutOptions, fonts: &FontLibrary) -> String {
-    write_bundle(DOCUMENT_FORMAT, document, options, fonts)
-}
-
-fn write_bundle(
-    format: &str,
-    document: &Document,
-    options: &LayoutOptions,
-    fonts: &FontLibrary,
-) -> String {
-    let mut out = String::from(format);
+    let mut out = String::from(FORMAT);
     out.push('\n');
     write_text(&mut out, document.text());
     write_options(&mut out, options);
@@ -251,7 +231,7 @@ fn write_bundle(
     out
 }
 
-/// Read a bundle written by [`write()`] or [`write_document()`].
+/// Read a bundle written by [`write()`].
 ///
 /// # Errors
 ///
@@ -259,13 +239,10 @@ fn write_bundle(
 /// `replay.unknown-field` when a record names a field this version has no meaning for, and whatever [`DocumentBuilder::build`] or an option setter returns for content that parses but is not valid.
 pub fn read(text: &str) -> Result<Bundle, LayoutError> {
     let mut lines = text.lines();
-    let version = lines.next().map(str::trim).unwrap_or_default();
-    let mut reader = Reader::new();
-    match version {
-        FORMAT => {},
-        DOCUMENT_FORMAT => reader.document_format = true,
-        _ => return Err(unknown_format()),
+    if lines.next().map(str::trim) != Some(FORMAT) {
+        return Err(unknown_format());
     }
+    let mut reader = Reader::new();
     for line in lines {
         reader.record(line)?;
     }
@@ -1564,7 +1541,6 @@ impl ParagraphGroups {
 
 /// What a bundle's records build, in the order they arrive.
 struct Reader {
-    document_format: bool,
     text: Once<String>,
     options: Once<LayoutOptions>,
     limits: Once<ResourceLimits>,
@@ -1586,7 +1562,6 @@ struct Reader {
 impl Reader {
     const fn new() -> Self {
         Self {
-            document_format: false,
             text: Once::empty(),
             options: Once::empty(),
             limits: Once::empty(),
@@ -1624,26 +1599,15 @@ impl Reader {
             RecordKind::TabStop => self.read_tab_stop(rest),
             RecordKind::Face => self.read_face(rest),
             RecordKind::Block => self.read_block(rest),
-            RecordKind::Labels => {
-                if !self.document_format {
-                    return Err(unknown_field());
-                }
-                self.labels.set(
-                    read_labels(rest)?,
-                    malformed("a bundle states its page labels more than once"),
-                )
-            },
+            RecordKind::Labels => self.labels.set(
+                read_labels(rest)?,
+                malformed("a bundle states its page labels more than once"),
+            ),
             RecordKind::Table => {
-                if !self.document_format {
-                    return Err(unknown_field());
-                }
                 self.tables.push(read_table(rest)?);
                 Ok(())
             },
             RecordKind::Illustration => {
-                if !self.document_format {
-                    return Err(unknown_field());
-                }
                 self.images.push(read_image(rest)?);
                 Ok(())
             },
@@ -1663,7 +1627,7 @@ impl Reader {
         )
     }
 
-    fn dimensions(&self, fields: &Fields<'_, OptionField>) -> Result<LayoutOptions, LayoutError> {
+    fn dimensions(fields: &Fields<'_, OptionField>) -> Result<LayoutOptions, LayoutError> {
         let page = [
             OptionField::Characters,
             OptionField::Lines,
@@ -1675,9 +1639,6 @@ impl Reader {
             || fields.get(OptionField::OrphanLines).is_some()
             || fields.get(OptionField::WidowLines).is_some()
             || parallel::present(fields);
-        if has_page && !self.document_format {
-            return Err(unknown_field());
-        }
         let size = fields
             .get(OptionField::FontSize)
             .ok_or_else(|| malformed("an option record needs a font size"))?;
@@ -1724,7 +1685,7 @@ impl Reader {
 
     fn read_option(&mut self, rest: &str) -> Result<(), LayoutError> {
         let fields = fields_of::<OptionField>(rest)?;
-        let mut options = self.dimensions(&fields)?;
+        let mut options = Self::dimensions(&fields)?;
         for field in &fields {
             match field.key {
                 OptionField::WritingMode => {
@@ -1834,50 +1795,48 @@ impl Reader {
     }
 
     fn read_face(&mut self, rest: &str) -> Result<(), LayoutError> {
-        let fields = fields_of::<FaceField>(rest)?;
-        let mut face = Face {
-            family: String::new(),
-            style: FontStyle::NORMAL,
-            index: 0,
-            bytes: 0,
-            digest: [0_u8; 32],
-            selection: FaceSelection {
-                primary: self.faces.is_empty(),
-                fallback: self.faces.len(),
-            },
-            default_variations: Vec::new(),
-            synthesis: FontSynthesis::default(),
-        };
+        let mut family = String::new();
+        let (mut index, mut bytes, mut digest) = (0, 0, [0_u8; 32]);
+        let mut default_variations = Vec::new();
         let (mut weight, mut width, mut slant) = (NORMAL_WEIGHT, NORMAL_WIDTH, FontSlant::Normal);
-        let (mut embolden, mut skew) = (false, 0_i32);
-        for field in &fields {
+        let (mut primary, mut fallback, mut embolden, mut skew) = (None, None, None, None);
+        for field in fields_of::<FaceField>(rest)? {
             match field.key {
-                FaceField::Family => field.value.clone_into(&mut face.family),
+                FaceField::Family => family = field.value,
                 FaceField::Weight => weight = number(&field.value)?,
                 FaceField::Width => width = number(&field.value)?,
                 FaceField::Slant => slant = slant_of(&field.value).ok_or_else(unknown_field)?,
-                FaceField::Index => face.index = number(&field.value)?,
-                FaceField::Bytes => face.bytes = number(&field.value)?,
-                FaceField::Sha256 => face.digest = digest_of(&field.value)?,
-                FaceField::Primary => face.selection.primary = number(&field.value)?,
-                FaceField::Fallback => face.selection.fallback = number(&field.value)?,
-                FaceField::Embolden => embolden = number(&field.value)?,
-                FaceField::Skew => skew = number(&field.value)?,
-                FaceField::Variations => {
-                    face.default_variations = face_variations(&field.value)?;
-                },
+                FaceField::Index => index = number(&field.value)?,
+                FaceField::Bytes => bytes = number(&field.value)?,
+                FaceField::Sha256 => digest = digest_of(&field.value)?,
+                FaceField::Primary => primary = Some(number(&field.value)?),
+                FaceField::Fallback => fallback = Some(number(&field.value)?),
+                FaceField::Embolden => embolden = Some(number(&field.value)?),
+                FaceField::Skew => skew = Some(number(&field.value)?),
+                FaceField::Variations => default_variations = face_variations(&field.value)?,
             }
         }
-        face.style = FontStyle::new(weight, width, slant);
-        face.synthesis = FontSynthesis::try_new(embolden, Some(to_f32(skew)))?;
-        self.faces.push(face);
+        let (Some(primary), Some(fallback), Some(embolden), Some(skew)) =
+            (primary, fallback, embolden, skew)
+        else {
+            return Err(malformed(
+                "a face needs primary, fallback, embolden, and skew",
+            ));
+        };
+        self.faces.push(Face {
+            family,
+            style: FontStyle::new(weight, width, slant),
+            index,
+            bytes,
+            digest,
+            selection: FaceSelection { primary, fallback },
+            default_variations,
+            synthesis: FontSynthesis::try_new(embolden, Some(to_f32(skew)))?,
+        });
         Ok(())
     }
 
     fn read_block(&mut self, rest: &str) -> Result<(), LayoutError> {
-        if !self.document_format {
-            return Err(unknown_field());
-        }
         let fields = fields_of::<BlockField>(rest)?;
         let range = fields
             .get(BlockField::Range)
@@ -3304,7 +3263,7 @@ mod tests {
             (none, "tab-stop position=64 alignment=start"),
             (
                 none,
-                "face family=a weight=400 width=100 slant=normal index=0 bytes=0 sha256=0000000000000000000000000000000000000000000000000000000000000000",
+                "face family=a weight=400 width=100 slant=normal index=0 bytes=0 sha256=0000000000000000000000000000000000000000000000000000000000000000 primary=true fallback=0 embolden=false skew=0",
             ),
             (
                 none,

@@ -332,13 +332,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;
     let options = LayoutOptions::for_pages(format);
-    let layout = jlreq::layout_document(&document.build()?, &fonts, options)?;
+    let document = document.build()?;
+    let report = jlreq::replay::write(&document, &options, &fonts);
+    assert_eq!(report.lines().next(), Some(jlreq::replay::FORMAT));
+    let saved = jlreq::replay::read(&report)?;
+    assert_eq!(saved.document(), &document);
+    assert!(saved.matches_fonts(&fonts));
+    let layout = jlreq::layout_document(&document, &fonts, options)?;
+    assert_eq!(saved.replay(&fonts)?, layout);
     assert_eq!(layout.pages().len(), 1);
     Ok(())
 }
 ```
 
 Use `LineExtent::try_new(152.0)?` with the same font size for continuous text at the same line length.
+Both layouts use `jlreq.replay/1`.
+The report stores the line measure or the page grid and identifies each face.
+To reproduce the layout, supply the original fonts.
+
+To update a saved page report, replace `jlreq.replay/2` with `jlreq.replay/1` only if each face states `primary`, `fallback`, `embolden`, and `skew`.
+If a setting is missing, capture the report again with `replay::write` and the original font library.
 
 Call `DocumentBuilder::page_labels` before `build` to print titles and page numbers.
 For example, `PageLabels::new(FontSize::try_new(8.0)?).with_running_heads("節", Some("章"))?.omit_running_heads_on(&[1])?` puts a different title on each side and omits the title from the first page.

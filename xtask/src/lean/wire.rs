@@ -1706,9 +1706,6 @@ fn read_inline_heading(
 
 impl Reader {
     fn read_block(&mut self, rest: &str) -> Result<(), LayoutError> {
-        if !self.document_format {
-            return Err(unknown_field());
-        }
         let fields = fields_of::<BlockField>(rest)?;
         let range = fields
             .get(BlockField::Range)

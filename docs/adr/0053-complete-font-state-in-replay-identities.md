@@ -8,6 +8,8 @@ status: proposed
 
 The same face bytes can produce different layouts when priority, fallback order, variation axes, or synthesis change.
 
+The [proposal for one replay format](write-one-replay-format-for-every-document.md) replaces the defaults for missing face settings.
+
 ## Decision
 
 Store face state in `jlreq.replay/1`.

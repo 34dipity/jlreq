@@ -168,7 +168,7 @@ fn parallel_area_defaults_survive_replay_and_reject_conflicting_writing_modes()
 fn replay_uses_the_parallel_line_gap_when_the_note_gap_is_absent() {
     let page = "characters-per-line=2 lines-per-column=3 columns=1 column-gap=0";
     let side = "parallel-edge=right parallel-cell=320 parallel-characters=3";
-    let prefix = format!("jlreq.replay/2\ntext \"あ\"\noption font-size=512 {page} {side}");
+    let prefix = format!("jlreq.replay/1\ntext \"あ\"\noption font-size=512 {page} {side}");
     for (fields, line, note) in [
         ("", 2.5_f32, 2.5_f32),
         (" parallel-line-gap=96", 1.5, 1.5),
@@ -187,13 +187,16 @@ fn replay_uses_the_parallel_line_gap_when_the_note_gap_is_absent() {
 #[test]
 fn parallel_area_replay_requires_a_complete_compatible_page_grid() {
     let page = "characters-per-line=2 lines-per-column=3 columns=1 column-gap=0";
-    let prefix = format!("jlreq.replay/2\ntext \"あ\"\noption font-size=512 {page}");
+    let prefix = format!("jlreq.replay/1\ntext \"あ\"\noption font-size=512 {page}");
     let side = "parallel-edge=right parallel-cell=320 parallel-characters=3";
     let valid = format!("{prefix} {side}\n");
-    jlreq::replay::read(&valid).expect("complete horizontal grid");
+    assert!(matches!(
+        jlreq::replay::read(&valid),
+        Ok(saved) if saved.options().page_format().is_some()
+    ));
     for bad in [
         valid.replace(page, "line-extent=1024"),
-        valid.replace("replay/2", "replay/1"),
+        valid.replace("replay/1", "replay/9"),
         valid.replace("parallel-edge=right", ""),
         valid.replace("right", "left"),
         valid.replace("parallel-cell=320", ""),
@@ -498,7 +501,7 @@ fn endnote_fragments_link_the_rendered_lines_after_a_page_break() -> Result<(), 
     );
     let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
     check_endnote_lines(&layout)?;
-    let saved = jlreq::replay::write_document(&doc, &options, &fonts);
+    let saved = jlreq::replay::write(&doc, &options, &fonts);
     ensure!(saved.contains(
         "endnote-of=\"body\" offset=0 first-line-characters=52 continuation-indent=1 line-gap=192"
     ));
@@ -560,8 +563,7 @@ fn endnotes_need_an_earlier_body_cluster_and_distinct_replay_fields() -> Result<
         .paragraph("n", 7..10)?
         .paragraph("after", 11..14)?;
     let page = page_format(9.0, 43, 4, 1)?;
-    let plain =
-        jlreq::replay::write_document(&doc.build()?, &LayoutOptions::for_pages(page), &fonts()?);
+    let plain = jlreq::replay::write(&doc.build()?, &LayoutOptions::for_pages(page), &fonts()?);
     let template = "id=\"n\" endnote-of=\"body\" offset=0";
     for extra in [
         "first-line-characters=0",
@@ -624,7 +626,7 @@ fn endnote_replay_keeps_the_hanging_indent_in_each_writing_mode() -> Result<(), 
         (WritingMode::VerticalRl, (36, 16), (25, 30)),
     ] {
         let options = LayoutOptions::for_pages(page).with_writing_mode(mode);
-        let plain = jlreq::replay::write_document(&doc, &options, &fonts);
+        let plain = jlreq::replay::write(&doc, &options, &fonts);
         let saved = plain.replace("id=\"n\"", "id=\"n\" endnote-of=\"body\" offset=0");
         ensure!(saved != plain);
         let replay = jlreq::replay::read(&saved)?;
@@ -641,7 +643,7 @@ fn endnote_replay_keeps_the_hanging_indent_in_each_writing_mode() -> Result<(), 
             );
         }
         ensure_eq!(
-            jlreq::replay::write_document(replay.document(), &options, &fonts),
+            jlreq::replay::write(replay.document(), &options, &fonts),
             saved
         );
         let report = jlreq::verify::inspect(&layout);
@@ -747,7 +749,7 @@ fn page_marks_keep_base_cells_and_selection_on_the_grid() -> Result<(), FixtureE
             unmarked.hit_test_on_page(1, probe)
         );
         ensure!(jlreq::verify::inspect(&layout).is_sound());
-        let saved = jlreq::replay::write_document(&document, &options, &fonts);
+        let saved = jlreq::replay::write(&document, &options, &fonts);
         let restored = jlreq::replay::read(&saved)?.replay(&fonts)?;
         ensure_eq!(layout, restored);
     }
@@ -795,7 +797,7 @@ fn printed_labels_apply_page_exceptions_without_losing_the_saved_heads() -> Resu
     ensure!(fourth.running_head().is_none() && fourth.page_number().is_none());
     ensure_eq!(fifth.page_number().map(jlreq::PageLabel::text), Some("5"));
     ensure_eq!(fifth.running_head().map(jlreq::PageLabel::text), Some("節"));
-    let saved = jlreq::replay::write_document(&doc, &options, &fonts);
+    let saved = jlreq::replay::write(&doc, &options, &fonts);
     ensure!(saved.contains("omit-heads-on=1,4"));
     ensure!(saved.contains("omit-numbers-on=2,4"));
     ensure!(saved.contains("bottom-center-numbers-on=3,4"));
@@ -1320,7 +1322,7 @@ fn printed_labels_place_vertical_text_along_both_fore_edges() -> Result<(), Fixt
         let (_, y, _, h) = folio.line().bounds().exact();
         ensure_eq!(y.checked_add(h), Some(7168));
     }
-    let saved = jlreq::replay::write_document(&book, &options, &fonts);
+    let saved = jlreq::replay::write(&book, &options, &fonts);
     ensure_eq!(jlreq::replay::read(&saved)?.replay(&fonts)?, layout);
     Ok(())
 }
@@ -1395,7 +1397,7 @@ fn printed_labels_replay_measured_heads_and_generated_folios() -> Result<(), Fix
     let layout = jlreq::layout_document(&book, &fonts, options)?;
     ensure_eq!(replay.replay(&fonts)?, layout);
     ensure_eq!(
-        jlreq::replay::write_document(replay.document(), replay.options(), &fonts),
+        jlreq::replay::write(replay.document(), replay.options(), &fonts),
         saved
     );
     Ok(())
@@ -1406,11 +1408,12 @@ fn printed_labels_reject_ambiguous_or_incomplete_replay_records() -> Result<(), 
     let fonts = fonts()?;
     let book = DocumentBuilder::new("本").build()?;
     let options = LayoutOptions::for_pages(page_format(16.0, 4, 2, 1)?);
-    let saved = jlreq::replay::write_document(&book, &options, &fonts);
-    let legacy = jlreq::replay::write(&book, &layout_options(64.0, 16.0)?, &fonts);
+    let saved = jlreq::replay::write(&book, &options, &fonts);
+    let continuous = jlreq::replay::write(&book, &layout_options(64.0, 16.0)?, &fonts);
     let valid = "labels font-size=512\n";
     ensure!(jlreq::replay::read(&format!("{saved}{valid}")).is_ok());
-    ensure!(jlreq::replay::read(&format!("{legacy}{valid}")).is_err());
+    let report = jlreq::replay::read(&format!("{continuous}{valid}"))?;
+    ensure!(matches!(report.replay(&fonts), Err(e) if e.code() == "document.requires-pages"));
     for bad in [
         "labels",
         "labels font-size=0",
@@ -2239,7 +2242,7 @@ fn document_replay_and_shrinking_keep_named_ranges() -> Result<(), FixtureError>
     let options = layout_options(32.0, 16.0)?;
     let fonts = fonts()?;
     let written = jlreq::replay::write(&document, &options, &fonts);
-    ensure!(written.starts_with("jlreq.replay/2\n"));
+    ensure!(written.starts_with("jlreq.replay/1\n"));
     ensure!(written.contains("block range=4..10 id=\"本文 \\\"左\\\"\\\\注\\n節\"\n"));
     let replay = jlreq::replay::read(&written)?;
     ensure_eq!(replay.document(), &document);
@@ -2274,8 +2277,8 @@ fn document_replay_and_shrinking_keep_named_ranges() -> Result<(), FixtureError>
     for pair in [(0, 0), (0, 1), (1, 0), (1, 1)] {
         ensure!(checked.contains(&pair), "unchecked anchored items {pair:?}");
     }
-    let legacy = written.replacen(jlreq::replay::DOCUMENT_FORMAT, jlreq::replay::FORMAT, 1);
-    ensure!(jlreq::replay::read(&legacy).is_err());
+    let unknown = written.replacen(jlreq::replay::FORMAT, "jlreq.replay/9", 1);
+    ensure!(jlreq::replay::read(&unknown).is_err());
     for extra in [
         "block range=0..3",
         "block range=0..3 id=a id=b",
@@ -2357,13 +2360,95 @@ fn reject_duplicate_names_and_partial_paragraphs() {
     }
 }
 
-#[test]
-fn saved_replays_migrate_to_documents_without_changing_the_request() -> Result<(), FixtureError> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let fixture_error = |error: std::io::Error| FixtureError::Mismatch(error.to_string());
-    if !root.join("Justfile").try_exists().map_err(fixture_error)? {
-        return Ok(());
+fn replay_fixture_root() -> Result<Option<std::path::PathBuf>, FixtureError> {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let packaged = manifest
+        .join("Cargo.toml.orig")
+        .try_exists()
+        .map_err(|error| FixtureError::Mismatch(error.to_string()))?;
+    Ok((!packaged).then(|| manifest.join("../..")))
+}
+
+fn check_reduced_replay(captured: &jlreq::replay::Bundle) -> Result<(), FixtureError> {
+    let empty = FontLibrary::new();
+    ensure_eq!(captured.matches_fonts(&empty), captured.faces().is_empty());
+    ensure_eq!(
+        captured.mismatched_faces(&empty).len(),
+        captured.faces().len()
+    );
+    let reduced =
+        jlreq::replay::shrink_within(captured, 64, |held| !held.document().text().is_empty());
+    ensure!(!reduced.bundle().document().text().is_empty());
+    ensure_eq!(reduced.bundle().faces(), captured.faces());
+    ensure!(reduced.kept() <= reduced.tried());
+    for sample in [captured, reduced.bundle()] {
+        let raw = jlreq::replay::write(sample.document(), sample.options(), &empty);
+        let again = jlreq::replay::read(&raw)?;
+        ensure_eq!(again.options(), sample.options());
+        ensure_eq!(again.document(), sample.document());
+        ensure_eq!(
+            jlreq::replay::write(again.document(), again.options(), &empty),
+            raw
+        );
     }
+    Ok(())
+}
+
+#[test]
+fn the_report_form_names_the_replay_format() {
+    let Some(root) = replay_fixture_root().expect("package metadata") else {
+        return;
+    };
+    let form = std::fs::read_to_string(root.join(".github/ISSUE_TEMPLATE/layout_disagreement.yml"))
+        .expect("layout disagreement form");
+    let names_format = |source: &str| {
+        source
+            .split_once("id: bundle")
+            .and_then(|(_, rest)| rest.split_once("render: text"))
+            .is_some_and(|(instructions, _)| {
+                let description = instructions
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                description.contains("`jlreq::replay::write(&document, &options, &fonts)`")
+                    && description.contains("continuous")
+                    && description.contains("pages")
+                    && description.contains(&format!("`{}`", jlreq::replay::FORMAT))
+            })
+    };
+    assert!(names_format(&form));
+    assert!(!names_format(""));
+    assert!(!names_format(&form.replace("::write(", "::save(")));
+    assert!(!names_format(
+        &form.replace(jlreq::replay::FORMAT, "jlreq.replay/2")
+    ));
+}
+
+#[test]
+fn the_documented_bundle_preserves_each_ruby_reading() {
+    let Some(root) = replay_fixture_root().expect("package metadata") else {
+        return;
+    };
+    let seed = std::fs::read_to_string(root.join("fuzz/seeds/replay_bundle/constructs.replay"))
+        .expect("replay seed with ruby");
+    let sample = jlreq::replay::read(&seed).expect("valid replay seed");
+    let expected = [
+        jlreq::RubyRun::new(0..3, 0..6),
+        jlreq::RubyRun::new(3..6, 6..15),
+        jlreq::RubyRun::new(6..9, 15..18),
+    ];
+    assert!(matches!(
+        sample.document().constructs().next(),
+        Some(jlreq::InlineConstruct::Ruby { annotation: "とうきょうと", runs, .. }) if runs == expected
+    ));
+}
+
+#[test]
+fn saved_replays_keep_the_request_on_a_second_write() -> Result<(), FixtureError> {
+    let Some(root) = replay_fixture_root()? else {
+        return Ok(());
+    };
+    let fixture_error = |error: std::io::Error| FixtureError::Mismatch(error.to_string());
     let read = |name: &str| {
         std::fs::read_to_string(root.join("fuzz/seeds/replay_bundle").join(name))
             .map_err(fixture_error)
@@ -2371,20 +2456,19 @@ fn saved_replays_migrate_to_documents_without_changing_the_request() -> Result<(
     let fonts = fonts()?;
     for name in ["minimal.replay", "constructs.replay", "font-state.replay"] {
         let saved = read(name)?;
-        let legacy = jlreq::replay::read(&saved)?;
-        ensure_eq!(legacy.options().page_format(), None);
-        let migrated = saved.replacen(jlreq::replay::FORMAT, jlreq::replay::DOCUMENT_FORMAT, 1);
-        ensure_eq!(jlreq::replay::read(&migrated)?, legacy);
-        let written = jlreq::replay::write_document(legacy.document(), legacy.options(), &fonts);
-        ensure!(written.starts_with("jlreq.replay/2\n"));
+        let captured = jlreq::replay::read(&saved)?;
+        ensure_eq!(captured.options().page_format(), None);
+        check_reduced_replay(&captured)?;
+        let written = jlreq::replay::write(captured.document(), captured.options(), &fonts);
+        ensure_eq!(written.lines().next(), Some(jlreq::replay::FORMAT));
         let restored = jlreq::replay::read(&written)?;
-        ensure_eq!(restored.options(), legacy.options());
-        ensure_eq!(restored.document(), legacy.document());
+        ensure_eq!(restored.options(), captured.options());
+        ensure_eq!(restored.document(), captured.document());
         ensure!(restored.matches_fonts(&fonts));
-        ensure_eq!(restored.replay(&fonts), legacy.replay(&fonts));
+        ensure_eq!(restored.replay(&fonts), captured.replay(&fonts));
         ensure_eq!(
-            written.replacen(jlreq::replay::DOCUMENT_FORMAT, jlreq::replay::FORMAT, 1),
-            jlreq::replay::write(legacy.document(), legacy.options(), &fonts)
+            written,
+            jlreq::replay::write(restored.document(), restored.options(), &fonts)
         );
     }
     let malformed = read("malformed.replay")?;
@@ -2404,7 +2488,7 @@ fn replay_restores_the_exact_page_grid_before_layout() -> Result<(), FixtureErro
     for mode in WritingMode::ALL {
         let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
         let text = jlreq::replay::write(&doc, &options, &fonts);
-        ensure!(text.starts_with("jlreq.replay/2\n"));
+        ensure!(text.starts_with("jlreq.replay/1\n"));
         ensure!(text.contains("option characters-per-line=3 lines-per-column=2 columns=2 column-gap=464 font-size=1032"));
         ensure!(!text.contains("line-extent="));
         let bundle = jlreq::replay::read(&text)?;
@@ -2433,15 +2517,15 @@ fn replay_rejects_incomplete_and_ambiguous_page_grids() {
         "characters-per-line=3 lines-per-column=2 columns=2 columns=1 column-gap=0",
         "characters-per-line=3 lines-per-column=2 columns=2 column-gap=-1",
     ] {
-        let text = format!("jlreq.replay/2\ntext \"あ\"\noption font-size=1024 {options}\n");
+        let text = format!("jlreq.replay/1\ntext \"あ\"\noption font-size=1024 {options}\n");
         let error = jlreq::replay::read(&text).expect_err("inconsistent page options");
         assert_ne!(error.code(), "replay.unknown-format");
     }
-    let legacy = "jlreq.replay/1\ntext \"a\"\noption font-size=64 characters-per-line=3 lines-per-column=1 columns=1 column-gap=0";
-    assert_eq!(
-        jlreq::replay::read(legacy).expect_err("legacy grid").code(),
-        "replay.unknown-field"
-    );
+    let complete = "jlreq.replay/1\ntext \"a\"\noption font-size=64 characters-per-line=3 lines-per-column=1 columns=1 column-gap=0";
+    assert!(matches!(
+        jlreq::replay::read(complete),
+        Ok(saved) if saved.options().page_format().is_some()
+    ));
 }
 
 fn check_sides(layout: &TextLayout, mode: WritingMode) -> Result<(), FixtureError> {
