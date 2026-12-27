@@ -238,7 +238,9 @@ fn page_objects(result: &Value) -> Result<PageObjects, RunError> {
 }
 
 struct PreparedLabels<'a> {
-    copy: validation::PageCopy<'a>,
+    odd_head: Option<(&'a str, jlreq_core::Size)>,
+    even_head: Option<(&'a str, jlreq_core::Size)>,
+    folio: Option<jlreq_core::Size>,
     layouts: [jlreq_core::PageLabels; 2],
     edges: [jlreq_core::LabelPosition; 2],
     exceptions: [std::collections::BTreeSet<usize>; 3],
@@ -259,7 +261,9 @@ fn label_leaf(
         .and_then(Value::as_u64)
         .ok_or("invalid page number")?;
     let PreparedLabels {
-        copy,
+        odd_head,
+        even_head,
+        folio,
         layouts,
         edges,
         exceptions: [hidden_heads, hidden_numbers, centered_numbers],
@@ -270,9 +274,9 @@ fn label_leaf(
     let [odd, even] = *layouts;
     let [header, mut footer] = *edges;
     let (head, mut labels) = if number % 2 == 0 {
-        (copy.even, even)
+        (*even_head, even)
     } else {
-        (copy.odd, odd)
+        (*odd_head, odd)
     };
     if hidden_heads.contains(&number) {
         labels = labels.without_running_head();
@@ -298,7 +302,7 @@ fn label_leaf(
             label_json(text, size, point, header),
         );
     }
-    if let Some((size, point)) = copy.number.zip(positions.page_number()) {
+    if let Some((size, point)) = folio.zip(positions.page_number()) {
         leaf.insert(
             "page_number".to_owned(),
             label_json(&number.to_string(), size, point, footer),
@@ -354,7 +358,9 @@ fn prepare_labels<'a>(
         layout
     });
     Ok(PreparedLabels {
-        copy,
+        odd_head: odd,
+        even_head: even,
+        folio: number,
         layouts,
         edges: [header, footer],
         exceptions,

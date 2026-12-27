@@ -2796,8 +2796,8 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "(copy.even, even)",
-            "(copy.odd, even)",
+            "(*even_head, even)",
+            "(*odd_head, even)",
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
@@ -2811,8 +2811,8 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "(copy.odd, odd)",
-            "(copy.odd, even)",
+            "(*odd_head, odd)",
+            "(*odd_head, even)",
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
@@ -2821,8 +2821,8 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "copy.number.zip(positions.page_number())",
-            "copy.number.zip(positions.running_head())",
+            "folio.zip(positions.page_number())",
+            "folio.zip(positions.running_head())",
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
@@ -9134,6 +9134,8 @@ mod tests {
         wire_rejects(&[(
             "crates/jlreq-conformance/src/sample_engine.rs",
             &[
+                ("odd_head: odd,", "odd_head: even,"),
+                ("folio: number,", "folio: None,"),
                 (
                     "prepare_labels(copy, &result)?",
                     "prepare_labels(copy, request)?",

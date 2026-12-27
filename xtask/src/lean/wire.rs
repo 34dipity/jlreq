@@ -9251,7 +9251,9 @@ fn prepare_labels<'a>(
         layout
     });
     Ok(PreparedLabels {
-        copy,
+        odd_head: odd,
+        even_head: even,
+        folio: number,
         layouts,
         edges: [header, footer],
         exceptions,
