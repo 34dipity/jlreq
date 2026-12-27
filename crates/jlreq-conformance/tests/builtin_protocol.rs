@@ -3314,6 +3314,32 @@ fn check_diagnostic(label: &str, line: &str, reason: &str) -> io::Result<()> {
 }
 
 #[test]
+fn wire_document_rejects_unsupported_names_on_complete_requests() -> io::Result<()> {
+    let paragraph = parse_json(&utf8(&empty_request(b"paragraph")))?;
+    let document = document_message(
+        "page",
+        "request",
+        &page_request("horizontal-tb", [8, 19, 40, 2], [4, 16]),
+    );
+    for (mut request, names) in [
+        (
+            paragraph,
+            ["jlreq.conformance/1", "jlreq.conformance.paragraph/2"],
+        ),
+        (
+            document,
+            ["jlreq.conformance/2", "jlreq.conformance.document/2"],
+        ),
+    ] {
+        for name in names {
+            request["protocol"] = json!(name);
+            check_record_failure("bad-protocol", &request.to_string(), "unsupported protocol")?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn wire_document_checks_the_envelope_in_field_order() -> io::Result<()> {
     let version = "unsupported protocol";
     let spec = "unsupported specification";
@@ -3328,10 +3354,6 @@ fn wire_document_checks_the_envelope_in_field_order() -> io::Result<()> {
         ("{}", version),
         (r#"{"spec":"old","protocol":"unknown"}"#, version),
         (r#"{"protocol":1,"spec":"old"}"#, version),
-        (r#"{"protocol":"jlreq.conformance/1"}"#, version),
-        (r#"{"protocol":"jlreq.conformance/2"}"#, version),
-        (r#"{"protocol":"jlreq.conformance.paragraph/2"}"#, version),
-        (r#"{"protocol":"jlreq.conformance.document/2"}"#, version),
         (
             r#"{"id":0,"protocol":"jlreq.conformance.paragraph/1"}"#,
             spec,

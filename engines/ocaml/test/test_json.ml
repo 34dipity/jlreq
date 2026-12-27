@@ -76,7 +76,7 @@ let run () =
   Check.ok "null" (parse "null" = Null);
 
   let envelope =
-    "{\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"quick-start/two-lines\",\"response\":{\"lines\":[],\"diagnostics\":[]}}"
+    "{\"protocol\":\"jlreq.conformance.paragraph/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"quick-start/two-lines\",\"response\":{\"lines\":[],\"diagnostics\":[]}}"
   in
   Check.equal_string "a response envelope round-trips byte for byte" ~expected:envelope
     ~actual:(to_string (parse envelope));
