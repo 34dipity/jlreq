@@ -366,12 +366,6 @@ uses = 2
 reason = "The trace uses the measured width and the integer distribution divides the space left in the cell run."
 
 [[site]]
-file = "crates/jlreq-core/src/pipeline/adjustment.rs"
-item = "jidori_plan"
-uses = 1
-reason = "Legacy callers import ordinary integer advances as the immutable typed baseline used by the shared actual-source measurement."
-
-[[site]]
 file = "crates/jlreq-core/src/pipeline/ruby.rs"
 item = "base_distribution_plan_from_extent"
 uses = 1
