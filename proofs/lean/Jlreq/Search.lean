@@ -184,6 +184,46 @@ private theorem exact_interior (prior xs : List WidthStep) (price : WidthStep �
   | cons x xs =>
     by_cases omitted : x.omitted = true <;> simp [visibleSteps, omitted]
 
+private theorem measured_floor (prior earlier shared rest : List WidthStep)
+    (last : LineEnd) (available : Nat) :
+    indexedMinimum prior earlier shared rest ≤ measuredWidth prior (earlier ++ shared) last available := by
+  unfold indexedMinimum
+  dsimp only
+  split
+  · rename_i admitted
+    have safe := admitted.1
+    simp only [List.all_eq_true, decide_eq_true_eq] at safe
+    have room := admitted.2
+    rw [List.map_append, List.sum_append] at room
+    have amounts := step_budget (prior ++ (earlier ++ shared)) (fun x hx => safe x
+      (List.mem_append.mpr (.inl hx)))
+    have natural := exact_interior prior (earlier ++ shared) WidthStep.natural (by omega)
+    have capacity := exact_interior prior (earlier ++ shared) WidthStep.capacity (by omega)
+    have low : priceRange (prior ++ earlier) shared stepMinimum ≤ (shared.map stepMinimum).sum := by
+      simp only [priceRange, List.map_append, List.sum_append]
+      omega
+    have budget := visible_budget (earlier ++ shared) (fun x hx => safe x
+      (List.mem_append.mpr (.inl (List.mem_append.mpr (.inr hx)))))
+    rw [List.map_append, List.sum_append] at budget
+    unfold measuredWidth
+    rw [natural, capacity]
+    dsimp only
+    split <;> omega
+  · exact Nat.zero_le _
+
+/-- Strict loss for every earlier start at the same end under capped costs -/
+theorem earlier_starts_lose (prior earlier shared rest : List WidthStep) (last : LineEnd)
+    (available prefixCost bestCost : Nat)
+    (pruned : stop (indexedMinimum prior earlier shared rest) available bestCost = true) :
+    bestCost < min (prefixCost + (measuredWidth prior (earlier ++ shared) last available - available))
+      (2 ^ 62 - 1) :=
+  pruning _ _ _ _ _ (measured_floor prior earlier shared rest last available) pruned
+
+/-- An omitted head, a reduced step, and a hanging terminal mark -/
+private theorem earlier_starts_lose_witness : 44 < 45 :=
+  earlier_starts_lose [⟨1, 1, 0, false⟩] [⟨2, 5, 2, true⟩] [⟨100, 100, 25, false⟩]
+    [⟨10, 10, 0, false⟩] ⟨10, 5, 0, 0, true⟩ 30 0 44 (by decide)
+
 /-- Adopt a second arrangement only when its line count agrees and it satisfies the minimum. -/
 def replace (natural bought minimum last : Nat) : Bool :=
   decide (bought = natural ∧ last ≥ minimum)
