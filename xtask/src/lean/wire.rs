@@ -3329,7 +3329,6 @@ const ELEMENTS: &str = r#"fn cut_in_fields(block: &Map<String, Value>) -> Result
         .transpose()?;
     Ok(crate::protocol::CutIn {
         spacing,
-        compact_foot,
         foot: compact_foot.map(|enabled| {
             if enabled {
                 crate::protocol::CutInFoot::Compact
@@ -3360,7 +3359,7 @@ fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, Vali
 }
 
 fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, ValidationError> {
-    use crate::protocol::HeadingStart;
+    use crate::protocol::BreakBefore;
     let kind = string(block.get("kind"), "block kind")?;
     if matches!(kind, "run-in-heading" | "cut-in-heading") {
         return shared_heading(block, kind == "cut-in-heading").map(Some);
@@ -3387,11 +3386,11 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
     let span = positive_i32(block.get("line_span"), "line_span")?;
     let start = if let Some(value) = block.get("break_before") {
         Some(match string(Some(value), "break_before")? {
-            "auto" => HeadingStart::Auto,
-            "column" => HeadingStart::Column,
-            "page" => HeadingStart::Page,
-            "recto" => HeadingStart::Recto,
-            "verso" => HeadingStart::Verso,
+            "auto" => BreakBefore::Auto,
+            "column" => BreakBefore::Column,
+            "page" => BreakBefore::Page,
+            "recto" => BreakBefore::Recto,
+            "verso" => BreakBefore::Verso,
             _ => return Err("unknown heading boundary".into()),
         })
     } else {
@@ -3404,7 +3403,6 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
     let fields = crate::protocol::BlockHeading {
         lines: span,
         start,
-        move_from_even: even_end.map(|choice| choice == "move"),
         even_end: even_end.map(|choice| {
             if choice == "move" {
                 crate::protocol::EvenPageEnd::Move
@@ -8695,7 +8693,6 @@ pub(crate) enum CutInFoot {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CutIn {
     pub(crate) spacing: Option<(i32, i32)>,
-    pub(crate) compact_foot: Option<bool>,
     pub(crate) foot: Option<CutInFoot>,
 }
 
@@ -8714,8 +8711,6 @@ pub(crate) enum BreakBefore {
     Verso,
 }
 
-pub(crate) type HeadingStart = BreakBefore;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EvenPageEnd {
     Keep,
@@ -8725,8 +8720,7 @@ pub(crate) enum EvenPageEnd {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BlockHeading {
     pub(crate) lines: i32,
-    pub(crate) start: Option<HeadingStart>,
-    pub(crate) move_from_even: Option<bool>,
+    pub(crate) start: Option<BreakBefore>,
     pub(crate) even_end: Option<EvenPageEnd>,
 }
 

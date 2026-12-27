@@ -37,7 +37,6 @@ pub(crate) enum CutInFoot {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CutIn {
     pub(crate) spacing: Option<(i32, i32)>,
-    pub(crate) compact_foot: Option<bool>,
     pub(crate) foot: Option<CutInFoot>,
 }
 
@@ -56,8 +55,6 @@ pub(crate) enum BreakBefore {
     Verso,
 }
 
-pub(crate) type HeadingStart = BreakBefore;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EvenPageEnd {
     Keep,
@@ -67,8 +64,7 @@ pub(crate) enum EvenPageEnd {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BlockHeading {
     pub(crate) lines: i32,
-    pub(crate) start: Option<HeadingStart>,
-    pub(crate) move_from_even: Option<bool>,
+    pub(crate) start: Option<BreakBefore>,
     pub(crate) even_end: Option<EvenPageEnd>,
 }
 

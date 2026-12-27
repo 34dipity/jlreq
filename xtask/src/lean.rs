@@ -5648,22 +5648,16 @@ mod tests {
                     "pub(crate) weight: Option<[i32; 3]>",
                 ),
                 ("pub(crate) block: i32", "pub(crate) block: u32"),
-                (
-                    "pub(crate) compact_foot: Option<bool>",
-                    "pub(crate) compact_foot: bool",
-                ),
+                ("    Full,\n    Compact,", "    Compact,\n    Full,"),
                 (
                     "pub(crate) spacing: Option<(i32, i32)>",
                     "pub(crate) spacing: Option<i32>",
                 ),
                 (
-                    "pub(crate) start: Option<HeadingStart>",
-                    "pub(crate) start: HeadingStart",
+                    "pub(crate) start: Option<BreakBefore>",
+                    "pub(crate) start: BreakBefore",
                 ),
-                (
-                    "pub(crate) move_from_even: Option<bool>",
-                    "pub(crate) move_from_even: bool",
-                ),
+                ("    Keep,\n    Move,", "    Move,\n    Keep,"),
                 ("    BottomOuter,", "    UpperOuter,"),
                 ("BottomCenter,\n    ForeEdge,", "BottomCenter,\n    Spine,"),
                 (
