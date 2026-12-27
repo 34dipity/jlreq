@@ -605,6 +605,15 @@ fn harnesses_in(
             return Vec::new();
         },
     };
+    if module == "pipeline::search::kani_laws" {
+        let mut calls = Statements::default();
+        calls.visit_file(&parsed);
+        if calls.assumes {
+            findings.push(format!(
+                "{file}: the search proofs must construct their inputs without `kani::assume`"
+            ));
+        }
+    }
     let mut harnesses = Vec::new();
     for item in &parsed.items {
         if let Item::Fn(function) = item {
@@ -757,6 +766,7 @@ fn ends_reached(function: &ItemFn) -> bool {
 /// The labels a harness body states, and what in it this gate cannot read.
 #[derive(Debug, Default)]
 struct Statements {
+    assumes: bool,
     /// The label of every `kani::assert`, in source order.
     assertions: Vec<String>,
     /// The label of every `kani::cover!`, in source order.
@@ -783,6 +793,11 @@ fn vacuous_assertion(condition: &Expr) -> bool {
 }
 
 impl<'ast> Visit<'ast> for Statements {
+    fn visit_path(&mut self, path: &'ast syn::Path) {
+        self.assumes |= path_is(path, &["kani", "assume"]);
+        visit::visit_path(self, path);
+    }
+
     fn visit_expr_call(&mut self, call: &'ast ExprCall) {
         if matches!(&*call.func, Expr::Path(called) if path_is(&called.path, &["kani", "assert"])) {
             if let Some((condition, label)) = labeled_condition(&call.args) {
@@ -2163,6 +2178,18 @@ fn helper() -> bool { true }
     }
 
     #[test]
+    fn the_search_proofs_cannot_assume_the_width_order() {
+        let mut findings = Vec::new();
+        harnesses_in(
+            "crates/jlreq-core/src/pipeline/search/kani_laws.rs",
+            "pipeline::search::kani_laws",
+            WELL_FORMED,
+            &mut findings,
+        );
+        assert!(mentions(&findings, "kani::assume"));
+    }
+
+    #[test]
     fn complete_packages_cannot_hide_missing_layout_laws() {
         let root = workspace_root().expect("workspace");
         let mut findings = Vec::new();
@@ -2182,6 +2209,12 @@ fn helper() -> bool { true }
             "horizontal-source-class",
             "vertical-source-class",
             "search_pruning_threshold_matches_exact_wide_difference",
+            "width_steps_charge_only_the_unspent_measurement",
+            "width-step-matches-the-exact-net-advance",
+            "the-cost-uses-at-least-the-constructed-minimum",
+            "saturated-step-prices-less-than-the-original-body",
+            "overdrawn-step-disables-pruning",
+            "the-terminal-reserve-rejects-an-unsafe-prefix",
             "ordered_prefixes_price_every_start_before_the_terminal_cluster",
             "every_native_floor_center_has_exact_gap_and_gain_coordinates",
             "every-admitted-floor-input-is-generated-with-its-source-parity",

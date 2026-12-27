@@ -126,8 +126,18 @@ const LAYOUT_LAWS: &[LayoutLaw] = &[
         ],
     },
     LayoutLaw {
+        harness: "pipeline::search::kani_laws::width_steps_charge_only_the_unspent_measurement",
+        assertions: &["width-step-matches-the-exact-net-advance"],
+        covers: &[
+            "saturated-step-prices-less-than-the-original-body",
+            "overdrawn-step-disables-pruning",
+            "the-terminal-reserve-rejects-an-unsafe-prefix",
+        ],
+    },
+    LayoutLaw {
         harness: "pipeline::search::kani_laws::pruned_width_lower_bound_cannot_improve_accumulated_search_cost",
         assertions: &[
+            "the-cost-uses-at-least-the-constructed-minimum",
             "pruned-width-has-strictly-worse-accumulated-overrun",
             "pruned-width-cannot-improve-search-rank",
         ],
