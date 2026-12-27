@@ -5698,6 +5698,12 @@ mod tests {
                     "Self::Right | Self::ForeEdge => WritingMode::HorizontalTb",
                     "Self::Right | Self::ForeEdge => WritingMode::VerticalRl",
                 ),
+                ("pub(crate) note_gap: i32", "pub(crate) note_gap: i64"),
+                ("pub(crate) cell: i32", "pub(crate) cell: u32"),
+                (
+                    "pub(crate) clearance: Option<i32>",
+                    "pub(crate) clearance: i32",
+                ),
                 ("pub(crate) rows: Vec<i32>", "pub(crate) rows: Vec<u32>"),
                 (
                     "pub(crate) indent: Option<Indent>",
@@ -12237,7 +12243,7 @@ mod tests {
                         "item.get(\"kind\").and_then(Value::as_str) == Some(\"parallel\")",
                         "false",
                     ),
-                    ("cell != area.cell()", "cell == area.cell()"),
+                    ("cell != area.cell", "cell == area.cell"),
                     ("width.checked_sub(spare)", "width.checked_add(spare)"),
                     ("width.checked_rem(cell)", "cell.checked_rem(width)"),
                     ("if cell > width {", "if cell >= width {"),

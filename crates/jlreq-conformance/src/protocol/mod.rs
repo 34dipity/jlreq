@@ -152,6 +152,18 @@ impl ParallelNoteEdge {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ParallelArea {
+    pub(crate) edge: ParallelNoteEdge,
+    pub(crate) cell: i32,
+    pub(crate) characters: i32,
+    pub(crate) line_extent: i32,
+    pub(crate) line_gap: i32,
+    pub(crate) note_gap: i32,
+    pub(crate) clearance: Option<i32>,
+    pub(crate) spread: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Indent {
     One,
     Two,

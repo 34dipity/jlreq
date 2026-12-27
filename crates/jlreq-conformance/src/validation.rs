@@ -173,6 +173,7 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
 pub(crate) struct PageGrid {
     pub(crate) metrics: crate::protocol::PageMetrics,
     pub(crate) parallel: Option<jlreq_core::ParallelNoteArea>,
+    pub(crate) band: Option<crate::protocol::ParallelArea>,
 }
 
 pub(crate) type PageSettings = (PageGrid, crate::protocol::WritingMode, (u16, u16));
@@ -388,6 +389,7 @@ fn checked_grid(body: crate::protocol::BodyGrid) -> Result<PageGrid, ValidationE
     Ok(PageGrid {
         metrics,
         parallel: None,
+        band: None,
     })
 }
 
@@ -601,11 +603,11 @@ fn margin_measure(width: i32, cell: i32) -> i32 {
     width.checked_sub(spare).unwrap_or(1)
 }
 
-const fn parallel_measure(area: jlreq_core::ParallelNoteArea, cell: i32) -> Option<i32> {
-    if cell != area.cell() {
+const fn parallel_measure(area: crate::protocol::ParallelArea, cell: i32) -> Option<i32> {
+    if cell != area.cell {
         return None;
     }
-    Some(area.line_extent().units())
+    Some(area.line_extent)
 }
 
 fn note_input<'a>(
@@ -634,7 +636,7 @@ fn note_input<'a>(
     let dimensions = object(required(text, "size")?, "note size")?;
     let cell = positive_i32(dimensions.get("inline"), "inline")?;
     let measure = if parallel {
-        let area = grid.parallel.ok_or("missing parallel area")?;
+        let area = grid.band.ok_or("missing parallel area")?;
         parallel_measure(area, cell).ok_or("invalid parallel note cell")?
     } else {
         margin_measure(grid.metrics.line_extent, cell)
@@ -1045,6 +1047,16 @@ fn parallel_grid(
     Ok(PageGrid {
         metrics,
         parallel: Some(area),
+        band: Some(crate::protocol::ParallelArea {
+            edge,
+            cell,
+            characters: count,
+            line_extent: area.line_extent().units(),
+            line_gap: area.line_gap().units(),
+            note_gap: area.note_gap().units(),
+            clearance: area.clearance().map(InlineExtent::units),
+            spread: area.uses_spread(),
+        }),
     })
 }
 
