@@ -6417,8 +6417,14 @@ mod tests {
 
     fn racket_envelope_changes() -> [(&'static str, &'static str); 23] {
         [
-            ("\"jlreq.conformance/1\"", "\"jlreq.conformance/8\""),
-            ("\"jlreq.conformance/2\"", "\"jlreq.conformance/1\""),
+            (
+                "\"jlreq.conformance.paragraph/1\"",
+                "\"jlreq.conformance.paragraph/8\"",
+            ),
+            (
+                "\"jlreq.conformance.document/1\"",
+                "\"jlreq.conformance.paragraph/1\"",
+            ),
             (
                 "\"jlreq-2020-08-11+unicode-17.0.0\"",
                 "\"jlreq-2020-08-11+unicode-16.0.0\"",
@@ -10405,6 +10411,11 @@ mod tests {
         {
             assert_ne!(before, after);
             assert_eq!(ocaml.matches(before).count(), 1, "{before}");
+        }
+        let racket = source("engines/racket/protocol.rkt");
+        for (before, after) in racket_envelope_changes() {
+            assert_ne!(before, after);
+            assert_eq!(racket.matches(before).count(), 1, "{before}");
         }
         for (path, before, _, refusal) in super::SOURCE_REFUSALS {
             assert!(source(path).contains(before), "{path}: {refusal}");
