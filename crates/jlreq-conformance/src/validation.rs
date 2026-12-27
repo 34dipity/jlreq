@@ -172,7 +172,7 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
 #[derive(Clone, Copy)]
 pub(crate) struct PageGrid {
     pub(crate) metrics: crate::protocol::PageMetrics,
-    pub(crate) layout: jlreq_core::PageGrid,
+    pub(crate) parallel: Option<jlreq_core::ParallelNoteArea>,
 }
 
 pub(crate) type PageSettings = (PageGrid, crate::protocol::WritingMode, (u16, u16));
@@ -368,7 +368,7 @@ fn page_grid(value: &Value) -> Result<PageGrid, ValidationError> {
     };
     let line_gap = gap("line_gap", "invalid page line_gap")?;
     let column_gap = gap("column_gap", "invalid page column_gap")?;
-    measured_grid(crate::protocol::BodyGrid {
+    checked_grid(crate::protocol::BodyGrid {
         em,
         counts,
         line_gap,
@@ -382,26 +382,13 @@ fn invalid_grid() -> ValidationError {
     )
 }
 
-fn measured_grid(body: crate::protocol::BodyGrid) -> Result<PageGrid, ValidationError> {
+fn checked_grid(body: crate::protocol::BodyGrid) -> Result<PageGrid, ValidationError> {
     let metrics = crate::protocol::page_metrics(body)
         .ok_or_else(|| invalid_grid().field("page dimension exceeds i32"))?;
-    let body = metrics.body;
-    let counts = jlreq_core::GridCounts {
-        characters_per_line: body.counts.characters_per_line,
-        lines_per_column: body.counts.lines_per_column,
-        columns: body.counts.columns,
-    };
-    let line_gap = body.line_gap;
-    let column_gap = body.column_gap;
-    jlreq_core::PageGrid::new(body.em, counts)
-        .and_then(|grid| {
-            grid.with_gaps(
-                jlreq_core::BlockExtent::from_units(line_gap),
-                jlreq_core::InlineExtent::from_units(column_gap),
-            )
-        })
-        .map(|layout| PageGrid { metrics, layout })
-        .map_err(|e| ValidationError::from(e.to_string()).field("page dimension exceeds i32"))
+    Ok(PageGrid {
+        metrics,
+        parallel: None,
+    })
 }
 
 fn cut_in_fields(block: &Map<String, Value>) -> Result<crate::protocol::CutIn, ValidationError> {
@@ -647,7 +634,7 @@ fn note_input<'a>(
     let dimensions = object(required(text, "size")?, "note size")?;
     let cell = positive_i32(dimensions.get("inline"), "inline")?;
     let measure = if parallel {
-        let area = grid.layout.parallel_area().ok_or("missing parallel area")?;
+        let area = grid.parallel.ok_or("missing parallel area")?;
         parallel_measure(area, cell).ok_or("invalid parallel note cell")?
     } else {
         margin_measure(grid.metrics.line_extent, cell)
@@ -1041,8 +1028,6 @@ fn parallel_grid(
         None | Some("page") => area,
         _ => return Err("invalid parallel note adjustment".into()),
     };
-    let body = grid.layout;
-    let layout = body.with_parallel_area(area).map_err(|e| e.to_string())?;
     let mut metrics = grid.metrics;
     let extra = area.reservation(metrics.body.em).ok_or_else(invalid_grid)?;
     metrics.size.inline = metrics
@@ -1050,7 +1035,10 @@ fn parallel_grid(
         .inline
         .checked_add(extra.units())
         .ok_or_else(invalid_grid)?;
-    Ok(PageGrid { metrics, layout })
+    Ok(PageGrid {
+        metrics,
+        parallel: Some(area),
+    })
 }
 
 pub(crate) fn read_document_grid(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
@@ -1099,7 +1087,7 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
     for item in document_items(document, "notes", "invalid notes")? {
         if item.get("kind").and_then(Value::as_str) == Some("parallel") {
             let (page, _, _) = grid
-                .filter(|(page, ..)| page.layout.parallel_area().is_some())
+                .filter(|(page, ..)| page.parallel.is_some())
                 .ok_or_else(|| {
                     ValidationError::message("a parallel note requires a reserved area on the page")
                 })?;

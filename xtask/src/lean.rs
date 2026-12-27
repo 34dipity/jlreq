@@ -6985,7 +6985,7 @@ mod tests {
                     ),
                     (
                         "parallel_measure(area, cell).ok_or",
-                        "parallel_measure(area, grid.line_extent()).ok_or",
+                        "parallel_measure(area, grid.metrics.line_extent).ok_or",
                     ),
                     (
                         "margin_measure(grid.metrics.line_extent, cell)",
@@ -9168,8 +9168,8 @@ mod tests {
                     "gap(\"column_gap\", \"invalid page line_gap\")",
                 ),
                 (
-                    "grid.with_gaps(\n                jlreq_core::BlockExtent::from_units(line_gap),",
-                    "grid.with_gaps(\n                jlreq_core::BlockExtent::from_units(column_gap),",
+                    "checked_grid(crate::protocol::BodyGrid {",
+                    "checked_grid(fields)",
                 ),
                 ("None => Ok(&[]),", "None => Err(\"missing\".into()),"),
                 (
@@ -13050,10 +13050,7 @@ mod tests {
                     ("\"invalid parallel note area\"", "\"invalid page labels\""),
                     (".with_line_gap(line)", ".with_note_gap(line)"),
                     ("between.unwrap_or(line)", "line"),
-                    (
-                        "body.with_parallel_area(area)",
-                        "body.with_parallel_area(other)",
-                    ),
+                    ("parallel: Some(area),", "parallel: None,"),
                     (
                         "\"fore-edge\" => ParallelNoteEdge::ForeEdge",
                         "\"fore-edge\" => ParallelNoteEdge::Right",
@@ -13132,8 +13129,8 @@ mod tests {
                         "columns: count(\"lines_per_column\", \"invalid page lines_per_column\")?,\n        lines_per_column: count(",
                     ),
                     (
-                        "jlreq_core::BlockExtent::from_units(line_gap),\n                jlreq_core::InlineExtent::from_units(column_gap),",
-                        "jlreq_core::BlockExtent::from_units(column_gap),\n                jlreq_core::InlineExtent::from_units(line_gap),",
+                        "counts,\n        line_gap,\n        column_gap,",
+                        "counts,\n        line_gap: column_gap,\n        column_gap: line_gap,",
                     ),
                     (
                         "value.get(field).map_or(Ok(1), |n| {",

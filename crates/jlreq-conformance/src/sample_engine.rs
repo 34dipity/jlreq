@@ -399,7 +399,7 @@ fn measured_page(
         jlreq_core::BlockExtent::from_units(body.line_gap),
         jlreq_core::InlineExtent::from_units(body.column_gap),
     )?;
-    if let Some(area) = page.layout.parallel_area() {
+    if let Some(area) = page.parallel {
         grid = grid.with_parallel_area(area)?;
     }
     Ok((grid, mode, limits))
