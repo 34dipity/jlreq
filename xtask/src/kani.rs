@@ -2190,6 +2190,21 @@ fn helper() -> bool { true }
     }
 
     #[test]
+    fn the_search_proofs_account_for_the_terminal_reserve() {
+        let root = workspace_root().expect("workspace");
+        let mut findings = Vec::new();
+        let packages = collect(&root, &mut findings).expect("proof sources");
+        assert!(findings.is_empty(), "{findings:?}");
+        let target = "pipeline::search::kani_laws::terminal_space_and_body_fit_the_prefix_reserve";
+        assert!(
+            packages
+                .iter()
+                .flat_map(|p| &p.harnesses)
+                .any(|proof| proof.id == target)
+        );
+    }
+
+    #[test]
     fn complete_packages_cannot_hide_missing_layout_laws() {
         let root = workspace_root().expect("workspace");
         let mut findings = Vec::new();
@@ -2209,6 +2224,10 @@ fn helper() -> bool { true }
             "horizontal-source-class",
             "vertical-source-class",
             "search_pruning_threshold_matches_exact_wide_difference",
+            "terminal_space_and_body_fit_the_prefix_reserve",
+            "the-terminal-gap-pays-for-its-reduction",
+            "a-terminal-gap-and-body-beside-an-interior",
+            "the-line-spends-the-entire-terminal-reserve",
             "width_steps_charge_only_the_unspent_measurement",
             "width-step-matches-the-exact-net-advance",
             "the-cost-uses-at-least-the-constructed-minimum",

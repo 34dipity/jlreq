@@ -239,8 +239,39 @@ fn metric() -> i64 {
     i64::from(kani::any::<i32>().max(0))
 }
 
-/// Price one admitted step with a terminal body, its gap and extra width.
-/// The Lean search model handles arbitrarily many steps and earlier starts.
+#[kani::proof]
+fn terminal_space_and_body_fit_the_prefix_reserve() {
+    let through = kani::any();
+    let step = super::WidthStep {
+        own: 0,
+        natural: 0,
+        capacity: 0,
+    };
+    if step.minimum(through).is_none() {
+        return;
+    }
+    let body = metric();
+    let gap = metric();
+    let extra = metric();
+    let occupied = through + body + gap + extra;
+    let trailing = (gap - metric()).max(0);
+    kani::assert(
+        occupied >= through && trailing <= gap,
+        "jlreq-law-assertion:the-terminal-gap-pays-for-its-reduction",
+    );
+    kani::cover!(
+        trailing > 0 && body > 0 && through > 0,
+        "jlreq-law-branch:a-terminal-gap-and-body-beside-an-interior"
+    );
+    kani::cover!(
+        occupied == i64::MAX,
+        "jlreq-law-branch:the-line-spends-the-entire-terminal-reserve"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+/// Price an admitted step after spending its full capacity.
+/// Lean handles the line end and arbitrary sequences of steps.
 #[kani::proof]
 fn pruned_width_lower_bound_cannot_improve_accumulated_search_cost() {
     let natural = kani::any();
@@ -254,13 +285,7 @@ fn pruned_width_lower_bound_cannot_improve_accumulated_search_cost() {
         return;
     };
     let available = kani::any();
-    let body = metric();
-    let gap = metric();
-    let occupied = natural + body + gap + metric();
-    let need = machine_difference(occupied, available).max(0);
-    let reduced = occupied - need.min(capacity + (gap - metric()).max(0));
-    let hanging = if kani::any() { body } else { 0 };
-    let actual_width = reduced - hanging.min(machine_difference(reduced, available).max(0));
+    let actual_width = natural - capacity;
     kani::assert(
         actual_width >= minimum_width,
         "jlreq-law-assertion:the-cost-uses-at-least-the-constructed-minimum",

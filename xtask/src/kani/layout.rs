@@ -135,6 +135,14 @@ const LAYOUT_LAWS: &[LayoutLaw] = &[
         ],
     },
     LayoutLaw {
+        harness: "pipeline::search::kani_laws::terminal_space_and_body_fit_the_prefix_reserve",
+        assertions: &["the-terminal-gap-pays-for-its-reduction"],
+        covers: &[
+            "a-terminal-gap-and-body-beside-an-interior",
+            "the-line-spends-the-entire-terminal-reserve",
+        ],
+    },
+    LayoutLaw {
         harness: "pipeline::search::kani_laws::pruned_width_lower_bound_cannot_improve_accumulated_search_cost",
         assertions: &[
             "the-cost-uses-at-least-the-constructed-minimum",
