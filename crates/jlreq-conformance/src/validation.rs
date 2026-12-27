@@ -172,7 +172,6 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
 #[derive(Clone, Copy)]
 pub(crate) struct PageGrid {
     pub(crate) metrics: crate::protocol::PageMetrics,
-    pub(crate) parallel: Option<jlreq_core::ParallelNoteArea>,
     pub(crate) band: Option<crate::protocol::ParallelArea>,
 }
 
@@ -388,7 +387,6 @@ fn checked_grid(body: crate::protocol::BodyGrid) -> Result<PageGrid, ValidationE
         .ok_or_else(|| invalid_grid().field("page dimension exceeds i32"))?;
     Ok(PageGrid {
         metrics,
-        parallel: None,
         band: None,
     })
 }
@@ -1046,7 +1044,6 @@ fn parallel_grid(
         .ok_or_else(invalid_grid)?;
     Ok(PageGrid {
         metrics,
-        parallel: Some(area),
         band: Some(crate::protocol::ParallelArea {
             edge,
             cell,
@@ -1102,7 +1099,7 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
     for item in document_items(document, "notes", "invalid notes")? {
         if item.get("kind").and_then(Value::as_str) == Some("parallel") {
             let (page, _, _) = grid
-                .filter(|(page, ..)| page.parallel.is_some())
+                .filter(|(page, ..)| page.band.is_some())
                 .ok_or_else(|| {
                     ValidationError::message("a parallel note requires a reserved area on the page")
                 })?;

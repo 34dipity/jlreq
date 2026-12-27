@@ -13051,6 +13051,25 @@ mod tests {
     fn parallel_area_reservations_use_the_complete_page_and_preserve_the_body_measure() {
         wire_rejects(&[
             (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                &[
+                    ("measured_area(band)?", "measured_area(page)?"),
+                    (
+                        "ParallelNoteEdge::Head => jlreq_core::ParallelNoteEdge::Head",
+                        "ParallelNoteEdge::Head => jlreq_core::ParallelNoteEdge::Foot",
+                    ),
+                    (
+                        "BlockExtent::from_units(band.line_gap)",
+                        "BlockExtent::from_units(band.note_gap)",
+                    ),
+                    (
+                        "BlockExtent::from_units(band.note_gap)",
+                        "BlockExtent::from_units(band.line_gap)",
+                    ),
+                    ("if band.spread {", "if !band.spread {"),
+                ],
+            ),
+            (
                 "crates/jlreq-conformance/src/footnotes.rs",
                 &[
                     (".with_orphan(orphan)", ".with_orphan(widow)"),
@@ -13064,7 +13083,7 @@ mod tests {
                     ("\"invalid parallel note area\"", "\"invalid page labels\""),
                     (".with_line_gap(line)", ".with_note_gap(line)"),
                     ("between.unwrap_or(line)", "line"),
-                    ("parallel: Some(area),", "parallel: None,"),
+                    ("page.band.is_some()", "page.band.is_none()"),
                     (
                         "\"fore-edge\" => ParallelNoteEdge::ForeEdge",
                         "\"fore-edge\" => ParallelNoteEdge::Right",

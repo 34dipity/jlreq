@@ -381,6 +381,26 @@ fn prepare_labels<'a>(
 type PagePlacement = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
 type LayoutDocument<'a> = validation::DocumentInput<'a, PagePlacement>;
 
+fn measured_area(band: protocol::ParallelArea) -> Result<jlreq_core::ParallelNoteArea, RunError> {
+    use protocol::ParallelNoteEdge;
+    let selected = match band.edge {
+        ParallelNoteEdge::Head => jlreq_core::ParallelNoteEdge::Head,
+        ParallelNoteEdge::Foot => jlreq_core::ParallelNoteEdge::Foot,
+        ParallelNoteEdge::Right => jlreq_core::ParallelNoteEdge::Right,
+        ParallelNoteEdge::ForeEdge => jlreq_core::ParallelNoteEdge::ForeEdge,
+    };
+    let mut area = jlreq_core::ParallelNoteArea::new(selected, band.cell, band.characters)?
+        .with_line_gap(jlreq_core::BlockExtent::from_units(band.line_gap))?
+        .with_note_gap(jlreq_core::BlockExtent::from_units(band.note_gap))?;
+    if let Some(gap) = band.clearance {
+        area = area.with_clearance(jlreq_core::InlineExtent::from_units(gap))?;
+    }
+    if band.spread {
+        area = area.by_spread()?;
+    }
+    Ok(area)
+}
+
 fn measured_page(
     (page, direction, limits): validation::PageSettings,
 ) -> Result<PagePlacement, RunError> {
@@ -399,7 +419,8 @@ fn measured_page(
         jlreq_core::BlockExtent::from_units(body.line_gap),
         jlreq_core::InlineExtent::from_units(body.column_gap),
     )?;
-    if let Some(area) = page.parallel {
+    if let Some(band) = page.band {
+        let area = measured_area(band)?;
         grid = grid.with_parallel_area(area)?;
     }
     Ok((grid, mode, limits))
