@@ -627,7 +627,13 @@ fn a_stop_at_the_metric_limit_also_prices_every_earlier_start() {
             ReductionTable::Table4,
             ReductionTable::Table5,
         ] {
+            match table {
+                ReductionTable::Table3 | ReductionTable::Table4 | ReductionTable::Table5 => {},
+            }
             for hanging in [HangingPunctuation::None, HangingPunctuation::Hanging] {
+                match hanging {
+                    HangingPunctuation::None | HangingPunctuation::Hanging => {},
+                }
                 let style = Style::builder()
                     .reduction_table(table)
                     .hanging_punctuation(hanging)
