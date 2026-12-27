@@ -7610,6 +7610,26 @@ fn endnote(
     Ok(note)
 }
 
+fn block_heading(
+    fields: crate::protocol::BlockHeading,
+) -> Result<jlreq_core::BlockHeading, jlreq_core::InputError> {
+    use crate::protocol::HeadingStart;
+    let mut heading = jlreq_core::BlockHeading::new(fields.lines)?;
+    if let Some(boundary) = fields.start {
+        heading = heading.with_start(match boundary {
+            HeadingStart::Auto => jlreq_core::HeadingStart::Auto,
+            HeadingStart::Column => jlreq_core::HeadingStart::Column,
+            HeadingStart::Page => jlreq_core::HeadingStart::Page,
+            HeadingStart::Recto => jlreq_core::HeadingStart::Recto,
+            HeadingStart::Verso => jlreq_core::HeadingStart::Verso,
+        });
+    }
+    if fields.move_from_even.unwrap_or(false) {
+        heading = heading.move_from_even_page();
+    }
+    Ok(heading)
+}
+
 fn inline_heading(
     fields: crate::protocol::InlineHeading,
 ) -> Result<jlreq_core::InlineHeading, jlreq_core::InputError> {
@@ -7649,7 +7669,7 @@ enum MeasuredHeading {
 fn heading(fields: super::validation::Heading) -> Result<MeasuredHeading, jlreq_core::InputError> {
     use super::validation::Heading;
     Ok(match fields {
-        Heading::Block(title) => MeasuredHeading::Block(title),
+        Heading::Block(title) => MeasuredHeading::Block(block_heading(title)?),
         Heading::Spanning(title) => MeasuredHeading::Spanning(title),
         Heading::Inline(title) => MeasuredHeading::Inline(inline_heading(title)?),
     })

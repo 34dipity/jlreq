@@ -326,7 +326,7 @@ pub(crate) struct DocumentInput<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Heading {
-    Block(jlreq_core::BlockHeading),
+    Block(crate::protocol::BlockHeading),
     Spanning(jlreq_core::SpanningHeading),
     Inline(crate::protocol::InlineHeading),
 }
@@ -474,6 +474,9 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
         start,
         move_from_even: even_end.map(|choice| choice == "move"),
     };
+    if !block.contains_key("column_span") && !block.contains_key("first_column") {
+        return Ok(Some(Heading::Block(fields)));
+    }
     let mut heading = jlreq_core::BlockHeading::new(fields.lines).map_err(|e| e.to_string())?;
     if let Some(boundary) = fields.start {
         heading = heading.with_start(match boundary {
@@ -486,9 +489,6 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
     }
     if fields.move_from_even.unwrap_or(false) {
         heading = heading.move_from_even_page();
-    }
-    if !block.contains_key("column_span") && !block.contains_key("first_column") {
-        return Ok(Some(Heading::Block(heading)));
     }
     let columns = positive_i32(block.get("column_span"), "column_span")?;
     let mut spanning =
@@ -2681,6 +2681,16 @@ mod tests {
         };
         let implicit = read(&block);
         block["compact_foot"] = json!(false);
+        assert_ne!(implicit, read(&block));
+    }
+
+    #[test]
+    fn the_heading_reader_preserves_an_explicit_automatic_boundary() {
+        let mut block = json!({"id":"chapter", "kind":"heading", "line_span":2});
+        let read =
+            |v: &Value| super::block_heading(v.as_object().expect("block")).expect("heading");
+        let implicit = read(&block);
+        block["break_before"] = json!("auto");
         assert_ne!(implicit, read(&block));
     }
 
