@@ -7471,6 +7471,20 @@ type MeasuredFigure<'a> = (
     Option<crate::protocol::Wrap>,
 );
 
+fn measured_figure<'a>(
+    (anchor, spec, wrap): &FigureInput<'a>,
+) -> Result<MeasuredFigure<'a>, jlreq_core::InputError> {
+    let size = jlreq_core::Size::new(
+        InlineExtent::from_units(spec.size.inline),
+        BlockExtent::from_units(spec.size.block),
+    )?;
+    let mut item = jlreq_core::Illustration::new(size);
+    if let Some([inside, outside]) = spec.weight {
+        item = item.with_weight(inside, outside)?;
+    }
+    Ok((*anchor, item, *wrap))
+}
+
 fn first_oversize_illustration<'a>(
     grid: PageGrid,
     figures: &[MeasuredFigure<'a>],
@@ -7484,7 +7498,12 @@ fn first_oversize_illustration<'a>(
 
 pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
     let (grid, _, (orphan, widow)) = input.grid.ok_or("missing page grid")?;
-    let figures = &input.figures;
+    let figures = &input
+        .figures
+        .iter()
+        .map(measured_figure)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
     if let Some(id) = first_oversize_illustration(grid, figures) {
         return Ok(refusal(id, "layout.illustration-does-not-fit", 0..0));
     }
@@ -7800,7 +7819,7 @@ impl PageRows {
                     crate::protocol::Side::InlineStart => "inline-start",
                     crate::protocol::Side::InlineEnd => "inline-end",
                 };
-                Ok(Some((illustration(anchor, item.size(), side), image.item)))
+                Ok(Some((illustration(anchor, item.size, side), image.item)))
             })? {
                 self.record_figure(row, at)?;
             }
@@ -7857,17 +7876,17 @@ fn figure_row(
         jlreq_core::IllustrationPosition::NextColumn => "next-column",
         _ => return Err("unknown illustration position".into()),
     };
-    Ok(illustration(figure, item.size(), placement))
+    Ok(illustration(figure, item.size, placement))
 }
 
 fn illustration(
     figure: &super::validation::AnchorInput<'_>,
-    size: jlreq_core::Size,
+    size: crate::protocol::Size,
     placement: &str,
 ) -> Value {
     json!({"block_id":figure.id,"illustration":{
         "anchor":{"block_id":figure.target,"offset":figure.byte},
-        "size":{"inline":size.inline().units(),"block":size.block().units()},
+        "size":{"inline":size.inline,"block":size.block},
         "placement":placement,
     }})
 }

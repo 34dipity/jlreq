@@ -3643,20 +3643,6 @@ fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
     })
 }
 
-fn measured_figure(
-    spec: crate::protocol::Illustration,
-) -> Result<jlreq_core::Illustration, jlreq_core::InputError> {
-    let size = jlreq_core::Size::new(
-        jlreq_core::InlineExtent::from_units(spec.size.inline),
-        jlreq_core::BlockExtent::from_units(spec.size.block),
-    )?;
-    let item = jlreq_core::Illustration::new(size);
-    match spec.weight {
-        Some([inside, outside]) => item.with_weight(inside, outside),
-        None => Ok(item),
-    }
-}
-
 fn figure_input(value: &Value) -> Result<FigureInput<'_>, ValidationError> {
     let fields = object(value, "illustration")?;
     only_fields(
@@ -3683,8 +3669,7 @@ fn figure_input(value: &Value) -> Result<FigureInput<'_>, ValidationError> {
     } else {
         None
     };
-    let item = measured_figure(crate::protocol::Illustration { size, weight })
-        .map_err(|e| e.to_string())?;
+    let item = crate::protocol::Illustration { size, weight };
     let wrap = fields.get("wrap").map(wrap_input).transpose()?;
     Ok((AnchorInput { id, target, byte }, item, wrap))
 }
@@ -8963,9 +8948,11 @@ pub(crate) struct NoteInput<'a> {
     pub(crate) paragraph: Value,
 }
 
-pub(crate) type FigureInput<'a> = (AnchorInput<'a>, jlreq_core::Illustration, Option<WrapInput>);
-
-pub(crate) type WrapInput = crate::protocol::Wrap;";
+pub(crate) type FigureInput<'a> = (
+    AnchorInput<'a>,
+    crate::protocol::Illustration,
+    Option<crate::protocol::Wrap>,
+);";
 
 const REFERENCE_FIELDS: &str = r#"def registeredIds (blocks : List PreparedBlock) (assets : Attachments) : List String :=
   blocks.map (·.id) ++ (assets.notes.map (·.block.id) ++

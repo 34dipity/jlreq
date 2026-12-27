@@ -641,9 +641,11 @@ fn note_input<'a>(
     Ok(note)
 }
 
-pub(crate) type FigureInput<'a> = (AnchorInput<'a>, jlreq_core::Illustration, Option<WrapInput>);
-
-pub(crate) type WrapInput = crate::protocol::Wrap;
+pub(crate) type FigureInput<'a> = (
+    AnchorInput<'a>,
+    crate::protocol::Illustration,
+    Option<crate::protocol::Wrap>,
+);
 
 fn wrap_input(value: &Value) -> Result<crate::protocol::Wrap, ValidationError> {
     let fields = object(value, "wrap")?;
@@ -775,20 +777,6 @@ fn validate_table(value: &Value) -> Result<(), ValidationError> {
     Ok(())
 }
 
-fn measured_figure(
-    spec: crate::protocol::Illustration,
-) -> Result<jlreq_core::Illustration, jlreq_core::InputError> {
-    let size = jlreq_core::Size::new(
-        jlreq_core::InlineExtent::from_units(spec.size.inline),
-        jlreq_core::BlockExtent::from_units(spec.size.block),
-    )?;
-    let item = jlreq_core::Illustration::new(size);
-    match spec.weight {
-        Some([inside, outside]) => item.with_weight(inside, outside),
-        None => Ok(item),
-    }
-}
-
 fn figure_input(value: &Value) -> Result<FigureInput<'_>, ValidationError> {
     let fields = object(value, "illustration")?;
     only_fields(
@@ -815,8 +803,7 @@ fn figure_input(value: &Value) -> Result<FigureInput<'_>, ValidationError> {
     } else {
         None
     };
-    let item = measured_figure(crate::protocol::Illustration { size, weight })
-        .map_err(|e| e.to_string())?;
+    let item = crate::protocol::Illustration { size, weight };
     let wrap = fields.get("wrap").map(wrap_input).transpose()?;
     Ok((AnchorInput { id, target, byte }, item, wrap))
 }
@@ -2661,6 +2648,17 @@ mod tests {
         let from_page = read(&page);
         page["illustrations"][0]["wrap"]["gap"] = json!(8);
         assert_ne!(from_page, read(&page));
+    }
+
+    #[test]
+    fn a_figure_preserves_an_explicit_default_weight() {
+        let mut picture = json!({
+            "id":"i", "anchor":{"block_id":"p","offset":0}, "size":{"inline":120,"block":80}
+        });
+        let automatic = super::figure_input(&picture).expect("automatic weight").1;
+        picture["weight"] = json!([2, 1]);
+        let explicit = super::figure_input(&picture).expect("explicit weight").1;
+        assert_ne!(automatic, explicit);
     }
 
     fn valid_request(source: &str, clusters: &Value) -> Value {
