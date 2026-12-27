@@ -407,6 +407,13 @@ fn cut_in_fields(block: &Map<String, Value>) -> Result<crate::protocol::CutIn, V
     Ok(crate::protocol::CutIn {
         spacing,
         compact_foot,
+        foot: compact_foot.map(|enabled| {
+            if enabled {
+                crate::protocol::CutInFoot::Compact
+            } else {
+                crate::protocol::CutInFoot::Full
+            }
+        }),
     })
 }
 
@@ -475,6 +482,13 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
         lines: span,
         start,
         move_from_even: even_end.map(|choice| choice == "move"),
+        even_end: even_end.map(|choice| {
+            if choice == "move" {
+                crate::protocol::EvenPageEnd::Move
+            } else {
+                crate::protocol::EvenPageEnd::Keep
+            }
+        }),
     };
     if !block.contains_key("column_span") && !block.contains_key("first_column") {
         return Ok(Some(Heading::Block(fields)));

@@ -5898,6 +5898,27 @@ mod tests {
     }
 
     #[test]
+    fn the_protocol_preserves_heading_choices_before_layout() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/protocol/mod.rs",
+            &[
+                (
+                    "pub(crate) enum BreakBefore {",
+                    "pub(crate) struct BreakBefore {",
+                ),
+                (
+                    "pub(crate) foot: Option<CutInFoot>",
+                    "pub(crate) foot: CutInFoot",
+                ),
+                (
+                    "pub(crate) even_end: Option<EvenPageEnd>",
+                    "pub(crate) even_end: EvenPageEnd",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }

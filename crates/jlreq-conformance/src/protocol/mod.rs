@@ -29,9 +29,16 @@ pub(crate) struct Illustration {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CutInFoot {
+    Full,
+    Compact,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CutIn {
     pub(crate) spacing: Option<(i32, i32)>,
     pub(crate) compact_foot: Option<bool>,
+    pub(crate) foot: Option<CutInFoot>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +48,7 @@ pub(crate) struct InlineHeading {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum HeadingStart {
+pub(crate) enum BreakBefore {
     Auto,
     Column,
     Page,
@@ -49,11 +56,20 @@ pub(crate) enum HeadingStart {
     Verso,
 }
 
+pub(crate) type HeadingStart = BreakBefore;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EvenPageEnd {
+    Keep,
+    Move,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BlockHeading {
     pub(crate) lines: i32,
     pub(crate) start: Option<HeadingStart>,
     pub(crate) move_from_even: Option<bool>,
+    pub(crate) even_end: Option<EvenPageEnd>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
