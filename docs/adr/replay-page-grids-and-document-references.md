@@ -17,6 +17,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 A continuous line measure omits the columns and reading order of a physical page.
 [ADR 0053](0053-complete-font-state-in-replay-identities.md) records the faces needed to shape the document.
 
+The [proposal for one replay format](write-one-replay-format-for-every-document.md) replaces the two headers and the separate document writer.
+
 ## Decision
 
 Read both replay formats through the same document builder.
