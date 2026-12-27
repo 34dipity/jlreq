@@ -3830,14 +3830,24 @@ fn measured_size(size: crate::protocol::Size) -> Result<jlreq_core::Size, Valida
 }
 
 pub(crate) fn label_size(value: &Value) -> Result<jlreq_core::Size, ValidationError> {
-    measured_size(dimensions(value, "label size")?)
+    measured_size(label_bounds(value)?)
 }
 
-fn running_head(value: &Value) -> Result<(&str, jlreq_core::Size), ValidationError> {
+fn label_bounds(value: &Value) -> Result<crate::protocol::Size, ValidationError> {
+    dimensions(value, "label size")
+}
+
+fn measured_head(
+    (text, size): (&str, crate::protocol::Size),
+) -> Result<(&str, jlreq_core::Size), ValidationError> {
+    Ok((text, measured_size(size)?))
+}
+
+fn running_head(value: &Value) -> Result<(&str, crate::protocol::Size), ValidationError> {
     let head = object(value, "running head")?;
     only_fields(head, &["text", "size"], "running head")?;
     let text = non_empty_string(head.get("text"), "running head")?;
-    Ok((text, label_size(required(head, "size")?)?))
+    Ok((text, label_bounds(required(head, "size")?)?))
 }
 
 fn label_position(
@@ -3942,6 +3952,9 @@ fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
         narrow,
         allow_adjacent,
     };
+    let heads = crate::protocol::RunningHeads { odd, even };
+    let odd = heads.odd.map(measured_head).transpose()?;
+    let even = heads.even.map(measured_head).transpose()?;
     let header = measured_position(style.header);
     let footer = measured_position(style.footer);
     let pages = [odd, even].map(|head| {
@@ -8706,6 +8719,12 @@ pub(crate) struct LabelStyle {
     pub(crate) inset: Option<bool>,
     pub(crate) narrow: bool,
     pub(crate) allow_adjacent: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RunningHeads<'a> {
+    pub(crate) odd: Option<(&'a str, Size)>,
+    pub(crate) even: Option<(&'a str, Size)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

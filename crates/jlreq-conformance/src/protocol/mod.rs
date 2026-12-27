@@ -83,6 +83,12 @@ pub(crate) struct LabelStyle {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RunningHeads<'a> {
+    pub(crate) odd: Option<(&'a str, Size)>,
+    pub(crate) even: Option<(&'a str, Size)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Indent {
     One,
     Two,

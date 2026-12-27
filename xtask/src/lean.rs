@@ -5674,6 +5674,14 @@ mod tests {
                     "pub(crate) allow_adjacent: bool,",
                     "pub(crate) allow_adjacent: u8,",
                 ),
+                (
+                    "pub(crate) odd: Option<(&'a str, Size)>,",
+                    "pub(crate) odd: Option<Size>,",
+                ),
+                (
+                    "pub(crate) even: Option<(&'a str, Size)>,",
+                    "pub(crate) even: Size,",
+                ),
                 ("pub(crate) rows: Vec<i32>", "pub(crate) rows: Vec<u32>"),
                 (
                     "pub(crate) indent: Option<Indent>",
@@ -9148,8 +9156,8 @@ mod tests {
                     "block: positive_i32(size.get(\"inline\"), \"block\")?",
                 ),
                 (
-                    "dimensions(value, \"label size\")?",
-                    "dimensions(value, \"illustration size\")?",
+                    "dimensions(value, \"label size\")",
+                    "dimensions(value, \"illustration size\")",
                 ),
                 (
                     "dimensions(required(fields, \"size\")?, \"illustration size\")?",
