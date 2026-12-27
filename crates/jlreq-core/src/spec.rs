@@ -47,7 +47,7 @@ pub(crate) const GROUPED_NUMERAL: u8 = 24;
 pub(crate) const WESTERN_CHARACTER: u8 = 27;
 pub(crate) const WARICHU_OPENING_BRACKET: u8 = 28;
 pub(crate) const WARICHU_CLOSING_BRACKET: u8 = 29;
-pub(crate) const CLASS_COUNT: u8 = 30;
+pub(crate) const CLASS_COUNT: u8 = crate::generated::VALIDATED_CLASS_COUNT;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ClassSet(u32);

@@ -19,3 +19,24 @@ fn the_feature_matrix_runs_the_consumer_tests_before_feature_checks() {
     });
     assert!(runs_dependency_tests);
 }
+
+#[cfg(unix)]
+#[test]
+fn the_msrv_check_reports_core_failures_with_the_workspace_lint_levels() {
+    let probe = r#"
+if [ "$0" = "cargo msrv verify --path crates/jlreq-core" ] && [ -z "${RUSTFLAGS-}" ]; then
+    exit 42
+fi"#;
+    let result = xtask::command(OsStr::new("just"), &[])
+        .args([
+            "--shell",
+            "sh",
+            "--shell-arg=-c",
+            "--shell-arg",
+            probe,
+            "msrv",
+        ])
+        .env_remove("RUSTFLAGS")
+        .output();
+    assert!(result.is_ok_and(|output| output.status.code() == Some(42)));
+}

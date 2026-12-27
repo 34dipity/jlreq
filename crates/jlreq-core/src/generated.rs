@@ -311,13 +311,6 @@ const fn script_ranges_valid(mut ranges: &[script::Range]) -> bool {
     true
 }
 
-const _: () = assert!(appendix_a::MAX_KEY_LEN == 2);
-const _: () = assert!(appendix_a::LISTINGS.len() == LISTING_COUNT);
-const _: () = assert!(matches!(
-    key_counts(appendix_a::LISTINGS),
-    Some((DISTINCT_KEY_COUNT, MULTI_CLASS_KEY_COUNT))
-));
-const _: () = assert!(appendix_a::REMARKS.len() == REMARK_COUNT);
 const _: () = assert!(appendix_a::FRAMES_UNSTATED == 0);
 const _: () = assert!(appendix_a::USAGE_UNQUALIFIED == 0);
 const _: () = assert!(appendix_a::USAGE_HORIZONTAL_ONLY == 1);
@@ -326,39 +319,49 @@ const _: () = assert!(appendix_a::ROLE_UNSTATED == 0);
 const _: () = assert!(appendix_a::ROLE_DECIMAL_POINT == 1);
 const _: () = assert!(appendix_a::ROLE_DIGIT_GROUP_SEPARATOR == 2);
 
-const _: () = assert!(listings_valid(appendix_a::LISTINGS));
+pub(crate) const VALIDATED_CLASS_COUNT: u8 = {
+    assert!(appendix_a::MAX_KEY_LEN == 2);
+    assert!(appendix_a::LISTINGS.len() == LISTING_COUNT);
+    assert!(matches!(
+        key_counts(appendix_a::LISTINGS),
+        Some((DISTINCT_KEY_COUNT, MULTI_CLASS_KEY_COUNT))
+    ));
+    assert!(appendix_a::REMARKS.len() == REMARK_COUNT);
+    assert!(listings_valid(appendix_a::LISTINGS));
 
-const _: () = assert!(table3::CELLS.len() == TABLE_WITH_LINE_EDGE_COUNT);
-const _: () = assert!(table4::CELLS.len() == TABLE_WITH_LINE_EDGE_COUNT);
-const _: () = assert!(table5::CELLS.len() == TABLE_WITH_LINE_EDGE_COUNT);
-const _: () = assert!(table6::CELLS.len() == TABLE_WITHOUT_LINE_EDGE_COUNT);
-const _: () = assert!(ranged_cells_valid(&[
-    table3::CELLS,
-    table4::CELLS,
-    table5::CELLS,
-    table6::CELLS,
-]));
+    assert!(table3::CELLS.len() == TABLE_WITH_LINE_EDGE_COUNT);
+    assert!(table4::CELLS.len() == TABLE_WITH_LINE_EDGE_COUNT);
+    assert!(table5::CELLS.len() == TABLE_WITH_LINE_EDGE_COUNT);
+    assert!(table6::CELLS.len() == TABLE_WITHOUT_LINE_EDGE_COUNT);
+    assert!(ranged_cells_valid(&[
+        table3::CELLS,
+        table4::CELLS,
+        table5::CELLS,
+        table6::CELLS,
+    ]));
 
-const _: () = assert!(table2::CELLS.len() == TABLE_WITHOUT_LINE_EDGE_COUNT);
-const _: () = assert!(break_cells_valid(table2::CELLS));
+    assert!(table2::CELLS.len() == TABLE_WITHOUT_LINE_EDGE_COUNT);
+    assert!(break_cells_valid(table2::CELLS));
 
-const _: () = assert!(table1::CELLS.len() == TABLE_WITH_LINE_EDGE_COUNT);
-const _: () = assert!(spacing_cells_valid(table1::CELLS));
+    assert!(table1::CELLS.len() == TABLE_WITH_LINE_EDGE_COUNT);
+    assert!(spacing_cells_valid(table1::CELLS));
 
-const _: () = assert!(remarks_valid(appendix_a::REMARKS));
+    assert!(remarks_valid(appendix_a::REMARKS));
 
-const _: () = assert!(ideograph::RANGES.len() == IDEOGRAPH_RANGE_COUNT);
-const _: () = assert!(matches!(
-    covered_ideographs(ideograph::RANGES),
-    Some(IDEOGRAPH_COUNT)
-));
-const _: () = assert!(ideograph_ranges_valid(ideograph::RANGES));
+    assert!(ideograph::RANGES.len() == IDEOGRAPH_RANGE_COUNT);
+    assert!(matches!(
+        covered_ideographs(ideograph::RANGES),
+        Some(IDEOGRAPH_COUNT)
+    ));
+    assert!(ideograph_ranges_valid(ideograph::RANGES));
 
-const _: () = assert!(folding::FOLDS.len() == FOLD_COUNT);
-const _: () = assert!(folds_valid(folding::FOLDS));
+    assert!(folding::FOLDS.len() == FOLD_COUNT);
+    assert!(folds_valid(folding::FOLDS));
 
-const _: () = assert!(script::RANGES.len() == SCRIPT_RANGE_COUNT);
-const _: () = assert!(script_ranges_valid(script::RANGES));
+    assert!(script::RANGES.len() == SCRIPT_RANGE_COUNT);
+    assert!(script_ranges_valid(script::RANGES));
+    CLASS_COUNT
+};
 
 #[cfg(test)]
 mod tests {
