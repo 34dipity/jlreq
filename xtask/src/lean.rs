@@ -9205,8 +9205,8 @@ mod tests {
                         "kind == \"run-in-heading\").map(Some)",
                     ),
                     (
-                        "title.with_compact_foot()",
-                        "title.with_gap(InlineExtent::from_units(0))",
+                        "value.as_bool().ok_or(\"invalid compact_foot\")",
+                        "value.as_bool().ok_or(\"invalid compact\")",
                     ),
                     (
                         "length(spacing, \"line_gap\")?",
@@ -9217,8 +9217,8 @@ mod tests {
                         "length(spacing, \"line_gap\")?",
                     ),
                     (
-                        ".with_gap(InlineExtent::from_units(non_negative_i32(",
-                        ".with_gap(InlineExtent::from_units(positive_i32(",
+                        "non_negative_i32(Some(width), \"gap\")",
+                        "positive_i32(Some(width), \"gap\")",
                     ),
                 ],
             ),

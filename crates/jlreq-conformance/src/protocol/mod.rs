@@ -35,6 +35,12 @@ pub(crate) struct CutIn {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct InlineHeading {
+    pub(crate) gap: Option<i32>,
+    pub(crate) cut_in: Option<CutIn>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Indent {
     One,
     Two,

@@ -410,26 +410,34 @@ fn cut_in_fields(block: &Map<String, Value>) -> Result<crate::protocol::CutIn, V
 
 fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, ValidationError> {
     use jlreq_core::{BlockExtent, InlineExtent, InlineHeading};
-    let mut title = if cut {
+    if cut {
         only_fields(
             block,
             &["id", "kind", "text", "gap", "spacing", "compact_foot"],
             "cut-in heading",
         )?;
-        InlineHeading::cut_in()
     } else {
         only_fields(block, &["id", "kind", "text", "gap"], "run-in heading")?;
+    }
+    let gap = block
+        .get("gap")
+        .map(|width| non_negative_i32(Some(width), "gap"))
+        .transpose()?;
+    let cut_in = cut.then(|| cut_in_fields(block)).transpose()?;
+    let fields = crate::protocol::InlineHeading { gap, cut_in };
+    let mut title = if fields.cut_in.is_some() {
+        InlineHeading::cut_in()
+    } else {
         InlineHeading::run_in()
     };
-    if let Some(value) = block.get("gap") {
+    if let Some(gap) = fields.gap {
         title = title
-            .with_gap(InlineExtent::from_units(non_negative_i32(
-                Some(value),
-                "gap",
-            )?))
+            .with_gap(InlineExtent::from_units(gap))
             .map_err(|e| e.to_string())?;
     }
-    let fields = cut_in_fields(block)?;
+    let Some(fields) = fields.cut_in else {
+        return Ok(Heading::Inline(title));
+    };
     if let Some((indent, gap)) = fields.spacing {
         title = title
             .with_cut_in_spacing(
