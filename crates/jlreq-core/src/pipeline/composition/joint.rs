@@ -281,7 +281,7 @@ pub(super) fn prepare(
             final_width,
             natural.pass.tabs.complete && accepted.tabs.complete,
         ),
-        jidori: Some(state.planned.runs),
+        jidori: state.planned.runs,
     })
 }
 

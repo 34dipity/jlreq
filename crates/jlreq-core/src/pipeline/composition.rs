@@ -24,8 +24,8 @@ use crate::trace::{Categories, Fact, Phase, RuleAddress, SearchCost, Site, Trace
 use super::adjustment::{
     LineAdjustmentContext, LineMeasure, LineRecorder, ParallelUnit, append_line_end_reduction_site,
     append_table_reduction_sites, append_word_space_reduction_site, boundary_site,
-    cluster_own_advance, effective_cluster_advance, frame_trim, hanging_amount, jidori_plan,
-    line_site, parallel_unit_at, prepare_line_adjustments_with_scratch, reduced_line_width,
+    cluster_own_advance, effective_cluster_advance, frame_trim, hanging_amount, line_site,
+    parallel_unit_at, prepare_line_adjustments_with_scratch, reduced_line_width,
     trace_line_spacing, trace_placed_clusters,
 };
 use super::cost::{
@@ -398,7 +398,7 @@ struct PlannedLineBody {
     ruby: PlannedRubyAttachments,
     alignment_offset: i64,
     fitting_width: i64,
-    jidori: Option<Vec<JidoriPlan>>,
+    jidori: Vec<JidoriPlan>,
 }
 
 struct PositionedLine {
@@ -408,9 +408,8 @@ struct PositionedLine {
 
 struct JidoriRecording<'a> {
     paragraph: &'a Paragraph,
-    style: &'a Style,
     context: LineContext,
-    runs: Option<&'a [JidoriPlan]>,
+    runs: &'a [JidoriPlan],
 }
 
 const fn candidate_fitting_width(fit: &LineFit, actual_width: i64, complete: bool) -> i64 {
@@ -1524,13 +1523,13 @@ impl Composer {
             &mut self.line_adjustments,
             &mut self.line_scratch,
         )?;
-        self.finish_line_body(preparation, &PendingLineBody { natural, fit }, trace)
+        self.finish_line_body(preparation, PendingLineBody { natural, fit }, trace)
     }
 
     fn finish_line_body(
         &mut self,
         preparation: &LinePreparation<'_>,
-        pending: &PendingLineBody,
+        pending: PendingLineBody,
         trace: &mut Trace,
     ) -> Result<PlannedLineBody, ComposeError> {
         let &LinePreparation {
@@ -1597,11 +1596,11 @@ impl Composer {
             ruby,
             alignment_offset: fit.alignment_offset,
             fitting_width: candidate_fitting_width(
-                fit,
+                &fit,
                 final_width,
                 natural.complete && resolved.complete,
             ),
-            jidori: None,
+            jidori: natural.planned.runs,
         })
     }
 
@@ -1656,12 +1655,11 @@ impl Composer {
         record_line_reasoning(
             &JidoriRecording {
                 paragraph,
-                style,
                 context,
-                runs: jidori.as_deref(),
+                runs: &jidori,
             },
             trace,
-        )?;
+        );
         let PlacedBody {
             clusters: placed,
             exact_inline,
@@ -2282,12 +2280,9 @@ fn record_classes(paragraph: &Paragraph, style: &Style, trace: &mut Trace) {
 const TRIM_RULE: RuleAddress = rule_address::SECTION_3_1_2;
 
 /// The two explanations a finished line owes that nothing else on it states.
-fn record_line_reasoning(
-    input: &JidoriRecording<'_>,
-    trace: &mut Trace,
-) -> Result<(), ComposeError> {
+fn record_line_reasoning(input: &JidoriRecording<'_>, trace: &mut Trace) {
     record_trims(input.paragraph, input.context, trace);
-    record_jidori(input, trace)
+    record_jidori(input, trace);
 }
 
 /// Say what §3.1.2 took out of each advance on this line, and what it was taken from.
@@ -2328,52 +2323,33 @@ fn record_trims(paragraph: &Paragraph, context: LineContext, trace: &mut Trace) 
 /// Say how much room §3.7.3's stated cell count left a run, and where the room went.
 ///
 /// Measurement, placement, and this trace use the same line-local plan.
-fn record_jidori(input: &JidoriRecording<'_>, trace: &mut Trace) -> Result<(), ComposeError> {
+fn record_jidori(input: &JidoriRecording<'_>, trace: &mut Trace) {
     if !trace.wants(Categories::JIDORI) {
-        return Ok(());
+        return;
     }
     let JidoriRecording {
         paragraph,
-        style,
         context,
         runs,
     } = *input;
-    let legacy = match runs {
-        Some(_) => None,
-        None => Some(super::jidori::plan_line(paragraph, style, context)?),
-    };
-    let selected = runs
-        .or_else(|| legacy.as_ref().map(|planned| planned.runs.as_slice()))
-        .ok_or_else(|| ComposeError::invariant(InvariantId::ClusterSourceInvalid))?;
     let line = context.ordinal();
-    let LineContext {
-        start: start_cluster,
-        end: end_cluster,
-        ..
-    } = context;
-    for (ordinal, construct) in paragraph.constructs.iter().enumerate() {
-        let ConstructKind::Jidori { range, cells } = construct.structure() else {
-            continue;
-        };
-
-        let range = cluster_index_at_or_after(paragraph, range.start)
-            ..cluster_index_at_or_after(paragraph, range.end);
-        if range.start < start_cluster || range.end > end_cluster || range.start >= range.end {
-            continue;
-        }
-        let cells = *cells;
-        let held = selected.iter().find(|plan| plan.range == range).cloned();
-        let plan = match held {
-            Some(plan) => plan,
-            None if runs.is_some() => continue,
-            None => jidori_plan(context.with_style(paragraph, style), range.clone(), cells)?,
-        };
+    let mut declarations = runs
+        .iter()
+        .filter_map(|plan| {
+            super::search::selected_jidori(paragraph, plan.range.start)
+                .map(|declaration| (declaration, plan))
+        })
+        .collect::<Vec<_>>();
+    declarations.sort_unstable_by_key(|(declaration, _)| declaration.construct);
+    for (declaration, plan) in declarations {
+        let range = &plan.range;
+        let cells = declaration.cells;
         let natural = plan.natural;
         let target = paragraph.text.size().inline().repeated(cells).units();
         trace.push(
             line_site(paragraph, line, range.start, range.end),
             Fact::Jidori {
-                construct: ordinal,
+                construct: declaration.construct,
                 cells,
                 natural,
                 target,
@@ -2382,7 +2358,6 @@ fn record_jidori(input: &JidoriRecording<'_>, trace: &mut Trace) -> Result<(), C
             },
         );
     }
-    Ok(())
 }
 
 /// Say so where a declared ideographic frame and the advance beside it cannot both be true.

@@ -10474,6 +10474,19 @@ mod tests {
     }
 
     #[test]
+    fn line_placement_preserves_the_accepted_jidori_runs() {
+        let source = "crates/jlreq-core/src/pipeline/composition.rs";
+        grid_rejects(&[
+            (source, "runs: &jidori,", "runs: &[],"),
+            (
+                source,
+                "runs: &jidori,",
+                "runs: &super::jidori::plan_line(paragraph, style, context)?.runs,",
+            ),
+        ]);
+    }
+
+    #[test]
     fn page_reference_marks_use_the_final_base_edge_and_protect_the_line_start() {
         grid_rejects(&[
             (

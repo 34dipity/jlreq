@@ -1612,6 +1612,21 @@ fn joint_ruby_keeps_tabbed_parallel_jidori_floors() -> Result<(), NestedFixtureE
             let mut trace = crate::trace::Trace::with_categories(crate::trace::Categories::ALL);
             let layout = crate::pipeline::composition::Composer::new()
                 .compose_traced(&paragraph, &style, &mut trace)?;
+            let ordinary = crate::compose(&paragraph, &style)?;
+            matching(&layout, &ordinary)?;
+            let mut runs = trace.events().iter().filter_map(|event| {
+                let crate::trace::Fact::Jidori {
+                    construct,
+                    cells: recorded,
+                    ..
+                } = event.fact()
+                else {
+                    return None;
+                };
+                Some((*construct, *recorded))
+            });
+            matching(&runs.next(), &Some((1, cells)))?;
+            matching(&runs.next(), &None)?;
             matching(&layout.diagnostics().is_empty(), &true)?;
             let [line] = layout.lines() else {
                 return Err(NestedFixtureError::Missing("one joint jidori line"));
