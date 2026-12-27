@@ -374,7 +374,16 @@ fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
     })
 }
 
+fn invalid_grid() -> ValidationError {
+    ValidationError::from(
+        "page counts and dimensions must be positive i32 values and gaps must be nonnegative",
+    )
+}
+
 fn measured_grid(body: crate::protocol::BodyGrid) -> Result<jlreq_core::PageGrid, ValidationError> {
+    let metrics = crate::protocol::page_metrics(body)
+        .ok_or_else(|| invalid_grid().field("page dimension exceeds i32"))?;
+    let body = metrics.body;
     let counts = jlreq_core::GridCounts {
         characters_per_line: body.counts.characters_per_line,
         lines_per_column: body.counts.lines_per_column,

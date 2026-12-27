@@ -4338,7 +4338,16 @@ const DOCUMENT: &str = r#"fn page_grid(value: &Value) -> Result<jlreq_core::Page
     })
 }
 
+fn invalid_grid() -> ValidationError {
+    ValidationError::from(
+        "page counts and dimensions must be positive i32 values and gaps must be nonnegative",
+    )
+}
+
 fn measured_grid(body: crate::protocol::BodyGrid) -> Result<jlreq_core::PageGrid, ValidationError> {
+    let metrics = crate::protocol::page_metrics(body)
+        .ok_or_else(|| invalid_grid().field("page dimension exceeds i32"))?;
+    let body = metrics.body;
     let counts = jlreq_core::GridCounts {
         characters_per_line: body.counts.characters_per_line,
         lines_per_column: body.counts.lines_per_column,
@@ -8723,6 +8732,31 @@ pub(crate) struct BodyGrid {
 pub(crate) enum WritingMode {
     HorizontalTb,
     VerticalRl,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PageMetrics {
+    pub(crate) body: BodyGrid,
+    pub(crate) line_extent: i32,
+    pub(crate) size: Size,
+}
+
+fn grid_extent(unit: i32, count: i32, gap: i32) -> Option<i32> {
+    let spaces = count.checked_sub(1)?;
+    let gaps = gap.checked_mul(spaces)?;
+    unit.checked_mul(count)?.checked_add(gaps)
+}
+
+pub(crate) fn page_metrics(body: BodyGrid) -> Option<PageMetrics> {
+    let counts = body.counts;
+    let line_extent = body.em.checked_mul(counts.characters_per_line)?;
+    let inline = grid_extent(line_extent, counts.columns, body.column_gap)?;
+    let block = grid_extent(body.em, counts.lines_per_column, body.line_gap)?;
+    Some(PageMetrics {
+        body,
+        line_extent,
+        size: Size { inline, block },
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

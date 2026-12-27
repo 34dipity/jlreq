@@ -5780,6 +5780,25 @@ mod tests {
     }
 
     #[test]
+    fn the_wire_grid_counts_only_the_gaps_between_cells() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/protocol/mod.rs",
+            &[
+                ("count.checked_sub(1)?", "count"),
+                ("unit.checked_mul(count)?", "unit.checked_add(count)?"),
+                (
+                    "grid_extent(line_extent, counts.columns, body.column_gap)?",
+                    "grid_extent(line_extent, counts.columns, body.line_gap)?",
+                ),
+                (
+                    "grid_extent(body.em, counts.lines_per_column, body.line_gap)?",
+                    "grid_extent(body.em, counts.columns, body.line_gap)?",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }
