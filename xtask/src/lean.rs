@@ -5732,6 +5732,22 @@ mod tests {
     }
 
     #[test]
+    fn pagination_and_notes_share_the_same_measured_grid() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "paginate(input: &LayoutDocument<'_>",
+                "paginate(input: &DocumentInput<'_>",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "input: &'a LayoutDocument<'a>",
+                "input: &'a DocumentInput<'a>",
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }

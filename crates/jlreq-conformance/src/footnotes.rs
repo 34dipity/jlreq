@@ -6,8 +6,10 @@
 
 mod tables;
 
-use super::validation::{DocumentInput, FigureInput, NoteInput, TableInput};
-use super::{RunError, Unanswered, compose_block, layout_json, position_rows, spreads_json};
+use super::validation::{FigureInput, NoteInput, TableInput};
+use super::{
+    LayoutDocument, RunError, Unanswered, compose_block, layout_json, position_rows, spreads_json,
+};
 use jlreq_core::{
     BlockExtent, FootnoteLine, FootnotePlacement, InlineExtent, PageGrid, PagePoint, PagePosition,
 };
@@ -47,7 +49,7 @@ fn refusal(id: &str, code: &str, range: std::ops::Range<usize>) -> Value {
 impl<'a> Contents<'a> {
     fn collect_at(
         &mut self,
-        input: &'a DocumentInput<'a>,
+        input: &'a LayoutDocument<'a>,
         indexes: &BTreeMap<&str, usize>,
     ) -> Result<Option<Value>, RunError> {
         for mark in &input.notes {
@@ -410,7 +412,7 @@ fn first_oversize_illustration<'a>(
     })
 }
 
-pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
+pub(super) fn paginate(input: &LayoutDocument<'_>, geometry: &Value) -> Result<Value, RunError> {
     let (grid, _, (orphan, widow)) = input.grid.ok_or("missing page grid")?;
     let figures = &input
         .figures
@@ -616,7 +618,7 @@ fn reserve_block(
 }
 
 fn page_failure(
-    input: &DocumentInput<'_>,
+    input: &LayoutDocument<'_>,
     composer: &jlreq_core::Composer,
     error: &jlreq_core::PageError,
 ) -> Result<Value, RunError> {
@@ -646,7 +648,7 @@ fn page_failure(
 }
 
 fn page_result(
-    input: &DocumentInput<'_>,
+    input: &LayoutDocument<'_>,
     geometry: &Value,
     results: &[jlreq_core::PageLayout],
     notes: Contents<'_>,
@@ -763,7 +765,7 @@ impl PageRows {
 
     fn push(
         &mut self,
-        input: &DocumentInput<'_>,
+        input: &LayoutDocument<'_>,
         block: &super::validation::DocumentBlock<'_>,
         result: &jlreq_core::PageLayout,
     ) -> Result<(), RunError> {
