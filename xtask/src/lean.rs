@@ -6963,8 +6963,8 @@ mod tests {
                         "parallel_measure(area, grid.line_extent()).ok_or",
                     ),
                     (
-                        "margin_measure(grid.line_extent().units(), cell)",
-                        "margin_measure(cell, grid.line_extent().units())",
+                        "margin_measure(grid.metrics.line_extent, cell)",
+                        "margin_measure(cell, grid.metrics.line_extent)",
                     ),
                     (
                         "let byte = offset(anchor.get(\"offset\"), \"anchor offset\")?;",
@@ -13026,8 +13026,8 @@ mod tests {
                     (".with_line_gap(line)", ".with_note_gap(line)"),
                     ("between.unwrap_or(line)", "line"),
                     (
-                        "grid.with_parallel_area(area)",
-                        "grid.with_parallel_area(other)",
+                        "body.with_parallel_area(area)",
+                        "body.with_parallel_area(other)",
                     ),
                     (
                         "\"fore-edge\" => ParallelNoteEdge::ForeEdge",
@@ -13577,8 +13577,8 @@ mod tests {
                         "offset(row.get(\"column\"), \"column\")? == index",
                     ),
                     (
-                        "non_negative_i32(row.get(\"column\"), \"column\")? >= page.columns()",
-                        "non_negative_i32(row.get(\"column\"), \"column\")? > page.columns()",
+                        "non_negative_i32(row.get(\"column\"), \"column\")? >= columns",
+                        "non_negative_i32(row.get(\"column\"), \"column\")? > columns",
                     ),
                 ],
             ),
@@ -13797,14 +13797,14 @@ mod tests {
         let model = "proofs/lean/Jlreq/Wire.lean";
         let source = tree.text(file).expect("recorded column limit").to_owned();
         let terms = tree.text(model).expect("definitions").to_owned();
-        let field = "non_negative_i32(row.get(\"column\"), \"column\")? >= page.columns()";
+        let field = "non_negative_i32(row.get(\"column\"), \"column\")? >= columns";
         let predicate = "def insidePage (count index : Nat) : Bool := !decide (index ≥ count)";
         assert_eq!(source.matches(field).count(), 1);
         tree.texts.insert(
             file.to_owned(),
             source.replace(
                 field,
-                "non_negative_i32(row.get(\"column\"), \"column\")? > page.columns()",
+                "non_negative_i32(row.get(\"column\"), \"column\")? > columns",
             ),
         );
         assert!(super::wire::check(&tree, &list).is_err());
@@ -13848,8 +13848,8 @@ mod tests {
                         "let Some(dimensions) = expected.get(\"lines\")",
                     ),
                     (
-                        "\"width\":width, \"height\":height, \"line_extent\":page.line_extent().units()",
-                        "\"width\":height, \"height\":width, \"line_extent\":page.line_extent().units()",
+                        "\"width\":width, \"height\":height, \"line_extent\":page.metrics.line_extent",
+                        "\"width\":height, \"height\":width, \"line_extent\":page.metrics.line_extent",
                     ),
                     (
                         "actual.as_ref().unwrap_or(&Value::Null) != dimensions",

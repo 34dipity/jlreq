@@ -3520,7 +3520,7 @@ const fn parallel_measure(area: jlreq_core::ParallelNoteArea, cell: i32) -> Opti
 
 fn note_input<'a>(
     value: &'a Value,
-    grid: jlreq_core::PageGrid,
+    grid: PageGrid,
     mode: &str,
     parallel: bool,
 ) -> Result<NoteInput<'a>, ValidationError> {
@@ -3544,10 +3544,10 @@ fn note_input<'a>(
     let dimensions = object(required(text, "size")?, "note size")?;
     let cell = positive_i32(dimensions.get("inline"), "inline")?;
     let measure = if parallel {
-        let area = grid.parallel_area().ok_or("missing parallel area")?;
+        let area = grid.layout.parallel_area().ok_or("missing parallel area")?;
         parallel_measure(area, cell).ok_or("invalid parallel note cell")?
     } else {
-        margin_measure(grid.line_extent().units(), cell)
+        margin_measure(grid.metrics.line_extent, cell)
     };
     let paragraph = measured_text(text, mode, measure)?;
     let note = NoteInput {
@@ -3992,9 +3992,9 @@ fn parallel_area(model: &Definitions, production: &str) -> Result<(), Error> {
 
 const PARALLEL_AREA: &str = r#"fn parallel_grid(
     page: &Value,
-    grid: jlreq_core::PageGrid,
+    grid: PageGrid,
     mode: jlreq_core::WritingMode,
-) -> Result<jlreq_core::PageGrid, ValidationError> {
+) -> Result<PageGrid, ValidationError> {
     use jlreq_core::{BlockExtent, InlineExtent, ParallelNoteArea, ParallelNoteEdge};
     let Some(value) = page.get("parallel_area") else {
         return Ok(grid);
@@ -4052,8 +4052,11 @@ const PARALLEL_AREA: &str = r#"fn parallel_grid(
         None | Some("page") => area,
         _ => return Err("invalid parallel note adjustment".into()),
     };
-    grid.with_parallel_area(area)
-        .map_err(|e| e.to_string().into())
+    let body = grid.layout;
+    let layout = body.with_parallel_area(area).map_err(|e| e.to_string())?;
+    let mut metrics = grid.metrics;
+    metrics.size.inline = layout.size().inline().units();
+    Ok(PageGrid { metrics, layout })
 }"#;
 
 const PARALLEL_FIELDS: &str = r#"def rustWrongParallelMode (edge vertical : Bool) : Bool := edge OPERATOR vertical
@@ -4301,7 +4304,7 @@ pub(crate) fn read_document_grid(value: &Value) -> Result<DocumentInput<'_>, Val
     empty_document(document, Some((dimensions, direction, limits)))
 }"#;
 
-const DOCUMENT: &str = r#"fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
+const DOCUMENT: &str = r#"fn page_grid(value: &Value) -> Result<PageGrid, ValidationError> {
     let page = object(value, "page").map_err(|e| e.field("invalid page"))?;
     only_fields(
         page,
@@ -4344,7 +4347,7 @@ fn invalid_grid() -> ValidationError {
     )
 }
 
-fn measured_grid(body: crate::protocol::BodyGrid) -> Result<jlreq_core::PageGrid, ValidationError> {
+fn measured_grid(body: crate::protocol::BodyGrid) -> Result<PageGrid, ValidationError> {
     let metrics = crate::protocol::page_metrics(body)
         .ok_or_else(|| invalid_grid().field("page dimension exceeds i32"))?;
     let body = metrics.body;
@@ -4362,6 +4365,7 @@ fn measured_grid(body: crate::protocol::BodyGrid) -> Result<jlreq_core::PageGrid
                 jlreq_core::InlineExtent::from_units(column_gap),
             )
         })
+        .map(|layout| PageGrid { metrics, layout })
         .map_err(|e| ValidationError::from(e.to_string()).field("page dimension exceeds i32"))
 }
 
@@ -4406,7 +4410,7 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
     let mut input = read_document_grid(value)?;
     let grid = input.grid;
     let measure = match grid {
-        Some((page, ..)) => page.line_extent().units(),
+        Some((page, ..)) => page.metrics.line_extent,
         None => positive_i32(document.get("line_extent"), "line_extent")
             .map_err(|e| e.field("invalid line_extent"))?,
     };
@@ -4419,7 +4423,7 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
     for item in document_items(document, "notes", "invalid notes")? {
         if item.get("kind").and_then(Value::as_str) == Some("parallel") {
             let (page, _, _) = grid
-                .filter(|(page, ..)| page.parallel_area().is_some())
+                .filter(|(page, ..)| page.layout.parallel_area().is_some())
                 .ok_or_else(|| {
                     ValidationError::message("a parallel note requires a reserved area on the page")
                 })?;
@@ -9056,11 +9060,13 @@ const REFERENCE_RECORDS: &str = r"use std::collections::BTreeSet;
 use crate::protocol::Indent;
 pub(crate) use crate::protocol::{AnchorInput, TableInput};
 
-pub(crate) type PageSettings = (
-    jlreq_core::PageGrid,
-    crate::protocol::WritingMode,
-    (u16, u16),
-);
+#[derive(Clone, Copy)]
+pub(crate) struct PageGrid {
+    pub(crate) metrics: crate::protocol::PageMetrics,
+    pub(crate) layout: jlreq_core::PageGrid,
+}
+
+pub(crate) type PageSettings = (PageGrid, crate::protocol::WritingMode, (u16, u16));
 
 pub(crate) struct DocumentInput<'a, Grid = PageSettings> {
     pub(crate) labels: Option<LabelInput<'a>>,
@@ -9284,7 +9290,7 @@ fn measured_page((page, direction, limits): validation::PageSettings) -> PagePla
         protocol::WritingMode::HorizontalTb => jlreq_core::WritingMode::HorizontalTb,
         protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::VerticalRl,
     };
-    (page, mode, limits)
+    (page.layout, mode, limits)
 }
 
 fn checked_document(request: &Value) -> Result<LayoutDocument<'_>, RunError> {
@@ -13689,20 +13695,21 @@ const EXPECTED_GRID: &str = r#"pub(crate) fn expected_grid(
     if let Some(dimensions) = expected.get("grid") {
         if let Some(((page, _, _), rows)) = grid.zip(expected.get("lines").and_then(Value::as_array))
         {
+            let columns = page.metrics.body.counts.columns;
             for row in rows {
-                if non_negative_i32(row.get("column"), "column")? LIMIT page.columns() {
+                if non_negative_i32(row.get("column"), "column")? LIMIT columns {
                     return Err("column outside the page grid".into());
                 }
             }
         }
         let actual = grid.map(|(page, mode, _)| {
-            let inline = page.size().inline().units();
-            let block = page.size().block().units();
+            let inline = page.metrics.size.inline;
+            let block = page.metrics.size.block;
             let (width, height) = match mode {
                 crate::protocol::WritingMode::HorizontalTb => (inline, block),
                 crate::protocol::WritingMode::VerticalRl => (block, inline),
             };
-            serde_json::json!({"width":width, "height":height, "line_extent":page.line_extent().units()})
+            serde_json::json!({"width":width, "height":height, "line_extent":page.metrics.line_extent})
         });
         if actual.as_ref().unwrap_or(&Value::Null) GRID dimensions {
             return Err("the expected grid differs from the request".into());

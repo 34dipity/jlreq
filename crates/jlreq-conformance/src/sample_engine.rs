@@ -386,7 +386,7 @@ fn measured_page((page, direction, limits): validation::PageSettings) -> PagePla
         protocol::WritingMode::HorizontalTb => jlreq_core::WritingMode::HorizontalTb,
         protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::VerticalRl,
     };
-    (page, mode, limits)
+    (page.layout, mode, limits)
 }
 
 fn checked_document(request: &Value) -> Result<LayoutDocument<'_>, RunError> {
