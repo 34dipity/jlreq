@@ -770,6 +770,15 @@ The [engine inventory](../generated/engines.md) lists the stages and milestones.
 ## Coverage and release status
 
 The coverage gate requires every mechanically observable inventoried rule to have a non-empty case.
+The [rule ledger](../conformance-deferrals.toml) uses addresses from [the inventory](../../spec/derived/rules.tsv) in `rule` and gives the reason for each entry in `why`.
+The `rules` array of each [paragraph case](../../crates/jlreq-conformance/suite.ndjson) identifies the rules it exercises directly.
+Other examples and Rust tests in `why` help readers compare the results.
+They leave the coverage count unchanged.
+
+The `milestone` key in each `owned` or `deferred` entry links the rule to a [milestone](../../ROADMAP.md).
+An `editorial` or `non-observable` entry must cite [the original text](../../spec/snapshot/index.html) in `why`.
+The version history preserves the names that earlier implementations used.
+
 Editorial guidance and statements no layout result can observe carry explicit `editorial` or `non-observable` classifications with evidence; empty cases never count as coverage.
 The sample engine runs in a separate process and receives the full suite from the runner.
 
