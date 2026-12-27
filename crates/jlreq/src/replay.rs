@@ -7,7 +7,7 @@
 //! A layout disagreement is only actionable when it can be reproduced, and everything a `TextLayout` was made of is spread across three places: the [`Document`], the [`LayoutOptions`], and the faces the [`FontLibrary`] held.
 //! The conformance protocol carries none of it — a protocol request begins at shaped clusters, which is one whole layer below "this text, in this font, at this measure" — so until now a reporter had to retype the conditions into an issue and hope they had them all.
 //!
-//! Use `jlreq.replay/1` for continuous text and `jlreq.replay/2` for documents with a page grid or named paragraphs.
+//! [`write()`] uses `jlreq.replay/1` for continuous text and documents with a page grid or named paragraphs.
 //! Replace `line-extent` with `characters-per-line`, `lines-per-column`, `columns`, and `column-gap` for pages.
 //! Page grids accept `orphan-minimum-lines` and `widow-minimum-lines` from 1 to 65535, with a default of 1.
 //! The grid uses the font size as its character size.
@@ -69,7 +69,7 @@ use crate::{
     TextLayout, Widow, WritingMode,
 };
 
-/// Version line for a legacy continuous bundle.
+/// Version line for continuous text and documents with a page grid.
 pub const FORMAT: &str = "jlreq.replay/1";
 /// Version line for a document with continuous or paginated text.
 pub const DOCUMENT_FORMAT: &str = "jlreq.replay/2";
@@ -219,15 +219,7 @@ impl Bundle {
 /// Write a bundle that composes this layout again.
 #[must_use]
 pub fn write(document: &Document, options: &LayoutOptions, fonts: &FontLibrary) -> String {
-    let format = if options.page_format.is_some()
-        || !document.blocks().is_empty()
-        || document.page_labels().is_some()
-    {
-        DOCUMENT_FORMAT
-    } else {
-        FORMAT
-    };
-    write_bundle(format, document, options, fonts)
+    write_bundle(FORMAT, document, options, fonts)
 }
 
 /// Write a document bundle, including for a continuous layout.

@@ -168,7 +168,7 @@ fn parallel_area_defaults_survive_replay_and_reject_conflicting_writing_modes()
 fn replay_uses_the_parallel_line_gap_when_the_note_gap_is_absent() {
     let page = "characters-per-line=2 lines-per-column=3 columns=1 column-gap=0";
     let side = "parallel-edge=right parallel-cell=320 parallel-characters=3";
-    let prefix = format!("jlreq.replay/2\ntext \"あ\"\noption font-size=512 {page} {side}");
+    let prefix = format!("jlreq.replay/1\ntext \"あ\"\noption font-size=512 {page} {side}");
     for (fields, line, note) in [
         ("", 2.5_f32, 2.5_f32),
         (" parallel-line-gap=96", 1.5, 1.5),
@@ -2242,7 +2242,7 @@ fn document_replay_and_shrinking_keep_named_ranges() -> Result<(), FixtureError>
     let options = layout_options(32.0, 16.0)?;
     let fonts = fonts()?;
     let written = jlreq::replay::write(&document, &options, &fonts);
-    ensure!(written.starts_with("jlreq.replay/2\n"));
+    ensure!(written.starts_with("jlreq.replay/1\n"));
     ensure!(written.contains("block range=4..10 id=\"本文 \\\"左\\\"\\\\注\\n節\"\n"));
     let replay = jlreq::replay::read(&written)?;
     ensure_eq!(replay.document(), &document);
@@ -2277,7 +2277,7 @@ fn document_replay_and_shrinking_keep_named_ranges() -> Result<(), FixtureError>
     for pair in [(0, 0), (0, 1), (1, 0), (1, 1)] {
         ensure!(checked.contains(&pair), "unchecked anchored items {pair:?}");
     }
-    let unknown = written.replacen(jlreq::replay::DOCUMENT_FORMAT, "jlreq.replay/9", 1);
+    let unknown = written.replacen(jlreq::replay::FORMAT, "jlreq.replay/9", 1);
     ensure!(jlreq::replay::read(&unknown).is_err());
     for extra in [
         "block range=0..3",
@@ -2426,7 +2426,7 @@ fn replay_restores_the_exact_page_grid_before_layout() -> Result<(), FixtureErro
     for mode in WritingMode::ALL {
         let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
         let text = jlreq::replay::write(&doc, &options, &fonts);
-        ensure!(text.starts_with("jlreq.replay/2\n"));
+        ensure!(text.starts_with("jlreq.replay/1\n"));
         ensure!(text.contains("option characters-per-line=3 lines-per-column=2 columns=2 column-gap=464 font-size=1032"));
         ensure!(!text.contains("line-extent="));
         let bundle = jlreq::replay::read(&text)?;
@@ -2455,7 +2455,7 @@ fn replay_rejects_incomplete_and_ambiguous_page_grids() {
         "characters-per-line=3 lines-per-column=2 columns=2 columns=1 column-gap=0",
         "characters-per-line=3 lines-per-column=2 columns=2 column-gap=-1",
     ] {
-        let text = format!("jlreq.replay/2\ntext \"あ\"\noption font-size=1024 {options}\n");
+        let text = format!("jlreq.replay/1\ntext \"あ\"\noption font-size=1024 {options}\n");
         let error = jlreq::replay::read(&text).expect_err("inconsistent page options");
         assert_ne!(error.code(), "replay.unknown-format");
     }

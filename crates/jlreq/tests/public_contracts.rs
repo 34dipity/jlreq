@@ -41,10 +41,27 @@ fn a_region_limit_and_a_label_gap_have_separate_codes() {
 }
 
 #[test]
+fn continuous_and_paged_layouts_use_one_replay_header() {
+    let document = DocumentBuilder::new("ab").build().unwrap();
+    let fonts = FontLibrary::new();
+    let page = PageFormat::try_new(FontSize::try_new(8.0).unwrap(), COUNTS).unwrap();
+    for options in [
+        LayoutOptions::for_pages(page),
+        layout_options(100.0, 8.0).unwrap(),
+    ] {
+        let text = jlreq::replay::write(&document, &options, &fonts);
+        assert_eq!(text.lines().next(), Some("jlreq.replay/1"));
+        let saved = jlreq::replay::read(&text).unwrap();
+        assert_eq!(saved.document(), &document);
+        assert_eq!(saved.options(), &options);
+    }
+}
+
+#[test]
 fn label_and_furiwake_gaps_keep_their_codes_in_replay() {
     let labels = jlreq::PageLabels::new(FontSize::try_new(8.0).unwrap());
     let mut document = DocumentBuilder::new("ab");
-    let prefix = "jlreq.replay/2\ntext \"ab\"\noption font-size=512 line-extent=1024\n";
+    let prefix = "jlreq.replay/1\ntext \"ab\"\noption font-size=512 line-extent=1024\n";
     for (code, error, field) in [
         (
             "option.label-gap",
@@ -68,7 +85,7 @@ fn label_and_furiwake_gaps_keep_their_codes_in_replay() {
 fn the_reader_and_the_builder_identify_each_parallel_distance() {
     let size = FontSize::try_new(5.0).unwrap();
     let area = jlreq::ParallelNoteArea::try_new(jlreq::ParallelNoteEdge::Right, size, 3).unwrap();
-    let prefix = "jlreq.replay/2\ntext \"ab\"\noption font-size=512 characters-per-line=2 lines-per-column=3 columns=1 column-gap=0 parallel-edge=right parallel-cell=320 parallel-characters=3 ";
+    let prefix = "jlreq.replay/1\ntext \"ab\"\noption font-size=512 characters-per-line=2 lines-per-column=3 columns=1 column-gap=0 parallel-edge=right parallel-cell=320 parallel-characters=3 ";
     for (code, error, field) in [
         (
             "option.line-gap",
@@ -96,7 +113,7 @@ fn the_reader_and_the_builder_identify_each_parallel_distance() {
 #[test]
 fn a_rejected_table_field_keeps_its_code_in_replay() {
     let table = jlreq::Table::try_new(8.0, &[1.0]).unwrap();
-    let prefix = "jlreq.replay/2\ntext \"ab\"\noption font-size=512 line-extent=1024\ntable id=t target=p offset=0 ";
+    let prefix = "jlreq.replay/1\ntext \"ab\"\noption font-size=512 line-extent=1024\ntable id=t target=p offset=0 ";
     for (kind, code, error, field) in [
         (
             OptionKind::TableInline,
@@ -140,7 +157,7 @@ fn a_rejected_table_field_keeps_its_code_in_replay() {
 #[test]
 fn a_rejected_picture_dimension_keeps_its_code_in_replay() {
     let picture = jlreq::Illustration::try_new(8.0, 1.0).unwrap();
-    let prefix = "jlreq.replay/2\ntext \"ab\"\noption font-size=512 line-extent=1024\nillustration id=image target=p offset=0 ";
+    let prefix = "jlreq.replay/1\ntext \"ab\"\noption font-size=512 line-extent=1024\nillustration id=image target=p offset=0 ";
     for (kind, code, error, field) in [
         (
             OptionKind::IllustrationInline,
