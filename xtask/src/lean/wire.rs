@@ -3411,7 +3411,7 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
     Ok(Some(Heading::Spanning(spanning)))
 }
 
-fn endnote_input(block: &Map<String, Value>) -> Result<EndnoteFields<'_>, ValidationError> {
+fn endnote_input(block: &Map<String, Value>) -> Result<EndnoteInput<'_>, ValidationError> {
     only_fields(
         block,
         &[
@@ -3452,9 +3452,8 @@ fn paragraph_block<'a>(
 ) -> Result<DocumentBlock<'a>, ValidationError> {
     let block = object(value, "block").map_err(|e| e.field("invalid block"))?;
     let (heading, endnote) = if block.get("kind").and_then(Value::as_str) == Some("endnote") {
-        let (mark, fields) = endnote_input(block).map_err(|e| e.field("invalid endnote"))?;
-        let note = jlreq_core::Endnote::try_from(fields).map_err(|e| e.to_string())?;
-        (None, Some((mark, note)))
+        let note = endnote_input(block).map_err(|e| e.field("invalid endnote"))?;
+        (None, Some(note))
     } else {
         let heading = block_heading(block).map_err(|e| e.field("invalid block"))?;
         (heading, None)
@@ -8868,7 +8867,7 @@ pub(crate) struct DocumentBlock<'a> {
     pub(crate) endnote: Option<EndnoteInput<'a>>,
 }
 
-type EndnoteInput<'a> = ((&'a str, usize), jlreq_core::Endnote);
+type EndnoteInput<'a> = ((&'a str, usize), crate::protocol::Endnote);
 
 pub(crate) struct NoteInput<'a> {
     pub(crate) side: bool,

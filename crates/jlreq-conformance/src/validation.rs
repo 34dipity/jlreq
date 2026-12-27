@@ -488,28 +488,9 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
     Ok(Some(Heading::Spanning(spanning)))
 }
 
-type EndnoteInput<'a> = ((&'a str, usize), jlreq_core::Endnote);
-type EndnoteFields<'a> = ((&'a str, usize), crate::protocol::Endnote);
+type EndnoteInput<'a> = ((&'a str, usize), crate::protocol::Endnote);
 
-impl TryFrom<crate::protocol::Endnote> for jlreq_core::Endnote {
-    type Error = jlreq_core::InputError;
-
-    fn try_from(fields: crate::protocol::Endnote) -> Result<Self, Self::Error> {
-        let mut note = Self::new();
-        if let Some(cells) = fields.first_line {
-            note = note.with_first_line_characters(cells)?;
-        }
-        if fields.indent == Some(Indent::One) {
-            note = note.with_single_cell_indent();
-        }
-        if let Some(gap) = fields.line_gap {
-            note = note.with_line_gap(jlreq_core::BlockExtent::from_units(gap))?;
-        }
-        Ok(note)
-    }
-}
-
-fn endnote_input(block: &Map<String, Value>) -> Result<EndnoteFields<'_>, ValidationError> {
+fn endnote_input(block: &Map<String, Value>) -> Result<EndnoteInput<'_>, ValidationError> {
     only_fields(
         block,
         &[
@@ -550,9 +531,8 @@ fn paragraph_block<'a>(
 ) -> Result<DocumentBlock<'a>, ValidationError> {
     let block = object(value, "block").map_err(|e| e.field("invalid block"))?;
     let (heading, endnote) = if block.get("kind").and_then(Value::as_str) == Some("endnote") {
-        let (mark, fields) = endnote_input(block).map_err(|e| e.field("invalid endnote"))?;
-        let note = jlreq_core::Endnote::try_from(fields).map_err(|e| e.to_string())?;
-        (None, Some((mark, note)))
+        let note = endnote_input(block).map_err(|e| e.field("invalid endnote"))?;
+        (None, Some(note))
     } else {
         let heading = block_heading(block).map_err(|e| e.field("invalid block"))?;
         (heading, None)
@@ -2655,6 +2635,26 @@ mod tests {
                 .1
         };
         assert_ne!(read(&implicit), read(&explicit));
+    }
+
+    #[test]
+    fn a_document_keeps_endnote_fields_until_the_engine_runs() {
+        let mut block = json!({
+            "id":"n", "kind":"endnote", "anchor":{"block_id":"p","offset":0},
+            "text":{"source":"n","frame":"full-em","size":{"inline":7,"block":7},
+                "clusters":[{"advance":7,"range":[0,1]}]},
+            "first_line_characters":12, "line_gap":0
+        });
+        let read = |value: &Value| {
+            super::paragraph_block(value, "horizontal-tb", 140)
+                .expect("endnote block")
+                .endnote
+                .expect("endnote fields")
+                .1
+        };
+        let implicit = read(&block);
+        block["continuation_indent"] = json!(2);
+        assert_ne!(read(&block), implicit);
     }
 
     fn valid_request(source: &str, clusters: &Value) -> Value {

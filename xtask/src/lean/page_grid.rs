@@ -7556,13 +7556,30 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
     page_result(input, geometry, &results, notes)
 }
 
+fn endnote(
+    fields: crate::protocol::Endnote,
+) -> Result<jlreq_core::Endnote, jlreq_core::InputError> {
+    let mut note = jlreq_core::Endnote::new();
+    if let Some(cells) = fields.first_line {
+        note = note.with_first_line_characters(cells)?;
+    }
+    if fields.indent == Some(crate::protocol::Indent::One) {
+        note = note.with_single_cell_indent();
+    }
+    if let Some(gap) = fields.line_gap {
+        note = note.with_line_gap(BlockExtent::from_units(gap))?;
+    }
+    Ok(note)
+}
+
 fn reserve_block(
     plan: jlreq_core::PagePlan,
     index: usize,
     block: &super::validation::DocumentBlock<'_>,
 ) -> Result<jlreq_core::PagePlan, jlreq_core::InputError> {
     use super::validation::Heading;
-    if let Some((_, note)) = block.endnote {
+    if let Some((_, fields)) = block.endnote {
+        let note = endnote(fields)?;
         return plan.with_endnote(index, note);
     }
     match block.heading {
