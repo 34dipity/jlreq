@@ -3821,7 +3821,9 @@ const LABEL_FIELDS: &str = r#"fn dimensions(value: &Value, role: &str) -> Result
     })
 }
 
-fn measured_size(size: crate::protocol::Size) -> Result<jlreq_core::Size, ValidationError> {
+pub(crate) fn measured_size(
+    size: crate::protocol::Size,
+) -> Result<jlreq_core::Size, ValidationError> {
     jlreq_core::Size::new(
         jlreq_core::InlineExtent::from_units(size.inline),
         jlreq_core::BlockExtent::from_units(size.block),
@@ -3829,11 +3831,7 @@ fn measured_size(size: crate::protocol::Size) -> Result<jlreq_core::Size, Valida
     .map_err(|e| e.to_string().into())
 }
 
-pub(crate) fn label_size(value: &Value) -> Result<jlreq_core::Size, ValidationError> {
-    measured_size(label_bounds(value)?)
-}
-
-fn label_bounds(value: &Value) -> Result<crate::protocol::Size, ValidationError> {
+pub(crate) fn label_size(value: &Value) -> Result<crate::protocol::Size, ValidationError> {
     dimensions(value, "label size")
 }
 
@@ -3847,7 +3845,7 @@ fn running_head(value: &Value) -> Result<(&str, crate::protocol::Size), Validati
     let head = object(value, "running head")?;
     only_fields(head, &["text", "size"], "running head")?;
     let text = non_empty_string(head.get("text"), "running head")?;
-    Ok((text, label_bounds(required(head, "size")?)?))
+    Ok((text, label_size(required(head, "size")?)?))
 }
 
 fn label_position(
@@ -3893,7 +3891,14 @@ fn label_pages(value: Option<&Value>) -> Result<BTreeSet<usize>, ValidationError
     Ok(pages)
 }
 
-fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
+pub(crate) type LabelInput<'a> = (
+    crate::protocol::RunningHeads<'a>,
+    Option<crate::protocol::Size>,
+    crate::protocol::LabelStyle,
+    [BTreeSet<usize>; 3],
+);
+
+fn page_labels(data: &Value) -> Result<LabelInput<'_>, ValidationError> {
     let labels = object(data, "labels")?;
     only_fields(
         labels,
@@ -3958,15 +3963,12 @@ fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
         label_pages(labels.get("omit_numbers_on"))?,
         label_pages(labels.get("bottom_center_numbers_on"))?,
     ];
-    measured_labels(heads, number, style, exceptions)
+    Ok((heads, number, style, exceptions))
 }
 
-fn measured_labels(
-    heads: crate::protocol::RunningHeads<'_>,
-    number: Option<jlreq_core::Size>,
-    style: crate::protocol::LabelStyle,
-    exceptions: [BTreeSet<usize>; 3],
-) -> Result<LabelPlan<'_>, ValidationError> {
+fn measured_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
+    let (heads, folio, style, exceptions) = page_labels(data)?;
+    let number = folio.map(measured_size).transpose()?;
     let odd = heads.odd.map(measured_head).transpose()?;
     let even = heads.even.map(measured_head).transpose()?;
     let header = measured_position(style.header);
@@ -4003,7 +4005,7 @@ fn empty_document(
     let labels = document
         .get("page")
         .and_then(|page| page.get("labels"))
-        .map(page_labels)
+        .map(measured_labels)
         .transpose()
         .map_err(|e| e.field("invalid page labels"))?;
     let input = DocumentInput {

@@ -228,6 +228,7 @@ fn page_objects(result: &Value) -> Result<PageObjects, RunError> {
             .and_then(Value::as_u64)
             .ok_or("missing object page")?;
         let size = validation::label_size(item.get("size").ok_or("missing object size")?)?;
+        let size = validation::measured_size(size)?;
         objects
             .entry(page)
             .or_default()
