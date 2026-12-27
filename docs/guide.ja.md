@@ -362,6 +362,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 完全なレイアウトと両立する事象 — グリフ欠落、行あふれ、widow、未知の書体名 — は `TextLayout::diagnostics` に載ります。
 コードの一覧は [`error-codes.md`](error-codes.md) に固定されています。
 
+[`LayoutError::CoreComposition`](error-codes.md#composition-errors) · [`Diagnostic::message()`](error-codes.md#layout-diagnostics) · [`diagnostics.rs`](../crates/jlreq/examples/diagnostics.rs)
+
 ## ページ・段組に流し込む（block軸の分割）
 
 ```rust,no_run

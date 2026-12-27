@@ -6,7 +6,9 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Stable error and diagnostic codes
 
-Codes are compatibility keys; messages may change.
+Match on the stable code when handling an error.
+Use `message()` to display the explanation from `InputError`, `StyleError`, `ComposeError`, `PageError`, or `Diagnostic`.
+The wording can change.
 `just repository` verifies this list against the code.
 
 ## High-level font and option errors

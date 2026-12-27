@@ -243,6 +243,15 @@ impl ComposeError {
         }
     }
 
+    /// Explain the failure without the limit counts or invariant identifier.
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::ResourceLimit { resource, .. } => resource.description(),
+            Self::Invariant(_) => "composition invariant failed",
+        }
+    }
+
     /// Return the resource limit failure, if any.
     #[must_use]
     pub const fn resource_limit(self) -> Option<(CompositionResource, usize, usize)> {
@@ -263,19 +272,12 @@ impl ComposeError {
 /// [`LayoutError::ResourceLimit`](https://docs.rs/jlreq) already states both, and the two error types are read side by side.
 impl core::fmt::Display for ComposeError {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let message = self.message();
         match self {
             Self::ResourceLimit {
-                resource,
-                limit,
-                observed,
-            } => write!(
-                formatter,
-                "{description}: limit {limit}, observed {observed}",
-                description = resource.description(),
-            ),
-            Self::Invariant(id) => {
-                write!(formatter, "composition invariant failed: {}", id.as_str())
-            },
+                limit, observed, ..
+            } => write!(formatter, "{message}: limit {limit}, observed {observed}"),
+            Self::Invariant(id) => write!(formatter, "{message}: {}", id.as_str()),
         }
     }
 }
@@ -359,6 +361,7 @@ mod tests {
         for (resource, code, message) in cases {
             let error = ComposeError::new(resource, 13, 17);
             assert_eq!(error.code(), code);
+            assert_eq!(error.message(), message);
             assert_eq!(resource.description(), message);
             assert_eq!(
                 format!("{error}"),
@@ -376,12 +379,17 @@ mod tests {
                 InvariantId::ClusterSourceInvalid,
                 "text.cluster-source-invalid",
             ),
+            (
+                InvariantId::InlineReservationOverflow,
+                "geometry.inline-reservation-overflow",
+            ),
         ] {
             let error = ComposeError::invariant(id);
             let copied = error;
             assert_eq!(copied, error);
             assert_eq!(id.as_str(), identifier);
             assert_eq!(error.code(), "compose.invariant");
+            assert_eq!(error.message(), "composition invariant failed");
             assert_eq!(error.resource_limit(), None);
             assert_eq!(
                 format!("{error}"),

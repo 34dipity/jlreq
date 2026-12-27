@@ -32,10 +32,22 @@ fn the_facade_keeps_the_transform_and_severity_without_conversion() {
         jlreq::GlyphPlacement::transform;
     let _: fn(&jlreq::Diagnostic) -> core::Severity = jlreq::Diagnostic::severity;
     let result = include_str!("../src/engine/result.rs");
+    let diagnostic = include_str!("../src/result.rs");
     let layout = include_str!("../src/engine/layout.rs");
+    let flow = include_str!("../src/flow.rs");
     assert!(result.contains("transform: placement.transform(),"));
     assert!(result.contains("transform: attachment.transform(),"));
-    assert!(layout.contains("severity: diagnostic.severity(),"));
+    let forwards_severity = |conversion: &str, page: &str, region: &str| {
+        conversion.contains("severity: value.severity(),")
+            && page.contains("Diagnostic::from_core(diagnostic, range)")
+            && region.contains("Diagnostic::from_core(diagnostic, diagnostic.range())")
+    };
+    assert!(forwards_severity(diagnostic, layout, flow));
+    assert!(!forwards_severity("", layout, flow));
+    assert!(!forwards_severity(diagnostic, "", flow));
+    assert!(!forwards_severity(diagnostic, layout, ""));
+    let fixed = diagnostic.replace("value.severity()", "Severity::Warning");
+    assert!(!forwards_severity(&fixed, layout, flow));
 }
 
 /// A new value of a closed enum stops this file from compiling until a name covers it.

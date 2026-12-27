@@ -46,8 +46,7 @@ fn extents_report_subtraction_overflow_and_clamp_sums() {
 }
 
 #[test]
-fn page_composition_propagates_the_specific_budget_failure() {
-    assert_eq!(jlreq_core::SPECIFICATION, "jlreq-2020-08-11+unicode-17.0.0");
+fn composition_limits_match_the_published_defaults() {
     let limits = CompositionLimits::DEFAULT;
     assert_eq!(CompositionLimits::DEFAULT_MAX_CLUSTERS, 65_536);
     assert_eq!(CompositionLimits::DEFAULT_MAX_BREAK_CANDIDATES, 65_536);
@@ -59,13 +58,51 @@ fn page_composition_propagates_the_specific_budget_failure() {
     assert_eq!(limits.max_constructs(), 4_096);
     assert_eq!(limits.max_tab_stops(), 4_096);
     assert_eq!(limits.max_search_transitions(), 8_000_000);
+}
+
+#[test]
+fn page_composition_propagates_the_specific_budget_failure() {
+    assert_eq!(jlreq_core::SPECIFICATION, "jlreq-2020-08-11+unicode-17.0.0");
+    let limits = CompositionLimits::DEFAULT;
     let exceeded = limits.charge_search_transitions(8_000_000, 1).unwrap_err();
     assert_eq!(PageError::from(exceeded), PageError::Composition(exceeded));
     assert_eq!(PageError::from(exceeded).code(), "compose.transition-limit");
+    assert_eq!(PageError::from(exceeded).message(), exceeded.message());
+    assert_eq!(PageError::from(exceeded).to_string(), exceeded.to_string());
     assert_eq!(
         InvariantId::InlineReservationOverflow.as_str(),
         "geometry.inline-reservation-overflow"
     );
+}
+
+#[test]
+fn page_failures_explain_which_object_could_not_be_placed() {
+    for (error, message) in [
+        (
+            PageError::InvalidIllustrationAnchor,
+            "illustration anchor is not a cluster start",
+        ),
+        (
+            PageError::InvalidFootnoteAnchor,
+            "a footnote requires a body cluster start",
+        ),
+        (
+            PageError::InvalidTableAnchor,
+            "a table requires a body cluster start",
+        ),
+        (PageError::TableDoesNotFit, "a table cannot fit its column"),
+        (
+            PageError::LabelDoesNotFit,
+            "a label cannot fit its page margin",
+        ),
+        (
+            PageError::NoPlacement,
+            "no complete placement fits the page grid",
+        ),
+    ] {
+        assert_eq!(error.message(), message);
+        assert_eq!(error.to_string(), message);
+    }
 }
 
 #[test]

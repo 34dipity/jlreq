@@ -538,17 +538,7 @@ impl LayoutEngine {
         let results = self
             .composer
             .compose_page_sequence(&inputs, &pages)
-            .map_err(|error| {
-                if let jlreq_core::PageError::Composition(cause) = error {
-                    state.call.core_error(cause, options.limits)
-                } else {
-                    LayoutError::invalid_document(
-                        error.code(),
-                        None,
-                        "no complete placement fits the page grid",
-                    )
-                }
-            })?;
+            .map_err(|error| state.call.page_error(&error, options.limits))?;
         state
             .call
             .charge_core_operations(self.composer.search_transitions(), options.limits)?;
@@ -1868,18 +1858,13 @@ impl LayoutState<'_> {
         segment: &super::preparation::ParagraphSegment,
     ) -> Result<(), LayoutError> {
         for diagnostic in core_layout.diagnostics() {
-            self.call.diagnostics.push(Diagnostic {
-                code: diagnostic.code(),
-                severity: diagnostic.severity(),
-                range: diagnostic
-                    .range()
-                    .map(|range| document_bytes(&range, segment.content.start))
-                    .transpose()?,
-                message: core_diagnostic_message(diagnostic.code()),
-                jlreq: diagnostic
-                    .jlreq()
-                    .and_then(jlreq_core::trace::RuleAddress::section),
-            });
+            let range = diagnostic
+                .range()
+                .map(|range| document_bytes(&range, segment.content.start))
+                .transpose()?;
+            self.call
+                .diagnostics
+                .push(Diagnostic::from_core(diagnostic, range));
         }
         Ok(())
     }
@@ -2280,25 +2265,6 @@ const fn trace_direction(direction: Direction) -> RunDirection {
         Direction::RightToLeft => RunDirection::RightToLeft,
         Direction::TopToBottom => RunDirection::TopToBottom,
         Direction::BottomToTop | Direction::Invalid => RunDirection::Other,
-    }
-}
-
-/// Say what a core diagnostic means, in the facade's own words.
-///
-/// `jlreq_core::Diagnostic` carries no message, so every core-originating diagnostic used to arrive at a caller wearing one constant sentence and could only be told apart by its code.
-/// The core's codes are already a closed set with a documented meaning each, so the sentence is derived here rather than added to a core output type: the seam gains the message and the core keeps the shape the census was run against.
-///
-/// A code this does not know is a core release ahead of this facade.
-/// It says so plainly rather than guessing, and the code itself remains the compatibility key.
-fn core_diagnostic_message(code: &str) -> &'static str {
-    match code {
-        "layout.overfull" => {
-            "the line could not be reduced to the measure; its extent exceeds the line extent"
-        },
-        "layout.widow" => "the final line holds fewer base clusters than the widow policy asks for",
-        _ => {
-            "the core composer produced a recoverable layout diagnostic this release does not name"
-        },
     }
 }
 

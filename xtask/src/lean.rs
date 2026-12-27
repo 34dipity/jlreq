@@ -3961,6 +3961,32 @@ mod tests {
         ]);
     }
 
+    #[test]
+    fn page_grid_preserves_the_reason_for_each_failed_placement() {
+        grid_rejects(&[
+            (
+                "crates/jlreq/src/engine/preparation.rs",
+                "self.core_error(*cause, limits)",
+                "LayoutError::invalid_document(cause.code(), None, cause.message())",
+            ),
+            (
+                "crates/jlreq/src/engine/preparation.rs",
+                "LayoutError::invalid_document(error.code(), None, error.message())",
+                "LayoutError::invalid_document(error.code(), None, error.code())",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "state.call.page_error(&error, options.limits)",
+                "state.call.page_error(&jlreq_core::PageError::NoPlacement, options.limits)",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "the page plan omits a measured line",
+                "a page item was too large",
+            ),
+        ]);
+    }
+
     fn grid_rejects(changes: &[(&str, &str, &str)]) {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

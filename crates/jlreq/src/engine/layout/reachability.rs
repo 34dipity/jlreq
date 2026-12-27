@@ -345,6 +345,51 @@ fn page_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), W
     Ok(())
 }
 
+#[test]
+fn the_frame_warning_survives_conversion_to_document_coordinates() {
+    use jlreq_core::{Cluster, Composer, Frame, InlineExtent, Paragraph, ShapedText, Size};
+
+    let text = ShapedText::new(
+        "、",
+        Size::square(1_000).unwrap(),
+        Frame::FullEm,
+        [Cluster::new(0..3, InlineExtent::from_units(400))],
+    )
+    .unwrap();
+    let paragraph = Paragraph::builder(text, InlineExtent::from_units(4_000))
+        .build()
+        .unwrap();
+    let layout = Composer::new()
+        .compose(&paragraph, &Style::default())
+        .unwrap();
+    let original = layout.diagnostics().first().unwrap();
+    let diagnostic = Diagnostic::from_core(original, Some(10..13));
+    assert_eq!(diagnostic.code(), "layout.frame-contradicts-advance");
+    assert_eq!(diagnostic.message(), original.message());
+    assert_eq!(diagnostic.severity(), original.severity());
+    assert_eq!(diagnostic.range(), Some(10..13));
+    assert_eq!(diagnostic.jlreq(), Some("3.1.2"));
+}
+
+#[test]
+fn an_oversized_table_explains_why_the_column_cannot_hold_it() {
+    let options = LayoutOptions::for_pages(page_format(1, 1, 2).unwrap());
+    let mut tabbed = DocumentBuilder::new("日");
+    let cell = options.font_size;
+    let mut table =
+        jlreq::Table::from_dimensions(cell.inline_extent(), vec![cell.block_extent()]).unwrap();
+    table.caption.push(cell.block_extent());
+    tabbed
+        .paragraph("p", 0..FIRST_BASE_END)
+        .unwrap()
+        .table("table", jlreq::Anchor::new("p", 0), table)
+        .unwrap();
+    let document = tabbed.build().unwrap();
+    let error = jlreq::layout_document(&document, &fixture().unwrap(), options).unwrap_err();
+    assert_eq!(error.code(), "layout.table-does-not-fit");
+    assert_eq!(error.message(), Some("a table cannot fit its column"));
+}
+
 fn buffer_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {
     let mut buffer = super::Buffer::new();
     found.push((
@@ -882,6 +927,382 @@ fn a_style_error_keeps_its_code_and_message_through_the_facade() -> Result<(), W
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod messages {
+    use std::collections::BTreeSet;
+    use std::error::Error;
+
+    use crate::{Diagnostic, LayoutError};
+    use jlreq_core::{
+        BlockExtent, Break, Cluster, ComposeError, Composer, CompositionLimits, Construct,
+        FlowLine, Frame, InlineExtent, InputError, InvariantId, PageError, Paragraph, RegionPlan,
+        Ruby, RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop, Widow,
+    };
+
+    type Entry = (&'static str, Option<&'static str>);
+
+    fn explained_codes(entries: &[Entry]) -> Option<BTreeSet<&'static str>> {
+        entries
+            .iter()
+            .map(|(code, message)| {
+                message
+                    .filter(|text| !text.trim().is_empty())
+                    .map(|_| *code)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_code_needs_an_explanation_and_a_producer() {
+        let published = Some(BTreeSet::from(["example"]));
+        let explained = ("example", Some("a reason"));
+        assert_eq!(explained_codes(&[explained]), published);
+        assert_ne!(explained_codes(&[("example", None)]), published);
+        assert_ne!(explained_codes(&[("example", Some(" "))]), published);
+        assert_ne!(explained_codes(&[]), published);
+        let unexpected = ("unknown", Some("another reason"));
+        assert_ne!(explained_codes(&[explained, unexpected]), published);
+    }
+
+    fn wrapped<E>(cause: &E, code: &'static str, message: &'static str) -> Entry
+    where
+        E: Error + Clone + PartialEq + Into<LayoutError> + 'static,
+    {
+        let error = cause.clone().into();
+        assert_eq!(
+            error.source().and_then(|source| source.downcast_ref()),
+            Some(cause)
+        );
+        assert_eq!(error.code(), code);
+        assert_eq!(error.message(), Some(message));
+        (error.code(), error.message())
+    }
+
+    fn styles() -> Vec<Entry> {
+        use jlreq_core::style::{GroupedNumeralBeforeWestern, KinsokuLevel, RelaxationMechanism};
+        let strict = || Style::builder().kinsoku_level(KinsokuLevel::VeryStrict);
+        [
+            strict()
+                .grouped_numeral_before_western(GroupedNumeralBeforeWestern::Breakable)
+                .build()
+                .unwrap_err(),
+            strict()
+                .grouped_numeral_before_western(GroupedNumeralBeforeWestern::Unbreakable)
+                .relaxation_mechanism(RelaxationMechanism::Reclassify)
+                .build()
+                .unwrap_err(),
+            Style::builder().answer("absent", "loose").unwrap_err(),
+            Style::builder()
+                .answer("kinsoku.level", "absent")
+                .unwrap_err(),
+        ]
+        .into_iter()
+        .map(|error| wrapped(&error, error.code(), error.message()))
+        .collect()
+    }
+
+    #[test]
+    fn all_style_errors_keep_their_code_message_and_source() {
+        assert_eq!(explained_codes(&styles()).unwrap().len(), 4);
+    }
+
+    const fn inline(value: i32) -> InlineExtent {
+        InlineExtent::from_units(value)
+    }
+
+    fn shape(source: &str) -> ShapedText {
+        let starts = source.char_indices().map(|(index, _)| index);
+        let ends = starts.clone().skip(1).chain([source.len()]);
+        let clusters = starts
+            .zip(ends)
+            .map(|(start, end)| Cluster::new(start..end, inline(1_000)));
+        ShapedText::new(
+            source,
+            Size::square(1_000).unwrap(),
+            Frame::FullEm,
+            clusters,
+        )
+        .unwrap()
+    }
+
+    fn rejected<T: std::fmt::Debug>(attempt: Result<T, InputError>) -> Entry {
+        let error = attempt.unwrap_err();
+        let code = error.code().as_str();
+        let reason = error.message();
+        wrapped(&error, code, reason)
+    }
+
+    fn shaped_inputs() -> Vec<Entry> {
+        let size = Size::square(1_000).unwrap();
+        let cluster = |range| Cluster::new(range, inline(1_000));
+        let full = |source, parts| ShapedText::new(source, size, Frame::FullEm, parts);
+        let double = [cluster(0..3), cluster(0..3)];
+        let split = [cluster(0..1), cluster(1..3)];
+        vec![
+            rejected(Size::square(0)),
+            rejected(full("日本", [cluster(0..3)])),
+            rejected(full("", [cluster(0..3)])),
+            rejected(full("日本", [cluster(0..6)])),
+            rejected(full("日", [Cluster::new(0..3, inline(-1))])),
+            rejected(ShapedText::new("日", size, Frame::FullEm, split)),
+            rejected(ShapedText::new("日本", size, Frame::FullEm, double)),
+        ]
+    }
+
+    #[test]
+    fn shaped_text_errors_keep_their_explanations() {
+        assert_eq!(explained_codes(&shaped_inputs()).unwrap().len(), 7);
+    }
+
+    fn construct_inputs() -> Vec<Entry> {
+        let builder = || Paragraph::builder(shape("日本"), inline(4_000));
+        let construct = |value| rejected(builder().constructs([value]).build());
+        let split_count = Paragraph::builder(shape("日本語"), inline(6_000))
+            .constructs([Construct::furiwake(0..9, 2, BlockExtent::zero())])
+            .build();
+        let crossing = Paragraph::builder(shape("日本語組"), inline(8_000))
+            .constructs([
+                Construct::emphasis_dots(0..6, '・'),
+                Construct::jidori(3..9, 2),
+            ])
+            .build();
+        let empty = builder()
+            .constructs([Construct::furiwake(0..6, 3, BlockExtent::zero())])
+            .breaks([Break::allowed(3)])
+            .build();
+        vec![
+            construct(Construct::emphasis_dots(0..9, '・')),
+            construct(Construct::emphasis_dots(0..1, '・')),
+            construct(Construct::furiwake(0..6, 0, BlockExtent::zero())),
+            construct(Construct::furiwake(0..6, 2, BlockExtent::from_units(-1))),
+            construct(Construct::jidori(0..6, 0)),
+            rejected(crossing),
+            rejected(split_count),
+            rejected(empty),
+        ]
+    }
+
+    fn paragraph_inputs() -> Vec<Entry> {
+        let paragraph = || Paragraph::builder(shape("日本"), inline(4_000));
+        let stop = TabStop::new(inline(1_000), TabAlignment::Start).unwrap();
+        let tabs = Paragraph::builder(shape("日\t本\t語"), inline(8_000))
+            .tab_stops([stop])
+            .build();
+        let inside = paragraph()
+            .constructs([Construct::tate_chu_yoko(0..6)])
+            .breaks([Break::allowed(3)])
+            .build();
+        let duplicate = paragraph()
+            .breaks([Break::allowed(3), Break::mandatory(3)])
+            .build();
+        let outside = Paragraph::builder(shape("日本"), inline(500))
+            .tab_stops([stop])
+            .build();
+        vec![
+            rejected(Paragraph::builder(shape("日"), inline(0)).build()),
+            rejected(paragraph().first_line_indent(inline(-1)).build()),
+            rejected(paragraph().breaks([Break::allowed(1)]).build()),
+            rejected(TabStop::new(inline(0), TabAlignment::Start)),
+            rejected(paragraph().tab_stops([stop, stop]).build()),
+            rejected(inside),
+            rejected(duplicate),
+            rejected(tabs),
+            rejected(outside),
+        ]
+    }
+
+    #[test]
+    fn construct_and_paragraph_errors_keep_their_explanations() {
+        assert_eq!(explained_codes(&construct_inputs()).unwrap().len(), 8);
+        assert_eq!(explained_codes(&paragraph_inputs()).unwrap().len(), 9);
+    }
+
+    fn ruby_inputs() -> Vec<Entry> {
+        let mono = |base, range| rejected(Ruby::new(RubyKind::Mono, base, shape("ル"), [range]));
+        let one = RubyRun::new(0..3, 0..3);
+        let two = RubyRun::new(3..6, 3..6);
+        let runs = [RubyRun::new(0..1, 0..1), RubyRun::new(1..2, 1..2)];
+        let reading = Ruby::new(RubyKind::Jukugo, 0..2, shape("xy"), runs).unwrap();
+        let joined = ShapedText::new(
+            "ab",
+            Size::square(1_000).unwrap(),
+            Frame::Proportional,
+            [Cluster::new(0..2, inline(500))],
+        )
+        .unwrap();
+        let split = Paragraph::builder(joined, inline(1_000))
+            .constructs([Construct::ruby(reading)])
+            .build();
+        let bad_run = Ruby::new(
+            RubyKind::Mono,
+            0..2,
+            shape("ル"),
+            [RubyRun::new(0..2, 0..3)],
+        )
+        .unwrap();
+        let mismatch = Paragraph::builder(shape("ab"), inline(2_000))
+            .constructs([Construct::ruby(bad_run)])
+            .build();
+        vec![
+            mono(0..0, one.clone()),
+            mono(0..3, RubyRun::new(3..6, 0..3)),
+            mono(0..3, RubyRun::new(0..3, 0..9)),
+            rejected(Ruby::new(RubyKind::Mono, 0..3, shape("ル"), [])),
+            rejected(Ruby::new(
+                RubyKind::Mono,
+                0..6,
+                shape("ルビ"),
+                [one.clone()],
+            )),
+            rejected(Ruby::new(RubyKind::Group, 0..6, shape("ルビ"), [one, two])),
+            rejected(split),
+            rejected(mismatch),
+        ]
+    }
+
+    fn region_inputs() -> Vec<Entry> {
+        let plan = || RegionPlan::builder(BlockExtent::from_units(1_000));
+        vec![
+            rejected(RegionPlan::builder(BlockExtent::zero()).build()),
+            rejected(plan().line_gap(BlockExtent::from_units(-1)).build()),
+            rejected(plan().count(0).build()),
+        ]
+    }
+
+    #[test]
+    fn ruby_and_region_errors_keep_their_explanations() {
+        assert_eq!(explained_codes(&ruby_inputs()).unwrap().len(), 8);
+        assert_eq!(explained_codes(&region_inputs()).unwrap().len(), 3);
+    }
+
+    fn composition_errors() -> Vec<Entry> {
+        let paragraph = Paragraph::builder(shape("日本\t語"), inline(8_000))
+            .breaks([Break::allowed(3), Break::allowed(6)])
+            .constructs([Construct::emphasis_dots(0..3, '・')])
+            .tab_stops([TabStop::new(inline(2_000), TabAlignment::Start).unwrap()])
+            .build()
+            .unwrap();
+        let limits = CompositionLimits::DEFAULT;
+        let failures = [
+            limits.with_max_clusters(1),
+            limits.with_max_break_candidates(1),
+            limits.with_max_constructs(0),
+            limits.with_max_tab_stops(0),
+            limits.with_max_search_transitions(1),
+        ]
+        .map(|limit| {
+            Composer::with_limits(limit)
+                .compose(&paragraph, &Style::default())
+                .unwrap_err()
+        });
+        let invariant = ComposeError::Invariant(InvariantId::SearchOriginMissing);
+        failures
+            .into_iter()
+            .chain([invariant])
+            .map(|error| wrapped(&error, error.code(), error.message()))
+            .collect()
+    }
+
+    fn pages() -> Vec<Entry> {
+        let options = super::options().unwrap();
+        let call = crate::engine::preparation::CallState::new(&options);
+        [
+            PageError::InvalidTableAnchor,
+            PageError::InvalidFootnoteAnchor,
+            PageError::InvalidIllustrationAnchor,
+            PageError::NoPlacement,
+            PageError::TableDoesNotFit,
+            PageError::LabelDoesNotFit,
+        ]
+        .into_iter()
+        .map(|error| {
+            let refusal = call.page_error(&error, options.limits);
+            assert_eq!(refusal.code(), error.code());
+            assert_eq!(refusal.message(), Some(error.message()));
+            (refusal.code(), refusal.message())
+        })
+        .collect()
+    }
+
+    #[test]
+    fn composition_and_page_errors_keep_their_explanations() {
+        assert_eq!(explained_codes(&composition_errors()).unwrap().len(), 6);
+        assert_eq!(explained_codes(&pages()).unwrap().len(), 6);
+    }
+
+    fn projection(original: &jlreq_core::Diagnostic) -> Entry {
+        let diagnostic = Diagnostic::from_core(original, original.range());
+        assert_eq!(diagnostic.code(), original.code());
+        assert_eq!(diagnostic.message(), original.message());
+        (diagnostic.code(), Some(diagnostic.message()))
+    }
+
+    fn diagnostics() -> Vec<Entry> {
+        let mut rows = Vec::new();
+        let comma = ShapedText::new(
+            "、",
+            Size::square(1_000).unwrap(),
+            Frame::FullEm,
+            [Cluster::new(0..3, inline(400))],
+        )
+        .unwrap();
+        for paragraph in [
+            Paragraph::builder(shape("日本"), inline(1_000)).build(),
+            Paragraph::builder(shape("日"), inline(4_000))
+                .widow(Widow::MinimumClusters(2))
+                .build(),
+            Paragraph::builder(comma, inline(4_000)).build(),
+        ] {
+            let layout = Composer::new()
+                .compose(&paragraph.unwrap(), &Style::default())
+                .unwrap();
+            rows.extend(layout.diagnostics().iter().map(projection));
+        }
+        let line = |range| FlowLine::new(range, BlockExtent::from_units(1_000), 0).unwrap();
+        let run = [line(0..3), line(3..6), line(6..9)];
+        for regions in [
+            RegionPlan::builder(BlockExtent::from_units(500)).build(),
+            RegionPlan::builder(BlockExtent::from_units(1_000))
+                .count(1)
+                .build(),
+        ] {
+            let flowed = jlreq_core::flow(&run, &regions.unwrap()).unwrap();
+            rows.extend(flowed.diagnostics().iter().map(projection));
+        }
+        rows
+    }
+
+    #[test]
+    fn every_published_core_code_has_a_facade_explanation() {
+        let mut rows = styles();
+        rows.extend(shaped_inputs());
+        rows.extend(construct_inputs());
+        rows.extend(paragraph_inputs());
+        rows.extend(ruby_inputs());
+        rows.extend(region_inputs());
+        rows.extend(composition_errors());
+        rows.extend(pages());
+        rows.extend(diagnostics());
+        let observed = explained_codes(&rows).expect("each failure has an explanation");
+        if !super::reference_is_present().unwrap() {
+            return;
+        }
+        let path = super::workspace_root().join("docs/error-codes.md");
+        let table = std::fs::read_to_string(path).unwrap();
+        let published = table
+            .lines()
+            .filter_map(|line| line.strip_prefix("| `")?.split_once('`'))
+            .map(|(code, _)| code)
+            .filter(|code| {
+                ["input.", "style.", "compose.", "layout."]
+                    .iter()
+                    .any(|prefix| code.starts_with(prefix))
+            })
+            .collect::<BTreeSet<_>>();
+        assert_eq!(observed, published);
+    }
 }
 
 #[test]

@@ -194,6 +194,20 @@ impl From<ComposeError> for PageError {
 }
 
 impl PageError {
+    /// Explain which placement or composition requirement failed.
+    #[must_use]
+    pub const fn message(&self) -> &'static str {
+        match self {
+            Self::InvalidIllustrationAnchor => "illustration anchor is not a cluster start",
+            Self::InvalidFootnoteAnchor => "a footnote requires a body cluster start",
+            Self::InvalidTableAnchor => "a table requires a body cluster start",
+            Self::TableDoesNotFit => "a table cannot fit its column",
+            Self::LabelDoesNotFit => "a label cannot fit its page margin",
+            Self::Composition(error) => error.message(),
+            Self::NoPlacement => "no complete placement fits the page grid",
+        }
+    }
+
     /// The stable reason for rejecting the layout.
     #[must_use]
     pub const fn code(&self) -> &'static str {
@@ -211,16 +225,10 @@ impl PageError {
 
 impl core::fmt::Display for PageError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::InvalidTableAnchor => f.write_str("a table requires a body cluster start"),
-            Self::LabelDoesNotFit => f.write_str("a label cannot fit its page margin"),
-            Self::TableDoesNotFit => f.write_str("a table cannot fit its column"),
-            Self::InvalidFootnoteAnchor => f.write_str("a footnote requires a body cluster start"),
-            Self::InvalidIllustrationAnchor => {
-                f.write_str("illustration anchor is not a cluster start")
-            },
-            Self::Composition(error) => error.fmt(f),
-            Self::NoPlacement => f.write_str("no complete placement fits the page grid"),
+        if let Self::Composition(error) = self {
+            error.fmt(f)
+        } else {
+            f.write_str(self.message())
         }
     }
 }

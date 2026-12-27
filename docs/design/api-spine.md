@@ -198,8 +198,13 @@ Renderers derive ink bounds from font outlines when needed.
 ## Errors, diagnostics, and atomicity
 
 `LayoutError` distinguishes invalid font data or TTC index, missing fonts, invalid options, invalid typed document data, font-library misuse (`InvalidFontRequest`), resource exhaustion, core input failure, and core composition failure.
-Its `code()` and optional source range are stable; `message()` carries a stable one-sentence explanation where the variant has one, and `Display` shows the message, the byte range when present, and the code.
-Display prose may improve.
+`LayoutError::code()` identifies the failure, and `range()` returns the affected bytes when known.
+`message()` explains each error that wraps a core input, style, or composition failure.
+`std::error::Error::source` returns the original error for each of the three variants.
+A page placement error names the rejected placement or anchor.
+A layout call can report a resource limit directly with the configured limit and observed count.
+Diagnostics in a layout or region flow keep the explanation from the core.
+Use the code for program decisions because the wording can change.
 
 Invalid fonts, options, ranges, and resource limits return no `TextLayout`.
 The core-operation budget is shared across every nonempty paragraph in one layout call and restarts for the next call.

@@ -513,6 +513,13 @@ fn core_errors_keep_the_original_cause_and_stable_code() {
         .with_max_search_transitions(1)
         .charge_search_transitions(1, 1)
         .unwrap_err();
+    let composition = LayoutError::from(budget);
+    assert_eq!(composition.message(), Some(budget.message()));
+    assert_eq!(
+        std::error::Error::source(&composition)
+            .and_then(|cause| cause.downcast_ref::<jlreq::core::ComposeError>()),
+        Some(&budget)
+    );
     let invalid_style = LayoutError::from(style);
     assert_eq!(invalid_style, LayoutError::InvalidStyle(style));
     assert_eq!(invalid_style.code(), "style.unknown-question");
@@ -527,7 +534,7 @@ fn core_errors_keep_the_original_cause_and_stable_code() {
             "input.invalid-size",
         ),
         (
-            LayoutError::from(budget),
+            composition,
             LayoutError::CoreComposition(budget),
             "compose.transition-limit",
         ),
