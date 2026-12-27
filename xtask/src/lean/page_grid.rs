@@ -924,7 +924,7 @@ fn write_options(out: &mut String, options: &LayoutOptions) {
 }
 
 impl Reader {
-    fn dimensions(&self, fields: &Fields<'_, OptionField>) -> Result<LayoutOptions, LayoutError> {
+    fn dimensions(fields: &Fields<'_, OptionField>) -> Result<LayoutOptions, LayoutError> {
         let page = [
             OptionField::Characters,
             OptionField::Lines,
@@ -936,9 +936,6 @@ impl Reader {
             || fields.get(OptionField::OrphanLines).is_some()
             || fields.get(OptionField::WidowLines).is_some()
             || parallel::present(fields);
-        if has_page && !self.document_format {
-            return Err(unknown_field());
-        }
         let size = fields
             .get(OptionField::FontSize)
             .ok_or_else(|| malformed("an option record needs a font size"))?;
@@ -985,7 +982,7 @@ impl Reader {
 
     fn read_option(&mut self, rest: &str) -> Result<(), LayoutError> {
         let fields = fields_of::<OptionField>(rest)?;
-        let mut options = self.dimensions(&fields)?;
+        let mut options = Self::dimensions(&fields)?;
         for field in &fields {
             match field.key {
                 OptionField::WritingMode => {

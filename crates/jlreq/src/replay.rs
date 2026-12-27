@@ -262,8 +262,7 @@ pub fn read(text: &str) -> Result<Bundle, LayoutError> {
     let version = lines.next().map(str::trim).unwrap_or_default();
     let mut reader = Reader::new();
     match version {
-        FORMAT => {},
-        DOCUMENT_FORMAT => reader.document_format = true,
+        FORMAT | DOCUMENT_FORMAT => {},
         _ => return Err(unknown_format()),
     }
     for line in lines {
@@ -1564,7 +1563,6 @@ impl ParagraphGroups {
 
 /// What a bundle's records build, in the order they arrive.
 struct Reader {
-    document_format: bool,
     text: Once<String>,
     options: Once<LayoutOptions>,
     limits: Once<ResourceLimits>,
@@ -1586,7 +1584,6 @@ struct Reader {
 impl Reader {
     const fn new() -> Self {
         Self {
-            document_format: false,
             text: Once::empty(),
             options: Once::empty(),
             limits: Once::empty(),
@@ -1624,26 +1621,15 @@ impl Reader {
             RecordKind::TabStop => self.read_tab_stop(rest),
             RecordKind::Face => self.read_face(rest),
             RecordKind::Block => self.read_block(rest),
-            RecordKind::Labels => {
-                if !self.document_format {
-                    return Err(unknown_field());
-                }
-                self.labels.set(
-                    read_labels(rest)?,
-                    malformed("a bundle states its page labels more than once"),
-                )
-            },
+            RecordKind::Labels => self.labels.set(
+                read_labels(rest)?,
+                malformed("a bundle states its page labels more than once"),
+            ),
             RecordKind::Table => {
-                if !self.document_format {
-                    return Err(unknown_field());
-                }
                 self.tables.push(read_table(rest)?);
                 Ok(())
             },
             RecordKind::Illustration => {
-                if !self.document_format {
-                    return Err(unknown_field());
-                }
                 self.images.push(read_image(rest)?);
                 Ok(())
             },
@@ -1663,7 +1649,7 @@ impl Reader {
         )
     }
 
-    fn dimensions(&self, fields: &Fields<'_, OptionField>) -> Result<LayoutOptions, LayoutError> {
+    fn dimensions(fields: &Fields<'_, OptionField>) -> Result<LayoutOptions, LayoutError> {
         let page = [
             OptionField::Characters,
             OptionField::Lines,
@@ -1675,9 +1661,6 @@ impl Reader {
             || fields.get(OptionField::OrphanLines).is_some()
             || fields.get(OptionField::WidowLines).is_some()
             || parallel::present(fields);
-        if has_page && !self.document_format {
-            return Err(unknown_field());
-        }
         let size = fields
             .get(OptionField::FontSize)
             .ok_or_else(|| malformed("an option record needs a font size"))?;
@@ -1724,7 +1707,7 @@ impl Reader {
 
     fn read_option(&mut self, rest: &str) -> Result<(), LayoutError> {
         let fields = fields_of::<OptionField>(rest)?;
-        let mut options = self.dimensions(&fields)?;
+        let mut options = Self::dimensions(&fields)?;
         for field in &fields {
             match field.key {
                 OptionField::WritingMode => {
@@ -1875,9 +1858,6 @@ impl Reader {
     }
 
     fn read_block(&mut self, rest: &str) -> Result<(), LayoutError> {
-        if !self.document_format {
-            return Err(unknown_field());
-        }
         let fields = fields_of::<BlockField>(rest)?;
         let range = fields
             .get(BlockField::Range)

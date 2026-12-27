@@ -187,13 +187,16 @@ fn replay_uses_the_parallel_line_gap_when_the_note_gap_is_absent() {
 #[test]
 fn parallel_area_replay_requires_a_complete_compatible_page_grid() {
     let page = "characters-per-line=2 lines-per-column=3 columns=1 column-gap=0";
-    let prefix = format!("jlreq.replay/2\ntext \"あ\"\noption font-size=512 {page}");
+    let prefix = format!("jlreq.replay/1\ntext \"あ\"\noption font-size=512 {page}");
     let side = "parallel-edge=right parallel-cell=320 parallel-characters=3";
     let valid = format!("{prefix} {side}\n");
-    jlreq::replay::read(&valid).expect("complete horizontal grid");
+    assert!(matches!(
+        jlreq::replay::read(&valid),
+        Ok(saved) if saved.options().page_format().is_some()
+    ));
     for bad in [
         valid.replace(page, "line-extent=1024"),
-        valid.replace("replay/2", "replay/1"),
+        valid.replace("replay/1", "replay/9"),
         valid.replace("parallel-edge=right", ""),
         valid.replace("right", "left"),
         valid.replace("parallel-cell=320", ""),
@@ -1407,10 +1410,11 @@ fn printed_labels_reject_ambiguous_or_incomplete_replay_records() -> Result<(), 
     let book = DocumentBuilder::new("本").build()?;
     let options = LayoutOptions::for_pages(page_format(16.0, 4, 2, 1)?);
     let saved = jlreq::replay::write_document(&book, &options, &fonts);
-    let legacy = jlreq::replay::write(&book, &layout_options(64.0, 16.0)?, &fonts);
+    let continuous = jlreq::replay::write(&book, &layout_options(64.0, 16.0)?, &fonts);
     let valid = "labels font-size=512\n";
     ensure!(jlreq::replay::read(&format!("{saved}{valid}")).is_ok());
-    ensure!(jlreq::replay::read(&format!("{legacy}{valid}")).is_err());
+    let report = jlreq::replay::read(&format!("{continuous}{valid}"))?;
+    ensure!(matches!(report.replay(&fonts), Err(e) if e.code() == "document.requires-pages"));
     for bad in [
         "labels",
         "labels font-size=0",
@@ -2274,8 +2278,8 @@ fn document_replay_and_shrinking_keep_named_ranges() -> Result<(), FixtureError>
     for pair in [(0, 0), (0, 1), (1, 0), (1, 1)] {
         ensure!(checked.contains(&pair), "unchecked anchored items {pair:?}");
     }
-    let legacy = written.replacen(jlreq::replay::DOCUMENT_FORMAT, jlreq::replay::FORMAT, 1);
-    ensure!(jlreq::replay::read(&legacy).is_err());
+    let unknown = written.replacen(jlreq::replay::DOCUMENT_FORMAT, "jlreq.replay/9", 1);
+    ensure!(jlreq::replay::read(&unknown).is_err());
     for extra in [
         "block range=0..3",
         "block range=0..3 id=a id=b",
@@ -2437,11 +2441,11 @@ fn replay_rejects_incomplete_and_ambiguous_page_grids() {
         let error = jlreq::replay::read(&text).expect_err("inconsistent page options");
         assert_ne!(error.code(), "replay.unknown-format");
     }
-    let legacy = "jlreq.replay/1\ntext \"a\"\noption font-size=64 characters-per-line=3 lines-per-column=1 columns=1 column-gap=0";
-    assert_eq!(
-        jlreq::replay::read(legacy).expect_err("legacy grid").code(),
-        "replay.unknown-field"
-    );
+    let complete = "jlreq.replay/1\ntext \"a\"\noption font-size=64 characters-per-line=3 lines-per-column=1 columns=1 column-gap=0";
+    assert!(matches!(
+        jlreq::replay::read(complete),
+        Ok(saved) if saved.options().page_format().is_some()
+    ));
 }
 
 fn check_sides(layout: &TextLayout, mode: WritingMode) -> Result<(), FixtureError> {
