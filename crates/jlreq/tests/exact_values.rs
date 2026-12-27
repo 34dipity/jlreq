@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use jlreq::{
     DocumentBuilder, Flow, FontLibrary, FontSize, LayoutError, LayoutOptions, LineExtent,
-    RegionPlan, TextLayout,
+    RegionPlan, RubyKind, RubyOptions, TextLayout,
 };
 
 /// A line that holds a ruby and a comma, and its division into one region.
@@ -15,7 +15,7 @@ fn divided_line() -> Result<(TextLayout, Flow), LayoutError> {
     let mut fonts = FontLibrary::new();
     fonts.register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))?;
     let mut builder = DocumentBuilder::new("日、本");
-    builder.mono_ruby(0..3, "に")?;
+    builder.ruby(0..3, "に", RubyOptions::new(RubyKind::Mono))?;
     let options = LayoutOptions::new(LineExtent::try_new(64.0)?, FontSize::try_new(16.0)?);
     let layout = jlreq::layout_document(&builder.build()?, &fonts, options)?;
     let flow = layout.flow(&RegionPlan::builder(64.0)?.build()?)?;
@@ -50,6 +50,7 @@ fn a_result_has_one_name_for_each_value() {
 #[test]
 fn an_exact_value_is_its_f32_form_times_64() {
     let (layout, flow) = divided_line().expect("the text fits the extent");
+    assert!(layout.glyphs().any(|glyph| glyph.annotation().is_some()));
     let region = &flow.regions()[0];
     let line = &layout.lines()[0];
     let trim = &line.trims()[0];

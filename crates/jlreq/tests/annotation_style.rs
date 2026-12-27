@@ -44,6 +44,67 @@ fn half_base_size(layout: &TextLayout, source_start: usize) -> Result<BlockExten
 }
 
 #[test]
+fn equal_styles_keep_ligatures_within_each_ruby_reading() {
+    let (fonts, _, _) = styled_fonts().unwrap();
+    let options = layout_options(LINE_EXTENT, DEFAULT_SIZE).unwrap();
+    let mut group = DocumentBuilder::new("ab");
+    group.group_ruby(0..2, "fi").unwrap();
+    let grouped = jlreq::layout_document(&group.build().unwrap(), &fonts, options.clone()).unwrap();
+    let ranges = |layout: &TextLayout| {
+        layout
+            .glyphs()
+            .filter_map(|glyph| glyph.annotation().map(jlreq::AnnotationSource::range))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ranges(&grouped), std::slice::from_ref(&(0..2)));
+    for mono in [true, false] {
+        for readings in [["f", "i"], ["fi", "fi"]] {
+            let mut builder = DocumentBuilder::new("ab");
+            if mono {
+                builder.mono_ruby(0..2, readings).unwrap();
+            } else {
+                builder.jukugo_ruby(0..2, readings).unwrap();
+            }
+            let book = builder.build().unwrap();
+            let saved = jlreq::replay::write(&book, &options, &fonts);
+            let replay = jlreq::replay::read(&saved).unwrap();
+            let first = readings[0].len();
+            let expected = vec![0..first, first..first + readings[1].len()];
+            assert_eq!(
+                replay
+                    .replay(&fonts)
+                    .as_ref()
+                    .map(ranges)
+                    .map_err(jlreq::LayoutError::code),
+                Ok(expected)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_ligature_cannot_hide_a_base_grapheme_with_its_own_reading() {
+    let (fonts, _, _) = styled_fonts().unwrap();
+    let options = layout_options(LINE_EXTENT, DEFAULT_SIZE).unwrap();
+    let mut builder = DocumentBuilder::new("ab\nfi");
+    builder.jukugo_ruby(3..5, ["a", "b"]).unwrap();
+    let doc = builder.build().unwrap();
+    let layout = jlreq::layout_document(&doc, &fonts, options);
+    let sources = layout
+        .as_ref()
+        .map(|layout| {
+            layout
+                .glyphs()
+                .filter(|glyph| glyph.annotation().is_none())
+                .map(jlreq::GlyphPlacement::source_range)
+                .collect::<Vec<_>>()
+        })
+        .map_err(jlreq::LayoutError::code);
+    assert_eq!(sources, Ok(vec![0..1, 1..2, 3..4, 4..5]));
+    assert_eq!(layout.unwrap().lines().len(), 2);
+}
+
+#[test]
 fn associated_ruby_runs_inherit_their_own_base_font_and_features() -> Result<(), FixtureError> {
     let (fonts, alpha, beta) = styled_fonts()?;
     let liga = OpenTypeTag::try_new("liga")?;

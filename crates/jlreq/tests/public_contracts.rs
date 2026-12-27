@@ -48,6 +48,45 @@ fn parallel_note_gaps_keep_the_other_distance() {
 }
 
 #[test]
+fn a_reading_cannot_start_inside_the_previous_grapheme() {
+    for mono in [true, false] {
+        let mut builder = DocumentBuilder::new("ab");
+        let before = builder.build().unwrap();
+        let readings = ["a", "\u{301}"];
+        let result = if mono {
+            builder.mono_ruby(0..2, readings)
+        } else {
+            builder.jukugo_ruby(0..2, readings)
+        };
+        let error = result.unwrap_err();
+        assert_eq!(error.code(), "document.invalid-ruby-run");
+        assert_eq!(error.range(), Some(1..2));
+        assert_eq!(builder.build().unwrap(), before);
+        builder.mono_ruby(0..2, ["a\u{301}", "b"]).unwrap();
+        builder.build().unwrap();
+    }
+}
+
+#[test]
+fn both_ruby_helpers_document_the_error_for_the_wrong_number_of_readings() {
+    let source = include_str!("../src/document.rs");
+    let mut builder = DocumentBuilder::new("漢字");
+    let missing = builder.mono_ruby(0..6, ["かん"]).unwrap_err();
+    let extra = builder.jukugo_ruby(0..3, ["かん", "じ"]).unwrap_err();
+    for (method, error) in [("mono_ruby", missing), ("jukugo_ruby", extra)] {
+        let marker = format!("pub fn {method}");
+        let (before, _) = source.split_once(&marker).expect("a public ruby helper");
+        let mut errors = before
+            .trim_end()
+            .lines()
+            .rev()
+            .map(str::trim_start)
+            .take_while(|line| line.starts_with("///") && *line != "/// # Errors");
+        assert!(errors.any(|line| line.contains(error.code())));
+    }
+}
+
+#[test]
 fn page_gaps_can_be_set_and_restored_independently() {
     let size = FontSize::try_new(12.0).unwrap();
     let base = PageFormat::try_new(size, COUNTS).unwrap();

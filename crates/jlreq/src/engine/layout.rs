@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::Range;
@@ -26,7 +27,7 @@ use super::result::{
 use super::shaping::{
     ShapedRun, SpanText, aggregate_run, script_class, sentence_boundaries, shape_direction,
 };
-use crate::document::DocumentConstruct;
+use crate::document::{DocumentConstruct, grapheme_ranges};
 use crate::trace::{DocumentTrace, Fact, RunDirection, Script, Site};
 use crate::{
     Alignment, BaseDirection, Diagnostic, Document, DocumentBuilder, FontId, FontLibrary,
@@ -224,14 +225,6 @@ fn source_piece<'a>(source: &'a str, range: &Range<usize>) -> Result<&'a str, La
         .ok_or_else(|| super::bidi::invalid_state(range.clone()))
 }
 
-/// The segmenter yields both the initial and the terminal byte positions.
-fn grapheme_ranges(source: &str) -> impl Iterator<Item = Range<usize>> + '_ {
-    GraphemeClusterSegmenter::new()
-        .segment_str(source)
-        .skip(1)
-        .scan(0, |start, end| Some(std::mem::replace(start, end)..end))
-}
-
 /// The fonts and the options of one call.
 struct LayoutContext<'a> {
     fonts: &'a FontLibrary,
@@ -417,6 +410,7 @@ impl LayoutEngine {
             },
         );
         let mut state = LayoutState {
+            shaping_boundaries: base_shaping_boundaries(document),
             tables: Vec::new(),
             footnotes: Vec::new(),
             sidenotes: Vec::new(),
@@ -599,7 +593,7 @@ impl LayoutEngine {
                 global_offset: segment.content.start,
                 spans: &document.spans,
                 inline_sizes: &[],
-                mandatory_breaks: &document.mandatory_breaks,
+                mandatory_breaks: &state.shaping_boundaries,
                 fonts,
                 options,
                 diagnostic_range: None,
@@ -853,6 +847,7 @@ impl LayoutEngine {
         let PrepareRequest {
             source,
             fonts,
+            inline_sizes,
             mandatory_breaks,
             global_offset,
             ..
@@ -868,6 +863,9 @@ impl LayoutEngine {
             !left.is_tab
                 && !right.is_tab
                 && right.same_run(left)
+                && inline_sizes
+                    .binary_search_by_key(&right.range.start, |metrics| metrics.source.start)
+                    .is_err()
                 && mandatory_breaks
                     .binary_search_by_key(&Some(right.range.start), |offset| {
                         offset.checked_sub(global_offset)
@@ -1077,11 +1075,7 @@ impl LayoutEngine {
                 .start
                 .checked_sub(request.paragraph_offset)
                 .ok_or_else(invalid_base)?;
-            let cluster = context
-                .prepared
-                .clusters
-                .iter()
-                .find(|cluster| cluster.range.contains(&local_start))
+            let cluster = annotation_at(&context.prepared.clusters, local_start, |c| &c.range)
                 .ok_or_else(invalid_base)?;
             let character = context
                 .document
@@ -1603,7 +1597,31 @@ const fn incomplete_page() -> LayoutError {
     )
 }
 
+fn base_shaping_boundaries(document: &Document) -> Cow<'_, [usize]> {
+    let mut boundaries: Cow<'_, [usize]> = Cow::Borrowed(&document.mandatory_breaks);
+    for construct in &document.constructs {
+        if let DocumentConstruct::Ruby {
+            kind: crate::RubyKind::Mono | crate::RubyKind::Jukugo,
+            base,
+            runs,
+            ..
+        } = construct
+            && !runs.is_empty()
+        {
+            let offsets = boundaries.to_mut();
+            offsets.push(base.start);
+            offsets.extend(runs.iter().map(|run| run.base().end));
+        }
+    }
+    if let Cow::Owned(offsets) = &mut boundaries {
+        offsets.sort_unstable();
+        offsets.dedup();
+    }
+    boundaries
+}
+
 struct LayoutState<'a> {
+    shaping_boundaries: Cow<'a, [usize]>,
     tables: Vec<crate::TableFragment>,
     footnotes: Vec<crate::NoteFragment>,
     sidenotes: Vec<crate::NoteFragment>,
@@ -2005,6 +2023,18 @@ fn place_paragraph(
     Ok(paragraph_lines)
 }
 
+/// Prepared clusters and reading metrics cover disjoint ranges in source order.
+fn annotation_at<T>(
+    items: &[T],
+    offset: usize,
+    mut range: impl FnMut(&T) -> &Range<usize>,
+) -> Option<&T> {
+    let index = items.partition_point(|item| range(item).end <= offset);
+    items
+        .get(index)
+        .filter(|item| range(item).contains(&offset))
+}
+
 fn resolve_grapheme_style(
     request: &PrepareRequest<'_>,
     global: &Range<usize>,
@@ -2018,9 +2048,8 @@ fn resolve_grapheme_style(
         ..
     } = *request;
     let mut effective = styles.resolve(global)?;
-    if let Some(metrics) = inline_sizes
-        .iter()
-        .find(|metrics| metrics.source.start <= global.start && global.end <= metrics.source.end)
+    if let Some(metrics) = annotation_at(inline_sizes, global.start, |metrics| &metrics.source)
+        && global.end <= metrics.source.end
     {
         let mut inherited = (*effective).clone();
         inherited.inline_em = metrics.inline;
@@ -2308,6 +2337,36 @@ mod tests {
     use crate::lengths::layout_options;
     use crate::trace::DocumentTrace;
     use crate::{FontLibrary, FontStyle};
+
+    #[test]
+    fn annotation_lookup_skips_unrelated_cluster_prefixes() {
+        let entries: Vec<_> = (0..4_096).zip(1..=4_096).map(|(a, b)| a..b).collect();
+        let mut probes = Vec::new();
+        let last = super::annotation_at(&entries, 4_095, |range| {
+            probes.push(range.start);
+            range
+        });
+        assert_eq!(last, Some(&(4_095..4_096)));
+        assert!(probes.len() <= 15, "visited {} ranges", probes.len());
+
+        let gaps = [0..3, 6..12];
+        for (offset, expected) in [
+            (0, Some(0..3)),
+            (2, Some(0..3)),
+            (3, None),
+            (5, None),
+            (6, Some(6..12)),
+            (11, Some(6..12)),
+            (12, None),
+        ] {
+            let found = super::annotation_at(&gaps, offset, |range| range);
+            assert_eq!(found, expected.as_ref());
+        }
+        assert_eq!(
+            super::annotation_at::<std::ops::Range<usize>>(&[], 0, |range| range),
+            None
+        );
+    }
 
     #[test]
     fn a_refused_reservation_leaves_the_buffer_usable() {

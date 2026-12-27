@@ -480,6 +480,11 @@ fn construct_parameter_witnesses(found: &mut Vec<Attempt>) {
 }
 
 fn ruby_run_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {
+    found.push((
+        "document.ruby-reading-count",
+        code_of(DocumentBuilder::new(BASE_SOURCE).mono_ruby(0..SECOND_BASE_END, [READING])),
+    ));
+
     let mut group = DocumentBuilder::new(BASE_SOURCE);
     group.ruby(
         SECOND_BASE_END..FOURTH_BASE_END,
@@ -832,21 +837,15 @@ fn every_published_code_is_produced_by_some_input() -> Result<(), WitnessError> 
         .iter()
         .map(|(code, _)| (*code).to_owned())
         .collect();
-    let unreachable: Vec<&String> = documented
+    let unreachable: Vec<&str> = documented
         .difference(&reached)
         .filter(|code| !exempt.contains(*code))
+        .map(String::as_str)
         .collect();
     if !unreachable.is_empty() {
         return Err(WitnessError::Violation(format!(
-            "{count} published code(s) have no input that produces them: {report}. A code that \
-         nothing reaches is a promise to handle a case that cannot happen; either write the \
-         witness or name it in UNWITNESSED with the reason.",
-            count = unreachable.len(),
-            report = unreachable
-                .iter()
-                .map(|code| code.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
+            "Give each published code in {report} a witness or a reason in UNWITNESSED.",
+            report = unreachable.join(", ")
         )));
     }
 

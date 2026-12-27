@@ -212,10 +212,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .ok_or("フォントファイルを指定してください")?;
 
-    let mut document = DocumentBuilder::new("漢字12\n次段落");
+    let mut document = DocumentBuilder::new("漢字12\n漢字\n漢字");
     document.span(0..6, SpanStyle::plain().with_font_size(FontSize::try_new(24.0)?))?;
     document.group_ruby(0..6, "かんじ")?;
     document.tate_chu_yoko(6..8)?;
+    document.mono_ruby(9..15, ["かん", "じ"])?;
+    document.jukugo_ruby(16..22, ["かん", "じ"])?;
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;

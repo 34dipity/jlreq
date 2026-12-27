@@ -465,7 +465,7 @@ fn all_typed_constructs_and_ruby_modes_are_automatically_shaped() -> Result<(), 
     );
 
     let mut mono = DocumentBuilder::new("漢");
-    mono.mono_ruby(0..3, "字")?;
+    mono.mono_ruby(0..3, ["字"])?;
     let mono = mono.build()?;
     let mono_layout = jlreq::layout_document(&mono, &fonts, layout_options(120.0, 16.0)?)?;
     ensure!(
@@ -475,7 +475,7 @@ fn all_typed_constructs_and_ruby_modes_are_automatically_shaped() -> Result<(), 
     );
 
     let mut jukugo = DocumentBuilder::new("漢");
-    jukugo.jukugo_ruby(0..3, "字")?;
+    jukugo.jukugo_ruby(0..3, ["字"])?;
     let jukugo = jukugo.build()?;
     let jukugo_layout = jlreq::layout_document(&jukugo, &fonts, layout_options(120.0, 16.0)?)?;
     ensure!(
@@ -483,6 +483,81 @@ fn all_typed_constructs_and_ruby_modes_are_automatically_shaped() -> Result<(), 
             .glyphs()
             .any(|glyph| glyph.annotation().is_some())
     );
+    Ok(())
+}
+
+#[test]
+fn one_reading_per_base_survives_replay_and_wraps_in_both_modes() -> Result<(), Box<dyn Error>> {
+    let (fonts, _, _) = fixture_fonts()?;
+    let text = "前\n漢字";
+    let mut mono = DocumentBuilder::new(text);
+    mono.mono_ruby(4..10, ["かん", "じ"])?;
+    let mut jukugo = DocumentBuilder::new(text);
+    jukugo.jukugo_ruby(4..10, ["かん", "じ"].map(String::from))?;
+    let runs = [RubyRun::new(4..7, 0..6), RubyRun::new(7..10, 6..9)];
+    for (kind, document) in [
+        (RubyKind::Mono, mono.build()?),
+        (RubyKind::Jukugo, jukugo.build()?),
+    ] {
+        ensure_eq!(
+            document.construct(0),
+            Some(jlreq::InlineConstruct::Ruby {
+                kind,
+                base: 4..10,
+                annotation: "かんじ",
+                runs: &runs,
+                scale: None,
+            })
+        );
+        for mode in WritingMode::ALL {
+            let options = layout_options(16.0, 16.0)?.with_writing_mode(mode);
+            let bytes = jlreq::replay::write(&document, &options, &fonts);
+            let saved = jlreq::replay::read(&bytes)?;
+            ensure_eq!(saved.document(), &document);
+            let layout = jlreq::layout_document(saved.document(), &fonts, options)?;
+            ensure_eq!(
+                layout
+                    .lines()
+                    .iter()
+                    .map(jlreq::TextLine::range)
+                    .collect::<Vec<_>>(),
+                [0..3, 4..7, 7..10]
+            );
+            ensure!(
+                layout
+                    .diagnostics()
+                    .iter()
+                    .all(|item| item.code() != "layout.overfull")
+            );
+            ensure!(jlreq::verify::inspect(&layout).is_sound());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_readings_preserve_the_builder_and_report_the_affected_range()
+-> Result<(), Box<dyn Error>> {
+    let mut builder = DocumentBuilder::new("前\n漢字");
+    builder.group_ruby(0..3, "まえ")?;
+    let before = builder.build()?;
+    let missing = expected_layout_error(builder.mono_ruby(4..10, ["かん"]))?;
+    let mut readings = ["かん", "じ", "余", "末"].into_iter();
+    let extra = expected_layout_error(builder.jukugo_ruby(4..10, &mut readings))?;
+    ensure_eq!(readings.next(), Some("末"));
+    for error in [missing, extra] {
+        ensure_eq!(error.code(), "document.ruby-reading-count");
+        ensure_eq!(error.range(), Some(4..10));
+    }
+    let empty = expected_layout_error(builder.mono_ruby(4..10, ["かん", ""]))?;
+    ensure_eq!(empty.code(), "document.empty-ruby-annotation");
+    ensure_eq!(empty.range(), Some(7..10));
+    for range in [4..4, 5..10, 4..9, 4..usize::MAX] {
+        let error = expected_layout_error(builder.jukugo_ruby(range.clone(), ["かん", "じ"]))?;
+        ensure_eq!(error.code(), "document.invalid-construct-range");
+        ensure_eq!(error.range(), Some(range));
+    }
+    ensure_eq!(builder.build()?, before);
     Ok(())
 }
 
@@ -1925,7 +2000,7 @@ fn cross_paragraph_grapheme_and_mono_ruby_fail_atomically() -> Result<(), Box<dy
     );
 
     let mut mono = DocumentBuilder::new("漢字");
-    mono.mono_ruby(0..6, "か")?;
+    mono.ruby(0..6, "か", jlreq::RubyOptions::new(RubyKind::Mono))?;
     let mono = mono.build()?;
     ensure_eq!(
         expected_layout_error(jlreq::layout_document(

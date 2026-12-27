@@ -43,8 +43,9 @@ Codes are compatibility keys; messages may change.
 | `document.invalid-break` | An authored break offset is out of bounds or splits UTF-8, or a mandatory break splits one grapheme cluster. |
 | `document.conflicting-break` | The same offset is both mandatory and prohibited. |
 | `document.invalid-construct-range` | A typed structure has an invalid source range. |
-| `document.empty-ruby-annotation` | Ruby annotation text is empty. |
-| `document.invalid-ruby-run` | An explicit ruby association has an invalid range. |
+| `document.empty-ruby-annotation` | The annotation or one of its readings is empty. |
+| `document.ruby-reading-count` | The number of readings differs from the number of base graphemes. |
+| `document.invalid-ruby-run` | A ruby run has an invalid range, or the boundary between two readings splits a grapheme. |
 | `document.group-ruby-run-count` | Explicit group ruby does not contain exactly one association. |
 | `document.incomplete-ruby-runs` | Explicit ruby associations do not cover both base and annotation. |
 | `document.empty-reference-mark` | A reference-mark annotation is empty. |

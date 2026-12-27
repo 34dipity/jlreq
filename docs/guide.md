@@ -237,7 +237,16 @@ The builder supports mandatory, discretionary, and prohibited breaks alongside n
 Ruby, emphasis marks, reference marks, and script annotations are ordinary strings shaped automatically.
 Furiwake balances its own sublines unless the caller supplies explicit splits.
 
-Ruby uses `mono_ruby`, `group_ruby`, `jukugo_ruby`, or explicit `ruby` runs.
+`mono_ruby` and `jukugo_ruby` take one reading per base grapheme.
+For `漢字`, pass `["かん", "じ"]` so the line can break between the two characters.
+The shaper keeps ligatures within a reading.
+A combining mark belongs in the same reading as its base character.
+Use `group_ruby` for a single reading that stays together, or `ruby` for explicit runs.
+
+Use the same version of `jlreq` to record and replay ruby.
+The bundle stores each association, but the reader shapes the text.
+A reader that joins two bases into a ligature can reject the boundary between their readings.
+
 The builder exposes `縦中横` through `tate_chu_yoko` and `圏点` through `emphasis_dots`.
 It exposes `割注` through `warichu` and `振分け` through `furiwake`.
 The `jidori` method represents `字取り`, and `reference_mark` represents `合印`.
@@ -254,7 +263,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .ok_or("pass a font file, e.g. NotoSansJP-Regular.otf")?;
 
-    let text = "漢字12 注記 割注 振分け 字取り * H2O x+y";
+    let text = "漢字12 注記 割注 振分け 字取り * H2O x+y\n漢字\n漢字";
     let mut document = DocumentBuilder::new(text);
     document.group_ruby(0..6, "かんじ")?;
     document.tate_chu_yoko(6..8)?;
@@ -265,6 +274,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     document.reference_mark(43..44, "※")?;
     document.script(45..48, "2", ScriptPosition::Subscript)?;
     document.formula(49..52)?;
+    document.mono_ruby(53..59, ["かん", "じ"])?;
+    document.jukugo_ruby(60..66, ["かん", "じ"])?;
 
     let mut fonts = FontLibrary::new();
     fonts.register_font(std::fs::read(font_path)?)?;

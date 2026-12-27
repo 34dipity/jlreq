@@ -855,6 +855,14 @@ pub(crate) const fn invalid_anchor() -> LayoutError {
     )
 }
 
+/// The segmenter yields both the initial and the terminal byte positions.
+pub(crate) fn grapheme_ranges(source: &str) -> impl Iterator<Item = Range<usize>> + '_ {
+    icu_segmenter::GraphemeClusterSegmenter::new()
+        .segment_str(source)
+        .skip(1)
+        .scan(0, |start, end| Some(std::mem::replace(start, end)..end))
+}
+
 struct References<'a> {
     names: std::collections::BTreeMap<&'a str, &'a Range<usize>>,
     boundaries: Vec<usize>,
@@ -1462,30 +1470,110 @@ impl DocumentBuilder {
         self.ruby(base, annotation, RubyOptions::new(RubyKind::Group))
     }
 
-    /// Add automatically partitioned mono ruby.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`ruby`](Self::ruby) with this construct's kind.
-    pub fn mono_ruby(
+    fn add_ruby_readings<I, S>(
         &mut self,
         base: Range<usize>,
-        annotation: impl Into<String>,
-    ) -> Result<&mut Self, LayoutError> {
-        self.ruby(base, annotation, RubyOptions::new(RubyKind::Mono))
+        kind: RubyKind,
+        readings: I,
+    ) -> Result<&mut Self, LayoutError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let Some(text) = self.text.get(base.clone()).filter(|s| !s.is_empty()) else {
+            return Err(LayoutError::invalid_document(
+                "document.invalid-construct-range",
+                Some(base),
+                CONSTRUCT_RANGE_MESSAGE,
+            ));
+        };
+        let wrong_count = || {
+            LayoutError::invalid_document(
+                "document.ruby-reading-count",
+                Some(base.clone()),
+                "each base grapheme needs one reading",
+            )
+        };
+        let mut readings = readings.into_iter();
+        let mut annotation = String::new();
+        let mut runs = Vec::new();
+        for range in grapheme_ranges(text) {
+            let span = crate::engine::document_bytes(&range, base.start)?;
+            let reading = readings.next().ok_or_else(wrong_count)?;
+            let reading = reading.as_ref();
+            if reading.is_empty() {
+                return Err(LayoutError::invalid_document(
+                    "document.empty-ruby-annotation",
+                    Some(span),
+                    "a ruby annotation must contain at least one character",
+                ));
+            }
+            let start = annotation.len();
+            annotation.push_str(reading);
+            runs.push(RubyRun::new(span, start..annotation.len()));
+        }
+        if readings.next().is_some() {
+            return Err(wrong_count());
+        }
+        if runs.len() > 1 {
+            let mut graphemes = grapheme_ranges(&annotation);
+            for run in runs.iter().skip(1) {
+                let start = run.annotation().start;
+                if !graphemes.any(|grapheme| grapheme.start == start) {
+                    return Err(LayoutError::invalid_document(
+                        "document.invalid-ruby-run",
+                        Some(run.base()),
+                        "each reading must start on a grapheme boundary in the joined annotation",
+                    ));
+                }
+            }
+        }
+        self.ruby(base, annotation, RubyOptions::new(kind).with_runs(runs))
     }
 
-    /// Add automatically associated jukugo ruby.
+    /// Add mono ruby with one reading per base grapheme.
+    ///
+    /// A reading may contain more than one grapheme.
+    /// For example, pass `["かん", "じ"]` for `漢字`.
     ///
     /// # Errors
     ///
-    /// The errors of [`ruby`](Self::ruby) with this construct's kind.
-    pub fn jukugo_ruby(
+    /// An invalid base range returns `document.invalid-construct-range`.
+    /// An empty reading returns `document.empty-ruby-annotation`.
+    /// A missing or extra reading returns `document.ruby-reading-count`.
+    /// A reading that starts inside the preceding grapheme returns `document.invalid-ruby-run`.
+    pub fn mono_ruby<I, S>(
         &mut self,
         base: Range<usize>,
-        annotation: impl Into<String>,
-    ) -> Result<&mut Self, LayoutError> {
-        self.ruby(base, annotation, RubyOptions::new(RubyKind::Jukugo))
+        readings: I,
+    ) -> Result<&mut Self, LayoutError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.add_ruby_readings(base, RubyKind::Mono, readings)
+    }
+
+    /// Add jukugo ruby with one reading per base grapheme.
+    ///
+    /// Each reading forms a run, so a line can break between the base graphemes.
+    ///
+    /// # Errors
+    ///
+    /// An invalid base range returns `document.invalid-construct-range`.
+    /// An empty reading returns `document.empty-ruby-annotation`.
+    /// A missing or extra reading returns `document.ruby-reading-count`.
+    /// A reading that starts inside the preceding grapheme returns `document.invalid-ruby-run`.
+    pub fn jukugo_ruby<I, S>(
+        &mut self,
+        base: Range<usize>,
+        readings: I,
+    ) -> Result<&mut Self, LayoutError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.add_ruby_readings(base, RubyKind::Jukugo, readings)
     }
 
     /// Keep a range horizontal in vertical text.
@@ -1915,6 +2003,19 @@ mod tests {
         paragraph_style_insertion_point, ranges_overlap, span_insertion_point, validate_ruby_runs,
     };
     use crate::{FontSlant, OpenTypeTag};
+
+    #[test]
+    fn ruby_runs_follow_graphemes_after_a_paragraph_break() {
+        let mut builder = DocumentBuilder::new("前\nか\u{3099}く");
+        builder
+            .add_ruby_readings(4..13, RubyKind::Mono, ["が", "く"])
+            .unwrap();
+        let expected = [RubyRun::new(4..10, 0..3), RubyRun::new(10..13, 3..6)];
+        assert!(matches!(
+            builder.build().unwrap().construct(0),
+            Some(InlineConstruct::Ruby { annotation: "がく", runs, .. }) if runs == expected
+        ));
+    }
 
     #[test]
     fn paragraph_ranges_account_for_every_short_source() {

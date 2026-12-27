@@ -120,9 +120,9 @@ fn constructs() -> Vec<(&'static str, Attach)> {
     ]
 }
 
-/// One reading character per base cluster, which mono and jukugo ruby require.
-fn reading(clusters: usize) -> String {
-    "あいうえお".chars().take(clusters).collect()
+/// Give each base cluster one reading.
+fn reading(clusters: usize) -> impl Iterator<Item = &'static str> {
+    ["あ", "い", "う", "え", "お"].into_iter().take(clusters)
 }
 
 fn range(clusters: usize) -> std::ops::Range<usize> {

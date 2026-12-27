@@ -69,10 +69,12 @@ fn a_traced_text_has_the_layout_of_a_plain_call() {
 /// Two documents of one builder, the document of a chain, and the document after a change.
 fn documents() -> Result<[Document; 4], LayoutError> {
     let mut builder = DocumentBuilder::new(TEXT);
-    builder.mono_ruby(0..3, "に")?;
+    builder.group_ruby(0..6, "にほん")?;
     let first = builder.build()?;
     let second = builder.build()?;
-    let chained = DocumentBuilder::new(TEXT).mono_ruby(0..3, "に")?.build()?;
+    let chained = DocumentBuilder::new(TEXT)
+        .group_ruby(0..6, "にほん")?
+        .build()?;
     let changed = builder.mandatory_break(6)?.build()?;
     Ok([first, second, chained, changed])
 }
@@ -80,6 +82,15 @@ fn documents() -> Result<[Document; 4], LayoutError> {
 #[test]
 fn a_builder_keeps_its_content_and_ends_a_chain() {
     let [first, second, chained, changed] = documents().expect("each setter fits the text");
+    assert!(matches!(
+        first.construct(0),
+        Some(jlreq::InlineConstruct::Ruby {
+            kind: jlreq::RubyKind::Group,
+            annotation: "にほん",
+            runs: [],
+            ..
+        })
+    ));
     assert_eq!(first, second);
     assert_eq!(first, chained);
     assert_ne!(first, changed);
