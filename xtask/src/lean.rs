@@ -6019,6 +6019,41 @@ mod tests {
     }
 
     #[test]
+    fn kani_checks_the_protocols_named_by_lean_and_both_retired_names() {
+        let root = workspace_root().expect("workspace");
+        let wire =
+            std::fs::read_to_string(root.join("proofs/lean/Jlreq/Wire.lean")).expect("wire model");
+        let source = std::fs::read_to_string(
+            root.join("crates/jlreq-conformance/src/transport/kani_laws.rs"),
+        )
+        .expect("transport harnesses");
+        let (_, identity) = source
+            .split_once(
+                "fn engine_identity_checks_the_version_before_the_revision_and_identifier()",
+            )
+            .expect("identity harness");
+        let (body, _) = identity
+            .split_once("\n}")
+            .expect("end of the identity harness");
+        for family in ["paragraph", "document"] {
+            let prefix = format!("def {family}Protocol : String := ");
+            let name = wire
+                .lines()
+                .find_map(|line| line.strip_prefix(&prefix))
+                .expect("protocol");
+            assert!(body.contains(&format!("Some({name})")));
+        }
+        for unsupported in [
+            "jlreq.conformance/1",
+            "jlreq.conformance/2",
+            "jlreq.conformance.paragraph/2",
+            "jlreq.conformance.document/2",
+        ] {
+            assert!(body.contains(&format!("Some({unsupported:?})")));
+        }
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }
