@@ -22,15 +22,11 @@ body:
     attributes:
       label: Replay bundle
       description: >-
-        The fastest and most exact way to report this. `jlreq::replay::write(&document,
-        &options, &fonts)` returns one `jlreq.replay/1` file holding the document, every
-        option, and the identity — not the bytes — of every face; paste it here and a
-        maintainer composes exactly what you saw rather than a reconstruction of it. See
-        If the document is large, `jlreq::replay::shrink`
-        reduces it to the smallest one that still shows what you are reporting — give it a
-        predicate that says what "still wrong" means and paste what it hands back. See
-        `cargo run --example replay_bundle`. Leave it empty and fill in the fields below
-        instead if that is easier.
+        Call `jlreq::replay::write(&document, &options, &fonts)` and paste the `jlreq.replay/1` output for continuous text or a document with pages.
+        The bundle includes the text, layout options, and font identities.
+        Capture an example without private text.
+        Use `jlreq::replay::shrink` to find a shorter example.
+        If you cannot share a bundle, use Input.
       render: text
 
   - type: textarea
@@ -38,8 +34,8 @@ body:
     attributes:
       label: Input
       description: >-
-        The text, the advances you supplied, and the line measure. Not needed if you pasted
-        a bundle above, which already states all three.
+        Skip Input if you pasted a replay bundle.
+        Otherwise, provide a short sample, the line measure or page grid, and any advances you supplied.
       render: text
 
   - type: textarea
