@@ -3412,8 +3412,7 @@ mod tests {
 
     /// The retired Rust-only corpus's own worked case, in full.
     ///
-    /// That corpus is absent from the repository — protocol-v1 is the authoritative suite —
-    /// and its reader is kept because the format is what `docs/design/conformance.md`'s predecessor fixed and what a future non-protocol case kind would be read with.
+    /// The historical fixture exercises the Rust corpus reader independently of the published suite.
     /// So this is the one fixture that must pass every check unchanged, and every negative case below is one mutation away from a shape it permits.
     const WORKED_CASE: &str = r#"{
   "$schema": "../cases.schema.json",
@@ -3725,6 +3724,7 @@ mod tests {
         let (found, cases) = examine_file("cases/3.1.9.json", WORKED_CASE, plain());
         assert!(found.is_empty(), "{found:#?}");
         assert_eq!(cases.len(), 2, "the worked case is a pair");
+        assert!(super::kind_census(&cases).contains("0 published"));
         assert_eq!(unique_ids(&cases), Vec::<String>::new());
         assert!(frame_pairs(&cases).is_empty(), "the pair agrees");
     }
