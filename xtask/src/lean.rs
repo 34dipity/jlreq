@@ -5969,6 +5969,25 @@ mod tests {
     }
 
     #[test]
+    fn both_formula_witnesses_split_the_first_multibyte_scalar() {
+        let root = workspace_root().expect("workspace");
+        let tree = Tree::load(&root).expect("wire examples");
+        for (module, bytes, scalar) in [
+            ("Breaks", "blockedBytes", '😀'),
+            ("MathTokens", "fullWidthEquation", '＝'),
+        ] {
+            let source = tree
+                .text(&format!("proofs/lean/Jlreq/Wire/{module}.lean"))
+                .expect("example source");
+            let prefix = format!("{bytes}Prefix");
+            let cut = format!("{bytes}Cut");
+            assert!(source.contains(&format!("({prefix} ++ \"{scalar}")));
+            assert!(source.contains(&format!("{cut} : Nat := {prefix}.utf8ByteSize + 1")));
+            assert!(source.contains(&format!("[{bytes}.take {cut},{bytes}.drop {cut}]")));
+        }
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }
