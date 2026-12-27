@@ -409,8 +409,8 @@ impl Suite {
 }
 
 /// Require the shipped protocol schema whenever the protocol suite is present.
-fn check_protocol_schema(schema: Option<&str>, required: bool) -> Vec<String> {
-    let Some(source) = schema else {
+fn check_protocol_schema(input: Option<&str>, required: bool) -> Vec<String> {
+    let Some(source) = input else {
         return required
             .then(|| format!("{PROTOCOL_SCHEMA_FILE} is missing beside the protocol suite"))
             .into_iter()
@@ -420,17 +420,22 @@ fn check_protocol_schema(schema: Option<&str>, required: bool) -> Vec<String> {
         Ok(schema) => schema,
         Err(error) => return vec![format!("{PROTOCOL_SCHEMA_FILE}: {}", error.message())],
     };
+    let required_keys = schema.get("required").and_then(Json::as_array);
     let properties = schema.get("properties");
     [("protocol", PROTOCOL), ("spec", SPECIFICATION)]
         .into_iter()
         .filter(|&(key, expected)| {
-            properties
+            let mandatory = required_keys
+                .is_some_and(|keys| keys.iter().any(|name| name.as_text() == Some(key)));
+            let value = properties
                 .and_then(|fields| fields.get(key))
-                .and_then(|schema| schema.get("const"))
-                .and_then(Json::as_text)
-                != Some(expected)
+                .and_then(|field| field.get("const"))
+                .and_then(Json::as_text);
+            !mandatory || value != Some(expected)
         })
-        .map(|(key, expected)| format!("{PROTOCOL_SCHEMA_FILE} must pin `{key}` to `{expected}`"))
+        .map(|(key, expected)| {
+            format!("{PROTOCOL_SCHEMA_FILE} must require `{key}` with value `{expected}`")
+        })
         .collect()
 }
 
@@ -4177,12 +4182,39 @@ mod tests {
     }
 
     #[test]
+    fn paragraph_messages_must_include_both_identifiers() {
+        let schema = r#"{
+            "properties": {
+                "protocol": {"const": "jlreq.conformance.paragraph/1"},
+                "spec": {"const": "jlreq-2020-08-11+unicode-17.0.0"}
+            },
+            "required": ["protocol", "spec", "id"]
+        }"#;
+        assert_eq!(
+            super::check_protocol_schema(Some(schema), true),
+            Vec::<String>::new()
+        );
+        for key in ["protocol", "spec"] {
+            let optional = schema.replace(&format!(r#""{key}","#), "");
+            let problems = super::check_protocol_schema(Some(&optional), true);
+            assert_eq!(problems.len(), 1);
+            assert!(problems.iter().any(|problem| problem.contains(key)));
+        }
+    }
+
+    #[test]
     fn paragraph_cases_require_the_precise_protocol_name_in_the_suite_and_schema() {
         let schema = include_str!("../../crates/jlreq-conformance/protocol.schema.json");
         let case = published_case("3.3.9/emphasis-horizontal-mixed-size");
         let name = "jlreq.conformance.paragraph/1";
-        assert!(super::check_protocol_schema(Some(schema), true).is_empty());
-        assert!(examine_protocol_suite("suite.ndjson", case).0.is_empty());
+        assert_eq!(
+            super::check_protocol_schema(Some(schema), true),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            examine_protocol_suite("suite.ndjson", case).0,
+            Vec::<String>::new()
+        );
         for wrong in [
             "jlreq.conformance/1",
             "jlreq.conformance/2",
@@ -4190,10 +4222,13 @@ mod tests {
             "jlreq.conformance.document/1",
         ] {
             let renamed = schema.replace(name, wrong);
-            assert!(!super::check_protocol_schema(Some(&renamed), true).is_empty());
+            assert_ne!(
+                super::check_protocol_schema(Some(&renamed), true),
+                Vec::<String>::new()
+            );
             let (problems, cases) =
                 examine_protocol_suite("suite.ndjson", &case.replace(name, wrong));
-            assert!(!problems.is_empty());
+            assert_ne!(problems, Vec::<String>::new());
             assert!(cases.is_empty());
         }
     }
