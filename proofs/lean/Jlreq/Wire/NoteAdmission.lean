@@ -541,7 +541,7 @@ theorem registration_calls (reader : SavedReader) (rows : ClassRows) (checked : 
 /-- The input includes a real note after a standalone request and a continuous document. -/
 def noteMessages : List UInt8 :=
   paragraphMessages ++ (compactJson .spec (.object [
-    ("id".toList,.text ['d']),("protocol".toList,.text "jlreq.conformance/2".toList),
+    ("id".toList,.text ['d']),("protocol".toList,.text "jlreq.conformance.document/1".toList),
     ("spec".toList,.text "jlreq-2020-08-11+unicode-17.0.0".toList),
     ("request".toList,notedDocument)])).toUTF8.data.toList ++ [10]
 
