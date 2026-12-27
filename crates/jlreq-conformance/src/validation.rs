@@ -326,6 +326,20 @@ fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
         allow_adjacent,
     };
     let heads = crate::protocol::RunningHeads { odd, even };
+    let exceptions = [
+        label_pages(labels.get("omit_heads_on"))?,
+        label_pages(labels.get("omit_numbers_on"))?,
+        label_pages(labels.get("bottom_center_numbers_on"))?,
+    ];
+    measured_labels(heads, number, style, exceptions)
+}
+
+fn measured_labels(
+    heads: crate::protocol::RunningHeads<'_>,
+    number: Option<jlreq_core::Size>,
+    style: crate::protocol::LabelStyle,
+    exceptions: [BTreeSet<usize>; 3],
+) -> Result<LabelPlan<'_>, ValidationError> {
     let odd = heads.odd.map(measured_head).transpose()?;
     let even = heads.even.map(measured_head).transpose()?;
     let header = measured_position(style.header);
@@ -347,11 +361,6 @@ fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
         }
         layout
     });
-    let exceptions = [
-        label_pages(labels.get("omit_heads_on"))?,
-        label_pages(labels.get("omit_numbers_on"))?,
-        label_pages(labels.get("bottom_center_numbers_on"))?,
-    ];
     Ok((
         PageCopy { odd, even, number },
         pages,
@@ -997,7 +1006,8 @@ fn empty_document(
         tables: Vec::new(),
     };
     if input.labels.as_ref().is_some_and(|(copy, ..)| {
-        copy.odd.is_none() && (copy.even.is_some() || copy.number.is_none())
+        let number = copy.number;
+        copy.odd.is_none() && (copy.even.is_some() || number.is_none())
     }) {
         return Err(ValidationError::message("invalid page labels"));
     }

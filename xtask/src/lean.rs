@@ -9143,8 +9143,8 @@ mod tests {
                     ".and_then(|_| None)",
                 ),
                 (
-                    "copy.even.is_some() || copy.number.is_none()",
-                    "copy.even.is_some() && copy.number.is_none()",
+                    "copy.even.is_some() || number.is_none()",
+                    "copy.even.is_some() && number.is_none()",
                 ),
                 ("copy.odd.is_none()", "copy.odd.is_some()"),
                 (
@@ -9162,6 +9162,10 @@ mod tests {
                 (
                     "dimensions(required(fields, \"size\")?, \"illustration size\")?",
                     "dimensions(required(fields, \"size\")?, \"label size\")?",
+                ),
+                (
+                    "(heads, number, style, exceptions)",
+                    "(heads, None, style, exceptions)",
                 ),
                 ("size)| size), number)", "size)| size), None)"),
                 ("if blank {", "if !blank {"),
@@ -10422,8 +10426,8 @@ mod tests {
                 "def rustRepeatedPage (fresh : Bool) : Bool := fresh",
             ),
             (
-                "&& (copy.even.is_some() || copy.number.is_none())",
-                "&& (copy.even.is_some() && copy.number.is_none())",
+                "&& (copy.even.is_some() || number.is_none())",
+                "&& (copy.even.is_some() && number.is_none())",
                 "  !odd && (even || !number)",
                 "  !odd && (even && !number)",
             ),
