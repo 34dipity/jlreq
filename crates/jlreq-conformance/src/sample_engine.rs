@@ -780,7 +780,7 @@ mod tests {
 
     fn request(id: &str) -> String {
         json!({
-            "protocol": "jlreq.conformance/1",
+            "protocol": "jlreq.conformance.paragraph/1",
             "spec": "jlreq-2020-08-11+unicode-17.0.0",
             "id": id,
             "request": {
@@ -1291,7 +1291,7 @@ mod tests {
     /// `第12回` set vertically with `12` as a tate-chu-yoko run, the `breaks` stated, and `style`.
     fn tate_chu_yoko_request(breaks: &Value, style: &Value) -> String {
         json!({
-            "protocol": "jlreq.conformance/1",
+            "protocol": "jlreq.conformance.paragraph/1",
             "spec": "jlreq-2020-08-11+unicode-17.0.0",
             "id": "tate-chu-yoko",
             "request": {
@@ -1342,7 +1342,7 @@ mod tests {
                 "{level} under {mechanism}"
             );
             let refusal = json!({
-                "protocol": "jlreq.conformance/1",
+                "protocol": "jlreq.conformance.paragraph/1",
                 "spec": "jlreq-2020-08-11+unicode-17.0.0",
                 "id": "tate-chu-yoko",
                 "response": {"refusal": {"code": "input.break-inside-construct", "range": [4, 4]}}
@@ -1380,7 +1380,7 @@ mod tests {
             exact_string(
                 envelope.as_object().expect("envelope object"),
                 "protocol",
-                "jlreq.conformance/1"
+                "jlreq.conformance.paragraph/1"
             )
             .is_err()
         );
