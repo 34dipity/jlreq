@@ -7610,6 +7610,29 @@ fn endnote(
     Ok(note)
 }
 
+fn inline_heading(
+    fields: crate::protocol::InlineHeading,
+) -> Result<jlreq_core::InlineHeading, jlreq_core::InputError> {
+    let mut title = if fields.cut_in.is_some() {
+        jlreq_core::InlineHeading::cut_in()
+    } else {
+        jlreq_core::InlineHeading::run_in()
+    };
+    if let Some(gap) = fields.gap {
+        title = title.with_gap(InlineExtent::from_units(gap))?;
+    }
+    if let Some(cut) = fields.cut_in {
+        if let Some((indent, gap)) = cut.spacing {
+            let indent = InlineExtent::from_units(indent);
+            title = title.with_cut_in_spacing(indent, BlockExtent::from_units(gap))?;
+        }
+        if cut.compact_foot.unwrap_or(false) {
+            title = title.with_compact_foot()?;
+        }
+    }
+    Ok(title)
+}
+
 fn reserve_block(
     plan: jlreq_core::PagePlan,
     index: usize,
@@ -7623,7 +7646,7 @@ fn reserve_block(
     match block.heading {
         Some(Heading::Block(title)) => plan.with_heading(index, title),
         Some(Heading::Spanning(title)) => plan.with_spanning_heading(index, title),
-        Some(Heading::Inline(title)) => plan.with_inline_heading(index, title),
+        Some(Heading::Inline(title)) => plan.with_inline_heading(index, inline_heading(title)?),
         None => Ok(plan),
     }
 }

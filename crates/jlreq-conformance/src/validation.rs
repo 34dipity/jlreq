@@ -328,7 +328,7 @@ pub(crate) struct DocumentInput<'a> {
 pub(crate) enum Heading {
     Block(jlreq_core::BlockHeading),
     Spanning(jlreq_core::SpanningHeading),
-    Inline(jlreq_core::InlineHeading),
+    Inline(crate::protocol::InlineHeading),
 }
 
 pub(crate) struct DocumentBlock<'a> {
@@ -409,7 +409,6 @@ fn cut_in_fields(block: &Map<String, Value>) -> Result<crate::protocol::CutIn, V
 }
 
 fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, ValidationError> {
-    use jlreq_core::{BlockExtent, InlineExtent, InlineHeading};
     if cut {
         only_fields(
             block,
@@ -425,31 +424,7 @@ fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, Vali
         .transpose()?;
     let cut_in = cut.then(|| cut_in_fields(block)).transpose()?;
     let fields = crate::protocol::InlineHeading { gap, cut_in };
-    let mut title = if fields.cut_in.is_some() {
-        InlineHeading::cut_in()
-    } else {
-        InlineHeading::run_in()
-    };
-    if let Some(gap) = fields.gap {
-        title = title
-            .with_gap(InlineExtent::from_units(gap))
-            .map_err(|e| e.to_string())?;
-    }
-    let Some(fields) = fields.cut_in else {
-        return Ok(Heading::Inline(title));
-    };
-    if let Some((indent, gap)) = fields.spacing {
-        title = title
-            .with_cut_in_spacing(
-                InlineExtent::from_units(indent),
-                BlockExtent::from_units(gap),
-            )
-            .map_err(|e| e.to_string())?;
-    }
-    if fields.compact_foot.unwrap_or(false) {
-        title = title.with_compact_foot().map_err(|e| e.to_string())?;
-    }
-    Ok(Heading::Inline(title))
+    Ok(Heading::Inline(fields))
 }
 
 fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, ValidationError> {
@@ -2679,6 +2654,17 @@ mod tests {
         picture["weight"] = json!([2, 1]);
         let explicit = super::figure_input(&picture).expect("explicit weight").1;
         assert_ne!(automatic, explicit);
+    }
+
+    #[test]
+    fn a_cut_in_preserves_an_explicit_choice_of_full_depth() {
+        let mut block = json!({"id":"heading", "kind":"cut-in-heading", "gap":0});
+        let read = |v: &Value| {
+            super::shared_heading(v.as_object().expect("heading"), true).expect("cut-in")
+        };
+        let implicit = read(&block);
+        block["compact_foot"] = json!(false);
+        assert_ne!(implicit, read(&block));
     }
 
     fn valid_request(source: &str, clusters: &Value) -> Value {
