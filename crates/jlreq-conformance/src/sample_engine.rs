@@ -319,9 +319,28 @@ fn check_paragraphs(input: &validation::DocumentInput<'_>) -> Result<(), RunErro
 }
 
 fn prepare_labels<'a>(
-    (copy, layouts, edges, exceptions): validation::LabelPlan<'a>,
+    (copy, style, edges, exceptions): validation::LabelPlan<'a>,
     result: &Value,
 ) -> Result<PreparedLabels<'a>, RunError> {
+    let [header, footer] = edges;
+    let validation::PageCopy { odd, even, number } = copy;
+    let layouts = [odd, even].map(|head| {
+        let mut layout = jlreq_core::PageLabels::new(head.map(|(_, size)| size), number)
+            .with_positions(header, footer);
+        if let Some(value) = style.gap {
+            layout = layout.with_gap(jlreq_core::BlockExtent::from_units(value));
+        }
+        if let Some(value) = style.inset {
+            layout = layout.with_inset(value);
+        }
+        if style.narrow {
+            layout = layout.with_narrow_pair();
+        }
+        if style.allow_adjacent {
+            layout = layout.allow_adjacent_numbers();
+        }
+        layout
+    });
     Ok(PreparedLabels {
         copy,
         layouts,

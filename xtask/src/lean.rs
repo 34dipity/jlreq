@@ -9184,7 +9184,6 @@ mod tests {
                     "(heads, number, style, exceptions)",
                     "(heads, None, style, exceptions)",
                 ),
-                ("size)| size), number)", "size)| size), None)"),
                 ("if blank {", "if !blank {"),
                 (
                     "validate_labels(page, columns.is_empty())?;",
@@ -9223,17 +9222,31 @@ mod tests {
                     "Some(v) if v == \"one-and-half\" => true",
                     "Some(v) if v == \"one-and-half\" => false",
                 ),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn the_sample_engine_applies_the_requested_label_style() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            &[
                 ("layout.with_inset(value)", "layout.with_inset(!value)"),
                 (
                     "layout.with_gap(jlreq_core::BlockExtent::from_units(value))",
                     "layout.with_gap(jlreq_core::BlockExtent::zero())",
                 ),
                 (
-                    ".with_positions(header, footer)",
-                    ".with_positions(footer, header)",
+                    "number)\n            .with_positions(header, footer)",
+                    "number)\n            .with_positions(footer, header)",
                 ),
                 ("layout.with_narrow_pair()", "layout"),
                 ("[odd, even].map(|head|", "[even, odd].map(|head|"),
+                (
+                    "layout = layout.allow_adjacent_numbers();",
+                    "layout = layout.with_narrow_pair();",
+                ),
+                ("size)| size), number)", "size)| size), None)"),
             ],
         )]);
     }
@@ -10318,16 +10331,10 @@ mod tests {
     fn number_clearance_selects_the_requested_visibility_rule() {
         wire_rejects(&[(
             "crates/jlreq-conformance/src/validation.rs",
-            &[
-                (
-                    "Some(v) if v == \"overlap\" => true",
-                    "Some(v) if v == \"overlap\" => false",
-                ),
-                (
-                    "layout = layout.allow_adjacent_numbers();",
-                    "layout = layout.with_narrow_pair();",
-                ),
-            ],
+            &[(
+                "Some(v) if v == \"overlap\" => true",
+                "Some(v) if v == \"overlap\" => false",
+            )],
         )]);
     }
 
