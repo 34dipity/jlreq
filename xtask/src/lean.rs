@@ -5693,6 +5693,24 @@ mod tests {
     }
 
     #[test]
+    fn the_document_carries_the_grid_selected_by_its_reader() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                (
+                    "pub(crate) grid: Option<Grid>",
+                    "pub(crate) grid: Option<usize>",
+                ),
+                ("Grid = PageSettings", "Grid = ()"),
+                (
+                    "pub(crate) labels: Option<LabelInput<'a>>",
+                    "pub(crate) labels: Option<Grid>",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }

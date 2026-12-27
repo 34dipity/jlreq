@@ -169,7 +169,7 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
     Ok(())
 }
 
-type PageSettings = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
+pub(crate) type PageSettings = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
 
 fn dimensions(value: &Value, role: &str) -> Result<crate::protocol::Size, ValidationError> {
     let size = object(value, role)?;
@@ -298,9 +298,9 @@ fn page_labels(data: &Value) -> Result<LabelInput<'_>, ValidationError> {
     Ok((heads, number, style, exceptions))
 }
 
-pub(crate) struct DocumentInput<'a> {
+pub(crate) struct DocumentInput<'a, Grid = PageSettings> {
     pub(crate) labels: Option<LabelInput<'a>>,
-    pub(crate) grid: Option<PageSettings>,
+    pub(crate) grid: Option<Grid>,
     pub(crate) blocks: Vec<DocumentBlock<'a>>,
     pub(crate) notes: Vec<NoteInput<'a>>,
     pub(crate) figures: Vec<FigureInput<'a>>,

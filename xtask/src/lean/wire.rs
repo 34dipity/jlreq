@@ -8976,9 +8976,11 @@ const REFERENCE_RECORDS: &str = r"use std::collections::BTreeSet;
 use crate::protocol::Indent;
 pub(crate) use crate::protocol::{AnchorInput, TableInput};
 
-pub(crate) struct DocumentInput<'a> {
+pub(crate) type PageSettings = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
+
+pub(crate) struct DocumentInput<'a, Grid = PageSettings> {
     pub(crate) labels: Option<LabelInput<'a>>,
-    pub(crate) grid: Option<PageSettings>,
+    pub(crate) grid: Option<Grid>,
     pub(crate) blocks: Vec<DocumentBlock<'a>>,
     pub(crate) notes: Vec<NoteInput<'a>>,
     pub(crate) figures: Vec<FigureInput<'a>>,
