@@ -38,4 +38,4 @@ Reconsider the order if the protocol adds diagnostics for individual ranges.
 ## Confirmation
 
 Combine invalid ranges with an invalid alignment.
-Check both versions and both sources at exact ends, inside scalars, and beyond the signed 32-bit limit.
+Check the base and annotation in both protocols at exact ends, inside scalars, and beyond the signed 32-bit limit.

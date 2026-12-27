@@ -236,7 +236,7 @@ The catalogue links each theorem to its source and test.
     This invariant is therefore an agreement to check and not a contradiction to adjudicate;
     an earlier revision of this document asserted the contradiction and pre-committed the rule to [`Standing::Adjudicated`], which would have published an alternative JLReq does not permit.
 16. A historical differential case that explicitly declares a `{table, before, after}` coordinate agrees with the captured cell.
-    Protocol-v1 deliberately exposes only pre-shaped input and observable placement output, so current black-box cases do not require an implementation to reveal matrix coordinates.
+    Paragraph cases check placements without exposing matrix coordinates.
 17. Every amount in every table, note and ladder is an exact multiple of 1/720 em.
     720 was chosen for exactly that property ([ADR 0007](../adr/0007-two-scalars-and-the-fixed-point-unit.md)),
     and nothing checked it: an appendix note naming a thirty-second would otherwise have rounded quietly at the one point in the design that is a permanently breaking change to revisit.
