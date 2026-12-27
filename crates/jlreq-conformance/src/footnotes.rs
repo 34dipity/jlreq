@@ -532,18 +532,18 @@ fn endnote(
 fn block_heading(
     fields: crate::protocol::BlockHeading,
 ) -> Result<jlreq_core::BlockHeading, jlreq_core::InputError> {
-    use crate::protocol::HeadingStart;
+    use crate::protocol::{BreakBefore, EvenPageEnd};
     let mut heading = jlreq_core::BlockHeading::new(fields.lines)?;
     if let Some(boundary) = fields.start {
         heading = heading.with_start(match boundary {
-            HeadingStart::Auto => jlreq_core::HeadingStart::Auto,
-            HeadingStart::Column => jlreq_core::HeadingStart::Column,
-            HeadingStart::Page => jlreq_core::HeadingStart::Page,
-            HeadingStart::Recto => jlreq_core::HeadingStart::Recto,
-            HeadingStart::Verso => jlreq_core::HeadingStart::Verso,
+            BreakBefore::Auto => jlreq_core::HeadingStart::Auto,
+            BreakBefore::Column => jlreq_core::HeadingStart::Column,
+            BreakBefore::Page => jlreq_core::HeadingStart::Page,
+            BreakBefore::Recto => jlreq_core::HeadingStart::Recto,
+            BreakBefore::Verso => jlreq_core::HeadingStart::Verso,
         });
     }
-    if fields.move_from_even.unwrap_or(false) {
+    if fields.even_end == Some(EvenPageEnd::Move) {
         heading = heading.move_from_even_page();
     }
     Ok(heading)
@@ -565,7 +565,7 @@ fn inline_heading(
             let indent = InlineExtent::from_units(indent);
             title = title.with_cut_in_spacing(indent, BlockExtent::from_units(gap))?;
         }
-        if cut.compact_foot.unwrap_or(false) {
+        if cut.foot == Some(crate::protocol::CutInFoot::Compact) {
             title = title.with_compact_foot()?;
         }
     }

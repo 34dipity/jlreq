@@ -5919,6 +5919,27 @@ mod tests {
     }
 
     #[test]
+    fn heading_layout_selects_the_requested_boundary_and_foot() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "BreakBefore::Recto => jlreq_core::HeadingStart::Recto",
+                "BreakBefore::Recto => jlreq_core::HeadingStart::Verso",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "fields.even_end == Some(EvenPageEnd::Move)",
+                "fields.even_end == Some(EvenPageEnd::Keep)",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "cut.foot == Some(crate::protocol::CutInFoot::Compact)",
+                "cut.foot == Some(crate::protocol::CutInFoot::Full)",
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }
