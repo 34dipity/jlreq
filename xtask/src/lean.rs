@@ -3016,11 +3016,6 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/footnotes.rs",
-            "\"size\":{\"inline\":table.inline.units(),\"block\":part.depth().units()}",
-            "\"size\":{\"inline\":table.inline.units(),\"block\":0}",
-        ),
-        (
-            "crates/jlreq-conformance/src/footnotes.rs",
             "\"leading_rule\":part.leading_rule()",
             "\"leading_rule\":false",
         ),
@@ -4006,6 +4001,15 @@ mod tests {
                 ".rposition(FlowLine::starts_region)",
                 ".position(FlowLine::starts_region)",
             ),
+        ]);
+    }
+
+    #[test]
+    fn table_fragments_report_the_requested_width_and_measured_depth() {
+        let page = "crates/jlreq-conformance/src/footnotes.rs";
+        grid_rejects(&[
+            (page, "part.depth().units()", "0"),
+            (page, "table.inline", "table.mark.byte"),
         ]);
     }
 
