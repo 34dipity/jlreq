@@ -2395,6 +2395,36 @@ fn check_reduced_replay(captured: &jlreq::replay::Bundle) -> Result<(), FixtureE
 }
 
 #[test]
+fn the_report_form_names_the_replay_format() {
+    let Some(root) = replay_fixture_root().expect("package metadata") else {
+        return;
+    };
+    let form = std::fs::read_to_string(root.join(".github/ISSUE_TEMPLATE/layout_disagreement.yml"))
+        .expect("layout disagreement form");
+    let names_format = |source: &str| {
+        source
+            .split_once("id: bundle")
+            .and_then(|(_, rest)| rest.split_once("render: text"))
+            .is_some_and(|(instructions, _)| {
+                let description = instructions
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                description.contains("`jlreq::replay::write(&document, &options, &fonts)`")
+                    && description.contains("continuous")
+                    && description.contains("pages")
+                    && description.contains(&format!("`{}`", jlreq::replay::FORMAT))
+            })
+    };
+    assert!(names_format(&form));
+    assert!(!names_format(""));
+    assert!(!names_format(&form.replace("::write(", "::save(")));
+    assert!(!names_format(
+        &form.replace(jlreq::replay::FORMAT, "jlreq.replay/2")
+    ));
+}
+
+#[test]
 fn saved_replays_keep_the_request_on_a_second_write() -> Result<(), FixtureError> {
     let Some(root) = replay_fixture_root()? else {
         return Ok(());
