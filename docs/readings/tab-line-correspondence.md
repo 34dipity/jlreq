@@ -9,8 +9,10 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 - Applies to: the tab round in [`pipeline`](../../crates/jlreq-core/src/pipeline.rs) and [`paragraph`](../../crates/jlreq-core/src/paragraph.rs), and the same round in [`engines/ocaml/lib/pipeline.ml`](../../engines/ocaml/lib/pipeline.ml) and [`engines/racket/compose.rkt`](../../engines/racket/compose.rkt)
 - Standing: `Unstated`
 - JLReq: §3.6.1, §3.6.2, §3.6.3, §3.1 (silence), ADR-0018
-- Observed by: `just census tabs` (31,211 requests), by stops absent from the built-in suite, and by the third engine's convergence on the same census.
-  The two coordinates this file once excluded — a sign that opens a tate-chu-yoko run ([#12](https://github.com/34dipity/jlreq/issues/12)) and a sign inside a warichu or a furiwake ([#13](https://github.com/34dipity/jlreq/issues/13)) — are settled below and implemented by all three engines, the third of them from [#19](https://github.com/34dipity/jlreq/issues/19); the census covers both
+
+`just census tabs` covers [a tab at the start of a tate-chu-yoko run](https://github.com/34dipity/jlreq/issues/12) and [a tab inside a warichu or a furiwake](https://github.com/34dipity/jlreq/issues/13).
+[Issue #19](https://github.com/34dipity/jlreq/issues/19) records the Racket engine's treatment of a tab inside a warichu.
+The [published cases](jidori-tab-reservation.md#published-cases) include a tab whose cursor reaches a stop and one whose cursor falls a unit short.
 
 ## The silence
 
