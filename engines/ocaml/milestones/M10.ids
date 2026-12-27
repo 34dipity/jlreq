@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+3.7.3/tabbed-jidori-keeps-the-reachable-start-stop
+3.7.3/tabbed-jidori-preserves-the-wider-line
+3.7.3/tabbed-jidori-outside-start
+3.7.3/tabbed-jidori-ending-at-tab-start
+3.7.3/tabbed-jidori-inside-center
+3.7.3/tabbed-jidori-outside-center
+3.7.3/tabbed-jidori-ending-at-tab-center
+3.7.3/tabbed-jidori-inside-end
+3.7.3/tabbed-jidori-outside-end
+3.7.3/tabbed-jidori-ending-at-tab-end
+3.7.3/tabbed-jidori-inside-character-b
+3.7.3/tabbed-jidori-outside-character-b
+3.7.3/tabbed-jidori-ending-at-tab-character-b
+3.7.3/tabbed-jidori-inside-character-c
+3.7.3/tabbed-jidori-outside-character-c
+3.7.3/tabbed-jidori-inside-character-missing
+3.7.3/tabbed-jidori-outside-character-missing
+3.7.3/tabbed-jidori-two-stops
+3.7.3/tabbed-jidori-absorbed-space
+3.7.3/tabbed-jidori-after-last-stop
+3.7.3/tabbed-jidori-passes-first-stop
+3.7.3/tabbed-jidori-cursor-at-first-stop
+3.7.3/tabbed-jidori-cursor-before-first-stop
+3.7.3/tabbed-jidori-center-one-unit-short
