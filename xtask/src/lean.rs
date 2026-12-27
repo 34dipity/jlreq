@@ -9563,8 +9563,18 @@ mod tests {
         grid_rejects(&[
             (
                 "crates/jlreq-conformance/src/footnotes.rs",
-                "Heading::Spanning(h) if h.measure(grid).is_none()",
-                "Heading::Spanning(h) if h.measure(grid).is_some()",
+                "block.heading.map(heading).transpose()",
+                "None",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "title.with_compact_foot()?",
+                "title",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "MeasuredHeading::Spanning(h) if h.measure(grid).is_none()",
+                "MeasuredHeading::Spanning(h) if h.measure(grid).is_some()",
             ),
             (
                 "crates/jlreq-conformance/src/footnotes.rs",

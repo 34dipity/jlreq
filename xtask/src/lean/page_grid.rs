@@ -7517,16 +7517,16 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
             Err(Unanswered::Refused { code, range }) => return Ok(refusal(block.id, code, range)),
             Err(Unanswered::Invalid(error)) => return Err(error.into()),
         };
-        if let Some(heading) = block.heading {
-            use super::validation::Heading;
+        let measured = block.heading.map(heading).transpose()?;
+        if let Some(heading) = measured {
             let source = parts.0.text().source();
-            let outside = matches!(heading, Heading::Spanning(h) if h.measure(grid).is_none());
+            let outside = matches!(heading, MeasuredHeading::Spanning(h) if h.measure(grid).is_none());
             if source.is_empty() || outside {
                 let code = "layout.heading-does-not-fit";
                 return Ok(refusal(block.id, code, 0..source.len()));
             }
         }
-        plan = reserve_block(plan, index, block).map_err(|e| e.code().as_str())?;
+        plan = reserve_block(plan, index, block, measured).map_err(|e| e.code().as_str())?;
         indexes.insert(block.id, index);
         paragraphs.push(parts);
     }
@@ -7633,20 +7633,42 @@ fn inline_heading(
     Ok(title)
 }
 
+impl From<jlreq_core::InputError> for RunError {
+    fn from(error: jlreq_core::InputError) -> Self {
+        Self::Message(error.to_string())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum MeasuredHeading {
+    Block(jlreq_core::BlockHeading),
+    Spanning(jlreq_core::SpanningHeading),
+    Inline(jlreq_core::InlineHeading),
+}
+
+fn heading(fields: super::validation::Heading) -> Result<MeasuredHeading, jlreq_core::InputError> {
+    use super::validation::Heading;
+    Ok(match fields {
+        Heading::Block(title) => MeasuredHeading::Block(title),
+        Heading::Spanning(title) => MeasuredHeading::Spanning(title),
+        Heading::Inline(title) => MeasuredHeading::Inline(inline_heading(title)?),
+    })
+}
+
 fn reserve_block(
     plan: jlreq_core::PagePlan,
     index: usize,
     block: &super::validation::DocumentBlock<'_>,
+    heading: Option<MeasuredHeading>,
 ) -> Result<jlreq_core::PagePlan, jlreq_core::InputError> {
-    use super::validation::Heading;
     if let Some((_, fields)) = block.endnote {
         let note = endnote(fields)?;
         return plan.with_endnote(index, note);
     }
-    match block.heading {
-        Some(Heading::Block(title)) => plan.with_heading(index, title),
-        Some(Heading::Spanning(title)) => plan.with_spanning_heading(index, title),
-        Some(Heading::Inline(title)) => plan.with_inline_heading(index, inline_heading(title)?),
+    match heading {
+        Some(MeasuredHeading::Block(title)) => plan.with_heading(index, title),
+        Some(MeasuredHeading::Spanning(title)) => plan.with_spanning_heading(index, title),
+        Some(MeasuredHeading::Inline(title)) => plan.with_inline_heading(index, title),
         None => Ok(plan),
     }
 }
