@@ -14,6 +14,6 @@ paragraph-style 0..12 line-extent=12800 alignment=center first-line-indent=512 w
 paragraph-tab-stop 0..12 position=1920 alignment=character:","
 paragraph-policy 0..12 kinsoku.level=very-loose
 break mandatory 12
-construct ruby kind=mono base=0..9 annotation="とうきょうと" inline-scale=288 block-scale=360 runs=0..3:0..6,3..6:6..12,6..9:12..18
+construct ruby kind=mono base=0..9 annotation="とうきょうと" inline-scale=288 block-scale=360 runs=0..3:0..6,3..6:6..15,6..9:15..18
 construct script range=13..22 annotation="ちゅう" position=superscript
 construct jidori range=22..31 cells=4
