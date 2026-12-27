@@ -144,6 +144,7 @@ def measuredWidth (prior xs : List WidthStep) (last : LineEnd) (available : Nat)
   let reduced := occupied - min (occupied - available) capacity
   if last.hangs then reduced - min (reduced - available) last.body else reduced
 
+/-- The natural advances cover both the lower bound and the available reductions -/
 private theorem step_budget (xs : List WidthStep)
     (safe : ∀ x ∈ xs, x.capacity ≤ x.natural) :
     (xs.map stepMinimum).sum + (xs.map WidthStep.capacity).sum ≤
@@ -159,6 +160,7 @@ private theorem step_budget (xs : List WidthStep)
     simp only [List.map_cons, List.sum_cons]
     omega
 
+/-- Omitting the first cluster removes its reduction and leaves the lower bound intact -/
 private theorem visible_budget (xs : List WidthStep)
     (safe : ∀ x ∈ xs, x.capacity ≤ x.natural) :
     (xs.map stepMinimum).sum + ((visibleSteps xs).map WidthStep.capacity).sum ≤
@@ -171,6 +173,7 @@ private theorem visible_budget (xs : List WidthStep)
       simpa [visibleSteps, stepMinimum, omitted] using tail
     · simpa [visibleSteps, omitted] using step_budget (x :: xs) safe
 
+/-- Differences of prefixes within the machine limit recover the sum over visible steps -/
 private theorem exact_interior (prior xs : List WidthStep) (price : WidthStep → Nat)
     (fits : ((prior ++ xs).map price).sum ≤ 9223372036854775807) :
     interiorPrice prior xs price = ((visibleSteps xs).map price).sum := by
@@ -184,6 +187,7 @@ private theorem exact_interior (prior xs : List WidthStep) (price : WidthStep �
   | cons x xs =>
     by_cases omitted : x.omitted = true <;> simp [visibleSteps, omitted]
 
+/-- The width after reduction and hanging covers the bound for the shared suffix -/
 private theorem measured_floor (prior earlier shared rest : List WidthStep)
     (last : LineEnd) (available : Nat) :
     indexedMinimum prior earlier shared rest ≤ measuredWidth prior (earlier ++ shared) last available := by
