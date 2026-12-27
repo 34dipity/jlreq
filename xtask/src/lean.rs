@@ -9019,6 +9019,27 @@ mod tests {
     }
 
     #[test]
+    fn replay_checks_measurement_sources_and_block_identity() {
+        let replay = "crates/jlreq/src/replay.rs";
+        grid_rejects(&[
+            (replay, "if has_page {", "if !has_page {"),
+            (
+                replay,
+                "page.iter().any(Option::is_some)",
+                "page.iter().all(Option::is_some)",
+            ),
+            (replay, "|| parallel::present(fields);", ";"),
+        ]);
+        wire_rejects(&[(
+            replay,
+            &[
+                (".get(BlockField::Id)", ".get(BlockField::Range)"),
+                (".get(BlockField::Range)", ".get(BlockField::Id)"),
+            ],
+        )]);
+    }
+
+    #[test]
     fn replay_requires_matching_inline_heading_roles_and_distances() {
         wire_rejects(&[
             (
