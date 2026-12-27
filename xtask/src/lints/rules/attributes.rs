@@ -102,17 +102,35 @@ impl Check for Rules {
                 found: &mut found,
             }
             .visit_file(&source.syntax);
-            Reader {
-                source,
-                found: &mut found,
-                redirects: &mut redirects,
-                depth: Depth::File,
-            }
-            .visit_file(&source.syntax);
+            read_attributes(source, &mut found, &mut redirects);
         }
         found.extend(allowlist.admit(tree, redirects)?);
         Ok(found)
     }
+}
+
+fn read_attributes(source: &Source, found: &mut Vec<Finding>, redirects: &mut Vec<Redirect>) {
+    Reader {
+        source,
+        found,
+        redirects,
+        depth: Depth::File,
+    }
+    .visit_file(&source.syntax);
+}
+
+/// The runner cannot redirect source files, even through a redirect on the general allowlist.
+pub(crate) fn has_redirect_or_opaque_macro(source: &Source) -> bool {
+    let mut found = Vec::new();
+    let mut redirects = Vec::new();
+    read_attributes(source, &mut found, &mut redirects);
+    !redirects.is_empty()
+        || found.iter().any(|finding| {
+            matches!(
+                finding.kind,
+                Kind::IncludeRedirect | Kind::OpaqueMacroSyntax
+            )
+        })
 }
 
 /// Where an attribute was written, for the message that quotes it.

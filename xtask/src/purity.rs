@@ -470,7 +470,9 @@ fn check_runner(directory: &Path, violations: &mut Vec<String>) -> io::Result<()
         {
             continue;
         }
-        let code = crate::syntax::code_skeleton(&fs::read_to_string(&source)?)?;
+        let parsed = crate::lints::Source::parse(&name, fs::read_to_string(&source)?)
+            .map_err(|error| io::Error::other(format!("{name}: {error}")))?;
+        let code = crate::syntax::code_skeleton(&parsed.text)?;
         if !code.trim().is_empty() {
             required.remove(name.as_str());
         }
@@ -480,14 +482,13 @@ fn check_runner(directory: &Path, violations: &mut Vec<String>) -> io::Result<()
                 "jlreq-conformance: {name} refers to `jlreq_core` outside the sample engine"
             ));
         }
-        if tokens.windows(2).any(|pair| {
-            matches!(
-                pair,
-                ["mod", "sample_engine" | "footnotes"] | ["include", "!"] | ["[", "path"]
-            )
-        }) {
+        if crate::lints::has_redirect_or_opaque_macro(&parsed)
+            || tokens
+                .windows(2)
+                .any(|pair| matches!(pair, ["mod", "sample_engine" | "footnotes"]))
+        {
             violations.push(format!(
-                "jlreq-conformance: {name} loads a sample module or redirects a runner source"
+                "jlreq-conformance: {name} loads a sample module or obscures the source of runner code"
             ));
         }
     }
@@ -1303,6 +1304,28 @@ mod tests {
             assert_eq!(findings.len(), 1, "{path}");
             assert!(findings.iter().any(|line| line.contains(path)));
         }
+    }
+
+    #[test]
+    fn the_runner_distinguishes_redirects_from_names_in_arrays_and_conditions() {
+        let findings = |source| {
+            runner_findings(&[
+                ("main.rs", source),
+                ("runner.rs", "mod suite;"),
+                ("validation.rs", "fn validate() {}"),
+                ("protocol/mod.rs", "struct Value;"),
+                ("sample_engine/adapter.rs", "pub use jlreq_core::PageGrid;"),
+            ])
+            .len()
+        };
+        let cases = [
+            "fn collect(path: u8) { let paths = [path]; }",
+            "#[cfg_attr(path = \"x\", doc = \"path\")] mod adapter;",
+            "#[cfg_attr(all(), path = \"sample_engine/adapter.rs\")] mod adapter;",
+            "#[cfg_attr(test, doc = \"other\", cfg_attr(unix, r#path = \"sample_engine/adapter.rs\"))] mod adapter;",
+            "macro_rules! m { () => { #[cfg_attr(test, path = \"sample_engine/adapter.rs\")] mod adapter; } }",
+        ];
+        assert_eq!(cases.map(findings), [0, 0, 1, 1, 1]);
     }
 
     #[test]

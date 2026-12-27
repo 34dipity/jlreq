@@ -29,6 +29,7 @@ use std::path::Path;
 pub use self::catalogue::{document_violations, fixture_path, fixture_violations};
 pub use self::kinds::{Family, Kind, Status};
 use self::ledger::{CEILING, Ceiling, LEDGER, Ledger};
+pub(crate) use self::rules::has_redirect_or_opaque_macro;
 use crate::shared::{self, Gate};
 use crate::syntax;
 use crate::write;
