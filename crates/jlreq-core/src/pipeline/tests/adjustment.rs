@@ -12,8 +12,8 @@ use crate::paragraph::Paragraph;
 use crate::pipeline::adjustment::{
     ReductionBoundary, append_special_reduction_sites, boundary_expansion_site,
     distribute_adjustment, distribute_reduction, expansion_ceiling, expansion_complex_at,
-    jidori_plan, line_end_space_after, prepare_line_adjustments, push_reduction_site,
-    quarter_rounded_up, reduction_sites,
+    line_end_space_after, prepare_line_adjustments, push_reduction_site, quarter_rounded_up,
+    reduction_sites,
 };
 use crate::pipeline::composition::{
     ComplexIdentity, ComplexKind, ExpansionSite, JidoriPlan, LineInput, ReductionSite,
@@ -1624,7 +1624,7 @@ fn jidori_plan_distributes_surplus_only_inside_a_complete_range() {
     .constructs([Construct::jidori(0..9, 4)])
     .build()
     .expect("valid jidori paragraph");
-    let plan = jidori_plan(styled_line(&paragraph, &Style::default(), &(0..3)), 0..3, 4)
+    let plan = single_jidori_run(styled_line(&paragraph, &Style::default(), &(0..3)))
         .expect("valid complete jidori range");
     assert_eq!(plan.range, 0..3);
     assert_eq!(plan.extra_after, [500_i32, 500_i32, 0_i32]);
@@ -1661,6 +1661,7 @@ fn jidori_plan_distributes_surplus_only_inside_a_complete_range() {
         .expect("mapped fixture preserves source clusters"),
         crate::axis::InlineExtent::from_units(5_000),
     )
+    .constructs([Construct::jidori(0..9, 4)])
     .build()
     .expect("valid uneven jidori members");
     let trailing = Style::builder()
@@ -1668,7 +1669,7 @@ fn jidori_plan_distributes_surplus_only_inside_a_complete_range() {
         .build()
         .expect("valid trailing-remainder style");
     assert_eq!(
-        jidori_plan(styled_line(&uneven, &trailing, &(0..3)), 0..3, 4)
+        single_jidori_run(styled_line(&uneven, &trailing, &(0..3)))
             .expect("valid uneven jidori range")
             .extra_after,
         [500_i32, 501_i32, 0_i32]
@@ -1678,12 +1679,13 @@ fn jidori_plan_distributes_surplus_only_inside_a_complete_range() {
         text("〉日").expect("fixture text has complete source clusters"),
         crate::axis::InlineExtent::from_units(4_000),
     )
+    .constructs([Construct::jidori(0..6, 3)])
     .build()
     .expect("valid jidori boundary spacing fixture");
     assert_eq!(space_after(&closing, 0), 500_i32);
 
     assert_eq!(
-        jidori_plan(styled_line(&closing, &Style::default(), &(0..2)), 0..2, 3)
+        single_jidori_run(styled_line(&closing, &Style::default(), &(0..2)))
             .expect("valid spaced jidori range")
             .extra_after,
         [1_000_i32, 0_i32]
