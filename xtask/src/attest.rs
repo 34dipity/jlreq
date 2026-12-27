@@ -209,7 +209,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     run_invariants(&evidence, &mut findings, &mut census);
     check_catalogue(&spec, &mut findings, &mut census)?;
     check_defects(&spec, &mut findings, &mut census)?;
-    check_provenance(&spec, digests, &mut findings, &mut census)?;
+    check_provenance(&root, digests, &mut findings, &mut census)?;
 
     for line in &census {
         println!("attest: {line}");
@@ -2398,6 +2398,8 @@ struct Document {
     path: String,
     /// Where it came from.
     url: String,
+    /// The Unicode release of a character database file.
+    version: String,
     /// When it was retrieved.
     retrieved: String,
     /// Its SHA-256, lowercase hex.
@@ -2434,6 +2436,7 @@ fn read_provenance(text: &str) -> Vec<Document> {
         match key.trim() {
             "path" => value.clone_into(&mut document.path),
             "url" => value.clone_into(&mut document.url),
+            "version" => value.clone_into(&mut document.version),
             "retrieved" => value.clone_into(&mut document.retrieved),
             "sha256" => value.clone_into(&mut document.sha256),
             _ => {},
@@ -2457,11 +2460,12 @@ fn strip_comment(line: &str) -> &str {
 
 /// Check the provenance record, and with `--digests` the files it names.
 fn check_provenance(
-    spec: &Path,
+    root: &Path,
     digests: bool,
     findings: &mut Findings,
     census: &mut Vec<String>,
 ) -> io::Result<()> {
+    let spec = root.join("spec");
     let path = spec.join("PROVENANCE.toml");
     if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
         if digests {
@@ -2477,13 +2481,24 @@ fn check_provenance(
         return Ok(());
     }
     let documents = read_provenance(&fs::read_to_string(&path)?);
+    let source = fs::read_to_string(root.join("crates/jlreq-core/src/lib.rs"))?;
+    if let Some(version) = unicode_version(&source, &documents) {
+        census.push(format!(
+            "the core and all three data sources specify Unicode {version}"
+        ));
+    } else {
+        findings.push(
+            "provenance-record",
+            "the Unicode suffix in jlreq-core::SPECIFICATION must match the versions and URLs of PropList, Scripts and UnicodeData in PROVENANCE.toml".to_owned(),
+        );
+    }
     let mut recorded = BTreeSet::new();
     for document in &documents {
         check_document_record(document, &mut recorded, findings);
     }
     if digests {
         verify_digests(
-            spec,
+            &spec,
             &documents,
             &recorded,
             DigestReport { findings, census },
@@ -2642,6 +2657,52 @@ fn check_confinement(root: &Path, findings: &mut Findings) -> io::Result<()> {
 /// Whether a file name is one the captured directory owns.
 fn is_transcription(name: &str) -> bool {
     name == CATALOGUE || split_locale(name).is_some()
+}
+
+fn unicode_version(source: &str, documents: &[Document]) -> Option<String> {
+    let Ok(parsed) = crate::syntax::parse_file(source) else {
+        return None;
+    };
+    let mut constants = parsed.items.iter().filter_map(|item| {
+        let syn::Item::Const(value) = item else {
+            return None;
+        };
+        (value.ident == "SPECIFICATION").then_some(value)
+    });
+    let (Some(spec), None) = (constants.next(), constants.next()) else {
+        return None;
+    };
+    if !matches!(spec.vis, syn::Visibility::Public(_))
+        || spec.attrs.iter().any(|attr| !attr.path().is_ident("doc"))
+    {
+        return None;
+    }
+    let syn::Expr::Lit(literal) = spec.expr.as_ref() else {
+        return None;
+    };
+    let syn::Lit::Str(revision) = &literal.lit else {
+        return None;
+    };
+    let identifier = revision.value();
+    let (_, version) = identifier.split_once("+unicode-")?;
+    let mut parts = version.split('.');
+    if parts.clone().count() != 3
+        || !parts.all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()))
+    {
+        return None;
+    }
+    for name in ["PropList", "Scripts", "UnicodeData"] {
+        let path = format!("snapshot/ucd/{name}.txt");
+        let mut found = documents.iter().filter(|doc| doc.path == path);
+        let (Some(doc), None) = (found.next(), found.next()) else {
+            return None;
+        };
+        let url = format!("https://www.unicode.org/Public/{version}/ucd/{name}.txt");
+        if doc.version != version || doc.url != url {
+            return None;
+        }
+    }
+    Some(version.to_owned())
 }
 
 #[cfg(test)]
@@ -3612,6 +3673,48 @@ mod tests {
         assert!(!is_transcription("table1.tsv"));
         assert_eq!(split_locale("table3.ja.tsv"), Some(("table3", "ja")));
         assert_eq!(split_locale("table3.de.tsv"), None);
+    }
+
+    #[test]
+    fn unicode_versions_follow_the_checked_tables() {
+        const CORE: &str = "pub const SPECIFICATION: &str = \"jlreq-2020-08-11+unicode-17.0.0\";";
+        let record = |name: &str, version: &str, url: &str| {
+            format!(
+                "[[document]]\npath = \"snapshot/ucd/{name}.txt\"\n\
+                 version = \"{version}\"\n\
+                 url = \"https://www.unicode.org/Public/{url}/ucd/{name}.txt\"\n"
+            )
+        };
+        let current = |name: &str| record(name, "17.0.0", "17.0.0");
+        let base = [current("PropList"), current("Scripts")].concat();
+        let complete = [base.clone(), current("UnicodeData")].concat();
+        let version =
+            |code: &str, source: &str| super::unicode_version(code, &read_provenance(source));
+        assert_eq!(version(CORE, &complete).as_deref(), Some("17.0.0"));
+        assert_eq!(
+            version(
+                &CORE.replace("17.0.0", "x"),
+                &complete.replace("17.0.0", "x")
+            ),
+            None
+        );
+        for invalid in [
+            CORE.replace("17.0.0", "18.0.0"),
+            CORE.repeat(2),
+            format!("#[cfg(test)] {CORE}"),
+            CORE.replace("pub ", ""),
+        ] {
+            assert_eq!(version(&invalid, &complete), None);
+        }
+        for invalid in [
+            base.clone(),
+            [complete, current("Scripts")].concat(),
+            [base.clone(), record("UnicodeData", "", "17.0.0")].concat(),
+            [base.clone(), record("UnicodeData", "16.0.0", "17.0.0")].concat(),
+            [base, record("UnicodeData", "17.0.0", "18.0.0")].concat(),
+        ] {
+            assert_eq!(version(CORE, &invalid), None);
+        }
     }
 
     #[test]
