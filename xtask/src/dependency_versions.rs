@@ -36,9 +36,23 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
             "usage: dependency-versions [--requirements]",
         ));
     }
-    let metadata = workspace_metadata(&workspace_root()?)?;
+    let root = workspace_root()?;
+    let metadata = workspace_metadata(&root)?;
     let versions = lower_bounds(&metadata)?;
     println!("dependency-versions: {versions:?}");
+    if arguments.is_empty() {
+        if versions.get("icu_segmenter") == Some(&COMPATIBLE_ICU) {
+            return Err(io::Error::other(
+                "choose a compatible ICU4X release above the minimum",
+            ));
+        }
+        let lock = std::fs::read(root.join("Cargo.lock"))?;
+        for (label, manifest) in consumer_manifests(&versions) {
+            let scratch = root.join("target").join(format!("dependency-{label}"));
+            crate::write::file(&scratch.join("Cargo.toml"), manifest.as_bytes())?;
+            crate::write::file(&scratch.join("Cargo.lock"), &lock)?;
+        }
+    }
     Ok(Vec::new())
 }
 
@@ -111,9 +125,90 @@ fn lower_bounds(metadata: &Json) -> io::Result<Versions<'_>> {
     Ok(versions)
 }
 
+const SUITES: [&str; 7] = [
+    "high_level",
+    "break_boundaries",
+    "bidi_lines",
+    "caret_ligatures",
+    "replay",
+    "public_contracts",
+    "unicode_operations",
+];
+
+const COMPATIBLE_ICU: &str = "2.4.0";
+
+fn consumer_manifests(versions: &Versions<'_>) -> [(&'static str, String); 2] {
+    let mut compatible = versions.clone();
+    compatible.insert("icu_segmenter", COMPATIBLE_ICU);
+    let suites = SUITES
+        .map(|name| {
+            format!("[[test]]\nname = '{name}'\npath = '../../crates/jlreq/tests/{name}.rs'")
+        })
+        .join("\n");
+    [("lower", versions), ("compatible", &compatible)].map(|(label, pins)| {
+        let requirements = pins
+            .iter()
+            .map(|(name, version)| {
+                format!("{name} = {{ version = '={version}', default-features = false }}")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let manifest = format!(
+            "[package]\n\
+             name = 'layout-consumer-{label}'\n\
+             version = '0.0.0'\n\
+             edition = '2024'\n\
+             rust-version = '1.88'\n\
+             publish = false\n\
+             autotests = false\n\
+             [workspace]\n\
+             resolver = '3'\n\
+             [features]\n\
+             default = ['system-fonts']\n\
+             system-fonts = ['jlreq/system-fonts']\n\
+             [dependencies]\n\
+             jlreq = {{ path = '../../crates/jlreq' }}\n\
+             jlreq-core = {{ path = '../../crates/jlreq-core' }}\n\
+             {requirements}\n\
+             [dev-dependencies]\n\
+             font-test-data = '=0.10.1'\n\
+             rwml-fonts = '=0.1.5'\n\
+             {suites}\n"
+        );
+        (label, manifest)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Json, requirement};
+
+    #[test]
+    fn consumers_exercise_the_lower_bounds_and_a_different_compatible_release() {
+        let versions = super::Versions::from([
+            ("icu_segmenter", "2.3.0"),
+            ("harfrust", "0.16.2"),
+            ("sha2", "0.11.3"),
+            ("unicode-bidi", "0.3.18"),
+            ("fontique", "0.11.1"),
+        ]);
+        let manifests = super::consumer_manifests(&versions);
+        for ((_, manifest), icu) in manifests.iter().zip(["2.3.0", "2.4.0"]) {
+            assert!(manifest.contains("[workspace]"));
+            assert!(manifest.contains("jlreq/system-fonts"));
+            for (name, version) in &versions {
+                let expected = if *name == "icu_segmenter" {
+                    icu
+                } else {
+                    version
+                };
+                assert!(manifest.contains(&format!("{name} = {{ version = '={expected}'")));
+            }
+            assert!(manifest.contains("tests/unicode_operations.rs"));
+            assert!(manifest.contains("tests/high_level.rs"));
+            assert_eq!(manifest.matches("[[test]]").count(), 7);
+        }
+    }
 
     #[test]
     fn a_consumer_must_pin_one_complete_release_per_range() {
