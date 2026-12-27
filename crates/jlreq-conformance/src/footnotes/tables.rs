@@ -26,8 +26,8 @@ impl<'a> From<&'a TableInput<'_>> for PageTable<'a> {
             caption: depths(&input.caption),
             header: depths(&input.header),
             gap: input.gap.map(BlockExtent::from_units),
-            every: input.every.unwrap_or(false),
-            both: input.both.unwrap_or(false),
+            every: input.repeat_header == Some(crate::protocol::RepeatHeader::Every),
+            both: input.split_rule == Some(crate::protocol::SplitRule::Both),
         }
     }
 }

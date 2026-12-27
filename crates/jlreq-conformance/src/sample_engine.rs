@@ -356,8 +356,8 @@ fn prepare_labels<'a>(
         if let Some(value) = style.gap {
             layout = layout.with_gap(jlreq_core::BlockExtent::from_units(value));
         }
-        if let Some(value) = style.inset {
-            layout = layout.with_inset(value);
+        if let Some(inset) = style.outer_inset {
+            layout = layout.with_inset(inset == protocol::OuterInset::OneEm);
         }
         if style.narrow {
             layout = layout.with_narrow_pair();

@@ -8928,8 +8928,8 @@ impl<'a> From<&'a TableInput<'_>> for PageTable<'a> {
             caption: depths(&input.caption),
             header: depths(&input.header),
             gap: input.gap.map(BlockExtent::from_units),
-            every: input.every.unwrap_or(false),
-            both: input.both.unwrap_or(false),
+            every: input.repeat_header == Some(crate::protocol::RepeatHeader::Every),
+            both: input.split_rule == Some(crate::protocol::SplitRule::Both),
         }
     }
 }
@@ -9487,8 +9487,8 @@ fn prepare_labels<'a>(
         if let Some(value) = style.gap {
             layout = layout.with_gap(jlreq_core::BlockExtent::from_units(value));
         }
-        if let Some(value) = style.inset {
-            layout = layout.with_inset(value);
+        if let Some(inset) = style.outer_inset {
+            layout = layout.with_inset(inset == protocol::OuterInset::OneEm);
         }
         if style.narrow {
             layout = layout.with_narrow_pair();

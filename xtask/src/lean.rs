@@ -7205,6 +7205,14 @@ mod tests {
                         ".with_caption(&input.caption);",
                         ".with_caption(&input.header);",
                     ),
+                    (
+                        "input.repeat_header == Some(crate::protocol::RepeatHeader::Every)",
+                        "input.repeat_header == Some(crate::protocol::RepeatHeader::Page)",
+                    ),
+                    (
+                        "input.split_rule == Some(crate::protocol::SplitRule::Both)",
+                        "input.split_rule == Some(crate::protocol::SplitRule::Continuation)",
+                    ),
                     ("if input.every {", "if input.both {"),
                     ("if input.both {", "if !input.both {"),
                 ],
@@ -9512,7 +9520,10 @@ mod tests {
                 ),
                 ("heads.odd.map(read_head)", "heads.even.map(read_head)"),
                 ("heads.even.map(read_head)", "heads.odd.map(read_head)"),
-                ("layout.with_inset(value)", "layout.with_inset(!value)"),
+                (
+                    "layout.with_inset(inset == protocol::OuterInset::OneEm)",
+                    "layout.with_inset(inset == protocol::OuterInset::Flush)",
+                ),
                 (
                     "layout.with_gap(jlreq_core::BlockExtent::from_units(value))",
                     "layout.with_gap(jlreq_core::BlockExtent::zero())",
