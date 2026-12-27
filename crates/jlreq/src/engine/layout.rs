@@ -1065,11 +1065,7 @@ impl LayoutEngine {
                 .start
                 .checked_sub(request.paragraph_offset)
                 .ok_or_else(invalid_base)?;
-            let cluster = context
-                .prepared
-                .clusters
-                .iter()
-                .find(|cluster| cluster.range.contains(&local_start))
+            let cluster = annotation_at(&context.prepared.clusters, local_start, |c| &c.range)
                 .ok_or_else(invalid_base)?;
             let character = context
                 .document
@@ -2012,6 +2008,18 @@ fn place_paragraph(
     Ok(paragraph_lines)
 }
 
+/// Prepared clusters and reading metrics cover disjoint ranges in source order.
+fn annotation_at<T>(
+    items: &[T],
+    offset: usize,
+    mut range: impl FnMut(&T) -> &Range<usize>,
+) -> Option<&T> {
+    let index = items.partition_point(|item| range(item).end <= offset);
+    items
+        .get(index)
+        .filter(|item| range(item).contains(&offset))
+}
+
 fn resolve_grapheme_style(
     request: &PrepareRequest<'_>,
     global: &Range<usize>,
@@ -2025,9 +2033,8 @@ fn resolve_grapheme_style(
         ..
     } = *request;
     let mut effective = styles.resolve(global)?;
-    if let Some(metrics) = inline_sizes
-        .iter()
-        .find(|metrics| metrics.source.start <= global.start && global.end <= metrics.source.end)
+    if let Some(metrics) = annotation_at(inline_sizes, global.start, |metrics| &metrics.source)
+        && global.end <= metrics.source.end
     {
         let mut inherited = (*effective).clone();
         inherited.inline_em = metrics.inline;
@@ -2296,6 +2303,36 @@ mod tests {
     use crate::lengths::layout_options;
     use crate::trace::DocumentTrace;
     use crate::{FontLibrary, FontStyle};
+
+    #[test]
+    fn annotation_lookup_skips_unrelated_cluster_prefixes() {
+        let entries: Vec<_> = (0..4_096).zip(1..=4_096).map(|(a, b)| a..b).collect();
+        let mut probes = Vec::new();
+        let last = super::annotation_at(&entries, 4_095, |range| {
+            probes.push(range.start);
+            range
+        });
+        assert_eq!(last, Some(&(4_095..4_096)));
+        assert!(probes.len() <= 15, "visited {} ranges", probes.len());
+
+        let gaps = [0..3, 6..12];
+        for (offset, expected) in [
+            (0, Some(0..3)),
+            (2, Some(0..3)),
+            (3, None),
+            (5, None),
+            (6, Some(6..12)),
+            (11, Some(6..12)),
+            (12, None),
+        ] {
+            let found = super::annotation_at(&gaps, offset, |range| range);
+            assert_eq!(found, expected.as_ref());
+        }
+        assert_eq!(
+            super::annotation_at::<std::ops::Range<usize>>(&[], 0, |range| range),
+            None
+        );
+    }
 
     #[test]
     fn a_refused_reservation_leaves_the_buffer_usable() {
