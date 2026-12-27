@@ -5663,6 +5663,8 @@ mod tests {
                     "pub(crate) move_from_even: Option<bool>",
                     "pub(crate) move_from_even: bool",
                 ),
+                ("    BottomOuter,", "    UpperOuter,"),
+                ("    ForeEdge,", "    Spine,"),
                 ("pub(crate) rows: Vec<i32>", "pub(crate) rows: Vec<u32>"),
                 (
                     "pub(crate) indent: Option<Indent>",

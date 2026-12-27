@@ -64,6 +64,15 @@ pub(crate) struct SpanningHeading {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LabelPosition {
+    TopOuter,
+    TopCenter,
+    BottomOuter,
+    BottomCenter,
+    ForeEdge,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Indent {
     One,
     Two,

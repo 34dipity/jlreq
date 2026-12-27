@@ -3836,9 +3836,9 @@ fn running_head(value: &Value) -> Result<(&str, jlreq_core::Size), ValidationErr
 
 fn label_position(
     value: Option<&Value>,
-    fallback: jlreq_core::LabelPosition,
-) -> Result<jlreq_core::LabelPosition, ValidationError> {
-    use jlreq_core::LabelPosition;
+    fallback: crate::protocol::LabelPosition,
+) -> Result<crate::protocol::LabelPosition, ValidationError> {
+    use crate::protocol::LabelPosition;
     let Some(v) = value else {
         return Ok(fallback);
     };
@@ -3849,6 +3849,17 @@ fn label_position(
         Some("bottom-center") => Ok(LabelPosition::BottomCenter),
         Some("fore-edge") => Ok(LabelPosition::ForeEdge),
         _ => Err("invalid label position".into()),
+    }
+}
+
+fn measured_position(edge: crate::protocol::LabelPosition) -> jlreq_core::LabelPosition {
+    use crate::protocol::LabelPosition;
+    match edge {
+        LabelPosition::TopOuter => jlreq_core::LabelPosition::TopOuter,
+        LabelPosition::TopCenter => jlreq_core::LabelPosition::TopCenter,
+        LabelPosition::BottomOuter => jlreq_core::LabelPosition::BottomOuter,
+        LabelPosition::BottomCenter => jlreq_core::LabelPosition::BottomCenter,
+        LabelPosition::ForeEdge => jlreq_core::LabelPosition::ForeEdge,
     }
 }
 
@@ -3891,11 +3902,11 @@ fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
     let number = labels.get("page_number").map(label_size).transpose()?;
     let header = label_position(
         labels.get("head_position"),
-        jlreq_core::LabelPosition::TopOuter,
+        crate::protocol::LabelPosition::TopOuter,
     )?;
     let footer = label_position(
         labels.get("number_position"),
-        jlreq_core::LabelPosition::BottomOuter,
+        crate::protocol::LabelPosition::BottomOuter,
     )?;
     let gap = labels
         .get("gap")
@@ -3917,6 +3928,8 @@ fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
         Some(v) if v == "adjacent" => false,
         _ => return Err("invalid number clearance".into()),
     };
+    let header = measured_position(header);
+    let footer = measured_position(footer);
     let pages = [odd, even].map(|head| {
         let mut layout = jlreq_core::PageLabels::new(head.map(|(_, size)| size), number)
             .with_positions(header, footer);
@@ -8660,6 +8673,15 @@ pub(crate) struct SpanningHeading {
     pub(crate) title: BlockHeading,
     pub(crate) columns: i32,
     pub(crate) first_column: Option<i32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LabelPosition {
+    TopOuter,
+    TopCenter,
+    BottomOuter,
+    BottomCenter,
+    ForeEdge,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
