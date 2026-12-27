@@ -2346,31 +2346,23 @@ fn record_jidori(input: &JidoriRecording<'_>, trace: &mut Trace) -> Result<(), C
         .or_else(|| legacy.as_ref().map(|planned| planned.runs.as_slice()))
         .ok_or_else(|| ComposeError::invariant(InvariantId::ClusterSourceInvalid))?;
     let line = context.ordinal();
-    let LineContext {
-        start: start_cluster,
-        end: end_cluster,
-        ..
-    } = context;
-    for (ordinal, construct) in paragraph.constructs.iter().enumerate() {
-        let ConstructKind::Jidori { range, cells } = construct.structure() else {
-            continue;
-        };
-
-        let range = cluster_index_at_or_after(paragraph, range.start)
-            ..cluster_index_at_or_after(paragraph, range.end);
-        if range.start < start_cluster || range.end > end_cluster || range.start >= range.end {
-            continue;
-        }
-        let cells = *cells;
-        let Some(plan) = selected.iter().find(|plan| plan.range == range) else {
-            continue;
-        };
+    let mut declarations = selected
+        .iter()
+        .filter_map(|plan| {
+            super::search::selected_jidori(paragraph, plan.range.start)
+                .map(|declaration| (declaration, plan))
+        })
+        .collect::<Vec<_>>();
+    declarations.sort_unstable_by_key(|(declaration, _)| declaration.construct);
+    for (declaration, plan) in declarations {
+        let range = &plan.range;
+        let cells = declaration.cells;
         let natural = plan.natural;
         let target = paragraph.text.size().inline().repeated(cells).units();
         trace.push(
             line_site(paragraph, line, range.start, range.end),
             Fact::Jidori {
-                construct: ordinal,
+                construct: declaration.construct,
                 cells,
                 natural,
                 target,

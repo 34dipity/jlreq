@@ -224,21 +224,39 @@ pub(super) fn furiwake_cluster_range(
     Some((row, *columns, *line_gap))
 }
 
-pub(super) fn jidori_cluster_range(
+pub(super) struct JidoriDeclaration<'a> {
+    pub(super) construct: usize,
+    pub(super) range: &'a Range<usize>,
+    pub(super) cells: u16,
+}
+
+pub(super) fn selected_jidori(
     paragraph: &Paragraph,
     ordinal: usize,
-) -> Option<(Range<usize>, u16)> {
+) -> Option<JidoriDeclaration<'_>> {
     paragraph.text.clusters().get(ordinal)?;
-    let (_, construct) = paragraph.find_construct_containing(ordinal, |construct| {
+    let (index, construct) = paragraph.find_construct_containing(ordinal, |construct| {
         matches!(construct.structure(), ConstructKind::Jidori { .. })
     })?;
     let ConstructKind::Jidori { range, cells } = construct.structure() else {
         return None;
     };
+    Some(JidoriDeclaration {
+        construct: index,
+        range,
+        cells: *cells,
+    })
+}
+
+pub(super) fn jidori_cluster_range(
+    paragraph: &Paragraph,
+    ordinal: usize,
+) -> Option<(Range<usize>, u16)> {
+    let JidoriDeclaration { range, cells, .. } = selected_jidori(paragraph, ordinal)?;
     Some((
         cluster_index_at_or_after(paragraph, range.start)
             ..cluster_index_at_or_after(paragraph, range.end),
-        *cells,
+        cells,
     ))
 }
 
