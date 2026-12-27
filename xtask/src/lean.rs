@@ -5664,7 +5664,12 @@ mod tests {
                     "pub(crate) footer: LabelPosition,",
                     "pub(crate) footer: String,",
                 ),
-                ("pub(crate) inset: Option<bool>,", "pub(crate) inset: bool,"),
+                ("    OneEm,\n    Flush,", "    Flush,\n    OneEm,"),
+                ("    Every,\n    Page,", "    Page,\n    Every,"),
+                (
+                    "    Both,\n    Continuation,",
+                    "    Continuation,\n    Both,",
+                ),
                 (
                     "pub(crate) allow_adjacent: bool,",
                     "pub(crate) allow_adjacent: u8,",
@@ -5935,23 +5940,32 @@ mod tests {
 
     #[test]
     fn the_runner_keeps_label_and_table_options_distinct() {
-        wire_rejects(&[(
-            "crates/jlreq-conformance/src/protocol/mod.rs",
-            &[
-                (
-                    "pub(crate) outer_inset: Option<OuterInset>,",
-                    "pub(crate) outer_inset: OuterInset,",
-                ),
-                (
-                    "pub(crate) repeat_header: Option<RepeatHeader>,",
-                    "pub(crate) repeat_header: RepeatHeader,",
-                ),
-                (
-                    "pub(crate) split_rule: Option<SplitRule>,",
-                    "pub(crate) split_rule: SplitRule,",
-                ),
-            ],
-        )]);
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    ("if rule == \"every\" {", "if rule == \"page\" {"),
+                    ("if rule == \"both\" {", "if rule == \"continuation\" {"),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/protocol/mod.rs",
+                &[
+                    (
+                        "pub(crate) outer_inset: Option<OuterInset>,",
+                        "pub(crate) outer_inset: OuterInset,",
+                    ),
+                    (
+                        "pub(crate) repeat_header: Option<RepeatHeader>,",
+                        "pub(crate) repeat_header: RepeatHeader,",
+                    ),
+                    (
+                        "pub(crate) split_rule: Option<SplitRule>,",
+                        "pub(crate) split_rule: SplitRule,",
+                    ),
+                ],
+            ),
+        ]);
     }
 
     #[test]

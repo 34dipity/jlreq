@@ -3645,13 +3645,21 @@ fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
         .get("gap")
         .map(|n| non_negative_i32(Some(n), "gap"))
         .transpose()?;
-    let every = if let Some(flag) = fields.get("repeat_header") {
-        Some(enum_string(Some(flag), "repeat_header", &["page", "every"])? == "every")
+    let repeat_header = if let Some(flag) = fields.get("repeat_header") {
+        Some(enum_string(
+            Some(flag),
+            "repeat_header",
+            &["page", "every"],
+        )?)
     } else {
         None
     };
-    let both = if let Some(flag) = fields.get("split_rule") {
-        Some(enum_string(Some(flag), "split_rule", &["continuation", "both"])? == "both")
+    let split_rule = if let Some(flag) = fields.get("split_rule") {
+        Some(enum_string(
+            Some(flag),
+            "split_rule",
+            &["continuation", "both"],
+        )?)
     } else {
         None
     };
@@ -3662,17 +3670,15 @@ fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
         caption: heights("caption")?,
         header: heights("header")?,
         gap,
-        every,
-        repeat_header: every.map(|enabled| {
-            if enabled {
+        repeat_header: repeat_header.map(|rule| {
+            if rule == "every" {
                 crate::protocol::RepeatHeader::Every
             } else {
                 crate::protocol::RepeatHeader::Page
             }
         }),
-        both,
-        split_rule: both.map(|enabled| {
-            if enabled {
+        split_rule: split_rule.map(|rule| {
+            if rule == "both" {
                 crate::protocol::SplitRule::Both
             } else {
                 crate::protocol::SplitRule::Continuation
@@ -3959,7 +3965,6 @@ fn page_labels(data: &Value) -> Result<LabelInput<'_>, ValidationError> {
         header,
         footer,
         gap,
-        inset,
         outer_inset: inset.map(|enabled| {
             if enabled {
                 crate::protocol::OuterInset::OneEm
@@ -8766,7 +8771,6 @@ pub(crate) struct LabelStyle {
     pub(crate) header: LabelPosition,
     pub(crate) footer: LabelPosition,
     pub(crate) gap: Option<i32>,
-    pub(crate) inset: Option<bool>,
     pub(crate) outer_inset: Option<OuterInset>,
     pub(crate) narrow: bool,
     pub(crate) allow_adjacent: bool,
@@ -8899,9 +8903,7 @@ pub(crate) struct TableInput<'a> {
     pub(crate) caption: Vec<i32>,
     pub(crate) header: Vec<i32>,
     pub(crate) gap: Option<i32>,
-    pub(crate) every: Option<bool>,
     pub(crate) repeat_header: Option<RepeatHeader>,
-    pub(crate) both: Option<bool>,
     pub(crate) split_rule: Option<SplitRule>,
 }";
 

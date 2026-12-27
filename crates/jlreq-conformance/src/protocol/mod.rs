@@ -89,7 +89,6 @@ pub(crate) struct LabelStyle {
     pub(crate) header: LabelPosition,
     pub(crate) footer: LabelPosition,
     pub(crate) gap: Option<i32>,
-    pub(crate) inset: Option<bool>,
     pub(crate) outer_inset: Option<OuterInset>,
     pub(crate) narrow: bool,
     pub(crate) allow_adjacent: bool,
@@ -222,8 +221,6 @@ pub(crate) struct TableInput<'a> {
     pub(crate) caption: Vec<i32>,
     pub(crate) header: Vec<i32>,
     pub(crate) gap: Option<i32>,
-    pub(crate) every: Option<bool>,
     pub(crate) repeat_header: Option<RepeatHeader>,
-    pub(crate) both: Option<bool>,
     pub(crate) split_rule: Option<SplitRule>,
 }
