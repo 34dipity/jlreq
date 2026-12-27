@@ -174,9 +174,9 @@ fn all_nine_constructs_compose_in_both_writing_modes() {
 fn jidori_facts(paragraph: &Paragraph) -> Vec<Fact> {
     let style = Style::default();
     let mut trace = Trace::with_categories(Categories::JIDORI);
-    let traced = jlreq_core::compose_traced(paragraph, &style, &mut trace)
-        .expect("valid traced jidori layout");
-    assert_eq!(traced, compose_ok!(paragraph, &style));
+    let traced = jlreq_core::compose_traced(paragraph, &style, &mut trace);
+    assert!(traced.is_ok(), "{traced:?}");
+    assert_eq!(traced, jlreq_core::compose(paragraph, &style));
     trace.events().iter().map(Event::fact).cloned().collect()
 }
 
@@ -237,7 +237,7 @@ fn jidori_trace_keeps_the_callers_declaration_order() {
             .writing_mode(mode)
             .build()
             .expect("valid plain line");
-        assert!(jidori_facts(&plain).is_empty());
+        assert_eq!(jidori_facts(&plain), []);
         let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(12_000))
             .constructs([Construct::jidori(6..12, 5), Construct::jidori(0..6, 3)])
             .writing_mode(mode)
