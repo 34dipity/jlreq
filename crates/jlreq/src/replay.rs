@@ -38,9 +38,12 @@
 //! `\"`, `\n`, `\r` and `\t` escapes; every other character is written through, so the Japanese in a document stays readable.
 //! Face records preserve registration order.
 //! Other records may appear in any order except that a `text` record must precede anything that names a byte range.
-//! Face fields `primary`, `fallback`, `variations`, `embolden`, and `skew` preserve selection and rendering state.
-//! A fallback rank is zero-based; a skew is an integer in 26.6 degrees; variations are comma-separated `hex-tag:26.6-value` settings, with four tag bytes encoded as eight hex digits so punctuation and trailing spaces survive.
-//! Legacy faces without those fields mean the first registration is primary, fallback follows registration order, and selected axes and synthesis are empty.
+//! Each face must specify `primary`, `fallback`, `embolden`, and `skew`.
+//! Fallback ranks start at zero.
+//! Skew uses 26.6 degrees.
+//! Specify `variations` as a comma-separated list of `hex-tag:26.6-value` settings.
+//! Encode the four tag bytes as eight hex digits to preserve punctuation and trailing spaces.
+//! Omit the list when a face has no default variations.
 //!
 //! ```text
 //! jlreq.replay/1
@@ -1790,43 +1793,44 @@ impl Reader {
     }
 
     fn read_face(&mut self, rest: &str) -> Result<(), LayoutError> {
-        let fields = fields_of::<FaceField>(rest)?;
-        let mut face = Face {
-            family: String::new(),
-            style: FontStyle::NORMAL,
-            index: 0,
-            bytes: 0,
-            digest: [0_u8; 32],
-            selection: FaceSelection {
-                primary: self.faces.is_empty(),
-                fallback: self.faces.len(),
-            },
-            default_variations: Vec::new(),
-            synthesis: FontSynthesis::default(),
-        };
+        let mut family = String::new();
+        let (mut index, mut bytes, mut digest) = (0, 0, [0_u8; 32]);
+        let mut default_variations = Vec::new();
         let (mut weight, mut width, mut slant) = (NORMAL_WEIGHT, NORMAL_WIDTH, FontSlant::Normal);
-        let (mut embolden, mut skew) = (false, 0_i32);
-        for field in &fields {
+        let (mut primary, mut fallback, mut embolden, mut skew) = (None, None, None, None);
+        for field in fields_of::<FaceField>(rest)? {
             match field.key {
-                FaceField::Family => field.value.clone_into(&mut face.family),
+                FaceField::Family => family = field.value,
                 FaceField::Weight => weight = number(&field.value)?,
                 FaceField::Width => width = number(&field.value)?,
                 FaceField::Slant => slant = slant_of(&field.value).ok_or_else(unknown_field)?,
-                FaceField::Index => face.index = number(&field.value)?,
-                FaceField::Bytes => face.bytes = number(&field.value)?,
-                FaceField::Sha256 => face.digest = digest_of(&field.value)?,
-                FaceField::Primary => face.selection.primary = number(&field.value)?,
-                FaceField::Fallback => face.selection.fallback = number(&field.value)?,
-                FaceField::Embolden => embolden = number(&field.value)?,
-                FaceField::Skew => skew = number(&field.value)?,
-                FaceField::Variations => {
-                    face.default_variations = face_variations(&field.value)?;
-                },
+                FaceField::Index => index = number(&field.value)?,
+                FaceField::Bytes => bytes = number(&field.value)?,
+                FaceField::Sha256 => digest = digest_of(&field.value)?,
+                FaceField::Primary => primary = Some(number(&field.value)?),
+                FaceField::Fallback => fallback = Some(number(&field.value)?),
+                FaceField::Embolden => embolden = Some(number(&field.value)?),
+                FaceField::Skew => skew = Some(number(&field.value)?),
+                FaceField::Variations => default_variations = face_variations(&field.value)?,
             }
         }
-        face.style = FontStyle::new(weight, width, slant);
-        face.synthesis = FontSynthesis::try_new(embolden, Some(to_f32(skew)))?;
-        self.faces.push(face);
+        let (Some(primary), Some(fallback), Some(embolden), Some(skew)) =
+            (primary, fallback, embolden, skew)
+        else {
+            return Err(malformed(
+                "a face needs primary, fallback, embolden, and skew",
+            ));
+        };
+        self.faces.push(Face {
+            family,
+            style: FontStyle::new(weight, width, slant),
+            index,
+            bytes,
+            digest,
+            selection: FaceSelection { primary, fallback },
+            default_variations,
+            synthesis: FontSynthesis::try_new(embolden, Some(to_f32(skew)))?,
+        });
         Ok(())
     }
 

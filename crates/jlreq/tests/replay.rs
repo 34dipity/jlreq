@@ -523,38 +523,36 @@ fn replay_identity_binds_registration_order_and_cardinality() -> Result<(), Box<
 }
 
 #[test]
-fn legacy_face_records_mean_default_font_selection_and_rendering() -> Result<(), Box<dyn Error>> {
+fn each_face_states_its_selection_and_rendering() -> Result<(), Box<dyn Error>> {
     let mut fonts = fonts()?;
     let options = layout_options(240.0, 16.0)?;
     let document = DocumentBuilder::new("A").build()?;
     let written = replay::write(&document, &options, &fonts);
-    let legacy = written
-        .lines()
-        .map(|line| {
-            if line.starts_with("face ") {
-                line.split_once(" primary=")
-                    .map_or(line, |(prefix, _)| prefix)
-            } else {
-                line
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    let bundle = replay::read(&legacy)?;
-    ensure(
-        bundle.matches_fonts(&fonts),
-        "legacy records retain default font state",
-    )?;
-    ensure(
-        bundle.replay(&fonts)? == jlreq::layout_document(&document, &fonts, options)?,
-        "legacy records must reproduce a default library",
-    )?;
+    let bundle = replay::read(&written)?;
+    ensure!(bundle.matches_fonts(&fonts));
+    ensure_eq!(
+        bundle.replay(&fonts)?,
+        jlreq::layout_document(&document, &fonts, options)?
+    );
+    ensure!(!written.contains(" variations="));
+    for field in [
+        " primary=true",
+        " primary=false",
+        " fallback=0",
+        " fallback=1",
+        " embolden=false",
+        " skew=0",
+    ] {
+        let missing = written.replacen(field, "", 1);
+        ensure_ne!(written, missing);
+        ensure!(matches!(
+            replay::read(&missing),
+            Err(error) if error.code() == "replay.malformed-record"
+        ));
+    }
     let second = fonts.fonts().get(1).ok_or("second face")?.id().clone();
     fonts.set_primary(&second)?;
-    ensure(
-        !bundle.matches_fonts(&fonts),
-        "legacy defaults must detect a changed primary",
-    )?;
+    ensure!(!bundle.matches_fonts(&fonts));
     Ok(())
 }
 
