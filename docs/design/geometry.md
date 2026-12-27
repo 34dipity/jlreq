@@ -345,7 +345,11 @@ The `draw.cell` trace family records all three numbers — the composer's coordi
 `visual_order` in `crates/jlreq/src/engine/result.rs` is the order the facade walks a line's cells in, and so the order their glyphs are drawn in: rule L2 of the Unicode Bidirectional Algorithm, run over units rather than over cells.
 `proofs/lean/Jlreq/Bidi.lean` states what follows as definitions, and every theorem about them that [`THEOREMS.toml`](../../proofs/lean/THEOREMS.toml) freezes cites this section.
 
-**Rule L2.** The facade reorders by [UAX #9, revision 50](https://www.unicode.org/reports/tr9/tr9-50.html), the revision for Unicode 16.0.0, which is the version `unicode-bidi` 0.3.18, the release `crates/jlreq/Cargo.toml` pins, implements.
+**Rule L2**
+
+The workspace [lock file](../../Cargo.lock) selects `unicode-bidi` 0.3.18.
+`unicode-bidi` uses [Unicode Standard Annex #9, revision 50](https://www.unicode.org/reports/tr9/tr9-50.html) for Unicode 16.0.0.
+The [version policy](../adr/support-compatible-dependencies-and-check-unicode-data-by-operation.md) distinguishes bidirectional text from the Unicode tables in the core.
 Its rule [L2](https://www.unicode.org/reports/tr9/tr9-50.html#L2) reads:
 
 > From the highest level found in the text to the lowest odd level on each line, including intermediate levels not actually present in the text, reverse any contiguous sequence of characters that are at that level or higher.
