@@ -161,7 +161,7 @@
 (define (closed! what object known)
   (for ([name (in-list (hash-keys object))])
     (unless (memq name known)
-      (fail-input "~a states `~a`, which protocol v1 does not carry" what name))))
+      (fail-input "~a contains the unknown field `~a`" what name))))
 
 (: want-object (-> String Json JsonObject))
 (define (want-object what value)
@@ -192,7 +192,7 @@
   (define text (want-string what value))
   (define found (assoc text permitted))
   (unless found
-    (fail-input "~a is `~a`, which is not one of the values protocol v1 states" what text))
+    (fail-input "~a has the unsupported value `~a`" what text))
   (cdr found))
 
 (: want-i32 (-> String Json Integer))

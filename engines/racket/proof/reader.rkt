@@ -1071,7 +1071,7 @@
                            '(app (local fail-input) (literal "the request does not state ~a") name))
                found)))
   (define member (page-unless `(app ,#'base:memq name known)
-                              "~a states `~a`, which protocol v1 does not carry" 'what 'name))
+                              "~a contains the unknown field `~a`" 'what 'name))
   (verify 'closed!
           `(,#'base:#%plain-lambda (what object known)
              ,(each-item `(app ,#'base:hash-keys object) 'name member)))
@@ -1087,7 +1087,7 @@
           `(,#'base:#%plain-lambda (what value permitted)
              (,#'base:let-values (((text) (app (local want-string) what value)))
                (,#'base:let-values (((found) (app ,#'base:assoc text permitted)))
-                 ,(page-unless 'found "~a is `~a`, which is not one of the values protocol v1 states" 'what 'text)
+                 ,(page-unless 'found "~a has the unsupported value `~a`" 'what 'text)
                  (app ,#'unsafe-cdr found)))))
   (verify 'identifier
           `(,#'base:#%plain-lambda (body name)
