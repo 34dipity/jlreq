@@ -5664,7 +5664,7 @@ mod tests {
                     "pub(crate) move_from_even: bool",
                 ),
                 ("    BottomOuter,", "    UpperOuter,"),
-                ("    ForeEdge,", "    Spine,"),
+                ("BottomCenter,\n    ForeEdge,", "BottomCenter,\n    Spine,"),
                 (
                     "pub(crate) footer: LabelPosition,",
                     "pub(crate) footer: String,",
@@ -5689,6 +5689,14 @@ mod tests {
                 (
                     "pub(crate) lines_per_column: i32",
                     "pub(crate) lines_per_column: i64",
+                ),
+                (
+                    "Self::Head | Self::Foot => WritingMode::VerticalRl",
+                    "Self::Head | Self::Foot => WritingMode::HorizontalTb",
+                ),
+                (
+                    "Self::Right | Self::ForeEdge => WritingMode::HorizontalTb",
+                    "Self::Right | Self::ForeEdge => WritingMode::VerticalRl",
                 ),
                 ("pub(crate) rows: Vec<i32>", "pub(crate) rows: Vec<u32>"),
                 (
@@ -13017,8 +13025,8 @@ mod tests {
         let source = tree.text(file).expect("parallel page").to_owned();
         let terms = tree.text(model).expect("definitions").to_owned();
         let (guard, flipped, term, changed) = (
-            "if area.writing_mode() != mode {",
-            "if area.writing_mode() == mode {",
+            "if edge.writing_mode() != mode {",
+            "if edge.writing_mode() == mode {",
             "def rustWrongParallelMode (edge vertical : Bool) : Bool := edge != vertical",
             "def rustWrongParallelMode (edge vertical : Bool) : Bool := edge == vertical",
         );

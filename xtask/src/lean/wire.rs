@@ -3993,9 +3993,10 @@ fn parallel_area(model: &Definitions, production: &str) -> Result<(), Error> {
 const PARALLEL_AREA: &str = r#"fn parallel_grid(
     page: &Value,
     grid: PageGrid,
-    mode: jlreq_core::WritingMode,
+    mode: crate::protocol::WritingMode,
 ) -> Result<PageGrid, ValidationError> {
-    use jlreq_core::{BlockExtent, InlineExtent, ParallelNoteArea, ParallelNoteEdge};
+    use crate::protocol::ParallelNoteEdge;
+    use jlreq_core::{BlockExtent, InlineExtent, ParallelNoteArea};
     let Some(value) = page.get("parallel_area") else {
         return Ok(grid);
     };
@@ -4022,8 +4023,14 @@ const PARALLEL_AREA: &str = r#"fn parallel_grid(
     };
     let cell = positive_i32(fields.get("em"), "em")?;
     let count = positive_i32(fields.get("characters_per_line"), "characters_per_line")?;
-    let area = ParallelNoteArea::new(edge, cell, count).map_err(|e| e.to_string())?;
-    if area.writing_mode() OPERATOR mode {
+    let selected = match edge {
+        ParallelNoteEdge::Head => jlreq_core::ParallelNoteEdge::Head,
+        ParallelNoteEdge::Foot => jlreq_core::ParallelNoteEdge::Foot,
+        ParallelNoteEdge::Right => jlreq_core::ParallelNoteEdge::Right,
+        ParallelNoteEdge::ForeEdge => jlreq_core::ParallelNoteEdge::ForeEdge,
+    };
+    let area = ParallelNoteArea::new(selected, cell, count).map_err(|e| e.to_string())?;
+    if edge.writing_mode() OPERATOR mode {
         return Err("parallel note edge conflicts with writing mode".into());
     }
     let distance = |name| {
@@ -4301,11 +4308,7 @@ pub(crate) fn read_document_grid(value: &Value) -> Result<DocumentInput<'_>, Val
         "vertical-rl" => crate::protocol::WritingMode::DIRECTION,
         _ => return Err("unknown writing mode".into()),
     };
-    let placement = match direction {
-        crate::protocol::WritingMode::HorizontalTb => jlreq_core::WritingMode::HorizontalTb,
-        crate::protocol::WritingMode::VerticalRl => jlreq_core::WritingMode::VerticalRl,
-    };
-    let dimensions = parallel_grid(page, dimensions, placement)
+    let dimensions = parallel_grid(page, dimensions, direction)
         .map_err(|e| e.field("invalid parallel note area"))?;
     empty_document(document, Some((dimensions, direction, limits)))
 }"#;
@@ -8754,6 +8757,23 @@ pub(crate) fn page_metrics(body: BodyGrid) -> Option<PageMetrics> {
         line_extent,
         size: Size { inline, block },
     })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ParallelNoteEdge {
+    Head,
+    Foot,
+    Right,
+    ForeEdge,
+}
+
+impl ParallelNoteEdge {
+    pub(crate) const fn writing_mode(self) -> WritingMode {
+        match self {
+            Self::Head | Self::Foot => WritingMode::VerticalRl,
+            Self::Right | Self::ForeEdge => WritingMode::HorizontalTb,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

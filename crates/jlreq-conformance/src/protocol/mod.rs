@@ -135,6 +135,23 @@ pub(crate) fn page_metrics(body: BodyGrid) -> Option<PageMetrics> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ParallelNoteEdge {
+    Head,
+    Foot,
+    Right,
+    ForeEdge,
+}
+
+impl ParallelNoteEdge {
+    pub(crate) const fn writing_mode(self) -> WritingMode {
+        match self {
+            Self::Head | Self::Foot => WritingMode::VerticalRl,
+            Self::Right | Self::ForeEdge => WritingMode::HorizontalTb,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Indent {
     One,
     Two,
