@@ -26,7 +26,7 @@ use crate::pipeline::ruby::{
     class_of_cluster_with_style, is_western_word_space, sets_nothing_at_a_line_head,
 };
 use crate::pipeline::search::{
-    check_limit, cluster_index_at_or_after, fast_measure_line, fast_minimum_width,
+    WidthStep, check_limit, cluster_index_at_or_after, fast_measure_line, fast_minimum_width,
     fast_width_after_available_reduction, furiwake_cluster_range, is_internal_furiwake_offset,
     is_internal_jidori_boundary, jidori_cluster_range, line_adjustment_need, line_should_justify,
     range_sum, search_candidate_precedes, search_lower_bound_exceeds,
@@ -587,6 +587,92 @@ fn numeric_prefix_and_limit_helpers_have_inclusive_edges() {
 }
 
 #[test]
+fn the_index_rejects_overdrawn_and_overflowing_steps() {
+    let step = |capacity| WidthStep {
+        own: 50,
+        natural: 70,
+        capacity,
+    };
+    let margin = i64::from(i32::MAX).checked_mul(3).expect("three metrics");
+    let limit = i64::MAX.checked_sub(margin).expect("room for the line end");
+    let past = limit.checked_add(1).expect("one unit of the margin");
+    assert_eq!(step(30).minimum(limit), Some(40));
+    for (through, capacity) in [(past, 30), (i64::MAX, 0), (70, 71), (70, -1)] {
+        assert_eq!(step(capacity).minimum(through), None);
+    }
+    assert_eq!(fast_minimum_width(&PreparedParagraph::new(), 0, 3), 0);
+}
+
+#[test]
+fn a_stop_at_the_metric_limit_also_prices_every_earlier_start() {
+    for advance in [
+        i32::MAX - 251_i32,
+        i32::MAX - 250_i32,
+        i32::MAX - 100_i32,
+        i32::MAX,
+    ] {
+        let text = glyph_text(&[
+            Glyph::new('月', full_frame(1)),
+            Glyph::new(' ', proportional(500)),
+            Glyph::new('日', full_frame(advance)),
+            Glyph::new('A', proportional(0)),
+            Glyph::new('。', full_frame(1_000)),
+        ])
+        .expect("valid clusters");
+        let paragraph = Paragraph::builder(text, InlineExtent::from_units(1_000))
+            .build()
+            .expect("valid paragraph");
+        for table in [
+            ReductionTable::Table3,
+            ReductionTable::Table4,
+            ReductionTable::Table5,
+        ] {
+            match table {
+                ReductionTable::Table3 | ReductionTable::Table4 | ReductionTable::Table5 => {},
+            }
+            for hanging in [HangingPunctuation::None, HangingPunctuation::Hanging] {
+                match hanging {
+                    HangingPunctuation::None | HangingPunctuation::Hanging => {},
+                }
+                let style = Style::builder()
+                    .reduction_table(table)
+                    .hanging_punctuation(hanging)
+                    .build()
+                    .expect("supported line end");
+                let mut composer = Composer::new();
+                composer.prepare_candidates(&paragraph);
+                composer.prepare_indexes(&paragraph, &style);
+                let index = &composer.prepared;
+                assert!(index.regular);
+                assert!(fast_minimum_width(index, 2, 4) > 0);
+                for end in 1..=5 {
+                    for start in 0..end {
+                        let line = LineContext {
+                            start,
+                            end,
+                            index: 0,
+                        }
+                        .with_style(&paragraph, &style);
+                        let natural = fast_measure_line(index, line);
+                        let reduced = fast_width_after_available_reduction(
+                            index,
+                            line,
+                            LineMeasure {
+                                natural,
+                                available: 0,
+                            },
+                        );
+                        for cut in start..end {
+                            assert!(fast_minimum_width(index, cut, end) <= reduced);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn numeric_prefix_helpers_keep_range_edges() {
     let prefix = [0, 2, 5, 9];
     assert_eq!(range_sum(&prefix, 1, 3), 7);
@@ -874,6 +960,33 @@ fn optimal_search_uses_the_whole_paragraph() {
 }
 
 #[test]
+fn a_saturated_step_keeps_the_earlier_break() {
+    let text = glyph_text(&[
+        Glyph::new('月', full_frame(1)),
+        Glyph::new('日', full_frame(i32::MAX)),
+        Glyph::new('A', proportional(1)),
+    ])
+    .expect("valid clusters");
+    let paragraph = Paragraph::builder(text, InlineExtent::from_units(i32::MAX - 100))
+        .breaks([Break::allowed("月".len())])
+        .build()
+        .expect("one optional break");
+    let style = Style::builder()
+        .reduction_table(ReductionTable::Table3)
+        .build()
+        .expect("Table 3");
+    let mut pruned = Composer::new();
+    let mut full = Composer::new();
+    full.exhaustive = true;
+    pruned.compose(&paragraph, &style).expect("regular search");
+    full.compose(&paragraph, &style).expect("exhaustive search");
+    let oracle = oracle_chosen(&paragraph, &style, &full.candidates).expect("valid spans");
+    assert_eq!(oracle, [0, 2]);
+    assert_eq!(full.chosen, oracle);
+    assert_eq!(pruned.chosen, oracle);
+}
+
+#[test]
 fn indexed_search_matches_the_quadratic_oracle_across_profiles_and_directions() {
     let styles = [
         Style::jlreq_2020(),
@@ -962,7 +1075,7 @@ fn the_search_oracle_propagates_the_actual_measurement_refusal() {
 ///
 /// Under Table 3 the boundary after a Western word space before an opening bracket offers the bracket's half em, and the boundary after the one em a sentence-final mark carries offers a middle dot's quarter em before it.
 /// A line that opens at either cluster set neither amount, so the index takes the whole boundary away there, as `collect_reduction_sites` does by not pushing it (`docs/decisions/nothing-before-the-line-head.md`).
-/// Both clusters count zero toward the own-advance floor, because at a line head they are set with no width.
+/// The index gives both clusters a zero contribution because either can disappear at a line head.
 #[test]
 fn the_line_head_reduction_is_the_whole_boundary_after_a_cluster_that_sets_nothing() {
     let spaced = Paragraph::builder(
@@ -1029,10 +1142,11 @@ fn the_line_head_reduction_is_the_whole_boundary_after_a_cluster_that_sets_nothi
     );
 }
 
-/// No line is narrower than the own-advance floor the search prunes on, whatever it gives back.
+/// A reduced line must cover the lower bound the search uses.
 ///
-/// `fast_minimum_width` is a floor only because no line-head indent is below zero, a cluster that sets nothing at a line head takes the boundary after it with it, and every other reduction site gives back no more than the line set.
-/// This asks it of every span of the paragraphs that once broke each of those, at every measure that makes the line give back what it can, on the first line and on a later one, under every reduction table and every bracket pattern.
+/// The boundary after an omitted head disappears with the head.
+/// Every other step contributes at most its stored advance less the reduction it can supply.
+/// Check every span on first and later lines under all reduction tables and bracket patterns.
 #[test]
 fn no_line_is_narrower_than_the_floor_the_search_prunes_on() {
     let mut paragraphs = vec![
@@ -1098,11 +1212,13 @@ fn no_line_is_narrower_than_the_floor_the_search_prunes_on() {
                                     available: 0,
                                 },
                             );
-                            assert!(
-                                reduced >= fast_minimum_width(&composer.prepared, start, end),
-                                "{:?} {table:?} {pattern:?}: clusters {start}..{end} on line {line_number} give back to {reduced}, below the floor",
-                                paragraph.text.source()
-                            );
+                            for cut in start..end {
+                                assert!(
+                                    reduced >= fast_minimum_width(&composer.prepared, cut, end),
+                                    "{:?} {table:?} {pattern:?}: clusters {start}..{end} on line {line_number} reduce to {reduced}, below the bound at {cut}",
+                                    paragraph.text.source()
+                                );
+                            }
                             spans = spans
                                 .checked_add(1)
                                 .expect("a count of a few hundred spans");
@@ -1518,11 +1634,11 @@ fn holds_a_former_hole(paragraph: &Paragraph, style: &Style) -> bool {
         })
 }
 
-/// Pruning is not observable: over the narrow-bracket paragraph and thousands of generated ones, the pruned search keeps, for every candidate, what the search that weighs every contender keeps, and composes the same layout.
+/// The pruned search must keep the same predecessors and lines as exhaustive evaluation.
 ///
-/// `docs/decisions/line-break-cost.md` defines the answer by the search run in full and lets an implementation skip only what it can prove would not be kept; this is that proof's witness.
-/// It failed on the narrow-bracket paragraph and on generated ones while pattern 3 could pull a first line before its origin and a line-head word space could give back the space after it, until the floor counted an allowance for each; those line heads are now set as `docs/decisions/nothing-before-the-line-head.md` reads them, no line is narrower than its own-advance floor, and the floor has no allowance.
-/// The corpus is required to prune, and to prune where one of those former holes stands, so that it cannot pass by never exercising the bound where it once failed.
+/// The full search defines the answer in `docs/decisions/line-break-cost.md`.
+/// A narrow opening bracket and a word space once allowed a line to start before its origin.
+/// The test requires the search to prune at the affected line heads.
 #[test]
 fn the_pruned_search_keeps_what_the_exhaustive_search_keeps() {
     let mut corpus = vec![

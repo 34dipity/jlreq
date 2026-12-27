@@ -109,11 +109,10 @@ fn search_candidate_order_is_strict_total_and_overrun_first() {
 #[kani::proof]
 #[kani::unwind(6)]
 fn ordered_prefixes_price_every_start_before_the_terminal_cluster() {
-    let first: i64 = kani::any();
-    let next: i64 = kani::any();
-    let last: i64 = kani::any();
-    let end: i64 = kani::any();
-    kani::assume(0 <= first && first <= next && next <= last && last <= end);
+    let first = kani::any::<i64>().max(0);
+    let next = kani::any::<i64>().max(first);
+    let last = kani::any::<i64>().max(next);
+    let end = kani::any::<i64>().max(last);
     let paragraph = super::PreparedParagraph {
         minimum_prefix: alloc::vec![0_i64, first, next, last, end],
         ..super::PreparedParagraph::new()
@@ -202,14 +201,95 @@ fn search_pruning_threshold_matches_exact_wide_difference() {
     kani::cover!(true, "jlreq-law-reached");
 }
 
-/// The width lower bound is the sole assumption.
-/// `pipeline::tests::search::no_line_is_narrower_than_the_floor_the_search_prunes_on` checks the bound that the search constructs on a finite set of lines.
+#[kani::proof]
+fn width_steps_charge_only_the_unspent_measurement() {
+    let own: i64 = kani::any();
+    let natural: i64 = kani::any();
+    let capacity: i64 = kani::any();
+    let through: i64 = kani::any();
+    let bound = super::WidthStep {
+        own,
+        natural,
+        capacity,
+    }
+    .minimum(through);
+    let net = i128::from(natural) - i128::from(capacity);
+    let room = i128::from(through) + 3 * i128::from(i32::MAX) <= i128::from(i64::MAX);
+    let paid = own >= 0 && capacity >= 0 && net >= 0 && through >= natural;
+    kani::assert(
+        bound.map(i128::from) == (paid && room).then_some(i128::from(own).min(net)),
+        "jlreq-law-assertion:width-step-matches-the-exact-net-advance",
+    );
+    kani::cover!(
+        natural == i64::from(i32::MAX) && bound.is_some_and(|low| low < own),
+        "jlreq-law-branch:saturated-step-prices-less-than-the-original-body"
+    );
+    kani::cover!(
+        0 <= natural && natural < capacity && bound.is_none(),
+        "jlreq-law-branch:overdrawn-step-disables-pruning"
+    );
+    kani::cover!(
+        paid && !room && bound.is_none(),
+        "jlreq-law-branch:the-terminal-reserve-rejects-an-unsafe-prefix"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+fn metric() -> i64 {
+    i64::from(kani::any::<i32>().max(0))
+}
+
+#[kani::proof]
+fn terminal_space_and_body_fit_the_prefix_reserve() {
+    let through = kani::any();
+    let step = super::WidthStep {
+        own: 0,
+        natural: 0,
+        capacity: 0,
+    };
+    if step.minimum(through).is_none() {
+        return;
+    }
+    let body = metric();
+    let gap = metric();
+    let extra = metric();
+    let occupied = through + body + gap + extra;
+    let trailing = (gap - metric()).max(0);
+    kani::assert(
+        occupied >= through && trailing <= gap,
+        "jlreq-law-assertion:the-terminal-gap-pays-for-its-reduction",
+    );
+    kani::cover!(
+        trailing > 0 && body > 0 && through > 0,
+        "jlreq-law-branch:a-terminal-gap-and-body-beside-an-interior"
+    );
+    kani::cover!(
+        occupied == i64::MAX,
+        "jlreq-law-branch:the-line-spends-the-entire-terminal-reserve"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+/// Price an admitted step after spending its full capacity.
+/// Lean handles the line end and arbitrary sequences of steps.
 #[kani::proof]
 fn pruned_width_lower_bound_cannot_improve_accumulated_search_cost() {
-    let minimum_width: i64 = kani::any();
-    let available: i64 = kani::any();
-    let actual_width: i64 = kani::any();
-    kani::assume(actual_width >= minimum_width);
+    let natural = kani::any();
+    let capacity = kani::any();
+    let step = super::WidthStep {
+        own: kani::any(),
+        natural,
+        capacity,
+    };
+    let Some(minimum_width) = step.minimum(natural) else {
+        return;
+    };
+    let available = kani::any();
+    let actual_width = natural - capacity;
+    kani::assert(
+        actual_width >= minimum_width,
+        "jlreq-law-assertion:the-cost-uses-at-least-the-constructed-minimum",
+    );
     let best = arbitrary_rank();
     let prefix = arbitrary_rank().0;
     let edge = SearchCost {

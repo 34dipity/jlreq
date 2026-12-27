@@ -44,6 +44,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         ("backtrack_offsets", "backtrack"),
         ("backtrack_partition", "backtrack"),
         ("tie", "search_candidate_precedes"),
+        ("earlier_starts_lose", "fast_minimum_width"),
         ("pruning", "search_lower_bound_exceeds"),
         ("same_lines", "buy_off_a_widow"),
     ] {
@@ -77,6 +78,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     )?;
     check_page_search(tree)?;
     let search = required(tree, SEARCH)?;
+    check_widths(tree)?;
     for comparison in ["<", ">"] {
         if tree
             .primitives(search, &CANDIDATES.replace("COMPARE", comparison))
@@ -99,16 +101,7 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
         required(tree, "crates/jlreq-core/src/pipeline/composition/joint.rs")?,
         JOINT_REPAIRS,
     )?;
-    tree.primitives(composer, WIDTH_PREFIX)?;
-    tree.primitives(required(tree, SEARCH)?, WIDTH_FLOOR)?;
-    tree.primitives(
-        required(tree, "crates/jlreq-core/src/pipeline/adjustment.rs")?,
-        OWN_ADVANCE,
-    )?;
-    tree.primitives(
-        required(tree, "crates/jlreq-core/src/arith.rs")?,
-        WIDTH_SUMS,
-    )?;
+    check_widths(tree)?;
     tree.primitives(composer, WIDOW)?;
     tree.primitives(required(tree, TRACE)?, ORDER)?;
     tree.primitives(required(tree, COST)?, OVERRUN)?;
@@ -125,6 +118,19 @@ pub(super) fn check_line_search(tree: &Tree) -> Result<(), Error> {
     )?;
     tree.primitives(required(tree, "crates/jlreq-core/src/arith.rs")?, ADD_COST)?;
     tree.primitives(required(tree, SEARCH)?, &CANDIDATES.replace("COMPARE", "<"))
+}
+
+fn check_widths(tree: &Tree) -> Result<(), Error> {
+    tree.module_link(PIPELINE, "adjustment")?;
+    let adjustment = required(tree, "crates/jlreq-core/src/pipeline/adjustment.rs")?;
+    tree.primitives(adjustment, TERMINAL_REDUCTION)?;
+    tree.primitives(adjustment, OWN_ADVANCE)?;
+    tree.primitives(
+        required(tree, "crates/jlreq-core/src/arith.rs")?,
+        WIDTH_SUMS,
+    )?;
+    tree.primitives(required(tree, SEARCH)?, WIDTH_FLOOR)?;
+    tree.primitives(required(tree, COMPOSER)?, WIDTH_PREFIX)
 }
 
 const RUBY_BISECTION: &str = r"
@@ -198,12 +204,162 @@ pub(crate) const fn clamped_wide_sum(left: i64, right: i64) -> i64 {
 }
 ";
 
+const TERMINAL_REDUCTION: &str = r"
+pub(super) fn append_line_end_reduction_site(
+    input: ParagraphInput<'_>,
+    ordinal: usize,
+    boundary: usize,
+    sites: &mut Vec<ReductionSite>,
+) {
+    let ParagraphInput { paragraph, style } = input;
+    let Some(cluster) = paragraph.text.clusters().get(ordinal) else {
+        return;
+    };
+    let before = class_of_cluster_with_style(paragraph, style, ordinal);
+    let Some(cell) = crate::spec::reduction_cell(style.reduction_table(), before, 0) else {
+        return;
+    };
+    let Some(limit) = cell.limit.filter(|_| cell.stage != 0) else {
+        return;
+    };
+    let size = cluster
+        .size_override()
+        .unwrap_or_else(|| paragraph.text.size());
+    let current = line_end_space_after(paragraph, style, ordinal);
+    let floor = crate::spec::scale_spec_units(segment_units(size.inline()), limit);
+    let trailing = ReductionSite {
+        boundary,
+        weight: segment_units(size.inline()),
+        capacity: clamped_metric_difference(current, floor),
+        stage: cell.stage,
+        discrete: cell.two_valued,
+    };
+    pair_final_dot(sites, before, trailing);
+    push_reduction_site(sites, trailing);
+}
+
+pub(super) fn hanging_amount(
+    input: ParagraphInput<'_>,
+    line_end: usize,
+    occupied: i64,
+    available: i64,
+) -> i64 {
+    let ParagraphInput { paragraph, style } = input;
+    if style.hanging_punctuation() != HangingPunctuation::Hanging || occupied <= available {
+        return 0;
+    }
+    let Some(ordinal) = line_end.checked_sub(1) else {
+        return 0;
+    };
+    if !matches!(
+        class_of_cluster_with_style(paragraph, style, ordinal),
+        crate::spec::FULL_STOP | crate::spec::COMMA
+    ) {
+        return 0;
+    }
+    clamped_wide_difference(occupied, available)
+        .min(i64::from(effective_cluster_body_advance(paragraph, ordinal)).max(0))
+}
+
+pub(super) fn push_reduction_site(sites: &mut Vec<ReductionSite>, site: ReductionSite) {
+    if site.capacity > 0_i32 && site.stage != 0 {
+        sites.push(site);
+    }
+}
+";
+
 const WIDTH_FLOOR: &str = r"
+pub(super) fn fast_measure_line(prepared: &PreparedParagraph, input: LineInput<'_>) -> i64 {
+    let LineInput {
+        paragraph,
+        style,
+        context: line,
+    } = input;
+    let start = line.start;
+    let end = line.end;
+    let Some(last) = (start..end).next_back() else {
+        return i64::from(line_head_indent(paragraph, style, line));
+    };
+    let head_sets_nothing = sets_nothing_at_a_line_head(paragraph, style, start);
+    let total = range_sum(&prepared.natural_prefix, start, end);
+    let last_natural = range_sum(&prepared.natural_prefix, last, end);
+    let mut extent = clamped_wide_difference(total, last_natural);
+    if !(is_western_word_space(paragraph, last) || (start == last && head_sets_nothing)) {
+        extent = clamped_wide_sum(
+            extent,
+            i64::from(effective_cluster_body_advance(paragraph, last)),
+        );
+        extent = clamped_wide_sum(
+            extent,
+            i64::from(line_end_space_after(paragraph, style, last)),
+        );
+    }
+    if let Some(next) = (start..end).nth(1).filter(|_| head_sets_nothing) {
+        let head = range_sum(&prepared.natural_prefix, start, next);
+        extent = clamped_wide_difference(extent, head);
+    }
+    let occupied = clamped_wide_sum(extent, i64::from(line_head_indent(paragraph, style, line)));
+    super::ruby::width_with_sentence_space(input, occupied).0
+}
+
+pub(super) fn fast_width_after_available_reduction(
+    prepared: &PreparedParagraph,
+    input: LineInput<'_>,
+    measure: LineMeasure,
+) -> i64 {
+    let LineInput {
+        paragraph,
+        style,
+        context,
+    } = input;
+    let start = context.start;
+    let end = context.end;
+    let LineMeasure {
+        natural: natural_extent,
+        available,
+    } = measure;
+    let need = clamped_wide_difference(natural_extent, available);
+    let Some(last) = (start..end).next_back().filter(|_| need > 0) else {
+        return natural_extent;
+    };
+    let head_capacity = prepared
+        .line_head_reduction
+        .get(start)
+        .copied()
+        .unwrap_or(0);
+    let internal_capacity = clamped_wide_difference(
+        range_sum(&prepared.reduction_prefix, start, last),
+        head_capacity,
+    );
+    let line_end_capacity = prepared.line_end_reduction.get(last).copied().unwrap_or(0);
+    let capacity = clamped_wide_sum(internal_capacity.max(0), line_end_capacity);
+    let reduced = clamped_wide_difference(natural_extent, need.min(capacity));
+    clamped_wide_difference(
+        reduced,
+        hanging_amount(ParagraphInput { paragraph, style }, end, reduced, available),
+    )
+}
+
+pub(super) struct WidthStep {
+    pub(super) own: i64,
+    pub(super) natural: i64,
+    pub(super) capacity: i64,
+}
+
+impl WidthStep {
+    pub(super) fn minimum(self, through: i64) -> Option<i64> {
+        through.checked_add(i64::from(i32::MAX).checked_mul(3)?)?;
+        let net = self.natural.checked_sub(self.capacity)?;
+        (self.own >= 0 && self.capacity >= 0 && net >= 0 && through >= self.natural)
+            .then_some(self.own.min(net))
+    }
+}
+
 pub(super) fn fast_minimum_width(prepared: &PreparedParagraph, start: usize, end: usize) -> i64 {
     let Some(last) = end.checked_sub(1) else {
         return 0;
     };
-    if start >= last {
+    if start >= last || prepared.minimum_prefix.get(end).is_none() {
         return 0;
     }
     range_sum(&prepared.minimum_prefix, start, last)
@@ -236,19 +392,14 @@ impl Composer {
         for ordinal in 0..cluster_count {
             let natural = i64::from(effective_cluster_advance(paragraph, style, ordinal));
             let previous_natural = self.prepared.natural_prefix.last().copied().unwrap_or(0);
-            self.prepared
-                .natural_prefix
-                .push(clamped_wide_sum(previous_natural, natural));
+            let through = clamped_wide_sum(previous_natural, natural);
+            self.prepared.natural_prefix.push(through);
 
-            let minimum = if sets_nothing_at_a_line_head(paragraph, style, ordinal) {
+            let own = if sets_nothing_at_a_line_head(paragraph, style, ordinal) {
                 0
             } else {
                 i64::from(cluster_own_advance(paragraph, ordinal))
             };
-            let previous_minimum = self.prepared.minimum_prefix.last().copied().unwrap_or(0);
-            self.prepared
-                .minimum_prefix
-                .push(clamped_wide_sum(previous_minimum, minimum));
 
             self.line_scratch.reduction_sites.clear();
             if ordinal < paragraph.text.clusters().windows(2).len() {
@@ -266,6 +417,20 @@ impl Composer {
                 );
             }
             let capacity = self.line_scratch.reduction_capacity();
+            if let Some(previous_minimum) = self.prepared.minimum_prefix.last().copied() {
+                let step = super::search::WidthStep {
+                    own,
+                    natural,
+                    capacity,
+                };
+                if let Some(minimum) = step.minimum(through) {
+                    self.prepared
+                        .minimum_prefix
+                        .push(clamped_wide_sum(previous_minimum, minimum));
+                } else {
+                    self.prepared.minimum_prefix.clear();
+                }
+            }
             let previous_capacity = self.prepared.reduction_prefix.last().copied().unwrap_or(0);
             self.prepared
                 .reduction_prefix
@@ -928,6 +1093,49 @@ def best (head : Nat × Nat × Nat) (tail : List (Nat × Nat × Nat)) : Nat × N
 
 def stop (width available best : Nat) : Bool :=
   decide (width > available ∧ min (width - available) (2 ^ 62 - 1) > best)
+
+structure WidthStep where
+  own : Nat
+  natural : Nat
+  capacity : Nat
+  omitted : Bool
+
+structure LineEnd where
+  body : Nat
+  gap : Nat
+  limit : Nat
+  extra : Nat
+  hangs : Bool
+
+def stepMinimum (x : WidthStep) : Nat :=
+  if x.omitted then 0 else min x.own (x.natural - x.capacity)
+
+def visibleSteps : List WidthStep → List WidthStep
+  | [] => []
+  | x :: xs => if x.omitted then xs else x :: xs
+
+def priceRange (prior xs : List WidthStep) (price : WidthStep → Nat) : Nat :=
+  min ((prior ++ xs).map price).sum 9223372036854775807 -
+    min (prior.map price).sum 9223372036854775807
+
+def interiorPrice (prior xs : List WidthStep) (price : WidthStep → Nat) : Nat :=
+  let total := priceRange prior xs price
+  match xs with
+  | [] => 0
+  | x :: _ => if x.omitted then total - price x else total
+
+def indexedMinimum (prior earlier shared rest : List WidthStep) : Nat :=
+  let allSteps := prior ++ (earlier ++ shared) ++ rest
+  if allSteps.all (fun x => decide (x.capacity ≤ x.natural)) = true ∧
+      (allSteps.map WidthStep.natural).sum + 3 * 2147483647 ≤ 9223372036854775807 then
+    priceRange (prior ++ earlier) shared stepMinimum
+  else 0
+
+def measuredWidth (prior xs : List WidthStep) (last : LineEnd) (available : Nat) : Nat :=
+  let occupied := interiorPrice prior xs WidthStep.natural + last.body + last.gap + last.extra
+  let capacity := interiorPrice prior xs WidthStep.capacity + (last.gap - last.limit)
+  let reduced := occupied - min (occupied - available) capacity
+  if last.hangs then reduced - min (reduced - available) last.body else reduced
 
 def replace (natural bought minimum last : Nat) : Bool :=
   decide (bought = natural ∧ last ≥ minimum)";

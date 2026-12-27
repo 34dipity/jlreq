@@ -14,8 +14,7 @@ A widow penalty can change the path while preserving the inspection count.
 
 namespace Jlreq.Wire
 
-/-- At a line head the word space or carried em is absent.
-The remaining clusters use the measured advance after the frame trim. -/
+/-- Own advance after frame trimming and head suppression, before accounting for reductions -/
 def minimumTerm (suppressed : Bool) (advance trim : Nat) : Nat :=
   if suppressed then 0 else advance - trim
 
@@ -32,7 +31,7 @@ private theorem minimum_term_witness :
       if false then 0 else max (-2147483648) (min 2147483647 ((10 : Int) - 5)) :=
   minimum_term false 10 5 (by decide) (by decide)
 
-/-- Accumulate minimum advances in the signed machine representation. -/
+/-- Accumulation of the admitted width terms in the signed machine representation -/
 def minimumPrefix (widths : List Nat) : Nat :=
   widths.foldl (fun prior own => min (prior + own) 9223372036854775807) 0
 
@@ -58,7 +57,7 @@ private theorem minimum_prefix_witness :
 
 /-- The regular meter retains the raw starts rejected by the line rules. -/
 structure RegularMeter where
-  /-- Minimum widths of the original clusters in order. -/
+  /-- Contributions in cluster order, or an empty list if a step prevents pruning -/
   advances : List Nat
   /-- Number of complete clusters through a byte offset. -/
   ordinal : Nat → Nat

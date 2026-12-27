@@ -136,11 +136,26 @@ pub(super) fn fast_width_after_available_reduction(
     )
 }
 
+pub(super) struct WidthStep {
+    pub(super) own: i64,
+    pub(super) natural: i64,
+    pub(super) capacity: i64,
+}
+
+impl WidthStep {
+    pub(super) fn minimum(self, through: i64) -> Option<i64> {
+        through.checked_add(i64::from(i32::MAX).checked_mul(3)?)?;
+        let net = self.natural.checked_sub(self.capacity)?;
+        (self.own >= 0 && self.capacity >= 0 && net >= 0 && through >= self.natural)
+            .then_some(self.own.min(net))
+    }
+}
+
 pub(super) fn fast_minimum_width(prepared: &PreparedParagraph, start: usize, end: usize) -> i64 {
     let Some(last) = end.checked_sub(1) else {
         return 0;
     };
-    if start >= last {
+    if start >= last || prepared.minimum_prefix.get(end).is_none() {
         return 0;
     }
     range_sum(&prepared.minimum_prefix, start, last)

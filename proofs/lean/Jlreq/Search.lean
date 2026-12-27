@@ -84,6 +84,150 @@ theorem pruning (low width available prefixCost bestCost : Nat)
 private theorem pruning_witness : 0 < min (1 + (2002 - 2000)) (2 ^ 62 - 1) :=
   pruning 2001 2002 2000 1 0 (by decide) (by decide)
 
+/-- One regular cluster before the line ends -/
+structure WidthStep where
+  /-- Body after frame trimming -/
+  own : Nat
+  /-- Body with its following space after clamping -/
+  natural : Nat
+  /-- Space the reductions can remove at the boundary -/
+  capacity : Nat
+  /-- Eligibility for omission at a line head -/
+  omitted : Bool
+
+/-- The line end after the rules for omitted clusters -/
+structure LineEnd where
+  /-- Terminal body -/
+  body : Nat
+  /-- Space at the line end -/
+  gap : Nat
+  /-- Space the reduction rule retains -/
+  limit : Nat
+  /-- Indent and any accepted sentence space -/
+  extra : Nat
+  /-- Eligibility of the terminal mark for hanging -/
+  hangs : Bool
+
+/-- Guaranteed contribution outside the terminal cluster -/
+def stepMinimum (x : WidthStep) : Nat :=
+  if x.omitted then 0 else min x.own (x.natural - x.capacity)
+
+/-- Interior steps after omitting any suppressed head -/
+def visibleSteps : List WidthStep → List WidthStep
+  | [] => []
+  | x :: xs => if x.omitted then xs else x :: xs
+
+/-- Difference between two cumulative prices clamped to the machine limit -/
+def priceRange (prior xs : List WidthStep) (price : WidthStep → Nat) : Nat :=
+  min ((prior ++ xs).map price).sum 9223372036854775807 -
+    min (prior.map price).sum 9223372036854775807
+
+/-- Indexed charge after removing any suppressed head -/
+def interiorPrice (prior xs : List WidthStep) (price : WidthStep → Nat) : Nat :=
+  let total := priceRange prior xs price
+  match xs with
+  | [] => 0
+  | x :: _ => if x.omitted then total - price x else total
+
+/-- Lower bound for the shared interior using the full paragraph index -/
+def indexedMinimum (prior earlier shared rest : List WidthStep) : Nat :=
+  let allSteps := prior ++ (earlier ++ shared) ++ rest
+  if allSteps.all (fun x => decide (x.capacity ≤ x.natural)) = true ∧
+      (allSteps.map WidthStep.natural).sum + 3 * 2147483647 ≤ 9223372036854775807 then
+    priceRange (prior ++ earlier) shared stepMinimum
+  else 0
+
+/-- Earlier line width after reduction and any hanging -/
+def measuredWidth (prior xs : List WidthStep) (last : LineEnd) (available : Nat) : Nat :=
+  let occupied := interiorPrice prior xs WidthStep.natural + last.body + last.gap + last.extra
+  let capacity := interiorPrice prior xs WidthStep.capacity + (last.gap - last.limit)
+  let reduced := occupied - min (occupied - available) capacity
+  if last.hangs then reduced - min (reduced - available) last.body else reduced
+
+/-- The natural advances cover both the lower bound and the available reductions -/
+private theorem step_budget (xs : List WidthStep)
+    (safe : ∀ x ∈ xs, x.capacity ≤ x.natural) :
+    (xs.map stepMinimum).sum + (xs.map WidthStep.capacity).sum ≤
+      (xs.map WidthStep.natural).sum := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    have paid := safe x (by simp)
+    have head : stepMinimum x + x.capacity ≤ x.natural := by
+      unfold stepMinimum
+      split <;> omega
+    have tail := ih (fun y hy => safe y (List.mem_cons_of_mem x hy))
+    simp only [List.map_cons, List.sum_cons]
+    omega
+
+/-- Omitting the first cluster removes its reduction and leaves the lower bound intact -/
+private theorem visible_budget (xs : List WidthStep)
+    (safe : ∀ x ∈ xs, x.capacity ≤ x.natural) :
+    (xs.map stepMinimum).sum + ((visibleSteps xs).map WidthStep.capacity).sum ≤
+      ((visibleSteps xs).map WidthStep.natural).sum := by
+  cases xs with
+  | nil => simp [visibleSteps]
+  | cons x xs =>
+    by_cases omitted : x.omitted = true
+    · have tail := step_budget xs (fun y hy => safe y (List.mem_cons_of_mem x hy))
+      simpa [visibleSteps, stepMinimum, omitted] using tail
+    · simpa [visibleSteps, omitted] using step_budget (x :: xs) safe
+
+/-- Differences of prefixes within the machine limit recover the sum over visible steps -/
+private theorem exact_interior (prior xs : List WidthStep) (price : WidthStep → Nat)
+    (fits : ((prior ++ xs).map price).sum ≤ 9223372036854775807) :
+    interiorPrice prior xs price = ((visibleSteps xs).map price).sum := by
+  have exactSum : priceRange prior xs price = (xs.map price).sum := by
+    simp only [priceRange, List.map_append, List.sum_append] at fits ⊢
+    omega
+  unfold interiorPrice
+  rw [exactSum]
+  cases xs with
+  | nil => rfl
+  | cons x xs =>
+    by_cases omitted : x.omitted = true <;> simp [visibleSteps, omitted]
+
+/-- The width after reduction and hanging covers the bound for the shared suffix -/
+private theorem measured_floor (prior earlier shared rest : List WidthStep)
+    (last : LineEnd) (available : Nat) :
+    indexedMinimum prior earlier shared rest ≤ measuredWidth prior (earlier ++ shared) last available := by
+  unfold indexedMinimum
+  dsimp only
+  split
+  · rename_i admitted
+    have safe := admitted.1
+    simp only [List.all_eq_true, decide_eq_true_eq] at safe
+    have room := admitted.2
+    rw [List.map_append, List.sum_append] at room
+    have amounts := step_budget (prior ++ (earlier ++ shared)) (fun x hx => safe x
+      (List.mem_append.mpr (.inl hx)))
+    have natural := exact_interior prior (earlier ++ shared) WidthStep.natural (by omega)
+    have capacity := exact_interior prior (earlier ++ shared) WidthStep.capacity (by omega)
+    have low : priceRange (prior ++ earlier) shared stepMinimum ≤ (shared.map stepMinimum).sum := by
+      simp only [priceRange, List.map_append, List.sum_append]
+      omega
+    have budget := visible_budget (earlier ++ shared) (fun x hx => safe x
+      (List.mem_append.mpr (.inl (List.mem_append.mpr (.inr hx)))))
+    rw [List.map_append, List.sum_append] at budget
+    unfold measuredWidth
+    rw [natural, capacity]
+    dsimp only
+    split <;> omega
+  · exact Nat.zero_le _
+
+/-- Strict loss for every earlier start at the same end under capped costs -/
+theorem earlier_starts_lose (prior earlier shared rest : List WidthStep) (last : LineEnd)
+    (available prefixCost bestCost : Nat)
+    (pruned : stop (indexedMinimum prior earlier shared rest) available bestCost = true) :
+    bestCost < min (prefixCost + (measuredWidth prior (earlier ++ shared) last available - available))
+      (2 ^ 62 - 1) :=
+  pruning _ _ _ _ _ (measured_floor prior earlier shared rest last available) pruned
+
+/-- An omitted head, a reduced step, and a hanging terminal mark -/
+private theorem earlier_starts_lose_witness : 44 < 45 :=
+  earlier_starts_lose [⟨1, 1, 0, false⟩] [⟨2, 5, 2, true⟩] [⟨100, 100, 25, false⟩]
+    [⟨10, 10, 0, false⟩] ⟨10, 5, 0, 0, true⟩ 30 0 44 (by decide)
+
 /-- Adopt a second arrangement only when its line count agrees and it satisfies the minimum. -/
 def replace (natural bought minimum last : Nat) : Bool :=
   decide (bought = natural ∧ last ≥ minimum)

@@ -848,19 +848,14 @@ impl Composer {
         for ordinal in 0..cluster_count {
             let natural = i64::from(effective_cluster_advance(paragraph, style, ordinal));
             let previous_natural = self.prepared.natural_prefix.last().copied().unwrap_or(0);
-            self.prepared
-                .natural_prefix
-                .push(clamped_wide_sum(previous_natural, natural));
+            let through = clamped_wide_sum(previous_natural, natural);
+            self.prepared.natural_prefix.push(through);
 
-            let minimum = if sets_nothing_at_a_line_head(paragraph, style, ordinal) {
+            let own = if sets_nothing_at_a_line_head(paragraph, style, ordinal) {
                 0
             } else {
                 i64::from(cluster_own_advance(paragraph, ordinal))
             };
-            let previous_minimum = self.prepared.minimum_prefix.last().copied().unwrap_or(0);
-            self.prepared
-                .minimum_prefix
-                .push(clamped_wide_sum(previous_minimum, minimum));
 
             self.line_scratch.reduction_sites.clear();
             if ordinal < paragraph.text.clusters().windows(2).len() {
@@ -878,6 +873,20 @@ impl Composer {
                 );
             }
             let capacity = self.line_scratch.reduction_capacity();
+            if let Some(previous_minimum) = self.prepared.minimum_prefix.last().copied() {
+                let step = super::search::WidthStep {
+                    own,
+                    natural,
+                    capacity,
+                };
+                if let Some(minimum) = step.minimum(through) {
+                    self.prepared
+                        .minimum_prefix
+                        .push(clamped_wide_sum(previous_minimum, minimum));
+                } else {
+                    self.prepared.minimum_prefix.clear();
+                }
+            }
             let previous_capacity = self.prepared.reduction_prefix.last().copied().unwrap_or(0);
             self.prepared
                 .reduction_prefix

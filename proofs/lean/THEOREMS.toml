@@ -393,6 +393,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Search.earlier_starts_lose"
+module = "Jlreq.Search"
+statement = "(prior earlier shared rest : List WidthStep) (last : LineEnd) (available prefixCost bestCost : Nat) (pruned : stop (indexedMinimum prior earlier shared rest) available bestCost = true) : bestCost < min (prefixCost + (measuredWidth prior (earlier ++ shared) last available - available)) (2 ^ 62 - 1)"
+type = "∀ (prior earlier shared rest : List.{0} Jlreq.Search.WidthStep) (last : Jlreq.Search.LineEnd) (available prefixCost bestCost : Nat) (pruned : @Eq.{1} Bool (Jlreq.Search.stop (Jlreq.Search.indexedMinimum prior earlier shared rest) available bestCost) Bool.true), @LT.lt.{0} Nat instLTNat bestCost (@Min.min.{0} Nat instMinNat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) prefixCost (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (Jlreq.Search.measuredWidth prior (@HAppend.hAppend.{0, 0, 0} (List.{0} Jlreq.Search.WidthStep) (List.{0} Jlreq.Search.WidthStep) (List.{0} Jlreq.Search.WidthStep) (@instHAppendOfAppend.{0} (List.{0} Jlreq.Search.WidthStep) (@List.instAppend.{0} Jlreq.Search.WidthStep)) earlier shared) last available) available)) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HPow.hPow.{0, 0, 0} Nat Nat Nat (@instHPow.{0, 0} Nat Nat (@instPowNat.{0} Nat instNatPowNat)) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 62) (instOfNatNat (nat_lit 62)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))))"
+model = "Jlreq.Search.indexedMinimum"
+spec = "docs/readings/line-break-cost.md#pruning-is-not-part-of-the-reading"
+witness = "Jlreq.Search.earlier_starts_lose_witness"
+rust = "fast_minimum_width"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Search.same_lines"
 module = "Jlreq.Search"
 statement = "(natural bought minimum last : Nat) : replace natural bought minimum last = false ↔ bought ≠ natural ∨ last < minimum"

@@ -222,19 +222,45 @@ The reading is the search run in full: for every candidate, every contender is w
 An implementation may skip a contender it can prove would not be kept — one whose triple is certain to be greater than the triple kept for the same candidate — and may skip no other; the predecessor it keeps for every candidate must be the one the full search keeps, ties included, and so must the lines it reads back.
 An implementation that weighs every contender needs nothing from the rest of this section.
 
-A proof of that kind rests on a **floor**: a width no line from a skipped start to *e* can be narrower than.
-The floor has to be a floor of *W* as *The width a line is costed at* defines it.
-In a paragraph with no constructs and no tab sign of the line, a line from a start *c* to *e* is never narrower than **F(*c*, *e*)**, its **own-advance floor**: the sum of the own advances of its clusters except the last, a Western word space (cl-26) and the one em a sentence-final mark carries (cl-14 right after a cl-04 cluster whose role is `sentence-terminator`) counting zero.
-A cluster's own advance (`cluster_own_advance`) is the width [ADR 0017](../adr/0017-normalized-line-geometry.md)'s normalization leaves it: the advance the caller gave it, less the §3.1.2 space a full-em frame holds inside the advance of a cl-01, cl-02, cl-05, cl-06 or cl-07 character, so that such a character counts the lesser of its advance and half its em.
-F(*c*, *e*) only grows as *c* moves back.
+A tate-chu-yoko run can fit two clusters into one em.
+A tab can advance less than its measured width.
+The Rust search uses the bound only for paragraphs without constructs or line tabs.
 
-Nothing in such a paragraph takes a line below it.
-The line-head indent is never below zero, the first-line indent under `pattern-3` included ([nothing-before-the-line-head](nothing-before-the-line-head.md)).
-A Western word space or the one em at a line head sets nothing and takes the boundary after it with it, which is why both count zero; inside a line the word space is reduced no further than a quarter em and the em keeps its width.
-Every other reduction site gives back at most the Table 1 amount it stands at, which *W* has counted, and hanging gives back at most the last cluster's own advance, which F does not count.
-A construct or a tab stop can take a line below it, which is why the Rust search prunes nowhere else: a tate-chu-yoko run sets several clusters in one em, and a tab sign resolves to whatever its stop leaves.
+For a start *c* and an end *e*, compute the lower bound *F* as a sum over the clusters in the line.
+Exclude the last cluster from the sum.
+A Western word space in class cl-26 contributes zero wherever it occurs.
+A [sentence space](sentence-final-one-em-realization.md) can disappear at a line head.
+Count its one em as zero in the bound.
 
-The Rust search prunes on this floor, in one place.
+For each remaining cluster, let *a* be its own advance after the [frame trim](../adr/0017-normalized-line-geometry.md).
+Classes cl-01, cl-02, cl-05, cl-06 and cl-07 can use a full-em frame.
+Trimming the frame leaves the smaller of the given advance and half an em.
+Let *n* be its natural advance including the space after it, as stored after clamping.
+Let *r* be the total reduction available at the boundary after the cluster.
+Add the smaller of *a* and *n* − *r* to the sum.
+
+Use zero for the whole paragraph if a step has a negative advance or reduction or if *r* exceeds *n*.
+Use zero also if a natural prefix exceeds `i64::MAX - 3 * i32::MAX`.
+The reserve leaves room for the last body, the last space, and the indent.
+The optional sentence space only adds width when the result fits the line measure.
+The two other prefix sums fit because neither the reduction nor the contribution exceeds *n*.
+
+The line head may omit a cluster and its boundary together.
+Omission removes both *n* and *r* at a step that already contributes zero.
+The indent stays [nonnegative](nothing-before-the-line-head.md).
+At the line end, reduction can remove at most the space set there.
+Hanging can give back at most the body of the last mark.
+A terminal Western word space contributes neither amount.
+The reduced width *W* covers the sum.
+Moving *c* earlier keeps the existing contributions and can add only nonnegative amounts.
+
+An example outside the [integer contract](integer-contract-edges.md) explains why the bound uses the stored advance.
+Consider `日A` at 1,000 units per em under Table 3, with an advance of `i32::MAX` for `日` and zero for `A`.
+Clamping leaves no room for the 250 units of space, but the reduction index still offers 125 units.
+Counting the full body could exclude a winning start.
+The search counts at most `i32::MAX - 125` for the step.
+
+The Rust search applies the bound after weighing a start at a fixed end.
 In a paragraph with no constructs and no tab sign of the line, after weighing a start *s* for an end *e* it takes *F* = F(*s*, *e*), which is a floor of the line from *s* and, because F(*c*, *e*) ≥ F(*s*, *e*) for every *c* below *s*, of every line from a start below it.
 If *F* > *M* and min(*F* − *M*, *C*) is **strictly greater** than *V*(*e*), the overrun of *K*(*e*) as kept so far, it tries no start below *s* (`search_lower_bound_exceeds`).
 The argument that nothing it skips could have been kept has three parts: every line from a start below *s* is at least *F* wide, by the floor above; a line's *v* never falls as its width grows; and every *V*(*s*) and every *r* is non-negative, so the cost through a start below *s* is at least (min(*F* − *M*, *C*), 0), whose overrun is greater than the kept one.
@@ -330,7 +356,9 @@ An engine that computed the cost this page stated before its unit was fixed, or 
    The warichu charge counts clusters, not advances, adds nothing for which half is the longer, and is paid once for each warichu that strictly contains the break; the formula charge is decided for every break inside an independent formula line by the cluster after the break, which is a math symbol or a math operator only when it is a single scalar value Appendix A lists in that class, looked up with the Wide and Narrow fold and nothing else.
 6. Every sum and product stops at *C* = 2^62 − 1, and reaching a candidate is a flag, not a cost.
 7. The lines are read back through the predecessor each candidate kept by the triple, and are never chosen by comparing whole arrangements' totals, which part from the search where a sum reaches the ceiling.
-8. An engine that skips contenders skips only on a floor no line from a skipped start can be narrower than, which with the line heads [nothing-before-the-line-head](nothing-before-the-line-head.md) states is the own-advance floor *Pruning is not part of the reading* defines; an engine that weighs every contender changes nothing for this.
+
+For a stop based on width, show that every skipped line meets the bound.
+The resulting overrun must exceed the smallest overrun so far.
 
 ### The engines
 
@@ -404,14 +432,15 @@ Defining the answer by the search run in full makes every sound bound equally co
 
 **A floor is a floor of the widths the readings define, not of the characters.** A floor that ranks arrangements by a width no engine sets discards the arrangement this page ranks first, which is what the Rust search did while two line heads set a line narrower than its clusters.
 Whether those heads were the ideal ones was their readings' question, and [nothing-before-the-line-head](nothing-before-the-line-head.md) answered it: both set a character before the line's origin, and neither is set now.
-With them gone the clusters' own advances are a floor again, the one em counted at zero as the word space is, so the bound is as simple as the widths allow and no simpler.
+An exact boundary can give back at most its own space.
+The bound then counts the trimmed advance unless the cluster can disappear at a line head.
 
 ## What would change it
 
 A revision of JLReq that states a paragraph-level objective, or states what any one of these terms should cost, would replace the part it states.
 A classification that keyed a cluster by its base character — composing `=` and U+0338 to U+2260, or folding a variation selector away — would change which clusters the formula charge counts as math symbols, and would change their width and spacing with them, because the charge asks the same test.
 A sentence that lets a line run past the line length in some circumstance other than hanging punctuation would reopen the ordering of overrun before everything else.
-A reading that set a line narrower than its clusters' own advances would need an allowance in the floor again, as this page stated one until [nothing-before-the-line-head](nothing-before-the-line-head.md) withdrew the two line heads that had one; the floor stays a floor of whatever width the readings define.
+A rule that lowers the measured width must preserve the inequality or revise the bound.
 
 A constant becoming the caller's choice would be a new policy question, recorded in `spec/derived/questions.tsv` and carried by a conformance case for each of its answers, as `adjustment.preference` is.
 

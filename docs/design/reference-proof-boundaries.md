@@ -14,10 +14,28 @@ The [Lean package](../../proofs/lean/README.md) explains how the audit checks th
 
 The Rust threshold check compares an `i64` width and a `u64` overrun with an independent difference in `i128`.
 The [line-break cost reading](../readings/line-break-cost.md) gives the complete pruning argument, which requires each measured width to meet or exceed the lower bound.
-The [Kani search proofs](../../crates/jlreq-core/src/pipeline/search/kani_laws.rs) assume that bound and cover every machine integer.
-The Lean theorem `Jlreq.Wire.prune_scan` assumes the same bound and shows that a stopped scan keeps the winner of the full scan.
-No proof covers the construction of the bound.
-The [search tests](../../crates/jlreq-core/src/pipeline/tests/search.rs) measure a finite set of lines against it and compare each pruned search with the full search.
+The [Kani search proofs](../../crates/jlreq-core/src/pipeline/search/kani_laws.rs) check the Rust function `WidthStep::minimum` over all four signed inputs.
+An independent calculation in `i128` checks both the amount and the cases that prevent pruning.
+A second check adds the terminal body, gap, and indent to an admitted prefix without overflow.
+It checks that the last gap covers its own reduction.
+The cost check constructs one admitted step, spends its full reduction, and compares the accumulated costs.
+The threshold check covers every signed width and measure, including differences outside the signed range.
+
+The [Lean theorem](../../proofs/lean/Jlreq/Search.lean) `Jlreq.Search.earlier_starts_lose` treats any number of interior steps.
+It splits the earlier line into extra steps and the steps shared with the current start.
+For an accepted index, the cumulative prices leave room for the line end.
+The differences of the clamped prefixes recover the exact natural advances and reductions.
+Removing an eligible head takes away its advance and its reduction together.
+Its contribution to the lower bound was already zero.
+The proof applies the reductions and hanging to the visible steps and the last cluster.
+It derives the bound and the strict cost comparison for the earlier start.
+The generic theorem `Jlreq.Wire.prune_scan` still needs a valid bound for each price in its input.
+
+The [source checks](../../xtask/src/lean/search.rs) compare the model and selected Rust expressions with the forms the proof covers.
+They check the index, the lookup, the measured width, and the reduction at the line end.
+They leave the correspondence between shaped text, table entries, and the inputs of the models to review and finite tests.
+The [search tests](../../crates/jlreq-core/src/pipeline/tests/search.rs) check widths for earlier starts at the same end.
+They also check that the pruned and exhaustive searches choose the same breaks.
 
 The [Kani reservation tests](../../crates/jlreq-core/src/pipeline/jidori/kani_laws.rs) account for both parities and all three influences on the tail.
 They compare a proposed advance with completing alternatives.

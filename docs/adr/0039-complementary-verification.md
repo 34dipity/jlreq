@@ -18,6 +18,7 @@ Theorems about mathematical integers leave open how fixed-width production expre
 ## Decision
 
 Use Kani for [pruning](../../crates/jlreq-core/src/pipeline/search/kani_laws.rs) and tab reservations.
+Use Lean to relate the measured steps to the cost of each earlier start.
 Translate supported Rust cost expressions to `SMT-LIB` for Z3.
 Use Miri to interpret the selected arithmetic, text, and font tests.
 Treat missing tools, timeouts, and unknown results as unresolved.
@@ -28,11 +29,12 @@ Testing hand-written arithmetic alone would leave a gap between the model and pr
 
 ## Consequences
 
-The pruning proof assumes a valid lower bound, and the [search tests](../../crates/jlreq-core/src/pipeline/tests/search.rs) check that bound on a finite set of lines.
+The pruning proofs cover a measured step in Rust and arbitrary sequences of steps in Lean.
+The [search tests](../../crates/jlreq-core/src/pipeline/tests/search.rs) check a finite sample of the inputs that layout supplies to the models.
 The reservation proof covers a scalar operation.
-Neither establishes full layout correctness.
+The proofs leave the correctness of the complete layout open.
 
 ## Confirmation
 
-Run `just kani`, `just smt`, `just smt-selftest`, and `just miri-check`.
+Run `just kani`, `just lean-gate`, `just smt`, `just smt-selftest`, and `just miri-check`.
 Review the [proof boundaries](../design/reference-proof-boundaries.md) when a helper or caller changes.
