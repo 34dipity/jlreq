@@ -9408,9 +9408,10 @@ mod tests {
                     ".map_or(Ok(9), |n| positive_i32(Some(n), \"minimum_cells\"))?;",
                     ".map_or(Ok(8), |n| positive_i32(Some(n), \"minimum_cells\"))?;",
                 ),
+                ("if choice == \"move\" {", "if choice == \"keep\" {"),
                 (
-                    "even_end.map(|choice| choice == \"move\")",
-                    "even_end.map(|choice| choice == \"keep\")",
+                    "crate::protocol::EvenPageEnd::Move",
+                    "crate::protocol::EvenPageEnd::Keep",
                 ),
                 (
                     "non_empty_string(fields.get(\"id\"), \"table id\")?",
