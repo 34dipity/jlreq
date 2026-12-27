@@ -26,7 +26,7 @@ use crate::pipeline::ruby::{
     class_of_cluster_with_style, is_western_word_space, sets_nothing_at_a_line_head,
 };
 use crate::pipeline::search::{
-    check_limit, cluster_index_at_or_after, fast_measure_line, fast_minimum_width,
+    WidthStep, check_limit, cluster_index_at_or_after, fast_measure_line, fast_minimum_width,
     fast_width_after_available_reduction, furiwake_cluster_range, is_internal_furiwake_offset,
     is_internal_jidori_boundary, jidori_cluster_range, line_adjustment_need, line_should_justify,
     range_sum, search_candidate_precedes, search_lower_bound_exceeds,
@@ -584,6 +584,86 @@ fn numeric_prefix_and_limit_helpers_have_inclusive_edges() {
         error.resource_limit(),
         Some((crate::CompositionResource::Clusters, 3, 4))
     );
+}
+
+#[test]
+fn the_index_rejects_overdrawn_and_overflowing_steps() {
+    let step = |capacity| WidthStep {
+        own: 50,
+        natural: 70,
+        capacity,
+    };
+    let margin = i64::from(i32::MAX).checked_mul(3).expect("three metrics");
+    let limit = i64::MAX.checked_sub(margin).expect("room for the line end");
+    let past = limit.checked_add(1).expect("one unit of the margin");
+    assert_eq!(step(30).minimum(limit), Some(40));
+    for (through, capacity) in [(past, 30), (i64::MAX, 0), (70, 71), (70, -1)] {
+        assert_eq!(step(capacity).minimum(through), None);
+    }
+    assert_eq!(fast_minimum_width(&PreparedParagraph::new(), 0, 3), 0);
+}
+
+#[test]
+fn a_stop_at_the_metric_limit_also_prices_every_earlier_start() {
+    for advance in [
+        i32::MAX - 251_i32,
+        i32::MAX - 250_i32,
+        i32::MAX - 100_i32,
+        i32::MAX,
+    ] {
+        let text = glyph_text(&[
+            Glyph::new('月', full_frame(1)),
+            Glyph::new(' ', proportional(500)),
+            Glyph::new('日', full_frame(advance)),
+            Glyph::new('A', proportional(0)),
+            Glyph::new('。', full_frame(1_000)),
+        ])
+        .expect("valid clusters");
+        let paragraph = Paragraph::builder(text, InlineExtent::from_units(1_000))
+            .build()
+            .expect("valid paragraph");
+        for table in [
+            ReductionTable::Table3,
+            ReductionTable::Table4,
+            ReductionTable::Table5,
+        ] {
+            for hanging in [HangingPunctuation::None, HangingPunctuation::Hanging] {
+                let style = Style::builder()
+                    .reduction_table(table)
+                    .hanging_punctuation(hanging)
+                    .build()
+                    .expect("supported line end");
+                let mut composer = Composer::new();
+                composer.prepare_candidates(&paragraph);
+                composer.prepare_indexes(&paragraph, &style);
+                let index = &composer.prepared;
+                assert!(index.regular);
+                assert!(fast_minimum_width(index, 2, 4) > 0);
+                for end in 1..=5 {
+                    for start in 0..end {
+                        let line = LineContext {
+                            start,
+                            end,
+                            index: 0,
+                        }
+                        .with_style(&paragraph, &style);
+                        let natural = fast_measure_line(index, line);
+                        let reduced = fast_width_after_available_reduction(
+                            index,
+                            line,
+                            LineMeasure {
+                                natural,
+                                available: 0,
+                            },
+                        );
+                        for cut in start..end {
+                            assert!(fast_minimum_width(index, cut, end) <= reduced);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
