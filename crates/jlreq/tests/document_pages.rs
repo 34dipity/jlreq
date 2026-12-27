@@ -2425,6 +2425,25 @@ fn the_report_form_names_the_replay_format() {
 }
 
 #[test]
+fn the_documented_bundle_preserves_each_ruby_reading() {
+    let Some(root) = replay_fixture_root().expect("package metadata") else {
+        return;
+    };
+    let seed = std::fs::read_to_string(root.join("fuzz/seeds/replay_bundle/constructs.replay"))
+        .expect("replay seed with ruby");
+    let sample = jlreq::replay::read(&seed).expect("valid replay seed");
+    let expected = [
+        jlreq::RubyRun::new(0..3, 0..6),
+        jlreq::RubyRun::new(3..6, 6..15),
+        jlreq::RubyRun::new(6..9, 15..18),
+    ];
+    assert!(matches!(
+        sample.document().constructs().next(),
+        Some(jlreq::InlineConstruct::Ruby { annotation: "とうきょうと", runs, .. }) if runs == expected
+    ));
+}
+
+#[test]
 fn saved_replays_keep_the_request_on_a_second_write() -> Result<(), FixtureError> {
     let Some(root) = replay_fixture_root()? else {
         return Ok(());
