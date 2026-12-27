@@ -135,11 +135,11 @@ fn line_breaks_stay_outside_graphemes_in_both_writing_modes() -> Result<(), Fixt
                 let options = layout_options(96.0, 16.0)?.with_writing_mode(mode);
                 let result = jlreq::layout_document(&builder.build()?, &fonts, options);
                 if !separate && offset == start {
-                    let error = result.err().ok_or_else(|| {
-                        FixtureError::Mismatch(format!(
+                    let Err(error) = result else {
+                        return Err(FixtureError::Mismatch(format!(
                             "{sample:?} {mode:?} accepted a break inside a grapheme"
-                        ))
-                    })?;
+                        )));
+                    };
                     ensure_eq!(error.code(), "document.invalid-break");
                     ensure_eq!(error.range(), Some(start..start));
                 } else {
