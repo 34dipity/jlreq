@@ -700,7 +700,7 @@ struct Evidence<'a> {
     /// The agreed transcription.
     capture: &'a Capture,
     /// Matrix coordinates from the retired Rust-only corpus when an archaeological fixture supplies them.
-    /// The protocol-v1 suite deliberately does not expose internal cells.
+    /// The published suite omits internal cells.
     cases: &'a [CaseCells],
 }
 

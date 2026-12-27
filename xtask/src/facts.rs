@@ -2004,7 +2004,7 @@ mod tests {
     fn the_known_stale_figures_are_reported() {
         {
             let conformance = "- either a dated Style profile or any of the 22 stable dotted settings.\n\n\
-                 The generated inventory contains 106 rules: the built-in protocol-v1 suite has 89 non-empty\n\
+                 The generated inventory contains 106 rules: the built-in paragraph suite has 89 non-empty\n\
                  black-box cases that directly name all 100 mechanically observable rules, three rules are\n\
                  classified editorial, three are classified non-observable, and none is deferred.\n";
             let found = findings("docs/design/conformance.md", conformance);
