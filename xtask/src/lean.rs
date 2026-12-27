@@ -5864,6 +5864,22 @@ mod tests {
     }
 
     #[test]
+    fn page_diagnostics_identify_the_block_that_produced_them() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "self.record_diagnostics(id, &layout)?;",
+                "self.record_diagnostics(\"\", &layout)?;",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                ".map(|diagnostic| json!({\"block_id\":id,\"diagnostic\":diagnostic}))",
+                ".map(|diagnostic| json!({\"diagnostic\":diagnostic}))",
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
         wire_rejects(HEADER_CHANGES);
     }

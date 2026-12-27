@@ -765,14 +765,7 @@ impl PageRows {
         Ok(row)
     }
 
-    fn push(
-        &mut self,
-        input: &LayoutDocument<'_>,
-        block: &super::validation::DocumentBlock<'_>,
-        result: &jlreq_core::PageLayout,
-    ) -> Result<(), RunError> {
-        let id = block.id;
-        let layout = layout_json(result.layout());
+    fn record_diagnostics(&mut self, id: &str, layout: &Value) -> Result<(), RunError> {
         self.diagnostics.extend(
             layout
                 .get("diagnostics")
@@ -781,6 +774,18 @@ impl PageRows {
                 .iter()
                 .map(|diagnostic| json!({"block_id":id,"diagnostic":diagnostic})),
         );
+        Ok(())
+    }
+
+    fn push(
+        &mut self,
+        input: &LayoutDocument<'_>,
+        block: &super::validation::DocumentBlock<'_>,
+        result: &jlreq_core::PageLayout,
+    ) -> Result<(), RunError> {
+        let id = block.id;
+        let layout = layout_json(result.layout());
+        self.record_diagnostics(id, &layout)?;
         let lines = layout
             .get("lines")
             .and_then(Value::as_array)
