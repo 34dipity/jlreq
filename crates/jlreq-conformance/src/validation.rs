@@ -592,11 +592,18 @@ pub(crate) struct NoteInput<'a> {
     pub(crate) paragraph: Value,
 }
 
-const fn parallel_measure(
-    area: jlreq_core::ParallelNoteArea,
-    cell: jlreq_core::InlineExtent,
-) -> Option<i32> {
-    if cell.units() != area.cell() {
+fn margin_measure(width: i32, cell: i32) -> i32 {
+    if cell > width {
+        return 1;
+    }
+    let Some(spare) = width.checked_rem(cell) else {
+        return 1;
+    };
+    width.checked_sub(spare).unwrap_or(1)
+}
+
+const fn parallel_measure(area: jlreq_core::ParallelNoteArea, cell: i32) -> Option<i32> {
+    if cell != area.cell() {
         return None;
     }
     Some(area.line_extent().units())
@@ -626,14 +633,12 @@ fn note_input<'a>(
     let byte = offset(anchor.get("offset"), "anchor offset")?;
     let text = object(required(fields, "text")?, "note text")?;
     let dimensions = object(required(text, "size")?, "note size")?;
-    let cell =
-        jlreq_core::InlineExtent::from_units(positive_i32(dimensions.get("inline"), "inline")?);
+    let cell = positive_i32(dimensions.get("inline"), "inline")?;
     let measure = if parallel {
         let area = grid.parallel_area().ok_or("missing parallel area")?;
         parallel_measure(area, cell).ok_or("invalid parallel note cell")?
     } else {
-        grid.footnote_measure(cell)
-            .map_or(1, |(span, _)| span.units())
+        margin_measure(grid.line_extent().units(), cell)
     };
     let paragraph = measured_text(text, mode, measure)?;
     let note = NoteInput {

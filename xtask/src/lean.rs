@@ -6944,8 +6944,8 @@ mod tests {
                         "parallel_measure(area, grid.line_extent()).ok_or",
                     ),
                     (
-                        "grid.footnote_measure(cell)",
-                        "grid.footnote_measure(grid.line_extent())",
+                        "margin_measure(grid.line_extent().units(), cell)",
+                        "margin_measure(cell, grid.line_extent().units())",
                     ),
                     (
                         "let byte = offset(anchor.get(\"offset\"), \"anchor offset\")?;",
@@ -12185,7 +12185,10 @@ mod tests {
                         "item.get(\"kind\").and_then(Value::as_str) == Some(\"parallel\")",
                         "false",
                     ),
-                    ("cell.units() != area.cell()", "cell.units() == area.cell()"),
+                    ("cell != area.cell()", "cell == area.cell()"),
+                    ("width.checked_sub(spare)", "width.checked_add(spare)"),
+                    ("width.checked_rem(cell)", "cell.checked_rem(width)"),
+                    ("if cell > width {", "if cell >= width {"),
                     (
                         "\"a parallel note requires a reserved area on the page\"",
                         "\"no area\"",
