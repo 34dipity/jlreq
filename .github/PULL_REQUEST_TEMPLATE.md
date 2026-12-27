@@ -13,9 +13,9 @@
 
 ## Conformance
 
-- [ ] Every observable rule this touches has a protocol-v1 case naming its JLReq section
-- [ ] Where JLReq permits alternatives, each permitted outcome is recorded
-- [ ] A disagreement with LaTeX's `jlreq` class or a browser is documented with reasoning
+Cite a paragraph or document case and the JLReq section for each observable rule the change affects.
+Record each outcome that JLReq permits.
+Explain any disagreement with a browser or the LaTeX `jlreq` class.
 
 ## Checks
 
