@@ -636,11 +636,13 @@ shellcheck:
 zizmor:
     zizmor --offline --persona regular --min-severity high .
 
-# Verify each workspace crate at its own declared MSRV (facade 1.88, core 1.85).
-# Keep compiler-specific warnings on the older target toolchains from failing the compatibility check.
-msrv $RUSTFLAGS="--cap-lints=warn":
-    cargo msrv verify --path crates/jlreq
+[private]
+_core-msrv:
     cargo msrv verify --path crates/jlreq-core
+
+# A lint cap hides errors that projects with a path dependency on the core encounter.
+msrv $RUSTFLAGS="--cap-lints=warn": _core-msrv
+    cargo msrv verify --path crates/jlreq
     cargo msrv verify --path crates/jlreq-conformance
     cargo msrv verify --path xtask
 
