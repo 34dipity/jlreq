@@ -2526,12 +2526,12 @@ mod tests {
     fn ocaml_header_changes() -> [(&'static str, &'static str); 19] {
         [
             (
-                "\"jlreq.conformance/1\"\nlet document_protocol",
-                "\"jlreq.conformance/8\"\nlet document_protocol",
+                "\"jlreq.conformance.paragraph/1\"\nlet document_protocol",
+                "\"jlreq.conformance.paragraph/8\"\nlet document_protocol",
             ),
             (
-                "let document_protocol = \"jlreq.conformance/2\"",
-                "let document_protocol = \"jlreq.conformance/1\"",
+                "let document_protocol = \"jlreq.conformance.document/1\"",
+                "let document_protocol = \"jlreq.conformance.paragraph/1\"",
             ),
             (
                 "let spec = \"jlreq-2020-08-11+unicode-17.0.0\"",
@@ -10398,6 +10398,14 @@ mod tests {
     fn every_control_names_text_that_its_source_holds() {
         let root = shared::workspace_root().expect("workspace root");
         let source = |path: &str| fs::read_to_string(root.join(path)).expect("production source");
+        let ocaml = source("engines/ocaml/proto/protocol.ml");
+        for (before, after) in ocaml_header_changes()
+            .into_iter()
+            .chain(ocaml_suite_changes())
+        {
+            assert_ne!(before, after);
+            assert_eq!(ocaml.matches(before).count(), 1, "{before}");
+        }
         for (path, before, _, refusal) in super::SOURCE_REFUSALS {
             assert!(source(path).contains(before), "{path}: {refusal}");
         }

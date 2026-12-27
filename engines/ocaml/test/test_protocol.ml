@@ -19,13 +19,13 @@ let run () =
     (Json.member "source" request.Protocol.body = Some (Json.String ""));
 
   Check.raises "another protocol" (fun () ->
-      Protocol.request_of_json (Json.parse (envelope ~protocol:"jlreq.conformance/999" ())));
+      Protocol.request_of_json (Json.parse (envelope ~protocol:"jlreq.conformance.paragraph/999" ())));
   Check.raises "the old protocol name" (fun () ->
       Protocol.request_of_json (Json.parse (envelope ~protocol:"kumihan.conformance/1" ())));
   Check.raises "another specification revision" (fun () ->
       Protocol.request_of_json
         (Json.parse (envelope ~spec:"jlreq-2020-08-11+unicode-16.0.0" ())));
-  Check.equal_string "the protocol identifier" ~expected:"jlreq.conformance/1"
+  Check.equal_string "the protocol identifier" ~expected:"jlreq.conformance.paragraph/1"
     ~actual:Protocol.protocol;
   Check.equal_string "the specification identifier"
     ~expected:"jlreq-2020-08-11+unicode-17.0.0" ~actual:Protocol.spec;
@@ -69,7 +69,7 @@ let run () =
     ~actual:(Json.to_string Protocol.empty_response);
   Check.equal_string "a response envelope"
     ~expected:
-      "{\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"quick-start/two-lines\",\"response\":{\"lines\":[],\"diagnostics\":[]}}"
+      "{\"protocol\":\"jlreq.conformance.paragraph/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"quick-start/two-lines\",\"response\":{\"lines\":[],\"diagnostics\":[]}}"
     ~actual:
       (Json.to_string
          (Protocol.envelope_of_response ~id:"quick-start/two-lines"
