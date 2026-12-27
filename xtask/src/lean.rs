@@ -5647,6 +5647,14 @@ mod tests {
                     "pub(crate) weight: Option<[i32; 3]>",
                 ),
                 ("pub(crate) block: i32", "pub(crate) block: u32"),
+                (
+                    "pub(crate) compact_foot: Option<bool>",
+                    "pub(crate) compact_foot: bool",
+                ),
+                (
+                    "pub(crate) spacing: Option<(i32, i32)>",
+                    "pub(crate) spacing: Option<i32>",
+                ),
                 ("pub(crate) rows: Vec<i32>", "pub(crate) rows: Vec<u32>"),
                 (
                     "pub(crate) indent: Option<Indent>",

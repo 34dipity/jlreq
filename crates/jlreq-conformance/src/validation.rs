@@ -389,6 +389,25 @@ fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
         .map_err(|e| ValidationError::from(e.to_string()).field("page dimension exceeds i32"))
 }
 
+fn cut_in_fields(block: &Map<String, Value>) -> Result<crate::protocol::CutIn, ValidationError> {
+    let length = |items: &Map<String, Value>, key: &str| non_negative_i32(items.get(key), key);
+    let spacing = if let Some(value) = block.get("spacing") {
+        let spacing = object(value, "spacing")?;
+        only_fields(spacing, &["indent", "line_gap"], "spacing")?;
+        Some((length(spacing, "indent")?, length(spacing, "line_gap")?))
+    } else {
+        None
+    };
+    let compact_foot = block
+        .get("compact_foot")
+        .map(|value| value.as_bool().ok_or("invalid compact_foot"))
+        .transpose()?;
+    Ok(crate::protocol::CutIn {
+        spacing,
+        compact_foot,
+    })
+}
+
 fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, ValidationError> {
     use jlreq_core::{BlockExtent, InlineExtent, InlineHeading};
     let mut title = if cut {
@@ -402,7 +421,6 @@ fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, Vali
         only_fields(block, &["id", "kind", "text", "gap"], "run-in heading")?;
         InlineHeading::run_in()
     };
-    let length = |items: &Map<String, Value>, key: &str| non_negative_i32(items.get(key), key);
     if let Some(value) = block.get("gap") {
         title = title
             .with_gap(InlineExtent::from_units(non_negative_i32(
@@ -411,22 +429,16 @@ fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, Vali
             )?))
             .map_err(|e| e.to_string())?;
     }
-    if let Some(value) = block.get("spacing") {
-        let spacing = object(value, "spacing")?;
-        only_fields(spacing, &["indent", "line_gap"], "spacing")?;
+    let fields = cut_in_fields(block)?;
+    if let Some((indent, gap)) = fields.spacing {
         title = title
             .with_cut_in_spacing(
-                InlineExtent::from_units(length(spacing, "indent")?),
-                BlockExtent::from_units(length(spacing, "line_gap")?),
+                InlineExtent::from_units(indent),
+                BlockExtent::from_units(gap),
             )
             .map_err(|e| e.to_string())?;
     }
-    if block
-        .get("compact_foot")
-        .map(|value| value.as_bool().ok_or("invalid compact_foot"))
-        .transpose()?
-        .unwrap_or(false)
-    {
+    if fields.compact_foot.unwrap_or(false) {
         title = title.with_compact_foot().map_err(|e| e.to_string())?;
     }
     Ok(Heading::Inline(title))
