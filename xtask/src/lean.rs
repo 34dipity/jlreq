@@ -6857,7 +6857,7 @@ mod tests {
                 ],
             ),
             (
-                "crates/jlreq-conformance/src/validation.rs",
+                "crates/jlreq-conformance/src/footnotes.rs",
                 &[
                     (
                         ".with_caption(&input.caption);",
@@ -6865,6 +6865,11 @@ mod tests {
                     ),
                     ("if input.every {", "if input.both {"),
                     ("if input.both {", "if !input.both {"),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
                     (
                         ".map_or(Ok(9), |n| positive_i32(Some(n), \"minimum_cells\"))?;",
                         ".map_or(Ok(8), |n| positive_i32(Some(n), \"minimum_cells\"))?;",

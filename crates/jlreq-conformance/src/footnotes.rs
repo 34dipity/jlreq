@@ -12,6 +12,24 @@ use jlreq_core::{
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+impl<'a> From<&'a TableInput<'_>> for jlreq_core::DividableTable<'a> {
+    fn from(input: &'a TableInput<'_>) -> Self {
+        let mut table = jlreq_core::DividableTable::new(input.inline, &input.rows)
+            .with_header(&input.header)
+            .with_caption(&input.caption);
+        if let Some(gap) = input.gap {
+            table = table.with_gap(gap);
+        }
+        if input.every {
+            table = table.repeat_every_header();
+        }
+        if input.both {
+            table = table.show_both_rules();
+        }
+        table
+    }
+}
+
 struct Fragment<'a> {
     note: &'a NoteInput<'a>,
     anchor: usize,

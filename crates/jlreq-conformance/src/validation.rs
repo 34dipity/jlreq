@@ -668,39 +668,23 @@ fn wrap_input(
     Ok((side, item))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AnchorInput<'a> {
     pub(crate) id: &'a str,
     pub(crate) target: &'a str,
     pub(crate) byte: usize,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TableInput<'a> {
     pub(crate) mark: AnchorInput<'a>,
     pub(crate) inline: jlreq_core::InlineExtent,
-    rows: Vec<jlreq_core::BlockExtent>,
-    caption: Vec<jlreq_core::BlockExtent>,
-    header: Vec<jlreq_core::BlockExtent>,
-    gap: Option<jlreq_core::BlockExtent>,
-    every: bool,
-    both: bool,
-}
-
-impl<'a> From<&'a TableInput<'_>> for jlreq_core::DividableTable<'a> {
-    fn from(input: &'a TableInput<'_>) -> Self {
-        let mut table = jlreq_core::DividableTable::new(input.inline, &input.rows)
-            .with_header(&input.header)
-            .with_caption(&input.caption);
-        if let Some(gap) = input.gap {
-            table = table.with_gap(gap);
-        }
-        if input.every {
-            table = table.repeat_every_header();
-        }
-        if input.both {
-            table = table.show_both_rules();
-        }
-        table
-    }
+    pub(crate) rows: Vec<jlreq_core::BlockExtent>,
+    pub(crate) caption: Vec<jlreq_core::BlockExtent>,
+    pub(crate) header: Vec<jlreq_core::BlockExtent>,
+    pub(crate) gap: Option<jlreq_core::BlockExtent>,
+    pub(crate) every: bool,
+    pub(crate) both: bool,
 }
 
 fn read_anchor(value: &Value) -> Result<(&str, usize), ValidationError> {

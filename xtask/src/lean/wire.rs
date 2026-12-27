@@ -8597,24 +8597,26 @@ const WRAPPING_UNIT: &str = r"impl PageGrid {
     }
 }";
 
-const TABLE_PARAMETERS: &str = r"pub(crate) struct AnchorInput<'a> {
+const TABLE_PARAMETERS: &str = r"#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AnchorInput<'a> {
     pub(crate) id: &'a str,
     pub(crate) target: &'a str,
     pub(crate) byte: usize,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TableInput<'a> {
     pub(crate) mark: AnchorInput<'a>,
     pub(crate) inline: jlreq_core::InlineExtent,
-    rows: Vec<jlreq_core::BlockExtent>,
-    caption: Vec<jlreq_core::BlockExtent>,
-    header: Vec<jlreq_core::BlockExtent>,
-    gap: Option<jlreq_core::BlockExtent>,
-    every: bool,
-    both: bool,
-}
+    pub(crate) rows: Vec<jlreq_core::BlockExtent>,
+    pub(crate) caption: Vec<jlreq_core::BlockExtent>,
+    pub(crate) header: Vec<jlreq_core::BlockExtent>,
+    pub(crate) gap: Option<jlreq_core::BlockExtent>,
+    pub(crate) every: bool,
+    pub(crate) both: bool,
+}";
 
-impl<'a> From<&'a TableInput<'_>> for jlreq_core::DividableTable<'a> {
+const TABLE_ADAPTER: &str = r"impl<'a> From<&'a TableInput<'_>> for jlreq_core::DividableTable<'a> {
     fn from(input: &'a TableInput<'_>) -> Self {
         let mut table = jlreq_core::DividableTable::new(input.inline, &input.rows)
             .with_header(&input.header)
@@ -8838,6 +8840,10 @@ fn attachment_inputs(tree: &Tree) -> Result<(), Error> {
     tree.primitives(
         required(tree, "crates/jlreq-conformance/src/validation.rs")?,
         TABLE_PARAMETERS,
+    )?;
+    tree.primitives(
+        required(tree, "crates/jlreq-conformance/src/footnotes.rs")?,
+        TABLE_ADAPTER,
     )?;
     Definitions::read(tree, ATTACHMENTS, "Wire")?.check(ATTACHED_FIELDS)
 }
