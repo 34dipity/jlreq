@@ -228,7 +228,7 @@ fn page_objects(result: &Value) -> Result<PageObjects, RunError> {
             .and_then(Value::as_u64)
             .ok_or("missing object page")?;
         let size = validation::label_size(item.get("size").ok_or("missing object size")?)?;
-        let size = validation::measured_size(size)?;
+        let size = measured_size(size)?;
         objects
             .entry(page)
             .or_default()
@@ -322,6 +322,13 @@ fn check_paragraphs(input: &validation::DocumentInput<'_>) -> Result<(), RunErro
     Ok(())
 }
 
+fn measured_size(size: protocol::Size) -> Result<jlreq_core::Size, RunError> {
+    Ok(jlreq_core::Size::new(
+        jlreq_core::InlineExtent::from_units(size.inline),
+        jlreq_core::BlockExtent::from_units(size.block),
+    )?)
+}
+
 fn measured_position(edge: protocol::LabelPosition) -> jlreq_core::LabelPosition {
     use protocol::LabelPosition;
     match edge {
@@ -334,12 +341,15 @@ fn measured_position(edge: protocol::LabelPosition) -> jlreq_core::LabelPosition
 }
 
 fn prepare_labels<'a>(
-    (copy, style, exceptions): validation::LabelPlan<'a>,
+    (heads, folio, style, exceptions): validation::LabelInput<'a>,
     result: &Value,
 ) -> Result<PreparedLabels<'a>, RunError> {
     let header = measured_position(style.header);
     let footer = measured_position(style.footer);
-    let validation::PageCopy { odd, even, number } = copy;
+    let number = folio.map(measured_size).transpose()?;
+    let head = |(text, size)| measured_size(size).map(|size| (text, size));
+    let odd = heads.odd.map(head).transpose()?;
+    let even = heads.even.map(head).transpose()?;
     let layouts = [odd, even].map(|head| {
         let mut layout = jlreq_core::PageLabels::new(head.map(|(_, size)| size), number)
             .with_positions(header, footer);

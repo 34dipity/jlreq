@@ -171,13 +171,6 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
 
 type PageSettings = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
 
-#[derive(Clone, Copy)]
-pub(crate) struct PageCopy<'a> {
-    pub(crate) odd: Option<(&'a str, jlreq_core::Size)>,
-    pub(crate) even: Option<(&'a str, jlreq_core::Size)>,
-    pub(crate) number: Option<jlreq_core::Size>,
-}
-
 fn dimensions(value: &Value, role: &str) -> Result<crate::protocol::Size, ValidationError> {
     let size = object(value, role)?;
     only_fields(size, &["inline", "block"], role)?;
@@ -187,24 +180,8 @@ fn dimensions(value: &Value, role: &str) -> Result<crate::protocol::Size, Valida
     })
 }
 
-pub(crate) fn measured_size(
-    size: crate::protocol::Size,
-) -> Result<jlreq_core::Size, ValidationError> {
-    jlreq_core::Size::new(
-        jlreq_core::InlineExtent::from_units(size.inline),
-        jlreq_core::BlockExtent::from_units(size.block),
-    )
-    .map_err(|e| e.to_string().into())
-}
-
 pub(crate) fn label_size(value: &Value) -> Result<crate::protocol::Size, ValidationError> {
     dimensions(value, "label size")
-}
-
-fn measured_head(
-    (text, size): (&str, crate::protocol::Size),
-) -> Result<(&str, jlreq_core::Size), ValidationError> {
-    Ok((text, measured_size(size)?))
 }
 
 fn running_head(value: &Value) -> Result<(&str, crate::protocol::Size), ValidationError> {
@@ -213,12 +190,6 @@ fn running_head(value: &Value) -> Result<(&str, crate::protocol::Size), Validati
     let text = non_empty_string(head.get("text"), "running head")?;
     Ok((text, label_size(required(head, "size")?)?))
 }
-
-pub(crate) type LabelPlan<'a> = (
-    PageCopy<'a>,
-    crate::protocol::LabelStyle,
-    [BTreeSet<usize>; 3],
-);
 
 fn label_position(
     value: Option<&Value>,
@@ -327,16 +298,8 @@ fn page_labels(data: &Value) -> Result<LabelInput<'_>, ValidationError> {
     Ok((heads, number, style, exceptions))
 }
 
-fn measured_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
-    let (heads, folio, style, exceptions) = page_labels(data)?;
-    let number = folio.map(measured_size).transpose()?;
-    let odd = heads.odd.map(measured_head).transpose()?;
-    let even = heads.even.map(measured_head).transpose()?;
-    Ok((PageCopy { odd, even, number }, style, exceptions))
-}
-
 pub(crate) struct DocumentInput<'a> {
-    pub(crate) labels: Option<LabelPlan<'a>>,
+    pub(crate) labels: Option<LabelInput<'a>>,
     pub(crate) grid: Option<PageSettings>,
     pub(crate) blocks: Vec<DocumentBlock<'a>>,
     pub(crate) notes: Vec<NoteInput<'a>>,
@@ -960,7 +923,7 @@ fn empty_document(
     let labels = document
         .get("page")
         .and_then(|page| page.get("labels"))
-        .map(measured_labels)
+        .map(page_labels)
         .transpose()
         .map_err(|e| e.field("invalid page labels"))?;
     let input = DocumentInput {
@@ -971,8 +934,7 @@ fn empty_document(
         figures: Vec::new(),
         tables: Vec::new(),
     };
-    if input.labels.as_ref().is_some_and(|(copy, ..)| {
-        let number = copy.number;
+    if input.labels.as_ref().is_some_and(|(copy, number, ..)| {
         copy.odd.is_none() && (copy.even.is_some() || number.is_none())
     }) {
         return Err(ValidationError::message("invalid page labels"));
@@ -2720,6 +2682,13 @@ mod tests {
         labels["odd_head"] = json!({"text":"A","size":{"inline":4,"block":7}});
         let with_heading = super::page_labels(&labels).expect("folio and heading").1;
         assert_eq!(number, with_heading);
+        let read = |width| {
+            let data = json!({"page":{"labels":{"page_number":{"inline":width,"block":3}}}});
+            let object = data.as_object().expect("document");
+            let doc = super::empty_document(object, None).expect("labels");
+            doc.labels.expect("folio").1
+        };
+        assert_ne!(read(9), read(10));
     }
 
     fn valid_request(source: &str, clusters: &Value) -> Value {
