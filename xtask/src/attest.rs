@@ -2575,13 +2575,31 @@ fn verify_digests(
     let mut absent = 0usize;
     for document in documents {
         let path = spec.join(&document.path);
-        if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
+        let bytes = if fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
+            Some(fs::read(&path)?)
+        } else {
+            None
+        };
+        if let Some(name) = UNICODE_SOURCES
+            .iter()
+            .find(|name| document.path == format!("snapshot/ucd/{name}.txt"))
+            && !matches_unicode_source(name, &document.version, bytes.as_deref())
+        {
+            findings.push(
+                "provenance-record",
+                format!(
+                    "expected {name}.txt for Unicode {} in spec/snapshot/ucd",
+                    document.version
+                ),
+            );
+        }
+        let Some(source) = bytes else {
             absent = absent
                 .checked_add(1)
                 .ok_or_else(|| io::Error::other("too many absent documents"))?;
             continue;
-        }
-        let digest = sha256(&fs::read(&path)?);
+        };
+        let digest = sha256(&source);
         if digest == document.sha256 {
             verified = verified
                 .checked_add(1)
@@ -2659,6 +2677,8 @@ fn is_transcription(name: &str) -> bool {
     name == CATALOGUE || split_locale(name).is_some()
 }
 
+const UNICODE_SOURCES: [&str; 3] = ["PropList", "Scripts", "UnicodeData"];
+
 fn unicode_version(source: &str, documents: &[Document]) -> Option<String> {
     let Ok(parsed) = crate::syntax::parse_file(source) else {
         return None;
@@ -2691,7 +2711,7 @@ fn unicode_version(source: &str, documents: &[Document]) -> Option<String> {
     {
         return None;
     }
-    for name in ["PropList", "Scripts", "UnicodeData"] {
+    for name in UNICODE_SOURCES {
         let path = format!("snapshot/ucd/{name}.txt");
         let mut found = documents.iter().filter(|doc| doc.path == path);
         let (Some(doc), None) = (found.next(), found.next()) else {
@@ -2703,6 +2723,16 @@ fn unicode_version(source: &str, documents: &[Document]) -> Option<String> {
         }
     }
     Some(version.to_owned())
+}
+
+fn matches_unicode_source(name: &str, version: &str, source: Option<&[u8]>) -> bool {
+    let Some(bytes) = source else {
+        return false;
+    };
+    if name == "UnicodeData" {
+        return !bytes.is_empty();
+    }
+    bytes.starts_with(format!("# {name}-{version}.txt\n").as_bytes())
 }
 
 #[cfg(test)]
@@ -3714,6 +3744,26 @@ mod tests {
             [base, record("UnicodeData", "17.0.0", "18.0.0")].concat(),
         ] {
             assert_eq!(version(CORE, &invalid), None);
+        }
+    }
+
+    #[test]
+    fn unicode_sources_require_the_matching_header_where_one_exists() {
+        let valid = |name: &str, text: Option<&str>| {
+            super::matches_unicode_source(name, "17.0.0", text.map(str::as_bytes))
+        };
+        let header = "# Scripts-17.0.0.txt\n# Date: 2025-07-24\n";
+        assert!(valid("Scripts", Some(header)));
+        assert!(!valid("PropList", Some(header)));
+        assert!(!valid("Scripts", Some("# Scripts-16.0.0.txt\n")));
+        assert!(valid("PropList", Some("# PropList-17.0.0.txt\n")));
+        assert!(valid(
+            "UnicodeData",
+            Some("0000;<control>;Cc;0;BN;;;;;N;NULL;;;;\n")
+        ));
+        for name in ["Scripts", "PropList", "UnicodeData"] {
+            assert!(!valid(name, None));
+            assert!(!valid(name, Some("")));
         }
     }
 
