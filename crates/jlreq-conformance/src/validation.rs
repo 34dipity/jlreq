@@ -483,8 +483,8 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
     if columns < 2 {
         return Err("a spanning heading needs at least two columns".into());
     }
-    let first_column = if let Some(start) = block.get("first_column") {
-        Some(non_negative_i32(Some(start), "first_column")?)
+    let first_column = if let Some(column) = block.get("first_column") {
+        Some(non_negative_i32(Some(column), "first_column")?)
     } else {
         None
     };

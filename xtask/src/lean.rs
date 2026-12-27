@@ -9391,6 +9391,8 @@ mod tests {
                     "LabelPosition::ForeEdge => jlreq_core::LabelPosition::ForeEdge",
                     "LabelPosition::ForeEdge => jlreq_core::LabelPosition::TopOuter",
                 ),
+                ("heads.odd.map(read_head)", "heads.even.map(read_head)"),
+                ("heads.even.map(read_head)", "heads.odd.map(read_head)"),
                 ("layout.with_inset(value)", "layout.with_inset(!value)"),
                 (
                     "layout.with_gap(jlreq_core::BlockExtent::from_units(value))",
@@ -9747,12 +9749,12 @@ mod tests {
                     ),
                     ("if columns < 2 {", "if columns < 1 {"),
                     (
-                        "if let Some(start) = block.get(\"first_column\")",
-                        "if let Some(start) = block.get(\"column_span\")",
+                        "if let Some(column) = block.get(\"first_column\")",
+                        "if let Some(column) = block.get(\"column_span\")",
                     ),
                     (
-                        "non_negative_i32(Some(start), \"first_column\")",
-                        "positive_i32(Some(start), \"first_column\")",
+                        "non_negative_i32(Some(column), \"first_column\")",
+                        "positive_i32(Some(column), \"first_column\")",
                     ),
                     (
                         "Ok(Some(Heading::Spanning(spanning)))",

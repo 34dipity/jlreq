@@ -2853,6 +2853,12 @@ fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     paragraph_options(tree, production)?;
     setting_fields(model, production)?;
     script_placement(tree, model)?;
+    let revision = specification(tree)?;
+    model.primitives(production, &IDENTITY.replace("SPEC_REVISION", &revision))?;
+    model.check(&HEADER.replace("SPEC_REVISION", &revision))
+}
+
+fn specification(tree: &Tree) -> Result<String, Error> {
     let core = required(tree, "crates/jlreq-core/src/lib.rs")?;
     let parsed = syntax::parse_file(core).map_err(|error| Error::Syntax(error.to_string()))?;
     let mut items = parsed.items.into_iter().filter_map(|item| {
@@ -2879,11 +2885,7 @@ fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     {
         return Err(Error::Unsupported("conditional specification identifier"));
     }
-    model.primitives(
-        production,
-        &IDENTITY.replace("SPEC_REVISION", &revision.value()),
-    )?;
-    model.check(&HEADER.replace("SPEC_REVISION", &revision.value()))
+    Ok(revision.value())
 }
 
 fn page_input(stmt: &syn::Stmt) -> Result<&syn::Expr, Error> {
@@ -3404,8 +3406,8 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
     if columns < 2 {
         return Err("a spanning heading needs at least two columns".into());
     }
-    let first_column = if let Some(start) = block.get("first_column") {
-        Some(non_negative_i32(Some(start), "first_column")?)
+    let first_column = if let Some(column) = block.get("first_column") {
+        Some(non_negative_i32(Some(column), "first_column")?)
     } else {
         None
     };
@@ -9388,7 +9390,7 @@ const DOCUMENT_DISPATCH: &str = r#"fn measured_size(size: protocol::Size) -> Res
     )?)
 }
 
-fn measured_position(edge: protocol::LabelPosition) -> jlreq_core::LabelPosition {
+const fn measured_position(edge: protocol::LabelPosition) -> jlreq_core::LabelPosition {
     use protocol::LabelPosition;
     match edge {
         LabelPosition::TopOuter => jlreq_core::LabelPosition::TopOuter,
@@ -9406,9 +9408,9 @@ fn prepare_labels<'a>(
     let header = measured_position(style.header);
     let footer = measured_position(style.footer);
     let number = folio.map(measured_size).transpose()?;
-    let head = |(text, size)| measured_size(size).map(|size| (text, size));
-    let odd = heads.odd.map(head).transpose()?;
-    let even = heads.even.map(head).transpose()?;
+    let read_head = |(text, size)| measured_size(size).map(|size| (text, size));
+    let odd = heads.odd.map(read_head).transpose()?;
+    let even = heads.even.map(read_head).transpose()?;
     let layouts = [odd, even].map(|head| {
         let mut layout = jlreq_core::PageLabels::new(head.map(|(_, size)| size), number)
             .with_positions(header, footer);

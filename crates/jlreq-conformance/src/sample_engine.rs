@@ -329,7 +329,7 @@ fn measured_size(size: protocol::Size) -> Result<jlreq_core::Size, RunError> {
     )?)
 }
 
-fn measured_position(edge: protocol::LabelPosition) -> jlreq_core::LabelPosition {
+const fn measured_position(edge: protocol::LabelPosition) -> jlreq_core::LabelPosition {
     use protocol::LabelPosition;
     match edge {
         LabelPosition::TopOuter => jlreq_core::LabelPosition::TopOuter,
@@ -347,9 +347,9 @@ fn prepare_labels<'a>(
     let header = measured_position(style.header);
     let footer = measured_position(style.footer);
     let number = folio.map(measured_size).transpose()?;
-    let head = |(text, size)| measured_size(size).map(|size| (text, size));
-    let odd = heads.odd.map(head).transpose()?;
-    let even = heads.even.map(head).transpose()?;
+    let read_head = |(text, size)| measured_size(size).map(|size| (text, size));
+    let odd = heads.odd.map(read_head).transpose()?;
+    let even = heads.even.map(read_head).transpose()?;
     let layouts = [odd, even].map(|head| {
         let mut layout = jlreq_core::PageLabels::new(head.map(|(_, size)| size), number)
             .with_positions(header, footer);
