@@ -85,3 +85,17 @@
 4.1.7/heading-keeps-first-body-lines-2-columns-orphan-2
 4.1.7/heading-keeps-first-body-lines-one-column-orphan-1
 4.1.7/heading-keeps-first-body-lines-one-column-orphan-2
+4.1.9/earliest-unplaceable-block-blocked-row-horizontal-run-in-heading
+4.1.9/earliest-unplaceable-block-blocked-row-vertical-run-in-heading
+4.1.9/earliest-unplaceable-block-too-wide-horizontal-run-in-heading
+4.1.9/earliest-unplaceable-block-too-wide-vertical-run-in-heading
+4.1.9/earliest-unplaceable-block-unpaired-horizontal-run-in-heading
+4.1.9/earliest-unplaceable-block-unpaired-vertical-run-in-heading
+4.1.9/earliest-unplaceable-block-unreachable-horizontal-run-in-heading
+4.1.9/earliest-unplaceable-block-unreachable-vertical-run-in-heading
+4.1.9/earliest-unplaceable-block-unreached-table-horizontal-run-in-heading
+4.1.9/earliest-unplaceable-block-unreached-table-vertical-run-in-heading
+4.1.9/heading-with-last-body-line-run-in-last-horizontal
+4.1.9/heading-with-last-body-line-run-in-last-vertical
+4.1.9/heading-with-last-body-line-run-in-no-gap-horizontal
+4.1.9/heading-with-last-body-line-run-in-no-gap-vertical
