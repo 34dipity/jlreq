@@ -314,3 +314,39 @@ fn printed_labels_reject_ambiguous_or_incomplete_replay_records() -> Result<(), 
     }
     Ok(())
 }
+
+#[test]
+fn printed_labels_skip_blanks_and_reject_extra_lines() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let labels = jlreq::PageLabels::new(FontSize::try_new(8.0)?).with_running_heads("節", None)?;
+    let mut book = DocumentBuilder::new("日\n本\n語");
+    book.page_labels(labels);
+    book.heading(
+        "title",
+        0..3,
+        jlreq::BlockHeading::new(1)
+            .map_err(jlreq::LayoutError::from)?
+            .with_start(jlreq::HeadingStart::Verso),
+    )?;
+    let format = page_format(16.0, 4, 2, 1)?
+        .with_line_gap(4.0)?
+        .with_column_gap(0.0)?;
+    let settings = LayoutOptions::for_pages(format);
+    let layout = jlreq::layout_document(&book.build()?, &fonts, settings.clone())?;
+    let [blank, second, third] = layout.pages() else {
+        return Err(FixtureError::Mismatch("blank and spread".into()));
+    };
+    ensure!(blank.page_number().is_none() && blank.running_head().is_none());
+    ensure!(second.running_head().is_none());
+    ensure_eq!(second.page_number().map(jlreq::PageLabel::text), Some("2"));
+    ensure_eq!(third.running_head().map(jlreq::PageLabel::text), Some("節"));
+    ensure_eq!(third.page_number().map(jlreq::PageLabel::text), Some("3"));
+    let mut large = DocumentBuilder::new("本");
+    large.page_labels(
+        jlreq::PageLabels::new(FontSize::try_new(16.0)?).with_running_heads("日本語組版", None)?,
+    );
+    ensure!(
+        matches!(jlreq::layout_document(&large.build()?,&fonts,settings),Err(e) if e.code()=="layout.label-does-not-fit")
+    );
+    Ok(())
+}
