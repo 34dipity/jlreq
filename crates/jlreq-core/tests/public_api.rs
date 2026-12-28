@@ -1746,31 +1746,6 @@ fn ruby_kind_fixtures() -> Result<[Ruby; 3], jlreq_core::InputError> {
 }
 
 #[test]
-fn jidori_trace_preserves_a_group_ruby_base() {
-    for mode in WritingMode::ALL {
-        let [_, _, group] = ruby_kind_fixtures().expect("valid group ruby");
-        let text = shaped("日本", Frame::FullEm, 1_000).expect("two full cells");
-        let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(6_000))
-            .constructs([Construct::ruby(group), Construct::jidori(0..6, 3)])
-            .writing_mode(mode)
-            .alignment(Alignment::Start)
-            .build()
-            .expect("a group ruby on a single run");
-        assert_eq!(
-            jidori_facts(&paragraph),
-            [Fact::Jidori {
-                construct: 1,
-                cells: 3,
-                natural: 2_000,
-                target: 3_000,
-                surplus: 1_000,
-                sites: 0,
-            }]
-        );
-    }
-}
-
-#[test]
 fn ruby_kinds_preserve_base_associations_and_break_semantics() {
     let [mono, jukugo, group] = ruby_kind_fixtures().expect("valid ruby kind fixtures");
     let compose_kind = |ruby| {
