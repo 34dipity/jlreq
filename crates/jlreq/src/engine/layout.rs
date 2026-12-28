@@ -12,6 +12,7 @@ use harfrust::{Buffer, Direction, Feature, Language, ShapeOptions, ShaperFont};
 use icu_segmenter::GraphemeClusterSegmenter;
 use unicode_bidi::{Level, ParagraphBidiInfo};
 
+use self::grapheme_style::{AnnotationMetrics, annotation_at, annotation_for_grapheme};
 use super::lowering::{
     RubyRunSource, annotation_options, collect_breaks, collect_tab_stops, document_bytes,
     paragraph_bytes, paragraph_segments, paragraph_style_for, ruby_annotation_options, ruby_runs,
@@ -39,6 +40,7 @@ use crate::{
 mod kani_laws;
 
 mod footnotes;
+mod grapheme_style;
 mod labels;
 
 #[cfg(test)]
@@ -106,11 +108,6 @@ struct ShapeRequest<'a> {
     language: &'a str,
     features: &'a [OpenTypeFeature],
     variations: &'a [FontVariation],
-}
-
-struct AnnotationMetrics {
-    source: Range<usize>,
-    inline: jlreq_core::InlineExtent,
 }
 
 struct PrepareRequest<'a> {
@@ -2008,18 +2005,6 @@ fn place_paragraph(
     Ok(paragraph_lines)
 }
 
-/// Prepared clusters and reading metrics cover disjoint ranges in source order.
-fn annotation_at<T>(
-    items: &[T],
-    offset: usize,
-    mut range: impl FnMut(&T) -> &Range<usize>,
-) -> Option<&T> {
-    let index = items.partition_point(|item| range(item).end <= offset);
-    items
-        .get(index)
-        .filter(|item| range(item).contains(&offset))
-}
-
 fn resolve_grapheme_style(
     request: &PrepareRequest<'_>,
     global: &Range<usize>,
@@ -2033,11 +2018,9 @@ fn resolve_grapheme_style(
         ..
     } = *request;
     let mut effective = styles.resolve(global)?;
-    if let Some(metrics) = annotation_at(inline_sizes, global.start, |metrics| &metrics.source)
-        && global.end <= metrics.source.end
-    {
+    if let Some(inline) = annotation_for_grapheme(inline_sizes, global) {
         let mut inherited = (*effective).clone();
-        inherited.inline_em = metrics.inline;
+        inherited.inline_em = inline;
         effective = Arc::new(inherited);
     }
     report_unknown_families(
@@ -2303,6 +2286,31 @@ mod tests {
     use crate::lengths::layout_options;
     use crate::trace::DocumentTrace;
     use crate::{FontLibrary, FontStyle};
+
+    #[test]
+    fn annotation_sizes_only_apply_to_a_whole_grapheme() {
+        let first = jlreq_core::InlineExtent::from_units(400);
+        let second = jlreq_core::InlineExtent::from_units(600);
+        let sizes = [
+            super::AnnotationMetrics {
+                source: 3..9,
+                inline: first,
+            },
+            super::AnnotationMetrics {
+                source: 9..12,
+                inline: second,
+            },
+        ];
+        let size = |range| super::annotation_for_grapheme(&sizes, &range);
+        assert_eq!(size(0..3), None);
+        assert_eq!(size(0..6), None);
+        assert_eq!(size(3..9), Some(first));
+        assert_eq!(size(6..9), Some(first));
+        assert_eq!(size(6..12), None);
+        assert_eq!(size(9..12), Some(second));
+        assert_eq!(size(9..15), None);
+        assert_eq!(size(12..15), None);
+    }
 
     #[test]
     fn annotation_lookup_skips_unrelated_cluster_prefixes() {
