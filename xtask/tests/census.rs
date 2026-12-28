@@ -400,15 +400,15 @@ fn a_census_stops_until_recovery_releases_the_directory() -> io::Result<()> {
     write::file(&report, b"interrupted")?;
 
     let refused = census.run()?;
-    assert_eq!(refused.status.code(), Some(1));
-    assert!(diagnostic(&refused)?.contains("target/census/recovering"));
-    assert_eq!(fs::read(&report)?, b"interrupted");
-    assert!(!directory.join("running").try_exists()?);
-    assert!(!directory.join("kinds").try_exists()?);
+    ensure_eq!(refused.status.code(), Some(1));
+    ensure!(diagnostic(&refused)?.contains("target/census/recovering"));
+    ensure_eq!(fs::read(&report)?, b"interrupted");
+    ensure!(!directory.join("running").try_exists()?);
+    ensure!(!directory.join("kinds").try_exists()?);
 
     write::remove_directory_tree(&recovery)?;
     let retried = census.run()?;
-    assert!(diagnostic(&retried)?.contains("First and Second differ on 14 requests"));
+    ensure!(diagnostic(&retried)?.contains("First and Second differ on 14 requests"));
     Ok(())
 }
 
