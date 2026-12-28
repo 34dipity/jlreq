@@ -8054,6 +8054,57 @@ fn sample_engine_rejects_an_oversize_input_line() {
 }
 
 #[test]
+fn the_runner_lists_all_document_limits_outside_the_default_suite() -> io::Result<()> {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("document-limits.ndjson");
+    let built_in = conformance().arg("list").output()?;
+    let limits = conformance().arg("list").arg(&file).output()?;
+    let mut ids = std::collections::BTreeSet::new();
+    for (source, output, count) in [
+        (include_str!("../suite.ndjson"), built_in, 729),
+        (fs::read_to_string(file)?.as_str(), limits, 21),
+    ] {
+        assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+        let actual = utf8(&output.stdout);
+        assert_eq!(actual.lines().count(), count);
+        assert_eq!(source.lines().count(), count);
+        for (id, row) in actual.lines().zip(source.lines()) {
+            assert_eq!(parse_json(row)?["id"], id);
+            assert!(ids.insert(id.to_owned()));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "just conform-documents supplies three reference engines and a release build"]
+fn document_limits_match_each_reference_engine_and_the_sample_engine() -> io::Result<()> {
+    let paths = option_env!("JLREQ_DOCUMENT_PEERS")
+        .ok_or_else(|| io::Error::other("run just conform-documents"))?;
+    let [haskell, ocaml, racket] = document_peers(paths.as_ref())?;
+    let sample = PathBuf::from(env!("CARGO_BIN_EXE_jlreq-sample-engine"));
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("document-limits.ndjson");
+    let rows = fs::read_to_string(&file)?;
+    assert_eq!(rows.lines().count(), 21);
+    for engine in [sample, haskell, ocaml, racket] {
+        let output = conformance()
+            .args(["run", "--verbose"])
+            .arg(&engine)
+            .arg(&file)
+            .output()?;
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}: {}",
+            engine.display(),
+            utf8(&output.stderr)
+        );
+        assert!(output.stdout.is_empty());
+        assert!(output.stderr.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn wire_document_runner_names_the_mismatched_case_and_field() -> io::Result<()> {
     let suite = include_str!("../suite.ndjson")
         .lines()
