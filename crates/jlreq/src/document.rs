@@ -13,6 +13,7 @@ pub use tables::{Table, TableFragment};
 
 use std::ops::Range;
 
+use crate::ranges::{ranges_overlap, style_insertion_point};
 use crate::units::{Positive26_6, non_negative};
 use crate::{
     Alignment, FontSize, FontStyle, FontVariation, GlyphScale, LayoutError, LineExtent,
@@ -1323,22 +1324,13 @@ impl DocumentBuilder {
         style: SpanStyle,
     ) -> Result<&mut Self, LayoutError> {
         self.validate_non_empty_range(&range, "document.invalid-span-range", SPAN_RANGE_MESSAGE)?;
-        let insertion = span_insertion_point(&self.spans, range.start);
-        let overlaps_previous = insertion
-            .checked_sub(1)
-            .and_then(|index| self.spans.get(index))
-            .is_some_and(|(other, _)| ranges_overlap(other, &range));
-        let overlaps_next = self
-            .spans
-            .get(insertion)
-            .is_some_and(|(other, _)| ranges_overlap(other, &range));
-        if overlaps_previous || overlaps_next {
+        let Some(insertion) = vacant_style_slot(&self.spans, &range) else {
             return Err(LayoutError::invalid_document(
                 "document.overlapping-spans",
                 Some(range),
                 "span styles must not overlap",
             ));
-        }
+        };
         self.spans.insert(insertion, (range, style));
         Ok(self)
     }
@@ -1363,22 +1355,13 @@ impl DocumentBuilder {
             "document.invalid-paragraph-style-range",
             "a paragraph-style range must be non-empty, inside the text, and on character boundaries",
         )?;
-        let insertion = paragraph_style_insertion_point(&self.paragraph_styles, range.start);
-        let overlaps_previous = insertion
-            .checked_sub(1)
-            .and_then(|index| self.paragraph_styles.get(index))
-            .is_some_and(|(other, _)| ranges_overlap(other, &range));
-        let overlaps_next = self
-            .paragraph_styles
-            .get(insertion)
-            .is_some_and(|(other, _)| ranges_overlap(other, &range));
-        if overlaps_previous || overlaps_next {
+        let Some(insertion) = vacant_style_slot(&self.paragraph_styles, &range) else {
             return Err(LayoutError::invalid_document(
                 "document.overlapping-paragraph-styles",
                 Some(range),
                 "paragraph styles must not overlap",
             ));
-        }
+        };
         self.paragraph_styles.insert(insertion, (range, style));
         Ok(self)
     }
@@ -1921,15 +1904,15 @@ impl DocumentBuilder {
     }
 }
 
-fn span_insertion_point(spans: &[(Range<usize>, SpanStyle)], start: usize) -> usize {
-    spans.partition_point(|(other, _)| other.start < start)
-}
-
-fn paragraph_style_insertion_point(
-    styles: &[(Range<usize>, ParagraphStyle)],
-    start: usize,
-) -> usize {
-    styles.partition_point(|(other, _)| other.start < start)
+fn vacant_style_slot<T>(styles: &[(Range<usize>, T)], range: &Range<usize>) -> Option<usize> {
+    let insertion = style_insertion_point(styles, range.start);
+    let previous = insertion.checked_sub(1).and_then(|i| styles.get(i));
+    let following = styles.get(insertion);
+    let occupied = previous
+        .into_iter()
+        .chain(following)
+        .any(|(other, _)| ranges_overlap(other, range));
+    (!occupied).then_some(insertion)
 }
 
 #[derive(Clone, Copy)]
@@ -1989,10 +1972,6 @@ fn validate_ruby_runs(
     Ok(())
 }
 
-const fn ranges_overlap(left: &Range<usize>, right: &Range<usize>) -> bool {
-    left.start < right.end && right.start < left.end
-}
-
 #[cfg(test)]
 mod tests {
     use std::ops::Range;
@@ -2000,7 +1979,7 @@ mod tests {
     use super::{
         DocumentBuilder, FontSize, FontStyle, FontVariation, InlineConstruct, OpenTypeFeature,
         ParagraphStyle, RubyKind, RubyRun, RubyRunInput, ScriptPosition, SpanStyle, TextRole,
-        paragraph_style_insertion_point, ranges_overlap, span_insertion_point, validate_ruby_runs,
+        ranges_overlap, style_insertion_point, vacant_style_slot, validate_ruby_runs,
     };
     use crate::{FontSlant, OpenTypeTag};
 
@@ -2345,12 +2324,24 @@ mod tests {
     }
 
     #[test]
+    fn finds_a_slot_only_when_every_byte_is_free() {
+        let styles = [(1..3, ()), (5..6, ()), (8..9, ())];
+        for start in 0..10 {
+            for end in start + 1..=10 {
+                let free = (start..end).all(|byte| styles.iter().all(|(r, ())| !r.contains(&byte)));
+                let expected = free.then(|| styles.iter().filter(|(r, ())| r.end <= start).count());
+                assert_eq!(vacant_style_slot(&styles, &(start..end)), expected);
+            }
+        }
+    }
+
+    #[test]
     fn span_insertion_uses_the_lower_bound_for_every_ordering_case() {
         let spans = [(1..2, SpanStyle::plain()), (3..4, SpanStyle::plain())];
-        assert_eq!(span_insertion_point(&spans, 0), 0);
-        assert_eq!(span_insertion_point(&spans, 2), 1);
-        assert_eq!(span_insertion_point(&spans, 3), 1);
-        assert_eq!(span_insertion_point(&spans, 5), 2);
+        assert_eq!(style_insertion_point(&spans, 0), 0);
+        assert_eq!(style_insertion_point(&spans, 2), 1);
+        assert_eq!(style_insertion_point(&spans, 3), 1);
+        assert_eq!(style_insertion_point(&spans, 5), 2);
     }
 
     #[test]
@@ -2359,13 +2350,13 @@ mod tests {
             (1..2, ParagraphStyle::default()),
             (3..4, ParagraphStyle::default()),
         ];
-        assert_eq!(paragraph_style_insertion_point(&styles, 0), 0);
-        assert_eq!(paragraph_style_insertion_point(&styles, 1), 0);
-        assert_eq!(paragraph_style_insertion_point(&styles, 2), 1);
-        assert_eq!(paragraph_style_insertion_point(&styles, 3), 1);
-        assert_eq!(paragraph_style_insertion_point(&styles, 4), 2);
-        assert_eq!(paragraph_style_insertion_point(&styles, 5), 2);
-        assert_eq!(paragraph_style_insertion_point(&[], 0), 0);
+        assert_eq!(style_insertion_point(&styles, 0), 0);
+        assert_eq!(style_insertion_point(&styles, 1), 0);
+        assert_eq!(style_insertion_point(&styles, 2), 1);
+        assert_eq!(style_insertion_point(&styles, 3), 1);
+        assert_eq!(style_insertion_point(&styles, 4), 2);
+        assert_eq!(style_insertion_point(&styles, 5), 2);
+        assert_eq!(style_insertion_point::<ParagraphStyle>(&[], 0), 0);
     }
 
     #[test]
