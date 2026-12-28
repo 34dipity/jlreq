@@ -3,6 +3,7 @@
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
 val protocol : string
+val document_protocol : string
 val spec : string
 
 exception Invalid of string

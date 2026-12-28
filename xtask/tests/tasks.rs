@@ -808,6 +808,31 @@ fn the_leak_fixture_build_finishes_before_the_readiness_deadline_starts() -> Res
 }
 
 #[test]
+fn ocaml_checks_paragraphs_documents_and_refusals_with_the_case_probe() {
+    let justfile = read("Justfile").expect("the Justfile is readable");
+    let recipes = recipes(&justfile);
+    let ocaml = recipes.get("ocaml-test").expect("OCaml checks");
+    let probes = ocaml
+        .body
+        .iter()
+        .filter_map(|command| command.strip_prefix("{{ diffcase_probe }} "))
+        .filter_map(|command| {
+            command.strip_suffix(
+                " --engine {{ ocaml_engine }} --suite crates/jlreq-conformance/suite.ndjson",
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        probes,
+        [
+            "quick-start/two-lines",
+            "2.2.4/page-grid-with-one-paragraph",
+            "2.5.2/deep-body-before-table",
+        ]
+    );
+}
+
+#[test]
 fn each_document_limit_stream_gets_an_independent_deadline() {
     let justfile = read("Justfile").expect("the Justfile is readable");
     let recipes = recipes(&justfile);

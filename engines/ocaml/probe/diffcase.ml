@@ -106,15 +106,16 @@ let find_case ~(suite : string) ~(id : string) : Jlreq_proto.Json.t =
 
     The protocol and specification identifiers are this engine's own rather than the suite's, and a suite that disagrees with them is a fault: it would mean the tree's engines and its suite were built against different revisions, which is a thing to fix and not a thing to paper over by echoing whatever the file says. *)
 let envelope_of_case (case : Jlreq_proto.Json.t) ~(id : string) : Jlreq_proto.Json.t =
-  let stated name wanted =
+  let stated name supported =
     match Jlreq_proto.Json.member_string name case with
-    | Some found when String.equal found wanted -> ()
-    | Some found ->
-      fault "case `%s` states %s `%s`, and this tree's engines speak `%s`" id name found wanted
+    | Some found when List.exists (String.equal found) supported -> found
+    | Some found -> fault "case `%s` states unsupported %s `%s`" id name found
     | None -> fault "case `%s` does not state %s" id name
   in
-  stated "protocol" Jlreq_proto.Protocol.protocol;
-  stated "spec" Jlreq_proto.Protocol.spec;
+  let protocol =
+    stated "protocol" [ Jlreq_proto.Protocol.protocol; Jlreq_proto.Protocol.document_protocol ]
+  in
+  let spec = stated "spec" [ Jlreq_proto.Protocol.spec ] in
   let request =
     match Jlreq_proto.Json.member_object "request" case with
     | Some found -> found
@@ -122,8 +123,8 @@ let envelope_of_case (case : Jlreq_proto.Json.t) ~(id : string) : Jlreq_proto.Js
   in
   Jlreq_proto.Json.Object
     [
-      ("protocol", Jlreq_proto.Json.String Jlreq_proto.Protocol.protocol);
-      ("spec", Jlreq_proto.Json.String Jlreq_proto.Protocol.spec);
+      ("protocol", Jlreq_proto.Json.String protocol);
+      ("spec", Jlreq_proto.Json.String spec);
       ("id", Jlreq_proto.Json.String id);
       ("request", request);
     ]

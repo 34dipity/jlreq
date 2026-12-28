@@ -712,6 +712,9 @@ ocaml-build: _target-dir
 # Japanese one this engine reads.
 ocaml-test: ocaml-build
     dune runtest engines/ocaml
+    {{ diffcase_probe }} quick-start/two-lines --engine {{ ocaml_engine }} --suite crates/jlreq-conformance/suite.ndjson
+    {{ diffcase_probe }} 2.2.4/page-grid-with-one-paragraph --engine {{ ocaml_engine }} --suite crates/jlreq-conformance/suite.ndjson
+    {{ diffcase_probe }} 2.5.2/deep-body-before-table --engine {{ ocaml_engine }} --suite crates/jlreq-conformance/suite.ndjson
 
 # Run the complete shared suite against the OCaml engine.
 conform-ocaml: ocaml-build
