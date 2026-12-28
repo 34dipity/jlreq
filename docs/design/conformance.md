@@ -692,13 +692,13 @@ JSON parsing dependencies remain confined to this product and never become depen
 ## Published cases
 
 The [built-in suite](../../crates/jlreq-conformance/suite.ndjson) contains paragraph and document requests.
-Each record carries its own protocol identifier, a nonempty `rules` array and an `expected` response.
+Each record carries its own protocol identifier, a nonempty `rules` array, and an `expected` response.
 The runner strips `rules` and `expected` before sending a request.
 
 - Paragraph cases name rules from the [rule inventory](../../spec/derived/rules.tsv).
 - Document layouts and refusals cite numbered sections in the [section index](../../spec/derived/anchors.tsv).
   The case ID begins with the first address.
-  The [document inventory](document-cases.tsv) lists the sections, the result or refusal code and the tests that supplied the example.
+  The [document inventory](document-cases.tsv) lists the sections, the outcome of each case, and the tests that supplied the example.
 - The [resource suite](../../crates/jlreq-conformance/document-limits.ndjson) uses `document-limits` as its only rule.
   The examples cover implementation limits, including the search budget of eight million inspections.
 

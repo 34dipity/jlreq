@@ -183,7 +183,7 @@ The `system_fonts` example depends on the fonts on the host and has no fixed inp
 The tests use the bit pattern of each float.
 
 The conformance tests record paragraph layouts, refusals, diagnostics, and decision traces.
-For each document they check the full response from the sample engine and record its bytes.
+The test checks each complete document response and records its digest.
 `just conform-documents` checks the resource suite in release mode.
 The conformance crate records the digests in `tests/document-limits.lock`.
 Review the changes before running the affected test with `JLREQ_BLESS=1`.
