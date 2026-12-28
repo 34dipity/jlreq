@@ -615,7 +615,7 @@ mod tests {
         let first = candidate("first", "one");
         let second = candidate("second", "two");
         assert_ne!(first, second);
-        assert!(collect("third", "current").is_empty());
+        assert_eq!(collect("third", "current"), Vec::<String>::new());
         write::file(&output.join(super::SUMMARY), b"").expect("start a fourth run");
         for (file, heading, text) in [(first, "first", "one"), (second, "second", "two")] {
             assert_eq!(std::fs::read_to_string(&file).expect("candidate"), text);
