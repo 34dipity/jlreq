@@ -41,7 +41,10 @@ use super::special::{
 #[cfg(kani)]
 mod kani_laws;
 
+mod formula;
 mod member;
+
+use formula::formula_boundary_space_after;
 
 pub(super) use member::MemberRefusal;
 
@@ -2734,48 +2737,11 @@ pub(super) fn contextual_punctuation_is_solid(
     }
 }
 
-/// The space that §3.7.4 sets between two characters of one formula.
-///
-/// A formula in a line is solid, and a formula that is the whole paragraph sets a quarter em between a math symbol and an operand.
-/// The widest formula around both characters decides, and the parent chain visits the innermost construct first.
-fn formula_boundary_space_after(
-    paragraph: &Paragraph,
-    style: &Style,
-    ordinal: usize,
-) -> Option<i32> {
-    let clusters = paragraph.text.clusters();
-    let following = ordinal.checked_add(1)?;
-    let boundary = clusters.get(ordinal)?.range().end;
-    let mut widest = None;
-    paragraph.visit_constructs_containing(ordinal, |_, construct| {
-        if let ConstructKind::Formula(range) = construct.structure() {
-            if boundary < range.end {
-                widest = Some(range.clone());
-            }
-        }
-    });
-    if widest?.len() < paragraph.text.source().len() {
-        return Some(0);
-    }
-    let symbol = [(ordinal, following), (following, ordinal)]
-        .into_iter()
-        .find(|&(symbol, operand)| {
-            sign_class(paragraph, symbol) == Some(crate::spec::MATH_SYMBOL)
-                && is_formula_operand(paragraph, style, operand)
-        })
-        .and_then(|(symbol, _)| clusters.get(symbol));
-    Some(symbol.map_or(0, |symbol| quarter_inline_size(paragraph, symbol)))
-}
-
-/// Whether a cluster is one of the three operand classes §3.7.4 places beside a math token.
-///
-/// A math symbol or operator is never an operand at the same boundary, even where a caller-shaped cluster contains more than one scalar.
-fn is_formula_operand(paragraph: &Paragraph, style: &Style, ordinal: usize) -> bool {
-    sign_class(paragraph, ordinal).is_none()
-        && matches!(
-            class_of_cluster_with_style(paragraph, style, ordinal),
-            crate::spec::ORNAMENTED_COMPLEX
-                | crate::spec::GROUPED_NUMERAL
-                | crate::spec::WESTERN_CHARACTER
-        )
+const fn is_formula_operand_class(class: u8) -> bool {
+    matches!(
+        class,
+        crate::spec::ORNAMENTED_COMPLEX
+            | crate::spec::GROUPED_NUMERAL
+            | crate::spec::WESTERN_CHARACTER
+    )
 }
