@@ -147,6 +147,42 @@ fn compare(
     Ok(mismatches)
 }
 
+fn pairs<'a>(mut columns: &[engines::Engine<'a>]) -> Vec<(&'a str, &'a str)> {
+    let mut pairs = Vec::new();
+    while let Some((first, remaining)) = columns.split_first() {
+        pairs.extend(remaining.iter().map(|second| (first.0, second.0)));
+        columns = remaining;
+    }
+    pairs
+}
+
+fn measure(
+    root: &str,
+    kind: &str,
+    columns: &[engines::Engine<'_>],
+) -> io::Result<(usize, Vec<usize>)> {
+    let requests = request_ids(&format!("{root}/{kind}.requests.ndjson"))?;
+    let mut counts = Vec::new();
+    for (first, second) in pairs(columns) {
+        let left = first.to_ascii_lowercase();
+        let right = second.to_ascii_lowercase();
+        let report = format!("{root}/{kind}.{left}-{right}.diff");
+        let count = compare(
+            &requests,
+            &format!("{root}/{kind}.{left}.raw"),
+            &format!("{root}/{kind}.{right}.raw"),
+            Path::new(&report),
+        )?;
+        if count > 0 {
+            eprintln!(
+                "census {kind} differs between {first} and {second} for {count} requests in {report}"
+            );
+        }
+        counts.push(count);
+    }
+    Ok((requests.len(), counts))
+}
+
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     let [requests, left, right, report] = arguments else {
         return Err(io::Error::new(
@@ -245,6 +281,37 @@ mod tests {
         assert!(
             matches!(result, Some(Err(error)) if error.kind() == io::ErrorKind::NotFound && error.to_string().contains("absent"))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn measure_each_pair_by_id_in_manifest_order() -> io::Result<()> {
+        let first = answer("one", [3, 5]);
+        let second = answer("two", [4, 6]);
+        let same = format!("{first}{second}");
+        let requests = same.replace("\"response\"", "\"request\"");
+        let different = format!("{}{}", answer("one", [5, 3]), answer("two", [6, 4]));
+        let work = write::Scratch::new(
+            "census-pairs",
+            &[
+                ("ruby.requests.ndjson", &requests),
+                ("ruby.a.raw", &same),
+                ("ruby.b.raw", &different),
+                ("ruby.c.raw", &format!("{second}{first}")),
+                ("ruby.d.raw", &format!("{first}{}", answer("two", [6, 4]))),
+            ],
+        )?;
+        let columns = [
+            ("A", "first"),
+            ("B", "second"),
+            ("C", "third"),
+            ("D", "fourth"),
+        ];
+        let (cases, counts) = super::measure(&work.path().display().to_string(), "ruby", &columns)?;
+        assert_eq!(cases, 2);
+        assert_eq!(counts, [2, 0, 1, 2, 1, 1]);
+        let diff = std::fs::read_to_string(work.path().join("ruby.b-c.diff"))?;
+        assert!(diff.contains("one $.response") && diff.contains("two $.response"));
         Ok(())
     }
 }
