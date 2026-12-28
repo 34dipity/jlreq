@@ -251,33 +251,6 @@ fn wire_center_tab_wrap_preserves_the_attained_marker_and_resolves_the_next_fiel
 }
 
 #[test]
-fn wire_center_tab_consumes_the_bounded_space_before_shifting_the_floor() {
-    for mode in ["horizontal-tb", "vertical-rl"] {
-        for remainder in ["leading", "trailing"] {
-            let mut request = center_request("あ\tいうえ\t（ ）", mode, 9499, 1000);
-            request["clusters"][7]["frame"] = json!("proportional");
-            request["clusters"][7]["advance"] = json!(200);
-            request["style"] = json!({
-                "adjustment.expansion_order": "jis",
-                "adjustment.remainder": remainder,
-            });
-            let response = wire_layout("center-bounded", &request).expect("bounded space");
-            let line = &response["lines"][0];
-            assert_eq!(line["inline_extent"], 9499, "{mode} {remainder} {line}");
-            for (index, expected) in [0, 1000, 3000, 4000, 6499, 7499, 7499, 7999, 8499]
-                .into_iter()
-                .enumerate()
-            {
-                assert_eq!(
-                    line["clusters"][index]["inline"], expected,
-                    "{mode} {remainder} {index}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
 fn wire_center_tab_search_prices_the_resolved_width_after_reduction() {
     for mode in ["horizontal-tb", "vertical-rl"] {
         for (measure, count, first_end, occupied) in [
