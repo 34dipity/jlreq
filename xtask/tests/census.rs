@@ -391,6 +391,28 @@ fn a_census_that_loses_its_reservation_preserves_the_new_marker() {
 }
 
 #[test]
+fn a_census_stops_until_recovery_releases_the_directory() -> io::Result<()> {
+    let census = Census::new("exit 2")?;
+    let directory = census.root.path().join("target/census");
+    let recovery = directory.join("recovering");
+    write::directory(&recovery)?;
+    let report = directory.join("conformance-run.md");
+    write::file(&report, b"interrupted")?;
+
+    let refused = census.run()?;
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(diagnostic(&refused)?.contains("target/census/recovering"));
+    assert_eq!(fs::read(&report)?, b"interrupted");
+    assert!(!directory.join("running").try_exists()?);
+    assert!(!directory.join("kinds").try_exists()?);
+
+    write::remove_directory_tree(&recovery)?;
+    let retried = census.run()?;
+    assert!(diagnostic(&retried)?.contains("First and Second differ on 14 requests"));
+    Ok(())
+}
+
+#[test]
 fn a_second_census_cannot_overwrite_an_active_run() {
     let census = Census::new("exit 2").expect("census commands");
     let directory = census.root.path().join("target/census");
