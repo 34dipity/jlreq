@@ -33,7 +33,7 @@ Each engine's `milestones/CURRENT` file names the last milestone its gate runs.
 
 ### Haskell
 
-`engines/haskell/milestones/CURRENT` is 10, so `just haskell-gate` runs M1 through M10.
+`engines/haskell/milestones/CURRENT` is 16, so `just haskell-gate` runs M1 through M16.
 
 | M | Cases | Cumulative | Gate |
 | --- | ---: | ---: | --- |
@@ -47,10 +47,16 @@ Each engine's `milestones/CURRENT` file names the last milestone its gate runs.
 | M8 | 31 | 199 | held |
 | M9 | 10 | 209 | held |
 | M10 | 24 | 233 | held |
+| M11 | 57 | 290 | held |
+| M12 | 66 | 356 | held |
+| M13 | 99 | 455 | held |
+| M14 | 97 | 552 | held |
+| M15 | 66 | 618 | held |
+| M16 | 111 | 729 | held |
 
 ### OCaml
 
-`engines/ocaml/milestones/CURRENT` is 10, so `just ocaml-gate` runs M1 through M10.
+`engines/ocaml/milestones/CURRENT` is 16, so `just ocaml-gate` runs M1 through M16.
 
 | M | Cases | Cumulative | Gate |
 | --- | ---: | ---: | --- |
@@ -64,10 +70,16 @@ Each engine's `milestones/CURRENT` file names the last milestone its gate runs.
 | M8 | 31 | 199 | held |
 | M9 | 10 | 209 | held |
 | M10 | 24 | 233 | held |
+| M11 | 57 | 290 | held |
+| M12 | 66 | 356 | held |
+| M13 | 99 | 455 | held |
+| M14 | 97 | 552 | held |
+| M15 | 66 | 618 | held |
+| M16 | 111 | 729 | held |
 
 ### Racket
 
-`engines/racket/milestones/CURRENT` is 10, so `just racket-gate` runs M1 through M10.
+`engines/racket/milestones/CURRENT` is 16, so `just racket-gate` runs M1 through M16.
 
 | M | Cases | Cumulative | Gate |
 | --- | ---: | ---: | --- |
@@ -81,6 +93,12 @@ Each engine's `milestones/CURRENT` file names the last milestone its gate runs.
 | M8 | 31 | 199 | held |
 | M9 | 10 | 209 | held |
 | M10 | 24 | 233 | held |
+| M11 | 57 | 290 | held |
+| M12 | 66 | 356 | held |
+| M13 | 99 | 455 | held |
+| M14 | 97 | 552 | held |
+| M15 | 66 | 618 | held |
+| M16 | 111 | 729 | held |
 
 ## Startup figures
 
