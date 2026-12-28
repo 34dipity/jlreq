@@ -76,3 +76,27 @@
 3.3.6/short-group-reading-on-one-base-vertical-trailing-jis	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
 3.4.2/warichu-declaration-cost-paired	3.4.2	layout	wire_document_prices_each_warichu_declaration
 3.4.2/warichu-declaration-cost-single	3.4.2	layout	wire_document_prices_each_warichu_declaration
+3.4.3/formula-in-warichu-formula-0-3-warichu-0-3	3.4.3 3.7.4	layout	wire_document_keeps_formula_spacing_inside_warichu
+3.4.3/formula-in-warichu-formula-1-3-warichu-0-3	3.4.3 3.7.4	layout	wire_document_keeps_formula_spacing_inside_warichu
+3.4.3/formula-in-warichu-warichu-0-3-formula-0-3	3.4.3 3.7.4	layout	wire_document_keeps_formula_spacing_inside_warichu
+3.4.3/formula-in-warichu-warichu-0-3-formula-1-3	3.4.3 3.7.4	layout	wire_document_keeps_formula_spacing_inside_warichu
+3.4.3/nested-warichu-horizontal-forced-break-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-forced-break-0-12-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-forced-break-0-12-and-0-6	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-forced-break-0-12-and-3-9	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-forced-break-0-12-and-6-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-forced-break-0-6-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-forced-break-3-9-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-forced-break-6-12-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-0-12-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-0-12-and-0-6	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-0-12-and-3-9	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-0-12-and-6-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-0-6-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-3-9-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-6-12-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-forced-break-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-forced-break-0-12-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-forced-break-0-12-and-0-6	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-forced-break-0-12-and-3-9	3.4.3	layout	wire_document_places_nested_warichu_once
