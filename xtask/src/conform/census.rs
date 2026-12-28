@@ -179,7 +179,8 @@ fn measure(
         )?;
         if count > 0 {
             eprintln!(
-                "census {kind} differs between {first} and {second} for {count} requests in {report}"
+                "census {kind} differs between {first} and {second} for {} in {report}",
+                report::requests(count)
             );
         }
         counts.push(count);
@@ -203,7 +204,7 @@ fn collect(probe: &str, columns: &[engines::Engine<'_>]) -> io::Result<(String, 
             capture(executable, &[], Some(&requests), &raw)?;
         }
         let (cases, counts) = measure(OUTPUT, kind, columns)?;
-        println!("census {kind}: {cases} requests");
+        println!("census {kind}: {}", report::requests(cases));
         rows.push((kind, cases, counts));
     }
     render(columns, &rows)
@@ -260,7 +261,11 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     let requests = request_ids(requests)?;
     let mismatches = compare(&requests, left, right, Path::new(report))?;
     let count = requests.len();
-    let summary = format!("{count} requests, {mismatches} differing responses in {report}");
+    let suffix = if mismatches == 1 { "" } else { "s" };
+    let summary = format!(
+        "{}, {mismatches} differing response{suffix} in {report}",
+        report::requests(count)
+    );
     if mismatches == 0 {
         println!("{summary}");
         Ok(Vec::new())
@@ -402,6 +407,19 @@ mod tests {
         let (_, incomplete) =
             super::render(&columns, &[("ruby", 2, vec![0, 0, 0])]).expect("short census");
         assert!(incomplete.iter().any(|message| message.contains("328013")));
+    }
+
+    #[test]
+    fn identify_one_differing_request_at_the_census_minimum() {
+        let columns = [("A", "first"), ("B", "second")];
+        let measured = |differences| {
+            super::render(&columns, &[("tabs", 328_013, vec![differences])])
+                .expect("measured total")
+                .1
+        };
+        assert_eq!(measured(0), Vec::<String>::new());
+        assert_eq!(measured(1), ["A and B differ on 1 request"]);
+        assert_eq!(measured(2), ["A and B differ on 2 requests"]);
     }
 
     #[test]

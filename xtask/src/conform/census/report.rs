@@ -11,6 +11,14 @@ use crate::shared::{SPDX_LICENSE_TAG, checked_total};
 const MINIMUM: usize = 328_013;
 pub(super) type Row<'a> = (&'a str, usize, Vec<usize>);
 
+pub(super) fn requests(count: usize) -> String {
+    if count == 1 {
+        "1 request".to_owned()
+    } else {
+        format!("{count} requests")
+    }
+}
+
 fn header(labels: &[(&str, &str)]) -> String {
     let pairs = labels
         .iter()
@@ -61,7 +69,10 @@ pub(super) fn render(
     let mut cells = Vec::new();
     for ((first, second), count) in labels.iter().zip(totals) {
         if count != 0 {
-            findings.push(format!("{first} and {second} differ on {count} requests"));
+            findings.push(format!(
+                "{first} and {second} differ on {}",
+                requests(count)
+            ));
         }
         cells.push(format!("**{count}**"));
     }
