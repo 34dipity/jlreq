@@ -9,7 +9,8 @@ mod text_support;
 use composition_support::FixtureError;
 use jlreq_core::{
     Alignment, Cluster, Composer, CompositionLimits, Construct, Frame, InlineExtent, Paragraph,
-    Ruby, RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop,
+    Ruby, RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop, WritingMode,
+    style::Remainder,
 };
 
 /// Em-square ideographs and half-em letters with a reading over each `漢`.
@@ -169,6 +170,60 @@ fn a_reading_moves_its_base_past_a_tab_stop_in_one_repair() {
                 (base, base + 1_000),
                 (base + base + 1_000, 1_000)
             ]),
+        );
+    }
+}
+
+fn reading_before_a_stop(
+    mode: WritingMode,
+    remainder: Remainder,
+    stops: &[i32],
+) -> Result<Vec<(std::ops::Range<usize>, i32)>, FixtureError> {
+    let annotation = ShapedText::new(
+        "かんじ",
+        Size::square(335)?,
+        Frame::FullEm,
+        [
+            Cluster::new(0..3, InlineExtent::from_units(335)),
+            Cluster::new(3..6, InlineExtent::from_units(335)),
+            Cluster::new(6..9, InlineExtent::from_units(331)),
+        ],
+    )?;
+    let ruby = Ruby::new(RubyKind::Mono, 3..6, annotation, [RubyRun::new(3..6, 0..9)])?;
+    let stops = stops
+        .iter()
+        .map(|stop| TabStop::new(InlineExtent::from_units(*stop), TabAlignment::Start))
+        .collect::<Result<Vec<_>, _>>()?;
+    let text = shaped("始漢あ\t終字", 1_000, 1_000)?;
+    let paragraph = Paragraph::builder(text, InlineExtent::from_units(24_000))
+        .alignment(Alignment::Start)
+        .writing_mode(mode)
+        .constructs([Construct::ruby(ruby)])
+        .tab_stops(stops)
+        .build()?;
+    let style = Style::builder()
+        .remainder(remainder)
+        .build()
+        .map_err(|error| error.to_string())?;
+    let layout = jlreq_core::compose(&paragraph, &style)?;
+    Ok(layout
+        .lines()
+        .iter()
+        .map(|line| (line.range(), line.inline_extent().units()))
+        .collect())
+}
+
+#[test]
+fn mono_ruby_rounding_decides_whether_the_tab_reaches_the_stop() {
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let leading = |stops: &[i32]| reading_before_a_stop(mode, Remainder::Leading, stops);
+        assert_eq!(leading(&[3_001]), Ok(vec![(0..9, 3_001), (9..16, 5_001)]));
+        assert_eq!(leading(&[3_001, 7_500]), Ok(vec![(0..16, 9_500)]));
+        assert_eq!(leading(&[3_002]), Ok(vec![(0..16, 5_002)]));
+        assert_eq!(leading(&[3_000]), Ok(vec![(0..9, 3_001), (9..16, 5_000)]));
+        assert_eq!(
+            reading_before_a_stop(mode, Remainder::Trailing, &[3_001]),
+            Ok(vec![(0..16, 5_001)])
         );
     }
 }

@@ -748,6 +748,35 @@ fn phonetic_repair(
     Ok((after_member(input, member)?, space.deficit))
 }
 
+fn mono_after_ideograph(
+    input: &LinePreparation<'_>,
+    span: &RubySpanGeometry<'_>,
+    owner: &Range<usize>,
+) -> bool {
+    let paragraph = input.paragraph;
+    let Some(before) = owner.start.checked_sub(1) else {
+        return false;
+    };
+    if owner.len() != 1
+        || before < input.context.start
+        || owner.end >= input.context.end
+        || is_line_tab_sign(paragraph, before)
+        || is_line_tab_sign(paragraph, owner.end)
+        || super::class_of_cluster_with_style(paragraph, input.style, before)
+            != crate::spec::IDEOGRAPH
+    {
+        return false;
+    }
+    let mut mono = false;
+    let mut shared = false;
+    paragraph.visit_constructs_overlapping(before, owner.end.saturating_add(1), |ordinal, item| {
+        shared |= ordinal != span.id.construct().get();
+        mono |= item.range() == *span.base_source
+            && matches!(item.structure(), ConstructKind::Ruby(ruby) if ruby.kind() == RubyKind::Mono);
+    });
+    mono && !shared
+}
+
 fn ruby_repairs(
     input: &LinePreparation<'_>,
     pass: &JointPass,
@@ -776,13 +805,25 @@ fn ruby_repairs(
             em: span.ruby_em,
             alignment,
         };
-        let lower = leading_bound(input, pass, &boundary)?.limit;
-        let upper = trailing_bound(input, pass, &boundary)?.limit;
+        let mut lower = leading_bound(input, pass, &boundary)?;
+        let upper = trailing_bound(input, pass, &boundary)?;
+        let before = reading.start.extent_to(base.start);
+        let after = base.end.extent_to(reading.end);
+        let unit = WideExtent::from_wide(1);
+        if input.style.remainder() == crate::style::Remainder::Leading
+            && lower.allowance == InlineExtent::zero()
+            && before >= WideExtent::zero()
+            && after == before.clamped_add(unit)
+            && after <= WideExtent::from_extent(upper.allowance)
+            && mono_after_ideograph(input, &span, &owner)
+        {
+            lower.limit = lower.limit.advanced_by(unit);
+        }
         if let RubyEnclosure::Clearance { leading, trailing } = ruby_enclosure(
             reading,
             RubyBodyInterval {
-                start: lower,
-                end: upper,
+                start: lower.limit,
+                end: upper.limit,
             },
         ) {
             if leading > WideExtent::zero() {
