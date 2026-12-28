@@ -884,6 +884,30 @@ fn wire_ruby_clearance_follows_the_longest_subline() {
     }
 }
 
+#[test]
+fn wire_warichu_centers_on_the_depth_set_by_a_furiwake() {
+    for (mode, first, second) in [("horizontal-tb", 562, 1062), ("vertical-rl", -563, -1063)] {
+        let mut request = two_sublines("warichu", "甲/乙丙丁");
+        request["writing_mode"] = json!(mode);
+        request["constructs"] = json!([
+            {"kind":"warichu", "range":[0,6]},
+            {"kind":"furiwake", "range":[6,12], "columns":2, "line_gap":125}
+        ]);
+        request["breaks"] = json!([
+            {"offset":3, "kind":"allowed"}, {"offset":9, "kind":"mandatory"}
+        ]);
+        for member in [0, 1] {
+            request["clusters"][member]["size"] = json!({"inline":500, "block":500});
+            request["clusters"][member]["advance"] = json!(500);
+        }
+        let layout = wire_layout("centered-warichu", &request).expect("two pairs of sublines");
+        let line = &layout["lines"][0];
+        assert_eq!(line["block_extent"], 2125);
+        assert_eq!(line["clusters"][0]["block"], first);
+        assert_eq!(line["clusters"][1]["block"], second);
+    }
+}
+
 /// A single row inside a warichu keeps the positions and the width that the row has on its own.
 #[test]
 fn wire_a_warichu_counts_the_space_in_a_furiwake_once() {
