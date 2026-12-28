@@ -841,7 +841,15 @@ The command rejects a symbolic link at the report path or a report that refers t
 On Unix it compares device and inode numbers, which also identify hard links.
 On other systems it also rejects a separate file with the same bytes as an input.
 
+Choose a directory that limits access to the intended readers even if the report is readable by everyone.
 Use a private directory for confidential reports.
+On Unix the comparator copies the permission bits from an existing report.
+The replacement can have a different user ID, group ID, or access control list.
+
+You need permission to create a directory beside the report and to replace the report.
+Write access to an existing report alone is insufficient.
+In a directory with the sticky bit set, check that you can replace the existing file.
+
 The comparator creates a separate temporary directory beside the report.
 On Unix it requests mode `0700` for the directory before writing any responses.
 On Windows the comparator uses the default directory permissions.
