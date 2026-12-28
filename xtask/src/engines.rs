@@ -714,24 +714,29 @@ impl Milestones {
     }
 }
 
-/// How many cases one milestone file lists.
-pub(crate) fn ids_count(source: &str) -> usize {
+fn milestone_entries(source: &str) -> impl Iterator<Item = &str> {
     source
         .lines()
-        .filter(|line| !line.split('#').next().unwrap_or_default().trim().is_empty())
-        .count()
+        .map(|line| line.split('#').next().unwrap_or_default().trim())
+        .filter(|line| !line.is_empty())
+}
+
+/// How many cases one milestone file lists.
+pub(crate) fn ids_count(source: &str) -> usize {
+    milestone_entries(source).count()
 }
 
 /// The milestone a `CURRENT` file claims.
 fn current_milestone(source: &str) -> Option<usize> {
-    source
-        .lines()
-        .map(|line| line.split('#').next().unwrap_or_default().trim())
-        .find(|line| !line.is_empty())
-        .and_then(|line| match line.parse() {
-            Ok(milestone) => Some(milestone),
-            Err(_) => None,
-        })
+    let mut entries = milestone_entries(source);
+    let number = entries.next()?;
+    if entries.next().is_some() {
+        return None;
+    }
+    match number.parse() {
+        Ok(milestone) => Some(milestone),
+        Err(_) => None,
+    }
 }
 
 /// Read one engine's milestone partition.
@@ -1440,6 +1445,14 @@ mod tests {
             current: 2,
         };
         assert_eq!(partition.through(2).to_string(), "18446744073709551616");
+    }
+
+    #[test]
+    fn current_names_exactly_one_milestone() {
+        assert_eq!(current_milestone("1\n# note\n2\n"), None);
+        assert_eq!(current_milestone("1\n1\n"), None);
+        assert_eq!(current_milestone("1\n# note\n"), Some(1));
+        assert_eq!(current_milestone("1\ninvalid\n"), None);
     }
 
     /// One engine's milestone files, and each way they can fail to be a partition.
