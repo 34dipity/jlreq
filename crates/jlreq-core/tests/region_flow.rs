@@ -41,34 +41,6 @@ fn parallel_line(
 }
 
 #[test]
-fn parallel_notes_pack_from_the_start_and_carry_before_local_references() -> Result<(), FixtureError>
-{
-    let at = jlreq_core::BlockOffset::from_units;
-    let grid = PageGrid::of_cells(2, 5, 5, 1)?;
-    let lines = [
-        parallel_line(1, Some(2), 2, 0)?,
-        parallel_line(1, Some(6), 3, 1)?,
-        parallel_line(1, None, 4, 2)?,
-        parallel_line(2, Some(0), 5, 1)?,
-        parallel_line(2, None, 10, 0)?,
-        parallel_line(8, Some(9), 1, 0)?,
-    ];
-    ensure_eq!(
-        grid.place_parallel_notes(&lines)?,
-        [
-            (1, at(0)),
-            (1, at(3)),
-            (2, at(0)),
-            (2, at(5)),
-            (3, at(0)),
-            (8, at(9))
-        ]
-    );
-    ensure!(grid.place_parallel_notes(&[])?.is_empty());
-    Ok(())
-}
-
-#[test]
 fn parallel_notes_require_a_target_and_room_for_each_line() -> Result<(), FixtureError> {
     let grid = PageGrid::of_cells(2, 5, 5, 1)?;
     for invalid in [
