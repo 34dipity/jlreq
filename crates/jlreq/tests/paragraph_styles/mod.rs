@@ -3,10 +3,10 @@
 
 use super::{
     Alignment, DocumentBuilder, Error, FixtureError, LineExtent, Range, ensure, ensure_eq,
-    expected_layout_error, fixture_fonts, layout_options,
+    ensure_ne, expected_layout_error, fixture_fonts, layout_options,
 };
 
-pub(super) fn lines_in(layout: &jlreq::TextLayout, range: &Range<usize>) -> usize {
+fn lines_in(layout: &jlreq::TextLayout, range: &Range<usize>) -> usize {
     layout
         .lines()
         .iter()
@@ -14,7 +14,7 @@ pub(super) fn lines_in(layout: &jlreq::TextLayout, range: &Range<usize>) -> usiz
         .count()
 }
 
-pub(super) fn first_glyph_x(layout: &jlreq::TextLayout, offset: usize) -> Option<i32> {
+fn first_glyph_x(layout: &jlreq::TextLayout, offset: usize) -> Option<i32> {
     layout
         .glyphs()
         .find(|glyph| glyph.source_range().start == offset)
@@ -146,5 +146,58 @@ fn paragraph_style_accessors_preserve_authored_values() -> Result<(), Box<dyn Er
     ensure_eq!(configured.widow(), jlreq::Widow::MinimumClusters(2));
     ensure_eq!(configured.first_line_indent().to_bits(), 4.0_f32.to_bits());
     ensure_eq!(configured.tab_stops(), [stop]);
+    Ok(())
+}
+
+#[test]
+fn paragraph_styles_override_measure_alignment_and_indent() -> Result<(), Box<dyn Error>> {
+    let (fonts, _, _) = fixture_fonts()?;
+    let base = layout_options(240.0, 16.0)?;
+    let text = "ABC ABC\nABC ABC";
+    let first_paragraph = 0..7;
+    let second_paragraph = 8..15;
+
+    let mut narrow = DocumentBuilder::new(text);
+    narrow.paragraph_style(
+        second_paragraph.clone(),
+        jlreq::ParagraphStyle::new().with_line_extent(LineExtent::try_new(40.0)?),
+    )?;
+    let narrow = jlreq::layout_document(&narrow.build()?, &fonts, base.clone())?;
+    ensure_eq!(lines_in(&narrow, &first_paragraph), 1);
+    ensure!(lines_in(&narrow, &second_paragraph) > 1);
+
+    let plain = jlreq::layout_document(&DocumentBuilder::new(text).build()?, &fonts, base.clone())?;
+    let mut indented = DocumentBuilder::new(text);
+    indented.paragraph_style(
+        second_paragraph.clone(),
+        jlreq::ParagraphStyle::new().with_first_line_indent(16.0)?,
+    )?;
+    let indented = jlreq::layout_document(&indented.build()?, &fonts, base.clone())?;
+    ensure_eq!(first_glyph_x(&indented, 0), first_glyph_x(&plain, 0));
+    let plain_second = first_glyph_x(&plain, 8).ok_or("second paragraph glyph")?;
+    let indented_second = first_glyph_x(&indented, 8).ok_or("second paragraph glyph")?;
+    ensure_eq!(indented_second, plain_second + 16 * 64);
+
+    let global_indent = jlreq::layout_document(
+        &DocumentBuilder::new(text).build()?,
+        &fonts,
+        base.clone().with_first_line_indent(16.0)?,
+    )?;
+    ensure_eq!(
+        first_glyph_x(&global_indent, 0),
+        first_glyph_x(&plain, 0).map(|x| x + 16 * 64)
+    );
+
+    let mut centered = DocumentBuilder::new(text);
+    centered.paragraph_style(
+        second_paragraph,
+        jlreq::ParagraphStyle::new()
+            .with_alignment(Alignment::Center)
+            .with_style(jlreq::Style::book_2020()),
+    )?;
+    let centered = jlreq::layout_document(&centered.build()?, &fonts, base)?;
+    ensure_eq!(first_glyph_x(&centered, 0), first_glyph_x(&plain, 0));
+    ensure_ne!(centered, plain);
+
     Ok(())
 }
