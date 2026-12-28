@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::io;
 use std::path::Path;
 
 use jlreq_core::trace::{Categories, Trace};
@@ -78,59 +79,68 @@ fn record_documents(
     suite: &str,
     output: &str,
     digests: &mut BTreeMap<String, String>,
-) -> Result<(), Box<dyn Error>> {
+) -> io::Result<()> {
     let mut replies = output.lines();
     for row in suite.lines().filter(|line| !line.trim().is_empty()) {
         let case = common::parse_json(row)?;
         let id = case
             .get("id")
             .and_then(Value::as_str)
-            .ok_or("missing case ID")?;
+            .ok_or_else(|| io::Error::other("missing case ID"))?;
         let line = replies
             .next()
-            .ok_or_else(|| format!("missing reply for {id}"))?;
-        let reply = common::parse_json(line)?;
+            .ok_or_else(|| io::Error::other(format!("missing reply for {id}")))?;
+        let reply =
+            common::parse_json(line).map_err(|error| io::Error::other(format!("{id}: {error}")))?;
         for key in ["protocol", "spec", "id"] {
-            check!(
-                case.get(key)
-                    .is_some_and(|value| reply.get(key) == Some(value)),
-                "{id}: wrong {key}"
-            );
+            if case
+                .get(key)
+                .is_none_or(|value| reply.get(key) != Some(value))
+            {
+                return Err(io::Error::other(format!("{id}: wrong {key}")));
+            }
         }
         if case.get("protocol").and_then(Value::as_str) == Some("jlreq.conformance.document/1") {
-            check!(
-                case.get("expected")
-                    .is_some_and(|value| reply.get("response") == Some(value)),
-                "{id}: unexpected document response"
-            );
+            if case
+                .get("expected")
+                .is_none_or(|value| reply.get("response") != Some(value))
+            {
+                return Err(io::Error::other(format!(
+                    "{id}: unexpected document response"
+                )));
+            }
             let mut record = Record::new();
             record.label("response");
             record.text(line);
-            check!(
-                digests
-                    .insert(format!("suite/{id}"), record.digest())
-                    .is_none(),
-                "{id}: duplicate document"
-            );
+            if digests
+                .insert(format!("suite/{id}"), record.digest())
+                .is_some()
+            {
+                return Err(io::Error::other(format!("{id}: duplicate document")));
+            }
         }
     }
-    check!(replies.next().is_none(), "extra response");
+    if replies.next().is_some() {
+        return Err(io::Error::other("extra response"));
+    }
     Ok(())
 }
 
-fn documents(file: &str, digests: &mut BTreeMap<String, String>) -> Result<(), Box<dyn Error>> {
+fn documents(file: &str, digests: &mut BTreeMap<String, String>) -> io::Result<()> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
     let output = child_process::executable(Path::new(env!("CARGO_BIN_EXE_jlreq-sample-engine")))
         .stdin(std::fs::File::open(&path)?)
         .output()?;
-    check!(
-        output.status.success() && output.stderr.is_empty(),
-        "{file}: {}",
-        std::str::from_utf8(&output.stderr)?
-    );
+    if !output.status.success() || !output.stderr.is_empty() {
+        let message = std::str::from_utf8(&output.stderr).map_err(io::Error::other)?;
+        return Err(io::Error::other(format!(
+            "{file}: {}: {message}",
+            output.status
+        )));
+    }
     record_documents(
         &std::fs::read_to_string(path)?,
-        std::str::from_utf8(&output.stdout)?,
+        std::str::from_utf8(&output.stdout).map_err(io::Error::other)?,
         digests,
     )
 }
@@ -145,6 +155,15 @@ fn document_digests_require_one_matching_answer_per_case() -> Result<(), Box<dyn
     check!(
         record_documents(case, answer, &mut digests).is_err(),
         "duplicate"
+    );
+    let malformed = record_documents(case, "{", &mut BTreeMap::new());
+    check!(
+        malformed.is_err_and(|error| {
+            error
+                .to_string()
+                .contains("2.2.4/empty-continuous-flow-has-no-page-grid")
+        }),
+        "missing document ID for a malformed reply"
     );
     for changed in [
         String::new(),
