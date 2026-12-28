@@ -213,18 +213,17 @@ fn measure(
     kind: &str,
     columns: &[engines::Engine<'_>],
 ) -> io::Result<(usize, Vec<usize>)> {
-    let requests = request_ids(&format!("{root}/{kind}.requests.ndjson"))?;
+    let source = format!("{root}/{kind}.requests.ndjson");
+    let requests = request_ids(&source)?;
     let mut counts = Vec::new();
     for (first, second) in pairs(columns) {
         let left = first.to_ascii_lowercase();
         let right = second.to_ascii_lowercase();
         let report = format!("{root}/{kind}.{left}-{right}.diff");
-        let count = compare(
-            &requests,
-            &format!("{root}/{kind}.{left}.raw"),
-            &format!("{root}/{kind}.{right}.raw"),
-            Path::new(&report),
-        )?;
+        let left_file = format!("{root}/{kind}.{left}.raw");
+        let right_file = format!("{root}/{kind}.{right}.raw");
+        write::check_report(Path::new(&report), [&source, &left_file, &right_file])?;
+        let count = compare(&requests, &left_file, &right_file, Path::new(&report))?;
         if count > 0 {
             eprintln!(
                 "census {kind} differs between {first} and {second} for {} in {report}",
@@ -366,6 +365,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
             "usage: census REQUESTS LEFT RIGHT DIFF",
         ));
     };
+    write::check_report(Path::new(report), [requests, left, right])?;
     let requests = request_ids(requests)?;
     let mismatches = compare(&requests, left, right, Path::new(report))?;
     let count = requests.len();

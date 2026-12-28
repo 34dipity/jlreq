@@ -239,6 +239,39 @@ fn every_census_response_ends_with_a_line_feed() {
 }
 
 #[test]
+fn a_difference_report_cannot_replace_any_input() {
+    use std::os::unix::fs::{MetadataExt as _, symlink};
+
+    let census = Census::new("exit 2").expect("comparison files");
+    let root = census.root.path();
+    let inputs = ["requests", "first.answers", "second.answers"];
+    let inode = |path: &Path| fs::metadata(path).expect("file identity").ino();
+    for input in inputs {
+        let file = root.join(input);
+        let bytes = fs::read(&file).expect("input");
+        let identity = inode(&file);
+        let link = root.join(format!("{input}-symbolic"));
+        let alias = root.join(format!("{input}-hard"));
+        symlink(&file, &link).expect("symbolic link");
+        fs::hard_link(&file, &alias).expect("hard link");
+        for path in [&file, &link, &alias] {
+            let output = command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+                .arg("census")
+                .args(inputs)
+                .arg(path)
+                .current_dir(root)
+                .output()
+                .expect("run comparison");
+            assert_eq!(fs::read(&file).expect("original input"), bytes);
+            assert_eq!(inode(path), identity);
+            assert_eq!(output.status.code(), Some(1));
+            assert!(diagnostic(&output).expect("diagnostic").contains("input"));
+        }
+        assert!(fs::symlink_metadata(link).expect("link").is_symlink());
+    }
+}
+
+#[test]
 fn census_rejects_broken_id_sets_and_comparison_failures() -> io::Result<()> {
     let request = envelope("a", "request", "{}");
     let requests = [request.as_str(), &envelope("b", "request", "{}")].concat();

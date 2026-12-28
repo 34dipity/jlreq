@@ -104,6 +104,53 @@ pub(crate) fn capture_file(path: &Path) -> io::Result<fs::File> {
     fs::File::create(path)
 }
 
+#[cfg(unix)]
+fn same_file(first: &Path, second: &Path) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt as _;
+    let a = fs::metadata(first)?;
+    let b = fs::metadata(second)?;
+    Ok(a.dev() == b.dev() && a.ino() == b.ino())
+}
+
+/// Without a portable file identity, protect even an identical copy of an input.
+#[cfg(not(unix))]
+fn same_file(first: &Path, second: &Path) -> io::Result<bool> {
+    use std::io::Read as _;
+    let input = fs::metadata(second)?;
+    if !input.is_file() || fs::metadata(first)?.len() != input.len() {
+        return Ok(false);
+    }
+    let bytes = |path: &Path| fs::File::open(path).map(|file| io::BufReader::new(file).bytes());
+    for (a, b) in bytes(first)?.zip(bytes(second)?) {
+        if a? != b? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+pub(crate) fn check_report(report: &Path, inputs: [&str; 3]) -> io::Result<()> {
+    match fs::symlink_metadata(report) {
+        Ok(target) if !target.is_file() => {
+            return Err(io::Error::other(
+                "expected a regular report separate from the inputs",
+            ));
+        },
+        Ok(_) => {
+            for input in inputs {
+                if same_file(report, Path::new(input))? {
+                    return Err(io::Error::other(format!(
+                        "report would replace input {input}"
+                    )));
+                }
+            }
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {},
+        Err(error) => return Err(error),
+    }
+    Ok(())
+}
+
 /// Make `directory` exist and hold no file, creating it and the directories above it when it is missing.
 ///
 /// Only the files directly inside it are removed, and a directory inside it is an error rather than something to recurse into: this empties a directory of generated files, and a subdirectory there is something nobody generated.
