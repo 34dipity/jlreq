@@ -830,6 +830,12 @@ The last request can omit the line feed.
 Every response must end with a line feed.
 A comparison for one engine keeps its requests and answers in `target/census/selected/<engine>/`.
 
+`xtask census` indexes the request IDs and byte offsets in the first engine's response file.
+It reads the second file in order and retrieves one matching answer at a time from the first.
+Memory use depends on the IDs and the largest individual records.
+Keep both files unchanged during the comparison.
+The first file must support seeking.
+
 `just local-check` and `just release-check` run `just census-all` for all fourteen kinds.
 `just census-all` records the process ID in `target/census/running` before it builds the probe and the engines.
 A second full census stops before it can change the report or the answers.
