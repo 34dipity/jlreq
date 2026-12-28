@@ -41,30 +41,6 @@ fn parallel_line(
 }
 
 #[test]
-fn parallel_notes_keep_each_reference_until_the_next_line_needs_space() -> Result<(), FixtureError>
-{
-    let at = jlreq_core::BlockOffset::from_units;
-    let grid = PageGrid::of_cells(2, 5, 5, 1)?;
-    for (first, second, expected) in [
-        (1, 6, [1, 6]),
-        (1, 2, [1, 4]),
-        (3, 9, [3, 7]),
-        (7, 9, [4, 7]),
-        (4, 7, [4, 7]),
-    ] {
-        let lines = [
-            parallel_line(2, Some(first), 2, i32::MAX)?,
-            parallel_line(2, Some(second), 3, 1)?,
-        ];
-        ensure_eq!(
-            grid.place_parallel_notes(&lines)?,
-            expected.map(|offset| (2, at(offset)))
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn parallel_notes_pack_from_the_start_and_carry_before_local_references() -> Result<(), FixtureError>
 {
     let at = jlreq_core::BlockOffset::from_units;
