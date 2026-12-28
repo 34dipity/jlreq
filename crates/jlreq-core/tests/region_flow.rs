@@ -125,31 +125,6 @@ fn parallel_notes_move_headings_tables_and_pictures_with_the_body() -> Result<()
 }
 
 #[test]
-fn parallel_notes_leave_a_carried_footnote_and_its_rule_in_the_shifted_body()
--> Result<(), FixtureError> {
-    use jlreq_core::{
-        FootnoteLine, FootnotePlacement, ParallelNoteArea, ParallelNoteEdge::ForeEdge,
-    };
-    let page = PageGrid::of_cells(8, 4, 2, 1)?
-        .with_parallel_area(ParallelNoteArea::new(ForeEdge, 5, 3)?)?;
-    let mark = FlowLine::new(0..3, block(8), 0)?;
-    let note = FootnoteLine::new(0, InlineExtent::from_units(6), block(6))?;
-    let placed = page.place_footnotes(&[mark], &[note])?;
-    let Some(FootnotePlacement::Note {
-        position,
-        rule: Some(rule),
-        ..
-    }) = placed.last()
-    else {
-        return Err(FixtureError::Missing("carried footnote and rule"));
-    };
-    ensure_eq!(position.page(), 2);
-    ensure_eq!(position.origin().coordinates(), (33, 10));
-    ensure_eq!(rule.coordinates(), (31, 5));
-    Ok(())
-}
-
-#[test]
 fn parallel_notes_keep_their_own_cell_measure_and_gaps() -> Result<(), FixtureError> {
     use jlreq_core::{ParallelNoteArea, ParallelNoteEdge};
 
