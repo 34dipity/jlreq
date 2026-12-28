@@ -53,8 +53,11 @@ The same holds at the end of every subline: the character that ends one takes no
 **A stacked structure's own *first* character carries no space either.** The reading above holds unchanged at the opening bracket: an amount Table 1 states in the bracket's own em stands before the whole block and is no part of the bracket's reported advance, while an amount stated in the *neighbor's* em is the neighbor's and stands where the neighbor puts it.
 A structure has two edges and they are the same edge twice.
 
-**The block a structure makes is not a depth the line reports.** A warichu's sublines run *beside* the line, so however deep they come to, the line's own block extent is the one the paragraph set — a note whose members are set at the paragraph's own em rather than at the half em §3.4.2's own sizing comes to makes a block two ems deep and leaves the line one em deep.
-The sublines' own extents are the block's business and the line reports its own.
+**A warichu leaves the depth of the line body unchanged**.
+Two sublines set at the paragraph em instead of the half em in §3.4.2 occupy two ems of depth.
+On their own, they leave the line body one em deep.
+A furiwake on the same line can make the body deeper.
+[Center the warichu in the line body](../adr/0030-a-construct-is-centered-in-its-line.md) before adding space for ruby.
 
 **A character *inside* the block is spaced like any other, and its advance is the step that reaches the next one.** §3.4.2's note is ordinary text of the note, so the boundary between two characters of one subline carries Table 1's ordinary amount, and the advance the character before it reports is its own body plus that amount — exactly what it would report standing beside the line.
 The character that *ends* a subline reports its body alone,
