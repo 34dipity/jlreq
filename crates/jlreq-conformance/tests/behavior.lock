@@ -653,6 +653,14 @@ suite/4.5.1/interlinear-marks-on-headings-run-in-heading-horizontal c0c55ac7e5d9
 suite/4.5.1/interlinear-marks-on-headings-run-in-heading-vertical f55541fa9af8271ca0845d2aa7f9353f8e7508f18a341506a509a9d045c0ae73
 suite/4.5.1/interlinear-space-in-paginated-rows-horizontal b3e72347dc82812cbcb054db6a979ebf09b271729bc95f6761eefa66be840e76
 suite/4.5.1/interlinear-space-in-paginated-rows-vertical d2d007832d5fba1ed7e0d7a4e130b2555b87ca06889d9c3a03aeda1bb16556cb
+suite/4.5.3/closing-column-balance-horizontal-10-blocks-page 45e77a8be605add63f32515ecc3507b54839f589ddd211b09089b301fed476d2
+suite/4.5.3/closing-column-balance-horizontal-19-blocks-no-heading 9e348cb9b9715d5b00139e33e0864b474d338b15e820b78274799a798aee18cc
+suite/4.5.3/closing-column-balance-horizontal-5-blocks-column a1ac551894a99761b5f49362c687715effc62e25231b658bc43d5d40ec847b52
+suite/4.5.3/closing-column-balance-horizontal-7-blocks-no-heading 5f4c314365cc035104cbff56bbee6fffe8bf8799b3e24c7ac630fe6c11677329
+suite/4.5.3/closing-column-balance-horizontal-7-blocks-verso 912b036becf123ca838e161685fd1977ae246bbb75c64bd46a6a61906e85f44a
+suite/4.5.3/closing-column-balance-horizontal-8-blocks-recto dd3682b3f082a0754e869d874d9cc6e2d65015a8cf58fc8c28999f79db854de4
+suite/4.5.3/closing-column-balance-vertical-10-blocks-page 1f5b985f4801ed4106f74d156342efd7311d53c51080d77b0d9f6afabc420c7e
+suite/4.5.3/closing-column-balance-vertical-7-blocks-no-heading 252eeb3a1c4ac726d1715e978940250f0018d25661ca20f9d18086674c6a4fe6
 suite/B.2-note-1/opening-bracket-allows-ruby-overhang ae2d9ec71eceb1527467a66215dd1e2085111dec00891728656ad3a72452e2be
 suite/B.2-note-11/jukugo-ruby-complex-run-aware-expansion 04d36652c67aa2ce9969999fad3209e819398a23951e931f93943c590fdb048d
 suite/B.2-note-12/unit-symbol-before-middle-dot 1e76537a2fd53d18e98907e42e15379263024c38eea9c7e2bdf833f7de8e3008
