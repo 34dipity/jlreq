@@ -120,6 +120,7 @@ struct Suite {
     /// The published NDJSON suite, when present.
     protocol_cases: Option<String>,
     limits: Option<String>,
+    origins: documents::Origins,
     /// The committed JSON Schema for the language-independent protocol.
     protocol_schema: Option<String>,
     document_schema: Option<String>,
@@ -155,6 +156,7 @@ impl Suite {
             files,
             protocol_cases: read_if_present(&root.join(PROTOCOL_CASES_FILE))?,
             limits: read_if_present(&root.join(documents::LIMITS))?,
+            origins: documents::Origins::read(root)?,
             protocol_schema: read_if_present(&root.join(PROTOCOL_SCHEMA_FILE))?,
             document_schema: read_if_present(&root.join(DOCUMENT_SCHEMA))?,
             schema: read_if_present(&root.join(SCHEMA_FILE))?,
@@ -202,6 +204,8 @@ impl Suite {
         violations.extend(problems);
         violations.extend(unique_ids(cases.iter().chain(&documents).chain(&limits)));
         documents::check(&documents, &limits, self.anchors.as_ref(), &mut violations);
+        self.origins
+            .verify(documents.iter().chain(&limits), &mut violations);
         violations.extend(self.domains.check(self, &cases));
         violations.extend(frame_pairs(&cases));
         violations.extend(self.coverage(&cases));
@@ -4299,6 +4303,42 @@ mod tests {
                 .iter()
                 .any(|line| line.contains("unknown document section 2.2.4"))
         );
+    }
+
+    #[test]
+    fn each_document_matches_its_sections_outcome_and_source_test() {
+        let document = r#"{"protocol":"jlreq.conformance.document/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"2.2.4/empty-continuous-flow-has-no-page-grid","rules":["2.2.4"],"request":{"blocks":[],"line_extent":40,"writing_mode":"horizontal-tb"},"expected":{"diagnostics":[],"grid":null,"lines":[],"spreads":[]}}"#;
+        let origin = "docs/design/document-cases.tsv";
+        let row = "2.2.4/empty-continuous-flow-has-no-page-grid\t2.2.4\tlayout\twire_document_checks_refusal_ranges_before_recomputing";
+        let errors =
+            |cases: &str, inventory: &str| {
+                let scratch = crate::write::Scratch::new("document-inventory", &[
+                (super::PROTOCOL_CASES_FILE, cases),
+                (origin, inventory),
+                ("crates/jlreq-conformance/tests/builtin_protocol.rs",
+                "#[test] fn wire_document_checks_refusal_ranges_before_recomputing() {}"),
+            ]).expect("origin");
+                Suite::read(scratch.path())
+                    .expect("suite")
+                    .examine()
+                    .1
+                    .into_iter()
+                    .filter(|line| line.contains(origin))
+                    .count()
+            };
+        assert_eq!(errors(document, row), 0);
+        assert_ne!(errors("", row), 0);
+        for changed in [
+            String::new(),
+            row.replace("2.2.4/", "2.2.5/"),
+            row.replace("\t2.2.4", "\t4.2.7"),
+            row.replace("layout", "layout.line-does-not-fit"),
+            format!("{row}\n{row}"),
+            row.replace("wire_document_", ""),
+            row.replace("refusal_ranges", "refusals"),
+        ] {
+            assert_ne!(errors(document, &changed), 0);
+        }
     }
 
     #[test]
