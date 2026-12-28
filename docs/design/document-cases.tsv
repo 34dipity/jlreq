@@ -151,3 +151,20 @@
 3.6.3/tab-and-ruby-overhang-start-paginated-vertical-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
 3.6.3/tab-stop-after-mandatory-break-horizontal	3.6.3 3.7.2	layout	wire_document_restarts_tab_stops_at_mandatory_breaks_inside_groups
 3.6.3/tab-stop-after-mandatory-break-vertical	3.6.3 3.2.5	input.break-inside-construct	wire_document_restarts_tab_stops_at_mandatory_breaks_inside_groups
+3.7.1/empty-annotation-script	3.7.1	layout	wire_document_accepts_empty_mark_and_script_annotations
+3.7.1/script-position-in-body-cell-continuous-horizontal-paired-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-continuous-horizontal-paired-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-continuous-horizontal-single-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-continuous-horizontal-single-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-continuous-vertical-paired-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-continuous-vertical-paired-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-continuous-vertical-single-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-continuous-vertical-single-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-horizontal-paired-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-horizontal-paired-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-horizontal-single-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-horizontal-single-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-vertical-paired-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-vertical-paired-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-vertical-single-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-vertical-single-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
