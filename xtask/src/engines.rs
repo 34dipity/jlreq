@@ -744,7 +744,7 @@ fn milestones(
     engine: &str,
     mut read: impl FnMut(&str) -> io::Result<String>,
 ) -> io::Result<Result<Milestones, EngineError>> {
-    match milestone_lists(tracked, engine, &mut read)? {
+    match milestone_lists(tracked, &mut read)? {
         Ok(lists) => lists.select(engine, read),
         Err(problem) => Ok(Err(problem)),
     }
@@ -774,12 +774,13 @@ impl MilestoneLists {
     }
 }
 
+pub(crate) const MILESTONES: &str = "crates/jlreq-conformance/milestones";
+
 pub(crate) fn milestone_lists(
     tracked: &[String],
-    engine: &str,
     mut read: impl FnMut(&str) -> io::Result<String>,
 ) -> io::Result<Result<MilestoneLists, EngineError>> {
-    let directory = format!("engines/{engine}/milestones/");
+    let directory = format!("{MILESTONES}/");
     let mut numbered: BTreeMap<usize, String> = BTreeMap::new();
     for path in tracked {
         let Some(name) = path.strip_prefix(&directory) else {
@@ -1481,7 +1482,7 @@ mod tests {
         assert_eq!(current_milestone("1\ninvalid\n"), None);
     }
 
-    /// One engine's milestone files, and each way they can fail to be a partition.
+    /// A shared partition and the milestone selection for one engine.
     #[test]
     fn a_milestone_partition_is_read_from_its_files() {
         let read_ocaml = |files: &[(&str, &str)]| {
@@ -1492,12 +1493,15 @@ mod tests {
         let header = "# SPDX\n\ncase/a\ncase/b # note\n";
         let partition = read_ocaml(&[
             ("Cargo.toml", ""),
-            ("engines/ocaml/milestones/M1.ids", header),
-            ("engines/ocaml/milestones/M2.ids", "case/c\n"),
-            ("engines/ocaml/milestones/M2.txt", "case/d\ncase/e\n"),
+            ("crates/jlreq-conformance/milestones/M1.ids", header),
+            ("crates/jlreq-conformance/milestones/M2.ids", "case/c\n"),
+            (
+                "crates/jlreq-conformance/milestones/M2.txt",
+                "case/d\ncase/e\n",
+            ),
             ("engines/ocaml/milestones/CURRENT", "# the milestone\n2\n"),
             ("engines/ocaml/milestones/README.md", "M3\n"),
-            ("engines/racket/milestones/M3.ids", "case/f\n"),
+            ("engines/racket/milestones/CURRENT", "1\n"),
         ])
         .expect("every file the partition names is in the fixture");
         assert_eq!(
@@ -1506,11 +1510,11 @@ mod tests {
                 counts: vec![2, 1],
                 current: 2,
             }),
-            "only this engine's M<n>.ids files are milestones"
+            "the shared lists and the OCaml selection determine the partition"
         );
 
         let unreadable = milestones(
-            &["engines/ocaml/milestones/M1.ids".to_owned()],
+            &["crates/jlreq-conformance/milestones/M1.ids".to_owned()],
             "ocaml",
             |_| Err(io::Error::other("unreadable")),
         )
@@ -1519,7 +1523,7 @@ mod tests {
 
         let none = read_ocaml(&[
             ("engines/ocaml/milestones/CURRENT", "1\n"),
-            ("engines/ocaml/milestones/M1.txt", "case/a\n"),
+            ("crates/jlreq-conformance/milestones/M1.txt", "case/a\n"),
         ])
         .expect("nothing is read");
         assert!(
@@ -1529,8 +1533,8 @@ mod tests {
         );
 
         let gap = read_ocaml(&[
-            ("engines/ocaml/milestones/M1.ids", "case/a\n"),
-            ("engines/ocaml/milestones/M3.ids", "case/b\n"),
+            ("crates/jlreq-conformance/milestones/M1.ids", "case/a\n"),
+            ("crates/jlreq-conformance/milestones/M3.ids", "case/b\n"),
             ("engines/ocaml/milestones/CURRENT", "3\n"),
         ])
         .expect("every file the partition names is in the fixture");
@@ -1541,7 +1545,7 @@ mod tests {
         );
 
         let unclaimed = read_ocaml(&[
-            ("engines/ocaml/milestones/M1.ids", "case/a\n"),
+            ("crates/jlreq-conformance/milestones/M1.ids", "case/a\n"),
             ("engines/ocaml/milestones/CURRENT", "# none yet\n"),
         ])
         .expect("every file the partition names is in the fixture");
@@ -1553,7 +1557,7 @@ mod tests {
         );
 
         assert!(
-            read_ocaml(&[("engines/ocaml/milestones/M1.ids", "case/a\n")]).is_err(),
+            read_ocaml(&[("crates/jlreq-conformance/milestones/M1.ids", "case/a\n")]).is_err(),
             "a partition with no CURRENT cannot say what the gate runs"
         );
         assert_eq!(ids_count("# header\n\ncase/one\ncase/two # note\n"), 2);

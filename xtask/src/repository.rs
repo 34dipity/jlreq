@@ -505,15 +505,12 @@ fn milestone_partition_violations(
              partition it and therefore does not"
         )]);
     }
+    let lists = match engines::milestone_lists(tracked, &mut read)? {
+        Ok(lists) => lists,
+        Err(problem) => return Ok(vec![problem.to_string()]),
+    };
     for manifest in manifests {
         let engine = manifest.name.as_str();
-        let lists = match engines::milestone_lists(tracked, engine, &mut read)? {
-            Ok(lists) => lists,
-            Err(problem) => {
-                violations.push(problem.to_string());
-                continue;
-            },
-        };
         let partition = match lists.select(engine, &mut read)? {
             Ok(partition) => partition,
             Err(problem) => {
@@ -526,18 +523,17 @@ fn milestone_partition_violations(
                 "engines/{engine}/milestones/CURRENT must select a nonempty cumulative suite"
             ));
         }
-        violations.extend(membership_violations(&published, &lists, manifest));
     }
+    violations.extend(membership_violations(&published, &lists));
     Ok(violations)
 }
 
 fn membership_violations(
     published: &BTreeSet<String>,
     lists: &engines::MilestoneLists,
-    manifest: &Manifest,
 ) -> Vec<String> {
     let mut violations = Vec::new();
-    let engine = manifest.name.as_str();
+    let directory = engines::MILESTONES;
     let mut claimed: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (milestone, source) in (1_usize..).zip(&lists.sources) {
         for id in engines::milestone_entries(source) {
@@ -547,7 +543,7 @@ fn membership_violations(
     for (id, milestones) in &claimed {
         if milestones.len() > 1 {
             violations.push(format!(
-                "engines/{engine}/milestones: `{id}` appears {count} times ({named}) and must appear once",
+                "{directory}: `{id}` appears {count} times ({named}) and must appear once",
                 count = milestones.len(),
                 named = milestones
                     .iter()
@@ -559,16 +555,13 @@ fn membership_violations(
     }
     for id in claimed.keys().filter(|id| !published.contains(*id)) {
         violations.push(format!(
-            "engines/{engine}/milestones: `{id}` is named by a milestone but is not \
+            "{directory}: `{id}` is named by a milestone but is not \
              published in {PROTOCOL_SUITE}"
         ));
     }
     for id in published.difference(&claimed.keys().cloned().collect()) {
         violations.push(format!(
-            "engines/{engine}/milestones: `{id}` is published in {PROTOCOL_SUITE} and \
-             named by no milestone, so `just {gate}` does not run it; add it to the \
-             appropriate milestone",
-            gate = manifest.gate
+            "{directory}: `{id}` is published in {PROTOCOL_SUITE} and named by no milestone"
         ));
     }
     violations
@@ -1398,13 +1391,14 @@ mod tests {
                 "{\"id\":\"a\"}\n{\"id\":\"b\"}\n{\"id\":\"c\"}\n".to_owned(),
             ),
             (
-                "engines/a/milestones/M1.ids".to_owned(),
+                "crates/jlreq-conformance/milestones/M1.ids".to_owned(),
                 "a\n# comment\na\n\nb\nextra\n".to_owned(),
             ),
-            ("engines/a/milestones/M2.ids".to_owned(), "b\n".to_owned()),
+            (
+                "crates/jlreq-conformance/milestones/M2.ids".to_owned(),
+                "b\n".to_owned(),
+            ),
             ("engines/a/milestones/CURRENT".to_owned(), "2\n".to_owned()),
-            ("engines/b/milestones/M1.ids".to_owned(), "a\n".to_owned()),
-            ("engines/b/milestones/M2.ids".to_owned(), "c\n".to_owned()),
             ("engines/b/milestones/CURRENT".to_owned(), "2\n".to_owned()),
         ]
         .into_iter()
@@ -2087,7 +2081,8 @@ mod tests {
 
     #[test]
     fn a_milestone_partition_is_exact() {
-        let sources = milestone_sources();
+        let mut sources = milestone_sources();
+        sources.insert("engines/a/milestones/CURRENT".to_owned(), "1\n".to_owned());
         let tracked = sources.keys().cloned().collect::<Vec<_>>();
         let manifests = milestone_manifests();
         let found = milestone_partition_violations(&tracked, &manifests, |path| {
@@ -2097,11 +2092,10 @@ mod tests {
         assert_eq!(
             found,
             [
-                "engines/a/milestones: `a` appears 2 times (M1, M1) and must appear once",
-                "engines/a/milestones: `b` appears 2 times (M1, M2) and must appear once",
-                "engines/a/milestones: `extra` is named by a milestone but is not published in crates/jlreq-conformance/suite.ndjson",
-                "engines/a/milestones: `c` is published in crates/jlreq-conformance/suite.ndjson and named by no milestone, so `just a-gate` does not run it; add it to the appropriate milestone",
-                "engines/b/milestones: `b` is published in crates/jlreq-conformance/suite.ndjson and named by no milestone, so `just b-gate` does not run it; add it to the appropriate milestone",
+                "crates/jlreq-conformance/milestones: `a` appears 2 times (M1, M1) and must appear once",
+                "crates/jlreq-conformance/milestones: `b` appears 2 times (M1, M2) and must appear once",
+                "crates/jlreq-conformance/milestones: `extra` is named by a milestone but is not published in crates/jlreq-conformance/suite.ndjson",
+                "crates/jlreq-conformance/milestones: `c` is published in crates/jlreq-conformance/suite.ndjson and named by no milestone",
             ]
         );
     }
@@ -2135,8 +2129,11 @@ mod tests {
         );
 
         let mut gap = sources;
-        gap.remove("engines/a/milestones/M2.ids");
-        gap.insert("engines/a/milestones/M3.ids".to_owned(), "c\n".to_owned());
+        gap.remove("crates/jlreq-conformance/milestones/M2.ids");
+        gap.insert(
+            "crates/jlreq-conformance/milestones/M3.ids".to_owned(),
+            "c\n".to_owned(),
+        );
         gap.insert("engines/a/milestones/CURRENT".to_owned(), "3\n".to_owned());
         let gap_tracked = gap.keys().cloned().collect::<Vec<_>>();
         assert_eq!(
@@ -2145,8 +2142,7 @@ mod tests {
             })
             .expect("the gap fixture is readable"),
             [
-                "engines/a/milestones/: the milestone files skip M2; the partition is M1 onward with no gap",
-                "engines/b/milestones: `b` is published in crates/jlreq-conformance/suite.ndjson and named by no milestone, so `just b-gate` does not run it; add it to the appropriate milestone",
+                "crates/jlreq-conformance/milestones/: the milestone files skip M2; the partition is M1 onward with no gap",
             ]
         );
     }
@@ -2167,7 +2163,7 @@ mod tests {
         assert_eq!(milestone_error.to_string(), "unreadable milestone");
 
         let listing_error = milestone_partition_violations(&tracked, &manifest, |path| {
-            if path == "engines/a/milestones/M1.ids" {
+            if path == "crates/jlreq-conformance/milestones/M1.ids" {
                 return Err(io::Error::other("unreadable listing"));
             }
             fixture_source(&sources, path)
@@ -2176,8 +2172,8 @@ mod tests {
         assert_eq!(listing_error.to_string(), "unreadable listing");
 
         let mut reads = Vec::new();
-        milestone_partition_violations(&tracked, &manifest, |path| {
-            if path.ends_with(".ids") {
+        milestone_partition_violations(&tracked, &milestone_manifests(), |path| {
+            if path.ends_with(".ids") || path.ends_with("/CURRENT") {
                 reads.push(path.to_owned());
             }
             fixture_source(&sources, path)
@@ -2185,7 +2181,12 @@ mod tests {
         .expect("the fixture is readable");
         assert_eq!(
             reads,
-            ["engines/a/milestones/M1.ids", "engines/a/milestones/M2.ids"]
+            [
+                "crates/jlreq-conformance/milestones/M1.ids",
+                "crates/jlreq-conformance/milestones/M2.ids",
+                "engines/a/milestones/CURRENT",
+                "engines/b/milestones/CURRENT",
+            ]
         );
 
         let suite_error = milestone_partition_violations(&tracked, &[], |_| {
