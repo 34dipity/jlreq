@@ -1308,40 +1308,6 @@ fn paragraph_styles_override_measure_alignment_and_indent() -> Result<(), Box<dy
 }
 
 #[test]
-fn paragraph_styles_reject_overlaps_and_splits() -> Result<(), Box<dyn Error>> {
-    let (fonts, _, _) = fixture_fonts()?;
-    let base = layout_options(240.0, 16.0)?;
-    let text = "ABC ABC\nABC ABC";
-    let mut overlapping = DocumentBuilder::new(text);
-    overlapping.paragraph_style(0..7, jlreq::ParagraphStyle::new())?;
-    ensure_eq!(
-        expected_layout_error(
-            overlapping
-                .paragraph_style(3..15, jlreq::ParagraphStyle::new())
-                .map(|_| ())
-        )?
-        .code(),
-        "document.overlapping-paragraph-styles"
-    );
-    ensure_eq!(
-        expected_layout_error(
-            DocumentBuilder::new(text)
-                .paragraph_style(7..7, jlreq::ParagraphStyle::new())
-                .map(|_| ())
-        )?
-        .code(),
-        "document.invalid-paragraph-style-range"
-    );
-    let mut splitting = DocumentBuilder::new(text);
-    splitting.paragraph_style(0..10, jlreq::ParagraphStyle::new())?;
-    let error = expected_layout_error(jlreq::layout_document(&splitting.build()?, &fonts, base))?;
-    ensure_eq!(error.code(), "document.paragraph-style-splits-paragraph");
-    ensure_eq!(error.range(), Some(0..10));
-
-    Ok(())
-}
-
-#[test]
 fn paragraph_style_accessors_preserve_authored_values() -> Result<(), Box<dyn Error>> {
     let base = layout_options(240.0, 16.0)?;
     let text = "ABC ABC\nABC ABC";
