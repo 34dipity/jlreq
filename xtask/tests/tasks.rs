@@ -632,6 +632,14 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
         "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections",
     ),
     (
+        "conform-documents",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_each_reference_engine_and_the_sample_engine",
+    ),
+    (
+        "conform-documents",
+        "cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test behavior_lock -- --ignored --exact document_limits_match_the_recorded_engine_responses",
+    ),
+    (
         "conform",
         "cargo nextest run --locked --no-tests=fail -p jlreq-conformance --bin jlreq-conformance -- --exact tests::suite_limits_never_turn_a_prefix_into_a_complete_run",
     ),
@@ -795,6 +803,17 @@ fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestEr
         "the document checks must compare all three reference engines"
     );
     let recipes = recipes(&justfile);
+    let documents = recipes
+        .get("conform-documents")
+        .ok_or_else(|| "missing document checks".to_owned())?;
+    assert_eq!(
+        documents
+            .body
+            .iter()
+            .filter(|line| line.contains("--exact document_limits_match_"))
+            .count(),
+        2
+    );
     for &(name, command) in REQUIRED_COMMANDS {
         let recipe = recipes.get(name).ok_or_else(|| format!("missing {name}"))?;
         ensure!(
