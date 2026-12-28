@@ -475,4 +475,22 @@ mod tests {
             matches!(result, Some(Err(error)) if error.kind() == io::ErrorKind::InvalidInput && error.to_string().contains("PROBE SUMMARY"))
         );
     }
+
+    #[test]
+    fn show_readers_how_to_reproduce_the_census() {
+        let columns = [("First", "first"), ("Second", "second")];
+        let (summary, _) = super::render(&columns, &[("ruby", 1, vec![0])]).expect("summary");
+        assert!(
+            summary
+                .lines()
+                .any(|line| line == "Run `just census-all` to check the figures.")
+        );
+        assert_eq!(
+            summary
+                .lines()
+                .filter(|line| line.starts_with("<!--"))
+                .count(),
+            1
+        );
+    }
 }
