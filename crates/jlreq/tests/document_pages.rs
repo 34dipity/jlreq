@@ -758,58 +758,6 @@ fn page_marks_keep_base_cells_and_selection_on_the_grid() -> Result<(), FixtureE
 }
 
 #[test]
-fn printed_labels_apply_page_exceptions_without_losing_the_saved_heads() -> Result<(), FixtureError>
-{
-    use jlreq::{LabelPosition::TopOuter, PageLabels};
-    let fonts = fonts()?;
-    let labels = PageLabels::new(FontSize::try_new(8.0)?)
-        .with_running_heads("節", Some("章"))?
-        .with_positions(TopOuter, TopOuter)
-        .omit_running_heads_on(&[4, 1])?
-        .omit_page_numbers_on(&[2, 4])?
-        .with_bottom_center_numbers_on(&[3, 4])?;
-    ensure_eq!(labels.running_head(1), None);
-    ensure_eq!(labels.running_head(3), Some("節"));
-    let mut book = DocumentBuilder::new("一\n二\n三\n四\n五");
-    book.page_labels(labels);
-    let doc = book.build()?;
-    let options = LayoutOptions::for_pages(page_format(16.0, 4, 1, 1)?);
-    let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
-    let [first, second, third, fourth, fifth] = layout.pages() else {
-        return Err(FixtureError::Mismatch("five leaves".into()));
-    };
-    ensure!(first.running_head().is_none());
-    ensure_eq!(first.page_number().map(jlreq::PageLabel::text), Some("1"));
-    ensure!(second.page_number().is_none());
-    ensure_eq!(
-        second.running_head().map(jlreq::PageLabel::text),
-        Some("章")
-    );
-    let moved = third
-        .page_number()
-        .ok_or_else(|| FixtureError::Mismatch("moved number".into()))?;
-    ensure_eq!(moved.text(), "3");
-    printed_labels::check_moved_number(moved, fourth, fifth)?;
-    let saved = jlreq::replay::write(&doc, &options, &fonts);
-    ensure!(saved.contains("omit-heads-on=1,4"));
-    ensure!(saved.contains("omit-numbers-on=2,4"));
-    ensure!(saved.contains("bottom-center-numbers-on=3,4"));
-    let replay = jlreq::replay::read(&saved)?;
-    ensure_eq!(replay.document(), &doc);
-    ensure_eq!(replay.replay(&fonts)?, layout);
-    ensure!(jlreq::verify::inspect(&layout).is_sound());
-    for bad in ["0", "4,4", "1,-2", "1,,2"] {
-        ensure!(
-            jlreq::replay::read(
-                &saved.replace("omit-heads-on=1,4", &format!("omit-heads-on={bad}"))
-            )
-            .is_err()
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn spanning_headings_save_a_requested_start_and_reject_incomplete_fields()
 -> Result<(), FixtureError> {
     use jlreq::{BlockHeading, SpanningHeading};

@@ -6,7 +6,7 @@ use super::{
     fonts, layout_options, page_format,
 };
 
-pub(super) fn check_moved_number(
+fn check_moved_number(
     moved: &jlreq::PageLabel,
     fourth: &jlreq::Page,
     fifth: &jlreq::Page,
@@ -365,5 +365,57 @@ fn printed_labels_skip_blanks_and_reject_extra_lines() -> Result<(), FixtureErro
     ensure!(
         matches!(jlreq::layout_document(&large.build()?,&fonts,settings),Err(e) if e.code()=="layout.label-does-not-fit")
     );
+    Ok(())
+}
+
+#[test]
+fn printed_labels_apply_page_exceptions_without_losing_the_saved_heads() -> Result<(), FixtureError>
+{
+    use jlreq::{LabelPosition::TopOuter, PageLabels};
+    let fonts = fonts()?;
+    let labels = PageLabels::new(FontSize::try_new(8.0)?)
+        .with_running_heads("節", Some("章"))?
+        .with_positions(TopOuter, TopOuter)
+        .omit_running_heads_on(&[4, 1])?
+        .omit_page_numbers_on(&[2, 4])?
+        .with_bottom_center_numbers_on(&[3, 4])?;
+    ensure_eq!(labels.running_head(1), None);
+    ensure_eq!(labels.running_head(3), Some("節"));
+    let mut book = DocumentBuilder::new("一\n二\n三\n四\n五");
+    book.page_labels(labels);
+    let doc = book.build()?;
+    let options = LayoutOptions::for_pages(page_format(16.0, 4, 1, 1)?);
+    let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
+    let [first, second, third, fourth, fifth] = layout.pages() else {
+        return Err(FixtureError::Mismatch("five leaves".into()));
+    };
+    ensure!(first.running_head().is_none());
+    ensure_eq!(first.page_number().map(jlreq::PageLabel::text), Some("1"));
+    ensure!(second.page_number().is_none());
+    ensure_eq!(
+        second.running_head().map(jlreq::PageLabel::text),
+        Some("章")
+    );
+    let moved = third
+        .page_number()
+        .ok_or_else(|| FixtureError::Mismatch("moved number".into()))?;
+    ensure_eq!(moved.text(), "3");
+    check_moved_number(moved, fourth, fifth)?;
+    let saved = jlreq::replay::write(&doc, &options, &fonts);
+    ensure!(saved.contains("omit-heads-on=1,4"));
+    ensure!(saved.contains("omit-numbers-on=2,4"));
+    ensure!(saved.contains("bottom-center-numbers-on=3,4"));
+    let replay = jlreq::replay::read(&saved)?;
+    ensure_eq!(replay.document(), &doc);
+    ensure_eq!(replay.replay(&fonts)?, layout);
+    ensure!(jlreq::verify::inspect(&layout).is_sound());
+    for bad in ["0", "4,4", "1,-2", "1,,2"] {
+        ensure!(
+            jlreq::replay::read(
+                &saved.replace("omit-heads-on=1,4", &format!("omit-heads-on={bad}"))
+            )
+            .is_err()
+        );
+    }
     Ok(())
 }
