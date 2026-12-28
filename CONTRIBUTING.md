@@ -174,10 +174,20 @@ A change that makes the library do more work fails it on the next push, which is
 it is deliberately not a gate.
 Adopt an intended change with `JLREQ_BLESS=1` and say in the commit message why the figure moved.
 
-`crates/jlreq/tests/behavior_lock.rs` and `crates/jlreq-conformance/tests/behavior_lock.rs` are the behavior lock, and `just verify` runs both halves; `cargo test -p jlreq -p jlreq-conformance --test behavior_lock` runs them alone.
-Between them they record everything the library answers — each layout or refusal, every diagnostic, the decision traces, what the editing queries return — for every published conformance case, every trace scenario, the workload shapes, the inputs of every example but `system_fonts` (whose input is whatever fonts the host has installed), and the committed seeds of the composition, high-level layout, region flow and replay-bundle fuzz harnesses, and they hold one SHA-256 digest per item in the `behavior.lock` beside each test.
-A refactoring proves it changed nothing a caller can observe by leaving both files as they were, and a float is hashed by its bits, so an answer that is merely close is not the same answer.
-Adopt an intended change with `JLREQ_BLESS=1`, read which items the failure named, and say in the commit message why they moved.
+The `jlreq` and `jlreq-conformance` crates each have a `tests/behavior_lock.rs` test.
+Each test compares the SHA-256 digest of each item with the entry in the adjacent `behavior.lock`.
+Run both with `just verify` or `cargo test -p jlreq -p jlreq-conformance --test behavior_lock`.
+The library tests cover trace scenarios, editing queries, workload shapes, and example inputs.
+They also cover the committed fuzz seeds for composition, layout, region flow, and replay.
+The `system_fonts` example depends on the fonts on the host and has no fixed input.
+The tests use the bit pattern of each float.
+
+The conformance tests record paragraph layouts, refusals, diagnostics, and decision traces.
+For each document they check the full response from the sample engine and record its bytes.
+`just conform-documents` checks the resource suite in release mode.
+The conformance crate records the digests in `tests/document-limits.lock`.
+Review the changes before running the affected test with `JLREQ_BLESS=1`.
+Explain any changes to the digests in the commit message.
 
 `just miri` interprets the core and the SFNT readers, which is where a standard-library boundary mistake — an out-of-bounds slice, an invalid `str` reconstruction, an aliasing error inside a `&mut` walk — becomes a reported fault rather than a value that happens to look fine.
 It is an audit rather than a gate and is outside `just ci`: the core's library tests take about eleven hours under the interpreter, so run it when the arithmetic or the slicing has moved and let it run overnight.
@@ -300,7 +310,9 @@ Changing `baseline_version` or `compatible_series` is a release-policy change, n
 Tracked UTF-8 files use LF, including on Windows, and local links in tracked Markdown are part of the repository contract.
 Keep links relative so they work in a checkout and run `just repository`; the gate holds the release-ready state and rejects CR bytes, missing targets, and links that escape the repository while leaving binary files, external URLs,
 and in-page anchors alone.
-Use canonical JLReq addresses from `spec/derived/rules.tsv` in protocol case metadata.
+Use addresses from `spec/derived/rules.tsv` for paragraph cases.
+Document cases follow the [section and resource conventions](docs/design/conformance.md#published-cases).
+Update [the inventory](docs/design/document-cases.tsv) with the source tests and expected result.
 
 A figure written in prose is a second carrier of something the tree already computes, so `just facts` holds it to the first.
 The case, rule, question and census counts, each engine's milestone counts and the transcription each engine reads are derived from the files that carry them and read back out of every tracked Markdown file, every data file and every source comment, in digits or spelled out.

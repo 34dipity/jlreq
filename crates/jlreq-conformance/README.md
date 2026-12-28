@@ -26,7 +26,24 @@ The watchdog covers all pipe I/O through completion.
 On failure, the runner cancels its pipe I/O before killing and waiting for its direct child, preserving the primary error and bounded diagnostics.
 Run `--help` for `--verbose`, timeout, and size-limit controls.
 
-The package includes `protocol.schema.json`, `document.schema.json`, the built-in suite, and `jlreq-sample-engine`.
+The built-in suite checks both paragraph and document layouts.
+Each record in `suite.ndjson` contains a request and its expected response.
+The package includes `protocol.schema.json`, `document.schema.json`, and `jlreq-sample-engine`.
+Run the resource suite to check how an engine handles limits.
+To run the examples from the package directory, install the tools and put the engine on your search path.
+
+```sh
+jlreq-conformance run --verbose jlreq-sample-engine
+jlreq-conformance run --verbose jlreq-sample-engine document-limits.ndjson
+```
+
+Replace `jlreq-sample-engine` with the path to your engine to check its responses.
+To check each paragraph inside a document with one block, use the packaged filter with `jaq`.
+
+```sh
+jaq -c -f single-paragraph-documents.jq suite.ndjson | jlreq-conformance run --verbose jlreq-sample-engine -
+```
+
 The crate provides command-line tools only.
 
 See the [protocol design](https://github.com/34dipity/jlreq/blob/main/docs/design/conformance.md) and [main repository guide](https://github.com/34dipity/jlreq) for the 0.1.0 contract.
