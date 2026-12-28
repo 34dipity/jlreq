@@ -35,6 +35,9 @@ pub(super) fn parse(arguments: &[String]) -> io::Result<Vec<Engine<'_>>> {
         }
         let bytes = std::fs::read(executable)
             .map_err(|error| io::Error::new(error.kind(), format!("{executable}: {error}")))?;
+        if bytes.is_empty() {
+            return Err(invalid(format!("empty executable {executable}")));
+        }
         if let Some(first) = digests.insert(sha256(&bytes), label) {
             return Err(invalid(format!("{label} duplicates {first}")));
         }

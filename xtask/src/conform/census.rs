@@ -22,16 +22,6 @@ use groups::{capture, kinds};
 use report::render;
 use revision::revision;
 
-pub(crate) const ENGINES: Gate = Gate {
-    name: "census-engines",
-    purpose: "distinct labels select different executables",
-    reference: "docs/design/conformance.md",
-    run: |arguments| {
-        engines(arguments)?;
-        Ok(Vec::new())
-    },
-};
-
 pub(crate) const ALL: Gate = Gate {
     name: "census-all",
     purpose: "all engine pairs agree on every census request and match the published counts",
@@ -232,8 +222,8 @@ fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
     let expected = std::fs::read(published);
     write::file(&record, b"Census incomplete.\n")?;
     write::file(&generated, b"")?;
-    let source = revision(Path::new("."))?;
     let columns = engines(arguments)?;
+    let source = revision(Path::new("."))?;
     let (summary, mut findings) = collect(probe, &columns)?;
     if revision(Path::new("."))? != source {
         return Err(invalid(format!(
@@ -346,14 +336,19 @@ mod tests {
     }
 
     #[test]
-    fn detect_an_unreadable_engine_before_running_the_probe() -> io::Result<()> {
-        let work = write::Scratch::new("check-labels", &[("first", "1")])?;
+    fn detect_empty_and_unreadable_engines_before_running_the_probe() -> io::Result<()> {
+        let work = write::Scratch::new("check-labels", &[("first", "1"), ("empty", "")])?;
         let engine = |name: &str| format!("{name}={}", work.path().join(name).display());
-        let result = crate::gate("census-engines")
-            .map(|gate| (gate.run)(&[engine("first"), engine("absent")]));
-        assert!(
-            matches!(result, Some(Err(error)) if error.kind() == io::ErrorKind::NotFound && error.to_string().contains("absent"))
-        );
+        for (name, reason) in [
+            ("empty", io::ErrorKind::InvalidData),
+            ("absent", io::ErrorKind::NotFound),
+        ] {
+            let inputs = [engine("first"), engine(name)];
+            let result = super::engines(&inputs);
+            assert!(
+                matches!(result, Err(error) if error.kind() == reason && error.to_string().contains(name))
+            );
+        }
         Ok(())
     }
 
