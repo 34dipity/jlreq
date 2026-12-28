@@ -2,14 +2,13 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The conformance half of the behavior lock: every published case, answered as the sample engine answers it, held to `tests/behavior.lock`.
+//! Lock the sample engine's answers to the published suite.
 //!
-//! The runner compares each case's response with the `expected` block the suite states, and that block states only what the protocol carries.
-//! This records more: the exact response bytes the sample engine writes, a layout or a refusal it answers in band, or the refusal it prints when it answers nothing, and then, for a layout, everything the core layout states through its own accessors, and the full decision trace of the case.
-//! A refactoring that leaves every case's protocol answer alone but moves a diagnostic message, a rendering, or the order in which the search weighed two candidates moves a digest here.
-//!
-//! The facade half, in `crates/jlreq/tests/behavior_lock.rs`, holds the rest of the corpus and says what that is; this half is here because reading the suite takes `serde_json`, which only this crate may depend on (`xtask purity`).
-//! A request is read by `src/sample_engine/protocol.rs` itself, declared here as a module the way the sample engine and `tests/suite_soundness.rs` declare it, so a case means exactly what it means to the published engine rather than to a second reading of the protocol.
+//! For paragraphs, record the response, the full layout or refusal, and the decision trace.
+//! For documents, record the response bytes after checking the complete answer.
+//! Each document can contain several paragraphs.
+//! The facade lock in `crates/jlreq/tests/behavior_lock.rs` covers the rest of the corpus.
+//! Only the conformance crate can use `serde_json` to read the suite.
 //!
 //! To adopt an intended change, run with `JLREQ_BLESS=1`, read which cases moved, and say in the commit message why they did.
 
@@ -21,6 +20,7 @@ use jlreq_core::trace::{Categories, Trace};
 use serde_json::Value;
 
 mod check_support;
+mod child_process;
 mod common;
 mod lock_support;
 
@@ -74,6 +74,97 @@ fn answer(request: &Value) -> serde_json::Result<Record> {
     Ok(record)
 }
 
+fn record_documents(
+    suite: &str,
+    output: &str,
+    digests: &mut BTreeMap<String, String>,
+) -> Result<(), Box<dyn Error>> {
+    let mut replies = output.lines();
+    for row in suite.lines().filter(|line| !line.trim().is_empty()) {
+        let case = common::parse_json(row)?;
+        let id = case["id"].as_str().ok_or("missing case ID")?;
+        let line = replies
+            .next()
+            .ok_or_else(|| format!("missing reply for {id}"))?;
+        let reply = common::parse_json(line)?;
+        for key in ["protocol", "spec", "id"] {
+            check!(reply[key] == case[key], "{id}: wrong {key}");
+        }
+        if case["protocol"] == "jlreq.conformance.document/1" {
+            check!(
+                reply["response"] == case["expected"],
+                "{id}: unexpected document response"
+            );
+            let mut record = Record::new();
+            record.label("response");
+            record.text(line);
+            check!(
+                digests
+                    .insert(format!("suite/{id}"), record.digest())
+                    .is_none(),
+                "{id}: duplicate document"
+            );
+        }
+    }
+    check!(replies.next().is_none(), "extra response");
+    Ok(())
+}
+
+fn documents(file: &str, digests: &mut BTreeMap<String, String>) -> Result<(), Box<dyn Error>> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+    let output = child_process::executable(Path::new(env!("CARGO_BIN_EXE_jlreq-sample-engine")))
+        .stdin(std::fs::File::open(&path)?)
+        .output()?;
+    check!(
+        output.status.success() && output.stderr.is_empty(),
+        "{file}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    record_documents(
+        &std::fs::read_to_string(path)?,
+        std::str::from_utf8(&output.stdout)?,
+        digests,
+    )
+}
+
+#[test]
+fn document_digests_require_one_matching_answer_per_case() -> Result<(), Box<dyn Error>> {
+    let case = r#"{"protocol":"jlreq.conformance.document/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"2.2.4/empty-continuous-flow-has-no-page-grid","rules":["2.2.4"],"request":{"blocks":[],"line_extent":40,"writing_mode":"horizontal-tb"},"expected":{"diagnostics":[],"grid":null,"lines":[],"spreads":[]}}"#;
+    let answer = r#"{"id":"2.2.4/empty-continuous-flow-has-no-page-grid","protocol":"jlreq.conformance.document/1","spec":"jlreq-2020-08-11+unicode-17.0.0","response":{"diagnostics":[],"grid":null,"lines":[],"spreads":[]}}"#;
+    let mut digests = BTreeMap::new();
+    record_documents(case, answer, &mut digests)?;
+    check!(digests.len() == 1, "missing digest");
+    check!(
+        record_documents(case, answer, &mut digests).is_err(),
+        "duplicate"
+    );
+    for changed in [
+        String::new(),
+        format!("{answer}\n{answer}"),
+        answer.replace("2.2.4", "2.2.5"),
+        answer.replace("document/1", "paragraph/1"),
+        answer.replace("17.0.0", "18.0.0"),
+        answer.replace("null", "{}"),
+    ] {
+        check!(
+            record_documents(case, &changed, &mut BTreeMap::new()).is_err(),
+            "invalid response accepted"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "just conform-documents runs the search budget case in release mode"]
+fn document_limits_match_the_recorded_engine_responses() -> Result<(), Box<dyn Error>> {
+    let mut digests = BTreeMap::new();
+    documents("document-limits.ndjson", &mut digests)?;
+    check!(digests.len() == 21, "expected all 21 document limit cases");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/document-limits.lock");
+    lock::hold(&path, &digests, &[])?;
+    Ok(())
+}
+
 /// Every published case answers what it answered when the lock was last blessed.
 #[test]
 fn every_published_case_answers_as_it_did() -> Result<(), Box<dyn Error>> {
@@ -86,6 +177,7 @@ fn every_published_case_answers_as_it_did() -> Result<(), Box<dyn Error>> {
             return Err(format!("the suite states the case {id} twice").into());
         }
     }
+    documents("suite.ndjson", &mut digests)?;
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(LOCK);
     match lock::hold(&path, &digests, &[]) {
         Ok(summary) => {
