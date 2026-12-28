@@ -452,9 +452,12 @@ conform-expansion:
 # Compare each measure and document across all six pairs of built engines.
 conform-documents:
     JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_measurements_match_all_six_pairs
-    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --test-threads=1 --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_
     JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections
-    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_each_reference_engine_and_the_sample_engine
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_sample
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_haskell
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_racket
     cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test behavior_lock -- --ignored --exact document_limits_match_the_recorded_engine_responses
 
 # Hold every Japanese term this repository writes to the specification's own spelling of it,

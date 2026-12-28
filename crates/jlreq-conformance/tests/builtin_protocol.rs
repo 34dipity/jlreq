@@ -8085,33 +8085,57 @@ fn the_runner_lists_all_document_limits_outside_the_default_suite() {
     }
 }
 
-#[test]
-#[ignore = "just conform-documents supplies three reference engines and a release build"]
-fn document_limits_match_each_reference_engine_and_the_sample_engine() {
+fn document_limit_peers() -> [PathBuf; 3] {
     let paths = option_env!("JLREQ_DOCUMENT_PEERS").unwrap_or_default();
-    let [haskell, ocaml, racket] = document_peers(paths.as_ref())
-        .expect("run just conform-documents with three reference engines");
-    let sample = PathBuf::from(env!("CARGO_BIN_EXE_jlreq-sample-engine"));
+    document_peers(paths.as_ref()).expect("run just conform-documents with three reference engines")
+}
+
+fn check_document_limits(engine: &Path) {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("document-limits.ndjson");
     let cases = fs::read_to_string(&file).expect("resource cases");
     assert_eq!(cases.lines().count(), 21);
-    for engine in [sample, haskell, ocaml, racket] {
-        let output = conformance()
-            .args(["run", "--verbose"])
-            .arg(&engine)
-            .arg(&file)
-            .output()
-            .expect("run conformance checks");
-        assert_eq!(
-            output.status.code(),
-            Some(0),
-            "{}: {}",
-            engine.display(),
-            utf8(&output.stderr)
-        );
-        assert_eq!(output.stdout, Vec::<u8>::new());
-        assert_eq!(output.stderr, Vec::<u8>::new());
-    }
+    let output = conformance()
+        .args(["run", "--verbose"])
+        .arg(engine)
+        .arg(&file)
+        .output()
+        .expect("run conformance checks");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}: {}",
+        engine.display(),
+        utf8(&output.stderr)
+    );
+    assert_eq!(output.stdout, Vec::<u8>::new());
+    assert_eq!(output.stderr, Vec::<u8>::new());
+}
+
+#[test]
+#[ignore = "just conform-documents supplies three reference engines and a release build"]
+fn document_limits_match_sample() {
+    check_document_limits(Path::new(env!("CARGO_BIN_EXE_jlreq-sample-engine")));
+}
+
+#[test]
+#[ignore = "just conform-documents supplies three reference engines and a release build"]
+fn document_limits_match_haskell() {
+    let [haskell, _, _] = document_limit_peers();
+    check_document_limits(&haskell);
+}
+
+#[test]
+#[ignore = "just conform-documents supplies three reference engines and a release build"]
+fn document_limits_match_ocaml() {
+    let [_, ocaml, _] = document_limit_peers();
+    check_document_limits(&ocaml);
+}
+
+#[test]
+#[ignore = "just conform-documents supplies three reference engines and a release build"]
+fn document_limits_match_racket() {
+    let [_, _, racket] = document_limit_peers();
+    check_document_limits(&racket);
 }
 
 #[test]

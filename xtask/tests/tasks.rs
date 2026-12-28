@@ -625,7 +625,7 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "conform-documents",
-        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --test-threads=1 --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_",
     ),
     (
         "conform-documents",
@@ -633,7 +633,19 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "conform-documents",
-        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_each_reference_engine_and_the_sample_engine",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_sample",
+    ),
+    (
+        "conform-documents",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_haskell",
+    ),
+    (
+        "conform-documents",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml",
+    ),
+    (
+        "conform-documents",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_racket",
     ),
     (
         "conform-documents",
@@ -796,6 +808,21 @@ fn the_leak_fixture_build_finishes_before_the_readiness_deadline_starts() -> Res
 }
 
 #[test]
+fn each_document_limit_stream_gets_an_independent_deadline() {
+    let justfile = read("Justfile").expect("the Justfile is readable");
+    let recipes = recipes(&justfile);
+    let documents = recipes.get("conform-documents").expect("document checks");
+    assert_eq!(
+        documents
+            .body
+            .iter()
+            .filter(|line| line.contains("--exact document_limits_match_"))
+            .count(),
+        5
+    );
+}
+
+#[test]
 fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestError> {
     let justfile = read("Justfile")?;
     ensure!(
@@ -803,17 +830,6 @@ fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestEr
         "the document checks must compare all three reference engines"
     );
     let recipes = recipes(&justfile);
-    let documents = recipes
-        .get("conform-documents")
-        .ok_or_else(|| "missing document checks".to_owned())?;
-    ensure_eq!(
-        documents
-            .body
-            .iter()
-            .filter(|line| line.contains("--exact document_limits_match_"))
-            .count(),
-        2
-    );
     for &(name, command) in REQUIRED_COMMANDS {
         let recipe = recipes.get(name).ok_or_else(|| format!("missing {name}"))?;
         ensure!(
