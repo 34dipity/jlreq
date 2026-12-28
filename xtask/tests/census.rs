@@ -155,12 +155,12 @@ fn the_census_and_its_summary_name_the_paragraph_protocol() -> io::Result<()> {
         .env("PATH", &census.path)
         .output()?;
     let report = fs::read_to_string(census.root.path().join("target/census/conformance-run.md"))?;
-    assert_eq!(output.status.code(), Some(1));
-    assert!(report.contains(REVISION));
+    ensure_eq!(output.status.code(), Some(1));
+    ensure!(report.contains(REVISION));
     let summary = include_str!("../../docs/generated/conformance-summary.md");
     let line = "Protocol `jlreq.conformance.paragraph/1`, specification `jlreq-2020-08-11+unicode-17.0.0`.";
-    assert_eq!(report.lines().filter(|&header| header == line).count(), 1);
-    assert_eq!(summary.lines().filter(|&header| header == line).count(), 1);
+    ensure_eq!(report.lines().filter(|&header| header == line).count(), 1);
+    ensure_eq!(summary.lines().filter(|&header| header == line).count(), 1);
     Ok(())
 }
 
@@ -253,7 +253,7 @@ fn a_copied_engine_cannot_supply_two_census_labels() -> io::Result<()> {
     executable(&root.join("second"), &first)?;
     let output = census.run()?;
     let said = diagnostic(&output)?;
-    assert_eq!(output.status.code(), Some(1));
+    ensure_eq!(output.status.code(), Some(1));
     ensure!(said.contains("Second duplicates First"), "{said}");
     ensure!(
         !root
@@ -320,12 +320,12 @@ fn the_census_reports_the_first_field_without_an_external_diff_tool() -> io::Res
         let census = Census::new(tool)?;
         let output = census.run()?;
         let said = diagnostic(&output)?;
-        assert_eq!(output.status.code(), Some(1), "{said}");
+        ensure_eq!(output.status.code(), Some(1), "{said}");
         let path = census
             .root
             .path()
             .join("target/census/kind01.first-second.diff");
-        assert!(fs::read_to_string(path)?.contains("a $.response.advance"));
+        ensure!(fs::read_to_string(path)?.contains("a $.response.advance"));
     }
     Ok(())
 }

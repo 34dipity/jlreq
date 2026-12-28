@@ -276,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn count_each_differing_answer_once_even_when_several_fields_change() -> io::Result<()> {
+    fn count_each_differing_answer_once_even_when_several_fields_change() {
         let left = [
             answer("a", [1, 5]),
             answer("b", [2, 4]),
@@ -289,28 +289,29 @@ mod tests {
             answer("a", [5, 1]),
         ]
         .concat();
-        let work = write::Scratch::new("count-census", &[("left", &left), ("right", &right)])?;
+        let work = write::Scratch::new("count-census", &[("left", &left), ("right", &right)])
+            .expect("answer files");
         let requests = BTreeSet::from(["a".to_owned(), "b".to_owned(), "c".to_owned()]);
         let path = |name: &str| work.path().join(name).display().to_string();
         let diff = work.path().join("changes");
-        let changed = compare(&requests, &path("left"), &path("right"), &diff)?;
+        let changed = compare(&requests, &path("left"), &path("right"), &diff).expect("pair count");
         assert_eq!(changed, 2);
-        let details = std::fs::read_to_string(diff)?;
+        let details = std::fs::read_to_string(diff).expect("differing fields");
         assert_eq!(details.matches("$.response.advances[0]").count(), 2);
         assert!(!details.contains("\"id\":\"b\""));
-        Ok(())
     }
 
     #[test]
-    fn keep_manifest_order_and_reject_duplicate_executables() -> io::Result<()> {
+    fn keep_manifest_order_and_reject_duplicate_executables() {
         let work = write::Scratch::new(
             "engines",
             &[("a", "1"), ("b", "2"), ("c", "3"), ("copy", "1")],
-        )?;
+        )
+        .expect("three distinct executables and a copy");
         let engine =
             |label: &str, file: &str| format!("{label}={}", work.path().join(file).display());
         let inputs = [engine("One", "a"), engine("Two", "b"), engine("Three", "c")];
-        let engines = super::engines(&inputs)?;
+        let engines = super::engines(&inputs).expect("manifest");
         assert_eq!(
             engines.first().map(|(_, executable)| *executable),
             work.path().join("a").to_str()
@@ -330,14 +331,14 @@ mod tests {
             );
         }
         assert!(
-            matches!(super::engines(&[engine("One","a")]), Err(error) if error.kind() == io::ErrorKind::InvalidData)
+            matches!(super::engines(&[engine("One", "a")]), Err(error) if error.kind() == io::ErrorKind::InvalidData)
         );
-        Ok(())
     }
 
     #[test]
-    fn detect_empty_and_unreadable_engines_before_running_the_probe() -> io::Result<()> {
-        let work = write::Scratch::new("check-labels", &[("first", "1"), ("empty", "")])?;
+    fn detect_empty_and_unreadable_engines_before_running_the_probe() {
+        let work = write::Scratch::new("check-labels", &[("first", "1"), ("empty", "")])
+            .expect("empty executable");
         let engine = |name: &str| format!("{name}={}", work.path().join(name).display());
         for (name, reason) in [
             ("empty", io::ErrorKind::InvalidData),
@@ -349,11 +350,10 @@ mod tests {
                 matches!(result, Err(error) if error.kind() == reason && error.to_string().contains(name))
             );
         }
-        Ok(())
     }
 
     #[test]
-    fn measure_each_pair_by_id_in_manifest_order() -> io::Result<()> {
+    fn measure_each_pair_by_id_in_manifest_order() {
         let first = answer("one", [3, 5]);
         let second = answer("two", [4, 6]);
         let same = format!("{first}{second}");
@@ -368,41 +368,43 @@ mod tests {
                 ("ruby.c.raw", &format!("{second}{first}")),
                 ("ruby.d.raw", &format!("{first}{}", answer("two", [6, 4]))),
             ],
-        )?;
+        )
+        .expect("raw answers");
         let columns = [
             ("A", "first"),
             ("B", "second"),
             ("C", "third"),
             ("D", "fourth"),
         ];
-        let (cases, counts) = super::measure(&work.path().display().to_string(), "ruby", &columns)?;
+        let (cases, counts) = super::measure(&work.path().display().to_string(), "ruby", &columns)
+            .expect("census row");
         assert_eq!(cases, 2);
         assert_eq!(counts, [2, 0, 1, 2, 1, 1]);
-        let diff = std::fs::read_to_string(work.path().join("ruby.b-c.diff"))?;
+        let diff = std::fs::read_to_string(work.path().join("ruby.b-c.diff"))
+            .expect("differences between B and C");
         assert!(diff.contains("one $.response") && diff.contains("two $.response"));
-        Ok(())
     }
 
     #[test]
-    fn publish_per_pair_counts_and_their_measured_totals() -> io::Result<()> {
+    fn publish_per_pair_counts_and_their_measured_totals() {
         let columns = [("A", "first"), ("B", "second"), ("C", "third")];
         let rows = [("ruby", 2, vec![2, 0, 2]), ("tabs", 328_011, vec![3, 3, 0])];
-        let (summary, findings) = super::render(&columns, &rows)?;
+        let (summary, findings) = super::render(&columns, &rows).expect("measured totals");
         assert!(summary.contains("| Census | Cases | A ↔ B | A ↔ C | B ↔ C |"));
         assert!(summary.contains("| `ruby` | 2 | 2 | 0 | 2 |"));
         assert!(summary.contains("| `tabs` | 328011 | 3 | 3 | 0 |"));
         assert!(summary.ends_with("| **Total** | **328013** | **5** | **3** | **2** |\n"));
         assert_eq!(findings.len(), 3);
-        let (_, incomplete) = super::render(&columns, &[("ruby", 2, vec![0, 0, 0])])?;
+        let (_, incomplete) =
+            super::render(&columns, &[("ruby", 2, vec![0, 0, 0])]).expect("short census");
         assert!(incomplete.iter().any(|message| message.contains("328013")));
-        Ok(())
     }
 
     #[test]
-    fn require_fourteen_distinct_file_safe_census_groups() -> io::Result<()> {
+    fn require_fourteen_distinct_file_safe_census_groups() {
         let names = (1..=14).map(|i| format!("group-{i}")).collect::<Vec<_>>();
         let registry = names.join("\n");
-        assert_eq!(super::kinds(&registry)?, names);
+        assert_eq!(super::kinds(&registry).expect("group registry"), names);
         for broken in [
             registry.replace("group-14", "group-1"),
             registry.replace("group-14", "../escape"),
@@ -414,32 +416,34 @@ mod tests {
                 matches!(super::kinds(&broken), Err(error) if error.kind() == io::ErrorKind::InvalidData)
             );
         }
-        Ok(())
     }
 
     #[test]
-    fn record_the_git_revision_and_mark_a_dirty_checkout() -> io::Result<()> {
+    fn record_the_git_revision_and_mark_a_dirty_checkout() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let head = crate::process::git(root, &["log", "-1", "--format=%H"])?;
-        let dirty = crate::process::git(root, &["status", "--porcelain"])?;
+        let head = crate::process::git(root, &["log", "-1", "--format=%H"]).expect("git log");
+        let dirty = crate::process::git(root, &["status", "--porcelain"]).expect("git status");
         assert!(head.succeeded() && dirty.succeeded());
-        let expected = head.stdout_text()?.trim();
+        let expected = head.stdout_text().expect("commit ID").trim();
         let suffix = if dirty.stdout.is_empty() {
             ""
         } else {
             "-dirty"
         };
-        assert_eq!(super::revision(root)?, format!("{expected}{suffix}"));
+        assert_eq!(
+            super::revision(root).expect("checkout revision"),
+            format!("{expected}{suffix}")
+        );
         assert!(
             matches!(super::revision(&root.join("Cargo.toml")), Err(error) if error.to_string().contains("git"))
         );
-        Ok(())
     }
 
     #[cfg(unix)]
     #[test]
-    fn preserve_the_engine_failure_even_if_it_prints_an_answer() -> io::Result<()> {
-        let work = write::Scratch::new("census-captures", &[("requests", "one\ntwo\n")])?;
+    fn preserve_the_engine_failure_even_if_it_prints_an_answer() {
+        let work = write::Scratch::new("census-captures", &[("requests", "one\ntwo\n")])
+            .expect("request file");
         let source = work.path().join("requests");
         let target = work.path().join("answers");
         let result = super::capture(
@@ -449,10 +453,15 @@ mod tests {
             &target,
         );
         assert!(matches!(result, Err(error) if error.to_string().contains('7')));
-        assert_eq!(std::fs::read_to_string(&target)?, "one\n");
-        super::capture("sh", &["-c", "echo done"], None, &target)?;
-        assert_eq!(std::fs::read_to_string(target)?, "done\n");
-        Ok(())
+        assert_eq!(
+            std::fs::read_to_string(&target).expect("partial output"),
+            "one\n"
+        );
+        super::capture("sh", &["-c", "echo done"], None, &target).expect("second command");
+        assert_eq!(
+            std::fs::read_to_string(target).expect("second output"),
+            "done\n"
+        );
     }
 
     #[test]
