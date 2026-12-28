@@ -39,8 +39,8 @@ use super::placement::{
     plan_ruby_attachments, record_resolved_tabs, resolve_line_tabs_from_origin, widow_penalty,
 };
 use super::ruby::{
-    class_from_construct, class_of_cluster, class_of_cluster_with_style, listed_class_of_cluster,
-    ruby_line_leading_separation, sets_nothing_at_a_line_head, width_with_sentence_space,
+    class_of_cluster, class_of_cluster_with_style, ruby_line_leading_separation,
+    sets_nothing_at_a_line_head, width_with_sentence_space,
 };
 use super::search::{
     check_limit, cluster_index_at_or_after, fast_measure_line, fast_minimum_width,
@@ -65,7 +65,10 @@ mod tests;
 #[cfg(kani)]
 mod kani_laws;
 
+mod classification;
 mod joint;
+
+use classification::cluster_classification;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Candidate {
@@ -2252,35 +2255,15 @@ fn line_trims(paragraph: &Paragraph, start_cluster: usize, end_cluster: usize) -
     trims
 }
 
-/// Say what class each cluster composes under, and what decided it.
-///
-/// A class is a function of an occurrence ([ADR 0008](https://github.com/34dipity/jlreq/blob/main/docs/adr/0008-classification-is-a-function-of-an-occurrence.md)),
-/// so the same code point can be two classes in one paragraph and every table lookup downstream turns on which.
-/// Five published readings answer questions nobody could see being answered — the ambiguous context, the unlisted code point, the compatibility ideograph, the qualified grouped numeral, the inexpressible advance — and this is where each of them becomes visible.
-///
-/// `listed` is the class the code point alone would carry, present only where a construct overrode it.
-/// Where the two agree there is nothing to say, and saying it would double the width of the commonest event in the family.
 fn record_classes(paragraph: &Paragraph, style: &Style, trace: &mut Trace) {
     if !trace.wants(Categories::CLASSIFY) {
         return;
     }
     let clusters = paragraph.text.clusters();
     for ((ordinal, cluster), end) in clusters.iter().enumerate().zip(1..=clusters.len()) {
-        let class = class_of_cluster_with_style(paragraph, style, ordinal);
-        let (construct, listed) = class_from_construct(paragraph, ordinal)
-            .and_then(|(construct, _)| {
-                let listed = listed_class_of_cluster(paragraph, Some(style), ordinal)?;
-                (listed != class).then_some((construct, listed))
-            })
-            .unzip();
         trace.push(
             Site::paragraph(ordinal..end, cluster.range()),
-            Fact::ClusterClassified {
-                ordinal,
-                class,
-                listed,
-                construct,
-            },
+            cluster_classification(paragraph, style, ordinal),
         );
     }
 }

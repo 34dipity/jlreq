@@ -4,6 +4,50 @@
 
 use super::{Composer, NOTHING, Node, UNREACHED};
 
+#[test]
+fn classification_links_a_construct_only_to_a_changed_listed_class() {
+    use crate::axis::InlineExtent;
+    use crate::construct::Construct;
+    use crate::model::{Cluster, Frame, ShapedText, Size};
+    use crate::paragraph::Paragraph;
+    use crate::style::AmbiguousContext::{HighestClass, LowestClass};
+    use crate::style::Style;
+    use crate::trace::Fact;
+    for (frame, choice, formula, class, listed, construct) in [
+        (Frame::Proportional, HighestClass, false, 27_u8, None, None),
+        (Frame::FullEm, LowestClass, true, 17_u8, None, None),
+        (
+            Frame::Proportional,
+            HighestClass,
+            true,
+            17_u8,
+            Some(27_u8),
+            Some(0_usize),
+        ),
+    ] {
+        let cell = Cluster::new(0..1, InlineExtent::from_units(500));
+        let text = ShapedText::new("=", Size::square(1_000).expect("one em"), frame, [cell])
+            .expect("one sign");
+        let paragraph = Paragraph::builder(text, InlineExtent::from_units(2_000))
+            .constructs(formula.then(|| Construct::formula(0..1)))
+            .build()
+            .expect("one sign with an optional formula");
+        let style = Style::builder()
+            .ambiguous_context(choice)
+            .build()
+            .expect("a style");
+        assert_eq!(
+            super::cluster_classification(&paragraph, &style, 0),
+            Fact::ClusterClassified {
+                ordinal: 0,
+                class,
+                listed,
+                construct,
+            }
+        );
+    }
+}
+
 fn origin() -> Node {
     Node {
         cost: NOTHING,
