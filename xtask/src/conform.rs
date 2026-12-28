@@ -3746,19 +3746,33 @@ mod tests {
 
     /// A suite with nothing generated behind it and nothing deferred.
     fn bare_suite() -> Suite {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static WORKSPACE: AtomicUsize = AtomicUsize::new(0);
-        let id = WORKSPACE.fetch_add(1, Ordering::Relaxed);
-        let scratch =
-            crate::write::Scratch::empty(&format!("empty-suite-{id}")).expect("empty workspace");
         Suite {
             domains: super::domains::Domains::default(),
             passage_violations: Vec::new(),
+            directory_exists: false,
+            files: Vec::new(),
+            protocol_cases: None,
+            limits: None,
+            origins: super::documents::Origins::empty(),
+            protocol_schema: None,
+            document_schema: None,
+            schema: None,
+            rules: None,
+            questions: None,
+            anchors: None,
             units_per_em: Some(720),
             deferrals: Ledger::default(),
             milestones: Milestones::default(),
-            ..Suite::read(scratch.path()).expect("empty suite")
         }
+    }
+
+    #[test]
+    fn a_bare_suite_has_no_document_origins() {
+        let mut problems = Vec::new();
+        bare_suite()
+            .origins
+            .verify(std::iter::empty(), &mut problems);
+        assert_eq!(problems, Vec::<String>::new());
     }
 
     /// A ledger deferring one rule of `inventory` to a milestone.
@@ -4433,7 +4447,7 @@ mod tests {
         ] {
             let wrong = document.replace("jlreq.conformance.document/1", other);
             let (problems, cases) = examine_protocol_suite("renamed", &wrong);
-            assert!(!problems.is_empty());
+            assert_ne!(problems, Vec::<String>::new());
             assert!(cases.is_empty());
         }
     }

@@ -19,6 +19,14 @@ pub(super) struct Origins {
 }
 
 impl Origins {
+    #[cfg(test)]
+    pub(super) const fn empty() -> Self {
+        Self {
+            rows: String::new(),
+            tests: BTreeSet::new(),
+        }
+    }
+
     pub(super) fn read(root: &Path) -> io::Result<Self> {
         let rows = read_if_present(&root.join(INVENTORY))?.unwrap_or_default();
         let source = read_if_present(&root.join(SOURCE))?.unwrap_or_default();
