@@ -470,7 +470,7 @@ repository:
 facts:
     cargo run --quiet -p xtask -- facts
 
-# Write docs/generated/engines.md from every engine's engine.toml, its milestone files and spec/.
+# Write docs/generated/engines.md from the manifests, shared milestones, engine selections, and spec/.
 engines:
     cargo run --quiet -p xtask -- engines
 

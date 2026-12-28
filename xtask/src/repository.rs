@@ -27,7 +27,7 @@ pub(crate) const GATE: Gate = Gate {
     purpose: concat!(
         "the 0.1.0 workspace is release-ready, tracked UTF-8 files use LF, local Markdown ",
         "links resolve, every shell script is named by shellcheck, Cargo example outputs are unique, every documented census figure is the figure the census produced, ",
-        "every CI check reaches the required status bridge through `ci-required`, each reference engine's milestones ",
+        "every CI check reaches the required status bridge through `ci-required`, the shared milestones ",
         "partition the published suite, and each engine.toml names recipes the Justfile has, a ",
         "verification stage that requires its gate, and the transcriptions its ",
         "build embeds, with the Rust sample engine reading en and some engine reading ja"

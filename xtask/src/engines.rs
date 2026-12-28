@@ -1198,7 +1198,8 @@ fn render(
         "# Reference engines".to_owned(),
         String::new(),
         "Every directory under `engines/` is one reference engine, and its `engine.toml` states what it is.".to_owned(),
-        "The gates and recipes that enumerate the engines read those manifests, and `just engines` writes this file from them, from each engine's milestone files and from `spec/`.".to_owned(),
+        "The gates and recipes read the engine manifests.".to_owned(),
+        "`just engines` builds the inventory from the manifests, shared milestone lists, engine selections, and `spec/`.".to_owned(),
         "`just engines-check` fails when it is stale.".to_owned(),
         String::new(),
         row(&["Engine", "Language", "Directory", "Gate", "First required stage", "One census"]),
@@ -1886,6 +1887,7 @@ mod tests {
         )];
         let rendered = render(&[haskell], &milestones, &figures);
         assert!(rendered.contains("](../../crates/jlreq-conformance/milestones/)"));
+        assert!(!rendered.contains("each engine's milestone files"));
         for expected in [
             "<!-- SPDX-FileCopyrightText: 2026 jlreq contributors -->\n<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->\n",
             "| Haskell | Haskell | [`engines/haskell/`](../../engines/haskell/) | `just haskell-gate` | `ci` | `just census-haskell <kind>` |\n",
