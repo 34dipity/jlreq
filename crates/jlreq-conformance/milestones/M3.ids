@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+3.2.2/western-word-space-collapses-at-line-edges
+3.8.4/table-six-third-stage-relevels-the-residual
+E.2-note-4/different-inseparable-pair-expands
+B.2-note-14/permitted-iteration-mark-reclassifies
+B.2-note-15/prolonged-mark-reclassifies-as-katakana
+B.2-note-16/small-kana-reclassifies-by-script
+C.2-note-9/grouped-numeral-percent-stays-together
+C.2-note-10/grouped-numeral-western-default
+E.2-note-10/western-postfix-general-expands
+E.2-note-10/quantity-symbol-postfix-is-rigid
+E.1/quarter-em-expansion-expands-under-table-3
+E.1/quarter-em-expansion-is-withheld-under-table-5
+E.2-note-4/kunojiten-pair-is-one-kind-and-stays-solid
+E.2-note-4/kunojiten-pair-is-two-kinds-and-opens
+E.2-note-11/two-western-characters/table-six-leaves-the-space-closed
+E.2-note-11/two-western-characters/fourth-order-opportunity-opens
+3.8.4/nothing-before-the-line-head/no-space-opens-after-a-line-head-one-em
+C.2-note-1/iteration-mark-before-a-question-mark/reclassify
+C.2-note-1/iteration-mark-before-a-question-mark/matrix
+C.2-note-2/prolonged-mark-after-a-prefixed-abbreviation/reclassify
+C.2-note-2/prolonged-mark-after-a-prefixed-abbreviation/matrix
