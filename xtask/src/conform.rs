@@ -4342,6 +4342,27 @@ mod tests {
     }
 
     #[test]
+    fn document_suites_cannot_disappear_with_their_inventory() {
+        let mut suite = bare_suite();
+        suite.protocol_cases =
+            Some(published_case("3.3.9/emphasis-horizontal-mixed-size").to_owned());
+        for missing in [None, Some(String::new())] {
+            suite.limits = missing;
+            let (_, found) = suite.examine();
+            for path in [
+                "crates/jlreq-conformance/suite.ndjson",
+                "crates/jlreq-conformance/document-limits.ndjson",
+            ] {
+                assert!(
+                    found
+                        .iter()
+                        .any(|line| line.contains(path) && line.contains("no document cases"))
+                );
+            }
+        }
+    }
+
+    #[test]
     fn paragraph_messages_must_include_both_identifiers() {
         let schema = r#"{
             "properties": {

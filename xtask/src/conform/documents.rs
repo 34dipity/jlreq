@@ -91,6 +91,11 @@ pub(super) fn check(
     anchors: Option<&BTreeSet<String>>,
     problems: &mut Vec<String>,
 ) {
+    for (path, cases) in [(super::PROTOCOL_CASES_FILE, documents), (LIMITS, limits)] {
+        if !cases.iter().any(Case::is_document) {
+            problems.push(format!("{path}: no document cases to check"));
+        }
+    }
     for case in documents {
         for section in case.rules() {
             if anchors.is_none_or(|known| !known.contains(section)) {
