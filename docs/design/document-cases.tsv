@@ -125,3 +125,29 @@
 3.5.4/split-paragraph-minima-widow-2-one-column-orphan-2	3.5.4	layout	wire_document_prices_each_short_end_of_a_split_paragraph
 3.5.4/split-paragraph-minima-widow-65535-2-columns-orphan-65535	3.5.4	layout	wire_document_prices_each_short_end_of_a_split_paragraph
 3.5.4/split-paragraph-minima-widow-65535-one-column-orphan-65535	3.5.4	layout	wire_document_prices_each_short_end_of_a_split_paragraph
+3.6.3/tab-and-ruby-overhang-center-continuous-horizontal-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-center-continuous-horizontal-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-center-continuous-vertical-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-center-continuous-vertical-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-center-paginated-horizontal-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-center-paginated-horizontal-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-center-paginated-vertical-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-center-paginated-vertical-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-continuous-horizontal-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-continuous-horizontal-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-continuous-vertical-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-continuous-vertical-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-paginated-horizontal-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-paginated-horizontal-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-paginated-vertical-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-paginated-vertical-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-continuous-horizontal-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-continuous-horizontal-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-continuous-vertical-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-continuous-vertical-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-paginated-horizontal-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-paginated-horizontal-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-paginated-vertical-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-paginated-vertical-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-stop-after-mandatory-break-horizontal	3.6.3 3.7.2	layout	wire_document_restarts_tab_stops_at_mandatory_breaks_inside_groups
+3.6.3/tab-stop-after-mandatory-break-vertical	3.6.3 3.2.5	input.break-inside-construct	wire_document_restarts_tab_stops_at_mandatory_breaks_inside_groups
