@@ -13,9 +13,11 @@ use super::{Json, PROTOCOL, SPECIFICATION, difference};
 use crate::{Gate, write};
 
 mod engines;
+mod groups;
 mod report;
 
 use engines::parse as engines;
+use groups::kinds;
 use report::render;
 
 pub(crate) const ENGINES: Gate = Gate {
@@ -330,6 +332,25 @@ mod tests {
         assert_eq!(findings.len(), 3);
         let (_, incomplete) = super::render(&columns, &[("ruby", 2, vec![0, 0, 0])])?;
         assert!(incomplete.iter().any(|message| message.contains("328013")));
+        Ok(())
+    }
+
+    #[test]
+    fn require_fourteen_distinct_file_safe_census_groups() -> io::Result<()> {
+        let names = (1..=14).map(|i| format!("group-{i}")).collect::<Vec<_>>();
+        let registry = names.join("\n");
+        assert_eq!(super::kinds(&registry)?, names);
+        for broken in [
+            registry.replace("group-14", "group-1"),
+            registry.replace("group-14", "../escape"),
+            registry.replace("group-14", "Bad Name"),
+            registry.replace("group-14", ""),
+            format!("{registry}\nextra"),
+        ] {
+            assert!(
+                matches!(super::kinds(&broken), Err(error) if error.kind() == io::ErrorKind::InvalidData)
+            );
+        }
         Ok(())
     }
 }
