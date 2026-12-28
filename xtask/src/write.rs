@@ -129,14 +129,12 @@ fn same_file(first: &Path, second: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
-pub(crate) fn check_report(report: &Path, inputs: [&str; 3]) -> io::Result<()> {
+fn report_permissions(report: &Path, inputs: [&str; 3]) -> io::Result<Option<fs::Permissions>> {
     match fs::symlink_metadata(report) {
-        Ok(target) if !target.is_file() => {
-            return Err(io::Error::other(
-                "expected a regular report separate from the inputs",
-            ));
-        },
-        Ok(_) => {
+        Ok(target) if !target.is_file() => Err(io::Error::other(
+            "expected a regular report separate from the inputs",
+        )),
+        Ok(target) => {
             for input in inputs {
                 if same_file(report, Path::new(input))? {
                     return Err(io::Error::other(format!(
@@ -144,11 +142,40 @@ pub(crate) fn check_report(report: &Path, inputs: [&str; 3]) -> io::Result<()> {
                     )));
                 }
             }
+            fs::File::options().write(true).open(report)?;
+            Ok(Some(target.permissions()))
         },
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {},
-        Err(error) => return Err(error),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
     }
-    Ok(())
+}
+
+pub(crate) fn new_file(path: &Path) -> io::Result<fs::File> {
+    fs::File::create_new(path)
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Only the writer publishes a complete comparison."
+)]
+pub(crate) fn comparison(
+    report: &Path,
+    inputs: [&str; 3],
+    compare: impl FnOnce(&Path) -> io::Result<usize>,
+) -> io::Result<usize> {
+    let parent = report
+        .parent()
+        .ok_or_else(|| io::Error::other("missing output directory"))?;
+    directory(parent)?;
+    let label = parent.join(".census-report");
+    let stage = Scratch(exclusive_directory(&label, || Ok(()))?);
+    let pending = stage.path().join("diff");
+    let count = compare(&pending)?;
+    if let Some(permissions) = report_permissions(report, inputs)? {
+        fs::set_permissions(&pending, permissions)?;
+    }
+    fs::rename(pending, report)?;
+    Ok(count)
 }
 
 /// Make `directory` exist and hold no file, creating it and the directories above it when it is missing.

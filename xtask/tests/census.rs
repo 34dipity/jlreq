@@ -272,6 +272,45 @@ fn a_difference_report_cannot_replace_any_input() {
 }
 
 #[test]
+fn a_failed_comparison_preserves_the_last_complete_report() {
+    let census = Census::new("exit 2").expect("comparison files");
+    let root = census.root.path();
+    let run = || {
+        command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+            .args([
+                "census",
+                "requests",
+                "first.answers",
+                "second.answers",
+                "changes",
+            ])
+            .current_dir(root)
+            .output()
+            .expect("run comparison")
+    };
+    let report = root.join("changes");
+    assert_eq!(run().status.code(), Some(1));
+    let previous = fs::read_to_string(&report).expect("previous report");
+    assert!(previous.contains("a $.response.advance"));
+    let second = root.join("second.answers");
+    let valid = envelope("a", "response", r#"{"advance":3}"#);
+    write::file(&second, format!("{valid}{{\n").as_bytes()).expect("broken answer");
+    let failed = run();
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(diagnostic(&failed).expect("error").contains("invalid JSON"));
+    assert_eq!(
+        fs::read_to_string(&report).expect("complete report"),
+        previous
+    );
+    let first = fs::read(root.join("first.answers")).expect("first answer");
+    write::file(&second, &first).expect("matching answers");
+    for _ in 0..2 {
+        assert!(run().status.success());
+        assert_eq!(fs::metadata(&report).expect("empty report").len(), 0);
+    }
+}
+
+#[test]
 fn census_rejects_broken_id_sets_and_comparison_failures() -> io::Result<()> {
     let request = envelope("a", "request", "{}");
     let requests = [request.as_str(), &envelope("b", "request", "{}")].concat();

@@ -171,7 +171,7 @@ fn compare(
 ) -> io::Result<usize> {
     let (mut offsets, mut reference) = response_offsets(left, requests)?;
     let mut position = 0;
-    let mut output = BufWriter::new(write::capture_file(report)?);
+    let mut output = BufWriter::new(write::new_file(report)?);
     let mut mismatches = 0_usize;
     answers(right, requests, |id, line, value, _| {
         let start = offsets
@@ -222,8 +222,11 @@ fn measure(
         let report = format!("{root}/{kind}.{left}-{right}.diff");
         let left_file = format!("{root}/{kind}.{left}.raw");
         let right_file = format!("{root}/{kind}.{right}.raw");
-        write::check_report(Path::new(&report), [&source, &left_file, &right_file])?;
-        let count = compare(&requests, &left_file, &right_file, Path::new(&report))?;
+        let count = write::comparison(
+            Path::new(&report),
+            [&source, &left_file, &right_file],
+            |pending| compare(&requests, &left_file, &right_file, pending),
+        )?;
         if count > 0 {
             eprintln!(
                 "census {kind} differs between {first} and {second} for {} in {report}",
@@ -365,10 +368,11 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
             "usage: census REQUESTS LEFT RIGHT DIFF",
         ));
     };
-    write::check_report(Path::new(report), [requests, left, right])?;
-    let requests = request_ids(requests)?;
-    let mismatches = compare(&requests, left, right, Path::new(report))?;
-    let count = requests.len();
+    let ids = request_ids(requests)?;
+    let mismatches = write::comparison(Path::new(report), [requests, left, right], |pending| {
+        compare(&ids, left, right, pending)
+    })?;
+    let count = ids.len();
     let suffix = if mismatches == 1 { "" } else { "s" };
     let summary = format!(
         "{}, {mismatches} differing response{suffix} in {report}",
