@@ -35,7 +35,7 @@ sha256 = "69c1179c0d59b39d6a02c8ba8605d4d68009558db9a5c6c0ce88f6192c4d245a"
 
 [[file]]
 path = "crates/jlreq-conformance/tests/builtin_protocol.rs"
-sha256 = "8f179ba8ced3345e492fe8b49f476b5577d00bb75e0aa9c4589d9fc8a48dfdfd"
+sha256 = "b1ef766934552677aa564605065fd231c76640a7537cbf331da9b059b1865275"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/appendix_a.rs"
@@ -235,11 +235,11 @@ sha256 = "198825677f1ebba4482fec28556172e40db99f6f5f3c16afce850907e85f5274"
 
 [[file]]
 path = "xtask/src/conform.rs"
-sha256 = "5c804e3a4f1966bdcd3ad9f1057304445dd92fb508d5730dfe149a92f7dfef98"
+sha256 = "afae288d2042c5fa469fdc045b47dd4578f3b68a234535f08e5e340fbefced29"
 
 [[file]]
 path = "xtask/src/conform/documents.rs"
-sha256 = "1388e1fa217432338694c9101e6a1be20605338c3a489a7b5c9aa68337cc621b"
+sha256 = "39faad3e89e321eb0a2eacebd3b0bf1ba0a45743858f39314d2aaa1aead67d30"
 
 [[file]]
 path = "xtask/src/defects.rs"
