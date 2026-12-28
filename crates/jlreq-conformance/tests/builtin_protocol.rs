@@ -845,6 +845,69 @@ fn wire_a_subline_spaces_its_characters_like_a_line() {
     }
 }
 
+#[test]
+fn wire_ruby_clearance_follows_the_longest_subline() {
+    let half = json!({"inline":500, "block":500});
+    let reading = json!({
+        "kind":"ruby", "range":[6,9], "ruby_kind":"mono",
+        "annotation":{
+            "source":"かんじ", "size":half, "frame":"full-em",
+            "clusters":[
+                {"range":[0,3], "advance":500}, {"range":[3,6], "advance":500},
+                {"range":[6,9], "advance":500}
+            ]
+        },
+        "runs":[{"base":[6,9], "annotation":[0,9]}]
+    });
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for stack in [
+            json!({"kind":"warichu", "range":[0,6]}),
+            json!({"kind":"furiwake", "range":[0,6], "columns":2, "line_gap":0}),
+        ] {
+            let mut request = two_sublines("warichu", "甲/乙漢終");
+            request["writing_mode"] = json!(mode);
+            request["constructs"] = json!([stack, reading]);
+            for (first, last) in [(1000, 500), (500, 1000), (1000, 1000)] {
+                request["clusters"][0]["size"] = json!(half);
+                request["clusters"][0]["advance"] = json!(first);
+                request["clusters"][1]["size"] = json!(half);
+                request["clusters"][1]["advance"] = json!(last);
+                let layout =
+                    wire_layout("stack-before-ruby", &request).expect("sublines and mono ruby");
+                let line = &layout["lines"][0];
+                assert_eq!(line["inline_extent"], 3500);
+                assert_eq!(line["clusters"][2]["inline"], 1250);
+                assert_eq!(line["attachments"][0]["inline"], 1000);
+                assert_eq!(line["clusters"][3]["inline"], 2500);
+            }
+        }
+    }
+}
+
+#[test]
+fn wire_warichu_centers_on_the_depth_set_by_a_furiwake() {
+    for (mode, first, second) in [("horizontal-tb", 562, 1062), ("vertical-rl", -563, -1063)] {
+        let mut request = two_sublines("warichu", "甲/乙丙丁");
+        request["writing_mode"] = json!(mode);
+        request["constructs"] = json!([
+            {"kind":"warichu", "range":[0,6]},
+            {"kind":"furiwake", "range":[6,12], "columns":2, "line_gap":125}
+        ]);
+        request["breaks"] = json!([
+            {"offset":3, "kind":"allowed"}, {"offset":9, "kind":"mandatory"}
+        ]);
+        for member in [0, 1] {
+            request["clusters"][member]["size"] = json!({"inline":500, "block":500});
+            request["clusters"][member]["advance"] = json!(500);
+        }
+        let layout = wire_layout("centered-warichu", &request).expect("two pairs of sublines");
+        let line = &layout["lines"][0];
+        assert_eq!(line["block_extent"], 2125);
+        assert_eq!(line["clusters"][0]["block"], first);
+        assert_eq!(line["clusters"][1]["block"], second);
+    }
+}
+
 /// A single row inside a warichu keeps the positions and the width that the row has on its own.
 #[test]
 fn wire_a_warichu_counts_the_space_in_a_furiwake_once() {
@@ -1145,6 +1208,35 @@ fn wire_third_em_preserves_the_last_unit_before_the_next_expansion_stage() {
             assert_eq!(line["inline_extent"], 715_830_883);
             assert_eq!(line["clusters"][1]["inline"], middle, "{line}");
             assert_eq!(line["clusters"][2]["inline"], 715_829_883);
+        }
+    }
+}
+
+#[test]
+fn wire_spacing_reduction_cannot_rescue_an_unreachable_tab_stop() {
+    let mut request = json!({
+        "source":"漢A\t字", "size":{"inline":1000, "block":1000}, "frame":"full-em",
+        "clusters":[
+            {"range":[0,3], "advance":1000},
+            {"range":[3,4], "advance":500, "frame":"proportional"},
+            {"range":[4,5], "advance":1000},
+            {"range":[5,8], "advance":1000}
+        ],
+        "line_extent":2750, "alignment":"start", "style":"jlreq-2020",
+        "tab_stops":[{"position":1750, "alignment":"start"}]
+    });
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        request["writing_mode"] = json!(mode);
+        for stop in [1749, 1750] {
+            request["tab_stops"][0]["position"] = json!(stop);
+            let layout = wire_layout("passed-stop", &request).expect("one tab");
+            let lines = layout["lines"].as_array().expect("lines");
+            assert_eq!(lines.len(), 2);
+            assert_eq!(lines[0]["range"], json!([0, 4]));
+            assert_eq!(lines[0]["inline_extent"], 1750);
+            assert_eq!(lines[1]["range"], json!([4, 8]));
+            assert_eq!(lines[1]["inline_extent"], stop + 1000);
+            assert_eq!(layout["diagnostics"], json!([]));
         }
     }
 }

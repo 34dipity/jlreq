@@ -928,10 +928,18 @@ let cluster_advance_on_line (paragraph : Paragraph.t) (style : Style.t) (ordinal
     | None ->
       cluster_advance_in_run paragraph style ordinal ~first:line_start ~last:line_end ~is_line:true)
 
-(** How much of the line a stacked structure takes along it: "the line length of the furiwake block is the line length of the longest furiwake-gyou" (§3.7.2), and the same for a warichu, whose two lines are as near the same length as they can be made anyway.
-
-    [advances] is the line's own advances, indexed from [line_start], so that whatever else has been charged to a cluster by the time the line is placed is charged to the subline it sits on too. *)
-let stack_width (advances : int array) ~(line_start : int) (stack : stack) : int =
+(** The longest subline determines the width of a furiwake (§3.7.2) or a warichu.
+    [advances] includes the space before a following ruby on the final subline.
+    Include the same space on the other sublines when comparing their widths.
+    A closing bracket carries the space outside the sublines. *)
+let stack_width (advances : int array) ~(fixed_gaps : int array) ~(line_start : int)
+    (stack : stack) : int =
+  let after = stack.stack_body_last - line_start in
+  let separation =
+    if stack.stack_body_last = stack.stack_last && after > 0 && after < Array.length advances
+    then fixed_gaps.(after)
+    else 0
+  in
   Array.fold_left
     (fun widest (first, last) ->
       let total = ref 0 in
@@ -940,6 +948,7 @@ let stack_width (advances : int array) ~(line_start : int) (stack : stack) : int
         if local >= 0 && local < Array.length advances then
           total := Num.i32_add !total advances.(local)
       done;
+      if last <> stack.stack_body_last then total := Num.i32_add !total separation;
       max widest !total)
     0 stack.stack_sublines
 
@@ -2626,14 +2635,14 @@ let stack_trailing (paragraph : Paragraph.t) (style : Style.t) (stack : stack) ~
     A warichu and a furiwake charge the width of their widest subline to their own last cluster and nothing to the rest: what the line has to make room for is the block,
     and not the sum of the lines inside it. *)
 let line_steps (paragraph : Paragraph.t) (style : Style.t) (advances : int array)
-    ~(stacks : stack list) ~(line_start : int) ~(line_end : int) : int array =
+    ~(stacks : stack list) ~(line_start : int) ~(line_end : int) ~(fixed_gaps : int array) : int array =
   let steps = Array.copy advances in
   let put local value =
     if local >= 0 && local < Array.length steps then steps.(local) <- value
   in
   List.iter
     (fun stack ->
-      let width = stack_width advances ~line_start stack in
+      let width = stack_width advances ~fixed_gaps ~line_start stack in
       for ordinal = stack.stack_body_first to stack.stack_body_last - 1 do
         put (ordinal - line_start)
           (if ordinal + 1 = stack.stack_body_last then width else 0)
@@ -2649,7 +2658,7 @@ let resolve_line_tabs ?adjustments (paragraph : Paragraph.t) (style : Style.t) ~
     ~(line_start : int) ~(line_end : int) ~(line_index : int) ~(pads : int array)
     ~(fixed_gaps : int array) (advances : int array) : int64 array * Paragraph.tab_stop option array * bool =
   let count = Array.length advances in
-  let steps = line_steps paragraph style advances ~stacks ~line_start ~line_end in
+  let steps = line_steps paragraph style advances ~stacks ~line_start ~line_end ~fixed_gaps in
   Option.iter
     (fun deltas -> Array.iteri (fun i step -> steps.(i) <- Num.i32_add step deltas.(i)) steps)
     adjustments;
@@ -2826,7 +2835,7 @@ let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
       match construct.Construct.kind with
       | Construct.Jidori { cells } ->
         let natural_positions, _, _ = resolve () in
-        let natural_steps = line_steps paragraph style advances ~stacks ~line_start ~line_end in
+        let natural_steps = line_steps paragraph style advances ~stacks ~line_start ~line_end ~fixed_gaps in
         let extras =
           jidori_extras paragraph style ~stacks ~line_start ~line_end ~natural_steps ~fixed_gaps
             ~constructs:[| construct |]
@@ -2991,7 +3000,7 @@ let measure_line (paragraph : Paragraph.t) (style : Style.t) ~(start : int) ~(fi
   let advances, exhausted, pads, positions, stops, _ =
     line_advances paragraph style ~stacks ~line_start ~line_end ~line_index
   in
-  let steps = line_steps paragraph style advances ~stacks ~line_start ~line_end in
+  let steps = line_steps paragraph style advances ~stacks ~line_start ~line_end ~fixed_gaps in
   let natural = Array.fold_left (fun at step -> at +| i64 step)
       (i64 indent +| i64 fixed_gaps.(0)) steps in
   let natural = ruby_occupied paragraph ~line_start ~line_end positions spans natural in
@@ -3403,7 +3412,7 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
   let indent = line_head_indent paragraph style ~line_start ~line_end ~line_index in
   let spans = ruby_spans paragraph style ~stacks ~line_start ~line_end ~indent in
   let gaps = ruby_gaps ~line_start ~line_end spans in
-  let steps = line_steps paragraph style advances ~stacks ~line_start ~line_end in
+  let steps = line_steps paragraph style advances ~stacks ~line_start ~line_end ~fixed_gaps:gaps in
   let line_extent =
     let extent = ref text.size.Model.block in
     List.iter
