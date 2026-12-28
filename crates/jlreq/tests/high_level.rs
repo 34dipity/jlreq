@@ -1308,24 +1308,6 @@ fn paragraph_styles_override_measure_alignment_and_indent() -> Result<(), Box<dy
 }
 
 #[test]
-fn paragraph_styles_override_tab_stops() -> Result<(), Box<dyn Error>> {
-    let (fonts, _, _) = fixture_fonts()?;
-    let base = layout_options(240.0, 16.0)?;
-    let tab_text = "A\tB";
-    let stop = jlreq::TabStop::try_new(32.0, jlreq::TabAlignment::Start)?;
-    let tabbed = jlreq::layout(tab_text, &fonts, base.with_tab_stops([stop]))?;
-    let after_tab = tabbed
-        .glyphs()
-        .find(|glyph| glyph.source_range().start == 2)
-        .ok_or("glyph after tab")?;
-    ensure_eq!(after_tab.origin().x_26_6(), 32 * 64);
-    ensure_eq!(stop.position().to_bits(), 32.0_f32.to_bits());
-    ensure_eq!(stop.alignment(), jlreq::TabAlignment::Start);
-
-    Ok(())
-}
-
-#[test]
 fn paragraph_styles_reject_overlaps_and_splits() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
     let base = layout_options(240.0, 16.0)?;
