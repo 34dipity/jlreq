@@ -328,6 +328,7 @@ docs(adr): record the integer-unit decision
 
 ## Where discussion belongs
 
-Disagreements about what JLReq requires belong in the protocol-v1 suite as a black-box case with the section reference, not only in an issue thread.
+Document each disputed layout with a paragraph or document case in the conformance suite.
+Cite the relevant section of JLReq.
 Where JLReq permits alternatives,
 the answer is a typed caller-visible option, not a default chosen in code review.

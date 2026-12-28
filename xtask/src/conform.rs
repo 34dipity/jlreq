@@ -12,8 +12,9 @@
 //! `just conform` runs the same requests through the Rust engine and checks each response by ID.
 //!
 //! `docs/conformance-deferrals.toml` classifies the subtraction's remainder.
-//! A machine- observable rule must be covered; only evidence-backed `editorial` and `non-observable` rows may remain, and a stale classification fails once a case covers it.
-//! The old Rust-only corpus reader remains below solely for historical fixtures; the absence of its deleted directory is the expected 1.0 state and never weakens protocol-v1 coverage.
+//! The suite must cover every mechanically observable rule.
+//! The gate rejects a classification after a case covers the corresponding rule.
+//! The Rust corpus reader remains available for historical fixtures.
 //!
 //! See `docs/design/conformance.md`, `docs/adr/0006` and `docs/adr/0013`.
 
@@ -55,7 +56,7 @@ pub(crate) const CASES_DIR: &str = "crates/jlreq-conform/cases";
 /// The language-independent black-box suite for the unified product.
 pub(crate) const PROTOCOL_CASES_FILE: &str = "crates/jlreq-conformance/suite.ndjson";
 const PROTOCOL_SCHEMA_FILE: &str = "crates/jlreq-conformance/protocol.schema.json";
-const PROTOCOL: &str = "jlreq.conformance/1";
+const PROTOCOL: &str = "jlreq.conformance.paragraph/1";
 const SPECIFICATION: &str = "jlreq-2020-08-11+unicode-17.0.0";
 /// The committed schema, published so nobody else has to use our reader.
 const SCHEMA_FILE: &str = "crates/jlreq-conform/cases.schema.json";
@@ -113,7 +114,7 @@ struct Suite {
     directory_exists: bool,
     /// Every case file, as its path relative to the workspace root and its contents.
     files: Vec<(String, String)>,
-    /// The protocol-v1 NDJSON suite, when present.
+    /// The published NDJSON suite, when present.
     protocol_cases: Option<String>,
     /// The committed JSON Schema for the language-independent protocol.
     protocol_schema: Option<String>,
@@ -290,9 +291,8 @@ impl Suite {
             Vec::new()
         } else {
             vec![format!(
-                "{count} observable inventoried rule(s) lack a protocol-v1 black-box case, \
-                 the first being {sample}; an external process must be able to run the full \
-                 suite without the retained Rust-only corpus",
+                "{count} observable inventoried rule(s) lack a published paragraph case, \
+                 starting with {sample}",
                 count = missing.len(),
                 sample = sample_of(&missing),
             )]
@@ -308,11 +308,12 @@ impl Suite {
                     count = self.files.len()
                 )
             } else {
-                "the retired Rust-only differential corpus is absent; protocol-v1 is the authoritative suite".to_owned()
+                "the retired Rust corpus is absent and the published suite defines coverage"
+                    .to_owned()
             },
             match &self.protocol_cases {
                 Some(source) => format!(
-                    "read {count} protocol-v1 case(s) from {PROTOCOL_CASES_FILE}",
+                    "read {count} published case(s) from {PROTOCOL_CASES_FILE}",
                     count = source
                         .lines()
                         .filter(|line| !line.trim().is_empty())
@@ -408,20 +409,33 @@ impl Suite {
 }
 
 /// Require the shipped protocol schema whenever the protocol suite is present.
-fn check_protocol_schema(schema: Option<&str>, required: bool) -> Vec<String> {
-    let Some(source) = schema else {
+fn check_protocol_schema(input: Option<&str>, required: bool) -> Vec<String> {
+    let Some(source) = input else {
         return required
             .then(|| format!("{PROTOCOL_SCHEMA_FILE} is missing beside the protocol suite"))
             .into_iter()
             .collect();
     };
-    if let Err(error) = Json::parse(source) {
-        return vec![format!("{PROTOCOL_SCHEMA_FILE}: {}", error.message())];
-    }
-    [PROTOCOL, SPECIFICATION]
+    let schema = match Json::parse(source) {
+        Ok(schema) => schema,
+        Err(error) => return vec![format!("{PROTOCOL_SCHEMA_FILE}: {}", error.message())],
+    };
+    let required_keys = schema.get("required").and_then(Json::as_array);
+    let properties = schema.get("properties");
+    [("protocol", PROTOCOL), ("spec", SPECIFICATION)]
         .into_iter()
-        .filter(|value| !source.contains(value))
-        .map(|value| format!("{PROTOCOL_SCHEMA_FILE} does not pin `{value}`"))
+        .filter(|&(key, expected)| {
+            let mandatory = required_keys
+                .is_some_and(|keys| keys.iter().any(|name| name.as_text() == Some(key)));
+            let value = properties
+                .and_then(|fields| fields.get(key))
+                .and_then(|field| field.get("const"))
+                .and_then(Json::as_text);
+            !mandatory || value != Some(expected)
+        })
+        .map(|(key, expected)| {
+            format!("{PROTOCOL_SCHEMA_FILE} must require `{key}` with value `{expected}`")
+        })
         .collect()
 }
 
@@ -432,7 +446,7 @@ fn kind_census(cases: &[Case]) -> String {
     let declared: BTreeSet<&str> = cases.iter().flat_map(Case::rules).collect();
     format!(
         concat!(
-            "{cases} case(s) naming {rules} distinct rule address(es): {protocol} protocol-v1, ",
+            "{cases} case(s) naming {rules} distinct rule address(es): {protocol} published, ",
             "{classify} classify, {boundary} boundary, {compose} compose, {align} align, ",
             "{tab} tab, {feasible} feasible, {lower} lower, {place} place, of which {pairs} ",
             "form a §3.1.2 frame pair"
@@ -3403,8 +3417,7 @@ mod tests {
 
     /// The retired Rust-only corpus's own worked case, in full.
     ///
-    /// That corpus is absent from the repository — protocol-v1 is the authoritative suite —
-    /// and its reader is kept because the format is what `docs/design/conformance.md`'s predecessor fixed and what a future non-protocol case kind would be read with.
+    /// The historical fixture exercises the Rust corpus reader independently of the published suite.
     /// So this is the one fixture that must pass every check unchanged, and every negative case below is one mutation away from a shape it permits.
     const WORKED_CASE: &str = r#"{
   "$schema": "../cases.schema.json",
@@ -3716,6 +3729,7 @@ mod tests {
         let (found, cases) = examine_file("cases/3.1.9.json", WORKED_CASE, plain());
         assert!(found.is_empty(), "{found:#?}");
         assert_eq!(cases.len(), 2, "the worked case is a pair");
+        assert!(super::kind_census(&cases).contains("0 published"));
         assert_eq!(unique_ids(&cases), Vec::<String>::new());
         assert!(frame_pairs(&cases).is_empty(), "the pair agrees");
     }
@@ -3743,7 +3757,7 @@ mod tests {
             (request, "{}", "expected"),
         ] {
             let source = format!(
-                r#"{{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"external/one","rules":["3.1.9"],"request":{input},"expected":{output}}}"#
+                r#"{{"protocol":"jlreq.conformance.paragraph/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"external/one","rules":["3.1.9"],"request":{input},"expected":{output}}}"#
             );
             let (found, cases) = examine_protocol_suite("suite.ndjson", &source);
             let mut suite = bare_suite();
@@ -4168,6 +4182,58 @@ mod tests {
     }
 
     #[test]
+    fn paragraph_messages_must_include_both_identifiers() {
+        let schema = r#"{
+            "properties": {
+                "protocol": {"const": "jlreq.conformance.paragraph/1"},
+                "spec": {"const": "jlreq-2020-08-11+unicode-17.0.0"}
+            },
+            "required": ["protocol", "spec", "id"]
+        }"#;
+        assert_eq!(
+            super::check_protocol_schema(Some(schema), true),
+            Vec::<String>::new()
+        );
+        for key in ["protocol", "spec"] {
+            let optional = schema.replace(&format!(r#""{key}","#), "");
+            let problems = super::check_protocol_schema(Some(&optional), true);
+            assert_eq!(problems.len(), 1);
+            assert!(problems.iter().any(|problem| problem.contains(key)));
+        }
+    }
+
+    #[test]
+    fn paragraph_cases_require_the_precise_protocol_name_in_the_suite_and_schema() {
+        let schema = include_str!("../../crates/jlreq-conformance/protocol.schema.json");
+        let case = published_case("3.3.9/emphasis-horizontal-mixed-size");
+        let name = "jlreq.conformance.paragraph/1";
+        assert_eq!(
+            super::check_protocol_schema(Some(schema), true),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            examine_protocol_suite("suite.ndjson", case).0,
+            Vec::<String>::new()
+        );
+        for wrong in [
+            "jlreq.conformance/1",
+            "jlreq.conformance/2",
+            "jlreq.conformance.paragraph/10",
+            "jlreq.conformance.document/1",
+        ] {
+            let renamed = schema.replace(name, wrong);
+            assert_ne!(
+                super::check_protocol_schema(Some(&renamed), true),
+                Vec::<String>::new()
+            );
+            let (problems, cases) =
+                examine_protocol_suite("suite.ndjson", &case.replace(name, wrong));
+            assert_ne!(problems, Vec::<String>::new());
+            assert!(cases.is_empty());
+        }
+    }
+
+    #[test]
     fn protocol_suite_rules_enter_the_same_coverage_set() {
         let source = published_case("3.3.9/emphasis-horizontal-mixed-size");
         {
@@ -4192,7 +4258,7 @@ mod tests {
     #[test]
     fn protocol_suite_rejects_carriage_returns() {
         let source = concat!(
-            "{\"protocol\":\"jlreq.conformance/1\",",
+            "{\"protocol\":\"jlreq.conformance.paragraph/1\",",
             "\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",",
             "\"id\":\"external/crlf\",\"rules\":[\"3.1.9\"],",
             "\"request\":{},\"expected\":{}}\r\n",
@@ -4811,7 +4877,7 @@ mod tests {
         let case = |variant: &str, advance: i64, frame: &str, extent: i64, trims: &str| {
             format!(
                 concat!(
-                    r#"{{"protocol":"jlreq.conformance/1","#,
+                    r#"{{"protocol":"jlreq.conformance.paragraph/1","#,
                     r#""spec":"jlreq-2020-08-11+unicode-17.0.0","#,
                     r#""id":"3.1.2/comma-then-ideograph/{variant}","rules":["3.1.2"],"#,
                     r#""request":{{"source":"、日","size":{{"inline":1000,"block":1000}},"#,
@@ -4920,7 +4986,7 @@ mod tests {
         assert!(
             census
                 .iter()
-                .any(|line| line.contains("protocol-v1 is the authoritative suite")),
+                .any(|line| line.contains("the published suite defines coverage")),
             "{census:#?}"
         );
     }

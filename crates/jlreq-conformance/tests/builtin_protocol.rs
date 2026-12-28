@@ -90,7 +90,7 @@ fn wire_skips_only_json_whitespace() {
 
 fn empty_request(id: &[u8]) -> Vec<u8> {
     [
-        br#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":""#,
+        br#"{"protocol":"jlreq.conformance.paragraph/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":""#,
         id,
         br#"","request":{"source":"","size":{"inline":1000,"block":1000},"frame":"full-em","clusters":[],"line_extent":1000}}"#,
         b"\n",
@@ -129,7 +129,7 @@ fn wire_rejects_invalid_utf8_in_the_id_and_preserves_earlier_responses() {
 
 fn paragraph_message(id: &str, field: &str, body: &Value) -> Value {
     json!({
-        "protocol": "jlreq.conformance/1",
+        "protocol": "jlreq.conformance.paragraph/1",
         "spec": "jlreq-2020-08-11+unicode-17.0.0",
         "id": id,
         (field): body,
@@ -1196,7 +1196,7 @@ fn wire_orders_every_object_and_writes_one_compact_utf8_line() {
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
     assert_eq!(output.stderr, Vec::<u8>::new());
     let expected = concat!(
-        r#"{"id":"日本","protocol":"jlreq.conformance/1","#,
+        r#"{"id":"日本","protocol":"jlreq.conformance.paragraph/1","#,
         r#""response":{"diagnostics":[],"lines":[]},"spec":"jlreq-2020-08-11+unicode-17.0.0"}"#,
         "\n"
     );
@@ -1223,7 +1223,7 @@ fn wire_escapes_controls_and_preserves_the_scalars_of_an_id() {
     let canonical = concat!(
         r#"{"id":"\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f"#,
         r#"\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f","#,
-        r#""protocol":"jlreq.conformance/1","response":{"diagnostics":[],"lines":[]},"#,
+        r#""protocol":"jlreq.conformance.paragraph/1","response":{"diagnostics":[],"lines":[]},"#,
         r#""spec":"jlreq-2020-08-11+unicode-17.0.0"}"#,
         "\n"
     );
@@ -1233,7 +1233,7 @@ fn wire_escapes_controls_and_preserves_the_scalars_of_an_id() {
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
     assert_eq!(output.stderr, Vec::<u8>::new());
     let expected = concat!(
-        r#"{"id":"x\u0000\b\t\n\f\r\u001b/\"\\𝄞","protocol":"jlreq.conformance/1","#,
+        r#"{"id":"x\u0000\b\t\n\f\r\u001b/\"\\𝄞","protocol":"jlreq.conformance.paragraph/1","#,
         r#""response":{"diagnostics":[],"lines":[]},"spec":"jlreq-2020-08-11+unicode-17.0.0"}"#,
         "\n"
     );
@@ -1288,7 +1288,7 @@ fn wire_measurements_match_all_six_pairs() -> io::Result<()> {
 
 fn document_message(id: &str, field: &str, body: &Value) -> Value {
     json!({
-        "protocol": "jlreq.conformance/2",
+        "protocol": "jlreq.conformance.document/1",
         "spec": "jlreq-2020-08-11+unicode-17.0.0",
         "id": id,
         (field): body,
@@ -1723,8 +1723,8 @@ fn wire_document_matches_both_writing_modes_and_column_counts() {
 }
 
 #[test]
-fn wire_document_runner_preserves_versions_in_a_mixed_suite() {
-    let mut paragraph = parse_json(&utf8(&empty_request(b"paragraph"))).expect("legacy request");
+fn wire_document_runner_preserves_both_protocols_in_a_mixed_suite() {
+    let mut paragraph = parse_json(&utf8(&empty_request(b"paragraph"))).expect("paragraph request");
     paragraph["rules"] = json!(["3.8.1"]);
     paragraph["expected"] = json!({"diagnostics": [], "lines": []});
     let mut page = document_message(
@@ -1737,15 +1737,17 @@ fn wire_document_runner_preserves_versions_in_a_mixed_suite() {
         "grid": {"width": 320, "height": 476, "line_extent": 152},
         "diagnostics": [], "lines": [], "spreads": []
     });
-    let mut command = conformance();
-    command.arg("run").arg(wire_engine().get_program()).arg("-");
-    let output = output_with_stdin(
-        command,
-        "mixed-suite",
-        format!("{paragraph}\n{page}\n").as_bytes(),
-    )
-    .expect("the runner reads a mixed suite");
-    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    for (first, last) in [(&paragraph, &page), (&page, &paragraph)] {
+        let mut command = conformance();
+        command.arg("run").arg(wire_engine().get_program()).arg("-");
+        let output = output_with_stdin(
+            command,
+            "mixed-suite",
+            format!("{first}\n{last}\n").as_bytes(),
+        )
+        .expect("the runner reads a mixed suite");
+        assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    }
 }
 
 fn measured_block(id: &str, text: &Value) -> Value {
@@ -1774,7 +1776,7 @@ fn migrated_response(body: &Value) -> Value {
 }
 
 #[test]
-fn wire_document_migrates_every_legacy_paragraph_including_refusals() {
+fn wire_document_wraps_each_paragraph_as_one_block_including_refusals() {
     let mut input = String::new();
     let mut expected = Vec::new();
     for row in include_str!("../suite.ndjson").lines() {
@@ -3295,7 +3297,7 @@ fn check_record_failure(label: &str, line: &str, reason: &str) -> io::Result<()>
 fn check_diagnostic(label: &str, line: &str, reason: &str) -> io::Result<()> {
     let first = empty_request(b"before");
     let expected = concat!(
-        r#"{"id":"before","protocol":"jlreq.conformance/1","response":{"diagnostics":[],"lines":[]},"spec":"jlreq-2020-08-11+unicode-17.0.0"}"#,
+        r#"{"id":"before","protocol":"jlreq.conformance.paragraph/1","response":{"diagnostics":[],"lines":[]},"spec":"jlreq-2020-08-11+unicode-17.0.0"}"#,
         "\n"
     );
     let input = [first.as_slice(), b"\t\r\n", line.as_bytes(), b"\n", &first].concat();
@@ -3307,6 +3309,32 @@ fn check_diagnostic(label: &str, line: &str, reason: &str) -> io::Result<()> {
         return Err(io::Error::other(format!(
             "expected {reason} for {line}, got {output:?}"
         )));
+    }
+    Ok(())
+}
+
+#[test]
+fn wire_document_rejects_unsupported_names_on_complete_requests() -> io::Result<()> {
+    let paragraph = parse_json(&utf8(&empty_request(b"paragraph")))?;
+    let document = document_message(
+        "page",
+        "request",
+        &page_request("horizontal-tb", [8, 19, 40, 2], [4, 16]),
+    );
+    for (mut request, names) in [
+        (
+            paragraph,
+            ["jlreq.conformance/1", "jlreq.conformance.paragraph/2"],
+        ),
+        (
+            document,
+            ["jlreq.conformance/2", "jlreq.conformance.document/2"],
+        ),
+    ] {
+        for name in names {
+            request["protocol"] = json!(name);
+            check_record_failure("bad-protocol", &request.to_string(), "unsupported protocol")?;
+        }
     }
     Ok(())
 }
@@ -3326,15 +3354,19 @@ fn wire_document_checks_the_envelope_in_field_order() -> io::Result<()> {
         ("{}", version),
         (r#"{"spec":"old","protocol":"unknown"}"#, version),
         (r#"{"protocol":1,"spec":"old"}"#, version),
-        (r#"{"id":0,"protocol":"jlreq.conformance/1"}"#, spec),
         (
-            r#"{"protocol":"jlreq.conformance/2","spec":null,"id":""}"#,
+            r#"{"id":0,"protocol":"jlreq.conformance.paragraph/1"}"#,
+            spec,
+        ),
+        (
+            r#"{"protocol":"jlreq.conformance.document/1","spec":null,"id":""}"#,
             spec,
         ),
     ] {
         check_record_failure("bad-header", raw, reason)?;
     }
-    let header = r#""protocol":"jlreq.conformance/2","spec":"jlreq-2020-08-11+unicode-17.0.0""#;
+    let header =
+        r#""protocol":"jlreq.conformance.document/1","spec":"jlreq-2020-08-11+unicode-17.0.0""#;
     for (fields, reason) in [
         (r#""request":{}"#, id),
         (r#""id":false"#, id),
@@ -3357,7 +3389,7 @@ fn wire_document_checks_the_envelope_in_field_order() -> io::Result<()> {
 }
 
 #[test]
-fn wire_document_checks_legacy_suite_metadata_without_copying_the_answer() {
+fn wire_document_checks_paragraph_suite_metadata_without_copying_the_answer() {
     let mut replies = Vec::new();
     let suite = include_str!("../suite.ndjson");
     for raw in suite.lines() {
@@ -3369,7 +3401,7 @@ fn wire_document_checks_legacy_suite_metadata_without_copying_the_answer() {
         replies.extend_from_slice(format!("{answer}\n").as_bytes());
     }
     assert_eq!(suite.lines().count(), 209);
-    let output = document_exchange("legacy-records", suite.as_bytes()).expect("complete suite");
+    let output = document_exchange("paragraph-records", suite.as_bytes()).expect("complete suite");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
     assert_eq!(output.stderr, Vec::<u8>::new());
     assert_eq!(utf8(&output.stdout), utf8(&replies));
@@ -3387,7 +3419,7 @@ fn wire_document_checks_legacy_suite_metadata_without_copying_the_answer() {
 }
 
 #[test]
-fn wire_document_checks_legacy_suite_rules_and_response_shapes() -> io::Result<()> {
+fn wire_document_checks_paragraph_suite_rules_and_response_shapes() -> io::Result<()> {
     let mut record = parse_json(&utf8(&empty_request(b"case")))?;
     record["expected"] = Value::Null;
     for rules in [
@@ -3619,10 +3651,10 @@ fn wire_document_names_multiple_keys_in_each_fixed_frame() {
             text["clusters"][0]["frame"] = json!(name);
         }
         let document = json!({"writing_mode":"horizontal-tb","line_extent":32,"blocks":[measured_block("p",&text)]});
-        let mut legacy = parse_json(&utf8(&prefix)).expect("legacy paragraph");
+        let mut envelope = parse_json(&utf8(&prefix)).expect("paragraph envelope");
         text["line_extent"] = json!(32);
-        legacy["request"] = text;
-        for request in [legacy, document_message("p", "request", &document)] {
+        envelope["request"] = text;
+        for request in [envelope, document_message("p", "request", &document)] {
             let input = [&prefix[..], format!("{request}\n").as_bytes(), &prefix].concat();
             let result = document_exchange("fixed-keys", &input).expect("invalid cluster");
             assert_eq!(result.status.code(), Some(2));
@@ -3640,7 +3672,7 @@ fn wire_document_names_multiple_keys_in_each_fixed_frame() {
 
 fn check_paragraph_failure(label: &str, request: &Value, reason: &str) -> io::Result<()> {
     let line = json!({
-        "protocol": "jlreq.conformance/1", "spec": "jlreq-2020-08-11+unicode-17.0.0",
+        "protocol": "jlreq.conformance.paragraph/1", "spec": "jlreq-2020-08-11+unicode-17.0.0",
         "id": "invalid", "request": request,
     });
     check_record_failure(label, &line.to_string(), reason)
@@ -3792,18 +3824,18 @@ fn annotated_paragraph(kind: &str, annotation: &Value) -> Value {
 }
 
 fn paragraph_inputs(text: &Value) -> io::Result<[Value; 2]> {
-    let mut legacy = parse_json(&utf8(&empty_request(b"ok")))?;
+    let mut envelope = parse_json(&utf8(&empty_request(b"ok")))?;
     let mut paragraph = text.clone();
     paragraph
         .as_object_mut()
         .ok_or_else(|| io::Error::other("missing text object"))?
         .insert("line_extent".into(), json!(32));
-    legacy
+    envelope
         .as_object_mut()
         .ok_or_else(|| io::Error::other("missing envelope"))?
         .insert("request".into(), paragraph);
     let document = json!({"writing_mode":"horizontal-tb","line_extent":32,"blocks":[measured_block("p",text)]});
-    Ok([legacy, document_message("p", "request", &document)])
+    Ok([envelope, document_message("p", "request", &document)])
 }
 
 fn measured_stops(count: usize) -> Value {
@@ -3818,8 +3850,8 @@ fn measured_formulas(count: usize, end: usize) -> Value {
     Value::Array(vec![json!({"kind":"formula","range":[0,end]}); count])
 }
 
-fn paragraph_response(label: &str, [legacy, document]: [Value; 2]) -> io::Result<Value> {
-    let input = format!("{legacy}\n{document}\n");
+fn paragraph_response(label: &str, [envelope, document]: [Value; 2]) -> io::Result<Value> {
+    let input = format!("{envelope}\n{document}\n");
     let output = document_exchange(label, input.as_bytes())?;
     if !output.status.success() || !output.stderr.is_empty() {
         return Err(io::Error::other(format!("{label} failed: {output:?}")));
@@ -3974,11 +4006,12 @@ fn wire_document_charges_each_display_formula_break_once() {
                 "constructs":measured_formulas(declarations,3), "alignment":"start",
                 "breaks":[{"offset":1,"kind":"allowed"},{"offset":2,"kind":"allowed"}]
             });
-            let [mut legacy, mut document] = paragraph_inputs(&text).expect("formula inputs");
-            for message in [&mut legacy, &mut document] {
+            let [mut envelope, mut document] = paragraph_inputs(&text).expect("formula inputs");
+            for message in [&mut envelope, &mut document] {
                 message["request"]["line_extent"] = json!(8 + width);
             }
-            let reply = paragraph_response("display-charge", [legacy, document]).expect("formula");
+            let reply =
+                paragraph_response("display-charge", [envelope, document]).expect("formula");
             assert_eq!(reply["lines"][0]["range"], json!([0, first_end]));
             assert_eq!(reply["lines"][1]["range"], json!([first_end, 3]));
         }
@@ -4208,7 +4241,7 @@ fn check_paragraph_limit(text: &Value, code: &str, end: usize) -> io::Result<()>
     let input = format!("{single}\n{flow}\n{paginated}\n{following}\n");
     let output = document_exchange("paragraph-limit", input.as_bytes())?;
     let first = json!({
-        "protocol":"jlreq.conformance/1","spec":single.get("spec"),"id":"ok",
+        "protocol":"jlreq.conformance.paragraph/1","spec":single.get("spec"),"id":"ok",
         "response":{"refusal":{"code":code,"range":[0,end]}}
     });
     let refused = json!({"refusal":{"code":code,"range":[0,end],"block_id":"p"}});
@@ -7870,7 +7903,7 @@ fn wire_document_script_positions_share_the_body_cell() {
 }
 
 #[test]
-fn wire_document_script_positions_are_closed_and_versioned() -> io::Result<()> {
+fn wire_document_accepts_script_positions_only_in_a_document() -> io::Result<()> {
     let reason = "line 3: invalid constructs";
     for position in [Value::Null, json!(false), json!("below"), json!(0)] {
         let request = script_request("horizontal-tb", &position, true, None);
@@ -7880,9 +7913,9 @@ fn wire_document_script_positions_are_closed_and_versioned() -> io::Result<()> {
     let mut request = script_request("vertical-rl", &json!("subscript"), false, None);
     let mut paragraph = request["blocks"][0]["text"].clone();
     paragraph["line_extent"] = json!(40);
-    let mut legacy = document_message("legacy-position", "request", &paragraph);
-    legacy["protocol"] = json!("jlreq.conformance/1");
-    check_diagnostic("legacy-position", &legacy.to_string(), reason)?;
+    let mut envelope = document_message("paragraph-position", "request", &paragraph);
+    envelope["protocol"] = json!("jlreq.conformance.paragraph/1");
+    check_diagnostic("paragraph-position", &envelope.to_string(), reason)?;
     request["blocks"][0]["text"]["constructs"][0]["kind"] = json!("reference-mark");
     let message = document_message("mark", "request", &request);
     check_diagnostic("mark-position", &message.to_string(), reason)
@@ -7990,8 +8023,8 @@ fn builtin_suite_publishes_the_single_character_flush_ruby_reading() {
 
 #[test]
 fn sample_engine_reports_builder_input_errors_with_exit_two() {
-    let request = r#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"missing-tab-stop","request":{"source":"A\tB","size":{"inline":1000,"block":1000},"frame":"proportional","clusters":[{"range":[0,1],"advance":500},{"range":[1,2],"advance":500},{"range":[2,3],"advance":500}],"line_extent":5000}}"#;
-    let invalid_optional = r#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"wrong-writing-mode","request":{"source":"a","size":{"inline":1000,"block":1000},"frame":"full-em","clusters":[{"range":[0,1],"advance":500}],"line_extent":1000,"writing_mode":false}}"#;
+    let request = r#"{"protocol":"jlreq.conformance.paragraph/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"missing-tab-stop","request":{"source":"A\tB","size":{"inline":1000,"block":1000},"frame":"proportional","clusters":[{"range":[0,1],"advance":500},{"range":[1,2],"advance":500},{"range":[2,3],"advance":500}],"line_extent":5000}}"#;
+    let invalid_optional = r#"{"protocol":"jlreq.conformance.paragraph/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"wrong-writing-mode","request":{"source":"a","size":{"inline":1000,"block":1000},"frame":"full-em","clusters":[{"range":[0,1],"advance":500}],"line_extent":1000,"writing_mode":false}}"#;
     for (input, diagnostic) in [
         (request, "input.insufficient-tab-stops"),
         (invalid_optional, "writing_mode must be a string"),
@@ -8066,7 +8099,7 @@ fn runner_returns_one_when_an_engine_differs() {
 
 #[test]
 fn validator_returns_two_for_a_protocol_error() {
-    let mixed_bodies = r#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"mixed-bodies","request":{"source":"a","size":{"inline":1000,"block":1000},"frame":"full-em","clusters":[{"range":[0,1],"advance":500}],"line_extent":1000},"response":null}"#;
+    let mixed_bodies = r#"{"protocol":"jlreq.conformance.paragraph/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"mixed-bodies","request":{"source":"a","size":{"inline":1000,"block":1000},"frame":"full-em","clusters":[{"range":[0,1],"advance":500}],"line_extent":1000},"response":null}"#;
     for (input, diagnostic) in [
         ("{}", "protocol is required and must be a string"),
         (mixed_bodies, "exactly one of request or response"),
@@ -8134,11 +8167,12 @@ fn validator_requires_one_body_in_both_protocols() {
             assert!(observed.insert(key), "{envelope}");
         }
     }
-    let expected = ["jlreq.conformance/1", "jlreq.conformance/2"]
-        .into_iter()
-        .flat_map(|version| {
-            (0..4).map(move |bits| (version.to_owned(), bits & 1 != 0, bits & 2 != 0))
-        });
+    let expected = [
+        "jlreq.conformance.paragraph/1",
+        "jlreq.conformance.document/1",
+    ]
+    .into_iter()
+    .flat_map(|version| (0..4).map(move |bits| (version.to_owned(), bits & 1 != 0, bits & 2 != 0)));
     assert_eq!(observed, expected.collect(), "missing body combinations");
 }
 

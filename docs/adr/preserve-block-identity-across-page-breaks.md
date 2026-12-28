@@ -18,6 +18,8 @@ An illustration or footnote may appear on a different page from its reference.
 
 ## Decision
 
+The [proposal for separate protocol names](name-the-conformance-protocols-after-their-requests.md) replaces only the document protocol name.
+
 Keep a logical sequence of identified blocks in `jlreq.conformance/2`.
 Use byte offsets within each measured source for anchors and ranges.
 Map the offsets back to the original text in the Rust API.

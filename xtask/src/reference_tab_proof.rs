@@ -2526,12 +2526,12 @@ mod tests {
     fn ocaml_header_changes() -> [(&'static str, &'static str); 19] {
         [
             (
-                "\"jlreq.conformance/1\"\nlet document_protocol",
-                "\"jlreq.conformance/8\"\nlet document_protocol",
+                "\"jlreq.conformance.paragraph/1\"\nlet document_protocol",
+                "\"jlreq.conformance.paragraph/8\"\nlet document_protocol",
             ),
             (
-                "let document_protocol = \"jlreq.conformance/2\"",
-                "let document_protocol = \"jlreq.conformance/1\"",
+                "let document_protocol = \"jlreq.conformance.document/1\"",
+                "let document_protocol = \"jlreq.conformance.paragraph/1\"",
             ),
             (
                 "let spec = \"jlreq-2020-08-11+unicode-17.0.0\"",
@@ -6417,8 +6417,14 @@ mod tests {
 
     fn racket_envelope_changes() -> [(&'static str, &'static str); 23] {
         [
-            ("\"jlreq.conformance/1\"", "\"jlreq.conformance/8\""),
-            ("\"jlreq.conformance/2\"", "\"jlreq.conformance/1\""),
+            (
+                "\"jlreq.conformance.paragraph/1\"",
+                "\"jlreq.conformance.paragraph/8\"",
+            ),
+            (
+                "\"jlreq.conformance.document/1\"",
+                "\"jlreq.conformance.paragraph/1\"",
+            ),
             (
                 "\"jlreq-2020-08-11+unicode-17.0.0\"",
                 "\"jlreq-2020-08-11+unicode-16.0.0\"",
@@ -10395,9 +10401,37 @@ mod tests {
     }
 
     #[test]
+    fn shared_field_errors_match_the_racket_reader_across_protocols() {
+        let root = shared::workspace_root().expect("workspace root");
+        let source = |path: &str| fs::read_to_string(root.join(path)).expect("source");
+        let model = source("engines/racket/model.rkt");
+        let reader = source("engines/racket/proof/reader.rkt");
+        let ocaml = source("engines/ocaml/proto/protocol.ml");
+        let field = "~a contains the unknown field `~a`";
+        for message in [field, "~a has the unsupported value `~a`"] {
+            assert_eq!(model.matches(message).count(), 1);
+            assert_eq!(reader.matches(message).count(), 1);
+        }
+        assert!(ocaml.contains(&field.replace("~a", "%s")));
+    }
+
+    #[test]
     fn every_control_names_text_that_its_source_holds() {
         let root = shared::workspace_root().expect("workspace root");
         let source = |path: &str| fs::read_to_string(root.join(path)).expect("production source");
+        let ocaml = source("engines/ocaml/proto/protocol.ml");
+        for (before, after) in ocaml_header_changes()
+            .into_iter()
+            .chain(ocaml_suite_changes())
+        {
+            assert_ne!(before, after);
+            assert_eq!(ocaml.matches(before).count(), 1, "{before}");
+        }
+        let racket = source("engines/racket/protocol.rkt");
+        for (before, after) in racket_envelope_changes() {
+            assert_ne!(before, after);
+            assert_eq!(racket.matches(before).count(), 1, "{before}");
+        }
         for (path, before, _, refusal) in super::SOURCE_REFUSALS {
             assert!(source(path).contains(before), "{path}: {refusal}");
         }

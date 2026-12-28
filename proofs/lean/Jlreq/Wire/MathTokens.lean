@@ -282,9 +282,16 @@ theorem classified_run (reader : SavedReader) (rows : ClassRows) (checked : sing
     funext (fun key => math_token reader rows checked width ideograph key)
   rw [classifiedRun,same,classifiedRun,refusal_run reader _ _ _ _ chunks parts bytes]
 
+/-- The bytes before the full-width equals sign. -/
+private def fullWidthEquationPrefix : String :=
+  "{\"protocol\":\"jlreq.conformance.paragraph/1\",\"id\":\"p\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"source\":\"x"
+
+/-- Split the input after the first byte of the scalar. -/
+private def fullWidthEquationCut : Nat := fullWidthEquationPrefix.utf8ByteSize + 1
+
 /-- A measured expression uses the full-width counterpart of an explicit equal sign. -/
 private def fullWidthEquation : List UInt8 :=
-  "{\"protocol\":\"jlreq.conformance/1\",\"id\":\"p\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"source\":\"x＝y\",\"frame\":\"proportional\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,1],\"advance\":8},{\"range\":[1,4],\"advance\":8},{\"range\":[4,5],\"advance\":8}],\"constructs\":[{\"kind\":\"formula\",\"range\":[0,5]}],\"breaks\":[{\"kind\":\"allowed\",\"offset\":4},{\"kind\":\"mandatory\",\"offset\":1}],\"line_extent\":96,\"writing_mode\":\"horizontal-tb\"}}\n".toUTF8.data.toList
+  (fullWidthEquationPrefix ++ "＝y\",\"frame\":\"proportional\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,1],\"advance\":8},{\"range\":[1,4],\"advance\":8},{\"range\":[4,5],\"advance\":8}],\"constructs\":[{\"kind\":\"formula\",\"range\":[0,5]}],\"breaks\":[{\"kind\":\"allowed\",\"offset\":4},{\"kind\":\"mandatory\",\"offset\":1}],\"line_extent\":96,\"writing_mode\":\"horizontal-tb\"}}\n").toUTF8.data.toList
 
 /-- Only the folded key has a listing in this example. -/
 private theorem classified_run_witness :
@@ -312,13 +319,13 @@ private theorem classified_pairs_witness :
     sixTranscripts (classifiedRun .rust [(['='],17)] (fun _ => some '=') (fun _ => false)
         (fun _ => toString) (fun _ => blockMarker) [fullWidthEquation])
       (classifiedRun .haskell [(['='],17)] (fun _ => some '=') (fun _ => false)
-        (fun _ => toString) (fun _ => blockMarker) [fullWidthEquation.take 107,fullWidthEquation.drop 107])
+        (fun _ => toString) (fun _ => blockMarker) [fullWidthEquation.take fullWidthEquationCut,fullWidthEquation.drop fullWidthEquationCut])
       (classifiedRun .ocaml [(['='],17)] (fun _ => some '=') (fun _ => false)
         (fun _ => toString) (fun _ => blockMarker) [fullWidthEquation,[]])
       (classifiedRun .racket [(['='],17)] (fun _ => some '=') (fun _ => false)
         (fun _ => toString) (fun _ => blockMarker) [[],fullWidthEquation]) :=
   classified_pairs [(['='],17)] (by decide) (fun _ => some '=') (fun _ => false) (fun _ => toString)
-    (fun _ => blockMarker) [fullWidthEquation] [fullWidthEquation.take 107,fullWidthEquation.drop 107]
+    (fun _ => blockMarker) [fullWidthEquation] [fullWidthEquation.take fullWidthEquationCut,fullWidthEquation.drop fullWidthEquationCut]
     [fullWidthEquation,[]] [[],fullWidthEquation] (by simp) (by simp) (by simp)
 
 /-- A tab observed in a measured piece was present in the original byte array. -/

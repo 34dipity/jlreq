@@ -580,7 +580,7 @@ private theorem page_answer_witness :
 The second fails table admission before any placement. -/
 def pageMessages : List UInt8 :=
   (compactJson .spec (.object [
-    ("id".toList,.text ['n']),("protocol".toList,.text "jlreq.conformance/2".toList),
+    ("id".toList,.text ['n']),("protocol".toList,.text "jlreq.conformance.document/1".toList),
     ("spec".toList,.text "jlreq-2020-08-11+unicode-17.0.0".toList),
     ("request".toList,unpairedDocument)])).toUTF8.data.toList ++ (10 :: tableMessages)
 

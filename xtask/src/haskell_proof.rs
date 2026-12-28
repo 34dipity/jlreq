@@ -2088,6 +2088,15 @@ mod tests {
     #[test]
     fn each_haskell_control_targets_one_expression() {
         let root = shared::workspace_root().expect("workspace root");
+        let protocol = fs::read_to_string(root.join(super::module_path("Protocol")))
+            .expect("Haskell protocol");
+        for (before, after) in envelope_changes()
+            .into_iter()
+            .chain(rule_and_dispatch_changes())
+        {
+            assert_ne!(before, after);
+            assert_eq!(protocol.matches(before).count(), 1, "{before}");
+        }
         let rejections = super::REJECTIONS.map(|(path, before, _, _)| (path, before));
         let counterexamples = super::COUNTEREXAMPLES.map(|case| (case.path, case.source.0));
         let mut errors = Vec::new();
@@ -2452,8 +2461,8 @@ mod tests {
                 "case lookup \"spec\" envelope of",
             ),
             (
-                "version `elem` [\"jlreq.conformance/1\", \"jlreq.conformance/2\"]",
-                "version `elem` [\"jlreq.conformance/1\"]",
+                "version `elem` [\"jlreq.conformance.paragraph/1\", \"jlreq.conformance.document/1\"]",
+                "version `elem` [\"jlreq.conformance.paragraph/1\"]",
             ),
             (
                 "(failure \"unsupported protocol\")",
@@ -2542,8 +2551,8 @@ mod tests {
                 "encodeEnvelope identifier version <$> documentResponse compose line body",
             ),
             (
-                "if version == \"jlreq.conformance/2\" then",
-                "if version == \"jlreq.conformance/1\" then",
+                "if version == \"jlreq.conformance.document/1\" then",
+                "if version == \"jlreq.conformance.paragraph/1\" then",
             ),
             (
                 "Right (encodeResponse identifier response)",
@@ -4059,8 +4068,8 @@ mod tests {
         assert_eq!(original, "json\t127\t1\t2\n");
         for (before, after) in [
             (
-                "encodeEnvelope \"jlreq.conformance/1\" identifier (responseJson response)",
-                "encodeEnvelope \"jlreq.conformance/2\" identifier (responseJson response)",
+                "encodeEnvelope \"jlreq.conformance.paragraph/1\" identifier (responseJson response)",
+                "encodeEnvelope \"jlreq.conformance.document/1\" identifier (responseJson response)",
             ),
             (
                 "(\"id\", StringValue identifier), (\"response\", response)",

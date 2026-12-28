@@ -1071,7 +1071,7 @@
                            '(app (local fail-input) (literal "the request does not state ~a") name))
                found)))
   (define member (page-unless `(app ,#'base:memq name known)
-                              "~a states `~a`, which protocol v1 does not carry" 'what 'name))
+                              "~a contains the unknown field `~a`" 'what 'name))
   (verify 'closed!
           `(,#'base:#%plain-lambda (what object known)
              ,(each-item `(app ,#'base:hash-keys object) 'name member)))
@@ -1087,7 +1087,7 @@
           `(,#'base:#%plain-lambda (what value permitted)
              (,#'base:let-values (((text) (app (local want-string) what value)))
                (,#'base:let-values (((found) (app ,#'base:assoc text permitted)))
-                 ,(page-unless 'found "~a is `~a`, which is not one of the values protocol v1 states" 'what 'text)
+                 ,(page-unless 'found "~a has the unsupported value `~a`" 'what 'text)
                  (app ,#'unsafe-cdr found)))))
   (verify 'identifier
           `(,#'base:#%plain-lambda (body name)
@@ -4716,7 +4716,7 @@
            ,rows)))))
   `(,#'base:let-values () ,(side-effect '(app (local result-count) value (literal 4)) fields)))
 
-;;; Match both document outcomes under the exception handler reached by the document version.
+;;; Match both outcomes under the exception handler for document requests.
 (: result-refusal (-> Node Operands Void))
 (define (result-refusal root limits)
   (define-values (_descriptor make-error bad?) (request-record root 'bad-record #'base:struct:exn:fail '()))
@@ -4934,8 +4934,8 @@
   (check root protocol-path (cdr (definition root 'member*))
          `(,#'base:#%plain-lambda (object name)
             (app ,#'base:hash-ref object name (,#'base:#%plain-lambda () (local absent)))))
-  (check root protocol-path (cdr (definition root 'protocol)) '(literal "jlreq.conformance/1"))
-  (check root protocol-path (cdr (definition root 'document-protocol)) '(literal "jlreq.conformance/2"))
+  (check root protocol-path (cdr (definition root 'protocol)) '(literal "jlreq.conformance.paragraph/1"))
+  (check root protocol-path (cdr (definition root 'document-protocol)) '(literal "jlreq.conformance.document/1"))
   (check root protocol-path (cdr (definition root 'specification)) '(literal "jlreq-2020-08-11+unicode-17.0.0"))
   (suite-labels root)
   (result-predicates root missing?)

@@ -260,14 +260,12 @@ The runner reads messages with `serde_json`.
 ## Compatibility
 
 Both libraries begin at 0.1.0.
-Within 0.1.x:
+Throughout 0.1.x, the libraries keep the exported names in `docs/public-api.toml` and the meanings of stable error and diagnostic codes.
+`Style::default()` keeps the JLReq 2020 interpretation.
+Explicit font bytes and options continue to produce deterministic output.
+`jlreq-core` requires Rust 1.85 or later and `jlreq` requires Rust 1.88 or later.
 
-- directly exported names in `docs/public-api.toml` are preserved;
-- `Style::default()` retains the JLReq 2020 reading;
-- stable error and diagnostic codes retain their meanings;
-- explicit font bytes and options retain deterministic output;
-- the core keeps MSRV 1.85 and the facade keeps MSRV 1.88; and
-- protocol v1 and the specification identifier remain separate compatibility contracts.
+Each conformance protocol has its own version, independent of the specification identifier.
 
 Before first publication the semver gate is network-free.
 Later 0.1.x candidates run `cargo-semver-checks` in patch mode for both `jlreq-core` and `jlreq` against the latest normal non-yanked registry release.

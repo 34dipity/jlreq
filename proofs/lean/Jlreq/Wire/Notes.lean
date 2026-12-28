@@ -422,8 +422,8 @@ private theorem measured_notes_witness :
 /-- Later fields see all decoded notes and the assignments of the original body paragraphs. -/
 abbrev NoteContent := List PreparedNote → StyledContent
 
-/-- Version one carries no note array.
-A malformed version-two array reports the current document line. -/
+/-- A paragraph carries no note array.
+A malformed array reports the current document line. -/
 def noteAnswer (reader : SavedReader) (next : NoteContent) : StyledContent :=
   fun styles line id input =>
     match input with
@@ -463,7 +463,7 @@ theorem compact_domain (reader : SavedReader) (rows : ClassRows) (checked : sing
 
 /-- A document with a referenced sidenote, including a non-ASCII body and a six-unit note. -/
 def markedMessage : List UInt8 :=
-  ("{\"id\":\"n\",\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"page\":{\"em\":8,\"characters_per_line\":4,\"lines_per_column\":12,\"columns\":1,\"line_gap\":3,\"column_gap\":0}," ++
+  ("{\"id\":\"n\",\"protocol\":\"jlreq.conformance.document/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"page\":{\"em\":8,\"characters_per_line\":4,\"lines_per_column\":12,\"columns\":1,\"line_gap\":3,\"column_gap\":0}," ++
    "\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"p\",\"text\":{\"source\":\"日\",\"size\":{\"inline\":8,\"block\":8},\"frame\":\"full-em\",\"clusters\":[{\"range\":[0,3],\"advance\":8}]}}]," ++
    "\"notes\":[{\"id\":\"n\",\"kind\":\"sidenote\",\"anchor\":{\"block_id\":\"p\",\"offset\":0},\"text\":{\"source\":\"注\",\"size\":{\"inline\":6,\"block\":6},\"frame\":\"full-em\",\"clusters\":[{\"range\":[0,3],\"advance\":6}],\"breaks\":[]}}]}}\n").toUTF8.data.toList
 

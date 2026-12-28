@@ -168,10 +168,10 @@ The 23 JLReq 2020 policy choices remain dedicated enums under `jlreq_core::style
 
 ## Conformance and specification identity
 
-The process protocol describes only observable input and output, not internal classes or algorithm stages.
-Paragraph messages use `jlreq.conformance/1`.
-Document messages use `jlreq.conformance/2`.
-Both carry the specification identifier `jlreq-2020-08-11+unicode-17.0.0`.
+The [protocols](docs/design/conformance.md) describe the input and observable results of composition.
+Paragraph messages use `jlreq.conformance.paragraph/1`.
+Document messages use `jlreq.conformance.document/1`.
+Each protocol has its own version and both carry the specification identifier `jlreq-2020-08-11+unicode-17.0.0`.
 Coverage and explicit classifications are held by the conformance ledger and generated checks.
 
 ## Mechanical enforcement

@@ -327,7 +327,7 @@ theorem option_run (reader : SavedReader) (style : SavedCheck) (next : BlockCont
 
 /-- A nonempty record reaches the tab stop after successful measurements and empty earlier arrays. -/
 private def badStop : List UInt8 :=
-  "{\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"p\",\"request\":{\"source\":\"\",\"size\":{\"inline\":1,\"block\":1},\"frame\":\"full-em\",\"clusters\":[],\"line_extent\":8,\"tab_stops\":[{\"alignment\":\"character\",\"position\":1}],\"style\":null}}\n".toUTF8.data.toList
+  "{\"protocol\":\"jlreq.conformance.paragraph/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"p\",\"request\":{\"source\":\"\",\"size\":{\"inline\":1,\"block\":1},\"frame\":\"full-em\",\"clusters\":[],\"line_extent\":8,\"tab_stops\":[{\"alignment\":\"character\",\"position\":1}],\"style\":null}}\n".toUTF8.data.toList
 
 /-- Splitting off an empty final buffer preserves the settings diagnostic. -/
 private theorem option_run_witness :
@@ -808,7 +808,7 @@ theorem style_run (reader : SavedReader) (next : BlockContent)
 
 /-- The missing numeral override conflicts with the strictest level. -/
 private def badStyle : List UInt8 :=
-  "{\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"s\",\"request\":{\"source\":\"\",\"size\":{\"inline\":1,\"block\":1},\"frame\":\"full-em\",\"clusters\":[],\"line_extent\":8,\"style\":{\"kinsoku.level\":\"very-strict\",\"kinsoku.relaxation_mechanism\":\"matrix\"}}}\n".toUTF8.data.toList
+  "{\"protocol\":\"jlreq.conformance.paragraph/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"s\",\"request\":{\"source\":\"\",\"size\":{\"inline\":1,\"block\":1},\"frame\":\"full-em\",\"clusters\":[],\"line_extent\":8,\"style\":{\"kinsoku.level\":\"very-strict\",\"kinsoku.relaxation_mechanism\":\"matrix\"}}}\n".toUTF8.data.toList
 
 /-- One extra empty chunk before the record does not shift the reported line. -/
 private theorem style_run_witness :
@@ -1766,7 +1766,7 @@ theorem construct_run (reader : SavedReader) (keys : List (Nat × Nat)) (next : 
 
 /-- A two-character fixed-width measurement is not an Appendix A pair. -/
 private def twoKeys : List UInt8 :=
-  "{\"id\":\"p\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"protocol\":\"jlreq.conformance/1\",\"request\":{\"source\":\"ab\",\"frame\":\"full-em\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,2],\"advance\":8}],\"line_extent\":32,\"constructs\":[]}}\n".toUTF8.data.toList
+  "{\"id\":\"p\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"protocol\":\"jlreq.conformance.paragraph/1\",\"request\":{\"source\":\"ab\",\"frame\":\"full-em\",\"size\":{\"inline\":8,\"block\":8},\"clusters\":[{\"range\":[0,2],\"advance\":8}],\"line_extent\":32,\"constructs\":[]}}\n".toUTF8.data.toList
 
 /-- No placement answer follows the invalid fixed-frame cluster. -/
 private theorem construct_run_witness :

@@ -20,8 +20,8 @@
          response-envelope
          write-response)
 
-(define protocol : String "jlreq.conformance/1")
-(define document-protocol : String "jlreq.conformance/2")
+(define protocol : String "jlreq.conformance.paragraph/1")
+(define document-protocol : String "jlreq.conformance.document/1")
 (define specification : String "jlreq-2020-08-11+unicode-17.0.0")
 
 (struct request ([id : String] [body : JsonObject]) #:transparent)

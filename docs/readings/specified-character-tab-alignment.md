@@ -26,7 +26,8 @@ If no cluster contains the scalar, the field's inline end supplies the anchor, a
 An empty field has the same inline start and end.
 The same contract applies in horizontal and vertical writing.
 
-The [core API](../../crates/jlreq-core/src/paragraph.rs) documents the first occurrence, and [protocol v1](../../crates/jlreq-conformance/protocol.schema.json) accepts a single scalar in a character-aligned stop.
+The [core API](../../crates/jlreq-core/src/paragraph.rs) specifies the first occurrence.
+The [paragraph schema](../../crates/jlreq-conformance/protocol.schema.json) accepts a single scalar in a character-aligned stop.
 The existing [public test](../../crates/jlreq-core/tests/public_api.rs) `jidori_tail_alignment_distinguishes_inside_and_outside_targets` gives an absent `Character('.')` the same placement as `End` for both an internal field and a field crossing the jidori boundary.
 For a field crossing the jidori boundary, a first occurrence inside the range is unaffected by the trailing reservation.
 An absent occurrence or a first occurrence outside the range uses the whole reservation.

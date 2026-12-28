@@ -186,7 +186,7 @@ mod tests {
         let mut responses = Responses::new(&cases);
         responses
             .accept(
-                &json!({"protocol": "jlreq.conformance/2","id": "second", "response": {"answer": MISMATCHING_ANSWER}}),
+                &json!({"protocol": "jlreq.conformance.document/1","id": "second", "response": {"answer": MISMATCHING_ANSWER}}),
                 false,
             )
             .expect("a known mismatching answer is counted");
@@ -201,7 +201,7 @@ mod tests {
         ] {
             let error = responses
                 .accept(
-                    &json!({"protocol": "jlreq.conformance/2","id": id, "response": {"answer": MISMATCHING_ANSWER}}),
+                    &json!({"protocol": "jlreq.conformance.document/1","id": id, "response": {"answer": MISMATCHING_ANSWER}}),
                     false,
                 )
                 .expect_err("invalid responses do not count as additional differences");
@@ -209,7 +209,7 @@ mod tests {
             assert_eq!(responses.differences(), 1);
         }
         responses
-            .accept(&json!({"protocol": "jlreq.conformance/1","id": "first", "response": {"answer": 1}}), false)
+            .accept(&json!({"protocol": "jlreq.conformance.paragraph/1","id": "first", "response": {"answer": 1}}), false)
             .expect("a matching known answer completes the suite");
         assert_eq!(responses.differences(), 1);
         assert_eq!(responses.missing(), None);

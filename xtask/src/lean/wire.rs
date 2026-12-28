@@ -3729,13 +3729,13 @@ pub(crate) fn required_string(
 ) -> Result<(), ValidationError> {
     match object.get(name).and_then(Value::as_str) {
         Some(actual) if actual == expected => Ok(()),
-        actual => Err(mismatch(name, actual, expected)),
+        actual => Err(mismatch(name, actual, format_args!("{expected:?}"))),
     }
 }
 
-fn mismatch(name: &str, actual: Option<&str>, expected: &str) -> ValidationError {
+fn mismatch(name: &str, actual: Option<&str>, expected: fmt::Arguments<'_>) -> ValidationError {
     match actual {
-        Some(actual) => format!("{name} is {actual:?}, expected {expected:?}").into(),
+        Some(actual) => format!("{name} is {actual:?}, expected {expected}").into(),
         None => format!("{name} is required and must be a string").into(),
     }
 }"#;
@@ -8532,7 +8532,7 @@ def noteRun (reader : SavedReader) (rows : ClassRows) (width : Char → Option C
   compactRun reader rows width ideograph (noteAnswer reader next)
 
 def markedMessage : List UInt8 :=
-  ("{\"id\":\"n\",\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"page\":{\"em\":8,\"characters_per_line\":4,\"lines_per_column\":12,\"columns\":1,\"line_gap\":3,\"column_gap\":0}," ++
+  ("{\"id\":\"n\",\"protocol\":\"jlreq.conformance.document/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"page\":{\"em\":8,\"characters_per_line\":4,\"lines_per_column\":12,\"columns\":1,\"line_gap\":3,\"column_gap\":0}," ++
    "\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"p\",\"text\":{\"source\":\"日\",\"size\":{\"inline\":8,\"block\":8},\"frame\":\"full-em\",\"clusters\":[{\"range\":[0,3],\"advance\":8}]}}]," ++
    "\"notes\":[{\"id\":\"n\",\"kind\":\"sidenote\",\"anchor\":{\"block_id\":\"p\",\"offset\":0},\"text\":{\"source\":\"注\",\"size\":{\"inline\":6,\"block\":6},\"frame\":\"full-em\",\"clusters\":[{\"range\":[0,3],\"advance\":6}],\"breaks\":[]}}]}}\n").toUTF8.data.toList
 
@@ -9127,7 +9127,7 @@ def attachmentRun (reader : SavedReader) (rows : ClassRows) (width : Char → Op
   noteRun reader rows width ideograph (attachmentAnswer reader next)
 
 def attachmentMessage : List UInt8 :=
-  ("{\"id\":\"d\",\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"horizontal-tb\",\"page\":{\"em\":8,\"characters_per_line\":4,\"lines_per_column\":12,\"columns\":1,\"line_gap\":3,\"column_gap\":0}," ++
+  ("{\"id\":\"d\",\"protocol\":\"jlreq.conformance.document/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"horizontal-tb\",\"page\":{\"em\":8,\"characters_per_line\":4,\"lines_per_column\":12,\"columns\":1,\"line_gap\":3,\"column_gap\":0}," ++
    "\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"p\"," ++
    "\"text\":{\"source\":\"日\",\"size\":{\"inline\":8,\"block\":8},\"frame\":\"full-em\",\"clusters\":[{\"range\":[0,3],\"advance\":8}]}}],\"notes\":[]," ++
    "\"illustrations\":[{\"id\":\"i\",\"size\":{\"inline\":9,\"block\":12}," ++
@@ -9851,7 +9851,7 @@ def continuousRun (reader : SavedReader) (rows : ClassRows) (width : Char → Op
   preflightRun reader rows width ideograph (continuousAnswer reader compose next)
 
 def continuousMessage : List UInt8 :=
-  ("{\"id\":\"文\",\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"line_extent\":30," ++
+  ("{\"id\":\"文\",\"protocol\":\"jlreq.conformance.document/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"line_extent\":30," ++
    "\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"n\",\"text\":{\"source\":\"注\",\"frame\":\"full-em\",\"size\":{\"inline\":6,\"block\":6},\"clusters\":[{\"range\":[0,3],\"advance\":6}]}}]}}\n").toUTF8.data.toList"#;
 
 fn continuous_layout(tree: &Tree) -> Result<(), Error> {
@@ -10097,7 +10097,7 @@ def paragraphRun (reader : SavedReader) (rows : ClassRows) (width : Char → Opt
   continuousRun reader rows width ideograph (composeRows reader engine) (paragraphAnswer reader engine pages)
 
 def paragraphMessages : List UInt8 :=
-  ("{\"id\":\"段\",\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"line_extent\":30," ++
+  ("{\"id\":\"段\",\"protocol\":\"jlreq.conformance.paragraph/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"vertical-rl\",\"line_extent\":30," ++
    "\"source\":\"注\",\"frame\":\"full-em\",\"size\":{\"inline\":6,\"block\":6},\"clusters\":[{\"range\":[0,3],\"advance\":6}]}}\n").toUTF8.data.toList ++ continuousMessage"#;
 
 fn paragraph_output(tree: &Tree) -> Result<(), Error> {
@@ -10705,7 +10705,7 @@ def registrationRun (reader : SavedReader) (rows : ClassRows) (width : Char → 
 
 def noteMessages : List UInt8 :=
   paragraphMessages ++ (compactJson .spec (.object [
-    ("id".toList,.text ['d']),("protocol".toList,.text "jlreq.conformance/2".toList),
+    ("id".toList,.text ['d']),("protocol".toList,.text "jlreq.conformance.document/1".toList),
     ("spec".toList,.text "jlreq-2020-08-11+unicode-17.0.0".toList),
     ("request".toList,notedDocument)])).toUTF8.data.toList ++ [10]"#;
 
@@ -11111,7 +11111,7 @@ def tablePage : JsonDatum :=
 
 def tableMessages : List UInt8 :=
   (compactJson .spec (.object [
-    ("id".toList,.text ['n']),("protocol".toList,.text "jlreq.conformance/2".toList),
+    ("id".toList,.text ['n']),("protocol".toList,.text "jlreq.conformance.document/1".toList),
     ("spec".toList,.text "jlreq-2020-08-11+unicode-17.0.0".toList),
     ("request".toList,tablePage)])).toUTF8.data.toList ++ [10]
 
@@ -11222,7 +11222,7 @@ def titleTrace : PageSearch Nat :=
 
 def pageMessages : List UInt8 :=
   (compactJson .spec (.object [
-    ("id".toList,.text ['n']),("protocol".toList,.text "jlreq.conformance/2".toList),
+    ("id".toList,.text ['n']),("protocol".toList,.text "jlreq.conformance.document/1".toList),
     ("spec".toList,.text "jlreq-2020-08-11+unicode-17.0.0".toList),
     ("request".toList,unpairedDocument)])).toUTF8.data.toList ++ (10 :: tableMessages)
 
@@ -15248,8 +15248,8 @@ fn range(value: &Value, name: &str) -> Result<(usize, usize), ValidationError> {
     Ok((start, end))
 }"#;
 
-const IDENTITY: &str = r#"pub(crate) const PROTOCOL: &str = "jlreq.conformance/1";
-pub(crate) const DOCUMENT_PROTOCOL: &str = "jlreq.conformance/2";
+const IDENTITY: &str = r#"pub(crate) const PROTOCOL: &str = "jlreq.conformance.paragraph/1";
+pub(crate) const DOCUMENT_PROTOCOL: &str = "jlreq.conformance.document/1";
 pub(crate) const SPEC: &str = "SPEC_REVISION";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IdentityError {
@@ -15292,9 +15292,9 @@ def projectHeader (fields : List (List Char × JsonDatum)) : EnvelopeHeader :=
     rules := memberValue "rules" fields,
     closed := fields.all (fun field => headerName field.1) }
 
-def paragraphProtocol : String := "jlreq.conformance/1"
+def paragraphProtocol : String := "jlreq.conformance.paragraph/1"
 
-def documentProtocol : String := "jlreq.conformance/2"
+def documentProtocol : String := "jlreq.conformance.document/1"
 
 def specRevision : String := "SPEC_REVISION"
 

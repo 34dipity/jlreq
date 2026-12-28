@@ -539,7 +539,7 @@ def attachmentRun (reader : SavedReader) (rows : ClassRows) (width : Char → Op
 
 /-- A horizontal page with a wrapped figure and a split policy at the same body mark. -/
 def attachmentMessage : List UInt8 :=
-  ("{\"id\":\"d\",\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"horizontal-tb\",\"page\":{\"em\":8,\"characters_per_line\":4,\"lines_per_column\":12,\"columns\":1,\"line_gap\":3,\"column_gap\":0}," ++
+  ("{\"id\":\"d\",\"protocol\":\"jlreq.conformance.document/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"request\":{\"writing_mode\":\"horizontal-tb\",\"page\":{\"em\":8,\"characters_per_line\":4,\"lines_per_column\":12,\"columns\":1,\"line_gap\":3,\"column_gap\":0}," ++
    "\"blocks\":[{\"kind\":\"paragraph\",\"id\":\"p\"," ++
    "\"text\":{\"source\":\"日\",\"size\":{\"inline\":8,\"block\":8},\"frame\":\"full-em\",\"clusters\":[{\"range\":[0,3],\"advance\":8}]}}],\"notes\":[]," ++
    "\"illustrations\":[{\"id\":\"i\",\"size\":{\"inline\":9,\"block\":12}," ++

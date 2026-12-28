@@ -9,12 +9,6 @@
 # The inventory is generated whole — spec/derived/rules.tsv names every rule of § 3 and of Appendices B through F at once — while the suite is written milestone by milestone.
 # Both subtractions therefore have a remainder that is nothing but the schedule.
 #
-# Every `why` below preserves the names in force when its own entry was written.
-# Several were written against an architecture this workspace no longer has -- `crates/jlreq-conform`,
-# `crates/jlreq-spacing`, `cases.schema.json`, `docs/api-frozen.toml` -- and the entries are left as they were on purpose: each is the record of what a particular round argued and measured, and rewriting the paths would put today's names into yesterday's reasoning and make the account of what was done at the time false.
-# The same convention is stated in docs/decisions/README.md for the readings, and for the same reason.
-# Where an entry's own conclusion has since changed, the entry says so in its own words rather than being silently edited.
-#
 # Without this file a gate could only choose between two false sentences: that the rules are covered, by weakening the subtraction until the remainder disappeared, or that the workspace is broken, by failing over a milestone that has not happened yet.
 # Neither is true, so a third state is written down instead.
 # A rule is
@@ -37,34 +31,6 @@
 # Until M0-b the rules M0 answers were named in this header and nowhere a gate could read, so one of them could be dropped from the cases and given a `[[deferred]]` entry naming a later milestone with every gate staying green; that is measured and closed.
 # `conform` also fails a rule a case covers that no `[[owned]]` entry names, so a case cannot credit a rule to nobody — which is the route a `kind: "boundary"` case took, published for a layer that answers nothing yet and crediting its rules to the coverage gate with no reviewer in the path.
 # Both routes now end at the same file, the same `milestone` and the same `why`.
-#
-# What `why` records.
-# Each entry's prose is the account of the round that wrote it, and it keeps that round's own names: `crates/jlreq-conform`, `jlreq-spacing`, `jlreq-line` and `jlreq-unit` are the crates whose work the three-product workspace of 0.1.0 absorbed —
-# `jlreq-core` holds all four today, and `crates/jlreq-conformance/suite.ndjson` is where the cases those entries name now live.
-# Rewriting the prose to today's paths would replace a true account of what was done with a tidier one that nobody can check against the commit it describes, which is the same reason `docs/decisions/README.md` keeps the names an individual reading adjudicated and `DEVELOPMENT-HISTORY.md` keeps its own.
-# A `why` that is *wrong* about the present — a gap it says is open that is closed — is a defect and is corrected in place, with the correction stated rather than substituted.
-#
-# Schema.
-# One `[[deferred]]`, `[[owned]]`, `[[editorial]]`, or `[[non-observable]]` table per rule.
-# `deferred` and `owned` use all three keys; final classifications omit `milestone` because they are not implementation work scheduled for later:
-#
-#   rule       The specification address of an inventoried rule, in the canonical rendering
-#              of the address grammar — `3.1.9`, `B.2#3`, `B.1@cl-05,cl-05` — with no
-#              section sign. One table per rule across both tables, and the address must be
-#              one spec/derived/rules.tsv carries: deferring a rule the inventory does not
-#              name defers nothing.
-#   milestone  (`deferred`/`owned` only.) The milestone whose conformance cases close it, or have closed it, spelled as
-#              ROADMAP.md heads it: `M0` through `M6`. ROADMAP.md is what a milestone *is*;
-#              this file only names one, and `conform` rejects a name that document does not
-#              declare. On an `[[owned]]` entry it names the milestone whose *layer* answers
-#              the rule, which is not always the milestone that wrote the case: a boundary
-#   why        Which observable answer the rule states and which private pipeline behavior
-#              produces it, in a sentence a
-#              reviewer can disagree with. A final `[[editorial]]` or `[[non-observable]]`
-#              classification must cite `spec/snapshot/index.html`, the vendored primary
-#              text the gate requires a reviewer to be able to inspect. On an `[[owned]]`
-#              entry, `why` records the historical ownership decision and the observable
-#              behavior now exercised through protocol v1.
 #
 # The milestone assignments are stable history: M0 classified specification data, M1 handled breaking and adjustment, M2 spacing, M3 whole-paragraph composition, M4 inline constructs and Appendix F, and M5 vertical composition.
 # All are now private stages of the unified pipeline; the headings remain in ROADMAP.md so the ledger keys stay stable.
@@ -92,7 +58,7 @@ why = "The primary text at spec/snapshot/index.html, §3.1.1 Differences in Vert
 [[owned]]
 rule = "3.1.3"
 milestone = "M5"
-why = "The unified pipeline ports the already-tested role distinction into the public shaped-cluster contract and makes the result observable as geometry. A normal IDEOGRAPHIC COMMA contributes its following half em and a normal KATAKANA MIDDLE DOT contributes a quarter em on each side; in vertical-rl, DigitGroupSeparator withdraws the comma contribution and DecimalPoint withdraws both middle-dot contributions. Protocol-v1 cases 3.1.3/vertical-digit-group-comma-withdraws-half-em and 3.1.3/vertical-decimal-middle-dot-withdraws-quarter-ems each place an exceptional and an ordinary occurrence in one response so zero cannot pass by an implementation that never supplied the normal spacing. Case 3.1.3/decimal-middle-dot-exception-is-vertical-only fixes the main lists direction condition. The closing Note has a recorded locale defect in spec/derived/defects.tsv: its English half says vertical and its Japanese half says horizontal for unit-symbol, grouped-numeral, and formula middle dots. Both halves state only a positive solid-setting requirement and neither requires spacing in the other direction, so the implementation takes their non-conflicting union and suppresses those three role-scoped contributions in both modes; 3.1.3/construct-middle-dots-are-solid-in-locale-union measures all three roles through an external process. Caller-shaped advances remain untouched; only the JLReq boundary contribution is withdrawn."
+why = "Cases `3.1.3/vertical-digit-group-comma-withdraws-half-em`, `3.1.3/vertical-decimal-middle-dot-withdraws-quarter-ems`, and `3.1.3/decimal-middle-dot-exception-is-vertical-only` distinguish vertical spacing exceptions for commas and decimal points, while `3.1.3/construct-middle-dots-are-solid-in-locale-union` keeps middle dots solid in the roles listed in `spec/derived/defects.tsv`."
 
 [[editorial]]
 rule = "3.2.1"
@@ -101,7 +67,7 @@ why = "The primary text at spec/snapshot/index.html, §3.2.1 Composition of Japa
 [[owned]]
 rule = "3.2.3"
 milestone = "M5"
-why = "The unified placement view exposes all three methods §3.2.3 enumerates for Western text in vertical composition without owning font selection or shaping: a full-em cluster stays upright in vertical-rl, proportional Western clusters carry the rotate-clockwise transform, and an explicitly declared tate-chu-yoko range switches to horizontal-tb with the tate-chu-yoko transform. Protocol-v1 cases 3.2.3/vertical-full-em-western-upright, 3.2.3/vertical-proportional-western-rotated, and 3.2.3/vertical-two-digits-tate-chu-yoko measure those three results through an external process; vertical_western_text_exposes_upright_rotated_and_tate_chu_yoko_methods independently fixes the Rust view. The caller still chooses the already-shaped font/frame and whether a range is tate-chu-yoko, matching jlreq's declared boundary around shaping and authoring rather than guessing from source characters. Detailed solid-setting geometry and punctuation spacing for the third method are covered separately by §3.2.5."
+why = "Full-em Western text stays upright in `3.2.3/vertical-full-em-western-upright`, proportional text rotates in `3.2.3/vertical-proportional-western-rotated`, and two digits run horizontally in `3.2.3/vertical-two-digits-tate-chu-yoko`, as `vertical_western_text_exposes_upright_rotated_and_tate_chu_yoko_methods` also confirms."
 
 [[owned]]
 rule = "3.2.5"
@@ -111,7 +77,7 @@ why = "The unified pipeline treats an explicitly declared vertical tate-chu-yoko
 [[owned]]
 rule = "3.3.1"
 milestone = "M4"
-why = "The unified Ruby input and placement pipeline now preserves the section's three mechanically distinct relationships instead of treating RubyKind as metadata: mono runs are positioned against each declared base run, group ruby is positioned whole-to-whole and ParagraphBuilder rejects an interior break, and jukugo keeps its per-base run associations while permitting a break at a declared run boundary and placing only the annotation fragment belonging to each resulting line. Protocol-v1 cases 3.3.1/mono-ruby-preserves-per-base-associations, 3.3.1/group-ruby-preserves-whole-word-association, and 3.3.1/jukugo-ruby-splits-only-at-run-boundary distinguish those outputs. The section's own Note states a second observable difference: line adjustment may expand the base boundary between mono-ruby characters but not one inside a jukugo compound; 3.3.1/mono-ruby-internal-boundary-expands and 3.3.1/jukugo-ruby-internal-boundary-does-not-expand exercise the two sides through an external process, while ruby_kinds_preserve_base_associations_and_break_semantics also checks group rigidity and the stable InputError for its forbidden break. The physical right/above side is owned by §3.3.4, and the detailed placement arithmetic and phonetic method are owned or deferred under §§3.3.5–3.3.7 and Appendix F rather than duplicated here. The remaining passages in spec/snapshot/index.html §3.3.1 describe editorial purposes, frequency, vocabulary, and choices of which meaning or reading to annotate; they alter the Ruby, RubyKind, and RubyRun inputs the caller supplies but state no additional layout result for the engine to infer."
+why = "Cases `3.3.1/mono-ruby-preserves-per-base-associations`, `3.3.1/group-ruby-preserves-whole-word-association`, and `3.3.1/jukugo-ruby-splits-only-at-run-boundary` match the base associations in `ruby_kinds_preserve_base_associations_and_break_semantics`, while `3.3.1/mono-ruby-internal-boundary-expands` permits expansion between mono ruby runs and `3.3.1/jukugo-ruby-internal-boundary-does-not-expand` keeps jukugo runs together."
 
 [[editorial]]
 rule = "3.3.2"
@@ -124,28 +90,28 @@ why = "The primary text at spec/snapshot/index.html, §3.3.3 Choice of Size for 
 [[owned]]
 rule = "3.3.4"
 milestone = "M4"
-why = "The unified jlreq placement stage now makes the section's principal physical-side rule observable in caller coordinates: ruby attachments are above their base in horizontal-tb and to its right in vertical-rl, and line progression reserves the largest actual annotation size. Protocol-v1 cases 3.3.4/ruby-above-horizontal-mixed-size and 3.3.4/ruby-right-vertical-mixed-size measure both directions through an external process with unequal annotation sizes; ruby_is_on_block_start_and_reserves_the_largest_annotation_size independently measures the public Rust view. The primary text at spec/snapshot/index.html calls left/below and dual-sided ruby very rare special examples, while its closing paragraph explicitly fixes right/above as the assumption for the composition rules that follow; this ownership covers that stated principal behavior and does not invent a style choice absent from the document's 23 machine-derived questions."
+why = "Cases `3.3.4/ruby-above-horizontal-mixed-size` and `3.3.4/ruby-right-vertical-mixed-size` place ruby on the top or right side of the base, and `ruby_is_on_block_start_and_reserves_the_largest_annotation_size` checks the space for the largest annotation."
 
 [[owned]]
 rule = "3.4.1"
 milestone = "M4"
-why = "The unified paragraph pipeline lowers a declared warichu range into one logical inline item whose caller-shaped interior is split over two balanced sublines. Protocol-v1 cases 3.4.1/warichu-two-balanced-sublines-horizontal and 3.4.1/warichu-two-balanced-sublines-vertical distinguish both physical writing modes: opening and closing brackets remain on the main line, both small-character lanes share one inline measure with zero block gap, and vertical-rl reverses the second lane along the block axis without changing its logical inline order. The public Rust acceptance test warichu_builds_two_balanced_sublines_and_can_straddle_main_lines independently pins the same read-only placement view."
+why = "Cases `3.4.1/warichu-two-balanced-sublines-horizontal` and `3.4.1/warichu-two-balanced-sublines-vertical` balance two sublines inside the main brackets, and `warichu_builds_two_balanced_sublines` and `warichu_can_straddle_main_lines` check the result on one and two main lines."
 
 
 [[owned]]
 rule = "3.4.3"
 milestone = "M4"
-why = "Long warichu participate in the same whole-paragraph dynamic program as ordinary clusters. A declared internal opportunity may become a main-line break; each resulting segment is balanced independently, the opening and closing brackets stay with the outer segments, and every original shaped cluster is emitted exactly once. Protocol-v1 case 3.4.3/warichu-straddles-balanced-main-lines forces a ten-cluster note over two equal main-line segments, while the public Rust acceptance test verifies the ranges and original-source order. “Declared” is the operative word at the facade: automatic break opportunities are suppressed inside every construct range, so jlreq::DocumentBuilder::warichu takes the split from a caller-supplied discretionary break and a note with none stays on one line and reports layout.overfull. a_long_warichu_straddles_two_lines_only_when_a_break_is_declared asserts both halves."
+why = "A declared break splits the note into two balanced parts in `3.4.3/warichu-straddles-balanced-main-lines`, while `a_long_warichu_straddles_two_lines_only_when_a_break_is_declared` also checks that a note without a break stays on one line."
 
 [[owned]]
 rule = "3.7.2"
 milestone = "M4"
-why = "The opaque furiwake construct now carries the section's required subline count and caller-selected block-axis line gap, while paragraph break offsets strictly inside its range declare the exact subline boundaries. The builder rejects a missing or surplus split, and those offsets are consumed by construct lowering rather than exposed to the outer paragraph search, enforcing the prohibition on straddling main-text lines. Protocol-v1 cases 3.7.2/furiwake-declared-sublines-horizontal and 3.7.2/furiwake-declared-sublines-vertical measure the shared inline start, longest-subline logical advance, explicit 200-unit gap, and both physical writing directions. The 2200-unit block demand is the line's, and the segment is centered in it rather than in the paragraph em: with two lanes and one gap the sublines are flush, which is what docs/adr/0030 corrected and what those two cases now measure. Character size and optional surrounding brackets remain caller-shaped inputs as the section requires."
+why = "Furiwake reserves the width of the longest subline and a 200-unit gap between sublines in `3.7.2/furiwake-declared-sublines-horizontal` and `3.7.2/furiwake-declared-sublines-vertical`."
 
 [[owned]]
 rule = "3.7.4"
 milestone = "M4"
-why = "The formula construct now applies the machine-observable principal method throughout the unified pipeline. Appendix A cl-17 math symbols and cl-18 operators consume one local em regardless of their supplied glyph advance. Inline formula interiors are solid, and the space between a formula and the text beside it is the space that Table 1 or §3.1.6 states for the two characters. A formula occupying the complete paragraph uses quarter-em spacing on both sides of cl-17 and solid spacing beside cl-18; declared breaks are accepted only adjacent to those tokens, actual line breaks discard the crossed spacing, and the paragraph optimizer prefers a feasible break before cl-17 over one before cl-18. Protocol-v1 cases 3.7.4/inline-formula-full-em-symbol-and-outer-quarter-ems, 3.7.4/display-formula-equality-quarter-em-operator-solid, and 3.7.4/display-formula-prefers-break-before-equality distinguish these results. The section explicitly excludes fractions, roots, integrals, summations, and general mathematical notation; its alternative display-spacing methods and common alignment examples have no corresponding choice among JLReq 2020's 23 derived settings and are not invented as public knobs."
+why = "Case `3.7.4/inline-formula-full-em-symbol-and-outer-quarter-ems` checks full-em math symbols, `3.7.4/display-formula-equality-quarter-em-operator-solid` checks quarter-em spaces beside equality signs, and `3.7.4/display-formula-prefers-break-before-equality` checks the preferred break before an equality sign."
 
 [[non-observable]]
 rule = "3.9.3"
@@ -154,7 +120,7 @@ why = "The primary text at spec/snapshot/index.html, §3.9.3 Positioning Methods
 [[owned]]
 rule = "F"
 milestone = "M4"
-why = "The unified pipeline reads the typed JukugoRubyLayout::Phonetic answer and the caller-declared RubyRun associations directly, so Appendix F is now observable without exposing any lowering representation. Protocol-v1 cases F.1/two-or-fewer-stay-with-base, F.2/following-overhang-precedes-expansion, F.3/expansion-is-proportional-to-reading-length, and F.4/four-ruby-run-expands-only-eligible-base exercise the katatsuki vertical-writing premise through only the versioned request and placement response. The retained legacy jlreq-inline decline remains migration history; it is not in the public jlreq call path."
+why = "Cases `F.1/two-or-fewer-stay-with-base` and `F.2/following-overhang-precedes-expansion` keep short readings with their bases and use overhang before expansion, while `F.3/expansion-is-proportional-to-reading-length` and `F.4/four-ruby-run-expands-only-eligible-base` illustrate how longer readings divide the extra space."
 
 [[owned]]
 rule = "F.1"
@@ -179,33 +145,33 @@ why = "F.4/four-ruby-run-expands-only-eligible-base reproduces the appendix's fo
 [[owned]]
 rule = "B.2#1"
 milestone = "M4"
-why = "The integrated overhang budget recognizes a preceding cl-01 opening bracket as JLReq's preferred full-ruby-em permission instead of treating it as cl-19. Protocol-v1 case B.2-note-1/opening-bracket-allows-ruby-overhang places 1500 units of ruby over a 1000-unit base: the annotation begins at 750 and overlaps the bracket by 250, while the forbidden trailing ideographic overlap becomes 250 units of base separation. The result is observed through the versioned process protocol, including both base and annotation coordinates."
+why = "In `B.2-note-1/opening-bracket-allows-ruby-overhang`, the reading overlaps the opening bracket by 250 units and the base gains 250 units beside the following ideograph."
 
 [[owned]]
 rule = "B.2#8"
 milestone = "M4"
-why = "Protocol-v1 case B.2-note-8/ideographic-space-allows-ruby-overhang distinguishes cl-14 from a visually equal cl-19 neighbor: the long annotation overlaps the ideographic space by 250 units without moving its base. The two paragraph-indent cases exercise both typed answers to ruby.overhang_indent on identical input. The preferred profile keeps the base at the declared 1000-unit indent and lets ruby begin at 750; the prohibited answer adds a 250-unit leading separation, moving the base to 1250 and the annotation to 1000."
+why = "The reading extends 250 units into an ideographic space in `B.2-note-8/ideographic-space-allows-ruby-overhang`, while `B.2-note-8/paragraph-indent-permits-ruby-overhang` and `B.2-note-8/paragraph-indent-can-prohibit-ruby-overhang` distinguish both indent policies."
 
 [[owned]]
 rule = "B.2#9"
 milestone = "M4"
-why = "The unified pipeline resolves cl-21 membership from each opaque Script construct before adjustment. Protocol-v1 case B.2-note-9/ornamented-complex-run-aware-expansion puts two bases inside one Script and the following base in a distinct Script: the first boundary stays solid under justification, while the distinct-run boundary receives the third-order quarter-em opportunity before the following residual boundary. Its attachment coordinates also distinguish whole-complex placement from two unrelated annotations."
+why = "Justification in `B.2-note-9/ornamented-complex-run-aware-expansion` keeps bases in one script construct together and adds a quarter em at the boundary between distinct constructs."
 
 
 [[owned]]
 rule = "B.2#11"
 milestone = "M4"
-why = "Jukugo Ruby constructs now retain one private complex identity across all of their base runs while adjacent Jukugo constructs receive distinct identities. Protocol-v1 case B.2-note-11/jukugo-ruby-complex-run-aware-expansion observes solid base placement inside one compound, a quarter-em adjustment only at the boundary to the next compound, and per-run annotation attachments from the same black-box response."
+why = "The boundary inside a jukugo compound stays solid in `B.2-note-11/jukugo-ruby-complex-run-aware-expansion`, while the gap before the following compound expands by a quarter em."
 
 [[owned]]
 rule = "B.2#13"
 milestone = "M4"
-why = "The unified pipeline now measures the note's supplied-advance suppression in both scopes it names. Protocol-v1 cases 3.2.2/western-word-space-collapses-at-line-edges and 3.2.2/western-word-space-restores-supplied-interior-width distinguish zero advance at actual paragraph-line edges from the caller-supplied width in an interior position. B.2-note-13/warichu-word-spaces-collapse-at-subline-edges applies the same rule independently to the head and end of each balanced warichu subline: all three edge spaces have zero placement advance while both interior letters retain their metrics. Justification explicitly excludes suppressed spaces, so adjustment cannot reopen them."
+why = "In `B.2-note-13/warichu-word-spaces-collapse-at-subline-edges`, word spaces vanish at the edges of warichu sublines, matching the distinction between edge and interior spaces in `3.2.2/western-word-space-collapses-at-line-edges` and `3.2.2/western-word-space-restores-supplied-interior-width`."
 
 [[owned]]
 rule = "D.2#4"
 milestone = "M4"
-why = "The observable consequence of this reduction note is now checked at every position where the corresponding visible Western word space is absent. Protocol-v1 cases 3.2.2/western-word-space-collapses-at-line-edges and B.2-note-13/warichu-word-spaces-collapse-at-subline-edges report zero cluster advance at main-line and warichu-subline edges respectively, so there is no residual width for the reduction ladder to remove; the public word-space and warichu acceptance tests also verify that paragraph justification does not recreate such width."
+why = "A word space at a warichu subline edge has zero advance throughout reduction in `B.2-note-13/warichu-word-spaces-collapse-at-subline-edges`, as at a main line edge in `3.2.2/western-word-space-collapses-at-line-edges`."
 
 [[owned]]
 rule = "E.2#5"
@@ -215,12 +181,12 @@ why = "The integrated composer, rather than the construct-blind legacy boundary 
 [[owned]]
 rule = "E.2#6"
 milestone = "M4"
-why = "Simple-ruby identity is now computed inside the integrated composer: a Group Ruby is one complex, and each Mono Ruby association is a distinct simple-ruby complex even when several associations share one public Ruby value. Protocol-v1 case E.2-note-6/simple-ruby-complex-run-aware-expansion places two bases under one Group Ruby followed by a separate Group Ruby and a residual boundary. Only the different-complex boundary receives the available 250 units; the public acceptance test independently checks that two Mono runs take the same distinct-complex path."
+why = "In `E.2-note-6/simple-ruby-complex-run-aware-expansion`, the entire 250-unit expansion falls between two group ruby constructs and leaves the bases inside the first group together."
 
 [[owned]]
 rule = "E.2#7"
 milestone = "M4"
-why = "The new paragraph pipeline carries one Jukugo complex identity across every RubyRun in a compound and a new identity for the next Jukugo construct. Protocol-v1 case B.2-note-11/jukugo-ruby-complex-run-aware-expansion therefore keeps the first internal base boundary solid, assigns all 250 available units to the following different-compound boundary at stage three, and leaves the residual boundary untouched. The response includes both base placements and annotation attachments, so the result is checked entirely through the black-box contract."
+why = "In `B.2-note-11/jukugo-ruby-complex-run-aware-expansion`, the third stage assigns all 250 available units to the gap between two jukugo compounds and leaves the following gap unchanged."
 
 [[owned]]
 rule = "E.2#11"
@@ -230,7 +196,7 @@ why = "This entry was a `[[non-observable]]` classification, and the argument it
 [[owned]]
 rule = "E.2#12"
 milestone = "M4"
-why = "Tate-chu-yoko run identity now flows through vertical composition and line adjustment together. Protocol-v1 case E.2-note-12/tate-chu-yoko-run-aware-expansion places two full-em clusters in one horizontal-in-vertical run, a third cluster in a distinct run, and one ordinary following cluster. The first two placements share inline coordinate zero, the distinct run starts at 1250 after receiving the 250-unit third-stage opportunity, and the residual boundary remains unexpanded."
+why = "The two clusters in the first tate-chu-yoko run in `E.2-note-12/tate-chu-yoko-run-aware-expansion` share an inline origin, while the second run starts at 1,250 units."
 
 # The rules a milestone already covers.
 # See the header: an entry is held to the opposite invariant from a deferral, so removing the case fails rather than passing.
@@ -258,7 +224,7 @@ why = "The rule states that positioning varies with the character class, the wri
 [[owned]]
 rule = "3.9.2"
 milestone = "M0"
-why = "Appendix A classification remains private but all three caller-selectable ambiguity decisions are observable through layout. Protocol-v1 cases 3.9.2/unlisted-code-point-ideographic-override, 3.9.2/ambiguous-context-highest-class-override, and 3.9.2/grouped-numeral-by-role-without-role-is-western distinguish the non-default answers by spacing or break choice. `classification_choices_change_black_box_spacing_and_breaks` independently exercises the same typed Rust settings without exposing a class identifier."
+why = "The spacing and breaks in `3.9.2/unlisted-code-point-ideographic-override`, `3.9.2/ambiguous-context-highest-class-override`, and `3.9.2/grouped-numeral-by-role-without-role-is-western` reflect the classification choices for unlisted characters, ambiguous contexts, and grouped numerals that `classification_choices_change_black_box_spacing_and_breaks` checks."
 
 [[owned]]
 rule = "3.7.1"
@@ -338,7 +304,7 @@ why = "The rule forbids a break between two consecutive middle dots and the like
 [[owned]]
 rule = "3.3.8"
 milestone = "M1"
-why = "The legacy cases retain rule 1's forced-separation and cl-16-classification evidence. The unified pipeline now completes the observable placement side: it measures every placed ruby span against its base, splits the positive surplus by the selected integer remainder direction, subtracts the permission supplied by the actual neighboring character or first-line indent, and feeds the remaining boundary demand back into optimal line measurement before final placement. The public long_ruby_respects_neighbor_and_indent_overhang_budgets test covers long group ruby between cl-19 neighbors, all four RubyOverhangKana answers, both RubyOverhangIndent answers, opening brackets, cl-14, and a break-search fixture whose legal result changes only when candidate lines are remeasured. Protocol-v1 cases under B.2-note-1 and B.2-note-8 independently observe the bracket, ideographic-space, and indent branches through base and annotation coordinates. Rules 3, 5, and 6 use direction-specific budgets: only the realized adjacent punctuation space is available on its spacing side, middle-dot capacity is that realized space plus half a ruby em, and the punctuation glyph side permits one ruby em."
+why = "The line search reserves space after ruby overhang in `3.3.8/any-overhang-stops-at-the-trimmed-bracket` and `3.3.8/reading-holds-the-quarter-em-that-remains`, while `long_ruby_respects_neighbor_overhang_budgets`, `ruby_neighbor_policy_selects_eligible_overhangs`, `long_ruby_respects_indent_overhang_policy`, and `ruby_break_search_remeasures_the_changing_neighbors` check the effects of neighbors, permissions, indentation, and candidate breaks."
 
 [[owned]]
 rule = "3.3.5"
@@ -348,7 +314,7 @@ why = "Mono-ruby placement supports both typed alignments. Nakatsuki centers a l
 [[owned]]
 rule = "3.3.6"
 milestone = "M4"
-why = "The unified ruby pipeline now measures all three length relations. Equal and shorter readings retain the committed legacy cases, and protocol-v1 case 3.3.6/group-ruby-flush-distributes-only-interior-space distinguishes the two shorter-reading methods. For a longer reading, 3.3.6/long-group-ruby-jis-distributes-the-base measures the 1:2:1 edge/interior distribution and 3.3.6/long-group-ruby-flush-distributes-only-the-base-interior measures aligned ends with all surplus between base characters. `group_ruby_longer_than_base_distributes_the_base_by_the_selected_method` independently fixes both Rust views, and group interior breaks and line-adjustment expansion remain prohibited. The extreme-short-reading Note recommends either one or one-and-a-half ruby em and therefore states no single mandatory black-box result for the engine to guess."
+why = "Case `3.3.6/group-ruby-flush-distributes-only-interior-space` shows flush spacing for shorter readings, while `3.3.6/long-group-ruby-jis-distributes-the-base`, `3.3.6/long-group-ruby-flush-distributes-only-the-base-interior`, and `group_ruby_longer_than_base_distributes_the_base_by_the_selected_method` distinguish the two methods of expanding a shorter base."
 
 [[owned]]
 rule = "3.3.7"
@@ -363,7 +329,7 @@ why = "The unified warichu geometry makes the section's mechanical one-line rule
 [[owned]]
 rule = "B.2#7"
 milestone = "M1"
-why = "The integrated long-ruby budget implements all four typed readings. The preferred profile permits one ruby em over hiragana and katakana; the JIS profile narrows that to hiragana; `none` forbids hiragana, katakana, and ideographic neighbors; and `any` permits every neighboring character after the note's punctuation-specific budgets have been applied. Public acceptance coverage compares all four answers on identical geometry. Protocol-v1 case B.2-note-7/any-ruby-overhang-includes-non-japanese-character is deliberately outside the three Japanese script groups: a full-width Latin neighbor supplies the selected overhang, proving `any` was not implemented as only the union of examples the note says it includes."
+why = "The `any` policy lets ruby extend over a full-width Latin letter in `B.2-note-7/any-ruby-overhang-includes-non-japanese-character`, while punctuation limits still apply."
 
 [[owned]]
 rule = "B.2#10"
@@ -383,7 +349,7 @@ why = "Simple-ruby run identity is part of the public Ruby input. `ruby_kinds_pr
 [[owned]]
 rule = "C.2#8"
 milestone = "M1"
-why = "Jukugo-ruby keeps its per-base RubyRun associations. Protocol-v1 case 3.3.1/jukugo-ruby-splits-only-at-run-boundary, which also names C.2#8, places only the annotation fragment associated with each side of a mandatory run-boundary break. ParagraphBuilder rejects any requested break that is not a declared run boundary, so one base character and its annotation remain indivisible."
+why = "At a break between jukugo runs in `3.3.1/jukugo-ruby-splits-only-at-run-boundary`, each line carries only the reading for its own bases."
 
 [[owned]]
 rule = "C.2#9"
@@ -463,12 +429,12 @@ why = "`jlreq_line::Paragraph::with_first_line_indent` narrows the first line's 
 [[owned]]
 rule = "3.8.1"
 milestone = "M1"
-why = "The unified optimal search always returns a Layout. Lines that remain wider than the measure after generated reduction and optional hanging carry stable `layout.overfull` diagnostics while retaining drawable placements; feasible lines do not. Protocol-v1 cases D/line-end-full-stop-table-4-is-rigid and D/line-end-full-stop-table-3-reduces distinguish those outcomes, and ordinary non-last justification versus ragged last lines is covered throughout the suite."
+why = "The full stop fits after reduction in `D/line-end-full-stop-table-3-reduces`, while the comparison case `D/line-end-full-stop-table-4-is-rigid` returns placements with a `layout.overfull` diagnostic."
 
 [[owned]]
 rule = "3.8.2"
 milestone = "M1"
-why = "Hanging punctuation is part of the unified reduction pipeline rather than a legacy-only ladder. After generated Tables 3 through 5 exhaust their capacity, `hanging_punctuation_closes_only_the_shortfall_reduction_leaves` proves that a full stop or comma may close only the remaining shortfall and that placement coordinates are unchanged. Protocol-v1 case 3.8.2/hanging-closes-the-post-reduction-shortfall measures the same behavior through an external process."
+why = "Case `3.8.2/hanging-closes-the-post-reduction-shortfall` and `hanging_punctuation_closes_only_the_shortfall_reduction_leaves` show that hanging covers only the shortfall after reduction and leaves placement coordinates unchanged."
 
 [[owned]]
 rule = "3.8.3"
@@ -478,7 +444,7 @@ why = "`ladder::reduce` drains Appendix D's reduction stages 2 through 6 in prio
 [[owned]]
 rule = "3.8.4"
 milestone = "M1"
-why = "Generated Table 6 cells feed the unified justification ladder in stage order, followed by residual re-leveling. Protocol-v1 case 3.8.4/table-six-third-stage-relevels-the-residual composes two cl-19 clusters from a natural 2000 to a justified 2500, exceeding the captured quarter-em third-stage ceiling only through the specified final re-leveling. Closed cells, Western word-space first-stage expansion, mixed Japanese/Latin ceilings, complex-run suppression, and proportional remainder assignment are fixed by the public API regression suite."
+why = "In `3.8.4/table-six-third-stage-relevels-the-residual`, Table 6 adds a quarter em at the third stage and distributes the remaining 250 units between two ideographs."
 
 [[owned]]
 rule = "D"
@@ -498,27 +464,27 @@ why = "`jlreq_line::Paragraph::with_indents` narrows every line's own measure fr
 [[owned]]
 rule = "3.5.3"
 milestone = "M1"
-why = "All four public alignments run through the unified placement pipeline. `line_extent_is_occupied_width_not_the_shifted_end_coordinate` fixes Start, Center, and End origins while preserving occupied inline extent, and justification is exercised by the generated Table 6 cases. Protocol-v1 case 3.5.3/end-alignment-shifts-origin-without-changing-extent observes the line-end method through an external process."
+why = "End alignment in `3.5.3/end-alignment-shifts-origin-without-changing-extent` shifts the origin without changing the occupied width, as `line_extent_is_occupied_width_not_the_shifted_end_coordinate` also checks for other alignments."
 
 [[owned]]
 rule = "3.7.3"
 milestone = "M1"
-why = "The former M1 entry recorded whole-line EvenSpacing coverage in jlreq-line and deferred span Jidori; span Jidori is now implemented in the unified core through pipeline::jidori::plan_line and exercised by protocol-v1 case 3.7.3/jidori-fills-declared-cells, with construct validation refusing an internal mandatory break in 3.7.3/break-at-a-ruby-run-boundary-inside-a-jidori-is-refused."
+why = "The spacing in `3.7.3/jidori-fills-declared-cells` fills the declared cells, and `3.7.3/break-at-a-ruby-run-boundary-inside-a-jidori-is-refused` rejects an internal mandatory break even at a ruby run boundary."
 
 [[owned]]
 rule = "3.6.1"
 milestone = "M1"
-why = "Tab characters and typed TabStop declarations are paragraph inputs. ParagraphBuilder enforces the section precondition that each tab on a mandatory-delimited line has a position and type, returning stable `input.insufficient-tab-stops`; sample_engine_reports_builder_input_errors_with_exit_two verifies protocol exit code 2 and the stable code. Protocol-v1 case 3.6.2/specified-character-tab-is-direction-independent observes a valid declaration."
+why = "The tab in `3.6.2/specified-character-tab-is-direction-independent` has a position and alignment, while `sample_engine_reports_builder_input_errors_with_exit_two` checks that missing stops yield `input.insufficient-tab-stops` and exit status 2."
 
 [[owned]]
 rule = "3.6.2"
 milestone = "M1"
-why = "TabAlignment exposes Start, Center, End, and Character(char), and protocol-v1 case 3.6.2/specified-character-tab-is-direction-independent observes a found scalar; docs/decisions/specified-character-tab-alignment.md records first-occurrence and absent-field-end behavior as project compatibility rather than normative JLReq requirements, while the public jidori_tail_alignment_distinguishes_inside_and_outside_targets test requires absent Character('.') to match End across jidori boundaries."
+why = "Case `3.6.2/specified-character-tab-is-direction-independent` aligns a matching scalar and `jidori_tail_alignment_distinguishes_inside_and_outside_targets` checks the fallback to the field end under `docs/decisions/specified-character-tab-alignment.md`."
 
 [[owned]]
 rule = "3.6.3"
 milestone = "M1"
-why = "Tabs participate in paragraph search and placement. `tab_alignments_are_direction_independent` covers all four alignment types in both writing modes. When preceding text passes the remaining stop, an internal tab-before break candidate moves that tab and its target run to the next line, where stop selection restarts; protocol-v1 case 3.6.3/exhausted-stop-continues-at-next-line-first-stop and `exhausted_tab_positions_continue_on_the_next_line` measure §3.6.3(d) directly. Cursor clamping implements the preceding-string overlap rule."
+why = "Case `3.6.3/exhausted-stop-continues-at-next-line-first-stop` and `exhausted_tab_positions_continue_on_the_next_line` restart at the first stop on the following line, and `tab_alignments_are_direction_independent` checks all four alignments in both writing modes."
 
 [[owned]]
 rule = "E.2#4"
@@ -548,7 +514,7 @@ why = "The rule's first sentence states that where opening brackets, closing bra
 [[owned]]
 rule = "3.1.5"
 milestone = "M2"
-why = "The unified pipeline applies the typed `LineHeadOpeningBracket` choice at both paragraph-first and wrapped line heads. `opening_bracket_line_head_patterns_cover_first_and_wrapped_lines` fixes Pattern 1 at 1000/0 caller units, Pattern 2 at 1500/500, and Pattern 3 at 500/0 for those two positions. Protocol-v1 case 3.1.5/pattern-2-first-and-wrapped-opening-brackets observes both positions through an external process. The retained `jlreq-line` limitation described by the former ledger text therefore does not apply to `jlreq`."
+why = "Pattern 2 places opening brackets at 1,500 and 500 units on first and wrapped lines in `3.1.5/pattern-2-first-and-wrapped-opening-brackets`, and `opening_bracket_line_head_patterns_cover_first_and_wrapped_lines` checks all three patterns."
 
 [[owned]]
 rule = "3.1.9"
@@ -613,4 +579,4 @@ why = "Widow adjustment moves a break so that the last line of a paragraph carri
 [[owned]]
 rule = "3.3.9"
 milestone = "M4"
-why = "The unified `jlreq` pipeline now repeats the caller-selected mark once per shaped base cluster, sizes each mark to one half of that cluster's own inline and block size, centers it on the cluster advance, places it on block-start (above in horizontal-tb and right in vertical-rl), and reserves the largest mark extent for line progression. Protocol-v1 cases `3.3.9/emphasis-horizontal-mixed-size` and `3.3.9/emphasis-vertical-mixed-size` measure the complete geometry through the language-independent process boundary, including two unequal base sizes, symbol choice, attachment count, centering, touching-side coordinates, and line block extent; `crates/jlreq/tests/public_api.rs` independently exercises the same facts through the no_std library surface."
+why = "Cases `3.3.9/emphasis-horizontal-mixed-size` and `3.3.9/emphasis-vertical-mixed-size` match `emphasis_dots_are_half_sized_centered_and_reserve_their_side` in `crates/jlreq-core/tests/public_api.rs` by centering a half-size mark on each cluster and reserving space for the largest mark."

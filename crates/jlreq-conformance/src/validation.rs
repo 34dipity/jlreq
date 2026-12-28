@@ -12,8 +12,8 @@ use serde_json::{Map, Value};
 use crate::protocol::Indent;
 pub(crate) use crate::protocol::{AnchorInput, TableInput};
 
-pub(crate) const PROTOCOL: &str = "jlreq.conformance/1";
-pub(crate) const DOCUMENT_PROTOCOL: &str = "jlreq.conformance/2";
+pub(crate) const PROTOCOL: &str = "jlreq.conformance.paragraph/1";
+pub(crate) const DOCUMENT_PROTOCOL: &str = "jlreq.conformance.document/1";
 pub(crate) const SPEC: &str = "jlreq-2020-08-11+unicode-17.0.0";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,9 +86,9 @@ pub(crate) fn envelope_identity<'a>(
     Ok((version, name))
 }
 
-fn mismatch(name: &str, actual: Option<&str>, expected: &str) -> ValidationError {
+fn mismatch(name: &str, actual: Option<&str>, expected: fmt::Arguments<'_>) -> ValidationError {
     match actual {
-        Some(actual) => format!("{name} is {actual:?}, expected {expected:?}").into(),
+        Some(actual) => format!("{name} is {actual:?}, expected {expected}").into(),
         None => format!("{name} is required and must be a string").into(),
     }
 }
@@ -108,8 +108,12 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
     let spec = object.get("spec").and_then(Value::as_str);
     let id = object.get("id").and_then(Value::as_str);
     let (protocol, _) = envelope_identity(version, spec, id).map_err(|error| match error {
-        IdentityError::Protocol => mismatch("protocol", version, PROTOCOL),
-        IdentityError::Specification => mismatch("spec", spec, SPEC),
+        IdentityError::Protocol => mismatch(
+            "protocol",
+            version,
+            format_args!("{PROTOCOL:?} or {DOCUMENT_PROTOCOL:?}"),
+        ),
+        IdentityError::Specification => mismatch("spec", spec, format_args!("{SPEC:?}")),
         IdentityError::Identifier if id.is_some() => ValidationError::from("id must not be empty"),
         IdentityError::Identifier => ValidationError::from("id must be a string"),
     })?;
@@ -1796,7 +1800,7 @@ pub(crate) fn required_string(
 ) -> Result<(), ValidationError> {
     match object.get(name).and_then(Value::as_str) {
         Some(actual) if actual == expected => Ok(()),
-        actual => Err(mismatch(name, actual, expected)),
+        actual => Err(mismatch(name, actual, format_args!("{expected:?}"))),
     }
 }
 
@@ -2792,6 +2796,38 @@ mod tests {
             doc.labels.expect("folio").1
         };
         assert_ne!(read(9), read(10));
+    }
+
+    #[test]
+    fn each_protocol_accepts_only_its_own_request_and_version() {
+        let paragraph = valid_request("a", &json!([{"range":[0,1], "advance":500}]));
+        let document = json!({"writing_mode":"horizontal-tb", "line_extent":2000, "blocks":[]});
+        let check = |protocol: &str, request: &Value| {
+            let envelope = json!({
+                "protocol":protocol, "spec":super::SPEC, "id":"input", "request":request
+            });
+            super::validate_envelope(&envelope, false)
+        };
+        let text = "jlreq.conformance.paragraph/1";
+        let blocks = "jlreq.conformance.document/1";
+        assert_eq!(check(text, &paragraph), Ok(()));
+        assert_eq!(check(blocks, &document), Ok(()));
+        assert!(check(text, &document).is_err());
+        assert!(check(blocks, &paragraph).is_err());
+        for name in [
+            "jlreq.conformance/1",
+            "jlreq.conformance/2",
+            "jlreq.conformance.paragraph/2",
+            "jlreq.conformance.document/2",
+        ] {
+            for request in [&paragraph, &document] {
+                let error = check(name, request).expect_err("unsupported protocol");
+                assert_eq!(
+                    error.to_string(),
+                    format!("protocol is {name:?}, expected {text:?} or {blocks:?}")
+                );
+            }
+        }
     }
 
     fn valid_request(source: &str, clusters: &Value) -> Value {

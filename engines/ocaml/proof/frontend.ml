@@ -5323,7 +5323,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       document_inputs { ctx with datum } protocol_info bindings;
       measured_reader { ctx with datum } protocol_info bindings;
       reply_fields { ctx with datum } ctx protocol_info (native_bindings info) bindings;
-      let literals = ["protocol","jlreq.conformance/1"; "document_protocol","jlreq.conformance/2";
+      let literals = ["protocol","jlreq.conformance.paragraph/1"; "document_protocol","jlreq.conformance.document/1";
                       "spec","jlreq-2020-08-11+unicode-17.0.0"] in
       let env = bindings_for bindings ("fail" :: "page_geometry" :: List.map fst literals) in
       List.iter (fun (key,value) -> inspect ctx env bindings key (Text value)) literals;

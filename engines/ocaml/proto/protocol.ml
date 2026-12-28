@@ -7,7 +7,7 @@
     Every message the runner sends and every message the engine sends back names the protocol it speaks and the revision of the specification it implements.
     A mismatch on either is an input error and not a conformance difference: the runner exits 2 on it, and so does the engine.
 
-    {v {"protocol":"jlreq.conformance/1",
+    {v {"protocol":"jlreq.conformance.paragraph/1",
     "spec":"jlreq-2020-08-11+unicode-17.0.0",
     "id":"quick-start/two-lines",
     "request":{...}}
@@ -33,9 +33,9 @@
 
 open Jlreq
 
-(** The wire protocol this engine implements. *)
-let protocol = "jlreq.conformance/1"
-let document_protocol = "jlreq.conformance/2"
+(** The paragraph and document protocols. *)
+let protocol = "jlreq.conformance.paragraph/1"
+let document_protocol = "jlreq.conformance.document/1"
 
 (** The revision of JLReq, with the Unicode version its derived tables were built from.
     This is a specification identifier and not a version of this engine. *)
@@ -51,7 +51,7 @@ type request = {
   id : string;  (** The case identifier, echoed verbatim in the response. *)
   body : Json.t;  (** The [request] object, unexamined at this layer. *)
   number : int;
-  version : string;  (** The version to use for the response. *)
+  version : string;  (** The protocol name to repeat in the response. *)
 }
 
 (** Validate recorded data without using its geometry to answer a request. *)
@@ -345,7 +345,7 @@ let closed (what : string) (value : Json.t) (accepted : string list) : unit =
   List.iter
     (fun name ->
       if not (List.mem name accepted) then
-        fail "a %s states `%s`, which protocol v1 does not carry" what name)
+        fail "a %s contains the unknown field `%s`" what name)
     (Json.names value)
 
 let object_field (what : string) (value : Json.t) (name : string) : Json.t option =

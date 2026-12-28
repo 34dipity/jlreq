@@ -626,16 +626,16 @@ private theorem number_priority_witness :
       true = true ∧ ([[['x'], ['y']]].all fun keys => decide keys.Nodup) = true ∧ true = true :=
   number_priority true [[['x'], ['y']]] true
 
-/-- The original measured paragraph envelope. -/
-def paragraphProtocol : String := "jlreq.conformance/1"
+/-- The measured paragraph envelope. -/
+def paragraphProtocol : String := "jlreq.conformance.paragraph/1"
 
 /-- The measured document envelope. -/
-def documentProtocol : String := "jlreq.conformance/2"
+def documentProtocol : String := "jlreq.conformance.document/1"
 
 /-- The shared JLReq and Unicode revision. -/
 def specRevision : String := "jlreq-2020-08-11+unicode-17.0.0"
 
-/-- Project the version and identifier only after checking the revision. -/
+/-- Return the protocol name and identifier only after checking the revision. -/
 def acceptIdentity (version revision name : Option String) : Option (String × String) :=
   match version, name with
   | some v, some n =>
@@ -4410,7 +4410,7 @@ def memberValue (name : String) : List (List Char × JsonDatum) → Option JsonD
   | (key,value) :: rest =>
     if key = name.toList then some value else memberValue name rest
 
-/-- Both protocol versions use the same set of envelope fields. -/
+/-- Both protocols use the same set of envelope fields. -/
 def headerName (key : List Char) : Bool :=
   ["protocol","spec","id","request","expected","rules"].contains (String.ofList key)
 
@@ -4542,7 +4542,7 @@ def headerChecks (recorded : EnvelopeHeader → JsonDatum → Bool) (h : Envelop
    h.request.isSome, objectBody h.request, h.closed, h.expected.isSome == h.rules.isSome,
    h.rules.all suiteRules, h.expected.all (recorded h)]
 
-/-- Check object type first and then the version, revision, identifier, body, and metadata. -/
+/-- Check the object type first, then the protocol, revision, identifier, body, and metadata. -/
 def envelopeChecks (recorded : EnvelopeHeader → JsonDatum → Bool) : JsonDatum → List Bool
   | .object fields => headerChecks recorded (projectHeader fields)
   | _ => [false]
@@ -4575,7 +4575,7 @@ private theorem identifier_guard (identifier : Option String) :
     decide (0 < (identifier.getD "").length) = identifier.any (fun value => 0 < value.length) := by
   cases identifier <;> rfl
 
-/-- A disjunction of the two version comparisons is membership in the supported pair. -/
+/-- Matching either protocol name establishes membership in the supported pair. -/
 private theorem version_guard (version : Option String) :
     (version == some paragraphProtocol || version == some documentProtocol) =
       [some paragraphProtocol,some documentProtocol].contains version := by
@@ -4992,7 +4992,7 @@ private theorem racket_envelope_witness :
 A document result also depends on the grid in the original request. -/
 abbrev RecordedCheck := (JsonDatum → Bool) × (JsonDatum → JsonDatum → Bool)
 
-/-- The body reader receives the physical line number, version, identifier and original request. -/
+/-- The body reader receives the physical line number, protocol name, identifier, and original request. -/
 abbrev RequestContent := Nat → String → String → JsonDatum → String ⊕ String
 
 /-- Rust rejects a failure of either validator guarded by the corresponding protocol. -/
@@ -5000,12 +5000,12 @@ def rustRecording (checks : RecordedCheck) (h : EnvelopeHeader) (answer : JsonDa
   !((h.version == some paragraphProtocol && !checks.1 answer) ||
     (h.version == some documentProtocol && !checks.2 (h.request.getD .null) answer))
 
-/-- Haskell and OCaml test the paragraph version before selecting the document validator. -/
+/-- Haskell and OCaml test for a paragraph before selecting the document validator. -/
 def recordedCase (checks : RecordedCheck) (h : EnvelopeHeader) (answer : JsonDatum) : Bool :=
   if h.version == some paragraphProtocol then checks.1 answer
   else checks.2 (h.request.getD .null) answer
 
-/-- Racket tests the document version first. -/
+/-- Racket tests for a document first. -/
 def racketRecording (checks : RecordedCheck) (h : EnvelopeHeader) (answer : JsonDatum) : Bool :=
   if h.version == some documentProtocol then checks.2 (h.request.getD .null) answer
   else checks.1 answer
@@ -5030,7 +5030,7 @@ def requestSpec (checks : RecordedCheck) (next : RequestContent) : JsonContent :
 def rustRequest (checks : RecordedCheck) : RequestContent → JsonContent :=
   requestAnswer (envelopeIssue rustMismatch incrementalRules (rustRecording checks))
 
-/-- Haskell counts the set of names and checks the paragraph version first. -/
+/-- Haskell counts the set of names and checks for a paragraph first. -/
 def haskellRequest (checks : RecordedCheck) : RequestContent → JsonContent :=
   requestAnswer (envelopeIssue haskellMismatch countedRules (recordedCase checks))
 
@@ -5038,12 +5038,12 @@ def haskellRequest (checks : RecordedCheck) : RequestContent → JsonContent :=
 def ocamlRequest (checks : RecordedCheck) : RequestContent → JsonContent :=
   requestAnswer (envelopeIssue ocamlMismatch countedRules (recordedCase checks))
 
-/-- Racket inserts each label and chooses the document validator by its version flag. -/
+/-- Racket inserts each label and selects the validator with a flag for document requests. -/
 def racketRequest (checks : RecordedCheck) : RequestContent → JsonContent :=
   requestAnswer (envelopeIssue racketMismatch incrementalRules (racketRecording checks))
 
-/-- The ordering of the version tests can matter only outside the supported versions.
-The version check stops the reader before it reaches a recorded response in that case. -/
+/-- The order of the protocol tests can matter only for unsupported names.
+The reader rejects an unsupported name before it reaches a recorded response. -/
 private theorem routing_priority (checks : RecordedCheck) (value : JsonDatum) :
     earliest (envelopeChecks (rustRecording checks) value) =
       earliest (envelopeChecks (recordedCase checks) value) ∧
@@ -5115,7 +5115,7 @@ private def originalFields : List (List Char × JsonDatum) :=
   [("protocol".toList,.text documentProtocol.toList),("spec".toList,.text specRevision.toList),
    ("id".toList,.text "文".toList),("request".toList,.object [])]
 
-/-- The recorded checks can distinguish the two versions. -/
+/-- The recorded checks can distinguish the two protocols. -/
 private theorem request_answers_witness :
     rustRequest disjointChecks keepName = requestSpec disjointChecks keepName ∧
     haskellRequest disjointChecks keepName = requestSpec disjointChecks keepName ∧
@@ -5123,7 +5123,7 @@ private theorem request_answers_witness :
     racketRequest disjointChecks keepName = requestSpec disjointChecks keepName :=
   request_answers disjointChecks keepName
 
-/-- A number at the top level fails before any version test. -/
+/-- A number at the top level fails before the protocol test. -/
 private theorem request_diagnostic_witness :
     requestSpec disjointChecks keepName 3 (.number 1) = .inl (lineReason 3 (headerMessage 0)) :=
   request_diagnostic disjointChecks (.number 1) 3 0 rfl keepName
@@ -5153,7 +5153,7 @@ theorem header_delivery_pairs (checks : RecordedCheck) (next : RequestContent) (
 
 /-- One complete document header followed by a line feed. -/
 private def headerBytes : List UInt8 :=
-  "{\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"文\",\"request\":{}}\n".toUTF8.data.toList
+  "{\"protocol\":\"jlreq.conformance.document/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"文\",\"request\":{}}\n".toUTF8.data.toList
 
 /-- The second line lacks its protocol and stops the stream before the invalid byte. -/
 private theorem header_delivery_pairs_witness :
@@ -8432,7 +8432,7 @@ private theorem request_geometry_witness :
 def recordedChecks (reader : SavedReader) : RecordedCheck :=
   (savedParagraph reader, requestGeometry reader)
 
-/-- Neither protocol version requires agreement about saved responses as a hypothesis. -/
+/-- Neither protocol requires agreement about saved responses as a hypothesis. -/
 theorem recorded_checks (reader : SavedReader) :
     recordedChecks reader = recordedChecks .spec := by
   refine Prod.ext ?_ ?_
@@ -8463,7 +8463,7 @@ def recordedStream (chunks : List (List UInt8)) : Transcript :=
 
 /-- A suite entry with a complete envelope, a rule name and an invalid saved response. -/
 private def badExpected : List UInt8 :=
-  "{\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"x\",\"request\":{},\"rules\":[\"2.4.2\"],\"expected\":null}\n".toUTF8.data.toList
+  "{\"protocol\":\"jlreq.conformance.document/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"x\",\"request\":{},\"rules\":[\"2.4.2\"],\"expected\":null}\n".toUTF8.data.toList
 
 /-- Supply each native stream with its own two checks before passing control to the request reader. -/
 def recordedRun (reader : SavedReader) (next : RequestContent) : List (List UInt8) → Transcript :=
@@ -8712,14 +8712,14 @@ private theorem frame_priority_witness :
     readFrame .ocaml ambiguousDocument = .error frameMessage :=
   frame_priority .ocaml ambiguousDocument false rfl rfl rfl
 
-/-- The envelope selects the original paragraph form or the document form with checked page inputs. -/
+/-- The envelope selects a paragraph or a document with checked page inputs. -/
 inductive FramedRequest where
-  /-- A paragraph keeps the rules of the original version. -/
+  /-- A paragraph keeps its own line measure. -/
   | paragraph (request : JsonDatum)
   /-- A document retains its unexamined arrays for the next validation stage. -/
   | document (request : JsonDatum) (frame : DocumentFrame)
 
-/-- A later stage may use the request position and identifier for either version. -/
+/-- A later stage may use the request position and identifier for either protocol. -/
 abbrev FrameContent := Nat → String → FramedRequest → String ⊕ String
 
 /-- Only a successfully checked document can invoke a block reader. -/
@@ -8749,7 +8749,7 @@ def frameMarker : FrameContent := fun _ id _ => .inr id
 
 /-- A complete envelope supplies two measures and no blocks. -/
 private def badMeasure : List UInt8 :=
-  "{\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"p\",\"request\":{\"writing_mode\":\"horizontal-tb\",\"page\":null,\"line_extent\":0}}\n".toUTF8.data.toList
+  "{\"protocol\":\"jlreq.conformance.document/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"p\",\"request\":{\"writing_mode\":\"horizontal-tb\",\"page\":null,\"line_extent\":0}}\n".toUTF8.data.toList
 
 /-- The conflict is detected even when a chunk boundary precedes the first byte. -/
 private theorem frame_run_witness :
@@ -9155,7 +9155,7 @@ private theorem block_failure_witness :
 
 /-- Only the document branch reaches the remaining array readers. -/
 inductive BlockRequest where
-  /-- A version-one request keeps its own paragraph. -/
+  /-- A paragraph request needs no block array. -/
   | paragraph (request : JsonDatum)
   /-- All body blocks have passed the same ordered checks. -/
   | document (request : JsonDatum) (frame : DocumentFrame) (blocks : List PreparedBlock)
@@ -9190,7 +9190,7 @@ theorem block_run (reader : SavedReader) (check : TextCheck) (next : BlockConten
 
 /-- A request with a nonempty block array and an invalid first block. -/
 private def invalidBlock : List UInt8 :=
-  "{\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"p\",\"request\":{\"writing_mode\":\"vertical-rl\",\"line_extent\":1,\"blocks\":[null]}}\n".toUTF8.data.toList
+  "{\"protocol\":\"jlreq.conformance.document/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"p\",\"request\":{\"writing_mode\":\"vertical-rl\",\"line_extent\":1,\"blocks\":[null]}}\n".toUTF8.data.toList
 
 /-- An observable handoff to the remaining request readers. -/
 def blockMarker : BlockContent := fun _ name _ => .inr name
@@ -10318,7 +10318,7 @@ private theorem block_domain_witness :
     (by simp [incompleteBody,wireDomain,boundedDatum,integerValues,uniqueKeys,keyCount] <;> decide +kernel)
     (by rfl)
 
-/-- Only version one reaches the paragraph decoder outside the document loop. -/
+/-- Only a paragraph request reaches the paragraph decoder outside the document loop. -/
 def paragraphChecker (check : TextCheck) (next : BlockContent) : BlockContent :=
   fun line id input =>
     match input with
@@ -10333,7 +10333,7 @@ def measuredRun (reader : SavedReader) (settings : Bool → TextCheck) (next : B
     List (List UInt8) → Transcript :=
   blockRun reader (measuredCheck reader (settings true)) (paragraphChecker (measuredCheck reader (settings false)) next)
 
-/-- The byte-stream bound reaches every required measurement in both protocol versions. -/
+/-- The byte stream bounds every required measurement in both protocols. -/
 theorem measured_run (reader : SavedReader) (settings : Bool → TextCheck) (next : BlockContent)
     (chunks parts : List (List UInt8)) (bytes : chunks.flatten = parts.flatten) :
     measuredRun reader settings next chunks = measuredRun .spec settings next parts := by
@@ -10356,7 +10356,7 @@ theorem measured_run (reader : SavedReader) (settings : Bool → TextCheck) (nex
 
 /-- An original line with an invalid size and no later fields. -/
 private def badWidth : List UInt8 :=
-  "{\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"p\",\"request\":{\"source\":\"Ā\",\"size\":{\"inline\":0}}}\n".toUTF8.data.toList
+  "{\"protocol\":\"jlreq.conformance.paragraph/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"p\",\"request\":{\"source\":\"Ā\",\"size\":{\"inline\":0}}}\n".toUTF8.data.toList
 
 /-- Delivery may end at a newline or be followed by an empty chunk. -/
 private theorem measured_run_witness :
@@ -11306,7 +11306,7 @@ private theorem construct_array_witness :
   construct_array .haskell _ _ _ (by decide +kernel) (by
     simp [subscriptInput,emptyAnnotation,wireDomain,boundedDatum,uniqueKeys,integerValues,keyCount] <;> decide +kernel)
 
-/-- The same object is a document script, a forbidden legacy extension, and an invalid middle-byte slice. -/
+/-- A subscript requires a document and a byte range that ends on a scalar boundary. -/
 private theorem script_input_examples :
     constructFields .spec true ['a','月'] subscriptInput = true ∧
     constructFields .spec false ['a','月'] subscriptInput = false ∧

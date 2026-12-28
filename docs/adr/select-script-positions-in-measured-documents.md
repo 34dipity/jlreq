@@ -19,6 +19,8 @@ The paragraph protocol can express only a superscript.
 
 ## Decision
 
+The [proposal for separate protocol names](name-the-conformance-protocols-after-their-requests.md) replaces only the document protocol name.
+
 In `jlreq.conformance/2`, a script accepts the optional `position` field from the replay format.
 Its values are `superscript` and `subscript`.
 Omission selects `superscript`.

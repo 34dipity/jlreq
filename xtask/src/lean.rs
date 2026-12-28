@@ -5543,7 +5543,6 @@ mod tests {
                     "return Err(IdentityError::Protocol);",
                 ),
                 ("Ok((version, name))", "Ok((name, version))"),
-                ("\"jlreq.conformance/2\"", "\"jlreq.conformance/3\""),
             ],
         ),
         (
@@ -5586,6 +5585,38 @@ mod tests {
             ],
         ),
     ];
+
+    #[test]
+    fn the_wire_model_checks_each_protocol_version_independently() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "const PROTOCOL: &str = \"jlreq.conformance.paragraph/1\"",
+                        "const PROTOCOL: &str = \"jlreq.conformance.paragraph/2\"",
+                    ),
+                    (
+                        "const DOCUMENT_PROTOCOL: &str = \"jlreq.conformance.document/1\"",
+                        "const DOCUMENT_PROTOCOL: &str = \"jlreq.conformance.document/2\"",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "paragraphProtocol : String := \"jlreq.conformance.paragraph/1\"",
+                        "paragraphProtocol : String := \"jlreq.conformance.paragraph/2\"",
+                    ),
+                    (
+                        "documentProtocol : String := \"jlreq.conformance.document/1\"",
+                        "documentProtocol : String := \"jlreq.conformance.document/2\"",
+                    ),
+                ],
+            ),
+        ]);
+    }
 
     #[test]
     fn the_runner_and_engine_validate_the_same_specification() {
@@ -5966,6 +5997,60 @@ mod tests {
                 ],
             ),
         ]);
+    }
+
+    #[test]
+    fn both_formula_witnesses_split_the_first_multibyte_scalar() {
+        let root = workspace_root().expect("workspace");
+        let tree = Tree::load(&root).expect("wire examples");
+        for (module, bytes, scalar) in [
+            ("Breaks", "blockedBytes", '😀'),
+            ("MathTokens", "fullWidthEquation", '＝'),
+        ] {
+            let source = tree
+                .text(&format!("proofs/lean/Jlreq/Wire/{module}.lean"))
+                .expect("example source");
+            let prefix = format!("{bytes}Prefix");
+            let cut = format!("{bytes}Cut");
+            assert!(source.contains(&format!("({prefix} ++ \"{scalar}")));
+            assert!(source.contains(&format!("{cut} : Nat := {prefix}.utf8ByteSize + 1")));
+            assert!(source.contains(&format!("[{bytes}.take {cut},{bytes}.drop {cut}]")));
+        }
+    }
+
+    #[test]
+    fn kani_checks_the_protocols_named_by_lean_and_both_retired_names() {
+        let root = workspace_root().expect("workspace");
+        let wire =
+            std::fs::read_to_string(root.join("proofs/lean/Jlreq/Wire.lean")).expect("wire model");
+        let source = std::fs::read_to_string(
+            root.join("crates/jlreq-conformance/src/transport/kani_laws.rs"),
+        )
+        .expect("transport harnesses");
+        let (_, identity) = source
+            .split_once(
+                "fn engine_identity_checks_the_version_before_the_revision_and_identifier()",
+            )
+            .expect("identity harness");
+        let (body, _) = identity
+            .split_once("\n}")
+            .expect("end of the identity harness");
+        for family in ["paragraph", "document"] {
+            let prefix = format!("def {family}Protocol : String := ");
+            let name = wire
+                .lines()
+                .find_map(|line| line.strip_prefix(&prefix))
+                .expect("protocol");
+            assert!(body.contains(&format!("Some({name})")));
+        }
+        for unsupported in [
+            "jlreq.conformance/1",
+            "jlreq.conformance/2",
+            "jlreq.conformance.paragraph/2",
+            "jlreq.conformance.document/2",
+        ] {
+            assert!(body.contains(&format!("Some({unsupported:?})")));
+        }
     }
 
     #[test]

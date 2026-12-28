@@ -49,5 +49,5 @@ Placing the run at the base's own start, with the surplus applied nowhere, is wh
 A revision of JLReq, or a JIS X 4051 commentary, that states what a single-character `flush` run does with the base's own surplus — split it evenly on both sides after all,
 push it entirely to one side, or confirm that it is left unapplied, as this reading holds — would settle the question outright and this reading would be revisited to match it.
 
-Protocol-v1 case `3.3.6/group-ruby-single-character-flush-start-aligned` in the bundled [`suite.ndjson`](../../crates/jlreq-conformance/suite.ndjson) fixes the observable result;
-the public Rust tests independently compare the `jis` and `flush` positions.
+The bundled [paragraph case](../../crates/jlreq-conformance/suite.ndjson) `3.3.6/group-ruby-single-character-flush-start-aligned` records the expected positions.
+The public Rust tests independently compare the `jis` and `flush` positions.

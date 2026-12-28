@@ -98,15 +98,18 @@ fn recorded_pages_follow_both_the_spread_and_the_preceding_side() {
 #[kani::proof]
 #[kani::unwind(40)]
 fn engine_identity_checks_the_version_before_the_revision_and_identifier() {
-    use crate::validation::{DOCUMENT_PROTOCOL, IdentityError, PROTOCOL, SPEC, envelope_identity};
+    use crate::validation::{IdentityError, SPEC, envelope_identity};
     let version: u8 = kani::any();
     let revision: u8 = kani::any();
     let identifier: u8 = kani::any();
     let protocol = match version {
         0 => None,
-        1 => Some(PROTOCOL),
-        2 => Some(DOCUMENT_PROTOCOL),
-        _ => Some("jlreq.conformance/3"),
+        1 => Some("jlreq.conformance.paragraph/1"),
+        2 => Some("jlreq.conformance.document/1"),
+        3 => Some("jlreq.conformance/1"),
+        4 => Some("jlreq.conformance/2"),
+        5 => Some("jlreq.conformance.paragraph/2"),
+        _ => Some("jlreq.conformance.document/2"),
     };
     let spec = match revision {
         0 => None,
@@ -147,7 +150,7 @@ fn engine_identity_checks_the_version_before_the_revision_and_identifier() {
         result == Err(IdentityError::Identifier),
         "jlreq-law-branch:identifier"
     );
-    kani::cover!(version == 1 && result.is_ok(), "jlreq-law-branch:legacy");
+    kani::cover!(version == 1 && result.is_ok(), "jlreq-law-branch:paragraph");
     kani::cover!(version == 2 && result.is_ok(), "jlreq-law-branch:document");
     kani::cover!(true, "jlreq-law-reached");
 }

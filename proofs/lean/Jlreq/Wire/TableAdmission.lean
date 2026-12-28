@@ -801,7 +801,7 @@ private theorem table_answer_witness :
 /-- A complete paginated envelope for the short column. -/
 def tableMessages : List UInt8 :=
   (compactJson .spec (.object [
-    ("id".toList,.text ['n']),("protocol".toList,.text "jlreq.conformance/2".toList),
+    ("id".toList,.text ['n']),("protocol".toList,.text "jlreq.conformance.document/1".toList),
     ("spec".toList,.text "jlreq-2020-08-11+unicode-17.0.0".toList),
     ("request".toList,tablePage)])).toUTF8.data.toList ++ [10]
 

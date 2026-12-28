@@ -5,7 +5,7 @@
 //! The conformance deferral ledger: `docs/conformance-deferrals.toml`.
 //!
 //! CONTRIBUTING.md states that a rule without a conformance case is incomplete, and [ADR 0013](../../docs/adr/0013-rules-are-addressed-by-specification-address.md) makes that arithmetic.
-//! The `conform` gate subtracts the rules the protocol-v1 cases declare from the rules `spec/derived/rules.tsv` inventories.
+//! The `conform` gate subtracts the rules declared by paragraph cases from the inventory in `spec/derived/rules.tsv`.
 //! The inventory is generated whole — every rule of §3 and of Appendices B through F at once — while the suite is maintained as a black-box artifact.
 //!
 //! Without a place to write that down, a gate could only choose between two false sentences: that the rules are covered, by weakening the subtraction until the remainder disappeared, or that the workspace is broken, by failing over a milestone that has not happened yet.

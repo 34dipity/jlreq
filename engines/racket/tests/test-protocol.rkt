@@ -46,7 +46,7 @@
 
 (module+ test
 
-  (check-equal? protocol "jlreq.conformance/1")
+  (check-equal? protocol "jlreq.conformance.paragraph/1")
   (check-equal? specification "jlreq-2020-08-11+unicode-17.0.0")
 
 
@@ -57,7 +57,7 @@
   (check-false (line->request ""))
   (check-false (line->request "   "))
 
-  (check-exn exn:fail? (lambda () (line->request (line-of (envelope #:protocol "jlreq.conformance/999")))))
+  (check-exn exn:fail? (lambda () (line->request (line-of (envelope #:protocol "jlreq.conformance.paragraph/999")))))
   (check-exn exn:fail? (lambda () (line->request (line-of (envelope #:spec "jlreq-2020-08-11")))))
   (check-exn exn:fail? (lambda () (line->request (line-of (hasheq 'spec specification 'id "x" 'request empty-object)))))
   (check-exn exn:fail? (lambda () (line->request (line-of (hasheq 'protocol protocol 'id "x" 'request empty-object)))))

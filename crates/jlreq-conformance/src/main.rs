@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn request_body_is_validated_instead_of_treated_as_an_opaque_object() {
         let message = json!({
-            "protocol": "jlreq.conformance/1",
+            "protocol": "jlreq.conformance.paragraph/1",
             "spec": "jlreq-2020-08-11+unicode-17.0.0",
             "id": "missing-input",
             "request": {}
@@ -210,7 +210,7 @@ mod tests {
     #[test]
     fn response_body_is_validated_instead_of_treated_as_an_opaque_object() {
         let message = json!({
-            "protocol": "jlreq.conformance/1",
+            "protocol": "jlreq.conformance.paragraph/1",
             "spec": "jlreq-2020-08-11+unicode-17.0.0",
             "id": "bad-output",
             "response": {"lines": "not-an-array", "diagnostics": []}
@@ -278,7 +278,11 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("document.schema.json");
         let source = std::fs::read_to_string(path).expect("published document schema");
         let document = parse_json(&source).expect("document schema JSON");
-        let legacy = parse_json(PROTOCOL_SCHEMA).expect("protocol schema JSON");
+        let paragraph = parse_json(PROTOCOL_SCHEMA).expect("paragraph schema JSON");
+        assert_eq!(
+            paragraph["properties"]["protocol"]["const"],
+            super::PROTOCOL
+        );
         let header = &document["properties"];
         assert_eq!(
             header["protocol"]["const"],
@@ -286,7 +290,7 @@ mod tests {
         );
         assert_eq!(header["spec"]["const"], crate::SPEC);
         for field in ["request", "response", "expected", "id", "rules"] {
-            assert_eq!(header[field], legacy["properties"][field]);
+            assert_eq!(header[field], paragraph["properties"][field]);
         }
         let defs = &document["$defs"];
         assert_eq!(
@@ -335,7 +339,7 @@ mod tests {
     #[test]
     fn repeated_symbol_attachment_has_no_shaped_range() {
         let response = json!({
-            "protocol": "jlreq.conformance/1",
+            "protocol": "jlreq.conformance.paragraph/1",
             "spec": "jlreq-2020-08-11+unicode-17.0.0",
             "id": "emphasis",
             "response": {
@@ -374,7 +378,7 @@ mod tests {
         parse_messages(&unknown.to_string(), false).unwrap_err();
 
         let mixed_output = json!({
-            "protocol": "jlreq.conformance/1",
+            "protocol": "jlreq.conformance.paragraph/1",
             "spec": "jlreq-2020-08-11+unicode-17.0.0",
             "id": "mixed",
             "response": {"lines": [], "diagnostics": []},

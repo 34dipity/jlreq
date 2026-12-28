@@ -15,11 +15,11 @@ sha256 = "4582773190d55557cd9e99c4e94a1ff6dab6a5d010a2429875aa5cc37394e8ab"
 
 [[file]]
 path = "crates/jlreq-conformance/protocol.schema.json"
-sha256 = "594d2a2116bc8cf111e34546d3263c13296d58b09de9d5c475ddc7fb9083c989"
+sha256 = "92143f7008fc593f4683d5211a57ec75768a22e306adb45bdb2eeb32568ff1a3"
 
 [[file]]
 path = "crates/jlreq-conformance/suite.ndjson"
-sha256 = "9119b962f12d6bdcb17cb4092384c57e32b5680cde3932ddff27664201062b9a"
+sha256 = "7d8919caf8bd8562480051f172c903323cacd1b7bc99410465aa9c36eb99597d"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/appendix_a.rs"
@@ -71,7 +71,7 @@ sha256 = "067d7263cb0e7e8c2c139e736ce2c00a7324fc74d0a7b9f150b8df7f27c8a7ef"
 
 [[file]]
 path = "docs/conformance-deferrals.toml"
-sha256 = "99bf9a7b6b77756d11fa6b59ce71fea4d576dd7afe09a37ac7f58e63cc2d7f7e"
+sha256 = "34012d80a493380e4c6cbd548c0723404f5dcb23f7b094397009140381c3add5"
 
 [[file]]
 path = "docs/public-api.toml"
@@ -207,7 +207,7 @@ sha256 = "b605b887e1dcdb1f80d6c9e242aa11ad9735e7bbbb441e2aef42fcb4c2899a63"
 
 [[file]]
 path = "xtask/src/attest.rs"
-sha256 = "fe626a0c3d6d787d058373bae534931142bd3af5413a8a5ff72cdee3cb99c797"
+sha256 = "bfb4f6808332f8e2e7786199f900bcfc8ccafda4edb9c4474b68cf5c890b51d5"
 
 [[file]]
 path = "xtask/src/classes.rs"
@@ -215,7 +215,7 @@ sha256 = "198825677f1ebba4482fec28556172e40db99f6f5f3c16afce850907e85f5274"
 
 [[file]]
 path = "xtask/src/conform.rs"
-sha256 = "876251b2429710d0123cedd67530b52ec31209c0f4af2daf80e23fc511f943f1"
+sha256 = "cc94d4d5abac626fe0fcb057935c0c78c8ab163c7e695f04311aab0c85e3360f"
 
 [[file]]
 path = "xtask/src/defects.rs"
@@ -223,7 +223,7 @@ sha256 = "3efca73302b357857eb68429912dcf76d58853a68a48066e7a3d31ad6d8a87cd"
 
 [[file]]
 path = "xtask/src/deferral.rs"
-sha256 = "d50a6b23fc954ad545294714d1848db500e54f063c5cbcc8720550414c61cb9e"
+sha256 = "50f26d76acef009861c0892775958c53a023cbbb3644fbed2ff466a7f79921bd"
 
 [[file]]
 path = "xtask/src/derive.rs"

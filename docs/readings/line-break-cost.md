@@ -341,7 +341,7 @@ Every number in this example is what the Rust composer's `search.candidate` trac
 The first paragraph in protocol form, set as *a* | *b c*, and as *a b* | *c* with `even-texture` in place of `least-adjustment`:
 
 ```json
-{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"line-break-cost/tie","request":{"source":"亜以宇","size":{"inline":720,"block":720},"frame":"full-em","clusters":[{"range":[0,3],"advance":718},{"range":[3,6],"advance":2},{"range":[6,9],"advance":619}],"line_extent":720,"breaks":[{"offset":3,"kind":"allowed"},{"offset":6,"kind":"allowed"}],"alignment":"start","style":{"profile":"jlreq-2020","adjustment.preference":"least-adjustment"}}}
+{"protocol":"jlreq.conformance.paragraph/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"line-break-cost/tie","request":{"source":"亜以宇","size":{"inline":720,"block":720},"frame":"full-em","clusters":[{"range":[0,3],"advance":718},{"range":[3,6],"advance":2},{"range":[6,9],"advance":619}],"line_extent":720,"breaks":[{"offset":3,"kind":"allowed"},{"offset":6,"kind":"allowed"}],"alignment":"start","style":{"profile":"jlreq-2020","adjustment.preference":"least-adjustment"}}}
 ```
 
 ### Correcting an engine from this page
