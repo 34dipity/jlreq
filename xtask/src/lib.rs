@@ -97,6 +97,7 @@ pub const GATES: &[Gate] = &[
     repository::GATE,
     facts::GATE,
     engines::GATE,
+    conform::census::ENGINES,
     conform::census::GATE,
     conform::census::IDS,
     kani::GATE,

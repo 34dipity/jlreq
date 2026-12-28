@@ -25,42 +25,7 @@ answers_name() {
 	printf '%s' "${1%%=*}" | tr '[:upper:]' '[:lower:]'
 }
 
-seen=' '
-for engine in "$@"; do
-	case ${engine} in
-	*=?*) ;;
-	*) usage ;;
-	esac
-	label=${engine%%=*}
-	case ${label} in
-	'' | *[!A-Za-z0-9]*)
-		echo "census-all: \"${label}\" is not a label; a label is letters and digits" >&2
-		exit 2
-		;;
-	*) ;;
-	esac
-	name=$(answers_name "${engine}")
-	case ${seen} in
-	*" ${name} "*)
-		echo "census-all: two engines are labeled ${label}" >&2
-		exit 2
-		;;
-	*) ;;
-	esac
-	seen="${seen}${name} "
-	for earlier in "$@"; do
-		if [ "${earlier}" = "${engine}" ]; then
-			break
-		fi
-		if cmp -s "${earlier#*=}" "${engine#*=}"; then
-			echo "census-all: ${label} duplicates ${earlier%%=*}" >&2
-			exit 2
-		elif [ "$?" -ne 1 ]; then
-			echo "census-all: cannot compare ${label} with ${earlier%%=*}" >&2
-			exit 2
-		fi
-	done
-done
+target/debug/xtask census-engines "$@" || exit 2
 
 mkdir -p "${output_dir}"
 : >"${rows}"

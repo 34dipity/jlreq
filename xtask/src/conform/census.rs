@@ -15,6 +15,16 @@ use crate::{Gate, write};
 mod engines;
 use engines::parse as engines;
 
+pub(crate) const ENGINES: Gate = Gate {
+    name: "census-engines",
+    purpose: "distinct labels select different executables",
+    reference: "docs/design/conformance.md",
+    run: |arguments| {
+        engines(arguments)?;
+        Ok(Vec::new())
+    },
+};
+
 pub(crate) const GATE: Gate = Gate {
     name: "census",
     purpose: "both engines returned the same answer exactly once per request ID",
@@ -222,6 +232,18 @@ mod tests {
         }
         assert!(
             matches!(super::engines(&[engine("One","a")]), Err(error) if error.kind() == io::ErrorKind::InvalidData)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn detect_an_unreadable_engine_before_running_the_probe() -> io::Result<()> {
+        let work = write::Scratch::new("check-labels", &[("first", "1")])?;
+        let engine = |name: &str| format!("{name}={}", work.path().join(name).display());
+        let result = crate::gate("census-engines")
+            .map(|gate| (gate.run)(&[engine("first"), engine("absent")]));
+        assert!(
+            matches!(result, Some(Err(error)) if error.kind() == io::ErrorKind::NotFound && error.to_string().contains("absent"))
         );
         Ok(())
     }
