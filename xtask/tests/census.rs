@@ -285,27 +285,17 @@ fn a_difference_keeps_the_actual_diff_and_fails_the_census() -> io::Result<()> {
 }
 
 #[test]
-fn a_diff_tool_failure_keeps_its_status_and_diagnostic() -> io::Result<()> {
-    let census = Census::new("echo 'injected diff failure' >&2; exit 2")?;
-    let output = census.run()?;
-    let said = diagnostic(&output)?;
-    ensure_eq!(output.status.code(), Some(2), "{said}");
-    ensure!(said.contains("injected diff failure"), "{said}");
-    ensure!(said.contains("diff failed with status 2"), "{said}");
-    ensure!(!said.contains("differs between"), "{said}");
-    Ok(())
-}
-
-#[test]
-fn diff_cannot_claim_equality_after_cmp_found_a_difference() -> io::Result<()> {
-    let census = Census::new("exit 0")?;
-    let output = census.run()?;
-    let said = diagnostic(&output)?;
-    ensure_eq!(output.status.code(), Some(1), "{said}");
-    ensure!(
-        said.contains("diff reported equality after cmp failed"),
-        "{said}"
-    );
-    ensure!(!said.contains("differs between"), "{said}");
+fn the_census_reports_the_first_field_without_an_external_diff_tool() -> io::Result<()> {
+    for tool in ["exit 0", "echo failed >&2; exit 2"] {
+        let census = Census::new(tool)?;
+        let output = census.run()?;
+        let said = diagnostic(&output)?;
+        assert_eq!(output.status.code(), Some(1), "{said}");
+        let path = census
+            .root
+            .path()
+            .join("target/census/kind01.first-second.diff");
+        assert!(fs::read_to_string(path)?.contains("a $.response.advance"));
+    }
     Ok(())
 }

@@ -5,14 +5,7 @@
 
 set -eu
 
-usage() {
-	echo "usage: census-all.sh PROBE COMMITTED-SUMMARY LABEL=EXECUTABLE LABEL=EXECUTABLE [LABEL=EXECUTABLE ...]" >&2
-	exit 2
-}
-
-if [ "$#" -lt 4 ]; then
-	usage
-fi
+[ "$#" -ge 4 ] || exit 2
 
 probe=$1
 committed_summary=$2
@@ -37,6 +30,10 @@ if [ "${kind_count}" -ne 14 ]; then
 	exit 1
 fi
 
+header='| Census | Cases |'
+separator='| --- | ---: |'
+suffix=''
+pairs=0
 total=0
 for kind in ${kinds}; do
 	requests=${output_dir}/${kind}.requests.ndjson
@@ -45,25 +42,14 @@ for kind in ${kinds}; do
 	total=$((total + count))
 
 	for engine in "$@"; do
-		label=${engine%%=*}
 		executable=${engine#*=}
 		name=$(answers_name "${engine}")
 		raw=${output_dir}/${kind}.${name}.raw
-		canonical=${output_dir}/${kind}.${name}.canonical
-		normalized=${output_dir}/${kind}.${name}.ndjson
 		"${executable}" <"${requests}" >"${raw}"
 		target/debug/xtask census-ids "${requests}" "${raw}"
-		response_count=$(wc -l <"${raw}" | tr -d ' ')
-		if [ "${response_count}" -ne "${count}" ]; then
-			echo "${label} returned ${response_count} of ${count} responses for ${kind}" >&2
-			exit 1
-		fi
-		"${probe}" normalize <"${raw}" >"${canonical}"
-		LC_ALL=C sort "${canonical}" >"${normalized}"
 	done
 
 	cells=''
-	differing=0
 	first_index=0
 	for first in "$@"; do
 		first_index=$((first_index + 1))
@@ -75,30 +61,20 @@ for kind in ${kinds}; do
 			fi
 			first_name=$(answers_name "${first}")
 			second_name=$(answers_name "${second}")
-			first_answers=${output_dir}/${kind}.${first_name}.ndjson
-			second_answers=${output_dir}/${kind}.${second_name}.ndjson
-			if cmp -s "${first_answers}" "${second_answers}"; then
-				cells="${cells} 0 |"
-			else
-				difference=${output_dir}/${kind}.${first_name}-${second_name}.diff
-				if diff "${first_answers}" "${second_answers}" >"${difference}"; then
-					echo "census ${kind}: diff reported equality after cmp failed for ${first_answers} and ${second_answers}" >&2
-					exit 1
-				else
-					diff_status=$?
-					if [ "${diff_status}" -ne 1 ]; then
-						echo "census ${kind}: diff failed with status ${diff_status} for ${first_answers} and ${second_answers}" >&2
-						exit "${diff_status}"
-					fi
-				fi
-				echo "census ${kind} differs between ${first%%=*} and ${second%%=*} -- ${difference}" >&2
-				differing=$((differing + 1))
+			if [ "${total}" -eq "${count}" ]; then
+				header="${header} ${first%%=*} ↔ ${second%%=*} |"
+				separator="${separator} ---: |"
+				suffix="${suffix} **0** |"
+				pairs=$((pairs + 1))
 			fi
+			difference=${output_dir}/${kind}.${first_name}-${second_name}.diff
+			if ! target/debug/xtask census "${requests}" "${output_dir}/${kind}.${first_name}.raw" "${output_dir}/${kind}.${second_name}.raw" "${difference}"; then
+				echo "census ${kind} differs between ${first%%=*} and ${second%%=*} -- ${difference}" >&2
+				exit 1
+			fi
+			cells="${cells} 0 |"
 		done
 	done
-	if [ "${differing}" -ne 0 ]; then
-		exit 1
-	fi
 
 	# shellcheck disable=SC2016
 	printf '| `%s` | %s |%s\n' "${kind}" "${count}" "${cells}" >>"${rows}"
@@ -110,25 +86,7 @@ if [ "${total}" -lt 328013 ]; then
 	exit 1
 fi
 
-header='| Census | Cases |'
-separator='| --- | ---: |'
-totals="| **Total** | **${total}** |"
-pairs=0
-first_index=0
-for first in "$@"; do
-	first_index=$((first_index + 1))
-	second_index=0
-	for second in "$@"; do
-		second_index=$((second_index + 1))
-		if [ "${second_index}" -le "${first_index}" ]; then
-			continue
-		fi
-		header="${header} ${first%%=*} ↔ ${second%%=*} |"
-		separator="${separator} ---: |"
-		totals="${totals} **0** |"
-		pairs=$((pairs + 1))
-	done
-done
+totals="| **Total** | **${total}** |${suffix}"
 
 {
 	# REUSE-IgnoreStart
