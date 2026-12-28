@@ -55,6 +55,13 @@ suite/2.6.3/label-position-and-pair-spacing-gap-13 d9afe59ec3a527df8d45058a92dcb
 suite/2.6.3/label-position-and-pair-spacing-gap-2 66bae5b2906fed771fbf5fbc41e11abec75c62dfa7f6dca4a68910c68dbde6c5
 suite/2.6.3/label-position-and-pair-spacing-gap-8 a3c1b3d69c5f8357370c1e61b2a086067a2cc7eb3125127c792661a78a2db43d
 suite/2.6.3/label-position-and-pair-spacing-gap-9 97c8566f499cfc8a33ab228007aeefb3d2a43f3a16c7f59e9e0a83a7ffbe8a91
+suite/3.1.10/paired-tone-mark-width-annotated 69013ec9a9959494fd94308b2d0e419d73e0a6eda6610a469dc420b19e301f78
+suite/3.1.10/paired-tone-mark-width-plain bd65a57e1e1a4f321b3e3efb27e6d4ef2be63834fba97fb45cd184671a4ba04c
+suite/3.1.10/western-break-policy-book-2020 87a928528456941a5fbf929714d441a2eda66773825241cb27981e1589a2ab48
+suite/3.1.10/western-break-policy-jis-reading-2020 faa3e7adcf451dbf5a556f41036ba57cbd72105245864b0b2678bd625f1fa9b8
+suite/3.1.10/western-break-policy-jlreq-2020 2873865dedf61e114480663c97c02384ce56b3017932b1f7ea49126f0193223d
+suite/3.1.10/western-break-policy-magazine-2020 75074e5b08c80aa80ca25ec615817d842d7fb3222df816e99acf1f65e7a6f2bf
+suite/3.1.10/western-break-policy-newspaper-2020 68d083112f2b4d1a5822cdcb59c24002183bf6c13720b33e37295deaf013afff
 suite/3.1.2/full-em-frame-without-room-for-space-is-reported 53f5fac0418fd6de1cbd5304d6c2b4be1016e679c8604c86cd03a8a063edc932
 suite/3.1.2/punctuation-between-ideographs/full-em-frame 1a72d99e610f25cb4df158e4571d7556b801a5a43e134c74f59cfb16a2e73819
 suite/3.1.2/punctuation-between-ideographs/half-em-frame d07a6384bd5a66d3a690ef2f3f8a332b44e11c6bc2b67ed64d5f1677cbf64f75
@@ -117,6 +124,14 @@ suite/3.3.6/group-ruby-flush-distributes-only-interior-space db3e9c758bde0d37efe
 suite/3.3.6/group-ruby-single-character-flush-start-aligned 269a6b4a3ab5fecbcc4845a28650ac9abfdf497858555dd75927f572f6324952
 suite/3.3.6/long-group-ruby-flush-distributes-only-the-base-interior 02eb62efd6dd29febe85a77a6e51b30a689bbacc3badfde657be979a99dd1dbf
 suite/3.3.6/long-group-ruby-jis-distributes-the-base 5544a3f57564c3b0598e9a91372421cba0aeb377bf6dbe0ea0cf5fcd6e06ed86
+suite/3.3.6/short-group-reading-on-one-base-horizontal-leading-flush 32fe3e4d41daadbe396ec98af40785f8379b4d7039fd4f030d18f31b37839620
+suite/3.3.6/short-group-reading-on-one-base-horizontal-leading-jis 83d0017b10b12210e33bda1d173ddd00d6b6a1c30e35af31b4f9084fd481e48c
+suite/3.3.6/short-group-reading-on-one-base-horizontal-trailing-flush 8cf927d81989a8f737bc5f05bea32b71128d61c0af4c37634908f0f94788cfa2
+suite/3.3.6/short-group-reading-on-one-base-horizontal-trailing-jis b1c28560667eb6ab61544ad284e3c318a488ce5cd0d9d28c5d8ee5fe696dda82
+suite/3.3.6/short-group-reading-on-one-base-vertical-leading-flush 436a5eb5d1b0cb0366fc62a84b5eb98d18f120238671b7c98bb7cf04940aec7b
+suite/3.3.6/short-group-reading-on-one-base-vertical-leading-jis 6d5ec806006c10f9f1d08d7526ff7cc2ef3660c265cc6715e13819911fd07f64
+suite/3.3.6/short-group-reading-on-one-base-vertical-trailing-flush df26a9cf07a10bf45c0742684e184ee13d4e1f25900bb0ce7f5144cc530911b2
+suite/3.3.6/short-group-reading-on-one-base-vertical-trailing-jis 2f81b7ca12c7cb18ae49f7ac26c54cdf5b8045f65631b4a3f1df9be4a9a84bd4
 suite/3.3.7/short-phonetic-readings-center-in-horizontal-text a2996381989303375ffedaa45e5852bad0101bb49af864037176366d3b429fda
 suite/3.3.8/another-space-gives-what-a-reading-holds 204ffd652578ca350517f2758047e86f37992d70b1abe984e74691e9ff01468b
 suite/3.3.8/any-overhang-stops-at-the-trimmed-bracket d2de4ee0874f613a25cb9c9831e97deb974cc96e22a874d509cdf0960f466519
@@ -135,6 +150,8 @@ suite/3.4.1/warichu-two-balanced-sublines-vertical d17f1ab2f17ab88be931554bad51a
 suite/3.4.2/warichu-automatic-strict-horizontal 6b4042c9d96766cb366f470fcbd67a985e9db1a16a5e193ff2585f82f9c6847a
 suite/3.4.2/warichu-automatic-very-strict-horizontal 7859b0b8e81c89aa38994891dba1bcdd1fb5ae81a272e495e6b16dc80a6f7563
 suite/3.4.2/warichu-bracket-role-suppresses-its-own-space 7ccf11fa51b6733ef5b0cf9d8630b045fe20e0b4529b6f5ff0a9f04d7a983ac5
+suite/3.4.2/warichu-declaration-cost-paired 8370aa2b770c46851fc5d9a477379521f49741e6bec510fccc67e411d4ea59d2
+suite/3.4.2/warichu-declaration-cost-single fb5cb11fa617929d3edcda0a747133ed9bcce436e65cb631051e0c083d074b43
 suite/3.4.2/warichu-offered-strict-vertical 79ffb2fc62f4ce1ed6ea4f7ce1f8dd21a6c469e0c7b930c11b4d930cbb9d203b
 suite/3.4.2/warichu-offered-very-strict-vertical adc33de8b61e3d738bece2a221a2e044e60b6abb8b3800deee619977a5fe8262
 suite/3.4.2/warichu-overhangs-one-unit-at-the-right d7465aaf93844bb8e12a9779e65d5d442129397e6c0d730f5a15269c2309a831

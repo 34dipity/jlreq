@@ -59,3 +59,20 @@
 2.6.3/label-position-and-pair-spacing-gap-2	2.6.3	layout	wire_document_respects_label_positions_and_pair_spacing
 2.6.3/label-position-and-pair-spacing-gap-8	2.6.3	layout	wire_document_respects_label_positions_and_pair_spacing
 2.6.3/label-position-and-pair-spacing-gap-9	2.6.3	layout	wire_document_respects_label_positions_and_pair_spacing
+3.1.10/paired-tone-mark-width-annotated	3.1.10	layout	wire_document_keeps_separate_measurements_of_an_appendix_pair
+3.1.10/paired-tone-mark-width-plain	3.1.10	layout	wire_document_keeps_separate_measurements_of_an_appendix_pair
+3.1.10/western-break-policy-book-2020	3.1.10 3.2.2	layout	wire_document_checks_style_exclusions_after_profile_overrides
+3.1.10/western-break-policy-jis-reading-2020	3.1.10 3.2.2	layout	wire_document_checks_style_exclusions_after_profile_overrides
+3.1.10/western-break-policy-jlreq-2020	3.1.10 3.2.2	layout	wire_document_checks_style_exclusions_after_profile_overrides
+3.1.10/western-break-policy-magazine-2020	3.1.10 3.2.2	layout	wire_document_checks_style_exclusions_after_profile_overrides
+3.1.10/western-break-policy-newspaper-2020	3.1.10 3.2.2	layout	wire_document_checks_style_exclusions_after_profile_overrides
+3.3.6/short-group-reading-on-one-base-horizontal-leading-flush	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.3.6/short-group-reading-on-one-base-horizontal-leading-jis	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.3.6/short-group-reading-on-one-base-horizontal-trailing-flush	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.3.6/short-group-reading-on-one-base-horizontal-trailing-jis	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.3.6/short-group-reading-on-one-base-vertical-leading-flush	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.3.6/short-group-reading-on-one-base-vertical-leading-jis	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.3.6/short-group-reading-on-one-base-vertical-trailing-flush	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.3.6/short-group-reading-on-one-base-vertical-trailing-jis	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.4.2/warichu-declaration-cost-paired	3.4.2	layout	wire_document_prices_each_warichu_declaration
+3.4.2/warichu-declaration-cost-single	3.4.2	layout	wire_document_prices_each_warichu_declaration
