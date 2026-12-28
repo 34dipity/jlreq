@@ -351,3 +351,17 @@
 4.2.5/short-paragraph-beside-footnotes-orphan-2	4.2.5 3.5.4	layout	wire_document_prices_short_paragraphs_in_the_space_left_by_notes
 4.2.5/split-footnote-before-local-mark-2-columns	4.2.5	layout	wire_document_carries_a_split_footnote_before_the_next_mark wire_document_checks_document_suite_data_before_recomputing
 4.2.5/split-footnote-before-local-mark-one-column	4.2.5	layout	wire_document_carries_a_split_footnote_before_the_next_mark wire_document_checks_document_suite_partitions_and_continuations
+4.2.6/note-gap-rounding-sidenote-first-89-second-136	4.2.6	layout	wire_document_counts_the_rounded_note_gap_and_checks_parallel_lines_first
+4.2.6/note-gap-rounding-sidenote-first-89-second-137	4.2.6	layout.line-does-not-fit	wire_document_counts_the_rounded_note_gap_and_checks_parallel_lines_first
+4.2.6/note-gap-rounding-sidenote-first-90-second-136	4.2.6	layout.sidenote-does-not-fit	wire_document_counts_the_rounded_note_gap_and_checks_parallel_lines_first
+4.2.6/note-gap-rounding-sidenote-first-90-second-137	4.2.6	layout.line-does-not-fit	wire_document_counts_the_rounded_note_gap_and_checks_parallel_lines_first
+4.2.6/outer-edge-of-sidenotes	4.2.6	layout	wire_document_rechecks_a_single_margin_note_kind_across_blocks wire_document_rechecks_the_outer_edge_of_every_sidenote
+4.2.6/reference-and-warning-order-sidenote	4.2.6 4.2.3	layout	wire_document_orders_note_lines_by_anchor_and_warnings_by_input
+4.2.6/sidenote-after-table	4.2.6	layout	wire_document_sidenote_waits_for_a_column_with_room_after_a_table
+4.2.6/sidenote-from-even-page-to-lowest-column	4.2.6	layout	wire_document_sidenote_reaches_the_lowest_column_from_the_even_page
+4.2.6/sidenote-surplus-before-break-page-note-length-1	4.2.6	layout	wire_document_sidenote_keeps_surplus_after_the_note_before_a_page_break
+4.2.6/sidenote-surplus-before-break-page-note-length-2	4.2.6	layout	wire_document_sidenote_keeps_surplus_after_the_note_before_a_page_break
+4.2.6/sidenote-surplus-before-break-recto-note-length-2	4.2.6	layout	wire_document_sidenote_keeps_surplus_after_the_note_before_a_page_break
+4.2.6/sidenote-surplus-before-break-verso-note-length-2	4.2.6	layout	wire_document_sidenote_keeps_surplus_after_the_note_before_a_page_break
+4.2.6/sidenote-too-deep-for-empty-column	4.2.6	layout.sidenote-does-not-fit	wire_document_sidenote_refuses_a_line_that_cannot_fit_an_empty_column
+4.2.6/split-sidenote-before-local-note	4.2.6	layout	wire_document_sidenote_carries_split_lines_ahead_of_local_notes
