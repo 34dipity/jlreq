@@ -2,9 +2,24 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use super::{
-    Alignment, DocumentBuilder, Error, FixtureError, LineExtent, ensure, ensure_eq,
+    Alignment, DocumentBuilder, Error, FixtureError, LineExtent, Range, ensure, ensure_eq,
     expected_layout_error, fixture_fonts, layout_options,
 };
+
+pub(super) fn lines_in(layout: &jlreq::TextLayout, range: &Range<usize>) -> usize {
+    layout
+        .lines()
+        .iter()
+        .filter(|line| line.range().start >= range.start && line.range().end <= range.end)
+        .count()
+}
+
+pub(super) fn first_glyph_x(layout: &jlreq::TextLayout, offset: usize) -> Option<i32> {
+    layout
+        .glyphs()
+        .find(|glyph| glyph.source_range().start == offset)
+        .map(|glyph| glyph.origin().x_26_6())
+}
 
 #[test]
 fn paragraph_styles_override_widow() -> Result<(), Box<dyn Error>> {

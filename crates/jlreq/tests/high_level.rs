@@ -1243,6 +1243,7 @@ fn discretionary_breaks_roles_and_frames_are_authorable() -> Result<(), Box<dyn 
 
 #[test]
 fn paragraph_styles_override_measure_alignment_and_indent() -> Result<(), Box<dyn Error>> {
+    use paragraph_styles::{first_glyph_x, lines_in};
     let (fonts, _, _) = fixture_fonts()?;
     let base = layout_options(240.0, 16.0)?;
     let text = "ABC ABC\nABC ABC";
@@ -1255,13 +1256,6 @@ fn paragraph_styles_override_measure_alignment_and_indent() -> Result<(), Box<dy
         jlreq::ParagraphStyle::new().with_line_extent(LineExtent::try_new(40.0)?),
     )?;
     let narrow = jlreq::layout_document(&narrow.build()?, &fonts, base.clone())?;
-    let lines_in = |layout: &jlreq::TextLayout, range: &Range<usize>| {
-        layout
-            .lines()
-            .iter()
-            .filter(|line| line.range().start >= range.start && line.range().end <= range.end)
-            .count()
-    };
     ensure_eq!(lines_in(&narrow, &first_paragraph), 1);
     ensure!(lines_in(&narrow, &second_paragraph) > 1);
 
@@ -1272,12 +1266,6 @@ fn paragraph_styles_override_measure_alignment_and_indent() -> Result<(), Box<dy
         jlreq::ParagraphStyle::new().with_first_line_indent(16.0)?,
     )?;
     let indented = jlreq::layout_document(&indented.build()?, &fonts, base.clone())?;
-    let first_glyph_x = |layout: &jlreq::TextLayout, offset: usize| {
-        layout
-            .glyphs()
-            .find(|glyph| glyph.source_range().start == offset)
-            .map(|glyph| glyph.origin().x_26_6())
-    };
     ensure_eq!(first_glyph_x(&indented, 0), first_glyph_x(&plain, 0));
     let plain_second = first_glyph_x(&plain, 8).ok_or("second paragraph glyph")?;
     let indented_second = first_glyph_x(&indented, 8).ok_or("second paragraph glyph")?;
