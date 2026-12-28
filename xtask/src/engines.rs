@@ -714,7 +714,7 @@ impl Milestones {
     }
 }
 
-fn milestone_entries(source: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn milestone_entries(source: &str) -> impl Iterator<Item = &str> {
     source
         .lines()
         .map(|line| line.split('#').next().unwrap_or_default().trim())
@@ -739,15 +739,46 @@ fn current_milestone(source: &str) -> Option<usize> {
     }
 }
 
-/// Read one engine's milestone partition.
-///
-/// The files are found rather than counted up to a constant, so that a tenth milestone is a tenth row every table has to carry.
-/// `read` reads one tracked file: the checkout's in a gate, a fixture's in a test.
-pub(crate) fn milestones(
+fn milestones(
     tracked: &[String],
     engine: &str,
     mut read: impl FnMut(&str) -> io::Result<String>,
 ) -> io::Result<Result<Milestones, EngineError>> {
+    match milestone_lists(tracked, engine, &mut read)? {
+        Ok(lists) => lists.select(engine, read),
+        Err(problem) => Ok(Err(problem)),
+    }
+}
+
+/// The contents of the numbered milestone files in order.
+pub(crate) struct MilestoneLists {
+    pub(crate) sources: Vec<String>,
+}
+
+impl MilestoneLists {
+    pub(crate) fn select(
+        &self,
+        engine: &str,
+        mut read: impl FnMut(&str) -> io::Result<String>,
+    ) -> io::Result<Result<Milestones, EngineError>> {
+        let path = format!("engines/{engine}/milestones/CURRENT");
+        let Some(current) = current_milestone(&read(&path)?) else {
+            return Ok(Err(format!("{path} names no milestone").into()));
+        };
+        let counts = self
+            .sources
+            .iter()
+            .map(|source| u64::try_from(ids_count(source)).map_err(io::Error::other))
+            .collect::<io::Result<_>>()?;
+        Ok(Ok(Milestones { counts, current }))
+    }
+}
+
+pub(crate) fn milestone_lists(
+    tracked: &[String],
+    engine: &str,
+    mut read: impl FnMut(&str) -> io::Result<String>,
+) -> io::Result<Result<MilestoneLists, EngineError>> {
     let directory = format!("engines/{engine}/milestones/");
     let mut numbered: BTreeMap<usize, String> = BTreeMap::new();
     for path in tracked {
@@ -769,7 +800,7 @@ pub(crate) fn milestones(
     if numbered.is_empty() {
         return Ok(Err(format!("{directory} holds no M<n>.ids file").into()));
     }
-    let mut counts = Vec::new();
+    let mut sources = Vec::new();
     for (expected, (number, path)) in (1_usize..).zip(&numbered) {
         if *number != expected {
             return Ok(Err(format!(
@@ -778,14 +809,9 @@ pub(crate) fn milestones(
             )
             .into()));
         }
-        let source = read(path)?;
-        counts.push(u64::try_from(ids_count(&source)).map_err(io::Error::other)?);
+        sources.push(read(path)?);
     }
-    let current = read(&format!("{directory}CURRENT"))?;
-    let Some(current) = current_milestone(&current) else {
-        return Ok(Err(format!("{directory}CURRENT names no milestone").into()));
-    };
-    Ok(Ok(Milestones { counts, current }))
+    Ok(Ok(MilestoneLists { sources }))
 }
 
 /// The engines the census compares, each as `RECIPE LABEL=EXECUTABLE`: the recipe that builds it, then the argument `engines/census-all.sh` takes.

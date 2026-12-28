@@ -507,7 +507,14 @@ fn milestone_partition_violations(
     }
     for manifest in manifests {
         let engine = manifest.name.as_str();
-        let partition = match engines::milestones(tracked, engine, &mut read)? {
+        let lists = match engines::milestone_lists(tracked, engine, &mut read)? {
+            Ok(lists) => lists,
+            Err(problem) => {
+                violations.push(problem.to_string());
+                continue;
+            },
+        };
+        let partition = match lists.select(engine, &mut read)? {
             Ok(partition) => partition,
             Err(problem) => {
                 violations.push(problem.to_string());
@@ -520,13 +527,9 @@ fn milestone_partition_violations(
             ));
         }
         let mut claimed: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        for milestone in 1..=partition.counts.len() {
-            let path = format!("engines/{engine}/milestones/M{milestone}.ids");
-            for line in read(&path)?.lines() {
-                let id = line.split('#').next().unwrap_or_default().trim();
-                if !id.is_empty() {
-                    claimed.entry(id.to_owned()).or_default().push(milestone);
-                }
+        for (milestone, source) in (1_usize..).zip(&lists.sources) {
+            for id in engines::milestone_entries(source) {
+                claimed.entry(id.to_owned()).or_default().push(milestone);
             }
         }
         for (id, milestones) in &claimed {
@@ -2152,19 +2155,27 @@ mod tests {
         .expect_err("milestone discovery must propagate its read error");
         assert_eq!(milestone_error.to_string(), "unreadable milestone");
 
-        let m1_reads = std::cell::Cell::new(0_usize);
         let listing_error = milestone_partition_violations(&tracked, &manifest, |path| {
             if path == "engines/a/milestones/M1.ids" {
-                let seen = m1_reads.get();
-                m1_reads.set(seen.checked_add(1).expect("the fixture performs two reads"));
-                if seen == 1 {
-                    return Err(io::Error::other("unreadable listing"));
-                }
+                return Err(io::Error::other("unreadable listing"));
             }
             fixture_source(&sources, path)
         })
-        .expect_err("partition comparison must propagate its read error");
+        .expect_err("partition comparison must propagate a listing error");
         assert_eq!(listing_error.to_string(), "unreadable listing");
+
+        let mut reads = Vec::new();
+        milestone_partition_violations(&tracked, &manifest, |path| {
+            if path.ends_with(".ids") {
+                reads.push(path.to_owned());
+            }
+            fixture_source(&sources, path)
+        })
+        .expect("the fixture is readable");
+        assert_eq!(
+            reads,
+            ["engines/a/milestones/M1.ids", "engines/a/milestones/M2.ids"]
+        );
 
         let suite_error = milestone_partition_violations(&tracked, &[], |_| {
             Err(io::Error::other("unreadable suite"))
