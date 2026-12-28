@@ -40,6 +40,9 @@ mod lean_vectors;
 
 #[cfg(kani)]
 mod kani_laws;
+mod progression;
+
+use progression::check_origins;
 
 /// One way a layout failed to be self-consistent.
 ///
@@ -539,7 +542,7 @@ pub fn inspect(layout: &Layout, paragraph: &Paragraph) -> Report {
     let source = paragraph.text().source().len();
 
     check_coverage(layout.lines(), source, &mut report);
-    check_progression(layout.lines(), &mut report);
+    check_origins(layout.lines().iter().map(Line::block_origin), &mut report);
     for (ordinal, line) in layout.lines().iter().enumerate() {
         check_line(ordinal, line, paragraph, &mut report);
     }
@@ -647,32 +650,6 @@ fn check_coverage(lines: &[Line], source: usize, report: &mut Report) {
             observed: final_end,
             source,
         });
-    }
-}
-
-/// Lines progress in one direction.
-/// Which one depends on the writing mode and on the caller's coordinate conventions, so this checks the weaker, mode-independent thing: the sequence of block origins never reverses.
-/// A layout that stepped forward and then back would overlap two lines wherever it turned.
-fn check_progression(lines: &[Line], report: &mut Report) {
-    let mut established = 0_i32;
-    let mut previous: Option<BlockOffset> = None;
-    for (ordinal, line) in lines.iter().enumerate() {
-        let origin = line.block_origin();
-        if let Some(last) = previous {
-            let step = last.extent_to(origin);
-            let sign = step.signum();
-            if sign != 0_i32 {
-                if established != 0_i32 && sign != established {
-                    report.note(Fault::BlockProgressionReverses {
-                        line: ordinal,
-                        established,
-                        observed: step,
-                    });
-                }
-                established = sign;
-            }
-        }
-        previous = Some(origin);
     }
 }
 
@@ -1116,6 +1093,31 @@ mod tests {
         held.size =
             Size::new(InlineExtent::from_units(1_000), block_size).expect("a stated block size");
         held
+    }
+
+    #[test]
+    fn equal_origins_keep_the_direction_across_a_pair_of_reversals() {
+        let origins = [i32::MIN, i32::MAX, i32::MAX, i32::MIN, i32::MIN, i32::MAX];
+        let mut report = Report::default();
+        super::check_origins(
+            origins.into_iter().map(BlockOffset::from_units),
+            &mut report,
+        );
+        assert_eq!(
+            report.faults(),
+            &[
+                Fault::BlockProgressionReverses {
+                    line: 3,
+                    established: 1_i32,
+                    observed: BlockExtent::from_units(i32::MIN),
+                },
+                Fault::BlockProgressionReverses {
+                    line: 5,
+                    established: -1_i32,
+                    observed: BlockExtent::from_units(i32::MAX),
+                },
+            ]
+        );
     }
 
     /// An attachment inside its line's block box overshoots by nothing, in both modes.
