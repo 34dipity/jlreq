@@ -3,7 +3,7 @@
 
 use super::{
     FixtureError, FlowLine, GridOfCells, InlineExtent, PageGrid, PagePoint, WritingMode, block,
-    ensure_eq,
+    ensure, ensure_eq,
 };
 
 #[test]
@@ -107,5 +107,51 @@ fn parallel_notes_leave_a_carried_footnote_and_its_rule_in_the_shifted_body()
     ensure_eq!(position.page(), 2);
     ensure_eq!(position.origin().coordinates(), (33, 10));
     ensure_eq!(rule.coordinates(), (31, 5));
+    Ok(())
+}
+
+#[test]
+fn parallel_notes_check_both_edges_and_replace_a_previous_reservation() -> Result<(), FixtureError>
+{
+    use jlreq_core::{
+        BlockOffset, ParallelNoteArea,
+        ParallelNoteEdge::{Foot, Head},
+    };
+    let at = BlockOffset::from_units;
+    let grid = PageGrid::of_cells(8, 3, 2, 1)?;
+    let top = ParallelNoteArea::new(Head, 6, 4)?;
+    let bottom = ParallelNoteArea::new(Foot, 5, 5)?.with_clearance(InlineExtent::zero())?;
+    ensure_eq!(grid.parallel_area(), None);
+    ensure_eq!(grid.parallel_position(1, at(0), block(5)), None);
+    let page = grid.with_parallel_area(top)?.with_parallel_area(bottom)?;
+    ensure_eq!(page.dimensions(WritingMode::VerticalRl), (16, 49));
+    ensure_eq!(
+        page.parallel_position(2, at(11), block(5))
+            .map(|p| p.origin().coordinates()),
+        Some((0, 24))
+    );
+    for (leaf, offset, depth) in [
+        (0, 0, 5),
+        (1, -1, 5),
+        (1, 12, 5),
+        (1, 0, 0),
+        (2, i32::MAX, i32::MAX),
+    ] {
+        ensure_eq!(page.parallel_position(leaf, at(offset), block(depth)), None);
+    }
+    ensure!(
+        grid.with_parallel_area(ParallelNoteArea::new(Head, 8, 1)?)
+            .is_err()
+    );
+    ensure!(
+        PageGrid::of_cells(i32::MAX, 1, 1, 1)?
+            .with_parallel_area(bottom)
+            .is_err()
+    );
+    let full = PageGrid::of_cells(8, 1, 1, 2)?.with_parallel_area(bottom)?;
+    ensure!(
+        full.with_gaps(block(0), InlineExtent::from_units(i32::MAX - 16))
+            .is_err()
+    );
     Ok(())
 }
