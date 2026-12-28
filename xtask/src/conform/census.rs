@@ -15,10 +15,12 @@ use crate::{Gate, write};
 mod engines;
 mod groups;
 mod report;
+mod revision;
 
 use engines::parse as engines;
 use groups::kinds;
 use report::render;
+use revision::revision;
 
 pub(crate) const ENGINES: Gate = Gate {
     name: "census-engines",
@@ -351,6 +353,25 @@ mod tests {
                 matches!(super::kinds(&broken), Err(error) if error.kind() == io::ErrorKind::InvalidData)
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn record_the_git_revision_and_mark_a_dirty_checkout() -> io::Result<()> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let head = crate::process::git(root, &["log", "-1", "--format=%H"])?;
+        let dirty = crate::process::git(root, &["status", "--porcelain"])?;
+        assert!(head.succeeded() && dirty.succeeded());
+        let expected = head.stdout_text()?.trim();
+        let suffix = if dirty.stdout.is_empty() {
+            ""
+        } else {
+            "-dirty"
+        };
+        assert_eq!(super::revision(root)?, format!("{expected}{suffix}"));
+        assert!(
+            matches!(super::revision(&root.join("Cargo.toml")), Err(error) if error.to_string().contains("git"))
+        );
         Ok(())
     }
 }
