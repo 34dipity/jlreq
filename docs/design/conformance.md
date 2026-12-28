@@ -841,7 +841,13 @@ The command rejects a symbolic link at the report path or a report that refers t
 On Unix it compares device and inode numbers, which also identify hard links.
 On other systems it also rejects a separate file with the same bytes as an input.
 
-The comparator writes a temporary file under the report directory.
+Use a private directory for confidential reports.
+The comparator creates a separate temporary directory beside the report.
+On Unix it requests mode `0700` for the directory before writing any responses.
+On Windows the comparator uses the default directory permissions.
+An interruption can leave an incomplete file in the temporary directory.
+
+The comparator writes the differences inside the temporary directory.
 It replaces the report only after both engines return exactly one valid envelope for every request ID.
 Matching responses produce an empty report, even on a repeat run.
 If the command fails to read or validate a response, the previous report stays in place.
