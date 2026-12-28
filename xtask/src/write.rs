@@ -169,10 +169,10 @@ pub(crate) fn comparison(
     directory(parent)?;
     let label = parent.join(
         if report
-            .file_stem()
-            .is_some_and(|stem| stem.eq_ignore_ascii_case(".census-report"))
+            .file_name()
+            .is_some_and(|name| name.as_encoded_bytes().starts_with(b"."))
         {
-            ".census-stage"
+            "census-stage"
         } else {
             ".census-report"
         },
@@ -809,7 +809,13 @@ mod tests {
         let scratch =
             Scratch::new("report-name", &[(".census-report.0", "kept")]).expect("blocked name");
         let root = scratch.path();
-        for name in [".census-report.1", ".CENSUS-REPORT.2", ".census-stage.0"] {
+        for name in [
+            "deep/.cen\u{17f}us-report.0",
+            ".census-report.1",
+            ".CENSUS-REPORT.2",
+            ".census-stage.0",
+            "census-stage.0",
+        ] {
             let report = root.join(name);
             let count = super::comparison(&report, ["left", "right", "requests"], |pending| {
                 file(pending, b"difference")?;
