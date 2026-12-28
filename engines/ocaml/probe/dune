@@ -4,7 +4,6 @@
 
 ; The development probes.
 ;
-; These are not the engine and are not on any gate's path: the conformance runner starts `bin/jlreq_ocaml_engine.exe` and nothing else, and `just ocaml-gate` never builds anything here on purpose.
 ; They exist because a milestone is debugged one number at a time, and `DIFF <case-id>` is not a number.
 ;
 ;   just diffcase quick-start/two-lines     # one case, field by field

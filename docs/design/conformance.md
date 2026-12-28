@@ -719,10 +719,17 @@ The filter prefixes each paragraph ID with `paragraph/`.
 The filter moves the writing mode and line extent to the document.
 It creates one block named `p` and attaches the block ID to each line, diagnostic, or refusal.
 It leaves the paragraph's source ranges intact.
+The Bash example checks the exit status of `jaq`.
+It compares the converted IDs with every paragraph ID in the original order before running the engine.
 
-```sh
-cd crates/jlreq-conformance
-jaq -c -f single-paragraph-documents.jq suite.ndjson | jlreq-conformance run --verbose jlreq-sample-engine -
+```bash
+cd crates/jlreq-conformance &&
+documents=$(jaq -c -f single-paragraph-documents.jq suite.ndjson) &&
+jaq -se --slurpfile suite suite.ndjson '
+  [$suite[] | select(.protocol == "jlreq.conformance.paragraph/1") | "paragraph/" + .id] as $ids
+  | length > 0 and map(.id) == $ids
+' <<< "$documents" &&
+jlreq-conformance run --verbose jlreq-sample-engine - <<< "$documents"
 ```
 
 ## Independent reference engines

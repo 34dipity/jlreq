@@ -39,9 +39,16 @@ jlreq-conformance run --verbose jlreq-sample-engine document-limits.ndjson
 
 Replace `jlreq-sample-engine` with the path to your engine to check its responses.
 To check each paragraph inside a document with one block, use the packaged filter with `jaq`.
+The Bash example checks the exit status of `jaq`.
+It compares the converted IDs with every paragraph ID in the original order before running the engine.
 
-```sh
-jaq -c -f single-paragraph-documents.jq suite.ndjson | jlreq-conformance run --verbose jlreq-sample-engine -
+```bash
+documents=$(jaq -c -f single-paragraph-documents.jq suite.ndjson) &&
+jaq -se --slurpfile suite suite.ndjson '
+  [$suite[] | select(.protocol == "jlreq.conformance.paragraph/1") | "paragraph/" + .id] as $ids
+  | length > 0 and map(.id) == $ids
+' <<< "$documents" &&
+jlreq-conformance run --verbose jlreq-sample-engine - <<< "$documents"
 ```
 
 The crate provides command-line tools only.
