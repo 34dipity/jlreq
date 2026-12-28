@@ -927,7 +927,7 @@
      (define reduced (occupied-width placed-advances kept-gaps))
      (define hung (hang-of para style items last (- reduced measure)))
      (shape placed-advances kept-gaps fixed (- reduced hung) (max 0 (- reduced hung measure))
-            hung (max 0 (- measure (- reduced hung))) placed-cut?)]
+            hung (max 0 (- measure (- reduced hung))) (or cut? placed-cut?))]
     [(and (positive? room) (eq? alignment 'justify) (not last-line?))
      (define-values (cutoff center) (tab-expansion para items first advances gaps fixed pads indent room))
      (define-values (open-advances open-gaps)
@@ -935,7 +935,7 @@
      (define-values (placed-advances placed-cut?)
        (tab-walk para items first last count open-advances open-gaps fixed indent pads))
      (shape placed-advances open-gaps fixed
-            (occupied-width placed-advances open-gaps) 0 0 room placed-cut?)]
+            (occupied-width placed-advances open-gaps) 0 0 room (or cut? placed-cut?))]
     [else (shape advances gaps fixed natural 0 0 (max 0 room) cut?)]))
 
 (: jidori-line
