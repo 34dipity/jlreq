@@ -136,3 +136,35 @@ fn printed_labels_hide_folios_on_full_page_plates_in_either_direction() -> Resul
     }
     Ok(())
 }
+
+#[test]
+fn printed_labels_hide_folios_beside_each_table_fragment() -> Result<(), FixtureError> {
+    use jlreq::{Anchor, LabelPosition::BottomOuter, PageLabels, Table};
+    let fonts = fonts()?;
+    let labels = PageLabels::new(FontSize::try_new(8.0)?)
+        .with_running_heads("節", Some("章"))?
+        .with_positions(BottomOuter, BottomOuter);
+    let table = Table::try_new(64.0, &[48.0, 64.0, 63.0])?.with_gap(0.0)?;
+    let mut book = DocumentBuilder::new("本");
+    book.paragraph("body", 0..3)?
+        .table("figures", Anchor::new("body", 0), table)?
+        .page_labels(labels);
+    let doc = book.build()?;
+    let options = LayoutOptions::for_pages(page_format(16.0, 4, 4, 1)?);
+    let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
+    let [first, second, last] = layout.pages() else {
+        return Err(FixtureError::Mismatch("three table pages".into()));
+    };
+    for (page, x) in [(first, 3584), (second, 0)] {
+        let head = page
+            .running_head()
+            .ok_or_else(|| FixtureError::Mismatch("missing head".into()))?;
+        ensure_eq!(page.page_number(), None);
+        ensure_eq!(head.line().bounds().x_26_6(), x);
+    }
+    ensure_eq!(last.page_number().map(jlreq::PageLabel::text), Some("3"));
+    ensure!(jlreq::verify::inspect(&layout).is_sound());
+    let replay = jlreq::replay::read(&jlreq::replay::write(&doc, &options, &fonts))?;
+    ensure_eq!(replay.replay(&fonts)?, layout);
+    Ok(())
+}
