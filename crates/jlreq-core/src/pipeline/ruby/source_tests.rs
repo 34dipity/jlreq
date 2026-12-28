@@ -18,6 +18,17 @@ const EM: i32 = 1_000;
 const MEASURE: i32 = 10_000;
 
 #[test]
+fn only_the_three_operand_classes_qualify_beside_a_formula_sign() {
+    for class in u8::MIN..=u8::MAX {
+        assert_eq!(
+            super::is_formula_operand_class(class),
+            [21_u8, 24, 27].contains(&class),
+            "{class}"
+        );
+    }
+}
+
+#[test]
 fn ruby_bisection_covers_the_full_nonnegative_width() {
     for first in [0, 1, 1_i64 << 62_u32, i64::MAX] {
         let mut calls = vec::Vec::new();
