@@ -24,6 +24,8 @@ fn executable(path: &Path, text: &str) -> io::Result<()> {
     fs::set_permissions(path, permissions)
 }
 
+const REVISION: &str = "4732136cf71834b7658e238ec764916e5b7d907b";
+
 struct Census {
     root: write::Scratch,
     path: OsString,
@@ -36,6 +38,19 @@ impl Census {
         let root = write::Scratch::empty(&format!("census-{}", caller.line()))?;
         let commands = root.path().join("bin");
         write::directory(&commands)?;
+        executable(
+            &commands.join("git"),
+            &format!(
+                r#"#!/bin/sh
+set -eu
+case "$3" in
+rev-parse) echo {REVISION} ;;
+status) exit 0 ;;
+*) exit 2 ;;
+esac
+"#
+            ),
+        )?;
         let target = root.path().join("target/debug");
         write::directory(&target)?;
         std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_xtask"), target.join("xtask"))?;
@@ -126,12 +141,27 @@ fn compare(requests: &str, left: &str, right: &str, report: &str) -> io::Result<
 }
 
 #[test]
-fn the_census_and_its_summary_name_the_paragraph_protocol() {
-    let generator = include_str!("../../engines/census-all.sh");
+fn the_census_and_its_summary_name_the_paragraph_protocol() -> io::Result<()> {
+    let census = Census::new("exit 2")?;
+    let output = command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+        .args([
+            "census-all",
+            "./probe",
+            "committed.md",
+            "First=./first",
+            "Second=./second",
+        ])
+        .current_dir(census.root.path())
+        .env("PATH", &census.path)
+        .output()?;
+    let report = fs::read_to_string(census.root.path().join("target/census/conformance-run.md"))?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(report.contains(REVISION));
     let summary = include_str!("../../docs/generated/conformance-summary.md");
     let line = "Protocol `jlreq.conformance.paragraph/1`, specification `jlreq-2020-08-11+unicode-17.0.0`.";
-    assert_eq!(generator.matches(&format!("echo '{line}'")).count(), 1);
+    assert_eq!(report.lines().filter(|&header| header == line).count(), 1);
     assert_eq!(summary.lines().filter(|&header| header == line).count(), 1);
+    Ok(())
 }
 
 #[test]
