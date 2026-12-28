@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Case ID	Sections	Response or refusal code	Source tests
+2.2.4/empty-continuous-flow-has-no-page-grid	2.2.4	layout	wire_document_checks_refusal_ranges_before_recomputing
+2.2.4/empty-grid-16-by-8	2.2.4	layout	wire_document_checks_the_combined_page_in_a_recorded_response wire_document_refuses_a_deep_parallel_line_and_continues
+2.2.4/empty-grid-32-by-8	2.2.4	layout	wire_document_endnote_refuses_a_measure_wider_than_the_column_and_continues wire_document_refuses_a_footnote_too_deep_for_an_empty_column_and_continues
+2.2.4/empty-page-grid	2.2.4	layout	wire_document_checks_wide_offsets_only_after_names_and_field_bounds
+2.2.4/empty-single-column-without-a-gap	2.2.4	layout	wire_document_checks_footnote_references_before_composition
+2.2.4/margin-area-at-maximum-grid-width	2.2.4 4.2.7	layout	wire_document_checks_the_combined_page_in_a_recorded_response
+2.2.4/page-grid-with-one-paragraph	2.2.4	layout	wire_document_checks_the_recorded_grid_before_blocks
+2.2.4/single-paragraph-with-zero-grid-gaps	2.2.4	layout	wire_document_normalizes_negative_zero_only_outside_strings
+2.3.1/fill-vertical-columns-before-page-break	2.3.1	layout	wire_document_fills_each_vertical_column_before_a_forced_page_start
+2.3.1/page-columns-horizontal-one-column	2.3.1 2.2.4	layout	wire_document_matches_both_writing_modes_and_column_counts
+2.3.1/page-columns-horizontal-two-columns	2.3.1 2.2.4	layout	wire_document_matches_both_writing_modes_and_column_counts wire_document_runner_preserves_both_protocols_in_a_mixed_suite
+2.3.1/page-columns-vertical-one-column	2.3.1 2.2.4	layout	wire_document_matches_both_writing_modes_and_column_counts
+2.3.1/page-columns-vertical-two-columns	2.3.1 2.2.4	layout	wire_document_matches_both_writing_modes_and_column_counts
+2.3.1/three-pages-in-two-spreads-horizontal	2.3.1	layout	wire_document_orders_three_pages_in_two_spreads
+2.3.1/three-pages-in-two-spreads-vertical	2.3.1	layout	wire_document_orders_three_pages_in_two_spreads
