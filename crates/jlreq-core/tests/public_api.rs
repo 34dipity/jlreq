@@ -22,7 +22,6 @@ use jlreq_core::{
         RelaxationMechanism, Remainder, RubyAlignment, RubyOverhangIndent, RubyOverhangKana,
         SentenceMedialDividingMark, UnlistedCodePoint,
     },
-    trace::{Categories, Event, Fact, Trace},
 };
 
 #[derive(Debug)]
@@ -170,46 +169,6 @@ fn all_nine_constructs_compose_in_both_writing_modes() {
             assert_eq!(layout.lines()[0].clusters().len(), 1);
         }
     }
-}
-
-fn jidori_facts(paragraph: &Paragraph) -> Vec<Fact> {
-    let style = Style::default();
-    let mut trace = Trace::with_categories(Categories::JIDORI);
-    let traced = jlreq_core::compose_traced(paragraph, &style, &mut trace);
-    assert!(traced.is_ok(), "{traced:?}");
-    assert_eq!(traced, jlreq_core::compose(paragraph, &style));
-    trace.events().iter().map(Event::fact).cloned().collect()
-}
-
-#[test]
-fn jidori_trace_keeps_nested_runs_selected_at_different_starts() {
-    let text = shaped("日本語", Frame::FullEm, 1_000).expect("three full cells");
-    let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(16_000))
-        .constructs([Construct::jidori(3..6, 8), Construct::jidori(0..6, 4)])
-        .alignment(Alignment::Start)
-        .build()
-        .expect("two selected ranges");
-    assert_eq!(
-        jidori_facts(&paragraph),
-        [
-            Fact::Jidori {
-                construct: 0,
-                cells: 8,
-                natural: 1_000,
-                target: 8_000,
-                surplus: 7_000,
-                sites: 0,
-            },
-            Fact::Jidori {
-                construct: 1,
-                cells: 4,
-                natural: 2_000,
-                target: 4_000,
-                surplus: 2_000,
-                sites: 1,
-            },
-        ]
-    );
 }
 
 #[test]

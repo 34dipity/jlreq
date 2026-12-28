@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use super::{
-    Alignment, Construct, Fact, Frame, Paragraph, TabAlignment, WritingMode, jidori_facts,
-    jidori_tab_paragraph, ruby_kind_fixtures, shaped,
+    Alignment, Construct, Frame, Paragraph, Style, TabAlignment, WritingMode, jidori_tab_paragraph,
+    ruby_kind_fixtures, shaped,
 };
+use jlreq_core::trace::{Categories, Event, Fact, Trace};
 
 #[test]
 fn jidori_trace_omits_unplaced_nested_runs() {
@@ -143,4 +144,44 @@ fn jidori_trace_reports_the_resolved_tab_measure() {
             );
         }
     }
+}
+
+fn jidori_facts(paragraph: &Paragraph) -> Vec<Fact> {
+    let style = Style::default();
+    let mut trace = Trace::with_categories(Categories::JIDORI);
+    let traced = jlreq_core::compose_traced(paragraph, &style, &mut trace);
+    assert!(traced.is_ok(), "{traced:?}");
+    assert_eq!(traced, jlreq_core::compose(paragraph, &style));
+    trace.events().iter().map(Event::fact).cloned().collect()
+}
+
+#[test]
+fn jidori_trace_keeps_nested_runs_selected_at_different_starts() {
+    let text = shaped("日本語", Frame::FullEm, 1_000).expect("three full cells");
+    let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(16_000))
+        .constructs([Construct::jidori(3..6, 8), Construct::jidori(0..6, 4)])
+        .alignment(Alignment::Start)
+        .build()
+        .expect("two selected ranges");
+    assert_eq!(
+        jidori_facts(&paragraph),
+        [
+            Fact::Jidori {
+                construct: 0,
+                cells: 8,
+                natural: 1_000,
+                target: 8_000,
+                surplus: 7_000,
+                sites: 0,
+            },
+            Fact::Jidori {
+                construct: 1,
+                cells: 4,
+                natural: 2_000,
+                target: 4_000,
+                surplus: 2_000,
+                sites: 1,
+            },
+        ]
+    );
 }
