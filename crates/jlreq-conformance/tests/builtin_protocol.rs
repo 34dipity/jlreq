@@ -845,6 +845,45 @@ fn wire_a_subline_spaces_its_characters_like_a_line() {
     }
 }
 
+#[test]
+fn wire_ruby_clearance_follows_the_longest_subline() {
+    let half = json!({"inline":500, "block":500});
+    let reading = json!({
+        "kind":"ruby", "range":[6,9], "ruby_kind":"mono",
+        "annotation":{
+            "source":"かんじ", "size":half, "frame":"full-em",
+            "clusters":[
+                {"range":[0,3], "advance":500}, {"range":[3,6], "advance":500},
+                {"range":[6,9], "advance":500}
+            ]
+        },
+        "runs":[{"base":[6,9], "annotation":[0,9]}]
+    });
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for stack in [
+            json!({"kind":"warichu", "range":[0,6]}),
+            json!({"kind":"furiwake", "range":[0,6], "columns":2, "line_gap":0}),
+        ] {
+            let mut request = two_sublines("warichu", "甲/乙漢終");
+            request["writing_mode"] = json!(mode);
+            request["constructs"] = json!([stack, reading]);
+            for (first, last) in [(1000, 500), (500, 1000), (1000, 1000)] {
+                request["clusters"][0]["size"] = json!(half);
+                request["clusters"][0]["advance"] = json!(first);
+                request["clusters"][1]["size"] = json!(half);
+                request["clusters"][1]["advance"] = json!(last);
+                let layout =
+                    wire_layout("stack-before-ruby", &request).expect("sublines and mono ruby");
+                let line = &layout["lines"][0];
+                assert_eq!(line["inline_extent"], 3500);
+                assert_eq!(line["clusters"][2]["inline"], 1250);
+                assert_eq!(line["attachments"][0]["inline"], 1000);
+                assert_eq!(line["clusters"][3]["inline"], 2500);
+            }
+        }
+    }
+}
+
 /// A single row inside a warichu keeps the positions and the width that the row has on its own.
 #[test]
 fn wire_a_warichu_counts_the_space_in_a_furiwake_once() {
