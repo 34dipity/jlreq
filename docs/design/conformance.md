@@ -833,7 +833,19 @@ A comparison for one engine keeps its requests and answers in `target/census/sel
 `just local-check` and `just release-check` run `just census-all` for all fourteen kinds.
 `just census-all` records the process ID in `target/census/running` before it builds the probe and the engines.
 A second full census stops before it can change the report or the answers.
-If an interruption leaves the marker behind, check that the recorded process has stopped before you clear the marker.
+
+If an interruption leaves a marker, run `mkdir target/census/recovering` once to reserve the directory for recovery.
+If the command fails, leave both paths alone and use a separate checkout.
+While the directory exists, a new full census stops before it can build the engines or change the report.
+
+After you create the directory, read `target/census/running` again and identify the interrupted run.
+Check that `xtask`, the build tools, the probe, all the engines, and their descendants have stopped.
+A child can still write to a file after its parent exits.
+If the marker has changed or a writer might still be active, leave the marker alone.
+Remove the marker only after you confirm that it belongs to the interrupted run and all writers have stopped.
+If the marker disappears, leave any replacement in place.
+Use `rmdir target/census/recovering` to release only the directory you created.
+If ownership of either path is unclear, use a separate checkout.
 
 The build and the comparison read the same list of engines from `target/census/engines.txt`.
 The command rejects identical executables and compares labels without regard to case.
@@ -849,7 +861,15 @@ A difference fails the check after the report lists all pairs and totals.
 An invalid stream or a failed engine stops the run without reporting agreement.
 
 After collection, the command reads the published figures and compares them with the measurements.
-The script `engines/census-all.sh` forwards its arguments to `xtask census-all` and returns status 1 for invalid input or different answers.
+The script `engines/census-all.sh` forwards its arguments to `xtask census-all`.
+Usage errors, invalid labels, and duplicate engines now return status 1 instead of 2.
+Different answers still return status 1.
+Read the diagnostic to distinguish the failures.
 The [committed summary](../generated/conformance-summary.md) omits the revision so unrelated commits leave the figures unchanged.
-Replace it with `target/census/conformance-summary.md` only after all six pairs agree on the same revision and the only failure reports a stale summary.
+
+If the only failure reports a stale summary, the diagnostic names a file under `target/census/refresh.<number>/`.
+The directory holds the candidate `conformance-summary.md` and the report `conformance-run.md` from the same run.
+Later runs can overwrite the files directly under `target/census/`.
+Check that the report names the clean revision and all six pairs agree.
+Copy the candidate from the directory in the diagnostic over the committed summary.
 Run `just census-all` again to verify the updated summary.
