@@ -456,7 +456,9 @@ conform-documents:
     JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections
     JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_sample
     JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_haskell
-    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_through_the_widow_budget
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_recovery_after_refusal
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_search_limits
     JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_racket
     cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test behavior_lock -- --ignored --exact document_limits_match_the_recorded_engine_responses
 

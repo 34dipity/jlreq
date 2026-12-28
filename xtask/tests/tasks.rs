@@ -641,7 +641,15 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "conform-documents",
-        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_through_the_widow_budget",
+    ),
+    (
+        "conform-documents",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_recovery_after_refusal",
+    ),
+    (
+        "conform-documents",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_search_limits",
     ),
     (
         "conform-documents",
@@ -843,7 +851,7 @@ fn each_document_limit_stream_gets_an_independent_deadline() {
             .iter()
             .filter(|line| line.contains("--exact document_limits_match_"))
             .count(),
-        5
+        7
     );
 }
 

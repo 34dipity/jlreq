@@ -8090,18 +8090,28 @@ fn document_limit_peers() -> io::Result<[PathBuf; 3]> {
     document_peers(paths.as_ref())
 }
 
-fn check_document_limits(engine: &Path) -> io::Result<()> {
+fn document_limits() -> io::Result<(PathBuf, String)> {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("document-limits.ndjson");
-    let size = fs::read_to_string(&file)?.lines().count();
+    let source = fs::read_to_string(&file)?;
+    let size = source.lines().count();
     if size != 21 {
         return Err(io::Error::other(format!(
             "expected 21 resource cases, got {size}"
         )));
     }
+    Ok((file, source))
+}
+
+fn check_document_limits(engine: &Path) -> io::Result<()> {
+    let (file, _) = document_limits()?;
+    run_document_limits(engine, &file)
+}
+
+fn run_document_limits(engine: &Path, file: &Path) -> io::Result<()> {
     let output = conformance()
         .args(["run", "--verbose"])
         .arg(engine)
-        .arg(&file)
+        .arg(file)
         .output()?;
     if !output.status.success() || !output.stdout.is_empty() || !output.stderr.is_empty() {
         return Err(io::Error::other(format!(
@@ -8125,11 +8135,48 @@ fn document_limits_match_haskell() -> io::Result<()> {
     check_document_limits(&haskell)
 }
 
+fn ocaml_limit_streams() -> io::Result<[String; 3]> {
+    let (_, source) = document_limits()?;
+    let mut rows = source.split_inclusive('\n');
+    let permitted = rows.by_ref().take(3).collect();
+    let recovery = rows.by_ref().take(15).collect();
+    Ok([permitted, recovery, rows.collect()])
+}
+
+#[test]
+fn the_ocaml_streams_cover_every_document_limit_in_order() {
+    let streams = ocaml_limit_streams().expect("read document limits");
+    assert_eq!(streams.each_ref().map(|s| s.lines().count()), [3, 15, 3]);
+    let (_, source) = document_limits().expect("read document limits");
+    assert_eq!(streams.concat(), source);
+}
+
+fn check_ocaml_limits(stream: &str) -> io::Result<()> {
+    let [_, ocaml, _] = document_limit_peers()?;
+    with_suite("ocaml-limits", stream.as_bytes(), |file| {
+        run_document_limits(&ocaml, file)
+    })
+}
+
 #[test]
 #[ignore = "just conform-documents supplies three reference engines and a release build"]
-fn document_limits_match_ocaml() -> io::Result<()> {
-    let [_, ocaml, _] = document_limit_peers()?;
-    check_document_limits(&ocaml)
+fn document_limits_match_ocaml_through_the_widow_budget() -> io::Result<()> {
+    let [stream, _, _] = ocaml_limit_streams()?;
+    check_ocaml_limits(&stream)
+}
+
+#[test]
+#[ignore = "just conform-documents supplies three reference engines and a release build"]
+fn document_limits_match_ocaml_recovery_after_refusal() -> io::Result<()> {
+    let [_, stream, _] = ocaml_limit_streams()?;
+    check_ocaml_limits(&stream)
+}
+
+#[test]
+#[ignore = "just conform-documents supplies three reference engines and a release build"]
+fn document_limits_match_ocaml_search_limits() -> io::Result<()> {
+    let [_, _, stream] = ocaml_limit_streams()?;
+    check_ocaml_limits(&stream)
 }
 
 #[test]
