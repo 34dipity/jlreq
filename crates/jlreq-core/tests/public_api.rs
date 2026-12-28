@@ -5,6 +5,7 @@
 //! Black-box acceptance tests for the intentionally small public API.
 
 mod grid_support;
+mod jidori_traces;
 mod text_support;
 
 use grid_support::GridOfCells;
@@ -178,29 +179,6 @@ fn jidori_facts(paragraph: &Paragraph) -> Vec<Fact> {
     assert!(traced.is_ok(), "{traced:?}");
     assert_eq!(traced, jlreq_core::compose(paragraph, &style));
     trace.events().iter().map(Event::fact).cloned().collect()
-}
-
-#[test]
-fn jidori_trace_omits_unplaced_nested_runs() {
-    for nested in [0..3, 3..6] {
-        let text = shaped("日本語", Frame::FullEm, 1_000).expect("three full cells");
-        let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(12_000))
-            .constructs([Construct::jidori(0..6, 4), Construct::jidori(nested, 8)])
-            .alignment(Alignment::Start)
-            .build()
-            .expect("the ranges may nest");
-        assert_eq!(
-            jidori_facts(&paragraph),
-            [Fact::Jidori {
-                construct: 0,
-                cells: 4,
-                natural: 2_000,
-                target: 4_000,
-                surplus: 2_000,
-                sites: 1,
-            }]
-        );
-    }
 }
 
 #[test]
