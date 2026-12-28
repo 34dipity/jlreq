@@ -167,7 +167,16 @@ pub(crate) fn comparison(
         .parent()
         .ok_or_else(|| io::Error::other("missing output directory"))?;
     directory(parent)?;
-    let label = parent.join(".census-report");
+    let label = parent.join(
+        if report
+            .file_stem()
+            .is_some_and(|stem| stem.eq_ignore_ascii_case(".census-report"))
+        {
+            ".census-stage"
+        } else {
+            ".census-report"
+        },
+    );
     let stage = Scratch(exclusive_directory(&label, || Ok(()))?);
     let pending = stage.path().join("diff");
     let count = compare(&pending)?;
@@ -760,6 +769,26 @@ mod tests {
     use std::{fs, io};
 
     use super::{Scratch, directory, emptied_directory, file};
+
+    #[test]
+    fn a_report_can_have_the_next_staging_name() {
+        let scratch =
+            Scratch::new("report-name", &[(".census-report.0", "kept")]).expect("blocked name");
+        let root = scratch.path();
+        for name in [".census-report.1", ".CENSUS-REPORT.2", ".census-stage.0"] {
+            let report = root.join(name);
+            let count = super::comparison(&report, ["left", "right", "requests"], |pending| {
+                file(pending, b"difference")?;
+                Ok(1)
+            });
+            assert!(matches!(count, Ok(1)));
+            assert_eq!(fs::read(&report).expect("report"), b"difference");
+        }
+        assert_eq!(
+            fs::read(root.join(".census-report.0")).expect("original"),
+            b"kept"
+        );
+    }
 
     #[test]
     fn a_file_is_written_below_directories_that_did_not_exist() {
