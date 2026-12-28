@@ -756,7 +756,11 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "census-all",
-        "sh engines/census-all.sh {{ census_probe }} {{ census_summary }} $(cut -d ' ' -f 2 {{ census_dir }}/engines.txt)",
+        r#"while read -r recipe _; do just "$recipe" < /dev/null || exit 1; done < {{ census_dir }}/engines.txt"#,
+    ),
+    (
+        "census-all",
+        "cargo run --quiet -p xtask -- census-all {{ census_probe }} {{ census_summary }} --engines {{ census_dir }}/engines.txt",
     ),
     (
         "haskell-proof",
@@ -853,6 +857,20 @@ fn each_document_limit_stream_gets_an_independent_deadline() {
             .count(),
         7
     );
+}
+
+#[test]
+fn build_every_selected_engine_before_comparing_answers() {
+    let source = read("Justfile").expect("Justfile");
+    let recipes = recipes(&source);
+    let census = recipes.get("census-all").expect("full census");
+    let steps = REQUIRED_COMMANDS
+        .iter()
+        .filter(|(name, _)| *name == "census-all")
+        .map(|(_, command)| (*command).to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(steps.len(), 3);
+    assert!(census.body.ends_with(&steps));
 }
 
 #[test]

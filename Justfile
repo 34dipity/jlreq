@@ -919,19 +919,12 @@ census-classes: ocaml-build
 census-racket kind:
     just census-engine racket {{ quote(kind) }}
 
-# Run every census in the generator registry through the Rust sample engine and every reference engine whose milestones/CURRENT claims the whole suite.
-# `xtask engines --census-args` writes them to target/census/engines.txt, one to a line after the recipe that builds and tests it, the Rust sample engine first as the reference.
-# engines/census-all.sh takes each of them as LABEL=EXECUTABLE in that order, and keeps an engine's answers under target/census/ by its label, lower-cased.
-# It compares every engine pair and verifies the generated summary.
-# The summary has one column for each pair, in the order the engines are named, so its header is derived from the engines rather than written for a number of them.
-# Any difference is fatal.
-#
-# Compare every complete engine with every other at every generated census request.
+# Count differing requests for each pair of complete engines and record the Git revision.
 census-all: ocaml-build _target-dir
     mkdir -p {{ census_dir }}
     cargo run --quiet -p xtask -- engines --census-args {{ census_dir }}/engines.txt
     while read -r recipe _; do just "$recipe" < /dev/null || exit 1; done < {{ census_dir }}/engines.txt
-    sh engines/census-all.sh {{ census_probe }} {{ census_summary }} $(cut -d ' ' -f 2 {{ census_dir }}/engines.txt)
+    cargo run --quiet -p xtask -- census-all {{ census_probe }} {{ census_summary }} --engines {{ census_dir }}/engines.txt
 
 # The gates that hold the design itself, all of them reading the tree and none of them needing the network (ARCHITECTURE.md, "Mechanical enforcement").
 design: purity placeholder api direction derive-check generate-check attest conform vocabulary repository facts engines-check comments panics lints
