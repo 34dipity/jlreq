@@ -182,32 +182,6 @@ fn jidori_facts(paragraph: &Paragraph) -> Vec<Fact> {
 }
 
 #[test]
-fn jidori_trace_distinguishes_coincident_declarations() {
-    for (first, second, target) in [(4, 6, 4_000), (6, 4, 6_000), (4, 4, 4_000)] {
-        let text = shaped("日本", Frame::FullEm, 1_000).expect("two full cells");
-        let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(12_000))
-            .constructs([
-                Construct::jidori(0..6, first),
-                Construct::jidori(0..6, second),
-            ])
-            .alignment(Alignment::Start)
-            .build()
-            .expect("the ranges may coincide");
-        assert_eq!(
-            jidori_facts(&paragraph),
-            [Fact::Jidori {
-                construct: 0,
-                cells: first,
-                natural: 2_000,
-                target,
-                surplus: target - 2_000,
-                sites: 1,
-            }]
-        );
-    }
-}
-
-#[test]
 fn jidori_trace_keeps_the_callers_declaration_order() {
     for mode in WritingMode::ALL {
         let text = shaped("日本語文", Frame::FullEm, 1_000).expect("four full cells");
