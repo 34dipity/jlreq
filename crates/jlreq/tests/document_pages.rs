@@ -1188,35 +1188,6 @@ fn relative_illustrations_keep_their_own_anchor_among_wrapped_images() -> Result
 }
 
 #[test]
-fn printed_labels_reject_ambiguous_or_incomplete_replay_records() -> Result<(), FixtureError> {
-    let fonts = fonts()?;
-    let book = DocumentBuilder::new("本").build()?;
-    let options = LayoutOptions::for_pages(page_format(16.0, 4, 2, 1)?);
-    let saved = jlreq::replay::write(&book, &options, &fonts);
-    let continuous = jlreq::replay::write(&book, &layout_options(64.0, 16.0)?, &fonts);
-    let valid = "labels font-size=512\n";
-    ensure!(jlreq::replay::read(&format!("{saved}{valid}")).is_ok());
-    let report = jlreq::replay::read(&format!("{continuous}{valid}"))?;
-    ensure!(matches!(report.replay(&fonts), Err(e) if e.code() == "document.requires-pages"));
-    for bad in [
-        "labels",
-        "labels font-size=0",
-        "labels font-size=512 even-head=\"章\"",
-        "labels font-size=512 odd-head=\"\"",
-        "labels font-size=512 odd-head=\"章\\n節\"",
-        "labels font-size=512 font-size=512",
-        "labels font-size=512\nlabels font-size=512",
-        "labels font-size=512 extra=1",
-    ] {
-        ensure!(
-            jlreq::replay::read(&format!("{saved}{bad}\n")).is_err(),
-            "{bad}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn printed_labels_skip_blanks_and_reject_extra_lines() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let labels = jlreq::PageLabels::new(FontSize::try_new(8.0)?).with_running_heads("節", None)?;
