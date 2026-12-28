@@ -177,7 +177,13 @@ pub(crate) fn comparison(
             ".census-report"
         },
     );
-    let stage = Scratch(exclusive_directory(&label, || Ok(()))?);
+    let mut staging = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        staging.mode(0o700);
+    }
+    let stage = Scratch(numbered_directory(&label, || Ok(()), &mut staging)?);
     let pending = stage.path().join("diff");
     let count = compare(&pending)?;
     if let Some(permissions) = report_permissions(report, inputs)? {
@@ -335,11 +341,20 @@ pub(crate) fn exclusive_directory(
     base: &Path,
     check: impl Fn() -> io::Result<()>,
 ) -> io::Result<PathBuf> {
+    numbered_directory(base, check, &mut fs::DirBuilder::new())
+}
+
+fn numbered_directory(
+    base: &Path,
+    check: impl Fn() -> io::Result<()>,
+    builder: &mut fs::DirBuilder,
+) -> io::Result<PathBuf> {
+    builder.recursive(false);
     let mut ordinal = 0_usize;
     loop {
         check()?;
         let path = base.with_extension(ordinal.to_string());
-        match fs::DirBuilder::new().recursive(false).create(&path) {
+        match builder.create(&path) {
             Ok(()) => return Ok(path),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 ordinal = ordinal
@@ -769,6 +784,25 @@ mod tests {
     use std::{fs, io};
 
     use super::{Scratch, directory, emptied_directory, file};
+
+    #[cfg(unix)]
+    #[test]
+    fn a_comparison_restricts_access_before_it_writes_any_answers() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let scratch = Scratch::new("report-directory-mode", &[]).expect("report folder");
+        let report = scratch.path().join("changes");
+        let mut access = None;
+        super::comparison(&report, ["left", "right", "requests"], |pending| {
+            let stage = pending.parent().expect("staging directory");
+            access = Some(fs::metadata(stage)?.permissions().mode() & 0o077);
+            file(pending, b"difference")?;
+            Ok(1)
+        })
+        .expect("complete comparison");
+        assert_eq!(access, Some(0));
+        assert_eq!(fs::read(&report).expect("report"), b"difference");
+    }
 
     #[test]
     fn a_report_can_have_the_next_staging_name() {
