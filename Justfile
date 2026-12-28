@@ -919,6 +919,12 @@ census-classes: ocaml-build
 census-racket kind:
     just census-engine racket {{ quote(kind) }}
 
+[private]
+_build-census: ocaml-build _target-dir
+    mkdir -p {{ census_dir }}
+    cargo run --quiet -p xtask -- engines --census-args {{ census_dir }}/engines.txt
+    while read -r recipe _; do just "$recipe" < /dev/null || exit 1; done < {{ census_dir }}/engines.txt
+
 # Count differing requests for each pair of complete engines and record the Git revision.
 census-all: ocaml-build _target-dir
     mkdir -p {{ census_dir }}

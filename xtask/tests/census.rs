@@ -279,6 +279,61 @@ fn census_rejects_broken_id_sets_and_comparison_failures() -> io::Result<()> {
 }
 
 #[test]
+fn a_census_checks_the_source_before_and_after_building_the_engines() {
+    let census = Census::new("exit 2").expect("census commands");
+    let root = census.root.path();
+    let build = |script: &str| {
+        executable(&root.join("bin/just"), script).expect("build command");
+        command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+            .args(["census-all", "./probe", "committed.md", "--build"])
+            .current_dir(root)
+            .env("PATH", &census.path)
+            .output()
+            .expect("census command")
+    };
+    let compile = r#"#!/bin/sh
+set -eu
+test "$1" = _build-census
+test -s target/census/running
+echo 'a First=./first' > target/census/engines.txt
+echo 'b Second=./second' >> target/census/engines.txt
+"#;
+    let git = root.join("bin/git");
+    let replacement = fs::read_to_string(&git)
+        .expect("Git command")
+        .replace(REVISION, &"b".repeat(40));
+    let changed = build(&format!(
+        "{compile}cat >bin/git <<'END'\n{replacement}END\n"
+    ));
+    assert_eq!(
+        fs::read_to_string(git).expect("changed revision"),
+        replacement
+    );
+    assert_eq!(changed.status.code(), Some(1));
+    assert!(diagnostic(&changed).expect("diagnostic").contains(REVISION));
+    assert!(
+        !root
+            .join("target/census/kinds")
+            .try_exists()
+            .expect("probe output")
+    );
+    let failed = build("#!/bin/sh\nexit 7\n");
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(
+        diagnostic(&failed)
+            .expect("build failure")
+            .contains("_build-census")
+    );
+    let measured = build(compile);
+    assert_eq!(measured.status.code(), Some(1));
+    assert!(
+        diagnostic(&measured)
+            .expect("counts")
+            .contains("First and Second differ on 14 requests")
+    );
+}
+
+#[test]
 fn a_second_census_cannot_overwrite_an_active_run() {
     let census = Census::new("exit 2").expect("census commands");
     let directory = census.root.path().join("target/census");

@@ -251,11 +251,33 @@ fn record_run(
     Ok(findings)
 }
 
+fn check_source(source: &str) -> io::Result<()> {
+    if revision(Path::new("."))? == source {
+        return Ok(());
+    }
+    Err(invalid(format!(
+        "the source changed during the census of {source}"
+    )))
+}
+
+fn build(source: &str) -> io::Result<Vec<String>> {
+    let status = crate::command(std::ffi::OsStr::new("just"), &[])
+        .arg("_build-census")
+        .status()?;
+    if !status.success() {
+        return Err(io::Error::other(format!(
+            "just _build-census failed with {status}"
+        )));
+    }
+    check_source(source)?;
+    engines::selection(&format!("{OUTPUT}/engines.txt"))
+}
+
 fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
     let [probe, published, arguments @ ..] = arguments else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "usage: census-all PROBE SUMMARY (--engines FILE | LABEL=EXECUTABLE LABEL=EXECUTABLE ...)",
+            "usage: census-all PROBE SUMMARY (--build | --engines FILE | LABEL=EXECUTABLE LABEL=EXECUTABLE ...)",
         ));
     };
     let output = Path::new(OUTPUT);
@@ -265,16 +287,13 @@ fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
     let source = revision(Path::new("."))?;
     record_run(output, published, &source, || {
         let selection = match arguments {
+            [flag] if flag == "--build" => build(&source)?,
             [flag, file] if flag == "--engines" => engines::selection(file)?,
             _ => arguments.to_vec(),
         };
         let columns = engines(&selection)?;
         let measured = collect(probe, &columns)?;
-        if revision(Path::new("."))? != source {
-            return Err(invalid(format!(
-                "the source changed during the census of {source}"
-            )));
-        }
+        check_source(&source)?;
         Ok(measured)
     })
 }
