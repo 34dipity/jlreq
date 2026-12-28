@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use super::{
-    Alignment, Construct, Fact, Frame, Paragraph, WritingMode, jidori_facts, ruby_kind_fixtures,
-    shaped,
+    Alignment, Construct, Fact, Frame, Paragraph, TabAlignment, WritingMode, jidori_facts,
+    jidori_tab_paragraph, ruby_kind_fixtures, shaped,
 };
 
 #[test]
@@ -116,5 +116,31 @@ fn jidori_trace_preserves_a_group_ruby_base() {
                 sites: 0,
             }]
         );
+    }
+}
+
+#[test]
+fn jidori_trace_reports_the_resolved_tab_measure() {
+    for raw in [0, 10, 9_000] {
+        for (stop, natural, surplus) in [(3_000, 4_000, 2_000), (5_500, 6_500, 0)] {
+            let paragraph = jidori_tab_paragraph(
+                "a\tb",
+                &[1_000, raw, 1_000],
+                (0..3, 6),
+                &[(stop, TabAlignment::Start)],
+            )
+            .expect("one tab inside the run");
+            assert_eq!(
+                jidori_facts(&paragraph),
+                [Fact::Jidori {
+                    construct: 0,
+                    cells: 6,
+                    natural,
+                    target: 6_000,
+                    surplus,
+                    sites: 0,
+                }]
+            );
+        }
     }
 }

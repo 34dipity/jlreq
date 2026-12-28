@@ -2803,32 +2803,6 @@ fn jidori_tab_paragraph(
 }
 
 #[test]
-fn jidori_trace_reports_the_resolved_tab_measure() {
-    for raw in [0, 10, 9_000] {
-        for (stop, natural, surplus) in [(3_000, 4_000, 2_000), (5_500, 6_500, 0)] {
-            let paragraph = jidori_tab_paragraph(
-                "a\tb",
-                &[1_000, raw, 1_000],
-                (0..3, 6),
-                &[(stop, TabAlignment::Start)],
-            )
-            .expect("one tab inside the run");
-            assert_eq!(
-                jidori_facts(&paragraph),
-                [Fact::Jidori {
-                    construct: 0,
-                    cells: 6,
-                    natural,
-                    target: 6_000,
-                    surplus,
-                    sites: 0,
-                }]
-            );
-        }
-    }
-}
-
-#[test]
 fn jidori_tail_alignment_distinguishes_inside_and_outside_targets() {
     for (alignment, inside, outside) in [
         (TabAlignment::Start, 3_000, 5_000),
