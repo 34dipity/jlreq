@@ -83,3 +83,31 @@ fn printed_labels_reject_zero_and_repeated_page_exceptions() -> Result<(), Fixtu
     }
     Ok(())
 }
+
+#[test]
+fn printed_labels_replay_the_overlap_rule_for_plates() -> Result<(), FixtureError> {
+    use jlreq::{Anchor, Illustration, PageLabels};
+    let fonts = fonts()?;
+    let mut book = DocumentBuilder::new("本");
+    let plate = Illustration::try_new(64.0, 48.0)?.relative();
+    book.paragraph("body", 0..3)?
+        .illustration("plate", Anchor::new("body", 0), plate)?
+        .page_labels(PageLabels::new(FontSize::try_new(8.0)?).allow_adjacent_numbers());
+    let doc = book.build()?;
+    let options = LayoutOptions::for_pages(page_format(16.0, 4, 4, 1)?);
+    let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
+    let [leaf] = layout.pages() else {
+        return Err(FixtureError::Mismatch("plate at the foot".into()));
+    };
+    ensure_eq!(leaf.page_number().map(jlreq::PageLabel::text), Some("1"));
+    let saved = jlreq::replay::write(&doc, &options, &fonts);
+    ensure!(saved.contains("number-clearance=overlap"));
+    let restored = jlreq::replay::read(&saved)?;
+    ensure_eq!(restored.document(), &doc);
+    ensure_eq!(restored.replay(&fonts)?, layout);
+    ensure!(
+        jlreq::replay::read(&saved.replace("number-clearance=overlap", "number-clearance=inside"))
+            .is_err()
+    );
+    Ok(())
+}
