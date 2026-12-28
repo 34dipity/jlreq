@@ -263,3 +263,27 @@
 4.1.11/ordinary-heading-below-spanning-heading-6-blocks-horizontal	4.1.11	layout	wire_document_keeps_ordinary_headings_below_a_spanning_heading
 4.1.11/ordinary-heading-below-spanning-heading-6-blocks-vertical	4.1.11	layout	wire_document_keeps_ordinary_headings_below_a_spanning_heading
 4.1.11/spanning-heading-does-not-fit	4.1.11	layout.heading-does-not-fit	wire_document_distinguishes_bad_span_fields_from_no_space
+4.1.4/heading-after-reserved-column-column-horizontal-2-columns	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-column-horizontal-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-column-vertical-2-columns	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-column-vertical-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-page-horizontal-2-columns	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-page-horizontal-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-page-vertical-2-columns	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-page-vertical-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-recto-horizontal-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-recto-vertical-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-verso-horizontal-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-verso-vertical-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-start-and-blank-pages-horizontal-one-column-page-1-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-horizontal-one-column-recto-1-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-horizontal-one-column-verso-0-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-one-column-recto-0-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-one-column-recto-1-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-one-column-recto-5-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-one-column-recto-8-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-two-columns-auto-1-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-two-columns-column-1-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-two-columns-column-4-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-two-columns-page-5-before	4.1.4	layout	wire_document_fills_each_vertical_column_before_a_forced_page_start wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-two-columns-recto-1-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
