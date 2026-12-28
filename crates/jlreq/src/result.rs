@@ -2,12 +2,16 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+mod caret;
+
 use std::ops::Range;
 use std::sync::Arc;
 
 use icu_segmenter::options::{SentenceBreakInvariantOptions, WordBreakInvariantOptions};
 use icu_segmenter::{GraphemeClusterSegmenter, SentenceSegmenter, WordSegmenter};
 
+use self::caret::{caret_for_bounds, empty_line_caret, visual_edge};
+use crate::ranges::ranges_overlap;
 use crate::units::{
     Fixed26_6, finite, fixed_difference, fixed_sum, partition_fixed_interval, raw_block_extent,
     raw_difference, raw_inline_extent, raw_sum, squared_distance, to_f32,
@@ -1648,9 +1652,10 @@ impl TextLayout {
                 let bounds =
                     candidates.fold(first.bounds, |bounds, glyph| bounds.union(glyph.bounds));
                 return Some(CaretStop {
-                    rect: caret_for_bounds(
+                    rect: caret_for_affinity(
                         bounds,
-                        visual_edge(affinity, first.bidi_level),
+                        affinity,
+                        first.bidi_level,
                         first.writing_mode,
                     ),
                     line_index,
@@ -1690,11 +1695,7 @@ impl TextLayout {
                 Affinity::Downstream
             };
             return Some(CaretStop {
-                rect: caret_for_bounds(
-                    cell.bounds,
-                    visual_edge(edge, cell.bidi_level),
-                    cell.writing_mode,
-                ),
+                rect: caret_for_affinity(cell.bounds, edge, cell.bidi_level, cell.writing_mode),
                 line_index,
                 byte_offset,
                 affinity,
@@ -1720,9 +1721,10 @@ impl TextLayout {
         let rect = preceding.map_or_else(
             || empty_line_caret(line),
             |glyph| {
-                caret_for_bounds(
+                caret_for_affinity(
                     glyph.cell_bounds(),
-                    visual_edge(Affinity::Downstream, glyph.bidi_level),
+                    Affinity::Downstream,
+                    glyph.bidi_level,
                     glyph.writing_mode,
                 )
             },
@@ -1807,36 +1809,8 @@ const fn is_valid_caret_offset(source: &str, offset: usize) -> bool {
     offset <= source.len() && source.is_char_boundary(offset)
 }
 
-const fn visual_edge(affinity: Affinity, bidi_level: u8) -> VisualEdge {
-    match (affinity, bidi_level % BIDI_LEVEL_PARITY) {
-        (Affinity::Upstream, 1) | (Affinity::Downstream, 0) => VisualEdge::End,
-        _ => VisualEdge::Start,
-    }
-}
-
-const fn caret_for_bounds(bounds: Rect, edge: VisualEdge, mode: WritingMode) -> Rect {
-    let flow = FlowRect::from_physical(bounds, mode);
-    FlowRect {
-        inline_start: match edge {
-            VisualEdge::Start => flow.inline_start,
-            VisualEdge::End => flow.inline_end(),
-        },
-        inline_extent: Fixed26_6::ONE,
-        ..flow
-    }
-    .physical(mode)
-}
-
-fn empty_line_caret(line: &TextLine) -> Rect {
-    let bounds = line.bounds();
-    match line.writing_mode {
-        WritingMode::HorizontalTb => {
-            Rect::from_components(line.origin.x, bounds.y, Fixed26_6::ONE, bounds.height)
-        },
-        WritingMode::VerticalRl => {
-            Rect::from_components(bounds.x, line.origin.y, bounds.width, Fixed26_6::ONE)
-        },
-    }
+const fn caret_for_affinity(bounds: Rect, side: Affinity, level: u8, mode: WritingMode) -> Rect {
+    caret_for_bounds(bounds, visual_edge(side, level), mode)
 }
 
 const fn is_valid_selection_range(source: &str, range: &Range<usize>) -> bool {
@@ -1844,10 +1818,6 @@ const fn is_valid_selection_range(source: &str, range: &Range<usize>) -> bool {
         return false;
     }
     source.is_char_boundary(range.start) && source.is_char_boundary(range.end)
-}
-
-const fn ranges_overlap(left: &Range<usize>, right: &Range<usize>) -> bool {
-    left.start < right.end && right.start < left.end
 }
 
 /// The three result types a person prints while investigating a layout.
@@ -2408,6 +2378,25 @@ mod tests {
         assert!(is_valid_caret_offset(source, 2));
         assert!(is_valid_caret_offset(source, source.len()));
         assert!(!is_valid_caret_offset(source, source.len() + 1));
+    }
+
+    #[test]
+    fn caret_affinity_picks_the_inline_edge_in_both_writing_modes() {
+        let raw = Fixed26_6::from_raw;
+        let bounds = Rect::from_components(raw(100), raw(200), raw(80), raw(120));
+        for (side, level, x, y) in [
+            (Affinity::Upstream, 2, 100_i32, 200_i32),
+            (Affinity::Downstream, 2, 180_i32, 320_i32),
+            (Affinity::Upstream, 3, 180_i32, 320_i32),
+            (Affinity::Downstream, 3, 100_i32, 200_i32),
+        ] {
+            let caret = |mode| super::caret_for_affinity(bounds, side, level, mode).exact();
+            assert_eq!(
+                caret(WritingMode::HorizontalTb),
+                (x, 200_i32, 1_i32, 120_i32)
+            );
+            assert_eq!(caret(WritingMode::VerticalRl), (100_i32, y, 80_i32, 1_i32));
+        }
     }
 
     #[test]

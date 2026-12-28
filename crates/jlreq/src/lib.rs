@@ -53,6 +53,7 @@ mod generated {
 mod lengths;
 mod options;
 mod pages;
+mod ranges;
 pub mod replay;
 mod result;
 mod sfnt;

@@ -12,6 +12,7 @@ use unicode_bidi::{BidiInfo, Level};
 
 use super::lowering::document_bytes;
 use super::preparation::{AttachmentShape, PreparedCluster, PreparedText, RawGlyph};
+pub(super) use crate::ranges::ranges_overlap;
 use crate::result::{EditingCell, GlyphlessCell};
 use crate::trace::{DocumentTrace, Fact, Site};
 use crate::units::{
@@ -1065,10 +1066,6 @@ pub(super) fn next_paragraph_block_offset(
             raw_difference(left, options.line_gap)
         },
     }
-}
-
-pub(super) const fn ranges_overlap(left: &Range<usize>, right: &Range<usize>) -> bool {
-    left.start < right.end && right.start < left.end
 }
 
 #[cfg(test)]
