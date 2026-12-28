@@ -8085,57 +8085,58 @@ fn the_runner_lists_all_document_limits_outside_the_default_suite() {
     }
 }
 
-fn document_limit_peers() -> [PathBuf; 3] {
+fn document_limit_peers() -> io::Result<[PathBuf; 3]> {
     let paths = option_env!("JLREQ_DOCUMENT_PEERS").unwrap_or_default();
-    document_peers(paths.as_ref()).expect("run just conform-documents with three reference engines")
+    document_peers(paths.as_ref())
 }
 
-fn check_document_limits(engine: &Path) {
+fn check_document_limits(engine: &Path) -> io::Result<()> {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("document-limits.ndjson");
-    let cases = fs::read_to_string(&file).expect("resource cases");
-    assert_eq!(cases.lines().count(), 21);
+    let size = fs::read_to_string(&file)?.lines().count();
+    if size != 21 {
+        return Err(io::Error::other(format!(
+            "expected 21 resource cases, got {size}"
+        )));
+    }
     let output = conformance()
         .args(["run", "--verbose"])
         .arg(engine)
         .arg(&file)
-        .output()
-        .expect("run conformance checks");
-    assert_eq!(
-        output.status.code(),
-        Some(0),
-        "{}: {}",
-        engine.display(),
-        utf8(&output.stderr)
-    );
-    assert_eq!(output.stdout, Vec::<u8>::new());
-    assert_eq!(output.stderr, Vec::<u8>::new());
+        .output()?;
+    if !output.status.success() || !output.stdout.is_empty() || !output.stderr.is_empty() {
+        return Err(io::Error::other(format!(
+            "{}: {output:?}",
+            engine.display()
+        )));
+    }
+    Ok(())
 }
 
 #[test]
 #[ignore = "just conform-documents supplies three reference engines and a release build"]
-fn document_limits_match_sample() {
-    check_document_limits(Path::new(env!("CARGO_BIN_EXE_jlreq-sample-engine")));
+fn document_limits_match_sample() -> io::Result<()> {
+    check_document_limits(Path::new(env!("CARGO_BIN_EXE_jlreq-sample-engine")))
 }
 
 #[test]
 #[ignore = "just conform-documents supplies three reference engines and a release build"]
-fn document_limits_match_haskell() {
-    let [haskell, _, _] = document_limit_peers();
-    check_document_limits(&haskell);
+fn document_limits_match_haskell() -> io::Result<()> {
+    let [haskell, _, _] = document_limit_peers()?;
+    check_document_limits(&haskell)
 }
 
 #[test]
 #[ignore = "just conform-documents supplies three reference engines and a release build"]
-fn document_limits_match_ocaml() {
-    let [_, ocaml, _] = document_limit_peers();
-    check_document_limits(&ocaml);
+fn document_limits_match_ocaml() -> io::Result<()> {
+    let [_, ocaml, _] = document_limit_peers()?;
+    check_document_limits(&ocaml)
 }
 
 #[test]
 #[ignore = "just conform-documents supplies three reference engines and a release build"]
-fn document_limits_match_racket() {
-    let [_, _, racket] = document_limit_peers();
-    check_document_limits(&racket);
+fn document_limits_match_racket() -> io::Result<()> {
+    let [_, _, racket] = document_limit_peers()?;
+    check_document_limits(&racket)
 }
 
 #[test]
