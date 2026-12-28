@@ -279,6 +279,37 @@ fn census_rejects_broken_id_sets_and_comparison_failures() -> io::Result<()> {
 }
 
 #[test]
+fn the_revision_of_a_comparison_cannot_identify_a_prebuilt_engine() {
+    let census = Census::new("exit 2").expect("census commands");
+    let root = census.root.path();
+    let report = root.join("target/census/conformance-run.md");
+    let direct = census.run().expect("direct comparison");
+    assert_eq!(direct.status.code(), Some(1));
+    let label = "The revision identifies the checkout that ran the comparison.";
+    assert!(
+        fs::read_to_string(&report)
+            .expect("prebuilt inputs")
+            .contains(label)
+    );
+    let just = r"#!/bin/sh
+set -eu
+echo 'a First=./first' > target/census/engines.txt
+echo 'b Second=./second' >> target/census/engines.txt
+";
+    executable(&root.join("bin/just"), just).expect("engine build");
+    let built = command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+        .args(["census-all", "./probe", "committed.md", "--build"])
+        .current_dir(root)
+        .env("PATH", &census.path)
+        .output()
+        .expect("build and compare");
+    assert_eq!(built.status.code(), Some(1));
+    let after = fs::read_to_string(&report).expect("local build");
+    assert!(after.contains(REVISION));
+    assert!(!after.contains(label));
+}
+
+#[test]
 fn a_census_checks_the_source_before_and_after_building_the_engines() {
     let census = Census::new("exit 2").expect("census commands");
     let root = census.root.path();

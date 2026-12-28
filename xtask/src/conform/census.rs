@@ -229,12 +229,12 @@ const SUMMARY: &str = "conformance-summary.md";
 fn record_run(
     output: &Path,
     published: &str,
-    source: &str,
+    heading: &str,
     measure: impl FnOnce() -> io::Result<(String, Vec<String>)>,
 ) -> io::Result<Vec<String>> {
     let (summary, mut findings) = measure()?;
     let notes = findings.join("\n");
-    let measured = format!("Source revision `{source}`.\n\n{notes}\n\n{summary}");
+    let measured = format!("{heading}\n\n{notes}\n\n{summary}");
     write::file(&output.join(RUN_REPORT), measured.as_bytes())?;
     println!("{measured}");
     if findings.is_empty() {
@@ -285,12 +285,18 @@ fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
     write::file(&output.join(RUN_REPORT), b"Census incomplete.\n")?;
     write::file(&output.join(SUMMARY), b"")?;
     let source = revision(Path::new("."))?;
-    record_run(output, published, &source, || {
-        let selection = match arguments {
-            [flag] if flag == "--build" => build(&source)?,
-            [flag, file] if flag == "--engines" => engines::selection(file)?,
-            _ => arguments.to_vec(),
-        };
+    let mut heading = format!("Source revision `{source}`.");
+    let selection = match arguments {
+        [flag] if flag == "--build" => build(&source)?,
+        supplied => {
+            heading.push_str("\nThe revision identifies the checkout that ran the comparison.\nThe probe and the engines came from a separate build.");
+            match supplied {
+                [flag, file] if flag == "--engines" => engines::selection(file)?,
+                _ => supplied.to_vec(),
+            }
+        },
+    };
+    record_run(output, published, &heading, || {
         let columns = engines(&selection)?;
         let measured = collect(probe, &columns)?;
         check_source(&source)?;
