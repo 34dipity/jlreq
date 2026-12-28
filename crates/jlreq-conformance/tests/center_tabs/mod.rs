@@ -5,7 +5,7 @@ use super::{Value, center_request, json, wire_layout};
 
 type PrefixCase = (&'static str, Value, u32, i32, i32);
 
-pub(super) fn prefix_cases() -> [PrefixCase; 8] {
+fn prefix_cases() -> [PrefixCase; 8] {
     [
         (
             "あ\tいうえ\tお",
@@ -79,6 +79,30 @@ fn wire_center_tab_justifies_the_field_without_moving_the_earlier_marker() {
                 clusters[7]["inline"],
                 measure.checked_sub(terminal).expect("terminal fits")
             );
+        }
+    }
+}
+
+#[test]
+fn wire_center_tab_uses_only_the_effective_prefix_and_keeps_the_strict_stop() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (first, leading, measure, expected, origin) in prefix_cases() {
+            let mut request = center_request(first, mode, measure, 1000);
+            request["tab_stops"][0] = leading;
+            request["tab_stops"][0]["position"] = json!(4000);
+            let response =
+                wire_layout("center-prefix", &request).expect("center with a short suffix");
+            let line = &response["lines"][0];
+            let clusters = line["clusters"].as_array().expect("first line");
+            assert_eq!(line["inline_extent"], expected, "{mode} {request} {line}");
+            assert_eq!(
+                clusters.last().expect("terminal cluster")["inline"],
+                origin,
+                "{mode} {request}"
+            );
+            if request["tab_stops"][0]["character"] == "う" {
+                assert_eq!(clusters[3]["inline"], 4000, "{mode} {request}");
+            }
         }
     }
 }
