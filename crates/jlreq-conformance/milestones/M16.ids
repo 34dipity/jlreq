@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+4.3.1/figure-anchor-across-empty-paragraphs
+4.3.1/first-figure-failure-deep
+4.3.1/first-figure-failure-span
+4.3.1/first-figure-failure-wide
+4.3.2/figure-below-spanning-heading-horizontal
+4.3.2/figure-below-spanning-heading-vertical
+4.3.2/figure-precedes-spanning-heading-auto-depth-24-span-1
+4.3.2/figure-precedes-spanning-heading-auto-depth-25-span-1
+4.3.2/figure-precedes-spanning-heading-auto-depth-25-span-2
+4.3.2/figure-precedes-spanning-heading-auto-depth-48-span-2
+4.3.2/figure-precedes-spanning-heading-page-depth-25-span-1
+4.3.2/figure-precedes-spanning-heading-verso-depth-25-span-1
+4.3.2/figure-reference-below-spanning-heading-horizontal
+4.3.2/figure-reference-below-spanning-heading-vertical
+4.3.2/first-figure-breaks-tied-cuts-2-columns-horizontal
+4.3.2/first-figure-breaks-tied-cuts-2-columns-vertical
+4.3.2/first-figure-breaks-tied-cuts-one-column-horizontal
+4.3.2/first-figure-breaks-tied-cuts-one-column-vertical
+4.3.2/free-lines-before-deferred-figure-horizontal
+4.3.2/free-lines-before-deferred-figure-vertical
+4.3.2/relative-figure-after-deep-lines
+4.3.2/relative-figure-after-wrapped-text-depth-20-horizontal
+4.3.2/relative-figure-after-wrapped-text-depth-66-horizontal
+4.3.2/relative-figure-after-wrapped-text-depth-66-vertical
+4.3.2/relative-figure-after-wrapped-text-depth-67-horizontal

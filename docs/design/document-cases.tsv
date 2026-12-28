@@ -387,3 +387,28 @@
 4.2.7/vertical-note-adjustment-note-length-2-head-spread	4.2.7	layout	wire_document_adjusts_parallel_notes_over_the_selected_vertical_spread
 4.2.7/vertical-note-adjustment-note-length-3-foot-spread	4.2.7	layout	wire_document_adjusts_parallel_notes_over_the_selected_vertical_spread
 4.2.7/vertical-note-adjustment-note-length-3-head-spread	4.2.7	layout	wire_document_adjusts_parallel_notes_over_the_selected_vertical_spread
+4.3.1/figure-anchor-across-empty-paragraphs	4.3.1	layout	wire_document_keeps_illustrations_on_their_paragraph_across_empty_sources
+4.3.1/first-figure-failure-deep	4.3.1	layout.illustration-does-not-fit	wire_document_reports_the_first_oversize_illustration_before_paged_block_refusals
+4.3.1/first-figure-failure-span	4.3.1	layout.illustration-does-not-fit	wire_document_reports_the_first_oversize_illustration_before_paged_block_refusals
+4.3.1/first-figure-failure-wide	4.3.1	layout.illustration-does-not-fit	wire_document_reports_the_first_oversize_illustration_before_paged_block_refusals
+4.3.2/figure-below-spanning-heading-horizontal	4.3.2 4.1.11	layout	wire_document_reserves_the_picture_below_the_spanning_heading
+4.3.2/figure-below-spanning-heading-vertical	4.3.2 4.1.11	layout	wire_document_reserves_the_picture_below_the_spanning_heading
+4.3.2/figure-precedes-spanning-heading-auto-depth-24-span-1	4.3.2 4.1.11	layout	wire_document_excludes_booked_pictures_from_spanning_headings
+4.3.2/figure-precedes-spanning-heading-auto-depth-25-span-1	4.3.2 4.1.11	layout	wire_document_excludes_booked_pictures_from_spanning_headings
+4.3.2/figure-precedes-spanning-heading-auto-depth-25-span-2	4.3.2 4.1.11	layout	wire_document_excludes_booked_pictures_from_spanning_headings
+4.3.2/figure-precedes-spanning-heading-auto-depth-48-span-2	4.3.2 4.1.11	layout	wire_document_excludes_booked_pictures_from_spanning_headings
+4.3.2/figure-precedes-spanning-heading-page-depth-25-span-1	4.3.2 4.1.11	layout	wire_document_excludes_booked_pictures_from_spanning_headings
+4.3.2/figure-precedes-spanning-heading-verso-depth-25-span-1	4.3.2 4.1.11	layout	wire_document_excludes_booked_pictures_from_spanning_headings
+4.3.2/figure-reference-below-spanning-heading-horizontal	4.3.2 4.1.11	layout	wire_document_shifts_the_reference_below_the_spanning_heading
+4.3.2/figure-reference-below-spanning-heading-vertical	4.3.2 4.1.11	layout	wire_document_shifts_the_reference_below_the_spanning_heading
+4.3.2/first-figure-breaks-tied-cuts-2-columns-horizontal	4.3.2	layout	wire_document_breaks_equal_text_cuts_by_the_first_relative_picture
+4.3.2/first-figure-breaks-tied-cuts-2-columns-vertical	4.3.2	layout	wire_document_breaks_equal_text_cuts_by_the_first_relative_picture
+4.3.2/first-figure-breaks-tied-cuts-one-column-horizontal	4.3.2	layout	wire_document_breaks_equal_text_cuts_by_the_first_relative_picture
+4.3.2/first-figure-breaks-tied-cuts-one-column-vertical	4.3.2	layout	wire_document_breaks_equal_text_cuts_by_the_first_relative_picture
+4.3.2/free-lines-before-deferred-figure-horizontal	4.3.2	layout	wire_document_fills_free_lines_before_a_deferred_picture
+4.3.2/free-lines-before-deferred-figure-vertical	4.3.2	layout	wire_document_fills_free_lines_before_a_deferred_picture
+4.3.2/relative-figure-after-deep-lines	4.3.2	layout	wire_document_reserves_relative_pictures_after_deep_lines
+4.3.2/relative-figure-after-wrapped-text-depth-20-horizontal	4.3.2	layout	wire_document_reserves_relative_pictures_after_wrapped_text
+4.3.2/relative-figure-after-wrapped-text-depth-66-horizontal	4.3.2	layout	wire_document_reserves_relative_pictures_after_wrapped_text
+4.3.2/relative-figure-after-wrapped-text-depth-66-vertical	4.3.2	layout	wire_document_reserves_relative_pictures_after_wrapped_text
+4.3.2/relative-figure-after-wrapped-text-depth-67-horizontal	4.3.2	layout	wire_document_reserves_relative_pictures_after_wrapped_text
