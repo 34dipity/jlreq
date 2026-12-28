@@ -13,7 +13,10 @@ use super::{Json, PROTOCOL, SPECIFICATION, difference};
 use crate::{Gate, write};
 
 mod engines;
+mod report;
+
 use engines::parse as engines;
+use report::render;
 
 pub(crate) const ENGINES: Gate = Gate {
     name: "census-engines",
@@ -312,6 +315,21 @@ mod tests {
         assert_eq!(counts, [2, 0, 1, 2, 1, 1]);
         let diff = std::fs::read_to_string(work.path().join("ruby.b-c.diff"))?;
         assert!(diff.contains("one $.response") && diff.contains("two $.response"));
+        Ok(())
+    }
+
+    #[test]
+    fn publish_per_pair_counts_and_their_measured_totals() -> io::Result<()> {
+        let columns = [("A", "first"), ("B", "second"), ("C", "third")];
+        let rows = [("ruby", 2, vec![2, 0, 2]), ("tabs", 328_011, vec![3, 3, 0])];
+        let (summary, findings) = super::render(&columns, &rows)?;
+        assert!(summary.contains("| Census | Cases | A ↔ B | A ↔ C | B ↔ C |"));
+        assert!(summary.contains("| `ruby` | 2 | 2 | 0 | 2 |"));
+        assert!(summary.contains("| `tabs` | 328011 | 3 | 3 | 0 |"));
+        assert!(summary.ends_with("| **Total** | **328013** | **5** | **3** | **2** |\n"));
+        assert_eq!(findings.len(), 3);
+        let (_, incomplete) = super::render(&columns, &[("ruby", 2, vec![0, 0, 0])])?;
+        assert!(incomplete.iter().any(|message| message.contains("328013")));
         Ok(())
     }
 }
