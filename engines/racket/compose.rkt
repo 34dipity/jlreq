@@ -573,9 +573,9 @@
   (and (warichu-part-of before) (equal? (warichu-part-of before) (warichu-part-of after)) #t))
 
 (: warichu-layout
-   (-> paragraph Style Items Natural Natural
-       (Values (HashTable Natural spot) (HashTable Natural Integer))))
-(define (warichu-layout para style items first last)
+   (->* (paragraph Style Items Natural Natural) (Integer)
+        (Values (HashTable Natural spot) (HashTable Natural Integer))))
+(define (warichu-layout para style items first last [body-depth (extent-block (paragraph-size para))])
   (define vertical? (eq? (paragraph-writing-mode para) 'vertical-rl))
   (define spots : (HashTable Natural spot) (make-hasheqv))
   (define widths : (HashTable Natural Integer) (make-hasheqv))
@@ -599,7 +599,7 @@
         (for/fold ([most : Integer 0]) ([rank : Natural (in-range (car row) (cdr row))])
           (max most (extent-block (item-size (vector-ref items (vector-ref members rank))))))))
     (define blocks
-      (row-block-offsets row-heights 0 (extent-block (paragraph-size para)) vertical?))
+      (row-block-offsets row-heights 0 body-depth vertical?))
     (for ([row : IndexPair (in-list rows)] [block : Integer (in-list blocks)])
       (for/fold ([at : Integer 0]) ([rank : Natural (in-range (car row) (cdr row))])
         (define advance (step rank (car row) (cdr row)))
@@ -3269,7 +3269,8 @@
   (define fixed (shape-fixed found))
   (define count (vector-length advances))
   (define indent (if (= first 0) (paragraph-first-line-indent para) 0))
-  (define-values (spots stack-widths) (warichu-layout para style items first last))
+  (define-values (spots stack-widths)
+    (warichu-layout para style items first last block-extent))
   (define designed : IntVector
     (for/vector : IntVector ([offset : Natural (in-range count)])
       (define one (vector-ref items (+ first offset)))
