@@ -35,7 +35,7 @@ sha256 = "69c1179c0d59b39d6a02c8ba8605d4d68009558db9a5c6c0ce88f6192c4d245a"
 
 [[file]]
 path = "crates/jlreq-conformance/tests/builtin_protocol.rs"
-sha256 = "f91fa27422e577b3aac4f217da2a8c2c449887bb8004411dc562c4b85dcbd043"
+sha256 = "cd960f4c098959ca1dd8c2d04c22933404e8b41886b96d584c91fcc9bd1e1c6c"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/appendix_a.rs"
