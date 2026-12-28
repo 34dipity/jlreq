@@ -786,7 +786,11 @@ pub(crate) fn milestone_lists(
 ) -> io::Result<Result<MilestoneLists, EngineError>> {
     let directory = format!("{MILESTONES}/");
     let mut numbered: BTreeMap<usize, String> = BTreeMap::new();
-    for path in tracked.iter().filter(|path| path.ends_with(".ids")) {
+    for path in tracked.iter().filter(|path| {
+        Path::new(path)
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("ids"))
+    }) {
         if path.starts_with("engines/") && path.contains("/milestones/") {
             return Ok(Err(format!("{path} belongs in {MILESTONES}").into()));
         }
@@ -1131,6 +1135,54 @@ fn row(cells: &[&str]) -> String {
     format!("| {} |", cells.join(" | "))
 }
 
+fn milestone_lines(
+    manifests: &[Manifest],
+    milestones: &BTreeMap<String, Milestones>,
+) -> Vec<String> {
+    let mut lines = vec![
+        String::new(),
+        "## Milestones".to_owned(),
+        String::new(),
+        format!(
+            "The [shared milestone lists](../../{MILESTONES}/) assign each case to one milestone."
+        ),
+        "Each engine's `milestones/CURRENT` file names the last milestone its gate runs."
+            .to_owned(),
+    ];
+    for manifest in manifests {
+        let Some(partition) = milestones.get(&manifest.name) else {
+            continue;
+        };
+        lines.extend([
+            String::new(),
+            format!("### {}", manifest.label),
+            String::new(),
+            format!(
+                "`engines/{name}/milestones/CURRENT` is {current}, so `just {gate}` runs M1 through M{current}.",
+                name = manifest.name,
+                current = partition.current,
+                gate = manifest.gate
+            ),
+            String::new(),
+            row(&["M", "Cases", "Cumulative", "Gate"]),
+            row(&["---", "---:", "---:", "---"]),
+        ]);
+        for (milestone, count) in (1_usize..).zip(&partition.counts) {
+            lines.push(row(&[
+                &format!("M{milestone}"),
+                &count.to_string(),
+                &partition.through(milestone).to_string(),
+                if milestone <= partition.current {
+                    "held"
+                } else {
+                    "not yet"
+                },
+            ]));
+        }
+    }
+    lines
+}
+
 /// The generated file, whole.
 fn render(
     manifests: &[Manifest],
@@ -1168,47 +1220,7 @@ fn render(
 
     lines.extend(transcription_lines(manifests));
 
-    lines.extend([
-        String::new(),
-        "## Milestones".to_owned(),
-        String::new(),
-        format!(
-            "The [shared milestone lists](../../{MILESTONES}/) assign each case to one milestone."
-        ),
-        "Each engine's `milestones/CURRENT` file names the last milestone its gate runs."
-            .to_owned(),
-    ]);
-    for manifest in manifests {
-        let Some(partition) = milestones.get(&manifest.name) else {
-            continue;
-        };
-        lines.extend([
-            String::new(),
-            format!("### {}", manifest.label),
-            String::new(),
-            format!(
-                "`engines/{name}/milestones/CURRENT` is {current}, so `just {gate}` runs M1 through M{current}.",
-                name = manifest.name,
-                current = partition.current,
-                gate = manifest.gate
-            ),
-            String::new(),
-            row(&["M", "Cases", "Cumulative", "Gate"]),
-            row(&["---", "---:", "---:", "---"]),
-        ]);
-        for (milestone, count) in (1_usize..).zip(&partition.counts) {
-            lines.push(row(&[
-                &format!("M{milestone}"),
-                &count.to_string(),
-                &partition.through(milestone).to_string(),
-                if milestone <= partition.current {
-                    "held"
-                } else {
-                    "not yet"
-                },
-            ]));
-        }
-    }
+    lines.extend(milestone_lines(manifests, milestones));
 
     lines.extend([
         String::new(),
@@ -1490,7 +1502,7 @@ mod tests {
     }
 
     #[test]
-    fn a_shared_milestone_list_is_read_once() -> io::Result<()> {
+    fn a_shared_milestone_list_is_read_once() {
         let ocaml = well_formed("ocaml", "OCaml", "ja", "[\"en\"]");
         let racket = well_formed("racket", "Racket", "en", "[\"ja\"]");
         let (tracked, mut read) = fixture_checkout(&[
@@ -1507,11 +1519,12 @@ mod tests {
         ]);
         let mut calls = Vec::new();
         let (_, selections, errors) = super::read_engines(&tracked, |path| {
-            if path.ends_with(".ids") {
+            if path.starts_with("crates/jlreq-conformance/milestones/") {
                 calls.push(path.to_owned());
             }
             read(path)
-        })?;
+        })
+        .expect("the fixture is readable");
         assert_eq!(errors, Vec::<String>::new());
         assert_eq!(selections.len(), 2);
         assert_eq!(calls.len(), 2);
@@ -1527,7 +1540,6 @@ mod tests {
                 .map(|selected| selected.through(selected.current)),
             Some(3)
         );
-        Ok(())
     }
 
     fn milestones(
@@ -1542,21 +1554,23 @@ mod tests {
     }
 
     #[test]
-    fn only_shared_milestone_paths_can_list_cases() -> io::Result<()> {
+    fn only_shared_milestone_paths_can_list_cases() {
         let first = "crates/jlreq-conformance/milestones/M1.ids";
         for other in [
             "engines/ocaml/milestones/M1.ids",
             "crates/jlreq-conformance/milestones/M01.ids",
             "crates/jlreq-conformance/milestones/M+1.ids",
             "crates/jlreq-conformance/milestones/extra/M1.ids",
+            "crates/jlreq-conformance/milestones/M1.IDS",
             "crates/jlreq-conformance/milestones/M0.ids",
         ] {
             let (files, read) = fixture_checkout(&[(first, "a\n"), (other, "b\n")]);
             assert!(
-                super::milestone_lists(&files, read)?.is_err_and(|error| error.contains(other))
+                super::milestone_lists(&files, read)
+                    .expect("the fixture is readable")
+                    .is_err_and(|error| error.contains(other))
             );
         }
-        Ok(())
     }
 
     /// A shared partition and the milestone selection for one engine.

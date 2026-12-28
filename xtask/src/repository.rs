@@ -2181,7 +2181,7 @@ mod tests {
 
         let mut reads = Vec::new();
         milestone_partition_violations(&tracked, &milestone_manifests(), |path| {
-            if path.ends_with(".ids") || path.ends_with("/CURRENT") {
+            if path.contains("/milestones/") {
                 reads.push(path.to_owned());
             }
             fixture_source(&sources, path)
@@ -2245,13 +2245,17 @@ mod tests {
                 ),
             ] {
                 let changed = justfile.replace(before, after);
-                assert_ne!(changed, justfile);
+                require(
+                    changed != justfile,
+                    format!("{before} is missing from the fixture"),
+                )?;
                 let violations = manifest_violations(&manifests, &changed, read)?;
-                assert!(
+                require(
                     violations
                         .iter()
-                        .any(|message| message.contains(&manifest.gate))
-                );
+                        .any(|message| message.contains(&manifest.gate)),
+                    format!("{name}: accepted {before} => {after}"),
+                )?;
             }
         }
         Ok(())
