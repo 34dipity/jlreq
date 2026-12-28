@@ -253,7 +253,7 @@ fn a_copied_engine_cannot_supply_two_census_labels() -> io::Result<()> {
     executable(&root.join("second"), &first)?;
     let output = census.run()?;
     let said = diagnostic(&output)?;
-    ensure_eq!(output.status.code(), Some(2));
+    assert_eq!(output.status.code(), Some(1));
     ensure!(said.contains("Second duplicates First"), "{said}");
     ensure!(
         !root
