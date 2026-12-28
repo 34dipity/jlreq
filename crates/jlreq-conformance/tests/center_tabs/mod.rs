@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use super::{Value, center_request, json, wire_layout};
+use super::{Value, json, wire_layout};
 
 type PrefixCase = (&'static str, Value, u32, i32, i32);
 
@@ -157,5 +157,51 @@ fn wire_center_tab_search_prices_the_resolved_width_after_reduction() {
             assert_eq!(lines[0]["clusters"][3]["inline"], 4000);
             assert_eq!(response["diagnostics"], json!([]));
         }
+    }
+}
+
+fn center_request(first: &str, mode: &str, measure: u32, terminal: u32) -> Value {
+    let line_end = first.len();
+    let source = format!("{first}X");
+    let mut text = source.char_indices();
+    let mut clusters = Vec::new();
+    while let Some((start, ch)) = text.next() {
+        let end = text.offset();
+        let advance = match ch {
+            '\t' => 123,
+            _ if end == line_end => terminal,
+            _ => 1000,
+        };
+        clusters.push(json!({"range": [start, end], "advance": advance}));
+    }
+    json!({
+        "source": source, "size": {"inline": 1000, "block": 1000}, "frame": "full-em",
+        "clusters": clusters, "line_extent": measure, "writing_mode": mode,
+        "tab_stops": [
+            {"position": 4000, "alignment": "character", "character": "う"},
+            {"position": 8000, "alignment": "center"},
+        ],
+        "alignment": "justify", "breaks": [{"offset": line_end, "kind": "mandatory"}],
+    })
+}
+
+#[test]
+fn wire_center_tab_wrap_preserves_the_attained_marker_and_resolves_the_next_field() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        let request = center_request("あ\tいうえ\tおかき", mode, 9499, 1000);
+        let response = wire_layout("center-wrap", &request).expect("wrapped center field");
+        let lines = response["lines"].as_array().expect("wrapped lines");
+        assert_eq!(lines.len(), 3, "{mode} {response}");
+        let first = &lines[0];
+        let second = &lines[1];
+        assert_eq!(first["range"], json!([0, 13]));
+        assert_eq!(first["inline_extent"], 9499);
+        assert_eq!(first["clusters"][3]["inline"], 4000, "{mode} {first}");
+        assert_eq!(first["clusters"][4]["inline"], 8499);
+        assert_eq!(second["range"], json!([13, 23]));
+        assert_eq!(second["clusters"][0]["advance"], 0, "{mode} {second}");
+        assert_eq!(second["clusters"][1]["inline"], 0);
+        assert_eq!(second["inline_extent"], 8499);
+        assert_eq!(lines[2]["range"], json!([23, 24]));
     }
 }
