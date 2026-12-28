@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use super::{
-    FixtureError, FlowLine, GridOfCells, InlineExtent, PageGrid, PagePoint, WritingMode, block,
-    blocks, ensure, ensure_eq,
+    FixtureError, FlowLine, GridOfCells, InlineExtent, InputErrorCode, PageGrid, PagePoint,
+    WritingMode, block, blocks, ensure, ensure_eq, refused,
 };
 
 #[test]
@@ -229,6 +229,45 @@ fn parallel_notes_keep_their_own_cell_measure_and_gaps() -> Result<(), FixtureEr
         let side = ParallelNoteArea::new(edge, 6, 20)?;
         ensure_eq!(side.writing_mode(), WritingMode::HorizontalTb);
         ensure!(side.by_spread().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn parallel_notes_reject_impossible_sizes_without_limiting_short_measures()
+-> Result<(), FixtureError> {
+    use jlreq_core::{ParallelNoteArea, ParallelNoteEdge::Right};
+
+    let inline = InlineExtent::from_units;
+    let one = ParallelNoteArea::new(Right, 2, 1)?;
+    ensure_eq!(one.with_note_gap(block(0))?.line_gap(), block(1));
+    ensure_eq!(one.with_line_gap(block(0))?.note_gap(), block(1));
+    ensure_eq!(one.reservation(1), None);
+    ensure_eq!(one.reservation(2), None);
+    ensure_eq!(one.reservation(3), Some(inline(8)));
+    ensure_eq!(one.reservation(i32::MAX), None);
+    ensure_eq!(
+        one.with_clearance(inline(0))?.reservation(i32::MAX),
+        Some(inline(2))
+    );
+    let full = ParallelNoteArea::new(Right, 1, i32::MAX)?;
+    ensure_eq!(full.reservation(2), None);
+    ensure_eq!(
+        full.with_clearance(inline(0))?.reservation(2),
+        Some(inline(i32::MAX))
+    );
+    for invalid in [
+        ParallelNoteArea::new(Right, 0, 5),
+        ParallelNoteArea::new(Right, 2, 0),
+        ParallelNoteArea::new(Right, 2, i32::MAX),
+        one.with_clearance(inline(-1)),
+        one.with_line_gap(block(-1)),
+        one.with_note_gap(block(-1)),
+    ] {
+        ensure_eq!(
+            refused(invalid, "parallel note area")?.code(),
+            InputErrorCode::InvalidSize
+        );
     }
     Ok(())
 }

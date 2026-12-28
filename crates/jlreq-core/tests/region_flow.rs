@@ -41,45 +41,6 @@ fn parallel_line(
 }
 
 #[test]
-fn parallel_notes_reject_impossible_sizes_without_limiting_short_measures()
--> Result<(), FixtureError> {
-    use jlreq_core::{ParallelNoteArea, ParallelNoteEdge::Right};
-
-    let inline = InlineExtent::from_units;
-    let one = ParallelNoteArea::new(Right, 2, 1)?;
-    ensure_eq!(one.with_note_gap(block(0))?.line_gap(), block(1));
-    ensure_eq!(one.with_line_gap(block(0))?.note_gap(), block(1));
-    ensure_eq!(one.reservation(1), None);
-    ensure_eq!(one.reservation(2), None);
-    ensure_eq!(one.reservation(3), Some(inline(8)));
-    ensure_eq!(one.reservation(i32::MAX), None);
-    ensure_eq!(
-        one.with_clearance(inline(0))?.reservation(i32::MAX),
-        Some(inline(2))
-    );
-    let full = ParallelNoteArea::new(Right, 1, i32::MAX)?;
-    ensure_eq!(full.reservation(2), None);
-    ensure_eq!(
-        full.with_clearance(inline(0))?.reservation(2),
-        Some(inline(i32::MAX))
-    );
-    for invalid in [
-        ParallelNoteArea::new(Right, 0, 5),
-        ParallelNoteArea::new(Right, 2, 0),
-        ParallelNoteArea::new(Right, 2, i32::MAX),
-        one.with_clearance(inline(-1)),
-        one.with_line_gap(block(-1)),
-        one.with_note_gap(block(-1)),
-    ] {
-        ensure_eq!(
-            refused(invalid, "parallel note area")?.code(),
-            InputErrorCode::InvalidSize
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn parallel_notes_can_move_to_the_preceding_leaf_of_a_vertical_spread() -> Result<(), FixtureError>
 {
     let at = jlreq_core::BlockOffset::from_units;
